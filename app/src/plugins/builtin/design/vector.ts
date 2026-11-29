@@ -22,7 +22,8 @@ export interface Vector {
 
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
 
-const scaleOf = (v: Vector, width: number, height: number) => ({
+// How much a vector's own coordinates stretch to fill a box.
+export const scaleOf = (v: Vector, width: number, height: number) => ({
   x: v.w > 1e-6 ? width / v.w : 1,
   y: v.h > 1e-6 ? height / v.h : 1,
 });

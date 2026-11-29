@@ -18,7 +18,7 @@ import { solidMount } from "../../solid";
 import type { ChannelContext, MenuEntry } from "../../types";
 import {
   archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadMode, openDependencies, reactToTask, saveAutoAssign,
-  savedFilter, saveFilter, saveMode, severities, tagColors, type Board, type Column, type Tag, type Task,
+  savedFilter, saveFilter, saveMode, severities, tagColors, unfinishedDependencies, type Board, type Column, type Tag, type Task,
 } from "./data";
 import { Activity } from "./Activity";
 import AddForm, { type AddKind } from "./AddForm";
@@ -30,8 +30,11 @@ import { taskActions, type Run, type TaskActions } from "./actions";
 import HistoryControls from "../../../ui/HistoryControls";
 import { historyKeys } from "../../../core/history";
 import MemberSearch from "../../../ui/MemberSearch";
-import RichEditor from "../../../editor/RichEditor";
+import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
+import { pasteImages } from "./pasteImages";
 import Select from "../../../ui/Select";
+import Dialog from "../../../ui/Dialog";
+import { focusWhenShown } from "../../../ui/focus";
 import "../views.css";
 import "./tasks.css";
 import { createCopied } from "../../../ui/clipboard";
@@ -108,7 +111,12 @@ export default function TasksView(props: { context: ChannelContext }) {
   }, { defer: true }));
 
   const [autoAssign, setAutoAssign] = createSignal(loadAutoAssign(ctx.workspace.id, ctx.channel.id));
-  const actions = taskActions(ctx, board.value, run, snapshot, autoAssign);
+  // A task or issue just finished while some of what it waits for is not: offer to finish those too.
+  const [finishing, setFinishing] = createSignal<{ task: Task; open: Task[] } | null>(null);
+  const actions = taskActions(ctx, board.value, run, snapshot, autoAssign, (task) => {
+    const open = unfinishedDependencies(board.value, task);
+    if (open.length > 0) setFinishing({ task, open });
+  });
   // Ctrl+Z and friends while nothing else has focus, or something in this view does.
   let root!: HTMLDivElement;
   const undoKeys = historyKeys(ctx.history, (e) => setError(userMessage(e)));
@@ -347,7 +355,7 @@ export default function TasksView(props: { context: ChannelContext }) {
       <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
       <Show when={board.loaded} fallback={<Skeleton kind="board" header={false} />}>
         <Show when={mode() === "tasks"} fallback={
-          <IssueList context={ctx} board={board.value} shown={shown} openTask={openTask()} viewersOf={viewersOf} actions={actions}
+          <IssueList context={ctx} board={board.value} shown={shown} openTask={openTask()} viewersOf={viewersOf} actions={actions} run={run}
             onOpen={(id) => showTask(id, true)} onMenu={(e, task) => ctx.openContextMenu(e, taskMenu(task))} onAdd={async (issue) => {
               const added = await actions.addIssue(issue);
               if (added) showMode("issues");
@@ -441,6 +449,11 @@ export default function TasksView(props: { context: ChannelContext }) {
         </div>
         </Show>
       </Show>
+      <FinishDependencies finishing={finishing()} onClose={() => setFinishing(null)}
+        onFinish={(open) => {
+          setFinishing(null);
+          void actions.finishAll(open, doneColumn()?.id ?? null);
+        }} />
     </div>
   );
 }
@@ -728,10 +741,29 @@ function TaskEditor(props: {
             <div class="task-editor-field column">
               <span>Problem description</span>
               <For each={[task().id]}>
-                {() => (
-                  <RichEditor workspaceId={ctx.workspace.id} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
-                    onBlur={(md) => md.trim() !== decodeEmoji(task().steps).trim() && void props.actions.setSteps(task(), md.trim())} />
-                )}
+                {() => {
+                  let editor: EditorApi | undefined;
+                  return (
+                    <RichEditor workspaceId={ctx.workspace.id} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
+                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
+                      onBlur={(md) => md.trim() !== decodeEmoji(task().steps).trim() && void props.actions.setSteps(task(), md.trim())} />
+                  );
+                }}
+              </For>
+            </div>
+          </Show>
+          <Show when={task().kind === "task"}>
+            <div class="task-editor-field column">
+              <span>Description</span>
+              <For each={[task().id]}>
+                {() => {
+                  let editor: EditorApi | undefined;
+                  return (
+                    <RichEditor workspaceId={ctx.workspace.id} value={decodeEmoji(task().notes)} placeholder="What needs doing, and anything that helps" minRows={3}
+                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
+                      onBlur={(md) => md.trim() !== decodeEmoji(task().notes).trim() && save({ notes: md.trim() })} />
+                  );
+                }}
               </For>
             </div>
           </Show>
@@ -768,5 +800,32 @@ function TaskEditor(props: {
         </div>
       )}
     </Show>
+  );
+}
+
+function FinishDependencies(props: {
+  finishing: { task: Task; open: Task[] } | null; onClose: () => void; onFinish: (open: Task[]) => void;
+}) {
+  const count = () => props.finishing?.open.length ?? 0;
+  return (
+    <Dialog open={!!props.finishing} title={count() === 1 ? "Also complete its dependency?" : "Also complete dependencies?"} onClose={props.onClose}>
+      <div class="tasks-finish-prompt">
+        <p class="hint">
+          <b>{decodeEmoji(props.finishing?.task.title ?? "")}</b> waits for {count() === 1 ? "something that is" : `${count()} things that are`} not finished:
+        </p>
+        <ul class="tasks-finish-list mw-scroll-fade">
+          <For each={props.finishing?.open ?? []}>{(task) => (
+            <li><Icon name={task.kind === "issue" ? "warning" : "channel-tasks"} size={14} /> {decodeEmoji(task.title)}</li>
+          )}</For>
+        </ul>
+        <div class="tasks-finish-actions">
+          <button type="button" class="mw-button mw-box" onClick={props.onClose}>Leave them</button>
+          <button type="button" class="mw-button primary mw-box" ref={focusWhenShown}
+            onClick={() => props.finishing && props.onFinish(props.finishing.open)}>
+            {count() === 1 ? "Complete it too" : `Complete all ${count()}`}
+          </button>
+        </div>
+      </div>
+    </Dialog>
   );
 }

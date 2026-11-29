@@ -1,7 +1,8 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import IconSearch from "./IconSearch";
 import { fetchIcon } from "./iconify";
-import { userMessage } from "../../../api/client";
+import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
+import { ShownError, userMessage } from "../../../api/client";
 import { setSynced } from "../../../core/content";
 import { uploadAndPost } from "../../../core/files";
 import { historyKeys } from "../../../core/history";
@@ -12,8 +13,8 @@ import HistoryControls from "../../../ui/HistoryControls";
 import UploadList from "../../../ui/UploadList";
 import type { ChannelContext, MenuEntry } from "../../types";
 import {
-  addVariant, combineAsVariants, copyText, createComponent, createInstance, detachInstances, duplicate, finishText, flip, frameSelection, groupSelection, ungroup, nudge, paste,
-  resetOverrides, toggleLocked, toggleVisible, addNote, arrangeSelection, normalizable, normalizeSelection, rotateBy,
+  addVariant, combineAsVariants, copyText, createComponent, createInstance, detachInstances, duplicate, finishText, flip, frameSelection, groupSelection, ungroup, nudge, paste, pasteForeign,
+  resetOverrides, toggleLocked, toggleMask, toggleVisible, addNote, arrangeSelection, normalizable, normalizeSelection, rotateBy,
 } from "./actions";
 import type { Place } from "./ComponentSection";
 import Player from "./Player";
@@ -139,6 +140,14 @@ export default function DesignView(props: { context: ChannelContext }) {
     if (!ctx.isSidePanelOpen(iconsPanel)) ctx.openSidePanel("Icons", iconsView(), iconsPanel);
   };
 
+  // Layers copied in another design app come as HTML, sometimes with text beside it: the layers win.
+  const pasteLayers = async (html: string, at: Point) => {
+    const nodes = await pastedLayers(html);
+    if (!nodes) return false;
+    await pasteForeign(ed, nodes, at);
+    return true;
+  };
+
   const pasteText = async (text: string, at: Point) => {
     if (await paste(ed, text)) return;
     if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)) await addSvg(text.trim(), at);
@@ -147,13 +156,21 @@ export default function DesignView(props: { context: ChannelContext }) {
   const pasteFromClipboard = (at: Point) => ed.run(async () => {
     const files: File[] = [];
     let text = "";
-    for (const item of await navigator.clipboard.read()) {
+    let html = "";
+    // Chromium strips comments from HTML read this way, and copied layers are in one, unless it is read unsanitized.
+    const read = navigator.clipboard.read as (options?: { unsanitized?: string[] }) => Promise<ClipboardItems>;
+    const items = await read.call(navigator.clipboard, { unsanitized: ["text/html"] }).catch((e: unknown) => {
+      throw new ShownError("This app may not read the clipboard here. Paste with Ctrl+V instead.", { cause: e });
+    });
+    for (const item of items) {
       for (const type of item.types) {
         if (type.startsWith("image/") && type !== "image/svg+xml") files.push(new File([await item.getType(type)], `Pasted.${type.slice(6)}`, { type }));
         else if (type === "text/plain") text = await (await item.getType(type)).text();
+        else if (type === "text/html") html = await (await item.getType(type)).text();
       }
     }
-    if (text) await pasteText(text, at);
+    if (isKiwiCopy(html)) await pasteLayers(html, at);
+    else if (text) await pasteText(text, at);
     else if (files.length) await addImages(files, at);
     else throw new Error("There is nothing to paste.");
   });
@@ -195,6 +212,7 @@ export default function DesignView(props: { context: ChannelContext }) {
     const sel = () => ed.topSelected();
     const anyHidden = sel().some((id) => !ed.node(id)!.props.visible);
     const anyUnlocked = sel().some((id) => !ed.node(id)!.props.locked);
+    const anyUnmasked = sel().some((id) => !ed.node(id)!.props.mask);
     const at = menuAt ?? canvas.toWorld(canvas.center());
     const text = !many && ed.node(sel()[0])?.kind === "text" ? sel()[0] : null;
     const entries: MenuEntry[] = has ? [
@@ -220,6 +238,7 @@ export default function DesignView(props: { context: ChannelContext }) {
       ...componentEntries(),
       { label: anyHidden ? "Show" : "Hide", icon: anyHidden ? "visible" : "hidden", disabled: !can, action: () => toggleVisible(ed) },
       { label: anyUnlocked ? "Lock" : "Unlock", icon: anyUnlocked ? "lock" : "unlock", disabled: !can, action: () => toggleLocked(ed) },
+      { label: anyUnmasked ? "Use as mask" : "Stop masking", icon: "design-clip", disabled: !can, action: () => toggleMask(ed) },
       { label: "Zoom to selection", icon: "fullscreen", action: zoomToSelection },
       "separator",
       { label: many ? `Delete ${layers(sel().length)}` : "Delete", icon: "delete", danger: true, disabled: !can, action: () => ed.remove(sel()) },
@@ -371,7 +390,9 @@ export default function DesignView(props: { context: ChannelContext }) {
       const at = canvas.toWorld(canvas.center());
       const files = [...(e.clipboardData?.files ?? [])];
       const text = e.clipboardData?.getData("text/plain") ?? "";
-      if (text) void ed.run(() => pasteText(text, at));
+      const html = e.clipboardData?.getData("text/html") ?? "";
+      if (isKiwiCopy(html)) void ed.run(() => pasteLayers(html, at));
+      else if (text) void ed.run(() => pasteText(text, at));
       else if (files.length) void addImages(files, at);
     };
     window.addEventListener("keyup", onKeyUp);

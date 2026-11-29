@@ -5,7 +5,7 @@ import { userMessage } from "../api/client";
 import { linkUrl } from "../core/links";
 import { openChannel } from "../core/navigation";
 import { readJson, writeJson } from "../core/storage";
-import { formatBytes } from "../core/time";
+import { formatBytes, localDateTimeInput } from "../core/time";
 import { canInChannel, channelLabel, workspaceApi, workspaces } from "../core/workspaces";
 import { postMessage } from "../plugins/builtin/chat/data";
 import Dialog from "../ui/Dialog";
@@ -15,8 +15,6 @@ import { createParty, endParty, partyLinkKind, setPartyMessage, type NewPartyIte
 import "./watch.css";
 
 const lastChatKey = (workspaceId: string) => `mw.watch.chatChannel.${workspaceId}`;
-// For a datetime-local field, in local time.
-const localInput = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const inQuarterHour = () => {
   const at = new Date(Date.now() + 15 * 60_000);
   at.setSeconds(0, 0);
@@ -40,7 +38,7 @@ export default function StartPartyDialog(props: {
   const [chatId, setChatId] = createSignal<number | null>(chats().some((c) => c.id === lastChat) ? lastChat : chats()[0]?.id ?? null);
   const [picked, setPicked] = createSignal<number[]>([props.from]);
   const [title, setTitle] = createSignal(props.videos.find((v) => v.fileId === props.from)?.name.replace(/\.[^.]+$/, "") ?? "");
-  const [startsAt, setStartsAt] = createSignal(localInput(inQuarterHour()));
+  const [startsAt, setStartsAt] = createSignal(localDateTimeInput(inQuarterHour()));
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const chosen = () => props.videos.filter((v) => picked().includes(v.fileId));
@@ -106,7 +104,7 @@ export default function StartPartyDialog(props: {
             <span>Starts</span>
             <input class="mw-input mw-box" type="datetime-local" value={startsAt()} onInput={(e) => setStartsAt(e.currentTarget.value)} aria-label="Starts" />
           </label>
-          <button type="button" class="mw-button mw-box" onClick={() => setStartsAt(localInput(new Date()))}>Now</button>
+          <button type="button" class="mw-button mw-box" onClick={() => setStartsAt(localDateTimeInput(new Date()))}>Now</button>
         </div>
         <div class="watch-field">
           <span>Voice channel</span>

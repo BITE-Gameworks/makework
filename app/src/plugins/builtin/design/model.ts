@@ -36,7 +36,11 @@ export type StrokeAlign = "inside" | "center" | "outside";
 export interface Stroke extends Paint {
   width: number;
   align: StrokeAlign;   // where the stroke sits on the edge; lines always center
+  dash?: number[];      // dash and gap lengths, repeating; solid when missing or empty
+  cap?: StrokeCap;      // ends of open paths and of dashes; butt when missing
 }
+
+export type StrokeCap = "butt" | "round" | "square";
 
 export type EffectKind = "drop-shadow" | "inner-shadow" | "layer-blur" | "background-blur";
 
@@ -121,6 +125,9 @@ export interface Props {
   visible: boolean;
   locked: boolean;
   clip: boolean;           // frames hide what sticks out
+  // A mask hides itself and shows the visible layers above it in its frame or group only within its shape, up to the
+  // next mask.
+  mask: boolean;
   text: string;
   textStyle: TextStyle;
   sizing: TextSizing;
@@ -203,7 +210,7 @@ export function inkFor(background: string): string {
 
 export function defaultProps(kind: NodeKind): Props {
   const base: Props = {
-    fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false,
+    fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false, mask: false,
     text: "", textStyle: { ...defaultTextStyle }, sizing: "width", svg: "", tint: null, vector: null,
     main: false, instanceOf: null, master: null, overrides: [], variantSet: false, interactions: [], scroll: "none",
     constraints: { h: "left", v: "top" },
@@ -228,7 +235,8 @@ export const kindIcons: Record<NodeKind, string> = {
 };
 
 export const nodeIcon = (n: DesignNode) =>
-  n.props.main || n.props.variantSet ? "design-component" : n.props.instanceOf !== null ? "design-instance" : kindIcons[n.kind];
+  n.props.main || n.props.variantSet ? "design-component" : n.props.instanceOf !== null ? "design-instance"
+    : n.props.mask ? "design-clip" : kindIcons[n.kind];
 
 const kinds = Object.keys(kindLabels) as NodeKind[];
 

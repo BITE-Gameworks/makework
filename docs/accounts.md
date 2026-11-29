@@ -79,3 +79,8 @@ A Trystero room per pair of accounts, sealed with keys from the two accounts' EC
 on the user server while the other side is offline. Friends are mutual; messages from strangers are refused unless the
 recipient allows them. Only the main window runs them; a conversation popped out into a view window works through it
 (decision 0031).
+
+Messages can be scheduled (`messaging/scheduled.ts`, decision 0038). A scheduled private message is sealed at once and
+left on the user server with a `deliver_at` time (`POST /messages/scheduled`); the server holds it back from the
+recipient until then, and the sender can replace it or take it back (`/messages/scheduled/cancel`) before its time.
+User servers that can do this say so with `scheduledMessages` in `GET /`.

@@ -117,8 +117,9 @@ export function createEditor(ctx: ChannelContext) {
     return d ? { ...n, ...d } : n;
   };
 
-  // Children per parent (null for the page), bottom to top. Layers whose parent is gone are left out.
-  const tree = createMemo(() => {
+  // Children per parent (null for the page), bottom to top. Layers whose parent is gone are left out. A parent whose
+  // children didn't change keeps its list, so the views of thousands of layers don't compare theirs again.
+  const tree = createMemo<Map<number | null, number[]>>((previous) => {
     const ids = serverById();
     const map = new Map<number | null, { id: number; z: number }[]>();
     for (const n of live.value) {
@@ -129,9 +130,29 @@ export function createEditor(ctx: ChannelContext) {
       list.push({ id: n.id, z: d?.z ?? n.z });
       map.set(parent, list);
     }
-    return new Map([...map].map(([parent, list]) => [parent, list.toSorted((a, b) => a.z - b.z || a.id - b.id).map((c) => c.id)]));
-  });
+    return new Map([...map].map(([parent, list]) => {
+      const ids = list.toSorted((a, b) => a.z - b.z || a.id - b.id).map((c) => c.id);
+      const before = previous.get(parent);
+      return [parent, before && sameIds(before, ids) ? before : ids];
+    }));
+  }, new Map());
   const children = (parent: number | null) => tree().get(parent) ?? [];
+
+  // The mask each layer shows through: the nearest visible mask below it among its siblings.
+  const masks = createMemo(() => {
+    const out = new Map<number, number>();
+    for (const ids of tree().values()) {
+      let mask: number | null = null;
+      for (const id of ids) {
+        const n = node(id);
+        if (!n?.props.visible) continue;
+        if (n.props.mask) mask = id;
+        else if (mask !== null) out.set(id, mask);
+      }
+    }
+    return out;
+  });
+  const maskOf = (id: number) => masks().get(id) ?? null;
 
   const isShown = (id: number): boolean => {
     for (let n = node(id); n; n = node(n.parentId)) {
@@ -207,8 +228,14 @@ export function createEditor(ctx: ChannelContext) {
 
   const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+  // Changed in place, so a move or resize notifies only what reads those values (not the layer tree's order).
   const preview = (changes: Map<number, Change>) =>
-    setDraft(produce((d) => changes.forEach((c, id) => free(id) && (d[id] = { ...d[id], ...clone(c) }))));
+    setDraft(produce((d) => changes.forEach((c, id) => {
+      if (!free(id)) return;
+      const copy = clone(c);
+      if (d[id]) Object.assign(d[id], copy);
+      else d[id] = copy;
+    })));
   const clearPreview = (ids: Iterable<number>) => setDraft(produce((d) => { for (const id of ids) delete d[id]; }));
 
   // One member at a time controls a layer: whoever selected it first, or a layer around it or inside it (moving
@@ -538,7 +565,7 @@ export function createEditor(ctx: ChannelContext) {
   });
 
   return {
-    live, node, children, tree, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
+    live, node, children, tree, maskOf, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
     selected, select, topSelected, hovered, setHovered, tool, setTool, editing, setEditing, error, setError,
     view, setView, canEdit, run, preview, clearPreview, update, add, remove, reparentChanges, frameAt, reorder,
     draft, serverById, viewSaved, save, api, history, fitGroups, syncSoon,
@@ -555,3 +582,7 @@ export function createEditor(ctx: ChannelContext) {
 }
 
 export const layers = (n: number) => (n === 1 ? "layer" : `${n} layers`);
+
+function sameIds(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}

@@ -5,7 +5,7 @@ import {
   lockWithRecoveryKey, newRecoveryKey, openFromDevice, requestKeyPair, sealForDevice, unlockWithRecoveryKey,
 } from "../../src/core/recovery";
 import {
-  sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
+  sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, scheduleMessage, cancelScheduledMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
   newLogin, ownAccount, pendingResets, publishAccount, readVault, requestCode, requestFromDevice, resetRequestStatus, setUserServer, setUserServerOffline,
   startReset, waitingMessages, writeVault, startTotp, confirmTotp, turnOffTotp, type Signer,
 } from "../../src/core/userServer";
@@ -354,6 +354,36 @@ describe("user server", () => {
     await expect(waitingMessages(stranger.signer)).rejects.toMatchObject({ status: 401 });
   }, 30_000);
 
+  it("holds scheduled messages back until their time, and lets the sender change or take them back before then", async () => {
+    const a = await account("ada");
+    const b = await account("bob");
+    await publishAccount(a.signer, { username: "ada", publicKey: a.publicKey, profile: a.profile });
+    await publishAccount(b.signer, { username: "bob", publicKey: b.publicKey, profile: b.profile });
+    await changeSettings(b.signer, { allowStrangers: true });
+    const now = Date.now();
+
+    await scheduleMessage(a.signer, { id: "later-0001", to: b.identity.id, body: "first", deliverAt: now + 60_000 });
+    await scheduleMessage(a.signer, { id: "later-0001", to: b.identity.id, body: "changed", deliverAt: now + 60_000 });
+    await scheduleMessage(a.signer, { id: "later-0002", to: b.identity.id, body: "taken back", deliverAt: now + 60_000 });
+    expect((await waitingMessages(b.signer)).messages).toEqual([]);
+    // The recipient can't confirm it away before its time.
+    await confirmMessages(b.signer, ["later-0001"]);
+    expect(await cancelScheduledMessages(b.signer, ["later-0002"])).toEqual([]);
+    expect(await cancelScheduledMessages(a.signer, ["later-0002"])).toEqual(["later-0002"]);
+
+    vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+    try {
+      expect((await waitingMessages(b.signer)).messages).toMatchObject([{ id: "later-0001", body: "changed", at: now + 60_000 }]);
+      expect(await cancelScheduledMessages(a.signer, ["later-0001"])).toEqual([]);
+      await expect(scheduleMessage(a.signer, { id: "later-0001", to: b.identity.id, body: "again", deliverAt: now + 120_000 }))
+        .rejects.toMatchObject({ status: 409 });
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+    await expect(scheduleMessage(a.signer, { id: "later-0003", to: b.identity.id, body: "x", deliverAt: now + 400 * 86_400_000 }))
+      .rejects.toMatchObject({ status: 400 });
+  }, 30_000);
+
   it("takes messages from friends only, unless strangers are allowed, and never from blocked people", async () => {
     const a = await account("ada");
     const b = await account("bob");
@@ -609,7 +639,7 @@ describe("user server", () => {
   }, 30_000);
 
   it("signs in with GitHub: a new account, then its key back from the recovery copy", async () => {
-    expect(await serverFeatures()).toEqual({ github: true, githubClientId: "gh-client" });
+    expect(await serverFeatures()).toEqual({ github: true, githubClientId: "gh-client", scheduledMessages: true });
     const first = await signInOnGitHub(42);
     expect(first).toMatchObject({ github: { id: "42", login: "octo42" }, account: null, reset: null });
     const a = await account("octo42");

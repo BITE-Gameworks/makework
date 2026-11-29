@@ -25,7 +25,7 @@ import { forgetNodes, loadNodes } from "./nodes";
 import { isPopout } from "./popout";
 import { forgetRoles, loadRoles } from "./roles";
 import { closeTabs, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
-import { addWorkspace, channelLabel, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
+import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
 import { applyWorkspaceCommitAgain } from "./workspaceHistoryActions";
 import { showOverlay, workspacePage } from "./ui";
 
@@ -42,6 +42,8 @@ interface SavedServer {
   recoverySecrets?: string[];
   at: number;
   left?: true;
+  // The last name a device with its data saw, for devices that have none yet.
+  name?: string;
 }
 type SavedServers = { v: 1; servers: SavedServer[] };
 const [version, setVersion] = createSignal(0);
@@ -136,13 +138,24 @@ function stopHistoryNotices(id: string): void {
 
 export async function startServerless(): Promise<string[]> {
   const entries = await joinedWorkspaces(me());
-  const opened = await Promise.allSettled(entries.map((entry) => openWorkspace(entry, me())));
-  opened.forEach((result, i) => {
-    if (result.status === "fulfilled") attach(result.value);
-    else console.warn(`Server ${entries[i].id} not opened:`, result.reason);
-  });
-  void syncServerList();
+  // Each shows as soon as it is open, so a slow one doesn't hold back the others.
+  await Promise.all(entries.map((entry) => openWorkspace(entry, me()).then(attach, (e: unknown) => {
+    console.warn(`Server ${entry.id} not opened:`, e);
+  })));
+  listSynced = syncServerList();
   return [...open.keys()];
+}
+
+let listSynced: Promise<SavedServer[] | null> = Promise.resolve(null);
+
+// Whether the account has any workspace, open here or in its list on the user server (joined on other devices).
+// Null when that list couldn't be read in time, so nobody can tell.
+export async function hasAnyWorkspace(waitMs: number): Promise<boolean | null> {
+  if (open.size > 0) return true;
+  if (me().offline || me().offlineMode) return false;
+  const listed = await Promise.race([listSynced, new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]);
+  if (open.size > 0) return true;
+  return listed ? listed.some((s) => !s.left) : null;
 }
 
 // Opens one workspace on its own, for a view window. False when this computer hasn't joined it (the view window
@@ -210,12 +223,13 @@ async function reopen(id: string, entry: WorkspaceEntry): Promise<boolean> {
 }
 
 // Joins the workspaces this account joined on its other computers, and adds the ones joined only here to its list.
-async function syncServerList(): Promise<void> {
+// Resolves with the list, or null when it couldn't be read.
+async function syncServerList(): Promise<SavedServer[] | null> {
   // An offline account isn't on the user server, so its workspaces stay only on this device.
-  if (me().offline || me().offlineMode) return;
+  if (me().offline || me().offlineMode) return null;
   try {
     await accountPublished();
-    if (accountSync().state !== "ok") return;
+    if (accountSync().state !== "ok") return null;
     const here = await joinedWorkspaces(me());
     const saved = await updateVault<SavedServers>(listVault, (current) => {
       const servers = current?.servers ?? [];
@@ -226,15 +240,16 @@ async function syncServerList(): Promise<void> {
       const refreshed = servers.map((saved) => {
         const entry = local.get(saved.id);
         // A copy with an older secret must not overwrite the list's newer one; it takes the list's below.
-        if (entry && ((saved.generation ?? 0) > (entry.generation ?? 0) || !entry.secret)) return saved;
-        return !entry || saved.left ? saved : {
-          ...saved, secret: entry.secret, v: entry.v, generation: entry.generation,
+        const named = withName(saved);
+        if (entry && ((saved.generation ?? 0) > (entry.generation ?? 0) || !entry.secret)) return named;
+        return !entry || saved.left ? named : {
+          ...named, secret: entry.secret, v: entry.v, generation: entry.generation,
           recoverySecrets: entry.recoverySecrets, at: saved.at,
         };
       });
       const next = [
         ...refreshed,
-        ...missing.map((entry) => ({
+        ...missing.map((entry) => withName({
           id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
           recoverySecrets: entry.recoverySecrets, at: Date.now(),
         })),
@@ -245,6 +260,7 @@ async function syncServerList(): Promise<void> {
       };
     });
     for (const s of saved?.servers ?? []) {
+      if (!s.left && s.name) rememberWorkspaceName(s.id, s.name);
       if (!s.left && await adoptNewerSecret(me(), s.id, s)) {
         // Opened again with the list's secret, so it joins the room the other members are in.
         const server = open.get(s.id);
@@ -267,9 +283,18 @@ async function syncServerList(): Promise<void> {
         console.warn(`Server ${s.id} from the account's list not joined:`, e);
       }
     }
+    return saved?.servers ?? null;
   } catch (e) {
     console.warn("The account's server list wasn't synced:", e);
+    return null;
   }
+}
+
+// A listed workspace with the name this device knows for it; a left one keeps none.
+function withName(saved: SavedServer): SavedServer {
+  if (saved.left) return saved;
+  const name = knownWorkspaceName(saved.id) ?? saved.name;
+  return name ? { ...saved, name } : saved;
 }
 
 function recordServer(entry: WorkspaceEntry, left: boolean) {
@@ -284,10 +309,10 @@ function recordServer(entry: WorkspaceEntry, left: boolean) {
       ...(current?.servers ?? []).filter((s) => s.id !== entry.id),
       left
         ? { id: entry.id, secret: "", v: entry.v, at: Date.now(), left: true }
-        : {
+        : withName({
             id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
             recoverySecrets: entry.recoverySecrets, at: Date.now(),
-          },
+          }),
     ],
   })).catch((e) => console.warn("The account's server list wasn't updated:", e));
 }
@@ -439,6 +464,12 @@ export async function postKickNote(id: string, userId: number, name: string, ban
 export function onlinePeers(id: string): number {
   version();
   return open.get(id)?.sync.peers() ?? 0;
+}
+
+// Connected members that have this workspace's data to give.
+export function peersWithData(id: string): number {
+  version();
+  return open.get(id)?.sync.peersWithData() ?? 0;
 }
 
 // A member's account id: the author of their signed changes (their user id is the account id's first 6 bytes).

@@ -294,3 +294,44 @@ exact one. Calls on a phone start with the front camera. Switching cameras while
 when the new one is busy, as phones open one camera at a time. Rejected: the WebView's list (cameras that never open,
 a choice lost at every launch) and opening each camera to test it (it lights the camera, takes about a second each,
 and can't run while a camera is on). Other platforms keep the browser's list and its device ids, which last.
+
+## 0037 A busy node is not a gone node
+
+A member knows a node is there by its answers to pings (`NodeLink`, every 5 s, silent after 15 s). Those answers waited
+in the per-peer outbox behind whatever the node relayed to that member, and the member's own pings waited behind its
+upload, so a node busy with a burst (members joining a call, a member uploading over a slow uplink) went silent for
+members that were still connected to it. They then showed uploads as waiting, left its calls all at once and joined
+again, and other nodes dropped its call bridges and sent it their whole file lists again: more load on a node already
+busy. Now pings, answers and hellos skip the outbox (`Mesh.channel` `urgent`; they still wait for the data channel
+like any send in flight), content moving with a node counts as an answer (`ContentStreams` `onActivity`), and a node
+that is silent but still connected stays a node: its calls keep their members while media works, and its return is
+no new meeting. Rejected: a second data channel for pings (Trystero has one per connection; a fork of its wire
+format for one signal), a longer silence before a node counts as gone (members would wait longer for a node that
+really died, the reason for 15 s), and answering pings from inside Trystero (the vendored core changes only for its
+own bugs).
+
+## 0038 Scheduled messages: the user server holds private ones, chat ones wait on the device
+
+A scheduled private message is sealed when it is scheduled and waits on the user server, which delivers it at its time
+even while the sender is offline. A workspace has no such server, and a node can't post for a member: every commit is
+signed by its author. A commit signed ahead and held by a node could be passed over by a snapshot taken meanwhile, so
+that would need ledger changes. Scheduled chat messages wait on the sender's device and are posted when due, or when the
+app next runs. Scheduled messages are text only, since attachments stream from the sender's device.
+
+## 0039 Copied design layers are read with a schema interpreter
+
+Layers copied in other design apps come as a "fig-kiwi" buffer in the clipboard's HTML: a kiwi schema and a message,
+each compressed with deflate or zstd (`fzstd`). The kiwi library decodes by compiling the schema with `new Function`,
+which the CSP blocks, so `design/kiwi.ts` interprets the schema instead. Layers map onto the design model
+(`design/kiwiPaste.ts`); vector networks become editable paths. Images aren't in the copy: an image fill comes in as a
+flat placeholder. The copy's metadata links to the source app's storage, but that is an undocumented internal path,
+so the app doesn't fetch from it. Layers are placed from their transforms on the source page, so a mirrored group
+mirrors the vectors inside it (the design model has no mirrored groups). Masks stay masks: a layer with `mask` hides
+itself and clips the visible layers above it in its frame or group, up to the next mask (drawn with a clip path on
+each clipped layer, so the layer tree keeps its shape). The copy has no outlines for booleans, only their parts, so
+`design/kiwiShapes.ts` combines them with Paper.js, which keeps curves exact and editable; it is loaded only for copies
+with booleans. Rejected: `polygon-clipping` (smaller, but curves become many short lines). A part with a stroke and no
+fill takes part with its stroke's area; Paper.js can't outline strokes, so `strokeShape` builds it from the flattened
+path (dashes, caps and inside or outside strokes included), which makes those results dense point paths. Dashed
+strokes and round or square caps are kept on strokes (`dash`, `cap`). Polygons and stars are built from their point
+count. Instances show their component when it was copied along, and per-character text styles take the layer's own.

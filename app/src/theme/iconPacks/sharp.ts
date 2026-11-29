@@ -109,6 +109,7 @@ import i_sort_down from "@material-symbols/svg-400/sharp/arrow_downward.svg?raw"
 import i_undo from "@material-symbols/svg-400/sharp/undo.svg?raw";
 import i_redo from "@material-symbols/svg-400/sharp/redo.svg?raw";
 import i_history from "@material-symbols/svg-400/sharp/history.svg?raw";
+import i_schedule from "@material-symbols/svg-400/sharp/schedule.svg?raw";
 import i_archive from "@material-symbols/svg-400/sharp/archive.svg?raw";
 import i_pin from "@material-symbols/svg-400/sharp/keep.svg?raw";
 import i_play from "@material-symbols/svg-400/sharp/play_arrow.svg?raw";
@@ -292,6 +293,7 @@ export const icons: Record<string, string> = {
   "undo": i_undo,
   "redo": i_redo,
   "history": i_history,
+  "schedule": i_schedule,
   "archive": i_archive,
   "pin": i_pin,
   "play": i_play,

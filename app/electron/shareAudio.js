@@ -26,7 +26,8 @@ export async function startShareAudio() {
       `sink_properties='device.description="${shareAudioLabel}"'`, "channel_map=front-left,front-right",
     ]);
     moduleId = stdout.trim();
-    await linkApps();
+    // The page records the source as soon as it exists; apps are linked into it as they show up.
+    void linkApps();
     timer = setInterval(() => void linkApps(), 1500);
     return shareAudioLabel;
   } catch (e) {

@@ -705,6 +705,7 @@ async function systemAudio(): Promise<MediaStream | null> {
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000));
   try {
     if (!(await Promise.race([desktop!.shareAudio!.start(), timeout]))) {
+      void desktop!.shareAudio!.stop();
       failVoice("Sharing sound needs PipeWire on Linux, and it didn't answer.");
       return null;
     }

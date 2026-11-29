@@ -38,6 +38,8 @@ const maxVaultBytes = 128 * 1024;
 const vaultNamePattern = /^[a-z0-9-]{1,32}$/;
 const maxWaitingPerRecipient = 1000;
 const messageLifetimeMs = 30 * 24 * 3_600_000;
+const maxScheduleAheadMs = 366 * 24 * 3_600_000;
+const maxScheduledPerSender = 200;
 const maxFailures = 10;
 // From all addresses together, so one address can't lock anyone out.
 const maxAccountFailures = 50;
@@ -47,7 +49,7 @@ const maxCodesPerAddress = 20;
 const maxCodeGuessesPerAddress = 30;
 const maxEmailLookupsPerAddress = 30;
 // Shown to the app (Settings > About); raise it when deploying a change.
-const serverVersion = "1.4.1";
+const serverVersion = "1.5.0";
 const maxFeedbackChars = 16_000;
 const maxFeedbackPerAddress = 10;
 // From all addresses together: feedback shares its mail quota with sign-in codes, which must keep working.
@@ -104,6 +106,7 @@ async function route(request, env) {
   if (method === "GET" && path === "/")
     return json({
       makework: "user-server", v: 1, version: serverVersion, name: env.NAME ?? "MakeWork accounts", github: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+      scheduledMessages: true,
       // Public: the desktop app signs in to GitHub for repositories with it (device flow, no secret involved).
       github_client_id: env.GITHUB_CLIENT_ID || null,
     });
@@ -128,6 +131,8 @@ async function route(request, env) {
   if (method === "POST" && path === "/messages") return sendMessage(request, env, path, body);
   if (method === "GET" && path === "/messages") return waitingMessages(request, env, path);
   if (method === "POST" && path === "/messages/ack") return confirmMessages(request, env, path, body);
+  if (method === "POST" && path === "/messages/scheduled") return scheduleMessage(request, env, path, body);
+  if (method === "POST" && path === "/messages/scheduled/cancel") return cancelScheduled(request, env, path, body);
   if (method === "GET" && path === "/me/relations") return json(await relations(env, await signedBy(request, env, path, "")));
   if (method === "POST" && path === "/me/relations") return changeRelation(request, env, path, body);
   if (method === "PUT" && path === "/me/settings") return changeSettings(request, env, path, body);
@@ -845,15 +850,13 @@ async function lookup(request, env, path, params) {
   return json({ account: publicAccount(row) });
 }
 
-async function sendMessage(request, env, path, body) {
-  const sender = await signedBy(request, env, path, body);
-  const input = parse(body);
+// A message for `to`, checked like every message left here: the recipient takes it, and has room for it.
+async function checkedMessage(env, sender, input, now) {
   const id = text(input.id, 64);
   const to = text(input.to, 64);
   const message = text(input.body, maxMessageBytes);
   if (!idPattern.test(id) || !idPattern.test(to)) throw new Refusal(400, "Bad message id or recipient.");
-  const now = Date.now();
-  await env.DB.prepare("DELETE FROM messages WHERE created_at < ?").bind(now - messageLifetimeMs).run();
+  await env.DB.prepare("DELETE FROM messages WHERE COALESCE(deliver_at, created_at) < ?").bind(now - messageLifetimeMs).run();
   const recipient = await env.DB.prepare("SELECT allow_strangers FROM accounts WHERE id = ?").bind(to).first();
   if (!recipient) throw new Refusal(404, "No such account.");
   // Blocked people get the same answer as strangers, so they can't tell.
@@ -863,19 +866,67 @@ async function sendMessage(request, env, path, body) {
     throw new Refusal(403, "They only accept messages from friends. Send them a friend request.");
   const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE recipient = ?").bind(to).first();
   if (waiting.n >= maxWaitingPerRecipient) throw new Refusal(429, "Their inbox is full until they come online.");
+  return { id, to, message };
+}
+
+async function sendMessage(request, env, path, body) {
+  const sender = await signedBy(request, env, path, body);
+  const now = Date.now();
+  const { id, to, message } = await checkedMessage(env, sender, parse(body), now);
   // The same id again is the same message resent.
   await env.DB.prepare("INSERT OR IGNORE INTO messages (id, recipient, sender, body, created_at) VALUES (?, ?, ?, ?, ?)")
     .bind(id, to, sender, message, now).run();
   return json({ ok: true });
 }
 
+// Held here until `deliverAt`, then picked up like any waiting message. The same id again, before then, replaces it
+// (a changed text or time).
+async function scheduleMessage(request, env, path, body) {
+  const sender = await signedBy(request, env, path, body);
+  const now = Date.now();
+  const input = parse(body);
+  const deliverAt = Number(input.deliverAt);
+  if (!Number.isSafeInteger(deliverAt) || deliverAt > now + maxScheduleAheadMs) throw new Refusal(400, "Pick a time within a year.");
+  const { id, to, message } = await checkedMessage(env, sender, input, now);
+  const existing = await env.DB.prepare("SELECT sender, deliver_at FROM messages WHERE id = ?").bind(id).first();
+  if (existing && (existing.sender !== sender || !(existing.deliver_at > now))) throw new Refusal(409, "That message was already sent.");
+  if (!existing) {
+    const scheduled = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND deliver_at > ?").bind(sender, now).first();
+    if (scheduled.n >= maxScheduledPerSender) throw new Refusal(429, `You can schedule up to ${maxScheduledPerSender} messages.`);
+  }
+  await env.DB.prepare(
+    "INSERT INTO messages (id, recipient, sender, body, created_at, deliver_at) VALUES (?, ?, ?, ?, ?, ?) "
+    + "ON CONFLICT (id) DO UPDATE SET recipient = excluded.recipient, body = excluded.body, deliver_at = excluded.deliver_at",
+  ).bind(id, to, sender, message, now, Math.max(deliverAt, now)).run();
+  return json({ ok: true });
+}
+
+// Takes back scheduled messages whose time hasn't come; answers which ones it took back.
+async function cancelScheduled(request, env, path, body) {
+  const sender = await signedBy(request, env, path, body);
+  const { ids: list } = parse(body);
+  const ids = Array.isArray(list) ? list.slice(0, 200).map((id) => text(id, 64)) : [];
+  if (ids.length === 0) return json({ cancelled: [] });
+  const now = Date.now();
+  const marks = ids.map(() => "?").join(",");
+  const { results } = await env.DB.prepare(`SELECT id FROM messages WHERE sender = ? AND deliver_at > ? AND id IN (${marks})`)
+    .bind(sender, now, ...ids).all();
+  const cancelled = results.map((r) => r.id);
+  if (cancelled.length) {
+    await env.DB.prepare(`DELETE FROM messages WHERE sender = ? AND id IN (${cancelled.map(() => "?").join(",")})`)
+      .bind(sender, ...cancelled).run();
+  }
+  return json({ cancelled });
+}
+
 async function waitingMessages(request, env, path) {
   const me = await signedBy(request, env, path, "");
   const { results } = await env.DB.prepare(
-    "SELECT id, sender, body, created_at FROM messages WHERE recipient = ? ORDER BY created_at LIMIT 200",
-  ).bind(me).all();
+    "SELECT id, sender, body, COALESCE(deliver_at, created_at) AS at FROM messages "
+    + "WHERE recipient = ? AND (deliver_at IS NULL OR deliver_at <= ?) ORDER BY at LIMIT 200",
+  ).bind(me, Date.now()).all();
   return json({
-    messages: results.map((m) => ({ id: m.id, from: m.sender, body: m.body, at: m.created_at })),
+    messages: results.map((m) => ({ id: m.id, from: m.sender, body: m.body, at: m.at })),
     relations: await relations(env, me),
   });
 }
@@ -885,8 +936,8 @@ async function confirmMessages(request, env, path, body) {
   const { ids: list } = parse(body);
   const ids = Array.isArray(list) ? list.slice(0, 200).map((id) => text(id, 64)) : [];
   if (ids.length) {
-    await env.DB.prepare(`DELETE FROM messages WHERE recipient = ? AND id IN (${ids.map(() => "?").join(",")})`)
-      .bind(me, ...ids).run();
+    await env.DB.prepare(`DELETE FROM messages WHERE recipient = ? AND (deliver_at IS NULL OR deliver_at <= ?) AND id IN (${ids.map(() => "?").join(",")})`)
+      .bind(me, Date.now(), ...ids).run();
   }
   return json({ ok: true });
 }

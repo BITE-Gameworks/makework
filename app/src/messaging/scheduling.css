@@ -1,0 +1,67 @@
+.schedule-picker {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  min-width: 260px;
+}
+
+.schedule-picker .mw-menu-item {
+  justify-content: space-between;
+  gap: var(--mw-margin);
+}
+
+.schedule-custom {
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+  padding-top: calc(var(--mw-margin) / 2);
+  border-top: 1px solid var(--mw-light);
+}
+
+.schedule-custom .mw-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.schedule-picker .hint {
+  margin: 0;
+  max-width: 260px;
+}
+
+.scheduled-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  margin: 0 0 calc(var(--mw-margin) / 2);
+  padding: 0;
+  list-style: none;
+}
+
+.scheduled-item {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  padding: 2px 4px 2px calc(var(--mw-margin) / 2);
+  background: var(--mw-dark);
+}
+
+.scheduled-when {
+  flex: none;
+  font-weight: 600;
+}
+
+.scheduled-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scheduled-error {
+  flex: none;
+}
+
+.scheduled-item .icon-button {
+  width: 22px;
+  height: 22px;
+}

@@ -16,7 +16,10 @@ export type TaskActions = ReturnType<typeof taskActions>;
 // beforeMove lets the board measure cards first, so moves (also undone ones) slide. Board objects are live and
 // change after each step, so anything undo needs is copied when the step is made. With autoAssign on, new tasks
 // and tasks with nobody assigned moved into a done column get the signed-in user as assignee, in the same undo step.
-export function taskActions(ctx: ChannelContext, board: Board, run: Run, beforeMove: () => void, autoAssign: () => boolean) {
+// onFinished hears of a task moved into a done column or an issue set to resolved, after the step worked.
+export function taskActions(
+  ctx: ChannelContext, board: Board, run: Run, beforeMove: () => void, autoAssign: () => boolean, onFinished: (task: Task) => void = () => {},
+) {
   const api = ctx.api;
   const record = <T,>(label: string, icon: string, perform: () => Promise<T>, steps: (result: T) => Steps) =>
     run(async () => {
@@ -71,7 +74,10 @@ export function taskActions(ctx: ChannelContext, board: Board, run: Run, beforeM
           if (assign) await assignTask(api, id, me, false);
         },
         redo: perform,
-      }));
+      })).then((ok) => {
+        if (ok && finishing) onFinished(task);
+        return ok;
+      });
     },
     add(title: string, columnId: number) {
       const me = autoAssign() ? ctx.users.me() : null;
@@ -107,7 +113,37 @@ export function taskActions(ctx: ChannelContext, board: Board, run: Run, beforeM
       const id = task.id;
       const old = task.status;
       if (old === status) return Promise.resolve();
-      return simple(`Set ${quote(task.title)} to ${statusLabel(status)}`, "forward", () => setStatus(api, id, status), () => setStatus(api, id, old));
+      return simple(`Set ${quote(task.title)} to ${statusLabel(status)}`, "forward", () => setStatus(api, id, status), () => setStatus(api, id, old))
+        .then((ok) => {
+          if (ok && status === "resolved") onFinished(task);
+          return ok;
+        });
+    },
+    // Moves tasks into the done column and resolves issues, as one undo step.
+    finishAll(tasks: Task[], doneColumnId: number | null) {
+      const items = tasks
+        .filter((t) => t.kind === "issue" || doneColumnId !== null)
+        .map((t) => ({ id: t.id, kind: t.kind, column: t.columnId, before: t.kind === "task" ? nextIn(t) : null, status: t.status }));
+      if (items.length === 0) return Promise.resolve(true);
+      let archived: number[] = [];
+      const perform = async () => {
+        archived = [];
+        for (const item of items) {
+          if (item.kind === "issue") await setStatus(api, item.id, "resolved");
+          else archived.push(...await moveTo(item.id, doneColumnId!, null));
+        }
+      };
+      const label = items.length === 1 ? `Finish ${quote(tasks[0].title)}` : `Finish ${items.length} dependencies`;
+      return record(label, "check", perform, () => ({
+        undo: async () => {
+          await unarchive(archived);
+          for (const item of [...items].reverse()) {
+            if (item.kind === "issue") await setStatus(api, item.id, item.status);
+            else await moveTo(item.id, item.column, item.before);
+          }
+        },
+        redo: perform,
+      }));
     },
     setSeverity(task: Task, severity: Severity) {
       const id = task.id;

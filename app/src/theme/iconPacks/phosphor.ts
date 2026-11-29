@@ -107,6 +107,7 @@ import i_sort_up from "@phosphor-icons/core/assets/light/arrow-up-light.svg?raw"
 import i_sort_down from "@phosphor-icons/core/assets/light/arrow-down-light.svg?raw";
 import i_undo from "@phosphor-icons/core/assets/light/arrow-counter-clockwise-light.svg?raw";
 import i_history from "@phosphor-icons/core/assets/light/clock-counter-clockwise-light.svg?raw";
+import i_schedule from "@phosphor-icons/core/assets/light/clock-light.svg?raw";
 import i_archive from "@phosphor-icons/core/assets/light/archive-light.svg?raw";
 import i_pin from "@phosphor-icons/core/assets/light/push-pin-light.svg?raw";
 import i_play from "@phosphor-icons/core/assets/light/play-light.svg?raw";
@@ -287,6 +288,7 @@ const loaded: Record<string, string> = {
   "undo": i_undo,
   "redo": i_rotate,
   "history": i_history,
+  "schedule": i_schedule,
   "archive": i_archive,
   "pin": i_pin,
   "play": i_play,

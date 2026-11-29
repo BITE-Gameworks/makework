@@ -39,6 +39,26 @@ export function timeUntil(iso: string | null | undefined): string {
   return "now";
 }
 
+// A time as a datetime-local field holds it, in local time.
+export const localDateTimeInput = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+// "Today 14:30", "Tomorrow 09:00", "Mon 3 Dec 09:00", with the year when it isn't this one.
+export function formatWhen(ms: number): string {
+  const at = new Date(ms);
+  const time = at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = new Date(at);
+  day.setHours(0, 0, 0, 0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  if (days === 0) return `Today ${time}`;
+  if (days === 1) return `Tomorrow ${time}`;
+  const date = at.toLocaleDateString(undefined, {
+    weekday: "short", day: "numeric", month: "short", ...(at.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}),
+  });
+  return `${date} ${time}`;
+}
+
 export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   // The unit is chosen by the value as shown (rounded), so 1023.7 KB reads "1.0 MB", never "1024 KB".
