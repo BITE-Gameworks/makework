@@ -188,6 +188,11 @@ export function toggleLocked(ed: Editor, ids = ed.topSelected()) {
   if (lock) ed.select(ed.selected().filter((id) => !ids.includes(id)));
 }
 
+export function toggleMask(ed: Editor, ids = ed.topSelected()) {
+  const mask = ids.some((id) => !ed.node(id)!.props.mask);
+  ed.update(propsChanges(ed, () => ({ mask }), ids), mask ? "Use as mask" : "Stop masking", "design-clip");
+}
+
 // Adds copies on top. Page-level frames go to the right of all others, everything else lands in place.
 export async function duplicate(ed: Editor) {
   const ids = ed.topSelected();
@@ -215,8 +220,8 @@ export async function paste(ed: Editor, text: string): Promise<boolean> {
   return true;
 }
 
-// Layers from another app (a Figma copy, in page coordinates there): centered in the selected frame, else at `at`.
-export async function pasteForeign(ed: Editor, nodes: NewNode[], at: Point, source: string) {
+// Layers from another app (in page coordinates there): centered in the selected frame, else at `at`.
+export async function pasteForeign(ed: Editor, nodes: NewNode[], at: Point) {
   const sel = ed.topSelected();
   const frame = sel.length === 1 && ed.node(sel[0])!.kind === "frame" ? sel[0] : null;
   const box = frame !== null ? ed.worldBounds(frame) : null;
@@ -227,7 +232,7 @@ export async function pasteForeign(ed: Editor, nodes: NewNode[], at: Point, sour
   const right = Math.max(...tops.map((n) => n.x + n.width));
   const bottom = Math.max(...tops.map((n) => n.y + n.height));
   const offset = { x: target.x - (left + right) / 2, y: target.y - (top + bottom) / 2 };
-  await pasteNodes(ed, nodes, frame, offset, `Paste ${layers(tops.length)} from ${source}`);
+  await pasteNodes(ed, nodes, frame, offset, `Paste ${layers(tops.length)}`);
 }
 
 async function pasteNodes(ed: Editor, nodes: ReturnType<typeof serialize>, parent: number | null, offset: Point, label: string) {

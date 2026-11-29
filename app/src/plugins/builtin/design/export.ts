@@ -4,7 +4,7 @@ import { contentBlob, isLocal } from "../../../core/content";
 import { saveExports, svgFile } from "../canvas/export";
 import type { Editor } from "./editor";
 import { boundsOf, cornersOf, svgGradient, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve } from "./model";
-import { effectFilter, fontStyle, outlinePath, tintedSvg } from "./render";
+import { dashArray, effectFilter, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -133,17 +133,35 @@ class SvgWriter {
       out.push(`<image href="data:image/svg+xml;base64,${utf8Base64(tintedSvg(n, this.ed.resolve))}" width="${num(n.width)}" height="${num(n.height)}"${clip}/>`);
     if (n.kind === "text") out.push(this.text(n));
     if (n.kind === "frame" || n.kind === "group") {
+      // Layers above a mask are drawn inside its clip, up to the next mask.
       const kids: string[] = [];
+      let run: string[] = [];
+      let masked = "";
+      const endRun = () => {
+        kids.push(masked ? `<g${masked}>${run.join("")}</g>` : run.join(""));
+        run = [];
+      };
       for (const c of this.ed.children(id)) {
         const k = this.ed.node(c)!;
-        kids.push(await this.node(c, `translate(${num(k.x + k.width / 2)} ${num(k.y + k.height / 2)}) rotate(${num(k.rotation)}) translate(${num(-k.width / 2)} ${num(-k.height / 2)})`));
+        if (k.props.mask && k.props.visible) {
+          endRun();
+          const mid = this.id("mask");
+          const shape = maskShape(k);
+          this.defs.push(`<clipPath id="${mid}"><path d="${shape.d}" transform="${shape.transform}"/></clipPath>`);
+          masked = ` clip-path="url(#${mid})"`;
+          continue;
+        }
+        run.push(await this.node(c, `translate(${num(k.x + k.width / 2)} ${num(k.y + k.height / 2)}) rotate(${num(k.rotation)}) translate(${num(-k.width / 2)} ${num(-k.height / 2)})`));
       }
+      endRun();
       out.push(`<g${clip}>${kids.join("")}</g>`);
     }
     if (n.kind !== "text" && n.kind !== "group")
       for (const s of [...p.strokes].reverse().filter((s) => s.visible && s.width > 0)) {
         const offset = n.kind === "line" || s.align === "center" ? 0 : s.align === "inside" ? -s.width / 2 : s.width / 2;
-        out.push(`<path d="${outlinePath(n, offset)}" fill="none" ${this.paint(s.color, s.ref, s.opacity, "stroke")} stroke-width="${num(s.width)}"/>`);
+        const dash = dashArray(s);
+        out.push(`<path d="${outlinePath(n, offset)}" fill="none" ${this.paint(s.color, s.ref, s.opacity, "stroke")} stroke-width="${num(s.width)}"`
+          + `${dash ? ` stroke-dasharray="${dash}"` : ""}${s.cap && s.cap !== "butt" ? ` stroke-linecap="${s.cap}"` : ""}/>`);
       }
     const opacity = p.opacity < 1 ? ` opacity="${num(p.opacity)}"` : "";
     return `<g transform="${transform}"${opacity}${this.filter(p.effects)}>${out.join("")}</g>`;

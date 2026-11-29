@@ -1,6 +1,6 @@
 import type { JSX } from "solid-js";
 import { pathData, scaledPaths } from "./vector";
-import { attributeText, cornerSizes, cssColor, cssGradient, type DesignNode, type Effect, type Props, type Resolve, type Stroke, type TextStyle } from "./model";
+import { attributeText, cornerSizes, cssColor, cssGradient, type DesignNode, type Effect, type Props, type Resolve, type Stroke, type StrokeCap, type TextStyle } from "./model";
 
 const fallbackFonts = "sans-serif";
 
@@ -166,15 +166,46 @@ export function outlinePath(n: DesignNode, d: number): string {
   ].join(" ");
 }
 
+// SVG's matrix(a b c d e f): x' = a x + c y + e, y' = b x + d y + f.
+type Affine = [number, number, number, number, number, number];
+
+// A layer's own coordinates to its parent's: its box turned around its center.
+function placementOf(n: DesignNode): Affine {
+  const r = (n.rotation * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(r), Math.sin(r)];
+  const [cx, cy] = [n.x + n.width / 2, n.y + n.height / 2];
+  return [cos, sin, -sin, cos, cx - cos * n.width / 2 + sin * n.height / 2, cy - sin * n.width / 2 - cos * n.height / 2];
+}
+
+function multiply([a, b, c, d, e, f]: Affine, [g, h, i, j, k, l]: Affine): Affine {
+  return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+}
+
+function invert([a, b, c, d, e, f]: Affine): Affine {
+  const det = a * d - b * c || 1;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+}
+
+const matrixText = (m: Affine) => `matrix(${m.map((v) => Math.round(v * 1e6) / 1e6).join(" ")})`;
+
+// A mask's outline and where it sits, in the coordinates of a layer it clips, or of their parent without one.
+export function maskShape(mask: DesignNode, layer?: DesignNode): { d: string; transform: string } {
+  const place = placementOf(mask);
+  return { d: outlinePath(mask, 0), transform: matrixText(layer ? multiply(invert(placementOf(layer)), place) : place) };
+}
+
 // A path layer's outline at its box size; path strokes always sit on the center.
 export const vectorPath = (n: DesignNode) => (n.props.vector ? pathData(scaledPaths(n.props.vector, n.width, n.height)) : "");
 
 // Strokes drawn top first: the first in the list ends up on top.
-export function strokePaths(n: DesignNode, resolve: Resolve): { d: string; stroke: string; width: number }[] {
+export function strokePaths(n: DesignNode, resolve: Resolve): { d: string; stroke: string; width: number; dash?: string; cap: StrokeCap }[] {
   if (n.kind === "text" || n.kind === "group") return [];
   return n.props.strokes.filter((s) => s.visible && s.width > 0).reverse()
-    .map((s) => ({ d: outlinePath(n, offsetOf(s, n.kind)), stroke: cssColor(s, resolve), width: s.width }));
+    .map((s) => ({ d: outlinePath(n, offsetOf(s, n.kind)), stroke: cssColor(s, resolve), width: s.width, dash: dashArray(s), cap: s.cap ?? "butt" }));
 }
+
+// SVG's stroke-dasharray for a stroke; undefined when it is solid.
+export const dashArray = (s: Stroke) => (s.dash?.length ? s.dash.join(" ") : undefined);
 
 // The size text takes with these props: its natural width, or wrapped at `width`.
 export function measureText(props: Props, width?: number): { width: number; height: number } {

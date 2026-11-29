@@ -18,8 +18,8 @@ import {
   apply, boxAt, boundsOf, cornersOf, cssColor, defaultProps, svgGradient, inkFor, invert, kindLabels, solid, stroke, localTransform, normalizeAngle,
   rotate, type Change, type DesignNode, type NodeKind, type Point, type Rect, type Resolve, type Rigid,
 } from "./model";
-import { backgroundBlurs, boxStyle, cornerStyle, effectFilter, fillStyle, measureText, strokePaths, textBoxStyle, textStyle, tintedSvg, vectorPath } from "./render";
-import { fitPaths, mapPaths, pathData, scaledPaths, simplify, smoothThrough, type Anchor, type SubPath } from "./vector";
+import { backgroundBlurs, boxStyle, cornerStyle, dashArray, effectFilter, fillStyle, maskShape, measureText, strokePaths, textBoxStyle, textStyle, tintedSvg, vectorPath } from "./render";
+import { fitPaths, mapPaths, pathData, scaledPaths, scaleOf, simplify, smoothThrough, type Anchor, type SubPath } from "./vector";
 
 const snapPx = 6;
 const dragPx = 3;
@@ -40,6 +40,8 @@ type Gesture =
   | { kind: "anchor"; id: number; part: AnchorPart; path: number; index: number; from: Snapshot; paths: SubPath[]; world: Rigid };
 
 type AnchorPart = "point" | "in" | "out";
+
+const viewSettleMs = 150;
 
 export interface CanvasControls {
   fit(rects?: Rect[]): void;
@@ -85,6 +87,21 @@ export default function Canvas(props: {
   const [closing, setClosing] = createSignal(false);
 
   const view = ed.view;
+  // While the view pans or zooms, the page is its own compositor layer: the drawn layers move and scale as a picture
+  // instead of being painted again every frame, and are painted sharp at the new zoom once the view rests. Hit areas
+  // and outlines that keep their screen size read --zoom, which restyles every layer, so it also changes only then.
+  const [settledZoom, setSettledZoom] = createSignal(view().zoom);
+  const [viewMoving, setViewMoving] = createSignal(false);
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  createEffect(on(view, (v) => {
+    setViewMoving(true);
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      setViewMoving(false);
+      setSettledZoom(v.zoom);
+    }, viewSettleMs);
+  }, { defer: true }));
+  onCleanup(() => clearTimeout(settleTimer));
   const local = (e: { clientX: number; clientY: number }): Point => {
     const r = board.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -902,8 +919,8 @@ export default function Canvas(props: {
         setDropping(false);
         props.onFiles([...e.dataTransfer.files], toWorld(local(e)));
       }}>
-      <div class="design-canvas" classList={{ animating: animating() }}
-        style={{ transform: `translate(${view().x}px, ${view().y}px) scale(${view().zoom})`, "--zoom": view().zoom }}>
+      <div class="design-canvas" classList={{ animating: animating(), moving: viewMoving() || animating() }}
+        style={{ transform: `translate(${view().x}px, ${view().y}px) scale(${view().zoom})`, "--zoom": settledZoom() }}>
         <For each={ed.children(null)}>{(id) => <NodeView editor={ed} id={id} onFinishText={finishText} />}</For>
       </div>
 
@@ -1091,11 +1108,35 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
     return node?.kind === "group" ? effectFilter(node.props.effects, ed.resolve, filterId) : null;
   });
   const childBackdrop = () => [...(props.backdrop ?? []), ...(n()?.kind === "group" ? backgroundBlurs(n()!) : [])];
+  const maskId = createUniqueId();
+  const clippedBy = createMemo(() => {
+    const mask = ed.node(ed.maskOf(props.id));
+    return mask && n() ? maskShape(mask, n()!) : null;
+  });
+  // A vector is drawn at its own size once and stretched to its box, so resizing changes one transform instead of
+  // every point. Gradients depend on the box, so a gradient fill is drawn at the box size.
+  const vector = createMemo(() => (n()?.kind === "path" ? n()!.props.vector : null));
+  const nativePath = createMemo(() => (vector() ? pathData(vector()!.paths) : ""));
+  const stretch = () => {
+    const s = scaleOf(vector()!, n()!.width, n()!.height);
+    return `scale(${s.x} ${s.y})`;
+  };
+  const path = createMemo(() => (n()?.props.fills.some((f) => f.visible && f.gradient) ? vectorPath(n()!) : ""));
+  const pathStrokes = createMemo(() => (n()?.kind === "path" ? n()!.props.strokes.filter((st) => st.visible && st.width > 0).reverse() : []));
+  const strokes = createMemo(() => (n() && n()!.kind !== "path" ? strokePaths(n()!, ed.resolve) : []));
+  const fills = createMemo(() => [...(n()?.props.fills ?? [])].reverse().filter((f) => f.visible));
   return (
     <Show when={n()}>
       {(node) => (
-        <div class={`design-node ${node().kind}`} data-node={props.id} classList={{ editing: ed.editing() === props.id }}
-          style={boxStyle(node(), ed.resolve, groupFilter() ? filterId : undefined)}>
+        <div class={`design-node ${node().kind}`} data-node={props.id} classList={{ editing: ed.editing() === props.id, mask: node().props.mask }}
+          style={{ ...boxStyle(node(), ed.resolve, groupFilter() ? filterId : undefined), "clip-path": clippedBy() ? `url(#${maskId})` : undefined }}>
+          <Show when={clippedBy()}>
+            {(shape) => (
+              <svg class="design-filter" width="0" height="0" aria-hidden="true">
+                <defs><clipPath id={maskId} clipPathUnits="userSpaceOnUse"><path d={shape().d} transform={shape().transform} /></clipPath></defs>
+              </svg>
+            )}
+          </Show>
           <Show when={groupFilter()}>
             {(filter) => <svg class="design-filter" width="0" height="0" aria-hidden="true"><defs innerHTML={filter()} /></svg>}
           </Show>
@@ -1112,17 +1153,25 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
           </Show>
           <Show when={node().kind === "path"}>
             <svg class="design-path" width={Math.max(1, node().width)} height={Math.max(1, node().height)} aria-hidden="true">
-              <For each={[...node().props.fills].reverse().filter((f) => f.visible)}>
+              <For each={fills()}>
                 {(f, i) => (
-                  <Show when={f.gradient} fallback={<path d={vectorPath(node())} fill={cssColor(f, ed.resolve)} />}>
+                  <Show when={f.gradient} fallback={<g transform={stretch()}><path d={nativePath()} fill={cssColor(f, ed.resolve)} /></g>}>
                     {(g) => <>
                       <defs innerHTML={svgGradient(g(), `${filterId}-g${i()}`, node().width, node().height, f.opacity)} />
-                      <path d={vectorPath(node())} fill={`url(#${filterId}-g${i()})`} />
+                      <path d={path()} fill={`url(#${filterId}-g${i()})`} />
                     </>}
                   </Show>
                 )}
               </For>
-              <path class="design-path-hit" d={vectorPath(node())} />
+              <g transform={stretch()}>
+                <For each={pathStrokes()}>
+                  {(st) => (
+                    <path d={nativePath()} fill="none" stroke={cssColor(st, ed.resolve)} stroke-width={st.width} vector-effect="non-scaling-stroke"
+                      stroke-dasharray={dashArray(st)} stroke-linecap={st.cap ?? "butt"} />
+                  )}
+                </For>
+                <path class="design-path-hit" d={nativePath()} vector-effect="non-scaling-stroke" />
+              </g>
             </svg>
           </Show>
           <Show when={node().kind === "text"}>
@@ -1142,10 +1191,10 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
               </For>
             </div>
           </Show>
-          <Show when={strokePaths(node(), ed.resolve).length > 0}>
+          <Show when={strokes().length > 0}>
             <svg class="design-strokes" width={node().width} height={Math.max(1, node().height)} aria-hidden="true">
-              <For each={strokePaths(node(), ed.resolve)}>
-                {(path) => <path d={path.d} fill="none" stroke={path.stroke} stroke-width={path.width} />}
+              <For each={strokes()}>
+                {(path) => <path d={path.d} fill="none" stroke={path.stroke} stroke-width={path.width} stroke-dasharray={path.dash} stroke-linecap={path.cap} />}
               </For>
             </svg>
           </Show>

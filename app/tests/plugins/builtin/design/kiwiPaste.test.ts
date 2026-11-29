@@ -1,9 +1,9 @@
 import { deflateSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { commandPaths, figmaClipboard, networkPaths } from "../../../../src/plugins/builtin/design/figma";
+import { commandPaths, networkPaths, pastedLayers } from "../../../../src/plugins/builtin/design/kiwiPaste";
 import { decodeMessage, decodeSchema } from "../../../../src/plugins/builtin/design/kiwi";
 
-// A kiwi writer, just enough to build what Figma puts on the clipboard.
+// A kiwi writer, just enough to build what a design app puts on the clipboard.
 class Writer {
   bytes: number[] = [];
   byte(v: number) { this.bytes.push(v & 255); }
@@ -34,7 +34,7 @@ type Def = { name: string; kind: 0 | 1 | 2; fields: FieldDef[] | string[] };
 
 const defs: Def[] = [
   { name: "NodeType", kind: 0, fields: ["NONE", "DOCUMENT", "CANVAS", "GROUP", "FRAME", "VECTOR", "RECTANGLE", "TEXT"] },
-  { name: "PaintType", kind: 0, fields: ["SOLID", "GRADIENT_LINEAR"] },
+  { name: "PaintType", kind: 0, fields: ["SOLID", "GRADIENT_LINEAR", "IMAGE"] },
   { name: "GUID", kind: 1, fields: [["sessionID", "uint"], ["localID", "uint"]] },
   { name: "Color", kind: 1, fields: [["r", "float"], ["g", "float"], ["b", "float"], ["a", "float"]] },
   { name: "Vector", kind: 1, fields: [["x", "float"], ["y", "float"]] },
@@ -49,7 +49,7 @@ const defs: Def[] = [
     name: "NodeChange", kind: 2, fields: [
       ["guid", "GUID"], ["parentIndex", "ParentIndex"], ["type", "NodeType"], ["name", "string"], ["size", "Vector"],
       ["transform", "Matrix"], ["fillPaints", "Paint", true], ["cornerRadius", "float"], ["textData", "TextData"],
-      ["fontSize", "float"], ["fontName", "FontName"], ["vectorData", "VectorData"], ["internalOnly", "bool"],
+      ["fontSize", "float"], ["fontName", "FontName"], ["vectorData", "VectorData"], ["internalOnly", "bool"], ["mask", "bool"],
     ],
   },
   { name: "Message", kind: 2, fields: [["nodeChanges", "NodeChange", true], ["blobs", "Blob", true]] },
@@ -127,8 +127,8 @@ describe("kiwi", () => {
   });
 });
 
-describe("pasting from Figma", () => {
-  it("turns a frame with a rectangle and a text into layers", () => {
+describe("pasting layers from another design app", () => {
+  it("turns a frame with a rectangle and a text into layers", async () => {
     const html = clipboardHtml({
       nodeChanges: [
         { guid: guid(0), type: "DOCUMENT", name: "Document" },
@@ -140,7 +140,7 @@ describe("pasting from Figma", () => {
       ],
       blobs: [],
     });
-    const nodes = figmaClipboard(html)!;
+    const nodes = (await pastedLayers(html))!;
     expect(nodes.map((n) => [n.kind, n.name, n.parent_ref !== undefined, n.z])).toEqual([
       ["frame", "Card", false, 1], ["rect", "Box", true, 1], ["text", "Title", true, 2],
     ]);
@@ -151,7 +151,7 @@ describe("pasting from Figma", () => {
     expect(nodes[2].props).toMatchObject({ text: "Hello", textStyle: { family: "Roboto", size: 18, weight: 700, italic: true } });
   });
 
-  it("leaves out layers on Figma's hidden page of components", () => {
+  it("leaves out layers on the source's hidden page of components", async () => {
     const html = clipboardHtml({
       nodeChanges: [
         { guid: guid(1), type: "CANVAS", name: "Internal", internalOnly: true },
@@ -161,11 +161,54 @@ describe("pasting from Figma", () => {
       ],
       blobs: [],
     });
-    expect(figmaClipboard(html)!.map((n) => n.name)).toEqual(["Shown"]);
+    expect((await pastedLayers(html))!.map((n) => n.name)).toEqual(["Shown"]);
   });
 
-  it("is not a Figma copy without its buffer", () => {
-    expect(figmaClipboard("<p>hello</p>")).toBeNull();
+  it("places a mirrored group's layers where the source shows them", async () => {
+    const mirrored = { m00: -1, m01: 0, m02: 110, m10: 0, m11: 1, m12: 50 };
+    const html = clipboardHtml({
+      nodeChanges: [
+        { guid: guid(1), type: "CANVAS", name: "Page" },
+        { guid: guid(2), parentIndex: { guid: guid(1), position: "!" }, type: "GROUP", name: "Half", size: { x: 10, y: 20 }, transform: mirrored },
+        { guid: guid(3), parentIndex: { guid: guid(2), position: "!" }, type: "RECTANGLE", name: "Part", size: { x: 4, y: 20 }, transform: at(0, 0) },
+      ],
+      blobs: [],
+    });
+    const [group, part] = (await pastedLayers(html))!;
+    // The source shows the group over x 100 to 110, and the part at its right edge (x 106 to 110).
+    expect(group).toMatchObject({ x: 100, y: 50, width: 10, height: 20 });
+    expect(Math.abs(group.rotation!)).toBeCloseTo(180);
+    const corner = { x: group.x + group.width - part.x - part.width, y: group.y + group.height - part.y - part.height };
+    expect(corner.x).toBeCloseTo(106);
+    expect(corner.y).toBeCloseTo(50);
+  });
+
+  it("keeps masks", async () => {
+    const html = clipboardHtml({
+      nodeChanges: [
+        { guid: guid(1), type: "CANVAS", name: "Page" },
+        { guid: guid(2), parentIndex: { guid: guid(1), position: "!" }, type: "RECTANGLE", name: "Shape", size: { x: 10, y: 10 }, transform: at(0, 0), mask: true },
+        { guid: guid(3), parentIndex: { guid: guid(1), position: "\"" }, type: "RECTANGLE", name: "Content", size: { x: 20, y: 20 }, transform: at(0, 0) },
+      ],
+      blobs: [],
+    });
+    expect((await pastedLayers(html))!.map((n) => [n.name, n.props.mask])).toEqual([["Shape", true], ["Content", false]]);
+  });
+
+  it("turns image fills into placeholders", async () => {
+    const html = clipboardHtml({
+      nodeChanges: [
+        { guid: guid(1), type: "CANVAS", name: "Page" },
+        { guid: guid(2), parentIndex: { guid: guid(1), position: "!" }, type: "RECTANGLE", name: "Photo", size: { x: 30, y: 20 },
+          transform: at(0, 0), fillPaints: [{ type: "IMAGE", opacity: 1, visible: true }] },
+      ],
+      blobs: [],
+    });
+    expect((await pastedLayers(html))![0].props.fills).toHaveLength(1);
+  });
+
+  it("is not a copy of layers without its buffer", async () => {
+    expect(await pastedLayers("<p>hello</p>")).toBeNull();
   });
 });
 
@@ -176,7 +219,7 @@ const floats = (command: number, ...values: number[]) => {
   return [...out];
 };
 
-describe("Figma geometry", () => {
+describe("pasted geometry", () => {
   it("reads commands into closed paths with cubic handles", () => {
     const blob = Uint8Array.from([...floats(1, 0, 0), ...floats(2, 10, 0), ...floats(3, 10, 10, 0, 10), ...floats(2, 0, 0), 0]);
     const [path] = commandPaths(blob);

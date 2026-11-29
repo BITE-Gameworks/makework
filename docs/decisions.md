@@ -318,10 +318,20 @@ signed by its author. A commit signed ahead and held by a node could be passed o
 that would need ledger changes. Scheduled chat messages wait on the sender's device and are posted when due, or when the
 app next runs. Scheduled messages are text only, since attachments stream from the sender's device.
 
-## 0039 Figma copies are read with a schema interpreter
+## 0039 Copied design layers are read with a schema interpreter
 
-Figma copies layers as a "fig-kiwi" buffer in the clipboard's HTML: a kiwi schema and a message, each compressed with
-deflate or zstd (`fzstd`). The kiwi library decodes by compiling the schema with `new Function`, which the CSP blocks,
-so `design/kiwi.ts` interprets the schema instead. Layers map onto the design model (`design/figma.ts`); vector
-networks become editable paths, booleans, stars and polygons their outline. Images aren't in the copy and stay out,
-instances show their component when it was copied along, and per-character text styles take the layer's own.
+Layers copied in other design apps come as a "fig-kiwi" buffer in the clipboard's HTML: a kiwi schema and a message,
+each compressed with deflate or zstd (`fzstd`). The kiwi library decodes by compiling the schema with `new Function`,
+which the CSP blocks, so `design/kiwi.ts` interprets the schema instead. Layers map onto the design model
+(`design/kiwiPaste.ts`); vector networks become editable paths. Images aren't in the copy: an image fill comes in as a
+flat placeholder. The copy's metadata links to the source app's storage, but that is an undocumented internal path,
+so the app doesn't fetch from it. Layers are placed from their transforms on the source page, so a mirrored group
+mirrors the vectors inside it (the design model has no mirrored groups). Masks stay masks: a layer with `mask` hides
+itself and clips the visible layers above it in its frame or group, up to the next mask (drawn with a clip path on
+each clipped layer, so the layer tree keeps its shape). The copy has no outlines for booleans, only their parts, so
+`design/kiwiShapes.ts` combines them with Paper.js, which keeps curves exact and editable; it is loaded only for copies
+with booleans. Rejected: `polygon-clipping` (smaller, but curves become many short lines). A part with a stroke and no
+fill takes part with its stroke's area; Paper.js can't outline strokes, so `strokeShape` builds it from the flattened
+path (dashes, caps and inside or outside strokes included), which makes those results dense point paths. Dashed
+strokes and round or square caps are kept on strokes (`dash`, `cap`). Polygons and stars are built from their point
+count. Instances show their component when it was copied along, and per-character text styles take the layer's own.

@@ -349,7 +349,7 @@ A property or field changed on an instance or a layer in it; it no longer follow
 **variant set**:
 A frame holding main components that are variants of one component, each named by its properties
 ("State=Hover, Size=Large"). An instance of one picks another by those properties.
-_Avoid_: component set (Figma's name), states
+_Avoid_: component set, states
 
 **constraints**:
 Where a layer goes when its frame is resized: kept to a side, both sides, centered, or scaled.

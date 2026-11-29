@@ -29,17 +29,45 @@ export async function listNodes(api: PluginClient, channelId: number): Promise<D
 export const createNodes = (api: PluginClient, channelId: number) =>
   createLive<DesignNode[]>(api, [], () => channelId, () => listNodes(api, channelId));
 
+// The plugin takes at most this many layers per call (system/design.ts `maxBatch`).
+const batchSize = 500;
+
+function batches<T>(items: T[]): T[][] {
+  const out: T[][] = [];
+  for (let at = 0; at < items.length; at += batchSize) out.push(items.slice(at, at + batchSize));
+  return out;
+}
+
+// In batches: a parent_ref to a layer of an earlier batch becomes that layer's id. Parents come before children.
 export async function addNodes(api: PluginClient, channelId: number, nodes: NewNode[]): Promise<number[]> {
   const rows = nodes.map(({ props, name, ...n }) => ({ ...n, name: encodeEmoji(name), props: propsText(props) }));
-  const { ids } = await api.call<{ ids: number[] }>("add-nodes", { channel_id: channelId, nodes: JSON.stringify(rows) });
+  const added = new Map<string, number>();
+  const ids: number[] = [];
+  for (const batch of batches(rows)) {
+    const inBatch = new Set(batch.flatMap((n) => (n.ref === undefined ? [] : [n.ref])));
+    const sent = batch.map(({ parent_ref, ...n }) => (parent_ref === undefined || inBatch.has(parent_ref)
+      ? { ...n, parent_ref }
+      : { ...n, parent_id: added.get(parent_ref) ?? null }));
+    const result = await api.call<{ ids: number[] }>("add-nodes", { channel_id: channelId, nodes: JSON.stringify(sent) });
+    batch.forEach((n, i) => n.ref !== undefined && added.set(n.ref, result.ids[i]));
+    ids.push(...result.ids);
+  }
   return ids;
 }
 
-export const updateNodes = (api: PluginClient, changes: Map<number, Change>) =>
-  api.call("update-nodes", { changes: JSON.stringify([...changes].map(([id, change]) => ({ id, ...toRow(change) }))) });
+export async function updateNodes(api: PluginClient, changes: Map<number, Change>): Promise<void> {
+  for (const batch of batches([...changes])) {
+    await api.call("update-nodes", { changes: JSON.stringify(batch.map(([id, change]) => ({ id, ...toRow(change) }))) });
+  }
+}
 
-export const removeNodes = (api: PluginClient, ids: number[]) => api.call("remove-nodes", { ids: JSON.stringify(ids) });
-export const restoreNodes = (api: PluginClient, ids: number[]) => api.call("restore-nodes", { ids: JSON.stringify(ids) });
+export async function removeNodes(api: PluginClient, ids: number[]): Promise<void> {
+  for (const batch of batches(ids)) await api.call("remove-nodes", { ids: JSON.stringify(batch) });
+}
+
+export async function restoreNodes(api: PluginClient, ids: number[]): Promise<void> {
+  for (const batch of batches(ids)) await api.call("restore-nodes", { ids: JSON.stringify(batch) });
+}
 
 export interface ColorVar {
   id: number;

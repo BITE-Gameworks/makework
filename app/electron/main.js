@@ -100,7 +100,7 @@ if (!app.commandLine.hasSwitch("log-level")) app.commandLine.appendSwitch("log-l
 // set before the app is ready: Chromium picks it when it starts.
 applyGpuChoice(app.commandLine);
 
-const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-sanitized-write"]);
+const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write"]);
 
 // Sandboxed server UI (iframes) gets nothing; the app's own window gets what voice and chat need.
 function allowed(permission, url, isMainFrame) {

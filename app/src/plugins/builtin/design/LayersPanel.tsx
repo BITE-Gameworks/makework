@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { Icon } from "../../../theme/icons";
+import { createProgressive } from "../../../ui/progressive";
 import { toggleLocked, toggleVisible } from "./actions";
 import { layers, type Editor } from "./editor";
 import { between, nodeIcon } from "./model";
@@ -10,7 +11,8 @@ type Drop = { id: number; where: "above" | "below" | "inside" };
 // The layer tree, top layers first,'s layers list: select, rename, hide, lock, and drag to reorder or nest.
 export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: MouseEvent) => void }) {
   const ed = props.editor;
-  const [collapsed, setCollapsed] = createSignal<Set<number>>(new Set());
+  // Frames and groups start closed, as a pasted document can hold thousands of layers.
+  const [expanded, setExpanded] = createSignal<Set<number>>(new Set());
   const [drop, setDrop] = createSignal<Drop | null>(null);
   const renaming = ed.renaming;
   const setRenaming = ed.setRenaming;
@@ -24,26 +26,30 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
       for (const id of [...ed.children(parent)].reverse()) {
         ids.push(id);
         depth.set(id, d);
-        if (!collapsed().has(id)) walk(id, d + 1);
+        if (expanded().has(id)) walk(id, d + 1);
       }
     };
     walk(null, 0);
     return { ids, depth };
   });
 
+  const shownRows = createProgressive(() => rows().ids, { from: "start", first: 100 });
+
   // Selecting on the canvas opens the frames around the layer and scrolls to it.
   createEffect(() => {
     const sel = ed.selected();
-    const closed = sel.flatMap((id) => ed.ancestors(id)).filter((a) => collapsed().has(a));
-    if (closed.length) setCollapsed(new Set([...collapsed()].filter((id) => !closed.includes(id))));
+    const closed = sel.flatMap((id) => ed.ancestors(id)).filter((a) => !expanded().has(a));
+    if (closed.length) setExpanded(new Set([...expanded(), ...closed]));
     const last = sel.at(-1);
-    if (last !== undefined) queueMicrotask(() => list.querySelector(`[data-layer="${last}"]`)?.scrollIntoView({ block: "nearest" }));
+    if (last === undefined) return;
+    shownRows.reveal(last);
+    queueMicrotask(() => list.querySelector(`[data-layer="${last}"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
   const toggleOpen = (id: number) => {
-    const next = new Set(collapsed());
+    const next = new Set(expanded());
     next.has(id) ? next.delete(id) : next.add(id);
-    setCollapsed(next);
+    setExpanded(next);
   };
 
   const treeStop = createTreeStop(() => rows().ids, () => ed.selected().at(-1));
@@ -103,7 +109,7 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
       <header class="design-section-title"><span>Layers</span></header>
       <Show when={rows().ids.length === 0}><p class="design-hint">No layers yet.</p></Show>
       <div role="tree" aria-label="Layers" aria-multiselectable="true">
-      <For each={rows().ids}>
+      <For each={shownRows.shown()}>
         {(id) => {
           const n = () => ed.node(id)!;
           const hasChildren = () => ed.children(id).length > 0;
@@ -118,7 +124,7 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
                   "drop-inside": drop()?.id === id && drop()!.where === "inside",
                 }}
                 role="treeitem" aria-level={(rows().depth.get(id) ?? 0) + 1} aria-selected={ed.selected().includes(id)}
-                aria-expanded={hasChildren() ? !collapsed().has(id) : undefined}
+                aria-expanded={hasChildren() ? expanded().has(id) : undefined}
                 tabIndex={treeStop.tabIndex(id)} ref={treeRow} onFocus={() => treeStop.focused(id)}
                 onKeyDown={treeKeys({
                   activate: (e) => click(e, id), toggle: () => toggleOpen(id),
@@ -152,8 +158,8 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
                   if (d) finishDrop(d);
                 }}
                 onDragEnd={() => setDrop(null)}>
-                <button class="design-layer-toggle" classList={{ empty: !hasChildren(), open: !collapsed().has(id) }} tabIndex={-1}
-                  aria-label={collapsed().has(id) ? "Expand" : "Collapse"}
+                <button class="design-layer-toggle" classList={{ empty: !hasChildren(), open: expanded().has(id) }} tabIndex={-1}
+                  aria-label={expanded().has(id) ? "Collapse" : "Expand"}
                   onClick={(e) => { e.stopPropagation(); if (hasChildren()) toggleOpen(id); }}>
                   <Icon name="collapsed" size={12} />
                 </button>

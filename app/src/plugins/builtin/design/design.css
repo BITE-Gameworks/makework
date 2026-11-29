@@ -498,6 +498,15 @@
   transform-origin: 0 0;
 }
 
+/* A mask only shapes the layers above it. */
+.design-node.mask {
+  visibility: hidden;
+}
+
+.design-canvas.moving {
+  will-change: transform;
+}
+
 .design-canvas.animating {
   transition: transform calc(var(--mw-duration) * 1.5) var(--mw-ease);
 }
