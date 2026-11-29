@@ -424,8 +424,9 @@ _Avoid_: primary window, host window
 **view window**:
 A window raised for a single tab (desktop only): that tab shows alone, with no workspace or channel bars. It
 connects only to that tab's workspace, and anything pointing at another workspace opens in the main window. Closing
-it closes its tab. Only a channel whose type can stand alone gets one; a voice channel stays in the main window. It
-is never in a call and says nothing about calls to the other members, so a call in the main window goes on as before.
+it closes its tab. Only a channel whose type can stand alone, or a private conversation, gets one; a voice channel
+stays in the main window. A conversation's view window sends and receives through the main window. It is never in a
+call and says nothing about calls to the other members, so a call in the main window goes on as before.
 _Avoid_: popout window, detached tab, popup, secondary window
 
 **terminal window**:
@@ -462,12 +463,32 @@ To decide what a conflict becomes: some lines of either side, both, neither, or 
 can also take one side's version. A merge with conflicts is made only once every one is resolved.
 _Avoid_: fix
 
+**discard** (changes):
+To take uncommitted changes out of the files on this computer, so they are as in the last commit: whole files (new
+ones are deleted) or the changes picked in a file's diff. Undo brings them back until the app closes.
+_Avoid_: revert (that makes a commit), reset, delete
+
 **host connection**:
 A member's named token for a git host (github.com, a GitLab server) on one computer, from MakeWork's GitHub sign-in
 or pasted in; a member can have several per host, and each version control channel uses one of them on that
-computer. Releases are offered only with one that may write to the repository; a MakeWork account signed in with
+computer. Each of its submodules can use another, since one host holds repositories of owners one token can't read;
+a submodule's fetches and pushes never borrow the main repository's. Releases are offered only with one that may write to the repository; a MakeWork account signed in with
 GitHub is not one.
 _Avoid_: login, GitHub account, credentials, saved token
+
+**main repository**:
+The repository a version control channel was connected to, as opposed to the submodules imported with it.
+_Avoid_: root repository, parent repository (a submodule inside another submodule has a parent too)
+
+**submodule**:
+A repository that another repository includes at a path, as git's submodules; a version control channel shows its
+main repository's submodules, at every level, each named by its path from the main repository's root.
+_Avoid_: subrepo, nested repository, child repository
+
+**pinned commit**:
+The commit a repository records for one of its submodules on its default branch: what that submodule is at for
+anyone who checks the repository out.
+_Avoid_: submodule head, recorded sha
 
 **release file**:
 A file attached to a release, built for it or added by hand: an installer, a package, a program or a zip.

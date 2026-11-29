@@ -6,9 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  blame, branches, checkPath, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, graph, listFiles, mergeBranch,
-  mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashDelete, stashList, stashPush, stashRestore, status, switchBranch, withCredentials,
+  blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, graph, listFiles, mergeBranch,
+  mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashDelete, stashList, stashPush, stashRestore, status, attachBranch, prepareSubmodules, submodules, switchBranch, withCredentials,
+  applyPatch, discardFiles, workingDiff,
 } from "../../electron/gitOps.js";
+import { pickedPatch } from "../../src/plugins/builtin/git/diff";
 
 let root: string;
 let env: NodeJS.ProcessEnv;
@@ -36,7 +38,9 @@ async function commitAll(dir: string, message: string) {
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "mw-gitops-"));
   const config = path.join(root, "gitconfig");
-  fs.writeFileSync(config, "[user]\n\tname = Tester\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n");
+  // Git refuses submodules from local folders unless told; the test repositories are all local folders.
+  fs.writeFileSync(config, "[user]\n\tname = Tester\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n"
+    + "[protocol \"file\"]\n\tallow = always\n");
   env = { ...process.env, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1", GIT_SSH_COMMAND: "false" };
   git = createGit({ env });
   remote = path.join(root, "remote.git");
@@ -649,6 +653,88 @@ describe("git safety: stashes", () => {
   });
 });
 
+describe("git safety: discarding changes", () => {
+  const files = (dir: string) => sh(dir, "status", "--porcelain=v1", "--untracked-files=all");
+  const exists = (dir: string, file: string) => fs.existsSync(path.join(dir, file));
+
+  it("takes out only the chosen files' changes, and undo and redo apply the patch it returns", async () => {
+    write(a, "a.txt", "edited\n");
+    fs.rmSync(path.join(a, "b.txt"));
+    write(a, "staged.txt", "new and staged\n");
+    sh(a, "add", "staged.txt");
+    write(a, "dir/new.txt", "brand new\n");
+    write(a, "c.txt", "not chosen\n");
+
+    const result = await discardFiles(git, a, { paths: ["a.txt", "b.txt", "staged.txt", "dir/new.txt"] });
+    expect(result).toMatchObject({ ok: true, files: ["a.txt", "b.txt", "staged.txt", "dir/new.txt"] });
+    expect(read(a, "a.txt")).toBe("a.txt line one\nline two\n");
+    expect(read(a, "b.txt")).toBe("b.txt line one\nline two\n");
+    expect(exists(a, "staged.txt")).toBe(false);
+    expect(exists(a, "dir")).toBe(false);
+    expect(files(a)).toBe("M c.txt");
+
+    // Undo: the changes come back (a staged new file comes back as a new file); redo takes them out again.
+    const { patch } = result as { patch: Uint8Array };
+    await applyPatch(git, a, { patch, reverse: false });
+    expect(read(a, "a.txt")).toBe("edited\n");
+    expect(exists(a, "b.txt")).toBe(false);
+    expect(read(a, "staged.txt")).toBe("new and staged\n");
+    expect(read(a, "dir/new.txt")).toBe("brand new\n");
+    await applyPatch(git, a, { patch, reverse: true });
+    expect(files(a)).toBe("M c.txt");
+  });
+
+  it("discards every change, new files only when asked, and keeps any file's bytes for undo", async () => {
+    const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    fs.writeFileSync(path.join(a, "a.txt"), latin1);
+    write(a, "fresh.txt", "new\n");
+    const kept = await discardFiles(git, a, { includeUntracked: false });
+    expect(kept).toMatchObject({ ok: true, files: ["a.txt"] });
+    expect(files(a)).toBe("?? fresh.txt");
+    expect(await discardFiles(git, a, {})).toMatchObject({ ok: true, files: ["fresh.txt"] });
+    expect(files(a)).toBe("");
+    expect(await discardFiles(git, a, {})).toEqual({ ok: false, reason: "nothing" });
+    await applyPatch(git, a, { patch: (kept as { patch: Uint8Array }).patch });
+    expect(fs.readFileSync(path.join(a, "a.txt"))).toEqual(latin1);
+  });
+
+  it("takes out picked lines only, and refuses a patch the file no longer fits, touching nothing", async () => {
+    write(a, "a.txt", "a.txt line one\nadded\nline two\nalso added\n");
+    const diff = (await workingDiff(git, a, "a.txt")).patch;
+    // 0 hunk, 1 line one, 2 +added, 3 line two, 4 +also added.
+    const patch = pickedPatch(diff, (line) => line === 4)!;
+    await applyPatch(git, a, { patch, reverse: true });
+    expect(read(a, "a.txt")).toBe("a.txt line one\nadded\nline two\n");
+    await applyPatch(git, a, { patch, reverse: false });
+    expect(read(a, "a.txt")).toBe("a.txt line one\nadded\nline two\nalso added\n");
+
+    write(a, "a.txt", "rewritten meanwhile\n");
+    await expect(applyPatch(git, a, { patch, reverse: true })).rejects.toThrow(/changed since/);
+    expect(read(a, "a.txt")).toBe("rewritten meanwhile\n");
+    await expect(applyPatch(git, a, { patch: "", reverse: true })).rejects.toThrow(/no changes/);
+  });
+
+  it("refuses paths outside the folder, an operation in progress, and a branch with no commits", async () => {
+    await expect(discardFiles(git, a, { paths: ["../outside"] })).rejects.toThrow(/Not a file/);
+    await expect(discardFiles(git, a, { paths: ["c.txt"] })).rejects.toThrow(/no changes/);
+
+    sh(a, "switch", "-q", "-c", "other");
+    write(a, "a.txt", "other side\n");
+    await commitAll(a, "Other");
+    sh(a, "switch", "-q", "main");
+    write(a, "a.txt", "main side\n");
+    await commitAll(a, "Main");
+    expect(() => sh(a, "merge", "other")).toThrow();
+    await expect(discardFiles(git, a, {})).rejects.toThrow(/merge is in progress/);
+    await expect(applyPatch(git, a, { patch: "diff --git a/x b/x\n", reverse: true })).rejects.toThrow(/merge is in progress/);
+
+    const empty = path.join(root, "empty");
+    sh(root, "init", "-q", empty);
+    write(empty, "first.txt", "first\n");
+    await expect(discardFiles(git, empty, {})).rejects.toThrow(/no commits yet/);
+  });
+});
+
 describe("MakeWork's own credentials", () => {
   // Another app's connection, as VS Code and credential managers set it up: each leaves a marker if git asks it.
   const otherApps = () => {
@@ -746,6 +832,209 @@ describe("MakeWork's own credentials", () => {
       return { out: "", code: 0, truncated: false };
     }, () => null);
     await expect(fetchRemote(fake, a)).rejects.toThrow(/^\[auth github\.com\] GitHub needs you to sign in/);
+  });
+
+  it("never fetches or pushes submodules with the main repository's token", async () => {
+    sh(a, "config", "submodule.recurse", "true");
+    const networked: string[][] = [];
+    const counting = withCredentials(async (cwd, args, options) => {
+      if (args[0] === "fetch" || args[0] === "push") networked.push(args);
+      return git(cwd, args, options);
+    }, () => null);
+    write(a, "new.txt", "new\n");
+    sh(a, "add", ".");
+    sh(a, "commit", "-q", "-m", "New");
+    expect((await push(counting, a)).ok).toBe(true);
+    expect(networked.length).toBeGreaterThan(1);
+    expect(networked.every((args) => args.includes("--recurse-submodules=no"))).toBe(true);
+  });
+});
+
+describe("submodules", () => {
+  // A second repository, added to A as a submodule at `sub` (file links between test folders need allowing).
+  function addSubmodule(sub: string, url?: string) {
+    const lib = path.join(root, `${sub.replaceAll("/", "-")}-src`);
+    sh(root, "init", "-q", "-b", "main", lib);
+    write(lib, "lib.txt", "lib\n");
+    sh(lib, "add", ".");
+    sh(lib, "commit", "-q", "-m", "Library");
+    sh(a, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, sub);
+    if (url) sh(a, "config", "-f", ".gitmodules", `submodule.${sub}.url`, url);
+    sh(a, "add", ".");
+    sh(a, "commit", "-q", "-m", `Add ${sub}`);
+    return { lib, pinned: head(lib) };
+  }
+
+  it("lists what the last commit records, with the folder of each one checked out here", async () => {
+    expect(await submodules(git, a)).toEqual([]);
+    const lib = addSubmodule("vendor/lib", "../lib.git");
+    const tool = addSubmodule("tool");
+    const found = await submodules(git, a);
+    expect(found.map((s) => [s.name, s.path, s.url, s.pinned, s.branch])).toEqual([
+      ["tool", "tool", tool.lib, tool.pinned, null], ["vendor/lib", "vendor/lib", "../lib.git", lib.pinned, null],
+    ]);
+    expect(found.map((s) => s.folder && fs.realpathSync(s.folder))).toEqual([fs.realpathSync(path.join(a, "tool")), fs.realpathSync(path.join(a, "vendor/lib"))]);
+    // The submodule's folder is a repository of its own.
+    expect((await branches(git, found[0].folder!)).current).toBe("main");
+
+    // A clone that never fetched them: listed, without a folder.
+    sh(a, "push", "-q", "origin", "main");
+    const c = path.join(root, "c");
+    sh(root, "clone", "-q", remote, c);
+    expect((await submodules(git, c)).map((s) => [s.path, s.pinned, s.folder])).toEqual([["tool", tool.pinned, null], ["vendor/lib", lib.pinned, null]]);
+  });
+
+  it("leaves out listed paths that aren't submodules, and never names a folder outside the repository", async () => {
+    addSubmodule("tool");
+    fs.appendFileSync(path.join(a, ".gitmodules"), '[submodule "fake"]\n\tpath = a.txt\n\turl = https://example.com/x.git\n'
+      + '[submodule "out"]\n\tpath = ../b\n\turl = https://example.com/y.git\n');
+    sh(a, "add", ".gitmodules");
+    sh(a, "commit", "-q", "-m", "Odd entries");
+    expect((await submodules(git, a)).map((s) => s.path)).toEqual(["tool"]);
+    // A link in the submodule's place that leads out of the repository isn't a folder of it.
+    fs.rmSync(path.join(a, "tool"), { recursive: true, force: true });
+    fs.symlinkSync(b, path.join(a, "tool"));
+    expect((await submodules(git, a)).map((s) => [s.path, s.folder])).toEqual([["tool", null]]);
+  });
+
+  // A clone of A, after A's submodules were pushed, that has none of them yet.
+  function freshClone() {
+    sh(a, "push", "-q", "origin", "main");
+    const c = path.join(root, "c");
+    sh(root, "clone", "-q", remote, c);
+    return c;
+  }
+  const at = (dir: string) => sh(dir, "rev-parse", "HEAD");
+  const branchOf = (dir: string) => sh(dir, "branch", "--show-current");
+
+  it("clones the missing ones and puts each on its remote's default branch, following it", async () => {
+    const tool = addSubmodule("tool");
+    const lib = addSubmodule("vendor/lib");
+    const c = freshClone();
+    const prepared = await prepareSubmodules(git, c);
+    expect(prepared.map((s) => [s.path, s.cloned, s.onBranch, s.attached, s.error ?? null])).toEqual([
+      ["tool", true, "main", true, null], ["vendor/lib", true, "main", true, null],
+    ]);
+    const toolDir = path.join(c, "tool");
+    expect(fs.realpathSync(prepared[0].folder!)).toBe(fs.realpathSync(toolDir));
+    expect([at(toolDir), at(path.join(c, "vendor/lib"))]).toEqual([tool.pinned, lib.pinned]);
+    expect(sh(toolDir, "rev-parse", "--abbrev-ref", "main@{upstream}")).toBe("origin/main");
+    // Nothing changed for the repository itself.
+    expect(await status(git, c)).toEqual([]);
+    // Again: nothing to do.
+    expect((await prepareSubmodules(git, c)).map((s) => [s.cloned, s.attached, s.onBranch])).toEqual([[false, false, "main"], [false, false, "main"]]);
+  });
+
+  it("clones each one with the sign-in for the folder it goes into", async () => {
+    addSubmodule("tool");
+    addSubmodule("vendor/lib");
+    const c = freshClone();
+    const asked: string[] = [];
+    const gitFor = (folder: string) => { asked.push(path.relative(c, folder)); return git; };
+    expect((await prepareSubmodules(git, c, { gitFor })).map((s) => s.cloned)).toEqual([true, true]);
+    expect(asked).toEqual(["tool", path.join("vendor", "lib")]);
+  });
+
+  it("takes the branch .gitmodules names, and '.' as the repository's own", async () => {
+    const tool = addSubmodule("tool");
+    sh(tool.lib, "branch", "dev");
+    addSubmodule("same");
+    sh(a, "config", "-f", ".gitmodules", "submodule.tool.branch", "dev");
+    sh(a, "config", "-f", ".gitmodules", "submodule.same.branch", ".");
+    sh(a, "commit", "-q", "-am", "Branches");
+    const c = freshClone();
+    expect((await prepareSubmodules(git, c)).map((s) => [s.path, s.branch, s.onBranch])).toEqual([["same", ".", "main"], ["tool", "dev", "dev"]]);
+    expect(sh(path.join(c, "tool"), "rev-parse", "--abbrev-ref", "dev@{upstream}")).toBe("origin/dev");
+  });
+
+  it("leaves a submodule on its commit when that would change files, or something is in progress", async () => {
+    const tool = addSubmodule("tool");
+    const c = freshClone();
+    await prepareSubmodules(git, c);
+    const dir = path.join(c, "tool");
+    // Its main moves on; the submodule goes back to the pinned commit with a change of its own.
+    write(dir, "later.txt", "later\n");
+    sh(dir, "add", ".");
+    sh(dir, "commit", "-q", "-m", "Later");
+    sh(dir, "switch", "-q", "--detach", tool.pinned);
+    write(dir, "lib.txt", "edited\n");
+    const left = await attachBranch(git, dir, null);
+    expect(left.left).toMatch(/main is at another commit/);
+    expect([at(dir), branchOf(dir), read(dir, "lib.txt")]).toEqual([tool.pinned, "", "edited\n"]);
+
+    // A new branch at the same commit changes nothing, so a change in the way doesn't matter.
+    expect(await attachBranch(git, dir, "fix")).toEqual({ onBranch: "fix", attached: true });
+    expect([at(dir), read(dir, "lib.txt")]).toEqual([tool.pinned, "edited\n"]);
+
+    sh(dir, "switch", "-q", "--detach", tool.pinned);
+    fs.writeFileSync(path.join(sh(dir, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"), `${tool.pinned}\n`);
+    expect((await attachBranch(git, dir, "other")).left).toMatch(/merge is in progress/);
+    expect(branchOf(dir)).toBe("");
+  });
+
+  it("clones the others when one can't be reached, and never into a folder with files", async () => {
+    addSubmodule("tool");
+    addSubmodule("gone");
+    addSubmodule("full");
+    sh(a, "config", "-f", ".gitmodules", "submodule.gone.url", path.join(root, "nowhere.git"));
+    sh(a, "commit", "-q", "-am", "Moved away");
+    const c = freshClone();
+    write(c, "full/mine.txt", "mine\n");
+    const prepared = await prepareSubmodules(git, c);
+    expect(prepared.map((s) => [s.path, s.cloned, !!s.error, s.left ?? null])).toEqual([
+      ["full", false, false, "Its folder already holds files, so nothing was cloned into it."],
+      ["gone", false, true, null],
+      ["tool", true, false, null],
+    ]);
+    expect(read(c, "full/mine.txt")).toBe("mine\n");
+  });
+
+  it("marks a submodule among the changes once it is at another commit", async () => {
+    addSubmodule("tool");
+    const tool = path.join(a, "tool");
+    write(tool, "more.txt", "more\n");
+    sh(tool, "add", ".");
+    sh(tool, "commit", "-q", "-m", "More");
+    write(a, "a.txt", "changed\n");
+    expect((await status(git, a)).map((f) => [f.path, f.kind, f.submodule ?? false])).toEqual([["a.txt", "modified", false], ["tool", "modified", true]]);
+    await commitAll(a, "Move tool");
+    expect((await submodules(git, a))[0].pinned).toBe(head(tool));
+  });
+});
+
+describe("git safety: cloning a repository", () => {
+  it("clones the whole history into a missing folder, or an empty one", async () => {
+    write(a, "a.txt", "changed\n");
+    await commitAll(a, "Second commit");
+    expect((await push(git, a)).ok).toBe(true);
+    const target = path.join(root, "clones", "new");
+    await cloneRepo(git, remote, target);
+    expect(head(target)).toBe(remoteHead());
+    expect(sh(target, "rev-list", "--count", "HEAD")).toBe("2");
+    expect(read(target, "a.txt")).toBe("changed\n");
+    const empty = path.join(root, "empty");
+    fs.mkdirSync(empty);
+    await cloneRepo(git, remote, empty);
+    expect(head(empty)).toBe(remoteHead());
+  });
+
+  it("never clones over files, through a link, or from something that isn't a link", async () => {
+    const full = path.join(root, "full");
+    write(full, "keep.txt", "mine\n");
+    await expect(cloneRepo(git, remote, full)).rejects.toThrow(/already holds files/);
+    expect(fs.readdirSync(full)).toEqual(["keep.txt"]);
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(path.join(root, "elsewhere"));
+    fs.symlinkSync(path.join(root, "elsewhere"), linked);
+    await expect(cloneRepo(git, remote, linked)).rejects.toThrow(/is a link/);
+    await expect(cloneRepo(git, "--upload-pack=touch x", path.join(root, "opt"))).rejects.toThrow(/Not a repository link/);
+    await expect(cloneRepo(git, remote, "relative/folder")).rejects.toThrow(/Not a folder/);
+  });
+
+  it("leaves no folder behind when the clone fails", async () => {
+    const target = path.join(root, "failed");
+    await expect(cloneRepo(git, path.join(root, "missing.git"), target)).rejects.toThrow();
+    expect(fs.existsSync(target)).toBe(false);
   });
 });
 

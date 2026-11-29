@@ -1,5 +1,5 @@
 // Git for version control channels: reading (status, diffs, blame, files, branches) and the few writes the app makes
-// (commits, branches, fetch, push, merging the remote's new commits). Safety comes first, so this file never uses a
+// (commits, branches, fetch, push, merging the remote's new commits, cloning a repository or its missing submodules). Safety comes first, so this file never uses a
 // forcing or history-rewriting option of any kind (tests/electron/gitOps.test.ts checks the source), and every write
 // checks first that it can't lose work:
 // - commits take only the files the user ticked, never an empty or emptied tree, and ask before removing over a
@@ -10,8 +10,12 @@
 //   fast-forwards to it, so the working copy is never left half merged;
 // - branches are deleted only with `branch -d` (git refuses unmerged work), never the current or default one,
 //   never on the remote; switching needs a clean working tree;
+// - repositories and missing submodules are cloned only into an empty or missing folder, and a submodule is put on a
+//   branch only when that changes no file;
 // - stashes are restored only when nothing in the way would be overwritten (a failed restore is undone and the stash
-//   kept), and removed from the list only after a clean restore or a confirmed delete, always picked by commit id.
+//   kept), and removed from the list only after a clean restore or a confirmed delete, always picked by commit id;
+// - changes are discarded only as a patch git applies in reverse, all or nothing, and the app keeps that same patch to
+//   bring them back (decision 0033): nothing goes that isn't in it, and nothing is touched if any of it doesn't apply.
 // Every function takes the `git` runner from createGit, so main.js and the tests share all of it.
 import { spawn as nodeSpawn } from "node:child_process";
 import fs from "node:fs/promises";
@@ -33,10 +37,12 @@ export class GitRefusal extends Error {
 
 // Runs git without a shell. Never prompts (credentials come from the user's helpers or fail), stable English output.
 // `allowCodes`: exit codes that aren't errors; `maxBytes` with `truncate`: output beyond it is cut and flagged;
-// `input`: text given to git on stdin.
+// `input`: text or bytes given to git on stdin; `bytes`: the output as a Buffer, not decoded as UTF-8.
 export function createGit({ spawn = nodeSpawn, env = process.env } = {}) {
   return function git(cwd, args, options = {}) {
-    const { timeoutMs = 30_000, maxBytes = 64 * 1024 * 1024, allowCodes = [0], truncate = false, extraEnv = {}, input = null } = options;
+    const {
+      timeoutMs = 30_000, maxBytes = 64 * 1024 * 1024, allowCodes = [0], truncate = false, extraEnv = {}, input = null, bytes = false,
+    } = options;
     return new Promise((resolve, reject) => {
       let child;
       try {
@@ -77,7 +83,8 @@ export function createGit({ spawn = nodeSpawn, env = process.env } = {}) {
       });
       child.on("close", (code, signal) => {
         clearTimeout(timer);
-        const text = Buffer.concat(out).toString("utf8");
+        const data = Buffer.concat(out);
+        const text = bytes ? data : data.toString("utf8");
         if (truncated && truncate) return resolve({ out: text, code: 0, truncated: true });
         if (truncated) return reject(new Error("Git's answer was too large."));
         if (signal) return reject(new Error(`Git took too long (${args[0]}).`));
@@ -144,7 +151,10 @@ const kindOf = (xy) => {
   return "modified";
 };
 
-// Changed files in the working tree and index: { path, origPath?, kind, staged }.
+// Porcelain v2 writes "S..." for a submodule (the commit it is at, not a file) and "N..." for everything else.
+const submoduleMark = (sub) => (sub?.[0] === "S" ? { submodule: true } : {});
+
+// Changed files in the working tree and index: { path, origPath?, kind, staged, submodule? }.
 export async function status(git, cwd) {
   const out = await run(git, cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]);
   const records = out.split("\0");
@@ -157,16 +167,177 @@ export async function status(git, cwd) {
     else if (type === "1") {
       const parts = record.split(" ");
       const xy = parts[1];
-      files.push({ path: parts.slice(8).join(" "), kind: kindOf(xy), staged: xy[0] !== "." });
+      files.push({ path: parts.slice(8).join(" "), kind: kindOf(xy), staged: xy[0] !== ".", ...submoduleMark(parts[2]) });
     } else if (type === "2") {
       const parts = record.split(" ");
-      files.push({ path: parts.slice(9).join(" "), origPath: records[++i], kind: "renamed", staged: true });
+      files.push({ path: parts.slice(9).join(" "), origPath: records[++i], kind: "renamed", staged: true, ...submoduleMark(parts[2]) });
     } else if (type === "u") {
       const parts = record.split(" ");
-      files.push({ path: parts.slice(10).join(" "), kind: "conflicted", staged: false });
+      files.push({ path: parts.slice(10).join(" "), kind: "conflicted", staged: false, ...submoduleMark(parts[2]) });
     }
   }
   return files;
+}
+
+const maxSubmodules = 200;
+
+// The repository's submodules as its last commit lists them: [{ name, path, url, branch, pinned, folder }]. `url` is
+// as .gitmodules has it (it can be relative to the repository's own link), `branch` the branch .gitmodules names for
+// it (null for none, "." for the repository's own current one), `pinned` the commit recorded for it, `folder` its
+// working copy when it is checked out here, else null. A listed path that isn't a submodule in the commit is left out,
+// and a folder counts only when it is a repository of its own inside this one: .gitmodules is content anyone can write.
+export async function submodules(git, cwd) {
+  const listed = await git(cwd, ["config", "-z", "--blob", "HEAD:.gitmodules", "--get-regexp", "^submodule\\..*\\.(path|url|branch)$"],
+    { allowCodes: [0, 1, 128] });
+  if (listed.code !== 0) return [];
+  const byName = new Map();
+  for (const record of listed.out.split("\0")) {
+    // "submodule.<name>.<key>", a line break, then the value.
+    const at = record.indexOf("\n");
+    const key = /^submodule\.(.*)\.(path|url|branch)$/.exec(at < 0 ? "" : record.slice(0, at));
+    if (!key) continue;
+    const entry = byName.get(key[1]) ?? { name: key[1] };
+    entry[key[2]] = record.slice(at + 1);
+    byName.set(key[1], entry);
+  }
+  const byPath = new Map();
+  for (const { name, path: listedPath, url, branch } of byName.values()) {
+    if (typeof listedPath !== "string" || byPath.size >= maxSubmodules) continue;
+    const subPath = trimEnd(listedPath.replaceAll("\\", "/"), "/");
+    try {
+      checkPath(subPath);
+    } catch {
+      continue;
+    }
+    byPath.set(subPath, { name, url: typeof url === "string" ? url : "", branch: typeof branch === "string" && branch.trim() ? branch.trim() : null });
+  }
+  if (byPath.size === 0) return [];
+  const tree = await run(git, cwd, ["ls-tree", "-z", "HEAD", "--", ...byPath.keys()]);
+  const root = await fs.realpath(cwd);
+  const found = [];
+  for (const record of tree.split("\0")) {
+    const tab = record.indexOf("\t");
+    if (tab < 0) continue;
+    const [mode, , pinned] = record.slice(0, tab).split(" ");
+    const subPath = record.slice(tab + 1);
+    if (mode !== "160000" || !byPath.has(subPath)) continue;
+    found.push({ ...byPath.get(subPath), path: subPath, pinned, folder: await checkedOut(git, root, subFolder(cwd, subPath)) });
+  }
+  return found.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+}
+
+const subFolder = (cwd, subPath) => path.join(cwd, ...subPath.split("/"));
+const cloneTimeoutMs = 15 * 60_000;
+
+// Gets the repository's submodules ready to work in, one at a time (one failing never stops the others):
+// - a submodule that isn't here is cloned into its folder, at the commit the repository records for it, when that
+//   folder is missing or empty (never over files, never through a link), with git's plain checkout (a repository's
+//   own `update` setting, which can name a command, is never used);
+// - a submodule on no branch is put on its branch (see attachBranch), which never changes a file.
+// Returns submodules() with, for each: cloned, onBranch (its branch now, null for none), attached (put on it now),
+// left (why it stays as it is), error and auth (the host a sign-in is missing for). `serial(folder, fn)` runs `fn`
+// in turn with the other git work in a submodule's folder; `gitFor(folder)` gives the runner that clones into it (its
+// own sign-in: one host holds repositories of owners one token can't read).
+export async function prepareSubmodules(git, cwd, { serial = (_folder, fn) => fn(), gitFor = () => git } = {}) {
+  const own = (await repoState(git, cwd)).branch;
+  const root = await fs.realpath(cwd);
+  const results = [];
+  for (const s of await submodules(git, cwd)) {
+    const result = { ...s, cloned: false, onBranch: null, attached: false };
+    results.push(result);
+    try {
+      if (!result.folder) {
+        const left = await cloneSubmodule(git, gitFor(subFolder(cwd, s.path)), cwd, s);
+        if (left) {
+          result.left = left;
+          continue;
+        }
+        result.folder = await checkedOut(git, root, subFolder(cwd, s.path));
+        result.cloned = !!result.folder;
+        if (!result.folder) continue;
+      }
+      const wanted = s.branch === "." ? own : s.branch;
+      Object.assign(result, await serial(result.folder, () => attachBranch(git, result.folder, wanted)));
+    } catch (e) {
+      const auth = /^\[auth ([\w.-]+)\] ?/.exec(e.message);
+      result.error = auth ? e.message.slice(auth[0].length) : e.message;
+      if (auth) result.auth = auth[1];
+    }
+  }
+  return results;
+}
+
+// Why nothing may be cloned into `dir`, or null when it is missing or an empty folder.
+async function cloneBlocked(dir) {
+  const there = await fs.lstat(dir).catch(() => null);
+  if (there?.isSymbolicLink()) return "Its folder is a link, so nothing was cloned into it.";
+  if (there && !there.isDirectory()) return "A file is in its place, so nothing was cloned.";
+  if (there && (await fs.readdir(dir)).length) return "Its folder already holds files, so nothing was cloned into it.";
+  return null;
+}
+
+// Clones one submodule that isn't here, signing in through `cloner`; returns why it didn't, or null once it did.
+async function cloneSubmodule(git, cloner, cwd, s) {
+  const dir = subFolder(cwd, s.path);
+  const blocked = await cloneBlocked(dir);
+  if (blocked) return blocked;
+  // Init copies its link, made whole, into this copy's own config; that is where the clone reads it.
+  await run(git, cwd, ["submodule", "init", "--", s.path]);
+  const url = (await git(cwd, ["config", "--get", `submodule.${s.name}.url`], { allowCodes: [0, 1] })).out.trim();
+  if (!url) return "It has no link to clone from.";
+  await remoteRun(cloner, cwd, url, ["submodule", "update", "--checkout", "--", s.path], cloneTimeoutMs);
+  return null;
+}
+
+const repositoryCloneTimeoutMs = 60 * 60_000;
+
+// Clones the whole repository at `url` into `target` (an absolute path, missing or an empty folder), signing in as
+// fetch does. Its submodules are left to prepareSubmodules. Git removes what it made when the clone fails.
+export async function cloneRepo(git, url, target) {
+  if (typeof url !== "string" || !url.trim() || url.startsWith("-")) throw new GitRefusal("Not a repository link.");
+  if (typeof target !== "string" || !path.isAbsolute(target)) throw new GitRefusal("Not a folder to clone into.");
+  const blocked = await cloneBlocked(target);
+  if (blocked) throw new GitRefusal(blocked);
+  const parent = path.dirname(target);
+  await fs.mkdir(parent, { recursive: true });
+  await remoteRun(git, parent, url, ["clone", "--no-recurse-submodules", "--", url, target], repositoryCloneTimeoutMs);
+}
+
+// Puts a submodule that is on no branch onto `wanted` (else its remote's default branch), only where that
+// changes no file: a new branch made at its commit (following origin's of that name when there is one), or an
+// existing one that is at exactly that commit. Anything else stays as it is, with the reason.
+export async function attachBranch(git, cwd, wanted) {
+  const state = await repoState(git, cwd);
+  if (state.branch) return { onBranch: state.branch };
+  if (state.operation) return { left: `A ${state.operation} is in progress in it, so it stays on its commit.` };
+  if (!state.head) return { left: "It has no commit yet." };
+  const name = wanted || (await remoteDefault(git, cwd));
+  if (!name) return { left: "Its remote names no default branch, so it stays on its commit." };
+  try {
+    await checkBranchName(git, cwd, name);
+  } catch {
+    return { left: `${name} isn't a valid branch name, so it stays on its commit.` };
+  }
+  const local = `refs/heads/${name}`;
+  if (await branchExists(git, cwd, local)) {
+    const at = (await run(git, cwd, ["rev-parse", "--verify", "--end-of-options", local])).trim();
+    if (at !== state.head) return { left: `Its branch ${name} is at another commit, so it stays on the pinned one (switch in Branches).` };
+  } else {
+    await run(git, cwd, ["branch", "--no-track", name, state.head]);
+    if (await branchExists(git, cwd, `refs/remotes/origin/${name}`)) await run(git, cwd, ["branch", `--set-upstream-to=origin/${name}`, name]);
+  }
+  // The branch is at the commit already checked out, so switching changes no file.
+  await run(git, cwd, ["switch", name]);
+  return { onBranch: name, attached: true };
+}
+
+// `dir` as git names it when it is the top of a working copy of its own inside `root` (links followed), else null.
+async function checkedOut(git, root, dir) {
+  const real = await fs.realpath(dir).catch(() => null);
+  if (!real || !real.startsWith(root + path.sep)) return null;
+  const top = (await git(dir, ["rev-parse", "--show-toplevel"], { allowCodes: [0, 128] }).catch(() => ({ out: "" }))).out.trim();
+  if (!top || (await fs.realpath(top).catch(() => null)) !== real) return null;
+  return top;
 }
 
 // The working copy's changes to one file against the last commit (new files against nothing).
@@ -596,6 +767,87 @@ export async function stashDelete(git, cwd, sha) {
   await run(git, cwd, ["stash", "drop", entry.ref]);
 }
 
+// ---- Discarding changes (decision 0033) ----
+
+// Discarded changes are kept as one patch for undo, up to this size.
+export const maxDiscardBytes = 32 * 1024 * 1024;
+const patchFlags = ["--binary", "--no-color", "--no-ext-diff", "--no-textconv"];
+
+// What any change to the files needs first: no merge or other operation going on, and no conflicted files.
+async function readyToChange(git, cwd) {
+  const state = await repoState(git, cwd);
+  if (state.operation) throw new GitRefusal(`A ${state.operation} is in progress; finish it in your git tools first.`);
+  const changed = await status(git, cwd);
+  if (changed.some((f) => f.kind === "conflicted")) throw new GitRefusal("Some files have merge conflicts; resolve them first.");
+  return { state, changed };
+}
+
+// The chosen changes against the last commit as one binary patch, in bytes (a file needn't be UTF-8): what discarding
+// them takes away and undo puts back.
+async function changesPatch(git, cwd, files) {
+  const parts = [];
+  let size = 0;
+  const take = ({ out, truncated }) => {
+    size += out.length;
+    if (truncated || size > maxDiscardBytes) throw new GitRefusal("These changes are too big to keep for undo. Stash them, then delete the stash.");
+    parts.push(out);
+  };
+  const options = (allowCodes) => ({ allowCodes, maxBytes: maxDiscardBytes - size, truncate: true, bytes: true, timeoutMs: 120_000 });
+  const tracked = [...new Set(files.filter((f) => f.kind !== "untracked").flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path])))];
+  if (tracked.length) take(await git(cwd, ["diff", ...patchFlags, "--no-renames", "HEAD", "--", ...tracked], options([0])));
+  for (const file of files.filter((f) => f.kind === "untracked")) {
+    // git lists a repository inside the folder (not a submodule) as one entry ending in "/".
+    if (file.path.endsWith("/")) throw new GitRefusal(`${file.path} is a repository of its own; discard its changes there.`);
+    take(await git(cwd, ["diff", "--no-index", ...patchFlags, "--", "/dev/null", file.path], options([0, 1])));
+  }
+  return Buffer.concat(parts);
+}
+
+// Applies a patch to the files (in reverse: takes it out), all or nothing: checked first, so a patch that no longer
+// fits (the files changed since) leaves everything as it is.
+async function applyChecked(git, cwd, patch, reverse) {
+  const args = ["apply", ...(reverse ? ["-R"] : []), "--whitespace=nowarn"];
+  const check = await git(cwd, [...args, "--check"], { input: patch, allowCodes: [0, 1, 128] });
+  if (check.code !== 0) throw new GitRefusal("The files changed since. Refresh and try again.");
+  await run(git, cwd, args, { input: patch, timeoutMs: 120_000 });
+}
+
+// Takes the changes of the chosen files (`paths`, else every change, new files only with `includeUntracked`) out of
+// the files and the index, so they are as in the last commit and new files are gone. Submodules are discarded in the
+// submodule itself; "every change" leaves them out. Returns { ok: true, patch, files }, the patch being what undo
+// applies (`applyPatch`), or { ok: false, reason: "nothing" }.
+export async function discardFiles(git, cwd, { paths = [], includeUntracked = true } = {}) {
+  if (!Array.isArray(paths)) throw new GitRefusal("Choose files to discard.");
+  paths.forEach(checkPath);
+  const { state, changed } = await readyToChange(git, cwd);
+  if (!state.head) throw new GitRefusal("This branch has no commits yet, so there is nothing to go back to.");
+  const byPath = new Map(changed.map((f) => [f.path, f]));
+  for (const p of paths) {
+    const file = byPath.get(p);
+    if (!file) throw new GitRefusal(`${p} has no changes to discard.`);
+    if (file.submodule) throw new GitRefusal(`${p} is a submodule; discard its changes in the submodule itself.`);
+  }
+  const chosen = paths.length ? paths.map((p) => byPath.get(p))
+    : changed.filter((f) => !f.submodule && (includeUntracked || f.kind !== "untracked"));
+  if (!chosen.length) return { ok: false, reason: "nothing" };
+  const patch = await changesPatch(git, cwd, chosen);
+  if (patch.length) await applyChecked(git, cwd, patch, true);
+  // Staged changes go too, so the files match the last commit everywhere and leave the list.
+  const tracked = chosen.filter((f) => f.kind !== "untracked").flatMap((f) => (f.origPath ? [f.path, f.origPath] : [f.path]));
+  if (tracked.length) await run(git, cwd, ["restore", "--staged", "--", ...new Set(tracked)]);
+  return { ok: true, patch, files: chosen.map((f) => f.path) };
+}
+
+// Applies a patch of changes to the files: in reverse to discard picked lines, or to redo a discard; forward to undo
+// one. git refuses paths outside the folder.
+export async function applyPatch(git, cwd, { patch, reverse = false }) {
+  const size = typeof patch === "string" ? Buffer.byteLength(patch) : patch instanceof Uint8Array ? patch.byteLength : 0;
+  if (!size) throw new GitRefusal("There are no changes to apply.");
+  if (size > maxDiscardBytes) throw new GitRefusal("These changes are too big to apply here.");
+  await readyToChange(git, cwd);
+  await applyChecked(git, cwd, patch, reverse);
+}
+
 // ---- The remote ----
 
 // Hosts where MakeWork's own sign-in is the only credential git gets (the user name each expects with a token).
@@ -677,11 +929,11 @@ export function authRefusal(host, hadToken = false) {
       : `${name} refused the sign-in; check your git credentials for it.`}`, { auth: host });
 }
 
-// A command that talks to origin, with the environment above; sign-in failures become an auth refusal.
-async function remoteRun(git, cwd, url, args) {
+// A command that talks to `url`, with the environment above; sign-in failures become an auth refusal.
+async function remoteRun(git, cwd, url, args, timeoutMs = remoteTimeoutMs) {
   const extraEnv = await remoteEnv(git, cwd, url);
   try {
-    return await run(git, cwd, args, { timeoutMs: remoteTimeoutMs, extraEnv });
+    return await run(git, cwd, args, { timeoutMs, extraEnv });
   } catch (e) {
     if (authFailure.test(e.message)) throw authRefusal(remoteHost(url), !!extraEnv.MW_GIT_TOKEN);
     throw e;
@@ -711,7 +963,9 @@ export async function remoteHeads(git, cwd) {
 export async function fetchRemote(git, cwd) {
   const url = await requireOrigin(git, cwd);
   const before = await remoteHeads(git, cwd);
-  await remoteRun(git, cwd, url, ["fetch", "--no-write-fetch-head", "origin"]);
+  // Never into submodules: they would get this repository's token, and each submodule's folder is fetched by itself
+  // with its own connection.
+  await remoteRun(git, cwd, url, ["fetch", "--no-write-fetch-head", "--recurse-submodules=no", "origin"]);
   const after = await remoteHeads(git, cwd);
   const changes = [];
   for (const [branch, to] of Object.entries(after)) {
@@ -797,7 +1051,8 @@ export async function push(git, cwd, { allowMassDelete = false, branch = null } 
   if (check.massDelete && !allowMassDelete) return { ok: false, reason: "mass-delete", check };
   const refspec = `refs/heads/${check.branch}:refs/heads/${check.branch}`;
   const upstream = (await git(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", `${check.branch}@{upstream}`], { allowCodes: [0, 128] })).out.trim();
-  const args = ["push", "--porcelain", ...(upstream ? [] : ["--set-upstream"]), "origin", refspec];
+  // Submodules are pushed from their own folders with their own connection, even with the user's submodule.recurse.
+  const args = ["push", "--porcelain", "--recurse-submodules=no", ...(upstream ? [] : ["--set-upstream"]), "origin", refspec];
   const url = await requireOrigin(git, cwd);
   try {
     const out = await remoteRun(git, cwd, url, args);
