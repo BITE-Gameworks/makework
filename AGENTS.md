@@ -133,6 +133,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   selection frames: `canvas/SelectionHandles`; SVG text: `canvas/text.ts` `wrapText`.
 - Colors: `ui/ColorSwatches`. A channel named in a list: `channelLabel` (`core/workspaces.ts`).
 - Files dragged in: `createFileDrop` and `DropHint` (`ui/FileDrop.tsx`).
+- Saving a file: `saveContent` or `saveBlob` (`ui/download.ts`). Never a link with `download` to content: on desktop it
+  is another origin, so the click navigates the page and leaves calls.
 - Dragging with a finger: `holdToDrag` (`ui/touchDrag.ts`): a hold picks the item up; HTML drag-and-drop stays for
   the mouse.
 - Side panels describing one thing: `ui/InfoPanel`. Show what matters to the user, never raw ids.

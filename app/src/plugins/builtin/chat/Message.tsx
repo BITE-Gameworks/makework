@@ -29,6 +29,7 @@ import Disclosure from "../../../ui/Disclosure";
 import { PollForm } from "./Composer";
 import PartyCard, { partyLinks } from "../../../watch/PartyCard";
 import { focusWhenShown } from "../../../ui/focus";
+import { saveContent } from "../../../ui/download";
 
 export function MessageCard(props: {
   context: ChannelContext;
@@ -353,7 +354,9 @@ function FileCard(props: { workspaceId: string; attachment: Attachment; onGet: (
         <Show when={local()} fallback={
           <button class="mw-button mw-box" onClick={() => props.onGet()}><Icon name="download" /> Get</button>
         }>
-          <a class="mw-button mw-box" href={contentUrl(a().url) ?? undefined} download={a().name}><Icon name="download" /> Save</a>
+          <button class="mw-button mw-box" onClick={() => saveContent(a().url!, a().name, a().mime)}>
+            <Icon name="download" /> Save
+          </button>
         </Show>
       </Show>
     </div>

@@ -40,6 +40,7 @@ import "../plugins/builtin/views.css";
 import "../plugins/builtin/chat/chat.css";
 import "./dm.css";
 import { focusWhenShown } from "../ui/focus";
+import { saveContent } from "../ui/download";
 
 export const showingMessages = () => current()?.workspaceId === messagesHome;
 
@@ -430,7 +431,9 @@ function AttachmentView(props: { peer: string; attachment: Attachment; mine: boo
             </button>
           }>
             <button class="mw-button mw-box" onClick={open}>Open</button>
-            <a class="mw-button mw-box" href={src()!} download={a().name}><Icon name="download" /> Save</a>
+            <button class="mw-button mw-box" onClick={() => saveContent(ref(), a().name, a().type)}>
+              <Icon name="download" /> Save
+            </button>
           </Show>
         </div>
       }>

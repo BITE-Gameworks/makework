@@ -14,7 +14,7 @@ import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder }
 import { isCollapsed, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
 import { Icon } from "../theme/icons";
 import {
-  channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlayShowing, workspacePage, toggleOverlay,
+  bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlayShowing, workspacePage, toggleOverlay,
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
 import { connectingNote } from "./LoadingView";
@@ -68,7 +68,13 @@ export default function ChannelBar() {
       <Transition mode="outin" onEnter={slideEnter(workspaceDirection)} onExit={slideExit(workspaceDirection)}>
         <Show when={!showingMessages()} fallback={<ConversationList />}>
           <Show when={workspace()} keyed fallback={
-            <p class="channel-bar-note">{workspaces.order.length > 0 ? "Pick a workspace to get started." : "No workspaces joined."}</p>
+            <p class="channel-bar-note">
+              <Show when={bootStatus() && workspaces.order.length === 0} fallback={
+                workspaces.order.length > 0 ? "Pick a workspace to get started." : "No workspaces joined."
+              }>
+                <span class="mw-spinner" aria-hidden="true" /> {bootStatus()}
+              </Show>
+            </p>
           }>
             {(w) => <WorkspaceChannels workspace={w} />}
           </Show>

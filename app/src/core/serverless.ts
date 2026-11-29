@@ -138,13 +138,24 @@ function stopHistoryNotices(id: string): void {
 
 export async function startServerless(): Promise<string[]> {
   const entries = await joinedWorkspaces(me());
-  const opened = await Promise.allSettled(entries.map((entry) => openWorkspace(entry, me())));
-  opened.forEach((result, i) => {
-    if (result.status === "fulfilled") attach(result.value);
-    else console.warn(`Server ${entries[i].id} not opened:`, result.reason);
-  });
-  void syncServerList();
+  // Each shows as soon as it is open, so a slow one doesn't hold back the others.
+  await Promise.all(entries.map((entry) => openWorkspace(entry, me()).then(attach, (e: unknown) => {
+    console.warn(`Server ${entry.id} not opened:`, e);
+  })));
+  listSynced = syncServerList();
   return [...open.keys()];
+}
+
+let listSynced: Promise<SavedServer[] | null> = Promise.resolve(null);
+
+// Whether the account has any workspace, open here or in its list on the user server (joined on other devices).
+// Null when that list couldn't be read in time, so nobody can tell.
+export async function hasAnyWorkspace(waitMs: number): Promise<boolean | null> {
+  if (open.size > 0) return true;
+  if (me().offline || me().offlineMode) return false;
+  const listed = await Promise.race([listSynced, new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]);
+  if (open.size > 0) return true;
+  return listed ? listed.some((s) => !s.left) : null;
 }
 
 // Opens one workspace on its own, for a view window. False when this computer hasn't joined it (the view window
@@ -212,12 +223,13 @@ async function reopen(id: string, entry: WorkspaceEntry): Promise<boolean> {
 }
 
 // Joins the workspaces this account joined on its other computers, and adds the ones joined only here to its list.
-async function syncServerList(): Promise<void> {
+// Resolves with the list, or null when it couldn't be read.
+async function syncServerList(): Promise<SavedServer[] | null> {
   // An offline account isn't on the user server, so its workspaces stay only on this device.
-  if (me().offline || me().offlineMode) return;
+  if (me().offline || me().offlineMode) return null;
   try {
     await accountPublished();
-    if (accountSync().state !== "ok") return;
+    if (accountSync().state !== "ok") return null;
     const here = await joinedWorkspaces(me());
     const saved = await updateVault<SavedServers>(listVault, (current) => {
       const servers = current?.servers ?? [];
@@ -271,8 +283,10 @@ async function syncServerList(): Promise<void> {
         console.warn(`Server ${s.id} from the account's list not joined:`, e);
       }
     }
+    return saved?.servers ?? null;
   } catch (e) {
     console.warn("The account's server list wasn't synced:", e);
+    return null;
   }
 }
 
