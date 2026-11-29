@@ -233,6 +233,7 @@
     "@xterm/xterm": "6.0.0",
     "d3-geo": "^3.1.1",
     "fflate": "^0.8.3",
+    "fzstd": "^0.1.1",
     "mediasoup-client": "^3.24.5",
     "monaco-editor": "0.57.0",
     "rrweb": "^2.1.7",

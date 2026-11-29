@@ -13,6 +13,7 @@ import Popover from "../ui/Popover";
 import { EmojiGrid } from "../ui/Reactions";
 import { ProgressBar } from "../ui/UploadList";
 import { requestEdit } from "./editing";
+import { ScheduleButton, ScheduledList } from "./Scheduling";
 
 // Unsent text per place, for this session.
 const drafts = new Map<string, string>();
@@ -42,6 +43,8 @@ export default function MessageComposer(props: {
   unavailable?: string | null;
   // Text only: no attach button, pasted files are ignored.
   noFiles?: boolean;
+  // Sending later: puts the text in the place's scheduled messages (messaging/scheduled.ts), with where it goes from.
+  schedule?: { send: (markdown: string, at: number) => Promise<void>; note: string };
 }) {
   const [files, setFiles] = createSignal<File[]>([]);
   const [busy, setBusy] = createSignal(false);
@@ -80,6 +83,30 @@ export default function MessageComposer(props: {
     }
   };
 
+  // Scheduled messages are text only: files are copied from this device when sent, which may be off by then.
+  const sendLater = async (at: number) => {
+    const markdown = editor.markdown();
+    if (!markdown.trim()) {
+      setError("Write the message first.");
+      return false;
+    }
+    if (files().length) {
+      setError("Scheduled messages can't carry files. Remove them, or send it now.");
+      return false;
+    }
+    try {
+      await props.schedule!.send(markdown, at);
+      editor.clear();
+      drafts.delete(props.place);
+      setError("");
+      return true;
+    } catch (e) {
+      setError(userMessage(e));
+      playSound("error");
+      return false;
+    }
+  };
+
   const actions = (
     <>
       <Show when={!props.noFiles}>
@@ -100,6 +127,9 @@ export default function MessageComposer(props: {
           }} />
         </Popover>
       </div>
+      <Show when={props.schedule}>{(schedule) => (
+        <ScheduleButton disabled={busy()} note={schedule().note} onPick={sendLater} />
+      )}</Show>
       <button type="button" class="icon-button accent" title="Send (Enter)" aria-label="Send" disabled={busy()}
         onClick={() => void send(editor.markdown())}>
         <Icon name="send" />
@@ -109,6 +139,13 @@ export default function MessageComposer(props: {
 
   return (
     <div class="chat-composer">
+      <Show when={props.schedule}>
+        <ScheduledList place={props.place} onEdit={(text) => {
+          editor.setMarkdown(text);
+          drafts.set(props.place, text);
+          editor.focus();
+        }} />
+      </Show>
       {props.above}
       <Show when={files().length > 0}>
         <div class="chat-uploads">

@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import IconSearch from "./IconSearch";
 import { fetchIcon } from "./iconify";
+import { figmaClipboard, isFigmaCopy } from "./figma";
 import { userMessage } from "../../../api/client";
 import { setSynced } from "../../../core/content";
 import { uploadAndPost } from "../../../core/files";
@@ -12,7 +13,7 @@ import HistoryControls from "../../../ui/HistoryControls";
 import UploadList from "../../../ui/UploadList";
 import type { ChannelContext, MenuEntry } from "../../types";
 import {
-  addVariant, combineAsVariants, copyText, createComponent, createInstance, detachInstances, duplicate, finishText, flip, frameSelection, groupSelection, ungroup, nudge, paste,
+  addVariant, combineAsVariants, copyText, createComponent, createInstance, detachInstances, duplicate, finishText, flip, frameSelection, groupSelection, ungroup, nudge, paste, pasteForeign,
   resetOverrides, toggleLocked, toggleVisible, addNote, arrangeSelection, normalizable, normalizeSelection, rotateBy,
 } from "./actions";
 import type { Place } from "./ComponentSection";
@@ -139,6 +140,14 @@ export default function DesignView(props: { context: ChannelContext }) {
     if (!ctx.isSidePanelOpen(iconsPanel)) ctx.openSidePanel("Icons", iconsView(), iconsPanel);
   };
 
+  // Figma's copy comes as HTML, sometimes with text beside it: the layers win.
+  const pasteFigma = async (html: string, at: Point) => {
+    const nodes = figmaClipboard(html);
+    if (!nodes) return false;
+    await pasteForeign(ed, nodes, at, "Figma");
+    return true;
+  };
+
   const pasteText = async (text: string, at: Point) => {
     if (await paste(ed, text)) return;
     if (/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(text)) await addSvg(text.trim(), at);
@@ -147,13 +156,16 @@ export default function DesignView(props: { context: ChannelContext }) {
   const pasteFromClipboard = (at: Point) => ed.run(async () => {
     const files: File[] = [];
     let text = "";
+    let html = "";
     for (const item of await navigator.clipboard.read()) {
       for (const type of item.types) {
         if (type.startsWith("image/") && type !== "image/svg+xml") files.push(new File([await item.getType(type)], `Pasted.${type.slice(6)}`, { type }));
         else if (type === "text/plain") text = await (await item.getType(type)).text();
+        else if (type === "text/html") html = await (await item.getType(type)).text();
       }
     }
-    if (text) await pasteText(text, at);
+    if (isFigmaCopy(html)) await pasteFigma(html, at);
+    else if (text) await pasteText(text, at);
     else if (files.length) await addImages(files, at);
     else throw new Error("There is nothing to paste.");
   });
@@ -371,7 +383,9 @@ export default function DesignView(props: { context: ChannelContext }) {
       const at = canvas.toWorld(canvas.center());
       const files = [...(e.clipboardData?.files ?? [])];
       const text = e.clipboardData?.getData("text/plain") ?? "";
-      if (text) void ed.run(() => pasteText(text, at));
+      const html = e.clipboardData?.getData("text/html") ?? "";
+      if (isFigmaCopy(html)) void ed.run(() => pasteFigma(html, at));
+      else if (text) void ed.run(() => pasteText(text, at));
       else if (files.length) void addImages(files, at);
     };
     window.addEventListener("keyup", onKeyUp);

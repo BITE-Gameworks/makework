@@ -247,6 +247,22 @@ export function createArchive(api: PluginClient, channelId: number, kind: "task"
 export const isFinished = (board: Pick<Board, "columns">, task: Task) =>
   task.kind === "issue" ? task.status === "resolved" : board.columns.find((c) => c.id === task.columnId)?.isDone === true;
 
+// The unfinished tasks and issues `task` waits for, also through them, nearest first.
+export function unfinishedDependencies(board: Board, task: Task): Task[] {
+  const byId = new Map([...board.tasks, ...board.issues].map((t) => [t.id, t]));
+  const found: Task[] = [];
+  const seen = new Set([task.id]);
+  const queue = [...task.dependsOn];
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    const other = byId.get(id);
+    if (!other || seen.has(id)) continue;
+    seen.add(id);
+    if (!isFinished(board, other)) found.push(other);
+    queue.push(...other.dependsOn);
+  }
+  return found;
+}
+
 // How many of the tasks and issues `task` waits for are not finished yet.
 export const openDependencies = (board: Board, task: Task) =>
   task.dependsOn.filter((id) => {

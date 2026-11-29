@@ -1,9 +1,9 @@
 import { copyText } from "../../../core/clipboard";
 import { For, Show, createEffect, createMemo, createSignal, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { prepareUpload } from "../../../core/files";
 import { relativeTime } from "../../../core/time";
 import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
+import { pasteImages } from "./pasteImages";
 import { decodeEmoji } from "../../../markdown/emoji";
 import Markdown from "../../../markdown/Markdown";
 import { Icon } from "../../../theme/icons";
@@ -26,14 +26,6 @@ export function Activity(props: { context: ChannelContext; board: Board; task: T
   const comments = createComments(ctx.api, taskId);
   const history = createHistory(ctx.api, taskId);
   let editor!: EditorApi;
-  const pasteImages = (api: () => EditorApi) => (files: File[]) => {
-    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
-      void props.run(async () => {
-        const upload = await prepareUpload(file, { workspaceId: ctx.workspace.id });
-        api().insertText(`![image](${upload.url})`);
-      });
-    }
-  };
   const send = (md: string) => {
     if (!md.trim()) return;
     void props.run(async () => {
@@ -97,7 +89,7 @@ export function Activity(props: { context: ChannelContext; board: Board; task: T
           )}
         </For>
       </ol>
-      <RichEditor workspaceId={ctx.workspace.id} placeholder="Comment, Enter to send" ref={(api) => (editor = api)} onSubmit={send} onPasteFiles={pasteImages(() => editor)}
+      <RichEditor workspaceId={ctx.workspace.id} placeholder="Comment, Enter to send" ref={(api) => (editor = api)} onSubmit={send} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
         actions={<button type="button" class="icon-button accent" title="Send" aria-label="Send comment" onClick={() => send(editor.markdown())}><Icon name="send" /></button>} />
     </section>
   );
@@ -111,14 +103,6 @@ function CommentView(props: { context: ChannelContext; comment: Comment; run: Ru
   const canDelete = () => mine() || ctx.can("manage_messages");
   const [editing, setEditing] = createSignal(false);
   let editEditor!: EditorApi;
-  const pasteImages = (files: File[]) => {
-    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
-      void props.run(async () => {
-        const upload = await prepareUpload(file, { workspaceId: ctx.workspace.id });
-        editEditor.insertText(`![image](${upload.url})`);
-      });
-    }
-  };
   const [confirmDelete, setConfirmDelete] = createSignal(false);
   // A save that fails opens the edit again with what was typed (messaging/MessageCard does the same).
   const [failedEdit, setFailedEdit] = createSignal<string | null>(null);
@@ -165,7 +149,7 @@ function CommentView(props: { context: ChannelContext; comment: Comment; run: Ru
         <Show when={editing()} fallback={<Markdown source={c.body} breaks class="task-comment-body" workspaceId={ctx.workspace.id} />}>
           <div class="task-comment-edit mw-fade-in">
             <RichEditor workspaceId={ctx.workspace.id} value={failedEdit() ?? decodeEmoji(c.body)}
-              ref={(api) => { editEditor = api; requestAnimationFrame(() => api.focus(true)); }} onSubmit={save} onPasteFiles={pasteImages}
+              ref={(api) => { editEditor = api; requestAnimationFrame(() => api.focus(true)); }} onSubmit={save} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editEditor)}
               onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), setEditing(false))} />
             <p class="task-comment-hint muted">Enter to save, Esc to cancel</p>
           </div>

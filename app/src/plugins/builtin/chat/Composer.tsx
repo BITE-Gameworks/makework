@@ -3,6 +3,7 @@ import { userMessage } from "../../../api/client";
 import { sendTyping } from "../../../core/typing";
 import { isNode } from "../../../core/nodes";
 import MessageComposer, { type ComposerApi } from "../../../messaging/MessageComposer";
+import { scheduleMessage } from "../../../messaging/scheduled";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { Icon } from "../../../theme/icons";
 import Avatar from "../../../ui/Avatar";
@@ -58,6 +59,13 @@ export default function Composer(props: {
         await postMessage(props.context.api, props.context.channel.id, props.threadId, markdown, uploads, inChannel());
       }}
       onInput={typed} onSent={stopTyping}
+      schedule={{
+        send: (markdown, at) => scheduleMessage({
+          place: placeOf(props.context, props.threadId), kind: "chat", at, text: markdown,
+          target: { workspaceId: props.context.workspace.id, channelId: props.context.channel.id, threadId: props.threadId, inChannel: inChannel() },
+        }),
+        note: "Sent from this device: if MakeWork isn't running then, it goes when you next open it.",
+      }}
       actions={
         <button type="button" class="icon-button" classList={{ on: polling() }} title="Poll" aria-label="Create a poll"
           onClick={() => setPolling(!polling())}>

@@ -3,6 +3,7 @@ import type { ClientPlugin } from "../../types";
 import { chatSkills, chatIndex } from "./agentSkills";
 import ChatView from "./ChatView";
 import { getMessage, listMessages, snippet } from "./data";
+import "./scheduled";
 
 export const chatPlugin: ClientPlugin = {
   manifest: {

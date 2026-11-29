@@ -25,7 +25,7 @@ import { forgetNodes, loadNodes } from "./nodes";
 import { isPopout } from "./popout";
 import { forgetRoles, loadRoles } from "./roles";
 import { closeTabs, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
-import { addWorkspace, channelLabel, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
+import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
 import { applyWorkspaceCommitAgain } from "./workspaceHistoryActions";
 import { showOverlay, workspacePage } from "./ui";
 
@@ -42,6 +42,8 @@ interface SavedServer {
   recoverySecrets?: string[];
   at: number;
   left?: true;
+  // The last name a device with its data saw, for devices that have none yet.
+  name?: string;
 }
 type SavedServers = { v: 1; servers: SavedServer[] };
 const [version, setVersion] = createSignal(0);
@@ -226,15 +228,16 @@ async function syncServerList(): Promise<void> {
       const refreshed = servers.map((saved) => {
         const entry = local.get(saved.id);
         // A copy with an older secret must not overwrite the list's newer one; it takes the list's below.
-        if (entry && ((saved.generation ?? 0) > (entry.generation ?? 0) || !entry.secret)) return saved;
-        return !entry || saved.left ? saved : {
-          ...saved, secret: entry.secret, v: entry.v, generation: entry.generation,
+        const named = withName(saved);
+        if (entry && ((saved.generation ?? 0) > (entry.generation ?? 0) || !entry.secret)) return named;
+        return !entry || saved.left ? named : {
+          ...named, secret: entry.secret, v: entry.v, generation: entry.generation,
           recoverySecrets: entry.recoverySecrets, at: saved.at,
         };
       });
       const next = [
         ...refreshed,
-        ...missing.map((entry) => ({
+        ...missing.map((entry) => withName({
           id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
           recoverySecrets: entry.recoverySecrets, at: Date.now(),
         })),
@@ -245,6 +248,7 @@ async function syncServerList(): Promise<void> {
       };
     });
     for (const s of saved?.servers ?? []) {
+      if (!s.left && s.name) rememberWorkspaceName(s.id, s.name);
       if (!s.left && await adoptNewerSecret(me(), s.id, s)) {
         // Opened again with the list's secret, so it joins the room the other members are in.
         const server = open.get(s.id);
@@ -272,6 +276,13 @@ async function syncServerList(): Promise<void> {
   }
 }
 
+// A listed workspace with the name this device knows for it; a left one keeps none.
+function withName(saved: SavedServer): SavedServer {
+  if (saved.left) return saved;
+  const name = knownWorkspaceName(saved.id) ?? saved.name;
+  return name ? { ...saved, name } : saved;
+}
+
 function recordServer(entry: WorkspaceEntry, left: boolean) {
   // An offline account has no user server to keep the list on.
   if (me().offline || me().offlineMode) return;
@@ -284,10 +295,10 @@ function recordServer(entry: WorkspaceEntry, left: boolean) {
       ...(current?.servers ?? []).filter((s) => s.id !== entry.id),
       left
         ? { id: entry.id, secret: "", v: entry.v, at: Date.now(), left: true }
-        : {
+        : withName({
             id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
             recoverySecrets: entry.recoverySecrets, at: Date.now(),
-          },
+          }),
     ],
   })).catch((e) => console.warn("The account's server list wasn't updated:", e));
 }
@@ -439,6 +450,12 @@ export async function postKickNote(id: string, userId: number, name: string, ban
 export function onlinePeers(id: string): number {
   version();
   return open.get(id)?.sync.peers() ?? 0;
+}
+
+// Connected members that have this workspace's data to give.
+export function peersWithData(id: string): number {
+  version();
+  return open.get(id)?.sync.peersWithData() ?? 0;
 }
 
 // A member's account id: the author of their signed changes (their user id is the account id's first 6 bytes).

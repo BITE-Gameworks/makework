@@ -55,9 +55,28 @@ export interface WorkspaceData {
   visibility: Row[];
 }
 
+// Each workspace's last known name, kept on this device, so one without data here yet (nobody who has it online)
+// still shows what it is called.
+const namesKey = "mw.workspaceNames";
+const knownNames: Record<string, string> = readJson(namesKey, {});
+
+export function rememberWorkspaceName(id: string, name: string): void {
+  if (!name || knownNames[id] === name) return;
+  knownNames[id] = name;
+  writeJson(namesKey, knownNames);
+  const workspace = workspaces.byId[id];
+  if (workspace?.info.pending) setWorkspaces("byId", id, "info", "name", name);
+}
+
+export function knownWorkspaceName(id: string): string | undefined {
+  return knownNames[id];
+}
+
 // A new object each time: the store changes info objects in place (reconcile), so a shared one would make every
 // workspace that started out joining show the same name and icon.
-const joining = (): WorkspaceInfo => ({ name: "Joining...", short: "", color: "", icon: "", welcomeChannelId: null, pending: true });
+const joining = (id: string): WorkspaceInfo => ({
+  name: knownNames[id] ?? "Joining...", short: "", color: "", icon: "", welcomeChannelId: null, pending: true,
+});
 
 const clients = new Map<string, ApiClient>();
 const [workspaces, setWorkspaces] = createStore<{ order: string[]; byId: Record<string, WorkspaceData> }>({ order: [], byId: {} });
@@ -112,7 +131,7 @@ export function addWorkspace(id: string, client: ApiClient): void {
   clients.set(id, client);
   if (!workspaces.byId[id])
     setWorkspaces("byId", id, {
-      id, status: "loading", categories: [], channels: [], allCategories: [], allChannels: [], visibility: [], info: joining(),
+      id, status: "loading", categories: [], channels: [], allCategories: [], allChannels: [], visibility: [], info: joining(id),
     });
   if (!visibilityFilters.has(id))
     visibilityFilters.set(id, createRoot((dispose) => {
@@ -189,14 +208,17 @@ async function load(id: string): Promise<void> {
     const [info, categories, channels, visibility] = await Promise.all([
       ext.read("channels_workspace"), ext.read("channels_categories"), ext.read("channels_channels"), ext.read("channels_visibility"),
     ]);
-    if (info[0]) hasInfo.add(id);
+    if (info[0]) {
+      hasInfo.add(id);
+      rememberWorkspaceName(id, String(info[0].name ?? ""));
+    }
     rememberTypes(id, channels);
     const all = { categories: categories.map(toCategory).sort(byPosition), channels: channels.map(toChannel).sort(byPosition) };
     // A workspace just joined has no data until a member who has it comes online.
     setWorkspaces("byId", id, reconcile({
       id,
       status: info[0] && rolesLoaded(id) ? "ready" : "loading",
-      info: info[0] ? toInfo(info[0]) : joining(),
+      info: info[0] ? toInfo(info[0]) : joining(id),
       ...visibleTo(id, all.categories, all.channels, visibility),
       allCategories: all.categories,
       allChannels: all.channels,

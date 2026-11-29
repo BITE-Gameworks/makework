@@ -16,8 +16,11 @@ import { notify } from "../core/notifier";
 import { onOnlineStatusChange, sharedPresenceStatus } from "../core/onlineStatus";
 import { readJson, writeJson } from "../core/storage";
 import {
-  confirmMessages, findAccount, findPerson, leaveMessage, waitingMessages, type PublicAccount, type Signer, UserServerError,
+  cancelScheduledMessages, confirmMessages, findAccount, findPerson, leaveMessage, scheduleMessage as scheduleOnServer, serverFeatures,
+  waitingMessages, type PublicAccount, type Signer, UserServerError,
 } from "../core/userServer";
+import { encodeEmoji } from "../markdown/emoji";
+import { registerScheduler, type ScheduledMessage } from "../messaging/scheduled";
 import { playSound } from "../theme/sounds";
 import { applyRelations, mayMessage } from "./friends";
 import { pairKeys, seal, unseal, isSealed, type Attachment, type Change, type PairKeys, type Payload, type Sealed } from "./crypto";
@@ -248,6 +251,55 @@ async function applyChange(peer: string, from: string, at: number, change: Chang
   await dbPut("messages", next, key);
   if (state.messages[peer]) setState("messages", peer, (m) => m.id === change.of, reconcile(next));
 }
+
+// Scheduled private messages wait sealed on the user server, which hands them over at their time, also while this
+// app is closed. Here they only join the conversation once due.
+let scheduling: Promise<boolean> | null = null;
+const serverSchedules = () => (scheduling ??= serverFeatures().then((f) => f.scheduledMessages, () => {
+  scheduling = null;
+  return false;
+}));
+
+const scheduledText = (m: ScheduledMessage) => encodeEmoji(m.text.trim());
+
+async function recordScheduled(m: ScheduledMessage): Promise<void> {
+  const peer = String(m.target.peer);
+  const message: DmMessage = { id: m.id, peer, mine: true, at: m.at, text: scheduledText(m), attachments: [], status: "waiting" };
+  if (await dbGet("messages", keyOf(message))) return;
+  await save(message);
+  const c = conversation(peer);
+  if (c) updateConversation(peer, { lastAt: Math.max(c.lastAt, message.at), lastText: preview(message) });
+}
+
+async function takeBack(m: ScheduledMessage): Promise<boolean> {
+  if (!me) throw new Error("Private messages are unavailable.");
+  return (await cancelScheduledMessages(me.signer, [m.id])).includes(m.id);
+}
+
+registerScheduler("dm", {
+  async schedule(m) {
+    const c = conversation(String(m.target.peer));
+    if (!me || !c) throw new Error("Private messages are unavailable.");
+    if (!(await serverSchedules())) throw new Error("Your user server can't schedule messages yet.");
+    const sealed = await seal(await keysFor(c), { id: m.id, from: me.id, to: c.id, at: m.at },
+      { text: scheduledText(m), attachments: [] } satisfies Payload);
+    await scheduleOnServer(me.signer, { id: m.id, to: c.id, body: JSON.stringify(sealed), deliverAt: m.at });
+  },
+  async due(m) {
+    if (!me) return false;
+    await recordScheduled(m);
+    return true;
+  },
+  async cancel(m) {
+    if (!(await takeBack(m))) throw new Error("It was sent already.");
+  },
+  async sendNow(m) {
+    if (!me) return false;
+    if (await takeBack(m)) await sendMessage(String(m.target.peer), scheduledText(m), []);
+    else await recordScheduled(m);
+    return true;
+  },
+});
 
 // Sends a message that couldn't be sent again.
 export function retry(message: DmMessage): Promise<void> {

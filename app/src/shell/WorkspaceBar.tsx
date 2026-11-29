@@ -2,11 +2,11 @@ import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, on
 import { createStore, reconcile } from "solid-js/store";
 import { account } from "../core/account";
 import { current, openWorkspace } from "../core/navigation";
-import { workspaceImage, workspaceList, workspaces, type WorkspaceData } from "../core/workspaces";
+import { knownWorkspaceName, workspaceImage, workspaceList, workspaces, type WorkspaceData } from "../core/workspaces";
 import { closeOverlays, showOverlay, workspacePage } from "../core/ui";
 import { groupMentionsOn, setGroupMentionsOn } from "../core/notifier";
 import { desktop } from "../core/desktop";
-import { isServerless, leaveQuestion, leaveServerless, onlinePeers } from "../core/serverless";
+import { isServerless, leaveQuestion, leaveServerless, onlinePeers, peersWithData } from "../core/serverless";
 import { hasUnread, serverMentions } from "../core/sidebar";
 import {
   addToGroup, barEntries, createGroup, dissolveGroup, groupIdOfToken, groupOfWorkspace, groupToken, isGroupOpen, isGroupToken, moveTopLevel,
@@ -160,11 +160,24 @@ export default function WorkspaceBar() {
   );
 }
 
+function workspaceTitle(workspace: WorkspaceData): string {
+  const { name, pending } = workspace.info;
+  if (!isServerless(workspace.id)) return name;
+  const online = onlinePeers(workspace.id);
+  if (pending && peersWithData(workspace.id) === 0)
+    return knownWorkspaceName(workspace.id) ? `${name}: waiting for a member to come online` : "Waiting for a member to come online";
+  return `${name} (${online} online)`;
+}
+
 function WorkspaceFace(props: { workspace: WorkspaceData; size?: number }) {
   const info = () => props.workspace.info;
   const icon = () => (isIconName(info().icon) ? info().icon as IconName : undefined);
   return (
     <Switch fallback={info().short || info().name.slice(0, 2)}>
+      {/* A joined workspace gets its data from a member who has it: until one is online it waits without a spinner. */}
+      <Match when={info().pending && isServerless(props.workspace.id) && peersWithData(props.workspace.id) === 0}>
+        <Icon name="cloud-off" size={props.size ?? 22} />
+      </Match>
       <Match when={info().pending}><span class="mw-spinner" aria-label="Joining" /></Match>
       <Match when={workspaceImage(info())}>{(src) => <img class="workspace-image" src={src()} alt="" draggable={false} />}</Match>
       <Match when={icon()}>{(name) => <Icon name={name()} size={props.size ?? 22} />}</Match>
@@ -326,7 +339,7 @@ function WorkspaceButton(props: {
       data-top-level={props.topLevel ? "true" : undefined}
       draggable={true}
       style={{ background: info().color || undefined }}
-      title={isServerless(props.workspace.id) ? `${info().name} (${onlinePeers(props.workspace.id)} online)` : info().name}
+      title={workspaceTitle(props.workspace)}
       aria-label={info().name}
       aria-current={active() ? "page" : undefined}
       onClick={(e) => {

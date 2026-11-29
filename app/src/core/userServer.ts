@@ -103,9 +103,9 @@ export function setUserServer(url: string): void {
 }
 
 // What the user server offers besides accounts, e.g. GitHub sign-in (only where it has a GitHub app).
-export async function serverFeatures(): Promise<{ github: boolean; githubClientId: string | null }> {
-  const info = await call<{ github?: boolean; github_client_id?: string | null }>("GET", "/");
-  return { github: !!info.github, githubClientId: info.github_client_id ?? null };
+export async function serverFeatures(): Promise<{ github: boolean; githubClientId: string | null; scheduledMessages: boolean }> {
+  const info = await call<{ github?: boolean; github_client_id?: string | null; scheduledMessages?: boolean }>("GET", "/");
+  return { github: !!info.github, githubClientId: info.github_client_id ?? null, scheduledMessages: info.scheduledMessages === true };
 }
 
 // The version this user server reports; null when it is from before servers reported one.
@@ -314,6 +314,18 @@ export const handleOf = (person: { username: string; tag?: string; bot?: boolean
 
 export function leaveMessage(signer: Signer, message: { id: string; to: string; body: string }): Promise<void> {
   return call("POST", "/messages", { body: message, signer });
+}
+
+// Held on the user server until `deliverAt` (ms), then waiting like any other message. The same id again, before
+// then, replaces it.
+export function scheduleMessage(signer: Signer, message: { id: string; to: string; body: string; deliverAt: number }): Promise<void> {
+  return call("POST", "/messages/scheduled", { body: message, signer });
+}
+
+// Takes back scheduled messages whose time hasn't come; resolves with the ids it took back.
+export async function cancelScheduledMessages(signer: Signer, ids: string[]): Promise<string[]> {
+  const { cancelled } = await call<{ cancelled: string[] }>("POST", "/messages/scheduled/cancel", { body: { ids }, signer });
+  return cancelled;
 }
 
 // Messages waiting for this account, and its friends and requests as they are now.

@@ -12,6 +12,7 @@ import MessageComposer, { type ComposerApi } from "../messaging/MessageComposer"
 import SharedCard from "../messaging/MessageCard";
 import { installScrollPlace, type ScrollPlaceHandle } from "../messaging/scrollPlace";
 import { createMessageWindow } from "../messaging/messageWindow";
+import { scheduleMessage } from "../messaging/scheduled";
 import DayDivider from "../messaging/DayDivider";
 import { continuesFrom, startsNewDay } from "../messaging/grouping";
 import { playSound } from "../theme/sounds";
@@ -445,6 +446,10 @@ function Composer(props: { conversation: Conversation; ref: (api: ComposerApi) =
       ref={props.ref} lastOwn={() => [...(messagesWith(props.conversation.id) ?? [])].reverse()
         .find((m) => m.mine && !m.deleted && m.status !== "failed")?.id}
       send={(markdown, uploads) => sendMessage(props.conversation.id, encodeEmoji(markdown.trim()), uploads)}
+      schedule={{
+        send: (markdown, at) => scheduleMessage({ place: `dm:${props.conversation.id}`, kind: "dm", at, text: markdown, target: { peer: props.conversation.id } }),
+        note: "The user server delivers it at that time, even while you are offline.",
+      }}
       unavailable={messagesBlocked() ?? (isBlocked(props.conversation.id)
         ? `You blocked @${props.conversation.username}. Unblock them to send messages.` : null)} />
   );

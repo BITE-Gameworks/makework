@@ -78,3 +78,8 @@ still link (`p2p/ice.ts`). Calls depend on it: media only goes over direct links
 A Trystero room per pair of accounts, sealed with keys from the two accounts' ECDH (`dm/crypto.ts`), with messages left
 on the user server while the other side is offline. Friends are mutual; messages from strangers are refused unless the
 recipient allows them.
+
+Messages can be scheduled (`messaging/scheduled.ts`, decision 0028). A scheduled private message is sealed at once and
+left on the user server with a `deliver_at` time (`POST /messages/scheduled`); the server holds it back from the
+recipient until then, and the sender can replace it or take it back (`/messages/scheduled/cancel`) before its time.
+User servers that can do this say so with `scheduledMessages` in `GET /`.

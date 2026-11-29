@@ -1057,3 +1057,37 @@
   justify-content: flex-end;
   gap: calc(var(--mw-margin) / 2);
 }
+
+.tasks-finish-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mw-margin);
+}
+
+.tasks-finish-prompt .hint {
+  margin: 0;
+}
+
+.tasks-finish-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tasks-finish-list li {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.tasks-finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(var(--mw-margin) / 2);
+}

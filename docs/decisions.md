@@ -192,3 +192,19 @@ codes) when the owner turned one on, else a code mailed to the account's email. 
 copy takes its code too, or the email alone would get the key. Sign-ins on a computer that already holds the account
 are local and ask for nothing. Google and GitHub sign-ins are left to those providers. Accounts from before emails,
 without an authenticator app, have nowhere to send a code and sign in with the password.
+
+## 0028 Scheduled messages: the user server holds private ones, chat ones wait on the device
+
+A scheduled private message is sealed when it is scheduled and waits on the user server, which delivers it at its time
+even while the sender is offline. A workspace has no such server, and a node can't post for a member: every commit is
+signed by its author. A commit signed ahead and held by a node could be passed over by a snapshot taken meanwhile, so
+that would need ledger changes. Scheduled chat messages wait on the sender's device and are posted when due, or when the
+app next runs. Scheduled messages are text only, since attachments stream from the sender's device.
+
+## 0029 Figma copies are read with a schema interpreter
+
+Figma copies layers as a "fig-kiwi" buffer in the clipboard's HTML: a kiwi schema and a message, each compressed with
+deflate or zstd (`fzstd`). The kiwi library decodes by compiling the schema with `new Function`, which the CSP blocks,
+so `design/kiwi.ts` interprets the schema instead. Layers map onto the design model (`design/figma.ts`); vector
+networks become editable paths, booleans, stars and polygons their outline. Images aren't in the copy and stay out,
+instances show their component when it was copied along, and per-character text styles take the layer's own.

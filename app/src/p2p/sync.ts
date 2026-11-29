@@ -101,6 +101,9 @@ type MemberMode = "passive" | "active" | null;
 export class WorkspaceSync {
   readonly peers: Accessor<number>;
   private readonly setPeers: (count: number) => void;
+  // Peers that said they have commits: a joiner with no data waits for one of these.
+  readonly peersWithData: Accessor<number>;
+  private readonly setPeersWithData: (count: number) => void;
   readonly room: RoomGroup | null;
   // Members reached directly or through another member (mesh.ts); null without the network.
   readonly mesh: Mesh | null;
@@ -208,6 +211,7 @@ export class WorkspaceSync {
   ) {
     this.snapshotRetryMs = options.snapshotRetryMs ?? 5_000;
     [this.peers, this.setPeers] = createSignal(0);
+    [this.peersWithData, this.setPeersWithData] = createSignal(0);
     this.scheduler = options.scheduler ?? syncScheduler;
     this.stallMs = options.stallMs ?? 10_000;
     this.role = options.role ?? "member";
@@ -339,6 +343,7 @@ export class WorkspaceSync {
         this.peerNonces.delete(peerId);
         this.scheduler.drop(this.prefix + peerId);
         this.vectors.delete(peerId);
+        this.countPeersWithData();
         this.compatiblePeers.delete(peerId);
         this.incompatiblePeers.delete(peerId);
         this.stalled.delete(peerId);
@@ -701,6 +706,7 @@ export class WorkspaceSync {
         if (this.source === null || !this.compatiblePeers.has(this.source)) this.setSource(from);
         const known = this.vectors.has(from);
         this.vectors.set(from, vector);
+        this.countPeersWithData();
         // A peer with everything the source has and more, while this member lacks some of it, becomes the source: in
         // a burst of joins the first peer connected is often another joiner with nothing yet.
         const sourceHas = this.source === null ? undefined : this.vectors.get(this.source);
@@ -793,6 +799,10 @@ export class WorkspaceSync {
 
   private countPeers() {
     this.setPeers(this.mesh?.peers().length ?? 0);
+  }
+
+  private countPeersWithData() {
+    this.setPeersWithData([...this.vectors.values()].filter((vector) => Object.keys(vector).length > 0).length);
   }
 
   private addRecoveryRoom(secret: string): void {

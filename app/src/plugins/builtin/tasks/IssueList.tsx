@@ -9,7 +9,8 @@ import Popover from "../../../ui/Popover";
 import { createProgressive } from "../../../ui/progressive";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
-import type { TaskActions } from "./actions";
+import type { Run, TaskActions } from "./actions";
+import { pasteImages } from "./pasteImages";
 import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
 import {
   issueStatuses, openDependencies, severities, type Board, type IssueStatus, type NewIssue, type Severity, type Tag, type Task,
@@ -60,6 +61,7 @@ export default function IssueList(props: {
   openTask: number | null;
   viewersOf: (taskId: number) => ReturnType<ChannelContext["users"]["get"]>[];
   actions: TaskActions;
+  run: Run;
   onOpen: (id: number) => void;
   onMenu: (e: MouseEvent, task: Task) => void;
   // Resolves false when the add failed (its error is shown on the board): the form then stays with what was typed.
@@ -150,7 +152,7 @@ export default function IssueList(props: {
         </button>
       </div>
       <Dialog open={adding()} title="New issue" onClose={() => setAdding(false)}>
-        <NewIssueForm context={props.context} onCancel={() => setAdding(false)}
+        <NewIssueForm context={props.context} run={props.run} onCancel={() => setAdding(false)}
           onAdd={async (issue) => { if (await props.onAdd(issue)) setAdding(false); }} />
       </Dialog>
       <ul class="issues-list mw-scroll-fade">
@@ -258,7 +260,7 @@ function IssueCard(props: {
 }
 
 // Everything a new issue starts with: a title, how severe it is and a description of the problem.
-function NewIssueForm(props: { context: ChannelContext; onAdd: (issue: NewIssue) => Promise<void>; onCancel: () => void }) {
+function NewIssueForm(props: { context: ChannelContext; run: Run; onAdd: (issue: NewIssue) => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = createSignal("");
   const [severity, setSeverity] = createSignal<Severity>("none");
   const [busy, setBusy] = createSignal(false);
@@ -287,7 +289,7 @@ function NewIssueForm(props: { context: ChannelContext; onAdd: (issue: NewIssue)
       <div class="task-editor-field column">
         <span>Problem description</span>
         <RichEditor workspaceId={props.context.workspace.id} placeholder="What goes wrong, and how can someone make it happen?" minRows={5}
-          ref={(api) => (steps = api)} />
+          ref={(api) => (steps = api)} onPasteFiles={pasteImages(props.context.workspace.id, props.run, () => steps)} />
       </div>
       <div class="issue-new-actions">
         <button type="button" class="mw-button mw-box" onClick={props.onCancel}>Cancel</button>
