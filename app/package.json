@@ -65,7 +65,7 @@
   },
   "main": "electron/main.js",
   "desktopName": "makework.desktop",
-  "author": "gvvim",
+  "author": "Bite Gameworks",
   "build": {
     "appId": "com.makework.app",
     "productName": "MakeWork",
@@ -127,7 +127,7 @@
         "rpm"
       ],
       "category": "Network",
-      "maintainer": "gvvim",
+      "maintainer": "Bite Gameworks",
       "icon": "resources/icons",
       "syncDesktopName": true
     },

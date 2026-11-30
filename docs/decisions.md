@@ -350,3 +350,16 @@ if the code isn't found, like `nodeAnnounces`), and the tests load werift throug
 werift in `app/vendor` like Trystero's core (20,000 lines to compare at every update for two numbers), a smaller
 receive window so uploads queue less (caps each uploader at window / RTT), and keeping the node's connections alive
 from the app (consent failing is inside werift's ICE, which closes the connection).
+
+## 0041 The Nodes globe's surface is a map on a sphere (WebGL2)
+
+The Nodes page's globe drew the land as polygons flattened onto a 2D canvas each frame: points behind the globe were
+pushed onto its edge and joined by straight lines, so a coastline ring partly behind it could cut across the disk or
+turn its winding, and the fill painted the sea as land or left holes, changing as it turned (45° from the north
+showed it well). Now a WebGL2 shader draws the sphere (`app/src/shell/globeSurface.ts`): for each pixel of the disk it
+finds the point of the sphere under it, turns it into longitude and latitude and reads an equirectangular map of the
+land there, made once from the same `land-110m` data. The map holds coverage only and the shader colors it, so the
+theme's colors still apply; the graticule is worked out in the shader. Points, lines and labels stay on a 2D canvas
+over it, placed by d3's projection, which turns the same way (`tests/shell/globeSurface.test.ts`). Without WebGL2 the
+globe is a plain disk. Rejected: d3's `geoPath` with its clipping (about 7 ms a frame), the same per pixel on the CPU
+(15 to 25 ms a frame at 560 px), and a fixed picture of the Earth (doesn't follow the theme).

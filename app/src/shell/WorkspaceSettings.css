@@ -562,9 +562,19 @@
   justify-content: center;
 }
 
+/* Positioned, so it shows over the surface. */
 .nodes-globe canvas {
+  position: relative;
   cursor: grab;
   touch-action: none;
+}
+
+/* The sphere with its map (globeSurface.ts), under the canvas with the points, lines and labels. */
+.nodes-globe .nodes-globe-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
 }
 
 .nodes-globe canvas:active {

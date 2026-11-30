@@ -3,21 +3,18 @@
 // Drag to turn it, scroll to zoom, right or middle drag (or Shift+drag) to move it a little; double click puts it back.
 // It turns slowly by itself, easing back up to speed after being left alone, unless motion is reduced or the app saves
 // power (core/power.ts; data dots hold still then too). Connections arc above the surface; while data goes over one,
-// it is dotted and the dots move the way the data goes. Drawn on a
-// canvas in the theme's colors, only while it is in view and only on frames where something moved or changed; turning
-// by itself at most `idleFrameMs` apart, and not at all while the window isn't focused. Land and graticule are turned
-// from vectors worked out once (`trace`), not drawn by d3's path, whose clipping and resampling took ~7 ms a frame.
-// Points of one place (members of one time zone) spread around it as a crowd (`globeSpread.ts`); those who don't fit
+// it is dotted and the dots move the way the data goes. The sphere is a map of the land wrapped on it by WebGL
+// (`globeSurface.ts`); points, lines and labels are drawn on a canvas over it. Both in the theme's colors, only while it
+// is in view and only on frames where something moved or changed; turning by itself at most `idleFrameMs` apart, and
+// not at all while the window isn't focused. Points of one place (members of one time zone) spread around it as a crowd (`globeSpread.ts`); those who don't fit
 // are a crowd badge, which shows the crowd card on hover and keeps it open on a click (a second click, Escape or a
 // click beside it closes it). The globe holds still while a card shows.
-import { geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoRotation } from "d3-geo";
-import type { Geometry } from "geojson";
+import { geoDistance, geoInterpolate, geoOrthographic, geoRotation } from "d3-geo";
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
-import { feature } from "topojson-client";
-import type { GeometryCollection, Topology } from "topojson-specification";
 import { powerSaving } from "../core/power";
 import { createPresence } from "../ui/presence";
 import { groupPlaces, layout, type CrowdBadge, type Spread } from "./globeSpread";
+import { createGlobeSurface, glColor, loadLandMask, type GlobeSurface, type Rgba } from "./globeSurface";
 
 export interface GlobePoint {
   key: string;
@@ -41,39 +38,6 @@ export interface GlobeLine {
   flow?: 1 | -1 | 0;
 }
 
-// Lines of [lon, lat] points as unit vectors, three numbers a point, so a frame only turns and flattens them.
-type Vectors = Float64Array[];
-function toVectors(lines: number[][][]): Vectors {
-  return lines.map((line) => {
-    const out = new Float64Array(line.length * 3);
-    line.forEach(([lon, lat], i) => {
-      const l = (lon * Math.PI) / 180;
-      const p = (lat * Math.PI) / 180;
-      out[i * 3] = Math.cos(p) * Math.cos(l);
-      out[i * 3 + 1] = Math.cos(p) * Math.sin(l);
-      out[i * 3 + 2] = Math.sin(p);
-    });
-    return out;
-  });
-}
-
-function ringsOf(geometry: Geometry): number[][][] {
-  if (geometry.type === "Polygon") return geometry.coordinates;
-  if (geometry.type === "MultiPolygon") return geometry.coordinates.flat();
-  if (geometry.type === "GeometryCollection") return geometry.geometries.flatMap(ringsOf);
-  return [];
-}
-
-let land: Promise<Vectors> | null = null;
-function loadLand() {
-  land ??= import("world-atlas/land-110m.json").then((m) => {
-    const topology = m.default as unknown as Topology<{ land: GeometryCollection }>;
-    const shapes = feature(topology, topology.objects.land);
-    return toVectors(("features" in shapes ? shapes.features : [shapes]).flatMap((f) => ringsOf(f.geometry)));
-  });
-  return land;
-}
-
 // Degrees per second at full speed, and how long it takes to get there.
 const turnSpeed = 5;
 const speedUpMs = 3000;
@@ -92,13 +56,12 @@ const clickPx = 4;
 // Dots of a line with data going over it, and how fast they move (px per second).
 const dash = [3, 5];
 const dashSpeed = 24;
-// Frames drawn while it only turns by itself or moves its dots: each one projects all the land again (d3-geo), and on
-// every frame of a high refresh display that kept the main thread busy all the time, so the whole app lagged while
-// the Nodes page was open. 5°/s moves the surface under 1 px in that time. Dragging and zooming draw every frame.
+// Frames drawn while it only turns by itself or moves its dots: one on every frame of a high refresh display keeps the
+// main thread busy, and the whole app lags while the Nodes page is open. 5°/s moves the surface under 1 px in that
+// time. Dragging and zooming draw every frame.
 const idleFrameMs = 33;
 // How far past the allowed place the globe stretches while being moved, as a share of the view.
 const panStretch = 0.12;
-const graticule = toVectors(geoGraticule10().coordinates);
 const colorNames = ["--mw-darker", "--mw-dark", "--mw-light", "--mw-border", "--mw-accent", "--mw-text", "--mw-text-muted", "--mw-text-disabled", "--mw-font-ui"] as const;
 type Colors = Record<(typeof colorNames)[number], string>;
 
@@ -114,10 +77,11 @@ type Arc = { from: [number, number]; to: [number, number]; kind: GlobeLine["kind
 export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLine[]; card?: (props: CrowdCardProps) => JSX.Element }) {
   let wrap!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
+  let surfaceCanvas!: HTMLCanvasElement;
+  let surface: GlobeSurface | null = null;
   let stage!: HTMLDivElement;
   let cardBox: HTMLDivElement | undefined;
   const [size, setSize] = createSignal(320);
-  const [shape, setShape] = createSignal<Vectors | null>(null);
   const [hover, setHover] = createSignal<GlobePoint | null>(null);
   // The crowd card: which badge (`CrowdBadge.id`), and whether a click keeps it open.
   const [card, setCard] = createSignal<{ id: string; pinned: boolean } | null>(null);
@@ -146,10 +110,12 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
   // Theme colors, read again only when the theme changes (`theme/apply.ts` sets them on the root element). Reading
   // styles makes the browser work out the page's styles; read once a second, that was a hitch every second.
   let colors: Colors | null = null;
+  let surfaceColors: { ocean: Rgba; land: Rgba } | null = null;
   const readColors = (): Colors => {
     if (!colors) {
       const css = getComputedStyle(canvas);
       colors = Object.fromEntries(colorNames.map((n) => [n, css.getPropertyValue(n).trim()])) as Colors;
+      surfaceColors = { ocean: glColor(colors["--mw-darker"]), land: glColor(colors["--mw-light"]) };
     }
     return colors;
   };
@@ -249,20 +215,11 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
     const cy = px / 2 + pan[1];
     projection.scale(radius).translate([cx, cy]).rotate(rotation);
 
-    context.beginPath();
-    context.arc(cx, cy, radius, 0, Math.PI * 2);
-    context.fillStyle = color("--mw-darker");
-    context.fill();
-    context.beginPath();
-    trace(context, graticule, rotation, cx, cy, radius, false);
-    context.strokeStyle = color("--mw-light");
-    context.lineWidth = 0.5;
-    context.stroke();
-    const landShape = shape();
-    if (landShape) {
+    // Without WebGL2, or while its context is lost, the globe is a plain disk.
+    if (!surface?.draw({ rotation, cx, cy, radius, size: px, ratio, ...surfaceColors! })) {
       context.beginPath();
-      trace(context, landShape, rotation, cx, cy, radius, true);
-      context.fillStyle = color("--mw-light");
+      context.arc(cx, cy, radius, 0, Math.PI * 2);
+      context.fillStyle = color("--mw-darker");
       context.fill();
     }
     context.beginPath();
@@ -449,7 +406,13 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
   };
 
   onMount(() => {
-    void loadLand().then(setShape, (e) => console.warn("Globe map not loaded:", e));
+    surface = createGlobeSurface(surfaceCanvas, mark);
+    if (surface) {
+      void loadLandMask().then((mask) => {
+        surface?.setLand(mask);
+        mark();
+      }, (e) => console.warn("Globe map not loaded:", e));
+    }
     const observer = new ResizeObserver(() => setSize(Math.min(maxSize, Math.floor(wrap.clientWidth))));
     observer.observe(wrap);
     mark();
@@ -482,6 +445,8 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
     };
     canvas.addEventListener("wheel", wheel, { passive: false });
     onCleanup(() => {
+      surface?.dispose();
+      surface = null;
       observer.disconnect();
       inView.disconnect();
       themeChange.disconnect();
@@ -504,7 +469,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
   });
   // Shown on the next frame, also when not turning (reduced motion). Drawing at once drew some frames twice.
   createEffect(() => {
-    void [sorted(), props.lines, shape(), size(), hover(), card()];
+    void [sorted(), props.lines, size(), hover(), card()];
     mark();
   });
   // No longer saving power: it may turn again.
@@ -582,6 +547,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
   return (
     <div class="nodes-globe" ref={wrap}>
       <div class="nodes-globe-stage" ref={stage}>
+        <canvas ref={surfaceCanvas} class="nodes-globe-surface" style={{ width: `${size()}px`, height: `${size()}px` }} aria-hidden="true" />
         <canvas ref={canvas} style={{ width: `${size()}px`, height: `${size()}px` }} role="img"
           aria-label={`Globe with ${props.points.filter((p) => p.kind === "node").length} nodes and ${props.points.filter((p) => p.kind === "member").length} members`}
           onPointerDown={(e) => {
@@ -635,55 +601,6 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
       </div>
     </div>
   );
-}
-
-// Adds `lines` to the context's path, turned by `rotation` the way geoOrthographic's `rotate` does it and flattened onto
-// the view. Filled rings (`fill`) keep their points behind the globe, moved onto its edge, so a fill stops there; stroked
-// lines break where they go behind.
-let flat = new Float64Array(0);
-function trace(
-  context: CanvasRenderingContext2D, lines: Vectors, rotation: [number, number], cx: number, cy: number, radius: number, fill: boolean,
-) {
-  const lambda = (rotation[0] * Math.PI) / 180;
-  const phi = (rotation[1] * Math.PI) / 180;
-  const cl = Math.cos(lambda);
-  const sl = Math.sin(lambda);
-  const cp = Math.cos(phi);
-  const sp = Math.sin(phi);
-  for (const line of lines) {
-    if (flat.length < line.length) flat = new Float64Array(line.length * 2);
-    // Screen x, y per point, and whether it is in front (NaN x for a point behind a stroked line).
-    let front = false;
-    let n = 0;
-    for (let i = 0; i < line.length; i += 3) {
-      const x1 = line[i] * cl - line[i + 1] * sl;
-      let y = line[i] * sl + line[i + 1] * cl;
-      let z = line[i + 2] * cp + x1 * sp;
-      if (x1 * cp - line[i + 2] * sp >= 0) front = true;
-      else if (!fill) y = Number.NaN;
-      else {
-        const h = Math.hypot(y, z);
-        // Straight behind the middle: no way to the edge is better than another.
-        if (h < 1e-9) continue;
-        y /= h;
-        z /= h;
-      }
-      flat[n++] = cx + radius * y;
-      flat[n++] = cy - radius * z;
-    }
-    if (!front) continue;
-    let drawing = false;
-    for (let i = 0; i < n; i += 2) {
-      if (Number.isNaN(flat[i])) {
-        drawing = false;
-        continue;
-      }
-      if (drawing) context.lineTo(flat[i], flat[i + 1]);
-      else context.moveTo(flat[i], flat[i + 1]);
-      drawing = true;
-    }
-    if (fill) context.closePath();
-  }
 }
 
 // A connection as an arc above the surface, higher for longer ones. Drawn in 3D (d3's paths stay on the surface): a
