@@ -71,6 +71,11 @@ export function freeName(name: string, taken: Set<string>): string {
   for (let n = 2; ; n++) if (!taken.has(`${base} (${n})${ext}`)) return `${base} (${n})${ext}`;
 }
 
+// Where uploads into a folder are listed while they copy in (core/uploads.ts): the Files view shows the ones of the
+// folder it is in, wherever they were started (the view, or a drop on the channel in the channel bar).
+export const folderUploadPlace = (workspaceId: string, channelId: number, folderId: number | null) =>
+  `${workspaceId}:${channelId}:${folderId ?? ""}`;
+
 // Uploads files and folders (each folder becomes a folder entry with its contents) into `folderId`. Returns
 // the new top-level entries' ids; files cancelled while copying in (shown in `place`) are left out.
 export async function uploadTree(

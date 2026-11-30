@@ -16,7 +16,9 @@ import { createProgressive, watchNear } from "../../../ui/progressive";
 import { viewersFor } from "../../registry";
 import type { ChannelContext, MenuEntry } from "../../types";
 import { copyLink } from "../../../core/links";
-import { createListing, getEntry, freeName, lastFolder, rememberFolder, savedLayout, saveLayout, uploadTree, type Entry, type Layout } from "./data";
+import {
+  createListing, folderUploadPlace, getEntry, freeName, lastFolder, rememberFolder, savedLayout, saveLayout, uploadTree, type Entry, type Layout,
+} from "./data";
 import { fromDrop, fromPicked, itemCount, type UploadTree } from "./folders";
 import { cancelSave, savesIn, startSave, type SaveJob, type SaveMode } from "./save";
 import { historyKeys } from "../../../core/history";
@@ -84,7 +86,7 @@ export default function FilesView(props: { context: ChannelContext }) {
   const quote = (name: string) => `"${name}"`;
 
   // Uploads run beside other actions, each shown as a card in its folder until it is posted or cancelled.
-  const uploadPlace = () => `${key}:${folder() ?? ""}`;
+  const uploadPlace = () => folderUploadPlace(ctx.workspace.id, ctx.channel.id, folder());
   const upload = async (tree: UploadTree) => {
     if (!itemCount(tree)) return;
     try {

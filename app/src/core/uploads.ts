@@ -1,5 +1,5 @@
-// Files being copied into the content store before they are posted, per place ("<server>:<channel>"), so views
-// can show their progress and a cancel button. Cancelling stops the copy and deletes what was copied.
+// Files being copied into the content store before they are posted, per place (what shows them, such as
+// "<workspace>:<channel>:<folder>" for a Files folder), so views can show their progress and a cancel button. Cancelling stops the copy and deletes what was copied.
 import { createStore, produce } from "solid-js/store";
 
 export interface RunningUpload {

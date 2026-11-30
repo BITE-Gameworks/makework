@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { ApiRequestError, userMessage } from "../api/client";
+import { ApiRequestError, detailedMessage, userMessage } from "../api/client";
 import { channelType, channelTypes, type ChannelType } from "../core/channelTypes";
 import { isForgotten } from "../core/content";
 import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, workspaceDirection } from "../core/navigation";
@@ -40,6 +40,7 @@ import { prepareUpload } from "../core/files";
 import { workspaceApi } from "../core/workspaces";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { acceptsFiles, dropFilesOnChannel } from "../plugins/builtin/channelFileDrop";
+import { showToast } from "../core/notices";
 import { dropCodeFile, hasCodeFile, readCodePayload } from "../plugins/builtin/codeDrag";
 import { playSound } from "../theme/sounds";
 import { focusWhenShown } from "../ui/focus";
@@ -379,7 +380,10 @@ function ChannelRow(props: {
           return;
         }
         if (e.dataTransfer?.types.includes("Files")) {
-          if (acceptsFiles(props.channel) && can(props.workspaceId, "edit_content")) void dropFilesOnChannel(props.workspaceId, props.channel, e.dataTransfer).catch(() => {});
+          if (acceptsFiles(props.channel) && can(props.workspaceId, "edit_content")) {
+            void dropFilesOnChannel(props.workspaceId, props.channel, e.dataTransfer)
+              .then((note) => note && showToast(note), (err) => showToast(detailedMessage(err)));
+          }
           return;
         }
         finishChannelDrop(props.workspaceId);
