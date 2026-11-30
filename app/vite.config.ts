@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import type { Plugin } from "vite";
-import { weriftConsent } from "./vite.werift";
 
 // Plain .ts modules hold app state and start timers, listeners and subscriptions. Hot-swapping one leaves
 // the old copy running next to the new one, so changes to them reload the page instead.
@@ -48,7 +47,7 @@ function appContentSecurityPolicy(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [solid(), reloadStateModules(), appContentSecurityPolicy(), weriftConsent({ mustApply: false })],
+  plugins: [solid(), reloadStateModules(), appContentSecurityPolicy()],
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version) },
   // y-monaco still names Monaco's pre-0.57 ESM path; Monaco 0.57's export map exposes the same module here.
   resolve: { alias: { "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api" } },
@@ -56,8 +55,6 @@ export default defineConfig(() => ({
   optimizeDeps: { exclude: ["@ffmpeg/ffmpeg"] },
   test: {
     environment: "node",
-    // werift as nodes run it: through vite.werift.ts (`weriftConsent` in `plugins`).
-    server: { deps: { inline: ["werift"] } },
     // `npm run coverage`: lcov for SonarQube (sonar-project.properties at the repository root).
     coverage: {
       provider: "v8",

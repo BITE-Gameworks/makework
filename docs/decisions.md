@@ -335,18 +335,3 @@ fill takes part with its stroke's area; Paper.js can't outline strokes, so `stro
 path (dashes, caps and inside or outside strokes included), which makes those results dense point paths. Dashed
 strokes and round or square caps are kept on strokes (`dash`, `cap`). Polygons and stars are built from their point
 count. Instances show their component when it was copied along, and per-character text styles take the layer's own.
-
-## 0040 Nodes wait longer for ICE consent answers (werift bundled with a change)
-
-werift, the node's WebRTC, checks every 4 to 6 s that each peer still wants its packets (ICE consent, RFC 7675) and
-fails a connection after 30 s without an answer in time. It waited only max(500 ms, 2 x RTT + 200 ms) per answer,
-with the RTT of the idle link when the connection formed, and that RTT changed only with answers in time. A long
-upload that fills the node's downlink (or uplink) makes every answer late, so every member connected before it was
-dropped about 30 s in, all at once, and joined again (`tests/vendor/weriftLoad.test.ts`, "node-downlink"; with the
-uploader's own uplink full, only the uploader). Now the node waits up to 4 s, just under the shortest time to the next
-check, which cancels the last: slow answers count, and a peer that is really gone still fails after 30 s. werift has
-no option for it, so the node build bundles werift and changes the two waits (`app/vite.werift.ts`, failing the build
-if the code isn't found, like `nodeAnnounces`), and the tests load werift through the same change. Rejected: a copy of
-werift in `app/vendor` like Trystero's core (20,000 lines to compare at every update for two numbers), a smaller
-receive window so uploads queue less (caps each uploader at window / RTT), and keeping the node's connections alive
-from the app (consent failing is inside werift's ICE, which closes the connection).

@@ -21,7 +21,6 @@ import {
 import { GeoIp } from "./geo";
 import { HostedServer, fetchScheduler, type FileCounts, type NodeIdentity } from "./host";
 import { fileCommits, fileContent } from "./storage";
-import { watchEventLoop } from "./health";
 import { openMediasoupWorker, sharedWorker } from "./sfu";
 import { startWeb } from "./web";
 import { trimEnd } from "../core/text";
@@ -173,7 +172,6 @@ async function start(dir: string, flags: Flags) {
   const started = Date.now();
   let config = config0;
   console.info(`MakeWork node ${identity.id.slice(0, 8)}, data in ${dir}`);
-  watchEventLoop();
 
   await geo.update();
   setInterval(() => void geo.update(), 24 * 3_600_000);

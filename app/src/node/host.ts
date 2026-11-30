@@ -48,7 +48,6 @@ import { SyncScheduler, type CatchUp } from "../p2p/syncQueue";
 import { loadDeclared } from "../system/declared";
 import { canSee } from "../p2p/visibility";
 import { SfuCalls, type SfuPeer, type SfuWorkerLike } from "./sfu";
-import { watchConnection } from "./health";
 import { SfuBridges, sfuBridgeChannel, type BridgeReply, type BridgeRequest } from "./sfuBridge";
 import type { MockBackend } from "../system/backend";
 import { defaultConfig, type HostedEntry } from "./config";
@@ -313,16 +312,7 @@ export class HostedServer {
         onActivity: (peer) => this.nodes.noteActive(peer),
       });
       const streams = this.streams;
-      // Each direct connection's failure is logged (health.ts), with whom it was.
-      const watched = new Map<string, () => void>();
-      this.cleanups.push(mesh.onDirectPeers((peer) => {
-        watched.get(peer)?.();
-        watched.set(peer, watchConnection(room.getPeers()[peer], () => this.peerName(peer)));
-      }, (peer) => {
-        watched.get(peer)?.();
-        watched.delete(peer);
-        streams.peerLeft(peer);
-      }), () => watched.forEach((stop) => stop()));
+      this.cleanups.push(mesh.onDirectPeers(() => {}, (peer) => streams.peerLeft(peer)));
       // Through NodeLink's `node-have` channel: a second listener here never heard anything (Trystero keeps the first
       // action of a name), so this node knew nothing of what the others keep (mesh-test s8/s9: every file "below").
       this.sendHave = (data, peer) => this.nodes.sendHave(data, peer);
@@ -1519,14 +1509,6 @@ export class HostedServer {
 
   private label() {
     return this.name() || this.entry.id.slice(0, 8);
-  }
-
-  // A peer for the log: the node or member it proved to be, and its peer id.
-  private peerName(peer: string): string {
-    const node = this.nodes.nodeUser(peer);
-    const user = node ?? this.sync.userOf(peer);
-    const who = node !== null ? `node ${node}` : user !== null ? `member ${user}` : "peer";
-    return `[${this.label()}] ${who} (${peer.slice(0, 8)})`;
   }
 }
 

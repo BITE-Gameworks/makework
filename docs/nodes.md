@@ -14,7 +14,7 @@ Get `makework-node.tar.gz` from https://makework.dev/download. On the machine (N
 ```sh
 tar -xzf makework-node.tar.gz
 cd makework-node
-npm install --omit=dev        # maxmind (GeoIP reader) and mediasoup (calls)
+npm install --omit=dev        # werift (WebRTC in JavaScript), maxmind (GeoIP reader) and mediasoup (calls)
 node makework-node.mjs start --url https://mw.example.com --port 8080
 ```
 
@@ -27,8 +27,7 @@ With the source: `npm run build:node` in `app/` writes `dist-node/makework-node.
 same files as the download (`.github/workflows/release.yml` packs them on a release tag). During development,
 `npm run node -- <command>` builds and runs it. `dist-node/vendor/node-domexception` is the app's stand-in for a
 deprecated package under mediasoup (`app/vendor/node-domexception/README.md`), so the install prints no deprecation
-warning. WebRTC (werift, in JavaScript) is bundled, with its ICE consent waits made longer (`app/vite.werift.ts`, ADR
-0040): a busy link otherwise had the node drop every member about 30 s into a long upload.
+warning.
 
 ## Commands
 
@@ -168,8 +167,3 @@ WantedBy=multi-user.target
 WebRTC connections need UDP. A node behind NAT works like any member, but a public address (or forwarded UDP) makes
 it reachable for everyone. Nodes don't use the TURN server. The public address is found once at start through STUN
 (Cloudflare, Google) unless `--address` is given; it and the city it is in are shown to the workspace's admins.
-
-The log says when the node is in trouble, and only then: `[health] event loop late: p99 … ms, max … ms in the last
-10 s` when the node is too busy to answer in time (every member waits then), and `[net] [<workspace>] member <user>
-(<peer>): connection failed` (or `disconnected`) when WebRTC gives up on a connection. A failed one is a peer that
-didn't answer the node's consent checks for 30 s; it joins again on the next announce.
