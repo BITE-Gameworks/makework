@@ -25,7 +25,6 @@ export function nodePackage(app) {
     engines: { node: ">=22" },
     scripts: { start: "node makework-node.mjs start" },
     dependencies: {
-      werift: version("werift"),
       maxmind: version("maxmind"),
       mediasoup: version("mediasoup"),
       ...vendored,

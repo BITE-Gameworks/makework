@@ -4,93 +4,17 @@
 // shared connections; these tests can. One test per bug in vendor/trystero-core/README.md.
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { RTCPeerConnection } from "werift";
-import type { Room } from "trystero";
 import { fileContent } from "../../src/node/storage";
 import { Mesh } from "../../src/p2p/mesh";
 import { RoomGroup } from "../../src/p2p/roomGroup";
 import { ContentStreams } from "../../src/p2p/stream";
+import type { Room } from "trystero";
+import { attempts, connected, handshakeErrors, peer, peersIn, removeCopies, tempDir, wait } from "./realPeers";
 
-type Core = typeof import("@trystero-p2p/core");
-type Handler = (topic: string, message: string) => void;
-type JoinError = { error: string; roomId: string; peerId: string };
-
-const copies: string[] = [];
-afterAll(() => copies.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-
-// A fresh copy of the installed core, so this peer's module state is its own.
-async function loadCore(): Promise<Core> {
-  const dist = dirname(createRequire(import.meta.url).resolve("@trystero-p2p/core"));
-  const dir = mkdtempSync(join(tmpdir(), "mw-trystero-"));
-  copies.push(dir);
-  cpSync(dist, dir, { recursive: true });
-  return import(/* @vite-ignore */ pathToFileURL(join(dir, "index.mjs")).href);
-}
-
-function relay() {
-  const topics = new Map<string, Set<Handler>>();
-  return {
-    subscribe(topic: string, handler: Handler) {
-      const handlers = topics.get(topic) ?? new Set();
-      handlers.add(handler);
-      topics.set(topic, handlers);
-      return () => void handlers.delete(handler);
-    },
-    publish(topic: string, message: unknown) {
-      const text = typeof message === "string" ? message : JSON.stringify(message);
-      for (const handler of topics.get(topic) ?? []) setTimeout(() => handler(topic, text), 2);
-    },
-  };
-}
-
-async function peer(bus: ReturnType<typeof relay>, errors: JoinError[]) {
-  const core = await loadCore();
-  const joinRoom = core.createTopicStrategy<ReturnType<typeof relay>>({
-    steadyAnnounceIntervalMs: 500,
-    init: () => bus,
-    subscribeTopic: (relay, topic, onMessage) => relay.subscribe(topic, (t, m) => void onMessage(t, m)),
-    publishTopic: (relay, topic, message, { kind }) => {
-      relay.publish(topic, message);
-      return kind === "announce" ? { nextAnnounceMs: 500 } : undefined;
-    },
-    unpublishTopic: () => {},
-  });
-  return (roomId: string, password: string, passive: boolean): Room =>
-    joinRoom(
-      {
-        appId: "makework-test", password, passive, _test_only_sharedPeerIdleMs: 100,
-        rtcPolyfill: RTCPeerConnection as unknown as typeof globalThis.RTCPeerConnection, rtcConfig: { iceServers: [] },
-      } as never,
-      roomId,
-      { handshakeTimeoutMs: 3_000, onJoinError: (e: JoinError) => void errors.push(e) },
-    ) as unknown as Room;
-}
-
-const peersIn = (room: Room) => Object.keys(room.getPeers()).length;
-const connected = (rooms: Room[]) => rooms.every((room) => peersIn(room) > 0);
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-// Two connections racing for the first contact, one of them failing, is how Trystero meets: not a problem.
-const handshakeErrors = (errors: JoinError[]) => errors.map((e) => e.error).filter((error) => !error.includes("after exchanging SDP"));
-
-// Runs `attempt` with fresh peers `times` times, leaving every room it joined even when it fails.
-async function attempts(times: number, attempt: (join: (room: Room) => Room, bus: ReturnType<typeof relay>, errors: JoinError[]) => Promise<void>) {
-  for (let i = 0; i < times; i++) {
-    const rooms: Room[] = [];
-    const errors: JoinError[] = [];
-    try {
-      await attempt((room) => (rooms.push(room), room), relay(), errors);
-    } finally {
-      await Promise.all(rooms.map((room) => room.leave()));
-    }
-  }
-}
+afterAll(removeCopies);
 
 describe("Trystero rooms sharing one connection", () => {
   // A member is passive in its hub and in each recovery room (or each open invite's room), a node active in all of
@@ -185,8 +109,7 @@ describe("a node's link under load", () => {
   it("keeps a member uploading to the node while the node relays a burst and others join", async () => {
     const warnings: string[] = [];
     const warn = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.map(String).join(" ")));
-    const dir = mkdtempSync(join(tmpdir(), "mw-load-"));
-    copies.push(dir);
+    const dir = tempDir("mw-load-");
     const closing: (() => void)[] = [];
     try {
       await attempts(1, async (enter, bus, errors) => {
