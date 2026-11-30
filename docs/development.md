@@ -45,6 +45,7 @@ them by going back to electron-builder 24.
 | `npm run coverage` | Unit tests with coverage into `app/coverage/` |
 | `npm run build:web` | Typecheck of `src` only, then the web build into `app/dist` |
 | `npm run build:node` | The node into `dist-node/` (see `nodes.md`); `npm run node -- <command>` builds and runs it |
+| `npm run pack:node -- --arch x64` | After `build:node`: the node's Linux download with Node.js and its call worker inside (see `nodes.md`) |
 | `npm run pack-plugins` | Packs `examples/plugins/*` into `.mwp` files |
 | `npm run bump_version -- minor\|major` | Raises the version (below) |
 
@@ -118,8 +119,10 @@ npm run bump_version -- major    # 1.2.8 -> 2.0.0
 
 To release, push a tag with the current version (`git tag v1.2.7 && git push origin v1.2.7`).
 `.github/workflows/release.yml` builds every package on GitHub's Linux, Windows and macOS runners (macOS for Intel and
-Apple Silicon) and the APK, and puts them in a draft release with the node (`makework-node.tar.gz`), the servers
-(`makework-user-server.tar.gz`, `makework-turn-server.tar.gz`, without MakeWork's own settings) and `latest.json`.
+Apple Silicon) and the APK, and puts them in a draft release with the node (`makework-node-linux-x64.tar.gz`,
+`makework-node-linux-arm64.tar.gz` and `makework-node.tar.gz` for other systems), the servers
+(`makework-user-server.tar.gz`, `makework-turn-server.tar.gz`, without MakeWork's own settings, with their `setup.mjs`)
+and `latest.json`.
 Started by hand from the Actions tab, it keeps the files as the run's artifacts. The desktop builds take Google's
 desktop OAuth client secret from the repository secret `GOOGLE_DESKTOP_CLIENT_SECRET` (locally:
 `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` in `app/.env.local`); without it they offer no Google sign-in. Desktop apps read `latest.json` at

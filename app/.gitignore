@@ -4,3 +4,4 @@ release
 .env.local
 dist-node
 dist-servers
+dist-node-pack

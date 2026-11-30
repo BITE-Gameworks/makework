@@ -9,7 +9,42 @@ node in `app/src/p2p/pair.ts`.
 
 ## Install
 
-Get `makework-node.tar.gz` from https://makework.dev/download. On the machine (Node.js 22 or newer):
+Get the node for the machine from https://makework.dev/download: `makework-node-linux-x64.tar.gz` (x86_64) or
+`makework-node-linux-arm64.tar.gz` (aarch64, like a Raspberry Pi 4 or 5). It runs on Linux with systemd and glibc 2.28
+or newer (Debian 10, Ubuntu 20.04, RHEL 8 and newer) and has everything inside, Node.js too: nothing is downloaded
+while installing.
+
+```sh
+tar -xzf makework-node-linux-x64.tar.gz
+sudo makework-node/install.sh --url https://mw.example.com
+```
+
+`install.sh` installs it as the systemd service `makework-node`: it runs in the background, starts with the computer,
+and is restarted if it stops. The script prints the node's code and the ports to open. What it sets up:
+
+- `/opt/makework-node` the program, replaced by each install
+- `/var/lib/makework-node` the data folder (see Data folder), owned by the system user `makework` it creates, which
+  runs the node
+- `/etc/makework-node/options` the start options (`MAKEWORK_NODE_OPTIONS="--url ... --rtc-ports 40000-40100"`, see
+  Commands), used at every start. Options given to `install.sh` replace them; without any they stay. A first install
+  without `--rtc-ports` gets `40000-40100`, so the ports to open are a few. After editing it, `sudo systemctl restart
+  makework-node`.
+- `/usr/local/bin/makework-node`, which runs the commands below as `makework` on that data: `makework-node list`,
+  `makework-node code`
+- `/etc/systemd/system/makework-node.service`, a hardened unit (`ProtectSystem=strict`, writes only to its data). A
+  unit of your own by that name is kept as `makework-node.service.bak`.
+
+A node run by hand before keeps its code and workspaces: when the data folder is new and the user running `sudo` (or a
+`makework` user) has a `~/.makework-node`, the installer moves it over (asking first unless `--yes`) and leaves the old
+folder as `~/.makework-node.moved`. It refuses while that node is still running.
+
+To update, run `install.sh` from a newer download: the options and the data stay. `sudo ./install.sh --uninstall`
+removes the service and the program and keeps the data; `--uninstall --purge` deletes the data and the user too. The
+log is `journalctl -u makework-node`. `./makework-node start` in the unpacked folder runs the node in the terminal
+instead, with its data in `~/.makework-node`.
+
+**Other systems** (macOS, Windows): `makework-node.tar.gz` needs Node.js 22 or newer and npm, and fetches its packages
+and the call worker when installed:
 
 ```sh
 tar -xzf makework-node.tar.gz
@@ -18,17 +53,31 @@ npm install --omit=dev        # maxmind (GeoIP reader) and mediasoup (calls)
 node makework-node.mjs start --url https://mw.example.com --port 8080
 ```
 
-To update, unpack a newer download over that folder, run the install again and restart the node. Its data is kept
-elsewhere (see Data folder).
+To update it, unpack a newer download over that folder, run the install again and restart the node.
 
 ## Building it
 
 With the source: `npm run build:node` in `app/` writes `dist-node/makework-node.mjs` and `dist-node/package.json`, the
-same files as the download (`.github/workflows/release.yml` packs them on a release tag). During development,
-`npm run node -- <command>` builds and runs it. `dist-node/vendor/node-domexception` is the app's stand-in for a
+files of `makework-node.tar.gz`. During development, `npm run node -- <command>` builds and runs it.
+`dist-node/vendor/node-domexception` is the app's stand-in for a
 deprecated package under mediasoup (`app/vendor/node-domexception/README.md`), so the install prints no deprecation
 warning. WebRTC (werift, in JavaScript) is bundled, with its ICE consent waits made longer (`app/vite.werift.ts`, ADR
 0040): a busy link otherwise had the node drop every member about 30 s into a long upload.
+
+`npm run pack:node -- --arch x64 --worker <file>` then makes `dist-node-pack/makework-node-linux-x64.tar.gz`
+(`app/scripts/pack-node.mjs`, decision 0043):
+
+- the build, with `maxmind` and `mediasoup` installed at the versions in `app/package-lock.json` (no install scripts)
+- mediasoup's call worker, built by `app/scripts/mediasoup-worker.sh <arch> <file>` from that mediasoup in a
+  manylinux_2_28 container (podman or docker), so it needs only glibc 2.28. The script checks that and that the worker
+  runs. It builds for the machine's own processor. Without `--worker` the pack takes mediasoup's own prebuilt
+  (glibc 2.38), for a try on this machine.
+- Node.js (the newest release of `runtimeMajor` in `pack-node.mjs`, checked against nodejs.org's SHA-256 sums), only
+  `bin/node` and its license, in `runtime/`
+- `app/resources/node/`: the `makework-node` launcher, `install.sh` and the download's README
+
+`.github/workflows/release.yml` does this for x64 and arm64, then runs the archive in AlmaLinux 8, Debian 12 and
+Ubuntu 22.04 containers.
 
 ## Commands
 
@@ -112,13 +161,14 @@ range (default 10000-59999; only these links use it), encrypted (SRTP), to the a
 `--address` (or a STUN answer) for that. Two nodes behind the same router (the same public address) link over their
 LAN addresses instead, so that range must be open on each machine's firewall for the other one. A node at home starts with `--rtc-ports 40000-40100` and forwards UDP and TCP
 40000 (members) and UDP 40001-40100 (links), plus TCP 8080 (`--port`) for its invite pages unless a web server in front
-of it serves `--url`; syncing and files need no open port. Workspace settings > Nodes > "How to add a node?" lists the
+of it serves `--url`; syncing and files need no open port. Workspace settings > Nodes > "How to set up a node?" lists the
 same. Without a public address the node serves no call at all (members couldn't reach it). One mediasoup worker
 process serves the calls of every workspace the node hosts, and a new one starts if it dies. `--rtc-ports` takes a range
 of whole ports (1 to 65535, one port allowed);
 a range saved by an older version that isn't one stops the node at start with a note.
 
-`--data DIR` (or `MAKEWORK_NODE_DATA`) picks the data folder, default `~/.makework-node`. `<workspace>` is a workspace id
+`--data DIR` (or `MAKEWORK_NODE_DATA`) picks the data folder, default `~/.makework-node` (`/var/lib/makework-node`
+when installed with `install.sh`). `<workspace>` is a workspace id
 or the start of one. Adding the node and `unhost` edit `node.json`; a running node picks the change up.
 
 ## Data folder
@@ -144,23 +194,6 @@ The web server is plain HTTP; put a reverse proxy in front, for example Caddy:
 mw.example.com {
   reverse_proxy localhost:8080
 }
-```
-
-## As a service (systemd)
-
-```ini
-[Unit]
-Description=MakeWork node
-After=network-online.target
-
-[Service]
-WorkingDirectory=/opt/makework-node
-ExecStart=/usr/bin/node makework-node.mjs start
-Restart=always
-User=makework
-
-[Install]
-WantedBy=multi-user.target
 ```
 
 ## Network

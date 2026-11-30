@@ -1,5 +1,5 @@
 // Adding a node to a workspace without an invite (Workspace settings > Nodes > Add a node). A node waits in a room only
-// its code opens: `mwn1.<node account id>.<pair secret>`, printed by `node makework-node.mjs start` and `code`. A member
+// its code opens: `mwn1.<node account id>.<pair secret>`, printed by the node's `start` and `code` commands. A member
 // with "Manage nodes" pastes the code; the app asks the node for its key, checks it against the code, adds the node's
 // row authorized (system/nodes.ts `add`, so every member counts the node as part of the workspace from its first
 // connection) and sends it the workspace: its id and room secret, sealed to the node's key and signed by the member.
@@ -156,7 +156,7 @@ export async function pairWithNode(room: Room, code: NodeCode, admin: Admin, pai
   const peer = await new Promise<string>((resolve, reject) => {
     const present = Object.keys(room.getPeers())[0];
     if (present) return resolve(present);
-    const timer = setTimeout(() => reject(new Error("No node answered with this code. Check that it is running and that the code is its current one (`node makework-node.mjs code`).")), waitMs);
+    const timer = setTimeout(() => reject(new Error("No node answered with this code. Check that it is running and that the code is its current one (`makework-node code`).")), waitMs);
     room.onPeerJoin = (joined) => {
       clearTimeout(timer);
       resolve(joined);

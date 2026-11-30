@@ -19,6 +19,7 @@
     "build:android": "node scripts/android.mjs",
     "build:node": "vite build --config vite.node.config.ts && node scripts/node-package.mjs",
     "node": "npm run build:node --silent && node dist-node/makework-node.mjs",
+    "pack:node": "node scripts/pack-node.mjs",
     "preview": "vite preview",
     "lint": "node scripts/lint.mjs",
     "bump_version": "node scripts/bump_version.mjs",

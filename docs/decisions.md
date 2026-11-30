@@ -363,3 +363,32 @@ theme's colors still apply; the graticule is worked out in the shader. Points, l
 over it, placed by d3's projection, which turns the same way (`tests/shell/globeSurface.test.ts`). Without WebGL2 the
 globe is a plain disk. Rejected: d3's `geoPath` with its clipping (about 7 ms a frame), the same per pixel on the CPU
 (15 to 25 ms a frame at 560 px), and a fixed picture of the Earth (doesn't follow the theme).
+
+## 0042 Windows share their running transfers
+
+Each window of the app runs the transfers started in it (0009): the copy into the content store before a post
+(`core/uploads.ts`) and the sends to the nodes and members after it (`p2p/content.ts`). A tab popped out while its
+upload ran showed no progress in its view window, and a bar stuck at "Uploading to the node" until the window's next
+check with the nodes, up to 15 s after the upload was done. Now every window tells the others over a `BroadcastChannel`
+what it is copying in and sending, and how far a node got (`core/windowTransfers.ts`), and cards show the furthest of
+all windows. New uploads, deliveries, holds and "finished" marks go to every window as they happen, and a cancel goes
+to the window that runs the transfer, which decides how (a send to a member just ends, one to a node is held back). A
+window sends its state again every 5 s while it has any, and the others forget one they haven't heard from in 15 s, so
+a crashed window leaves no card behind. Downloads aren't shared. Rejected: running uploads in Electron's main process
+(a large change, and nothing for browser tabs), and reading the localStorage the windows already share (written at
+most once a second, and only for what quitting needs to know).
+
+## 0043 The node's Linux download carries its runtime and a call worker built for old glibc
+
+A node used to need Node.js 22 (most server distributions ship 18) and an `npm install` on its computer, whose
+mediasoup install script downloads the call worker from mediasoup's releases. That prebuilt needs glibc 2.38, so calls
+through a node failed on Debian 12, Ubuntu 22.04 and RHEL 9. Now `makework-node-linux-x64.tar.gz` and
+`-linux-arm64.tar.gz` hold everything (`app/scripts/pack-node.mjs`): the bundle, its packages installed at the
+lockfile's versions without install scripts, a worker built from that mediasoup in a manylinux_2_28 container
+(`app/scripts/mediasoup-worker.sh`, glibc 2.28 like Node.js itself), and Node.js (the newest release of one LTS major,
+checked against nodejs.org's SHA-256 sums, so each release brings its fixes). `install.sh` runs it as a systemd service
+under its own user, with the start options in `/etc/makework-node/options` and the data in `/var/lib/makework-node`.
+`makework-node.tar.gz` stays for other systems. Rejected: bundling mediasoup into `makework-node.mjs` (it finds its
+worker with `require.resolve` and `__dirname` when loaded, which an ES module bundle doesn't have), mediasoup's
+prebuilt worker (glibc 2.38), a worker built on an ordinary Debian or Ubuntu image (each sets its own glibc as the
+floor), and a single executable made with Node's SEA (mediasoup's worker is a separate program either way).

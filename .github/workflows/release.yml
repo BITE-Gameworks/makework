@@ -1,8 +1,9 @@
 # Builds the desktop app for every platform: AppImage, deb (Ubuntu, Mint, Debian), rpm (Fedora) and a Flatpak bundle
 # on Linux, the NSIS installer on Windows, a dmg for Intel and for Apple Silicon Macs, and the Android APK. A pushed tag `v1.2.3` builds
 # version 1.2.3 and puts the files in a draft GitHub release; started by hand (Actions > release > Run workflow) it only
-# keeps them as the run's artifacts. The node, user server and TURN server go along as
-# makework-node.tar.gz, makework-user-server.tar.gz and makework-turn-server.tar.gz. The desktop packages aren't code signed
+# keeps them as the run's artifacts. The node goes along as makework-node-linux-x64.tar.gz and -linux-arm64.tar.gz
+# (with Node.js and its call worker inside, decision 0043) and makework-node.tar.gz (npm install, for other systems), the
+# user server and TURN server as makework-user-server.tar.gz and makework-turn-server.tar.gz. The desktop packages aren't code signed
 # (macOS gets an ad-hoc signature, which Apple Silicon needs); the APK is signed with the release key.
 #
 # Every job installs without install scripts and then builds only the ad blocker's native part (Rust is preinstalled
@@ -164,9 +165,18 @@ jobs:
           if-no-files-found: error
           path: app/release/*.apk
 
-  # One archive for every system: `npm install` on the node's computer fetches its native part.
+  # The node for Linux with everything it runs on, per processor: the call worker is built here for old glibc
+  # (scripts/mediasoup-worker.sh) once per mediasoup version, then the archive must run on old and new distributions.
+  # The x64 leg also packs makework-node.tar.gz for other systems, where `npm install` fetches the native part.
   node:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -179,12 +189,45 @@ jobs:
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: npm ci --ignore-scripts
       - run: npm run build:node
-      - run: tar -czf makework-node.tar.gz --transform 's,^dist-node,makework-node,' dist-node
+      - name: mediasoup version
+        id: mediasoup
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/mediasoup'].version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: worker
+        with:
+          path: ${{ runner.temp }}/mediasoup-worker
+          key: mediasoup-worker-${{ steps.mediasoup.outputs.version }}-linux-${{ matrix.arch }}-${{ hashFiles('app/scripts/mediasoup-worker.sh') }}
+      - name: Call worker
+        if: steps.worker.outputs.cache-hit != 'true'
+        run: scripts/mediasoup-worker.sh ${{ matrix.arch }} "$RUNNER_TEMP/mediasoup-worker/mediasoup-worker"
+      - run: npm run pack:node -- --arch ${{ matrix.arch }} --worker "$RUNNER_TEMP/mediasoup-worker/mediasoup-worker"
+      # The oldest glibc it supports (AlmaLinux 8, 2.28) and two common servers: the node starts, and the call worker
+      # answers a request.
+      - name: Runs on older Linux
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          tar -xzf "dist-node-pack/makework-node-linux-${{ matrix.arch }}.tar.gz" -C "$RUNNER_TEMP/pack"
+          for image in almalinux:8 debian:12 ubuntu:22.04; do
+            echo "== $image"
+            docker run --rm -v "$RUNNER_TEMP/pack/makework-node:/n:ro" -w /n "docker.io/library/$image" sh -c '
+              ./makework-node code --data /tmp/node &&
+              runtime/node --input-type=module -e "
+                const m = await import(\"mediasoup\");
+                const w = await m.createWorker();
+                await w.createWebRtcServer({ listenInfos: [{ protocol: \"udp\", ip: \"127.0.0.1\", port: 40000 }] });
+                console.log(\"mediasoup\", m.version, \"worker runs\");
+                w.close();"'
+          done
+      - name: Archive for other systems
+        if: matrix.arch == 'x64'
+        run: tar -czf makework-node.tar.gz --transform 's,^dist-node,makework-node,' dist-node
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: node
+          name: node-${{ matrix.arch }}
           if-no-files-found: error
-          path: app/makework-node.tar.gz
+          path: |
+            app/dist-node-pack/makework-node-linux-${{ matrix.arch }}.tar.gz
+            app/makework-node.tar.gz
 
   servers:
     runs-on: ubuntu-24.04
@@ -193,6 +236,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+      # The version goes into the downloads' package.json.
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
       - run: node scripts/pack-servers.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

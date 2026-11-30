@@ -36,10 +36,11 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `node/` the headless node (`nodes.md`): `main.ts` CLI, `host.ts`, `sfu.ts` and `sfuBridge.ts` (mediasoup).
 - `core/` app state: `workspaces.ts`, `serverless.ts`, `navigation.ts` (tabs), `sidebar.ts` (unread, starred),
   `account.ts`, `identity.ts`, `recovery.ts`, `userServer.ts`, `vault.ts`, `syncedPrefs.ts`, `content.ts` and
-  `stream.ts` (content by hash, `mwc:` refs), `files.ts`, `uploads.ts`, `presence.ts`, `links.ts` (`makework://` links,
-  copied as `https://app.makework.dev/open/...`), `openLinks.ts`, `history.ts` (undo), `roles.ts`, `members.ts`,
-  `notifier.ts`, `ui.ts` (overlays, side panel, `narrow`), `storage.ts` (localStorage JSON), `liveText.ts` (shared Yjs
-  text), `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
+  `stream.ts` (content by hash, `mwc:` refs), `files.ts`, `uploads.ts`, `windowTransfers.ts` (transfers running in the
+  app's other windows, decision 0042), `presence.ts`, `links.ts` (`makework://` links, copied as
+  `https://app.makework.dev/open/...`), `openLinks.ts`, `history.ts` (undo), `roles.ts`, `members.ts`, `notifier.ts`,
+  `ui.ts` (overlays, side panel, `narrow`), `storage.ts` (localStorage JSON), `liveText.ts` (shared Yjs text),
+  `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
   `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, and `builtin/<type>/` (chat, files, tasks, sheets,
   design, diagram, docs, code, git, browser, bots, agents). `builtin/canvas/` holds the camera, geometry, snapping,

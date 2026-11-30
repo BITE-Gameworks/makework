@@ -34,15 +34,27 @@ billing).
 
 ## Setup
 
-You need a Cloudflare account and Node.js 22 or newer. Create the database, put its id into `wrangler.toml`, then
-run the rest from this folder:
+You need a Cloudflare account and Node.js 22 or newer on your own computer. From this folder:
+
+```
+node setup.mjs
+```
+
+It installs wrangler (Cloudflare's tool, the version in `package.json`) into this folder, signs you in to Cloudflare in
+the browser, creates the D1 database `makework-users` and puts its id into `wrangler.toml`, applies the migrations,
+deploys the worker and makes `RECOVERY_SECRET` (a long random value; it is never replaced, as that would break every
+recovery copy). It asks for the address emails come from (`MAIL_FROM`), where feedback goes (`FEEDBACK_TO`), an
+optional custom domain, the Resend key and, if you want it, Sign in with GitHub (both below). At the end it opens the
+server's address and shows what it answers. Run it again any time: it skips what is done.
+
+By hand, the same is:
 
 ```
 npx wrangler login
 npx wrangler d1 create makework-users        # put the printed database_id into wrangler.toml; keep binding = "DB"
 npx wrangler d1 migrations apply makework-users --remote   # again whenever migrations/ gets a new file
-npx wrangler secret put RECOVERY_SECRET          # a long random value; losing it breaks every recovery copy
 npx wrangler deploy
+npx wrangler secret put RECOVERY_SECRET          # a long random value; losing it breaks every recovery copy
 ```
 
 Emails (sign-up codes, sign-in codes, password resets) go out through [Resend](https://resend.com) (free plan:
@@ -51,14 +63,14 @@ have the account yet):
 
 1. Make a Resend account, add your domain under Domains and copy the DNS records it shows into
    Cloudflare (DNS > Records). Wait until Resend shows the domain as verified.
-2. Create an API key with "Sending access" and run `npx wrangler secret put RESEND_API_KEY` with it.
+2. Create an API key with "Sending access". `setup.mjs` asks for it (or `npx wrangler secret put RESEND_API_KEY`).
 
 Sign in with GitHub (optional; the button only shows once both secrets are set):
 
 1. On GitHub: Settings > Developer settings > OAuth Apps > New OAuth App. Homepage your site,
    authorization callback URL your user server's address + `/github/callback`.
-2. Copy the client id, generate a client secret, and run `npx wrangler secret put GITHUB_CLIENT_ID` and
-   `npx wrangler secret put GITHUB_CLIENT_SECRET`.
+2. Copy the client id and generate a client secret. `setup.mjs` asks for both on its first run (or
+   `npx wrangler secret put GITHUB_CLIENT_ID` and `npx wrangler secret put GITHUB_CLIENT_SECRET`).
 3. In the same OAuth App, tick "Enable Device Flow". The desktop app then signs in to GitHub for repositories with
    it (push, pull and fetch use only MakeWork's own sign-in, never another app's). The user server hands out just
    the client id (`github_client_id` in `GET /`), which isn't secret.
@@ -71,8 +83,9 @@ Sign in with GitHub (optional; the button only shows once both secrets are set):
 place that sends mail, if the provider ever changes. To receive feedback and crash reports from people using this
 server, set `FEEDBACK_TO` there too.
 
-Then on your domain (it must be on Cloudflare): Workers & Pages > makework-user-server > Settings > Domains & Routes >
-Add > Custom domain, e.g. `me.example.com`.
+Its address: the custom domain `setup.mjs` asked for (a `[[routes]]` entry with `custom_domain = true` in
+`wrangler.toml`; the domain must be on the same Cloudflare account), e.g. `me.example.com`, else its `workers.dev`
+address. By hand: Workers & Pages > makework-user-server > Settings > Domains & Routes > Add > Custom domain.
 
 Check: opening the URL shows `{"makework":"user-server","v":1,"version":...,"name":"MakeWork accounts",...}`.
 
@@ -82,8 +95,9 @@ MakeWork's.
 
 ## Updating
 
-Copy `worker.js` and `migrations/` from a newer download over yours. Keep your `wrangler.toml`: the download's has no
-database id. Then:
+Copy `worker.js`, `migrations/`, `setup.mjs` and `package.json` from a newer download over yours. Keep your
+`wrangler.toml`: the download's has no database id. Then run `node setup.mjs` again: it applies the new migrations and
+deploys. By hand:
 
 ```
 npx wrangler d1 migrations apply makework-users --remote
@@ -109,5 +123,6 @@ and in the app pick `localhost:8787` as the user server.
 ## With the source
 
 This section stays out of the download (`app/scripts/pack-servers.mjs`), and so do MakeWork's own values in
-`wrangler.toml`. `VITE_USER_SERVER_URL` in `app/.env.local` changes the app's default for a build.
+`wrangler.toml`. The download's `setup.mjs` is `app/scripts/server-setup.mjs`, and its `package.json` (which names the
+server and pins wrangler) is written by the pack. `VITE_USER_SERVER_URL` in `app/.env.local` changes the app's default for a build.
 `app/tests/core/userServer.test.ts` runs this worker in process on `node:sqlite`.

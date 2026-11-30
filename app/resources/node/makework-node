@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the node with the Node.js it came with: makework-node <start|code|list|unhost> [options].
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/runtime/node" "$here/makework-node.mjs" "$@"

@@ -1,6 +1,6 @@
 // MakeWork node: a headless member that hosts servers, keeps all of their files and serves them to members, and shows
 // invite pages. Built with `npm run build:node` into dist-node/; run `node dist-node/makework-node.mjs <command>`
-// (`npm run node -- <command>` during development).
+// (`npm run node -- <command>` during development). scripts/pack-node.mjs packs it for Linux with Node.js.
 import { watch } from "node:fs";
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";

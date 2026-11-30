@@ -417,7 +417,7 @@ export async function addNode(id: string, codeText: string, page: string, step: 
   const server = open.get(id);
   if (!server) throw new Error("That workspace isn't open.");
   const code = parseNodeCode(codeText);
-  if (!code) throw new Error("That isn't a node's code: it starts with mwn1 (run `node makework-node.mjs code` on the node).");
+  if (!code) throw new Error("That isn't a node's code: it starts with mwn1 (run `makework-node code` on the node).");
   if (!validPagePath(page)) throw new Error(pagePathRule);
   if (!server.entry.secret) throw new Error("This workspace isn't connected yet. Try again once it is.");
   const signedIn = me();
