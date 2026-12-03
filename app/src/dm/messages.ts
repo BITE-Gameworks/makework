@@ -10,7 +10,7 @@
 // (dm/windows.ts).
 import { batch, createEffect, createRoot, createSignal, getOwner, runWithOwner } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
-import { account, accountAgreementKey, accountKey } from "../core/account";
+import { account, accountAgreementKey, accountKey, missingKeyAdvice } from "../core/account";
 import { markPresent, refHash } from "../core/content";
 import { dbGet, dbGetRange, dbDeleteRange, dbPut, prefixRange } from "../core/db";
 import { base64url } from "../core/identity";
@@ -156,12 +156,10 @@ export function startMessages(): void {
     return;
   }
   if (!agreementKey) {
-    setBlocked(signed.hasPassword
-      ? "Sign out and sign in again with your password to use private messages on this computer."
-      : signed.inDrive
-        ? "Sign out and continue with Google again to use private messages on this computer."
-        // Its key was never readable, so the message key can't be made from it.
-        : "This account was made before Google accounts were kept in Google Drive, so it can't use private messages.");
+    const advice = missingKeyAdvice();
+    setBlocked(advice
+      ? `${advice} to use private messages on this computer.`
+      : "This account was made before Google accounts were kept in Google Drive, so it can't use private messages.");
     return;
   }
   me = { id: signed.id, signer: { id: signed.id, key: accountKey() }, agreementKey };

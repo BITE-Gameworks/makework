@@ -59,7 +59,7 @@ vi.mock("../../src/core/userServer", () => ({
   startReset: async () => { throw new Error("unused"); },
 }));
 
-import { account, accountSync, createOfflineAccount, registerExisting, setOfflineMode, signInOnline, syncAccount } from "../../src/core/account";
+import { account, accountAgreementKey, accountSync, createOfflineAccount, registerExisting, restoreSession, setOfflineMode, signInOnline, syncAccount } from "../../src/core/account";
 import { createIdentity, lockKey } from "../../src/core/identity";
 import { UserServerError } from "../../src/core/userServer";
 
@@ -79,6 +79,21 @@ describe("offline accounts", () => {
     expect(me?.hasPassword).toBe(false);
     expect(accountSync()).toEqual({ state: "local" });
     expect(published).toEqual([]);
+  });
+
+  it("gets a missing agreement key back from the device copy when the session is restored", async () => {
+    await createOfflineAccount(true);
+    const session = stores.get("sessions")!.get("current") as Row;
+    const stored = stores.get("accounts")!.get(account()!.id) as Row;
+    delete session.agreementKey;
+    delete stored.agreementKey;
+    expect(stored.deviceCopy).toBeDefined();
+    expect(await restoreSession()).toBe(true);
+    expect(accountAgreementKey()?.algorithm.name).toBe("ECDH");
+
+    delete stored.deviceCopy;
+    await restoreSession();
+    expect(accountAgreementKey()).toBeNull();
   });
 
   it("keeps the same id and key when the offline account is registered", async () => {
