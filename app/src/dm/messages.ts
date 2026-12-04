@@ -198,6 +198,16 @@ export async function startConversation(query: string): Promise<void> {
   openWith(found);
 }
 
+// Opens the conversation with an account known by its id (a workspace's member).
+export async function messageAccount(id: string): Promise<void> {
+  if (blocked()) throw new Error(blocked()!);
+  const known = conversation(id);
+  const person = known ? null : await findAccount({ id });
+  if (known) openConversation(id);
+  else if (person) openWith(person);
+  else throw new Error("This account can't be found on your user server.");
+}
+
 export function openWith(person: PublicAccount): void {
   if (!conversation(person.id)) addConversation(person);
   if (me) void connect(conversation(person.id)!);

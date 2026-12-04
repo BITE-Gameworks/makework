@@ -25,6 +25,7 @@ export const workspacePage = (workspaceId: string, section = "overview"): Overla
 
 export function showOverlay(next: Overlay): void {
   if (next.kind === "app") lastAppSection = next.section;
+  if (!overlay()) setBesidePage(false);
   setOverlay(next);
 }
 
@@ -82,7 +83,18 @@ export function markWhileResizing(target: EventTarget, root: { classList: { add(
 }
 if (typeof window !== "undefined") markWhileResizing(window, document.documentElement);
 
-export const [sidePanel, setSidePanel] = createSignal<SidePanelContent | null>(null);
+const [sidePanel, setPanel] = createSignal<SidePanelContent | null>(null);
+// Opened from the page over the workspace: the page makes room for it. A panel from before stays under the page.
+const [besidePage, setBesidePage] = createSignal(false);
+export { sidePanel };
+export function setSidePanel(content: SidePanelContent | null): void {
+  setBesidePage(content !== null && overlay() !== null);
+  setPanel(content);
+}
+
+// How wide the side panel is drawn now (0 while closed).
+export const [sidePanelRoom, setSidePanelRoom] = createSignal(0);
+export const pageInset = () => (besidePage() && !narrow() ? sidePanelRoom() : 0);
 
 export const sidePanelShowing = (key: string) => sidePanel()?.key === key;
 

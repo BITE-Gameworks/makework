@@ -73,6 +73,8 @@
   outline: none;
 }
 
+/* An option's own icon always shows; the check only on the chosen one. */
+.mw-select-list .mw-menu-item.own-icon .mw-icon,
 .mw-select-list .mw-menu-item[aria-selected="true"] .mw-icon {
   visibility: visible;
 }

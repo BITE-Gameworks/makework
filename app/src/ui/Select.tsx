@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
 import { Icon } from "../theme/icons";
 import Popover from "./Popover";
 import "./Select.css";
@@ -48,6 +48,8 @@ export default function Select<T extends string | number>(props: {
   };
   let button!: HTMLButtonElement;
   let list: HTMLDivElement | undefined;
+  // The option marked in the list: the mark stays where it was while the list fades out after a pick.
+  const marked = createMemo<T | null | undefined>((before) => (open() ? props.value : before));
   const chosen = () => props.options.find((o) => o.value === props.value);
   const items = () => [...(list?.querySelectorAll<HTMLButtonElement>(".mw-menu-item:not(:disabled)") ?? [])];
 
@@ -129,8 +131,8 @@ export default function Select<T extends string | number>(props: {
           style={{ "min-width": `${Math.max(120, button?.offsetWidth ?? 0) - 14}px` }} onKeyDown={onListKey}>
           <For each={shown()}>
             {(o) => (
-              <button type="button" class="mw-menu-item" role="option" aria-selected={o.value === props.value}
-                classList={{ selected: o.value === props.value, "mw-select-tree-row": !!o.guides, emphasis: !!o.emphasis }}
+              <button type="button" class="mw-menu-item" role="option" aria-selected={o.value === marked()}
+                classList={{ selected: o.value === marked(), "own-icon": !!o.icon, "mw-select-tree-row": !!o.guides, emphasis: !!o.emphasis }}
                 disabled={o.disabled} onClick={() => pick(o)}>
                 {/* A filtered list loses the tree's shape: its rows show their full label without guides. */}
                 <Show when={!query().trim() && o.guides?.length}>

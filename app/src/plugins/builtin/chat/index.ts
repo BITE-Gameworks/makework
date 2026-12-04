@@ -4,6 +4,7 @@ import { chatSkills, chatIndex } from "./agentSkills";
 import ChatView from "./ChatView";
 import { getMessage, listMessages, snippet } from "./data";
 import "./scheduled";
+import { chatOverview } from "./overview";
 
 export const chatPlugin: ClientPlugin = {
   manifest: {
@@ -17,6 +18,7 @@ export const chatPlugin: ClientPlugin = {
   agentSkills: { chat: [...chatSkills] },
   agentIndex: { chat: chatIndex },
   channelViews: { chat: solidView(ChatView) },
+  overview: { chat: chatOverview },
   links: {
     chat: {
       async resolve(target, ctx) {

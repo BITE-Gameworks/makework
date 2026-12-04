@@ -115,6 +115,89 @@
   line-height: 1.25;
 }
 
+/* Room for a long name and its badge, with the roles still lined up; gives way in a narrow list, so a row's buttons
+   stay on its line. */
+.workspace-members .workspace-member-names {
+  overflow-wrap: anywhere;
+}
+
+.workspace-members > .workspace-member {
+  position: relative;
+}
+
+.workspace-member-open {
+  display: flex;
+  flex: 2 1 162px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 362px;
+  padding: 0;
+  text-align: start;
+}
+
+.workspace-member-open .workspace-member-names {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* The whole row opens the profile. */
+.workspace-member-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: var(--mw-border-width) solid transparent;
+  transition: border-color var(--mw-duration) var(--mw-ease);
+}
+
+.workspace-member-open:focus-visible {
+  outline: none;
+}
+
+.workspace-member-open[aria-pressed="true"]::after,
+.workspace-member-open:focus-visible::after {
+  border-color: var(--mw-accent);
+}
+
+@media (hover: hover) {
+  .workspace-member-open:hover::after {
+    border-color: var(--mw-accent);
+  }
+}
+
+/* Above what opens the profile. */
+.workspace-member-open ~ .icon-button,
+.workspace-member-open ~ .workspace-member-prompts,
+.workspace-member-open ~ .workspace-member-roles :is(.role-add, .role-chip-remove) {
+  position: relative;
+}
+
+.workspace-member-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.workspace-member-filters .workspace-member-search {
+  flex: 0 1 320px;
+  min-width: 0;
+}
+
+.settings-overlay .workspace-member-group {
+  margin: var(--mw-margin) 0 0;
+  color: var(--mw-text-muted);
+  font-size: 0.95em;
+}
+
+.workspace-member-group + .workspace-members {
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.workspace-members .workspace-member-roles:empty:last-child {
+  display: none;
+}
+
 .bot-settings {
   max-width: 100%;
 }
@@ -918,6 +1001,29 @@
 
 .emoji-settings-row .mw-button.danger {
   color: var(--mw-danger);
+}
+
+/* Your profile beside the list of members; below it where there is no room for both. */
+.settings-section.workspace-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) * 2);
+  max-width: 1400px;
+}
+
+.workspace-people-profile {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+.workspace-people-list {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+
+.settings-overlay .workspace-people h2 {
+  margin-top: 0;
 }
 
 .workspace-member-search {

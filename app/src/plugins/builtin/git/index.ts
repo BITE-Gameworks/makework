@@ -4,6 +4,7 @@ import { gitSkills, localGitSkills } from "./agentSkills";
 import ConnectionSettings from "./ConnectionSettings";
 import GitView from "./GitView";
 import { startBackgroundWatch } from "./watch";
+import { gitOverview } from "./overview";
 
 // Working copies on this device are checked for new remote commits even while their channel isn't open.
 startBackgroundWatch();
@@ -19,6 +20,7 @@ export const gitPlugin: ClientPlugin = {
   },
   agentSkills: { git: [...gitSkills, ...localGitSkills] },
   channelViews: { git: solidView(GitView) },
+  overview: { git: gitOverview },
   settings: [{
     type: "custom", key: "connections", label: "Host connections", render: ConnectionSettings,
     hint: "Your tokens for GitHub and GitLab on this computer. Each version control channel uses one, picked from its More menu.",

@@ -1075,7 +1075,11 @@ button:disabled {
   background: var(--mw-light);
   opacity: 0;
   transform: scale(1.02);
-  transition: opacity var(--mw-duration) var(--mw-ease), transform var(--mw-duration) var(--mw-ease);
+  transition: opacity var(--mw-duration) var(--mw-ease), transform var(--mw-duration) var(--mw-ease), right var(--mw-duration) var(--mw-ease);
+}
+
+.side-panel.resizing ~ .settings-overlay {
+  transition: none;
 }
 
 .settings-overlay.visible {

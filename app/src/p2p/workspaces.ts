@@ -14,7 +14,7 @@ import { showNotice } from "../core/notices";
 import { isPopout } from "../core/popout";
 import { replacedPeer } from "../core/lastRun";
 import { base64url } from "../core/identity";
-import { readJson, removeKey } from "../core/storage";
+import { readJson, removeKey, writeJson } from "../core/storage";
 import { MockTransport } from "../mock/transport";
 import { ChatKeyring, KeyedTransport, setKeyring } from "./chatKeyring";
 import { plugins, localPlugins } from "./plugins";
@@ -34,6 +34,7 @@ import { NodeLink, groupsFor } from "./nodes";
 import { BotHostChannel } from "./botHosts";
 import { PresenceChannel } from "./presence";
 import { VoiceLink } from "./voice";
+import { VoiceKickLink } from "./voiceKick";
 import { loadDeclared, registerDeclared } from "../system/declared";
 import { pairKeys, seal, unseal, isSealed } from "../dm/crypto";
 
@@ -183,9 +184,14 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
         `Member ${peer} is using a version that cannot read this workspace's history.`);
     },
   });
+  const kicksKey = `mw.voiceKicks.${entry.id}`;
+  const voiceKick = new VoiceKickLink(entry.id, ledger, sync, {
+    signer: () => ({ key: account.publicKey as { x: string; y: string }, privateKey: accountKey() }),
+    store: { load: () => readJson<unknown>(kicksKey, null), save: (kicks) => (kicks.length > 0 ? writeJson(kicksKey, kicks) : removeKey(kicksKey)) },
+  });
   // A view window is never in a call and says nothing about calls (ADR 0009). After a crash, the call presence names
   // the run's old connection for a minute, so the others drop it at once (core/lastRun.ts).
-  const voiceLink = new VoiceLink(entry.id, backend, sync, userId, ledger, { presence: !isPopout(), replaces: replacedPeer });
+  const voiceLink = new VoiceLink(entry.id, backend, sync, userId, ledger, { presence: !isPopout(), replaces: replacedPeer, kicks: voiceKick });
   const presence = new PresenceChannel(entry.id, sync, userId, sharedPresenceStatus());
   const botHosts = new BotHostChannel(entry.id, sync);
   const nodeLink = new NodeLink(entry.id, ledger, sync);
@@ -387,6 +393,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
       voiceLink.close();
       nodeLink.close();
       mapLink.close();
+      voiceKick.close();
       contentLink.close();
       presence.close();
       botHosts.close();

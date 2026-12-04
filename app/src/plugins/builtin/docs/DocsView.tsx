@@ -20,6 +20,7 @@ import {
 } from "./data";
 import { openPageText, type PageText } from "./collab";
 import LiveEditor from "./LiveEditor";
+import PagesOverview from "./PagesOverview";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { setSynced } from "../../../core/content";
 import { editorWidth, lastOpen, mode, rememberOpen, saveEditorWidth, saveTreeWidth, setEditorWidth, setMode, setTreeWidth, treeWidth, type DocsMode } from "./panels";
@@ -46,6 +47,8 @@ export default function DocsView(props: { context: ChannelContext }) {
   // Narrow: the page tree opens over the page and closes once a page is picked.
   const panes = createPanes<"pages">();
   createEffect(on(openId, () => panes.close(), { defer: true }));
+  // The pages as a web, in place of the open page.
+  const [overview, setOverview] = createSignal(false);
   const [collapsed, setCollapsed] = createSignal<Set<number>>(new Set());
   const [renaming, setRenaming] = createSignal<number | null>(null);
   const [drop, setDrop] = createSignal<Drop | null>(null);
@@ -131,13 +134,24 @@ export default function DocsView(props: { context: ChannelContext }) {
       setCollapsed(new Set([...collapsed()].filter((c) => !ancestors(id).includes(c))));
   };
 
+  // Its side panels go with it.
+  const leaveOverview = () => {
+    if (overview()) ctx.closeSidePanel();
+    setOverview(false);
+  };
+  const openPage = (id: number) => {
+    leaveOverview();
+    panes.close();
+    select(id);
+  };
+
   // A followed link opens its page.
   let handled: unknown = null;
   createEffect(() => {
     const target = ctx.target();
     if (target?.kind !== "page" || target === handled || !pages.loaded) return;
     handled = target;
-    if (byId().has(Number(target.id))) select(Number(target.id));
+    if (byId().has(Number(target.id))) openPage(Number(target.id));
     else setError("That page is no longer here.");
   });
 
@@ -146,7 +160,7 @@ export default function DocsView(props: { context: ChannelContext }) {
     made.add(id);
     ctx.history.push({ label: "Add page", icon: "add", undo: () => removePages(api, [id]), redo: () => restorePages(api, [id]) });
     if (parentId !== null) setCollapsed(new Set([...collapsed()].filter((c) => c !== parentId)));
-    select(id);
+    openPage(id);
     setRenaming(id);
   });
 
@@ -282,7 +296,10 @@ export default function DocsView(props: { context: ChannelContext }) {
         <div class="docs-heading">
           {/* Narrow: the page list opens from beside the page's name. */}
           <PaneButton panes={panes} pane="pages" icon="view-list" label="Pages" />
-          <Show when={open()}>
+          <Show when={overview()}>
+            <h2 class="view-title"><Icon name="overview" /> Overview</h2>
+          </Show>
+          <Show when={!overview() && open()}>
             {(p) => (
               <>
                 <input class="docs-title" value={p().title} aria-label="Page title" disabled={!canEdit()}
@@ -298,12 +315,16 @@ export default function DocsView(props: { context: ChannelContext }) {
         <div class="view-tools mw-box" role="group" aria-label="Mode">
           <For each={modes}>
             {(m) => (
-              <button class="icon-button" classList={{ on: mode() === m.id }} title={m.label} aria-label={m.label}
-                aria-pressed={mode() === m.id} disabled={m.id !== "preview" && !canEdit()} onClick={() => setMode(m.id)}>
+              <button class="icon-button" classList={{ on: !overview() && mode() === m.id }} title={m.label} aria-label={m.label}
+                aria-pressed={!overview() && mode() === m.id} disabled={m.id !== "preview" && !canEdit()} onClick={() => { leaveOverview(); setMode(m.id); }}>
                 <Icon name={m.icon} />
               </button>
             )}
           </For>
+          <button class="icon-button" classList={{ on: overview() }} title="Overview of all pages" aria-label="Overview of all pages" aria-pressed={overview()}
+            onClick={() => (overview() ? leaveOverview() : setOverview(true))}>
+            <Icon name="overview" />
+          </button>
         </div>
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
@@ -353,11 +374,11 @@ export default function DocsView(props: { context: ChannelContext }) {
                     aria-expanded={has() ? !collapsed().has(p().id) : undefined}
                     tabIndex={treeStop.tabIndex(p().id)} ref={treeRow} onFocus={() => treeStop.focused(p().id)}
                     onKeyDown={treeKeys({
-                      activate: () => select(p().id), toggle: () => toggleCollapsed(p().id),
+                      activate: () => openPage(p().id), toggle: () => toggleCollapsed(p().id),
                       rename: () => canEdit() && setRenaming(p().id),
                     })}
                     style={{ "--depth": row().depth }} draggable={canEdit() && renaming() !== p().id}
-                    onClick={() => select(p().id)} onDblClick={() => canEdit() && setRenaming(p().id)}
+                    onClick={() => openPage(p().id)} onDblClick={() => canEdit() && setRenaming(p().id)}
                     onContextMenu={(e) => pageMenu(e, p())}
                     onDragStart={(e) => {
                       dragged = p().id;
@@ -414,6 +435,13 @@ export default function DocsView(props: { context: ChannelContext }) {
         </div>
 
         <main class="docs-page">
+          <Show when={overview()}>
+            <PagesOverview context={ctx} onOpen={openPage} onMenu={(e, id) => {
+              const p = byId().get(id);
+              if (p) pageMenu(e, p);
+            }} />
+          </Show>
+          <Show when={!overview()}>
           <Show when={open()} fallback={
             <div class="docs-empty mw-fade-in">
               <p>{pages.loaded && pages.value.length === 0 ? "No pages yet." : "Pick a page."}</p>
@@ -441,6 +469,7 @@ export default function DocsView(props: { context: ChannelContext }) {
                 </div>
               </Show>
             </div>
+          </Show>
           </Show>
         </main>
       </div>

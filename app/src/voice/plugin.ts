@@ -1,5 +1,6 @@
 import { solidView } from "../plugins/solid";
 import type { ClientPlugin } from "../plugins/types";
+import { voiceOverview } from "./overview";
 import VoiceView from "./VoiceView";
 import { partyLinkKind, watchApi } from "../watch/data";
 
@@ -14,6 +15,7 @@ export const voicePlugin: ClientPlugin = {
     author: "MakeWork",
   },
   channelViews: { voice: solidView(VoiceView) },
+  overview: { voice: voiceOverview },
   links: {
     voice: {
       async resolve(target, ctx) {

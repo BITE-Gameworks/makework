@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, ty
 import { ApiRequestError, detailedMessage, userMessage } from "../api/client";
 import { channelType, channelTypes, type ChannelType } from "../core/channelTypes";
 import { isForgotten } from "../core/content";
-import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, workspaceDirection } from "../core/navigation";
+import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, overviewOpen, toggleOverview, workspaceDirection } from "../core/navigation";
 import { openContextMenu } from "../ui/contextMenu";
 import { categoryMenu, channelMenu } from "./channelMenu";
 import { userMenu } from "./userMenu";
@@ -14,7 +14,7 @@ import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder }
 import { isCollapsed, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
 import { Icon } from "../theme/icons";
 import {
-  bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlayShowing, workspacePage, toggleOverlay,
+  bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlay, overlayShowing, workspacePage, toggleOverlay,
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
 import { connectingNote } from "./LoadingView";
@@ -101,7 +101,13 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
     <div class="workspace-channels">
       <header class="channel-bar-header" data-drag-region>
         <h1 title={props.workspace.info.name} data-drag-region>{props.workspace.info.name}</h1>
-        <OverlayButton class="icon-button" icon="profile" label="Your profile in this workspace" motion="grow"
+        <OverlayButton class="icon-button" icon="overview" label="Workspace overview" motion="turn"
+          open={overviewOpen(props.workspace.id) && !overlay()} onToggle={() => {
+            // Under a settings page the overview is already there: closing the page shows it.
+            if (!overlay() || !overviewOpen(props.workspace.id)) toggleOverview(props.workspace.id);
+            closeOverlays();
+          }} />
+        <OverlayButton class="icon-button" icon="profile" label="Workspace members" motion="grow"
           open={overlayShowing(workspacePage(props.workspace.id, "profile"))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id, "profile"))} />
         <OverlayButton class="icon-button" icon="admin" label="Workspace settings" motion="tilt"
           open={overlayShowing(workspacePage(props.workspace.id))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id))} />

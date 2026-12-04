@@ -232,6 +232,7 @@ export default function TabBar() {
             const label = () => {
               const d = dm();
               if (d) return d === "home" ? "Messages" : d.displayName;
+              if (location()?.page) return `${server()?.info.name ?? "Workspace"} overview`;
               return channel()?.name ?? server()?.info.name ?? "New tab";
             };
             const title = () => {
@@ -259,7 +260,8 @@ export default function TabBar() {
                 onContextMenu={(e) => menu(e, tab, index())}>
                 <Show when={channel()}>{(c) => <Icon name={channelType(c().type).icon} />}</Show>
                 <Show when={dm()}><Icon name="messages" /></Show>
-                <Show when={!channel() && server()}>
+                <Show when={location()?.page}><Icon name="overview" /></Show>
+                <Show when={!channel() && !location()?.page && server()}>
                   <span class="tab-workspace">{server()!.info.short || server()!.info.name.slice(0, 2)}</span>
                 </Show>
                 <span class="tab-label">{label()}</span>

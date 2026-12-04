@@ -1,0 +1,392 @@
+.overview-board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* Not hidden: focusing a card outside the board would scroll it. */
+  overflow: clip;
+  background-color: var(--mw-darker);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.overview-board:active {
+  cursor: grabbing;
+}
+
+.overview-note,
+.overview-hint {
+  position: absolute;
+  margin: 0;
+  padding: var(--mw-margin);
+  color: var(--mw-text-muted);
+}
+
+.overview-hint {
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.overview-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.overview-world.gliding {
+  transition: transform var(--mw-duration) var(--mw-ease);
+}
+
+.overview-links {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.overview-line {
+  stroke: var(--mw-border);
+  fill: none;
+  transition: d var(--mw-duration) var(--mw-ease), opacity var(--mw-duration) var(--mw-ease), stroke var(--mw-duration) var(--mw-ease);
+}
+
+/* Joined only by how they are arranged (a sub-page and its page), without a link. */
+.arranged .overview-line {
+  stroke-dasharray: 6 6;
+}
+
+.overview-line-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  fill: none;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.near .overview-line {
+  stroke: var(--mw-accent);
+}
+
+.overview-world.focused g:not(.near) .overview-line {
+  opacity: 0.35;
+}
+
+/* Why two cards are joined, on the line between them. */
+.overview-why {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  padding: 0 8px;
+  overflow: hidden;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-darker);
+  color: var(--mw-text-muted);
+  font: inherit;
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: translate var(--mw-duration) var(--mw-ease), color var(--mw-duration) var(--mw-ease), border-color var(--mw-duration) var(--mw-ease);
+}
+
+.overview-world.focused .overview-why:not(.near) {
+  color: var(--mw-text-disabled);
+}
+
+.overview-why.near,
+.overview-why:focus-visible {
+  border-color: var(--mw-accent);
+  color: var(--mw-text);
+  outline: none;
+}
+
+.overview-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  overflow: hidden;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-dark);
+  color: var(--mw-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: translate var(--mw-duration) var(--mw-ease), border-color var(--mw-duration) var(--mw-ease);
+}
+
+.overview-card > * {
+  transition: opacity var(--mw-duration) var(--mw-ease);
+}
+
+.overview-world.focused .overview-card:not(.near) > * {
+  opacity: 0.45;
+}
+
+.overview-card.selected,
+.overview-card:focus-visible {
+  border-color: var(--mw-accent);
+  outline: none;
+}
+
+@media (hover: hover) {
+  .overview-card:hover {
+    border-color: var(--mw-accent);
+  }
+
+  .overview-item:hover:not(:disabled) {
+    background: var(--mw-light);
+  }
+
+  .overview-more:hover {
+    color: var(--mw-text);
+  }
+}
+
+.overview-card-title,
+.overview-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overview-card-title .mw-icon {
+  color: var(--mw-accent);
+}
+
+.overview-card-title {
+  margin-bottom: 2px;
+}
+
+.overview-card-name,
+.overview-card-row > span:not(.mw-icon, .mw-avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-card-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.overview-card-category {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--mw-text-disabled);
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-card-row {
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+}
+
+.overview-card-row b {
+  flex: none;
+  color: var(--mw-text);
+  font-weight: 600;
+}
+
+.overview-card-more {
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+}
+
+.overview-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.overview-stat {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  background: var(--mw-darker);
+}
+
+.overview-stat dd {
+  margin: 0;
+  font-size: 1.2em;
+  font-weight: 600;
+}
+
+.overview-stat dt {
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+}
+
+.overview-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--mw-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.overview-item:disabled {
+  cursor: default;
+}
+
+.overview-item > .mw-icon {
+  color: var(--mw-text-muted);
+}
+
+.overview-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-item-detail {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-member {
+  padding-bottom: 8px;
+}
+
+.overview-share {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+  height: 2px;
+  background: var(--mw-accent);
+  transform-origin: left;
+  transition: transform var(--mw-duration) var(--mw-ease);
+}
+
+.overview-more {
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.overview-link + .overview-link {
+  margin-top: 4px;
+}
+
+.overview-link-target {
+  min-height: 24px;
+  padding: 0 4px 2px 28px;
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+}
+
+.overview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.overview-find {
+  display: flex;
+  flex: 0 1 260px;
+  align-items: center;
+  gap: 6px;
+  min-width: 160px;
+  padding: 2px 8px;
+  background: var(--mw-darker);
+  color: var(--mw-text-muted);
+}
+
+.overview-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--mw-text);
+  font: inherit;
+  outline: none;
+}
+
+.overview-find:focus-within {
+  color: var(--mw-accent);
+}
+
+.overview-found {
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.overview-tools .mw-button.active {
+  color: var(--mw-accent);
+}
+
+.overview-step.back .mw-icon {
+  transform: rotate(180deg);
+}
+
+.overview-card.found {
+  border-color: var(--mw-accent);
+}
+
+/* When something in the card changed, for the changes the member wants highlighted. */
+.overview-card-new {
+  flex: none;
+  color: var(--mw-accent);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.overview-card-new::before {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* A dragged card, its lines and their labels stay under the pointer. */
+.arranging .overview-line,
+.arranging .overview-why,
+.arranging .overview-card {
+  transition: none;
+}
+
+.overview-card.lifted {
+  z-index: 1;
+  border-color: var(--mw-accent);
+  cursor: grabbing;
+}

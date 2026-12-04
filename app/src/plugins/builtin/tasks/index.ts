@@ -5,6 +5,7 @@ import TasksView from "./TasksView";
 import { getTask } from "./data";
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji } from "../../../markdown/emoji";
+import { tasksOverview } from "./overview";
 
 export const tasksPlugin: ClientPlugin = {
   manifest: {
@@ -18,6 +19,7 @@ export const tasksPlugin: ClientPlugin = {
   agentSkills: { tasks: [...tasksSkills] },
   agentIndex: { tasks: tasksIndex },
   channelViews: { tasks: solidView(TasksView) },
+  overview: { tasks: tasksOverview },
   links: {
     tasks: {
       async resolve(target, ctx) {

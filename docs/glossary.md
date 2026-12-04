@@ -177,6 +177,13 @@ once its other members who can be heard (not muted, and not voice-muted by a mod
 it goes through the call node once this device's media reaches the node's media port, over the mesh until then.
 _Avoid_: session, call session
 
+**call kick**:
+Keeps a member out of one channel's call for a chosen time (30 seconds to 24 hours). A signed message ("voice-kick"), not
+a row: every device and node checks that its sender has "Mute members" and a higher role, then leaves the member out of
+the call itself, so it holds with a modified app too. Devices keep the kicks until they end and give them to each other
+when they connect. A kick covers the bots the member hosts, and a moderator can end it early.
+_Avoid_: disconnect, kick (removing a member from the workspace)
+
 **call presence**:
 A peer's word on which call it is in, sent peer to peer: again every 20 s while in a call, and three times after
 leaving one. A member that stops sending it is taken out of the call after a few missed refreshes. It also says how
@@ -303,6 +310,10 @@ group), and a group that loses its last workspace is gone. Which groups are open
 _Avoid_: workspace folder, server category, workspace category
 
 ### Views
+
+**overview**:
+A workspace's own page showing its channels as a web of cards, joined where something in one links to another. Each card shows the channel's content, members or stats; picking one shows all three in the side panel. A connection says in short why the two are joined, and picking it lists its links. It holds only channels the member can see. Cards stay where the member drags them, on that device only, and cards with changes since their last visit are highlighted. A docs channel has an overview of its pages that works the same.
+_Avoid_: graph, map, nodes (a node is a device that hosts a workspace)
 
 **kept view**:
 A channel's view that stays loaded after the member leaves the channel, so coming back shows it as it was instead of loading its content again. Kept for the session only; the least recently shown is let go when many are kept, except channels with an open tab.

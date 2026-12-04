@@ -1,6 +1,7 @@
 // The contract between the app and client plugins. Documented for authors in docs/plugins.md.
 import type { JSX } from "solid-js";
 import type { PluginClient } from "../api/client";
+import type { Row } from "../api/types";
 import type { JsonRow } from "../system/data";
 import type { SoundName, ThemeFile } from "../theme/schema";
 
@@ -221,6 +222,37 @@ export interface ExportProvider {
   file?(id: number | string, format: string, context: LinkContext): Promise<{ name: string; blob: Blob }>;
 }
 
+// What a channel holds, for the workspace's overview: every set at once, so a provider reads its rows once.
+export interface ChannelOverview {
+  // What is in it, in titled groups, the most interesting group and item first. Empty groups are
+  // left out by the app.
+  content: { title: string; items: OverviewItem[] }[];
+  // Figures that matter for the type ({ value: 251, label: "messages" }), the most telling first. Zeros are fine: the
+  // app leaves them out.
+  stats: OverviewStat[];
+  // Who took part and how much, in the type's own unit (`contribution`). People who aren't members (a repository's
+  // commit authors) go by name.
+  members: OverviewMember[];
+  // One contribution, in words: "message", "change". "" when `count` says nothing worth showing.
+  contribution: string;
+  // Text of the channel that may hold links to other channels; the app finds them. `in` names what the text is part of
+  // (asked for only when there is a link in it).
+  texts?: OverviewText[];
+}
+// Opens `target` in the channel, or just the channel without one.
+export interface OverviewItem extends LinkInfo { target?: LinkTarget }
+export interface OverviewText { text: string; in?: () => OverviewItem }
+// A Date shows as the time since it ("5 minutes ago").
+export interface OverviewStat { label: string; value: number | string | Date }
+export type OverviewMember = ({ userId: number } | { name: string }) & { count: number };
+
+export interface OverviewContext extends LinkContext {
+  // The channel's rows of one of the plugin's tables (its channel_id), or for a child table the rows whose `by.column`
+  // is one of `by.ids`. Tables are read once for all channels of the type.
+  rows(table: string, by?: { column: string; ids: Iterable<number> }): Promise<Row[]>;
+}
+export type OverviewProvider = (context: OverviewContext) => Promise<ChannelOverview>;
+
 // Renders into the element; the returned function is called on unmount.
 export type Mount = (element: HTMLElement) => void | (() => void);
 export type ChannelView = (element: HTMLElement, context: ChannelContext) => void | (() => void);
@@ -362,6 +394,7 @@ export interface ClientPlugin {
   viewers?: Record<string, FileViewer>;         // by viewer id
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
+  overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;
   agentSkills?: Record<string, AgentSkill[]>;   // by channel type id
@@ -461,6 +494,8 @@ export interface BotCall {
   // a call of its own in another channel, or the channel is not a voice channel the bot may use.
   join(channelId: number, media: { mic?: MediaStream | null; screen?: MediaStream | null; label?: string }): Promise<void>;
   leave(): void;
+  // `handler` runs after a moderator removed the bot from its call.
+  onRemoved(handler: () => void): void;
 }
 
 export interface BotContext {

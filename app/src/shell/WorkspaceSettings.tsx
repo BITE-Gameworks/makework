@@ -6,7 +6,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { credentials, removeCredential, replaceCredential, storeCredential } from "../core/credentials";
 import { detailedMessage, ShownError, userMessage } from "../api/client";
 import { account, accountAgreementKey, avatarColors } from "../core/account";
-import { matchMembers, member, memberListVisible, myId } from "../core/members";
+import { matchMembers, member, memberListVisible, myId, type Member } from "../core/members";
 import { bans, can, roleList, rolesOf, standingOf } from "../core/roles";
 import { isServerless, leaveQuestion, leaveServerless, postKickNote, rotateWorkspaceSecret, workspaceInvite, workspaceLedger } from "../core/serverless";
 import { historyKinds, workspaceHistory, type HistoryKind } from "../core/workspaceHistory";
@@ -19,11 +19,12 @@ import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive }
 import { storeFile } from "../core/stream";
 import { formatBytes, relativeTime, timeUntil } from "../core/time";
 import { channelLabel, workspaceApi, workspaceImage, workspaces } from "../core/workspaces";
-import { botFocus, closeOverlays, openSettings, setBotFocus } from "../core/ui";
+import { botFocus, closeOverlays, openSettings, setBotFocus, sidePanelShowing, toggleSidePanel } from "../core/ui";
 import { allPermissions, parsePermissions, permissionInfo, type Permission, type Row } from "../p2p/permissions";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import { avatarFromFile } from "../ui/avatarImage";
+import BotBadge from "../ui/BotBadge";
 import Collapse from "../ui/Collapse";
 import ColorSwatches from "../ui/ColorSwatches";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
@@ -43,7 +44,7 @@ import { botTypes } from "../plugins/registry";
 import { botPermissionLabel } from "../core/botCommands";
 import { openContextMenu, type MenuEntry } from "../ui/contextMenu";
 import Disclosure from "../ui/Disclosure";
-import { userMenu } from "./userMenu";
+import { profilePanel, userMenu } from "./userMenu";
 import StatusDot from "../ui/StatusDot";
 import { saveBlob } from "../ui/download";
 import { onlineStatus } from "../core/onlineStatus";
@@ -53,7 +54,7 @@ import { inviteOpen, inviteTokenKey, inviteUses, newInviteToken } from "../p2p/i
 import { createCopied } from "../ui/clipboard";
 
 export const workspaceSettingsSections = [
-  { id: "profile", label: "Your profile", keywords: "nickname about" },
+  { id: "profile", label: "Workspace members", keywords: "your profile nickname about" },
   { id: "overview", label: "Overview", keywords: "name icon color welcome leave delete" },
   { id: "roles", label: "Roles", keywords: "permissions administrator" },
   { id: "channels", label: "Channels", keywords: "visibility access private rules" },
@@ -72,7 +73,7 @@ export function WorkspaceSettingsContent(props: { workspaceId: string; section: 
     <Show when={props.workspaceId} keyed>
       {(id) => (
         <Switch>
-          <Match when={props.section === "profile"}><div class="mw-fade-in"><Profile workspaceId={id} /></div></Match>
+          <Match when={props.section === "profile"}><div class="mw-fade-in"><WorkspaceMembers workspaceId={id} /></div></Match>
           <Match when={props.section === "overview"}><div class="mw-fade-in"><Overview workspaceId={id} /></div></Match>
           <Match when={props.section === "roles"}><div class="mw-fade-in"><Roles workspaceId={id} /></div></Match>
           <Match when={props.section === "channels"}><div class="mw-fade-in"><Channels workspaceId={id} /></div></Match>
@@ -118,6 +119,18 @@ function useError() {
   return [error, run, save] as const;
 }
 
+// The page of its own behind the channel bar's profile button: your profile here, and everyone in the workspace.
+function WorkspaceMembers(props: { workspaceId: string }) {
+  return (
+    <div class="settings-section workspace-people">
+      <Profile workspaceId={props.workspaceId} />
+      <section class="workspace-people-list">
+        <MemberList workspaceId={props.workspaceId} heading bots />
+      </section>
+    </div>
+  );
+}
+
 // What others see of you in this workspace: a nickname and about text of its own, and your roles.
 function Profile(props: { workspaceId: string }) {
   const me = () => member(props.workspaceId, myId(props.workspaceId) ?? -1);
@@ -129,8 +142,8 @@ function Profile(props: { workspaceId: string }) {
     }));
 
   return (
-    <div class="settings-section account-settings">
-      <h2>Your profile</h2>
+    <section class="account-settings workspace-people-profile">
+      <h2>Your workspace profile</h2>
       <div class="account-header">
         <span class="status-avatar">
           <Avatar user={me()} size={56} />
@@ -169,7 +182,7 @@ function Profile(props: { workspaceId: string }) {
       <p class="hint">Your avatar, color and display name belong to your account and are the same in every workspace.</p>
       <button class="mw-button mw-box" onClick={() => openSettings("profile")}><Icon name="profile" /> Edit profile</button>
       <Show when={error()}><p class="warning">{error()}</p></Show>
-    </div>
+    </section>
   );
 }
 
@@ -719,26 +732,74 @@ function RoleEditor(props: {
 
 const memberPage = 100;
 
-function Members(props: { workspaceId: string }) {
-  const banned = () => new Set(bans(props.workspaceId).map((b) => b.user_id));
+const statusIn = (workspaceId: string, userId: number) => {
+  if (userId !== myId(workspaceId)) return peerStatusOf(workspaceId, userId);
+  const own = onlineStatus();
+  return own === "hidden" || own === "offline" ? null : own;
+};
+
+// Everyone in the workspace, with what the user may do to each. `bots` lists the bots after the people.
+function MemberList(props: { workspaceId: string; heading?: boolean; bots?: boolean }) {
   const [query, setQuery] = createSignal("");
   const [shown, setShown] = createSignal(memberPage);
-  const people = createMemo(() => matchMembers(
-    memberListVisible(props.workspaceId).filter((m) => !m.bot && !banned().has(m.id)), query()));
+  const everyone = createMemo(() => {
+    const banned = new Set(bans(props.workspaceId).map((b) => b.user_id));
+    return memberListVisible(props.workspaceId).filter((m) => (props.bots || !m.bot) && !banned.has(m.id));
+  });
+  const [role, setRole] = createSignal(0);
+  const roles = () => roleList(props.workspaceId).filter((r) => !r.everyone);
+  // A chosen role that was deleted meanwhile filters nothing.
+  const chosenRole = () => roles().find((r) => r.id === role())?.id ?? 0;
+  const people = createMemo(() => matchMembers(everyone(), query())
+    .filter((m) => !chosenRole() || rolesOf(props.workspaceId, m.id).some((r) => r.id === chosenRole())));
+  const groups = createMemo(() => {
+    const found = { Online: [] as Member[], Offline: [] as Member[], Bots: [] as Member[] };
+    for (const m of people()) found[m.bot ? "Bots" : statusIn(props.workspaceId, m.id) ? "Online" : "Offline"].push(m);
+    return found;
+  });
+  // The first `shown()` people over all groups.
+  const visible = (name: keyof ReturnType<typeof groups>) => {
+    const { Online, Offline } = groups();
+    const before = { Online: 0, Offline: Online.length, Bots: Online.length + Offline.length }[name];
+    return groups()[name].slice(0, Math.max(0, shown() - before));
+  };
+  const [error, run] = useError();
+  return (
+    <>
+      <Show when={props.heading}><h2>Members ({everyone().length.toLocaleString()})</h2></Show>
+      <div class="workspace-member-filters">
+        <input class="mw-input mw-box workspace-member-search" type="search" value={query()} placeholder="Find a member" aria-label="Find a member"
+          onInput={(e) => { setQuery(e.currentTarget.value); setShown(memberPage); }} />
+        <Show when={roles().length > 0}>
+          <Select label="Show members with a role" value={chosenRole()} onChange={(id) => { setRole(id); setShown(memberPage); }}
+            options={[{ value: 0, label: "All roles" }, ...roles().map((r) => ({ value: r.id, label: String(r.name) }))]} />
+        </Show>
+      </div>
+      <For each={["Online", "Offline", "Bots"] as const}>
+        {(name) => (
+          <Show when={visible(name).length > 0}>
+            <h3 class="workspace-member-group">{name} ({groups()[name].length.toLocaleString()})</h3>
+            <ul class="workspace-members">
+              <For each={visible(name)}>{(m) => <MemberRow workspaceId={props.workspaceId} userId={m.id} run={run} />}</For>
+            </ul>
+          </Show>
+        )}
+      </For>
+      <Show when={people().length === 0}><p class="hint">Nobody matches.</p></Show>
+      <Show when={people().length > shown()}>
+        <button class="mw-button mw-box" onClick={() => setShown(shown() + memberPage)}>Show more ({people().length - shown()})</button>
+      </Show>
+      <Show when={error()}><p class="warning">{error()}</p></Show>
+    </>
+  );
+}
+
+function Members(props: { workspaceId: string }) {
   const [error, run] = useError();
   return (
     <div class="settings-section">
       <h2>Members</h2>
-      <input class="mw-input mw-box workspace-member-search" type="search" value={query()} placeholder="Find a member" aria-label="Find a member"
-        onInput={(e) => { setQuery(e.currentTarget.value); setShown(memberPage); }} />
-      <ul class="workspace-members">
-        <For each={people().slice(0, shown())} fallback={<li class="hint">Nobody matches.</li>}>
-          {(m) => <MemberRow workspaceId={props.workspaceId} userId={m.id} run={run} />}
-        </For>
-      </ul>
-      <Show when={people().length > shown()}>
-        <button class="mw-button mw-box" onClick={() => setShown(shown() + memberPage)}>Show more ({people().length - shown()})</button>
-      </Show>
+      <MemberList workspaceId={props.workspaceId} />
       <Show when={bans(props.workspaceId).length > 0}>
         <h3>Banned</h3>
         <ul class="workspace-members">
@@ -793,10 +854,14 @@ function MemberRow(props: { workspaceId: string; userId: number; run: (action: (
   const me = () => standingOf(props.workspaceId, myId(props.workspaceId) ?? -1);
   const them = () => standingOf(props.workspaceId, props.userId);
   const theirRoles = () => rolesOf(props.workspaceId, props.userId);
-  const assignable = () => can(props.workspaceId, "manage_roles")
+  const mine = () => props.userId === myId(props.workspaceId);
+  const profile = () => profilePanel(props.workspaceId, props.userId);
+  const assignable = () => can(props.workspaceId, "manage_roles") && !who().bot
     ? roleList(props.workspaceId).filter((r) => !r.everyone && !r.guest && Number(r.position) < me().highest && !theirRoles().some((t) => t.id === r.id))
     : [];
-  const below = () => !them().owner && them().highest < me().highest && props.userId !== myId(props.workspaceId);
+  // Bots are managed on the Bots page and in their menu.
+  const below = () => !them().owner && them().highest < me().highest && !mine() && !who().bot;
+  const canMove = () => !who().bot && canMoveMember(props.workspaceId, props.userId);
   const canBan = () => can(props.workspaceId, "ban_members") && below();
   const canKick = () => can(props.workspaceId, "kick_members") && below();
   const [asking, setAsking] = createSignal<"kick" | "ban" | null>(null);
@@ -818,17 +883,22 @@ function MemberRow(props: { workspaceId: string; userId: number; run: (action: (
 
   return (
     <li class="workspace-member" onContextMenu={(event) => openContextMenu(event, userMenu(props.workspaceId, props.userId))}>
-      <span class="status-avatar">
-        <Avatar user={who()} size={32} />
-        <StatusDot status={peerStatusOf(props.workspaceId, props.userId)} />
-      </span>
-      <div class="workspace-member-names">
-        <span>
-          {who().displayName}<Show when={them().owner}><span class="workspace-owner"> owner</span></Show>
-          <Show when={isNode(props.workspaceId, props.userId)}><span class="workspace-owner"> node</span></Show>
+      <button type="button" class="workspace-member-open" aria-pressed={sidePanelShowing(profile().key)} title="Show profile"
+        onClick={() => toggleSidePanel(profile())}>
+        <span class="status-avatar">
+          <Avatar user={who()} size={32} />
+          <StatusDot status={statusIn(props.workspaceId, props.userId)} />
         </span>
-        <span class="hint">{handleOf(who())}</span>
-      </div>
+        <span class="workspace-member-names">
+          <span>
+            {who().displayName}<Show when={them().owner}><span class="workspace-owner"> owner</span></Show>
+            <Show when={who().bot}><BotBadge /></Show>
+            <Show when={mine()}><span class="workspace-owner"> you</span></Show>
+            <Show when={isNode(props.workspaceId, props.userId)}><span class="workspace-owner"> node</span></Show>
+          </span>
+          <span class="hint">{handleOf(who())}</span>
+        </span>
+      </button>
       <div class="workspace-member-roles">
         <For each={theirRoles()}>
           {(role) => (
@@ -848,14 +918,14 @@ function MemberRow(props: { workspaceId: string; userId: number; run: (action: (
             options={assignable().map((role) => ({ value: role.id, label: String(role.name) }))} onChange={(id) => void assign(id)} />
         </Show>
       </div>
-      <Show when={canKick() || canBan() || canMoveMember(props.workspaceId, props.userId)}>
+      <Show when={canKick() || canBan() || canMove()}>
         <button class="icon-button" title="More" aria-label={`More for ${who().displayName}`} onClick={(e) => openContextMenu(e, [
-          ...(canMoveMember(props.workspaceId, props.userId) ? [{ label: "Move to account...", icon: "profile", action: () => setMoving(true) }] : []),
+          ...(canMove() ? [{ label: "Move to account...", icon: "profile", action: () => setMoving(true) }] : []),
           ...(canKick() ? [{ label: "Kick...", icon: "sign-out", danger: true, action: () => setAsking("kick" as const) }] : []),
           ...(canBan() ? [{ label: "Ban...", icon: "close", danger: true, action: () => setAsking("ban" as const) }] : []),
         ])}><Icon name="more" /></button>
         <div class="workspace-member-prompts">
-          <Show when={canMoveMember(props.workspaceId, props.userId)}>
+          <Show when={canMove()}>
             <MoveMember workspaceId={props.workspaceId} userId={props.userId} name={who().displayName} open={moving()} onClose={() => setMoving(false)} />
           </Show>
           <ConfirmPrompt open={asking() === "kick"} confirmLabel="Kick" onCancel={() => setAsking(null)}

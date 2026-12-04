@@ -4,6 +4,7 @@ import { filesSkills, filesIndex } from "./agentSkills";
 import { filesDisk } from "./disk";
 import FilesView from "./FilesView";
 import { getEntry, searchEntries } from "./data";
+import { filesOverview } from "./overview";
 
 export const filesPlugin: ClientPlugin = {
   manifest: {
@@ -17,6 +18,7 @@ export const filesPlugin: ClientPlugin = {
   agentSkills: { files: [...filesSkills] },
   agentIndex: { files: filesIndex },
   channelViews: { files: solidView(FilesView) },
+  overview: { files: filesOverview },
   disk: { files: filesDisk },
   links: {
     files: {

@@ -76,6 +76,7 @@
 }
 
 .files-item.drop-target,
+.files-item.gets-drop,
 .files-crumb.drop-target {
   border-color: var(--mw-accent);
 }
@@ -182,6 +183,11 @@
   padding: 4px 120px 4px 6px;
 }
 
+/* Room for the arrow. */
+.list .folder .files-open {
+  padding-left: 26px;
+}
+
 .list .files-thumb {
   width: 28px;
   height: 28px;
@@ -190,6 +196,45 @@
 
 .list .files-size {
   text-align: right;
+}
+
+/* What is in an expanded folder is indented under it; an arrow before each folder. */
+.list .files-item {
+  margin-left: calc(var(--depth, 0) * 20px);
+  outline: none;
+}
+
+.list .files-item.picked {
+  background: color-mix(in srgb, var(--mw-accent) 22%, var(--mw-dark));
+}
+
+.list .files-item:focus-visible {
+  border-color: var(--mw-accent);
+  border-style: solid;
+}
+
+.files-toggle {
+  position: absolute;
+  top: 8px;
+  left: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  cursor: pointer;
+}
+
+.files-toggle .mw-icon {
+  transition: transform var(--mw-duration) var(--mw-ease);
+}
+
+.files-toggle.expanded .mw-icon {
+  transform: rotate(90deg);
 }
 
 /* Ghosted files exist only as details until opened or downloaded. */
@@ -215,6 +260,10 @@
   top: 50%;
   transform: translateY(-50%);
   width: min(50%, 320px);
+}
+
+.list .folder .files-rename {
+  left: 64px;
 }
 
 .files-rename input {

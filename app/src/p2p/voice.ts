@@ -20,6 +20,7 @@ import type { Mesh, StreamMeta } from "./mesh";
 import { micTrack, readMicStats } from "../voice/health";
 import { SfuLink, type SfuMode } from "./sfu";
 import type { WorkspaceSync } from "./sync";
+import type { VoiceKickLink } from "./voiceKick";
 
 const table = "voice_participants";
 const kinds: ReadonlySet<MediaKind> = new Set(["mic", "camera", "screen"]);
@@ -129,6 +130,7 @@ export class VoiceLink implements MediaLink {
   private readonly cleanups: (() => void)[] = [];
   private readonly sendPresence: (presence: Presence, peer?: string) => void;
   private readonly replaces: () => string | null;
+  private readonly kicks: Pick<VoiceKickLink, "find" | "onChange"> | undefined;
 
   constructor(
     private readonly workspaceId: string,
@@ -140,8 +142,10 @@ export class VoiceLink implements MediaLink {
     // word about calls would take the account out of the main window's call for every member it met (ADR 0009), so
     // it takes no part in calls at all, as without a mesh.
     // `replaces`: this device's peer id from before a crash or kill, while it should still be said (core/lastRun.ts).
-    options: { presence?: boolean; replaces?: () => string | null } = {},
+    // `kicks`: the members kept out of a call (voiceKick.ts).
+    options: { presence?: boolean; replaces?: () => string | null; kicks?: Pick<VoiceKickLink, "find" | "onChange"> } = {},
   ) {
+    this.kicks = options.kicks;
     this.replaces = options.replaces ?? (() => null);
     const mesh = sync.mesh;
     if (!mesh || options.presence === false) {
@@ -244,6 +248,7 @@ export class VoiceLink implements MediaLink {
     }));
     this.cleanups.push(() => clearTimeout(this.seenTimer), () => clearTimeout(this.watchTimer), registerMediaLink(workspaceId, this));
     this.mesh = mesh;
+    options.kicks?.onChange(() => this.dropKicked());
     // Calls through the node (ADR 0005): the node is the arbiter of a call's mode, the member asks it to serve and
     // behaves like the answer. The mesh call keeps running under it, so a call moving between modes never has a gap.
     this.sfu = new SfuLink(
@@ -575,8 +580,24 @@ export class VoiceLink implements MediaLink {
     return !!bot && Number(bot.host) === hostUser;
   }
 
+  // Whether a peer's member is kept out of a channel's call: as who it says it is, and as who it proved to be.
+  private kicked(peerId: string, userId: number, row: Presence["row"]): boolean {
+    if (!this.kicks || !row) return false;
+    const channel = Number(row.channel_id);
+    const proven = this.sync.userOf(isGuestKey(peerId) ? peerId.slice(0, peerId.indexOf(guestMark)) : peerId);
+    return !!this.kicks.find(userId, channel) || (proven !== null && proven !== userId && !!this.kicks.find(proven, channel));
+  }
+
+  // Their row goes, and with it what they get and what is played of theirs. Their refreshes put it back once the kick
+  // is over.
+  private dropKicked(): void {
+    for (const [peerId, userId] of [...this.peerUsers])
+      if (this.kicked(peerId, userId, this.peerRows.get(peerId) ?? null)) this.takePresence(peerId, { userId, row: null });
+  }
+
   // Whether it routed the call's streams again (the presence changed something).
   private takePresence(peerId: string, presence: Presence): boolean {
+    if (this.kicked(peerId, presence.userId, presence.row)) presence = { ...presence, row: null };
     const previous = this.peerUsers.get(peerId);
     this.heard.set(peerId, { at: Date.now(), refreshMs: presence.refreshMs });
     this.metUsers.set(peerId, presence.userId);

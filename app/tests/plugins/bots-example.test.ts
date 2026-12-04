@@ -118,7 +118,7 @@ function createContext(
     marks: () => [],
     library: { entries: async () => [], save: async () => {}, remove: async () => {} },
     online: () => [],
-    call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {} },
+    call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {}, onRemoved: () => {} },
     can: () => false,
   };
 }

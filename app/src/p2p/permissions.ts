@@ -15,7 +15,7 @@ export const permissionInfo = {
   manage_channels: { label: "Manage channels", description: "Add, rename and remove categories and channels." },
   kick_members: { label: "Kick members", description: "Remove members below their highest role; they can join again with an invite." },
   ban_members: { label: "Ban members", description: "Ban members below their highest role: their changes are refused." },
-  mute_members: { label: "Mute members", description: "Mute members below their highest role in calls, or in chat (messages, reactions, votes, comments)." },
+  mute_members: { label: "Mute members", description: "Mute members below their highest role in calls, or in chat (messages, reactions, votes, comments), and remove them from calls." },
   manage_messages: { label: "Manage messages", description: "Delete other people's messages, reactions and comments." },
   mention_everyone: { label: "Mention @everyone", description: "@everyone, @here and every role notify people." },
   view_history: { label: "View history", description: "See the workspace's history of changes." },

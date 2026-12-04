@@ -6,6 +6,7 @@ import DesignView from "./DesignView";
 import { listNodes } from "./data";
 import { kindIcons } from "./model";
 import { designExports } from "./exportProvider";
+import { designOverview } from "./overview";
 
 export const designPlugin: ClientPlugin = {
   manifest: {
@@ -19,6 +20,7 @@ export const designPlugin: ClientPlugin = {
   agentSkills: { design: [...designSkills, ...designChangeSkills, ...designDrawSkills, ...designGroupSkills, ...designSceneSkills, ...designComponentSkills, ...designBoardSkills] },
   agentIndex: { design: designIndex },
   channelViews: { design: solidView(DesignView) },
+  overview: { design: designOverview },
   disk: { design: designDisk },
   exports: { design: designExports },
   links: {

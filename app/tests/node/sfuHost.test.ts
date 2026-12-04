@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Room } from "trystero";
 import { accountId, createIdentity, sign, type Identity } from "../../src/core/identity";
 import { ApiClient } from "../../src/api/client";
@@ -300,5 +300,19 @@ describe("the node as a call's arbiter", () => {
     const me = await member();
     const join = await joinOf(workspaceId, me, callId(server), 6);
     expect(await server.sfuRequest("peerA", { join: { ...join, user: join.user + 1 } })).toEqual({ serve: false, reason: "none" });
+  });
+
+  it("drops a member kicked from the call and refuses them until it ends", async () => {
+    const { server, workspaceId } = await setup({ sfu_calls: true, sfu_min_members: 2, sfu_capacity: 5 });
+    const who = await member();
+    const call = callId(server);
+    expect(await served(server, "peer", await joinOf(workspaceId, who, call, 5))).toBe(true);
+    const find = vi.spyOn(server.kicks, "find").mockImplementation((user, channel) => (user === who.user && channel === call ? { by: 1, channel, until: Date.now() + 1000 } : null));
+    (server.kicks as unknown as { apply(): void }).apply();
+    expect(await server.sfuRequest("peer", { create: { kind: "recv" } })).toMatchObject({ ok: false });
+    expect(await served(server, "peer", await joinOf(workspaceId, who, call, 5))).toBe(false);
+    expect(await served(server, "peer", await joinOf(workspaceId, who, otherCallId(server), 5))).toBe(true);
+    find.mockRestore();
+    expect(await served(server, "peer", await joinOf(workspaceId, who, call, 5))).toBe(true);
   });
 });

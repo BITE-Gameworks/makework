@@ -1,5 +1,5 @@
 import { Show, createEffect, createSignal, onCleanup } from "solid-js";
-import { narrow, saveSidePanelWidth, setSidePanel, setSidePanelWidth, sidePanel, sidePanelWidth } from "../core/ui";
+import { narrow, saveSidePanelWidth, setSidePanel, setSidePanelRoom, setSidePanelWidth, sidePanel, sidePanelWidth } from "../core/ui";
 import { Icon } from "../theme/icons";
 import { createPresence } from "../ui/presence";
 import ResizeHandle from "../ui/ResizeHandle";
@@ -18,6 +18,7 @@ export default function SidePanel() {
   const observer = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width * 0.6));
   onCleanup(() => observer.disconnect());
   const width = () => Math.min(sidePanelWidth(), room());
+  createEffect(() => setSidePanelRoom(presence.visible() ? width() : 0));
 
   return (
     <Show when={presence.mounted() && shown()}>

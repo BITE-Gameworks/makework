@@ -13,7 +13,7 @@ import { registerIconSet, type IconName } from "../theme/icons";
 import { setPluginThemes } from "../theme/store";
 import { dataNameOf, declaredTypeOf, resolveDeclared, sameDeclaredSchema, type DeclaredManifest } from "../system/declared";
 import { plugins as serverPlugins } from "../p2p/plugins";
-import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, PluginManifest, ViewerInfo } from "./types";
+import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, OverviewProvider, PluginManifest, ViewerInfo } from "./types";
 
 export interface PluginRecord {
   plugin: ClientPlugin;
@@ -78,6 +78,10 @@ export function linkProviderFor(type: string): LinkProvider | undefined {
 
 export function exportProviderFor(type: string): ExportProvider | undefined {
   return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
+}
+
+export function overviewProviderFor(type: string): OverviewProvider | undefined {
+  return enabled().reverse().find((p) => p.overview?.[type])?.overview?.[type];
 }
 
 export function diskLayoutFor(type: string): DiskLayout | undefined {

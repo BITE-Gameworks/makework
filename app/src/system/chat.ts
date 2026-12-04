@@ -440,7 +440,9 @@ export const chat: MockPlugin = {
     onApiRead((r) => {
       const rows = data.select(r.table, r.where);
       if (!keys) return rows;
-      const of = (messageId: unknown) => data.select("chat_messages", { id: messageId as number })[0];
+      const byId = r.table === "chat_attachments" || r.table === "chat_poll_options"
+        ? new Map(data.select("chat_messages").map((m) => [m.id, m])) : new Map<number, JsonRow>();
+      const of = (messageId: unknown) => byId.get(Number(messageId));
       const text = (m: JsonRow | undefined, value: unknown) => (m ? open(m.channel_id, m.author_id, value)[0] : value);
       switch (r.table) {
         case "chat_messages":

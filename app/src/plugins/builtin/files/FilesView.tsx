@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
 import { fileFromUrl } from "../../../core/files";
@@ -15,9 +15,11 @@ import Collapse from "../../../ui/Collapse";
 import { createProgressive, watchNear } from "../../../ui/progressive";
 import { viewersFor } from "../../registry";
 import type { ChannelContext, MenuEntry } from "../../types";
+import { showToast } from "../../../core/notices";
 import { copyLink } from "../../../core/links";
 import {
-  createListing, folderUploadPlace, getEntry, freeName, lastFolder, rememberFolder, savedLayout, saveLayout, uploadTree, type Entry, type Layout,
+  createListing, createOpenFolders, folderUploadPlace, getEntry, freeName, lastFolder, lastOpenFolders, layouts, namesIn, rememberFolder, rememberOpenFolders, savedLayout,
+  saveLayout, treeRows, uploadTree, type Entry, type Layout,
 } from "./data";
 import { fromDrop, fromPicked, itemCount, type UploadTree } from "./folders";
 import { cancelSave, savesIn, startSave, type SaveJob, type SaveMode } from "./save";
@@ -28,6 +30,7 @@ import TextEditPanel, { isEditable } from "./TextEditPanel";
 import NewFileForm from "../NewFileForm";
 import { dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
 import { mimeOfName } from "../../../core/fileNames";
+import { createTreeStop, treeKeys, treeRow } from "../../../ui/treeKeys";
 import { ProgressBar, TransferProgress } from "../../../ui/UploadList";
 import type { HostingNode } from "../../../p2p/nodes";
 import StartPartyDialog from "../../../watch/StartPartyDialog";
@@ -42,15 +45,42 @@ export default function FilesView(props: { context: ChannelContext }) {
   const key = `${ctx.workspace.id}:${ctx.channel.id}`;
   const [folder, setFolder] = createSignal(lastFolder(key));
   const listing = createListing(ctx.api, ctx.channel.id, folder);
+  const [layout, setLayout] = createSignal<Layout>(savedLayout());
+  // Folders expanded in the list show their entries in place, under their row.
+  const [openFolders, setOpenFolders] = createSignal(lastOpenFolders(key));
+  const isList = () => layout() === "list";
+  const inside = createOpenFolders(ctx.api, ctx.channel.id, () => (isList() ? [...openFolders()] : []));
+  const toggleFolder = (id: number) => {
+    const next = new Set(openFolders());
+    if (!next.delete(id)) next.add(id);
+    setOpenFolders(next);
+    rememberOpenFolders(key, next);
+  };
+  const tree = createMemo(() => (isList()
+    ? treeRows(listing.value.entries, new Map(inside.value.map((f) => [f.id, f.entries])), (id) => openFolders().has(id)) : []));
+  const depths = createMemo(() => new Map(tree().map((row) => [row.entry.id, row.depth])));
+  const listed = createMemo(() => (isList() ? tree().map((row) => row.entry) : listing.value.entries));
+  const treeStop = createTreeStop(() => tree().map((row) => row.entry.id), () => null);
+  // What is picked in the list: new things go in that folder, or beside that file. Without one, in the folder shown.
+  const [picked, setPicked] = createSignal<number | null>(null);
+  const pickedEntry = () => tree().find((row) => row.entry.id === picked())?.entry;
+  const folderOf = (entry: Entry) => (entry.kind === "folder" ? entry.id : entry.parentId);
+  const into = () => {
+    const entry = pickedEntry();
+    return entry ? folderOf(entry) : folder();
+  };
+  const folderName = (id: number | null) => (id === null ? ctx.channel.name
+    : listed().find((e) => e.id === id)?.name ?? listing.value.path.find((p) => p.id === id)?.name ?? "the folder");
+  // A folder that gets something is expanded in the list, to show it.
+  const showInside = (id: number | null) => { if (isList() && id !== null && id !== folder() && !openFolders().has(id)) toggleFolder(id); };
   // A big folder shows in pieces (ui/progressive.ts): a screenful at once, more in the background, the rest as the
   // reader scrolls down. Started again for each folder (its path comes with its entries).
-  const entries = createProgressive(() => listing.value.entries, {
-    from: "start", first: 60, limit: 300, key: () => listing.value.path.at(-1)?.id ?? null,
+  const entries = createProgressive(listed, {
+    from: "start", first: 60, limit: 300, key: () => `${layout()}:${listing.value.path.at(-1)?.id ?? ""}`,
   });
   let scroller!: HTMLDivElement;
   let bottom!: HTMLDivElement;
   onMount(() => onCleanup(watchNear(bottom, scroller, () => entries.more()).stop));
-  const [layout, setLayout] = createSignal<Layout>(savedLayout());
   const [showHosting, setShowHosting] = createSignal(false);
   const [error, setError] = createSignal("");
   const [naming, setNaming] = createSignal(false);
@@ -63,10 +93,10 @@ export default function FilesView(props: { context: ChannelContext }) {
   let folderPicker!: HTMLInputElement;
 
   createEffect(() => rememberFolder(key, folder()));
+  createEffect(on(folder, () => setPicked(null), { defer: true }));
   // The open folder was deleted, maybe by someone else.
   createEffect(on(() => listing.error, (e) => e && folder() !== null && setFolder(null)));
 
-  const names = () => new Set(listing.value.entries.map((e) => e.name));
   const run = async (action: () => Promise<unknown>) => {
     try {
       await action();
@@ -86,11 +116,14 @@ export default function FilesView(props: { context: ChannelContext }) {
   const quote = (name: string) => `"${name}"`;
 
   // Uploads run beside other actions, each shown as a card in its folder until it is posted or cancelled.
-  const uploadPlace = () => folderUploadPlace(ctx.workspace.id, ctx.channel.id, folder());
-  const upload = async (tree: UploadTree) => {
+  const placeOf = (id: number | null) => folderUploadPlace(ctx.workspace.id, ctx.channel.id, id);
+  const uploadPlace = () => placeOf(folder());
+  const upload = async (tree: UploadTree, parent = into()) => {
     if (!itemCount(tree)) return;
+    showInside(parent);
+    if (!isList() && parent !== folder()) showToast(`Uploading to ${folderName(parent)}`);
     try {
-      const ids = await uploadTree(ctx.api, uploadPlace(), ctx.channel.id, folder(), tree, names());
+      const ids = await uploadTree(ctx.api, placeOf(parent), ctx.channel.id, parent, tree, await namesIn(ctx.api, ctx.channel.id, parent));
       if (!ids.length) return;
       setError("");
       ctx.playSound("upload-done");
@@ -101,9 +134,13 @@ export default function FilesView(props: { context: ChannelContext }) {
       ctx.playSound("error");
     }
   };
+  // Where the form open now puts what it makes.
+  const [parentOfNew, setParentOfNew] = createSignal<number | null>(null);
   const addFolder = (name: string) => run(async () => {
-    const free = freeName(name, names());
-    const { id } = await ctx.api.call<{ id: number }>("add-folder", { channel_id: ctx.channel.id, parent_id: folder(), name: free });
+    const parent = parentOfNew();
+    const free = freeName(name, await namesIn(ctx.api, ctx.channel.id, parent));
+    const { id } = await ctx.api.call<{ id: number }>("add-folder", { channel_id: ctx.channel.id, parent_id: parent, name: free });
+    showInside(parent);
     record(`New folder ${quote(free)}`, "folder-add", () => removeAll([id]), () => restoreAll([id]));
     setNaming(false);
   });
@@ -116,9 +153,12 @@ export default function FilesView(props: { context: ChannelContext }) {
   };
   // An empty file of a type the editor handles (.txt, .md, .json, code...), opened for typing at once.
   const addFile = (name: string) => run(async () => {
-    const free = freeName(name, names());
+    const parent = parentOfNew();
+    const names = await namesIn(ctx.api, ctx.channel.id, parent);
+    const free = freeName(name, names);
     const file = new File([""], free, { type: mimeOfName(free) });
-    const [id] = await uploadTree(ctx.api, uploadPlace(), ctx.channel.id, folder(), fromPicked([file]), names());
+    const [id] = await uploadTree(ctx.api, placeOf(parent), ctx.channel.id, parent, fromPicked([file]), names);
+    showInside(parent);
     setNamingFile(false);
     if (id === undefined) return;
     record(`New file ${quote(free)}`, "add", () => removeAll([id]), () => restoreAll([id]));
@@ -135,8 +175,9 @@ export default function FilesView(props: { context: ChannelContext }) {
     setRenaming(null);
   });
   const move = (id: number, parentId: number | null) => run(async () => {
-    const entry = listing.value.entries.find((e) => e.id === id);
-    const from = entry?.parentId ?? folder();
+    const entry = listed().find((e) => e.id === id);
+    const from = entry ? entry.parentId : folder();
+    if (entry && from === parentId) return;
     const to = () => call("move", { entry_id: id, parent_id: parentId });
     await to();
     record(`Move ${quote(entry?.name ?? "item")}`, "forward", () => call("move", { entry_id: id, parent_id: from }), to);
@@ -175,7 +216,7 @@ export default function FilesView(props: { context: ChannelContext }) {
     setPartyOpen(true);
     setParty({
       from: entry.id,
-      videos: listing.value.entries.filter((e) => e.parentId === entry.parentId && isVideo(e))
+      videos: listed().filter((e) => e.parentId === entry.parentId && isVideo(e))
         .map((e) => ({ fileId: e.id, name: e.name, url: e.url!, mime: e.mime || mimeOfName(e.name), size: e.size })),
     });
   };
@@ -187,7 +228,7 @@ export default function FilesView(props: { context: ChannelContext }) {
   const [focus, setFocus] = createSignal<number | null>(null);
   createEffect(() => {
     const id = focus();
-    const entry = id === null ? undefined : listing.value.entries.find((e) => e.id === id);
+    const entry = id === null ? undefined : listed().find((e) => e.id === id);
     if (entry) entries.reveal(entry);
   });
   // The highlight of a followed link; a newer one restarts it.
@@ -283,21 +324,36 @@ export default function FilesView(props: { context: ChannelContext }) {
     },
   });
 
-  // Read during the drop event: the browser forgets dropped folders after it.
-  const drop = createFileDrop((data) => void fromDrop(data).then(upload, (err) => setError(userMessage(err))));
+  // The folder under the pointer gets them, or the one shown.
+  const [dropInto, setDropInto] = createSignal<number | null>(null);
+  const folderAt = (e: DragEvent) => {
+    const at = (e.target as Element).closest<HTMLElement>("[data-folder]")?.dataset.folder;
+    return at === undefined ? folder() : at ? Number(at) : null;
+  };
+  const drop = createFileDrop((data, e) => {
+    const parent = folderAt(e);
+    // Read during the drop event: the browser forgets dropped folders after it.
+    void fromDrop(data).then((dropped) => upload(dropped, parent), (err) => setError(userMessage(err)));
+  });
+  const onDragOver = (e: DragEvent) => {
+    drop.on.onDragOver(e);
+    if (drop.over()) setDropInto(folderAt(e));
+  };
+  const getsDrop = (entry: Entry) => drop.over() && entry.kind === "folder" && dropInto() === entry.id;
+  const inFolder = () => (into() === folder() ? "" : ` in ${folderName(into())}`);
 
   return (
-    <div class="view files" ref={root} {...drop.on}>
+    <div class="view files" ref={root} {...drop.on} onDragOver={onDragOver}>
       <header class="view-header">
         <nav class="view-title files-path mw-scroll-fade-x" aria-label="Folder path" ref={crumbs}>
-          <button class="files-crumb" classList={{ current: folder() === null }} onClick={() => setFolder(null)} {...dropTarget(() => null)}>
+          <button class="files-crumb" classList={{ current: folder() === null }} data-folder="" onClick={() => setFolder(null)} {...dropTarget(() => null)}>
             <Icon name="channel-files" /> {ctx.channel.name}
           </button>
           <For each={listing.value.path}>
             {(p) => (
               <>
                 <span class="files-crumb-sep">/</span>
-                <button class="files-crumb mw-fade-in" classList={{ current: p.id === folder() }} onClick={() => setFolder(p.id)}
+                <button class="files-crumb mw-fade-in" classList={{ current: p.id === folder() }} data-folder={p.id} onClick={() => setFolder(p.id)}
                   {...dropTarget(() => p.id)}>
                   {p.name}
                 </button>
@@ -311,23 +367,23 @@ export default function FilesView(props: { context: ChannelContext }) {
             <Icon name="folder-up" />
           </button>
           <button class="mw-button" onClick={(e) => ctx.openContextMenu(e, [
-            { label: "New folder", icon: "folder-add", action: () => setNaming(true) },
-            { label: "New file", icon: "add", disabled: !ctx.can("edit_content"), action: () => setNamingFile(true) },
+            { label: `New folder${inFolder()}`, icon: "folder-add", action: () => { setParentOfNew(into()); setNaming(true); } },
+            { label: `New file${inFolder()}`, icon: "add", disabled: !ctx.can("edit_content"), action: () => { setParentOfNew(into()); setNamingFile(true); } },
           ])}><Icon name="add" /> New</button>
           <button class="mw-button" onClick={(e) => ctx.openContextMenu(e, [
-            { label: "Upload files", icon: "upload", action: () => picker.click() },
-            { label: "Upload a folder", icon: "folder-upload", action: () => folderPicker.click() },
+            { label: `Upload files${inFolder()}`, icon: "upload", action: () => picker.click() },
+            { label: `Upload a folder${inFolder()}`, icon: "folder-upload", action: () => folderPicker.click() },
           ])}><Icon name="upload" /> Upload</button>
         </div>
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
         <div class="view-tools mw-box" role="group" aria-label="Layout">
-          <For each={["grid", "list"] as Layout[]}>
+          <For each={layouts}>
             {(l) => (
-              <button class="icon-button" classList={{ on: layout() === l }} title={l === "grid" ? "Grid" : "List"} aria-pressed={layout() === l}
-                onClick={() => { setLayout(l); saveLayout(l); }}>
-                <Icon name={l === "grid" ? "view-grid" : "view-list"} />
+              <button class="icon-button" classList={{ on: layout() === l.id }} title={l.label} aria-label={l.label} aria-pressed={layout() === l.id}
+                onClick={() => { setLayout(l.id); saveLayout(l.id); }}>
+                <Icon name={l.icon} />
               </button>
             )}
           </For>
@@ -339,7 +395,7 @@ export default function FilesView(props: { context: ChannelContext }) {
             </button>
           </div>
         </Show>
-                <input ref={picker} type="file" multiple hidden onChange={(e) => {
+        <input ref={picker} type="file" multiple hidden onChange={(e) => {
           void upload(fromPicked(e.currentTarget.files ?? []));
           e.currentTarget.value = "";
         }} />
@@ -358,25 +414,34 @@ export default function FilesView(props: { context: ChannelContext }) {
         <Show when={namingFile()}><NewFileForm onSave={addFile} onCancel={() => setNamingFile(false)} class="files-new-folder" /></Show>
       </Collapse>
 
-      <div class="files-scroll mw-scroll-fade" ref={scroller} {...dropTarget(() => folder())}>
+      <div class="files-scroll mw-scroll-fade" ref={scroller} {...dropTarget(() => folder())}
+        onClick={(e) => !(e.target as Element).closest(".files-item") && setPicked(null)}>
         <Switch>
           <Match when={!listing.loaded}><Skeleton kind="grid" header={false} /></Match>
           <Match when={listing.value.entries.length === 0 && uploadsIn(uploadPlace()).length === 0 && savesIn(uploadPlace()).length === 0}>
             <p class="view-note files-empty mw-fade-in">This folder is empty. Drop files here or use upload.</p>
           </Match>
           <Match when={true}>
-            <ul class="files-items" classList={{ grid: layout() === "grid", list: layout() === "list" }}>
+            <ul class="files-items" classList={{ grid: layout() === "grid", list: layout() !== "grid" }} role={isList() ? "tree" : undefined} aria-label={isList() ? "Files" : undefined}>
               <For each={savesIn(uploadPlace())}>{(job) => <SaveItem job={job} workspaceId={workspaceId} />}</For>
               <For each={uploadsIn(uploadPlace())}>{(u) => <UploadItem upload={u} />}</For>
               <For each={entries.shown()}>
-                {(entry) => (
+                {(entry) => (<>
                   <EntryItem context={ctx} entry={entry} renaming={renaming() === entry.id} focused={focus() === entry.id} showHosting={showHosting()}
                     onMenu={(ev) => ctx.openContextMenu(ev, entryMenu(entry))}
+                    tree={isList() ? {
+                      depth: depths().get(entry.id) ?? 0, open: entry.kind === "folder" ? openFolders().has(entry.id) : undefined,
+                      picked: picked() === entry.id, tabIndex: treeStop.tabIndex(entry.id), onPick: () => { treeStop.focused(entry.id); setPicked(entry.id); }, onToggle: () => toggleFolder(entry.id),
+                    } : undefined}
                     onOpen={() => open(entry)} onRename={() => setRenaming(entry.id)} onRenamed={(name) => rename(entry, name)}
                     onCancelRename={() => setRenaming(null)} onRemove={() => remove(entry)}
                     onSave={() => void save(entry, "copy")}
-                    drop={entry.kind === "folder" ? dropTarget(() => entry.id) : undefined} />
-                )}
+                    folder={folderOf(entry)} getsDrop={getsDrop(entry)}
+                    drop={entry.kind === "folder" || isList() ? dropTarget(() => folderOf(entry)) : undefined} />
+                  <Show when={isList() && entry.kind === "folder" && openFolders().has(entry.id)}>
+                    <For each={uploadsIn(placeOf(entry.id))}>{(u) => <UploadItem upload={u} depth={(depths().get(entry.id) ?? 0) + 1} />}</For>
+                  </Show>
+                </>)}
               </For>
             </ul>
           </Match>
@@ -385,7 +450,7 @@ export default function FilesView(props: { context: ChannelContext }) {
       </div>
       <Show when={editing()} keyed>{(entry) =>
         <div class="files-editor mw-fade-in"><TextEditPanel context={ctx} entry={entry} onClose={() => setEditing(null)} /></div>}</Show>
-      <DropHint show={drop.over()} label="Drop to upload" />
+      <DropHint show={drop.over()} label={dropInto() === folder() ? "Drop to upload" : `Drop to upload to ${folderName(dropInto())}`} />
       <Show when={party()} keyed>
         {(p) => <StartPartyDialog open={partyOpen()} workspaceId={workspaceId} videos={p.videos} from={p.from} onClose={() => setPartyOpen(false)} />}
       </Show>
@@ -408,10 +473,10 @@ function StatusLine(props: { label: string; done?: boolean }) {
 }
 
 // A file still being copied in: its progress, and cancel, which deletes what was copied.
-function UploadItem(props: { upload: RunningUpload }) {
+function UploadItem(props: { upload: RunningUpload; depth?: number }) {
   const u = () => props.upload;
   return (
-    <li class="files-item uploading mw-box mw-fade-in">
+    <li class="files-item uploading mw-box mw-fade-in" style={props.depth ? { "--depth": props.depth } : undefined}>
       <div class="files-open">
         <span class="files-thumb mw-box"><Icon name="upload" /></span>
         <span class="files-name">{u().name}</span>
@@ -492,7 +557,12 @@ function EntryItem(props: {
   onMenu: (e: MouseEvent) => void;
   focused: boolean;
   showHosting: boolean;
+  // Where files dropped on it go, and whether they are held over it now.
+  folder: number | null;
+  getsDrop: boolean;
   drop?: Record<string, (e: DragEvent) => void>;
+  // Its place in the list; `open` (expanded) is undefined for files.
+  tree?: { depth: number; open?: boolean; picked: boolean; tabIndex: 0 | -1; onPick: () => void; onToggle: () => void };
 }) {
   const e = () => props.entry;
   const [confirming, setConfirming] = createSignal(false);
@@ -519,16 +589,31 @@ function EntryItem(props: {
 
   return (
     <li class="files-item mw-box mw-fade-in"
-      classList={{ folder: e().kind === "folder", ghost: ghost(), flash: props.focused, transferring: transferring() }}
+      classList={{ folder: e().kind === "folder", ghost: ghost(), flash: props.focused, transferring: transferring(), picked: props.tree?.picked, "gets-drop": props.getsDrop }}
+      data-folder={props.folder ?? ""} aria-selected={props.tree?.picked}
+      style={props.tree ? { "--depth": props.tree.depth } : undefined}
+      role={props.tree ? "treeitem" : undefined} aria-level={props.tree && props.tree.depth + 1} aria-expanded={props.tree?.open}
+      tabIndex={props.tree?.tabIndex} onFocus={(ev) => ev.target === ev.currentTarget && props.tree?.onPick()} onClick={() => props.tree?.onPick()}
+      onKeyDown={(ev) => props.tree && treeKeys({ activate: () => openable() && props.onOpen(), toggle: props.tree.onToggle, rename: props.onRename })(ev)}
       onContextMenu={props.onMenu}
-      ref={(el) => createEffect(() => props.focused && requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" })))}
+      ref={(el) => { if (props.tree) treeRow(el); createEffect(() => props.focused && requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }))); }}
       draggable={!props.renaming} onDragStart={(ev) => {
         ev.dataTransfer?.setData(entryType, String(e().id));
         ev.dataTransfer?.setData("text/plain", props.context.linkTo({ kind: "file", id: e().id }));
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
       }}
       {...props.drop}>
-      <button class="files-open" aria-disabled={!openable()} onClick={() => openable() && props.onOpen()}
+      <Show when={props.tree?.open !== undefined}>
+        <button class="files-toggle" classList={{ expanded: props.tree?.open }} tabIndex={-1} aria-label={props.tree?.open ? "Collapse" : "Expand"}
+          onClick={() => props.tree?.onToggle()}>
+          <Icon name="collapsed" size={12} />
+        </button>
+      </Show>
+      <button class="files-open" aria-disabled={!openable()} tabIndex={props.tree ? -1 : undefined} onClick={(ev) => {
+        // The keys work on the row.
+        if (props.tree) ev.currentTarget.closest("li")?.focus({ preventScroll: true });
+        if (openable()) props.onOpen();
+      }}
         title={!e().url && e().kind === "file" ? `${e().name}: sent without its content`
           : ghost() ? `${e().name}: not on this device, open to download and keep it` : `Open ${e().name}`}>
         <span class="files-thumb mw-box">

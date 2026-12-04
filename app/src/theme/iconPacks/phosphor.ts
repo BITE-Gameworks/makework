@@ -31,6 +31,7 @@ import i_volume from "@phosphor-icons/core/assets/light/speaker-high-light.svg?r
 import i_speaker from "@phosphor-icons/core/assets/light/speaker-simple-high-light.svg?raw";
 import i_volume_off from "@phosphor-icons/core/assets/light/speaker-slash-light.svg?raw";
 import i_admin from "@phosphor-icons/core/assets/light/wrench-light.svg?raw";
+import i_overview from "@phosphor-icons/core/assets/light/webhooks-logo-light.svg?raw";
 import i_camera from "@phosphor-icons/core/assets/light/video-camera-light.svg?raw";
 import i_screen_share from "@phosphor-icons/core/assets/light/monitor-light.svg?raw";
 import i_mic_off from "@phosphor-icons/core/assets/light/microphone-slash-light.svg?raw";
@@ -71,6 +72,7 @@ import i_upload from "@phosphor-icons/core/assets/light/upload-simple-light.svg?
 import i_delete from "@phosphor-icons/core/assets/light/trash-light.svg?raw";
 import i_view_grid from "@phosphor-icons/core/assets/light/squares-four-light.svg?raw";
 import i_view_list from "@phosphor-icons/core/assets/light/list-dashes-light.svg?raw";
+import i_server from "@phosphor-icons/core/assets/light/hard-drives-light.svg?raw";
 import i_flip from "@phosphor-icons/core/assets/light/flip-horizontal-light.svg?raw";
 import i_rotate from "@phosphor-icons/core/assets/light/arrow-clockwise-light.svg?raw";
 import i_flip_v from "@phosphor-icons/core/assets/light/flip-vertical-light.svg?raw";
@@ -202,6 +204,7 @@ const loaded: Record<string, string> = {
   "speaker": i_speaker,
   "volume-off": i_volume_off,
   "admin": i_admin,
+  "overview": i_overview,
   "camera": i_camera,
   "screen-share": i_screen_share,
   "mic": i_channel_voice,
@@ -247,6 +250,7 @@ const loaded: Record<string, string> = {
   "rename": i_docs_edit,
   "view-grid": i_view_grid,
   "view-list": i_view_list,
+  "server": i_server,
   "flip": i_flip,
   "rotate": i_rotate,
   "flip-h": i_flip,

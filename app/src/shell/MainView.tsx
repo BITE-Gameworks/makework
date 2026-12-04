@@ -9,6 +9,7 @@ import ChannelDetails from "./ChannelDetails";
 import { bootStatus, narrow, setSidePanel } from "../core/ui";
 import { SwitcherList } from "./QuickSwitcher";
 import LoadingView, { connectingNote } from "./LoadingView";
+import OverviewView from "../overview/OverviewView";
 import NothingToShow from "./NothingToShow";
 import { isServerless } from "../core/serverless";
 import ChannelHost from "../plugins/ChannelHost";
@@ -67,7 +68,7 @@ export default function MainView() {
       <Show when={status() === null} fallback={<LoadingView status={status()!} kind={loaderFor(openingType())} />}>
         <Transition mode="outin" onEnter={flow.enter} onExit={flow.exit}>
           <Show when={!showingMessages()} fallback={<MessagesView />}>
-          <Show when={channel()} fallback={<EmptyState />} keyed>
+          <Show when={channel()} fallback={<NoChannel />} keyed>
             {(c) => (
               <Show when={!keepsAlive(c.type)}>
                 <ChannelHost workspaceId={current()!.workspaceId} channel={c}
@@ -110,6 +111,16 @@ export default function MainView() {
         }}
       </For>
     </main>
+  );
+}
+
+// A workspace's own page, or nothing open.
+function NoChannel() {
+  const overviewOf = () => (current()?.page === "overview" && workspaces.byId[current()!.workspaceId] ? current()!.workspaceId : undefined);
+  return (
+    <Show when={overviewOf()} fallback={<EmptyState />} keyed>
+      {(workspaceId) => <OverviewView workspaceId={workspaceId} />}
+    </Show>
   );
 }
 

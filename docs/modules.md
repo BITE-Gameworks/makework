@@ -50,6 +50,10 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `shell/` the layout: `Shell`, `WorkspaceBar`, `ChannelBar`, `MainView`, `TabBar`, `SidePanel`, `Overlays`, settings
   pages, `Auth.tsx` (sign-in), `AccountSecurity.tsx`, `QuickSwitcher`, `channelMenu.tsx`, `userMenu.tsx`, the Nodes page
   and globe, `shortcuts.ts`, `drawerSwipe.ts` (the phone's channel-list swipe), `backButton.ts` (Android's Back).
+- `overview/` the workspace's Overview: `data.ts` (what the channel types' `overview` providers say), `links.ts` (who links
+  to whom, and why in short), `layout.ts` (where the cards and labels go), `Web.tsx` (the web itself, also used for a docs
+  channel's pages), `controls.tsx` (its search, filters and highlights), `saved.ts` (where the member put the cards and when
+  they last looked, on this device) and `WebPanels.tsx` (the side panels of a card and of a connection).
 - `messaging/` `MessageCard`, `MessageComposer` and `messageWindow.ts`, shared by chat channels and private messages.
 - `dm/` private messages and friends. `voice/` calls, the mic chain, screen sharing and its quality. `watch/` watch
   parties (decision 0024).

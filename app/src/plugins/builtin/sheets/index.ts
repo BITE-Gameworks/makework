@@ -6,6 +6,7 @@ import { sheetsDisk } from "./disk";
 import { sheetsExports } from "./exportProvider";
 import { loadWorkbook } from "./data";
 import { cellAddress, FormulaBook } from "./formula";
+import { sheetsOverview } from "./overview";
 
 export const sheetsPlugin: ClientPlugin = {
   manifest: {
@@ -19,6 +20,7 @@ export const sheetsPlugin: ClientPlugin = {
   agentSkills: { sheets: [...sheetsSkills] },
   agentIndex: { sheets: sheetsIndex },
   channelViews: { sheets: solidView(SheetsView) },
+  overview: { sheets: sheetsOverview },
   disk: { sheets: sheetsDisk },
   exports: { sheets: sheetsExports },
   links: {

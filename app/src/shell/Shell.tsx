@@ -40,7 +40,7 @@ export default function Shell() {
     setDrawerOpen(false);
   }));
   createEffect(on([overlay, sidePanel, dialogOpen], ([o, p, d]) => (o || p || d) && setDrawerOpen(false), { defer: true }));
-  createEffect(on(narrow, (n) => setDrawerOpen(n && !current()?.channelId && !current()?.peer)));
+  createEffect(on(narrow, (n) => setDrawerOpen(n && !current()?.channelId && !current()?.peer && !current()?.page)));
   const backdrop = createPresence(() => narrow() && drawerOpen());
 
   // A swipe to the right opens the drawer (drawerSwipe.ts says where one may start); one to the left on the open

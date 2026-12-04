@@ -99,6 +99,7 @@ function makeSession(context: BotContext) {
     context.call.leave();
     channelId = null;
   };
+  context.call.onRemoved(leave);
   const watchIdle = () => {
     clearTimeout(idle);
     if (player && (player.paused || player.ended)) idle = setTimeout(leave, idleMs);

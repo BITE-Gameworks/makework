@@ -6,7 +6,7 @@ import { channelType } from "../core/channelTypes";
 import { openLink, searchLinks } from "../core/links";
 import { holdsWords, memberMatches, parseSearch, isEmptySearch } from "../core/searchQuery";
 import { member, memberListVisible } from "../core/members";
-import { canGoBack, canGoForward, closedTabCount, current, goBack, goForward, openChannel, openConversation, openInNewTab, recentPlaces, reopenClosedTab } from "../core/navigation";
+import { canGoBack, canGoForward, closedTabCount, current, goBack, goForward, openChannel, openConversation, openInNewTab, overviewOpen, recentPlaces, reopenClosedTab, toggleOverview } from "../core/navigation";
 import { quickSwitcherOpen, setQuickSwitcherOpen } from "../core/quickSwitcher";
 import { relativeTime } from "../core/time";
 import { appSettings, closeOverlays, narrow, showOverlay, workspacePage, type Overlay } from "../core/ui";
@@ -144,11 +144,12 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
       command("Private messages", "messages", () => openConversation()),
       command("Settings", "settings", () => showOverlay(appSettings())),
       ...(id ? [
+        ...(overviewOpen(id) ? [] : [command("Workspace overview", "overview", () => toggleOverview(id))]),
         command("Workspace settings", "admin", () => showOverlay(workspacePage(id))),
-        command("Your profile in this workspace", "profile", () => showOverlay(workspacePage(id, "profile"))),
+        { ...command("Workspace members", "profile", () => showOverlay(workspacePage(id, "profile"))), detail: "Your workspace profile" },
       ] : []),
     ];
-    return narrowed() ? [] : all.filter((c) => holdsWords(c.title, parsed().words));
+    return narrowed() ? [] : all.filter((c) => holdsWords(`${c.title} ${c.detail ?? ""}`, parsed().words));
   };
   // Every settings section, found by its name or what is on it. Only while searching: they would fill the list.
   const settingsRows = (): Row[] => {
