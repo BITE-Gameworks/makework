@@ -405,3 +405,13 @@ the workspace ignored the mark, so it stayed there, and a leave the list missed 
 - Explore MakeWork is claimed in the same list (`explore`), so an account gets it once, not once per device.
 - A dev build (`core/devBuild.ts`) runs beside the installed app on the same account. It reads the list and the synced
   preferences and never writes them. What it changes inside a shared workspace is still an ordinary signed change.
+
+## 0045 The node installer opens a terminal when started without one
+
+`install.sh` asks for the sudo password and a few questions, and prints the node's code at the end. Opened from a file
+manager it had no terminal: sudo couldn't ask for the password, so nothing happened and nothing said why. Now, started
+without a terminal in a desktop session, it runs again in a terminal window with `--keep-open`, which asks for the
+password with `sudo -v` first and waits for Enter before the window closes, after the code or an error. Run from a
+terminal, over SSH or with `--yes`, it works as before. Rejected: a `.desktop` launcher (its command needs an absolute
+path, and GNOME asks to trust it before it runs), and a graphical dialog with zenity or kdialog and pkexec (not
+installed everywhere, and the questions and the service's log on failure still need a terminal).

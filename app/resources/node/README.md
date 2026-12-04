@@ -16,6 +16,9 @@ sudo ./install.sh --url https://mw.example.com
 runs in the background and starts with the computer, and prints the node's code. In the app, paste it in Workspace
 settings > Nodes > Add a node.
 
+On a desktop you can also open `install.sh` from the file manager (Run): it opens a terminal, asks for your password
+and its questions there, and shows the code at the end.
+
 - Program: `/opt/makework-node`. Data: `/var/lib/makework-node`, run as the user `makework`.
 - Start options: `/etc/makework-node/options`; after a change, `sudo systemctl restart makework-node`.
 - `makework-node list` shows what it hosts, `makework-node code` its code, `journalctl -u makework-node -f` its log.

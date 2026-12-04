@@ -51,8 +51,52 @@ die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
+# Opened from a file manager, the script has no terminal for the password, its questions and the node's code, so it
+# runs again in a terminal window. Each entry is a terminal and the option that runs a command in it.
+terminals=("xdg-terminal-exec" "x-terminal-emulator -e" "ptyxis --new-window --" "kgx --" "gnome-terminal --"
+  "konsole -e" "xfce4-terminal -x" "mate-terminal -x" "alacritty -e" "kitty" "foot" "wezterm start --" "xterm -e")
+
+open_in_terminal() {
+  local entry words
+  for entry in "${terminals[@]}"; do
+    read -r -a words <<<"$entry"
+    if command -v "${words[0]}" >/dev/null; then exec "${words[@]}" "$here/install.sh" --keep-open "$@"; fi
+  done
+  if command -v notify-send >/dev/null; then
+    notify-send "MakeWork node" "Open a terminal and run: sudo \"$here/install.sh\""
+  fi
+  exit 1
+}
+
+# Keeps the window it opened until Enter, so the code or the error stays readable.
+close_window() {
+  local status=$?
+  say ""
+  read -r -p "Press Enter to close this window." _ </dev/tty || true
+  exit "$status"
+}
+
+keep_open=false
+unattended=false
+for word in "$@"; do
+  case "$word" in
+    --keep-open) keep_open=true ;;
+    -y|--yes) unattended=true ;;
+  esac
+done
+if ! $keep_open && ! $unattended && [ ! -t 0 ] && [ ! -t 1 ] && [ ! -t 2 ] \
+  && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+  open_in_terminal "$@"
+fi
+if $keep_open; then trap close_window EXIT; fi
+
 if [ "$(id -u)" != 0 ]; then
   command -v sudo >/dev/null || die "Run it as root."
+  if $keep_open; then
+    say "Installing the MakeWork node needs administrator rights."
+    # Asked here rather than by the sudo below, so a refused password ends at the pause instead of closing the window.
+    sudo -v || die "Not installed: sudo didn't allow it."
+  fi
   exec sudo -- "$here/install.sh" "$@"
 fi
 
@@ -64,6 +108,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     -y|--yes) yes=true ;;
+    --keep-open) ;;
     --uninstall) uninstall=true ;;
     --purge) purge=true ;;
     --data|--data=*) die "The installed node keeps its data in $data." ;;
@@ -325,13 +370,17 @@ write_options
 write_unit
 # Made before the first start, so the node and this script don't both make a pair secret.
 code="$("$wrapper" code)"
+say "Starting the node..."
 start_service
 
 read -r media links web _ _ < <(node_settings "$(saved_options)")
 say ""
 if $updating; then say "The MakeWork node is updated and running."; else say "The MakeWork node is installed and running. It starts with the computer."; fi
 say ""
-say "Its code: $code"
+say "Its code:"
+say ""
+say "  $code"
+say ""
 say "Paste it in the app: Workspace settings > Nodes > Add a node."
 say ""
 say "Open these ports in the firewall, and forward them on the router if it is behind one:"

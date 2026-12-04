@@ -20,7 +20,10 @@ sudo makework-node/install.sh --url https://mw.example.com
 ```
 
 `install.sh` installs it as the systemd service `makework-node`: it runs in the background, starts with the computer,
-and is restarted if it stops. The script prints the node's code and the ports to open. What it sets up:
+and is restarted if it stops. The script prints the node's code and the ports to open. Opened from a file manager on a
+desktop (no terminal, `DISPLAY` or `WAYLAND_DISPLAY` set, no `--yes`), it runs again in a terminal window (the first
+of `xdg-terminal-exec`, `x-terminal-emulator` and common terminals found), asks for the sudo password there, and keeps
+the window open until Enter so the code or an error stays readable. What it sets up:
 
 - `/opt/makework-node` the program, replaced by each install
 - `/var/lib/makework-node` the data folder (see Data folder), owned by the system user `makework` it creates, which
