@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("makeworkDesktop", {
   platform: process.platform,
+  dev: process.argv.includes("--makework-dev"),
   takeLastCrash: () => ipcRenderer.invoke("app:take-last-crash"),
   onFarewell: (handler) => {
     const listener = () => handler();

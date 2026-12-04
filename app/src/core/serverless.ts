@@ -16,7 +16,10 @@ import { currentTurn, loadTurn } from "../p2p/ice";
 import { joinRoom } from "trystero";
 import { call, leaveVoice, watchVoice } from "../voice/state";
 import { account, accountAgreementKey, accountKey, accountPublished, accountSync } from "./account";
-import { updateVault } from "./vault";
+import { readVaultDoc, updateVault } from "./vault";
+import { claimedExplore, keptHere, leftHere, listedEntry, mergedList, withEntry, type SavedServer, type SavedServers } from "./workspaceList";
+import { desktop } from "./desktop";
+import { devBuild } from "./devBuild";
 import { loadMembers, member } from "./members";
 import { forgetCustomEmoji } from "./customEmoji";
 import { notify } from "./notifier";
@@ -24,7 +27,7 @@ import { showNotice } from "./notices";
 import { forgetNodes, loadNodes } from "./nodes";
 import { isPopout } from "./popout";
 import { forgetRoles, loadRoles } from "./roles";
-import { closeTabs, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
+import { closeTabs, current, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
 import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
 import { applyWorkspaceCommitAgain } from "./workspaceHistoryActions";
 import { showOverlay, workspacePage } from "./ui";
@@ -33,19 +36,6 @@ const open = new Map<string, OpenWorkspace>();
 const historyNoticeStops = new Map<string, () => void>();
 const listVault = "servers";
 
-// A workspace left on some computer stays in the list without its secret, so other computers don't add it back.
-interface SavedServer {
-  id: string;
-  secret: string;
-  v?: 2 | 3;
-  generation?: number;
-  recoverySecrets?: string[];
-  at: number;
-  left?: true;
-  // The last name a device with its data saw, for devices that have none yet.
-  name?: string;
-}
-type SavedServers = { v: 1; servers: SavedServer[] };
 const [version, setVersion] = createSignal(0);
 
 function me() {
@@ -61,7 +51,7 @@ export function attach(server: OpenWorkspace) {
   open.set(id, server);
   setVersion((v) => v + 1);
   server.onRemoved((why) => void removedFrom(id, why).catch((e) => console.warn(`Leaving ${id} after the removal failed:`, e)));
-  server.onSecretChange(() => recordServer(server.entry, false));
+  server.onSecretChange(() => recordSecret(server.entry));
   addWorkspace(id, server.api);
   void loadMembers(id, server.api);
   void loadRoles(id, server.api, () => server.ledger.owner);
@@ -142,20 +132,54 @@ export async function startServerless(): Promise<string[]> {
   await Promise.all(entries.map((entry) => openWorkspace(entry, me()).then(attach, (e: unknown) => {
     console.warn(`Server ${entry.id} not opened:`, e);
   })));
+  setListLoading(true);
   listSynced = syncServerList();
+  void listSynced.finally(() => setListLoading(false));
+  watchServerList();
   return [...open.keys()];
 }
 
 let listSynced: Promise<SavedServer[] | null> = Promise.resolve(null);
+// The account's list is being read for the first time since the start: there may be workspaces to come.
+const [listLoading, setListLoading] = createSignal(false);
+export { listLoading };
 
-// Whether the account has any workspace, open here or in its list on the user server (joined on other devices).
-// Null when that list couldn't be read in time, so nobody can tell.
-export async function hasAnyWorkspace(waitMs: number): Promise<boolean | null> {
-  if (open.size > 0) return true;
-  if (me().offline || me().offlineMode) return false;
-  const listed = await Promise.race([listSynced, new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]);
-  if (open.size > 0) return true;
-  return listed ? listed.some((s) => !s.left) : null;
+const listRefreshMs = 5 * 60_000;
+const listFocusMs = 30_000;
+let watchingList = false;
+let listReadAt = 0;
+
+// Workspaces joined or left on the account's other devices show up here while the app is open too.
+function watchServerList(): void {
+  if (watchingList) return;
+  watchingList = true;
+  const refresh = (afterMs: number) => {
+    if (account() && Date.now() - listReadAt >= afterMs) void syncServerList();
+  };
+  setInterval(() => refresh(listRefreshMs), 60_000);
+  window.addEventListener("focus", () => refresh(listFocusMs));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh(listFocusMs);
+    // A phone may kill the app in the background; without a checkpoint its next start replays the whole history.
+    else if (!desktop) for (const { ledger } of open.values())
+      void ledger.saveCheckpointIfBehind().catch((e) => console.warn("Workspace checkpoint not saved:", e));
+  });
+}
+
+// Whether to create Explore MakeWork now: only for an account that never had a workspace on any device. Claimed in the
+// account's list, so two devices can't both, and not at all while that list can't be read.
+export async function claimExplore(): Promise<boolean> {
+  if (open.size > 0) return false;
+  if (me().offline) return true;
+  const listed = await listSynced;
+  if (!listed || listed.length > 0 || open.size > 0) return false;
+  let claimed = false;
+  await updateVault<SavedServers>(listVault, (current) => {
+    const next = claimedExplore(current);
+    claimed = next !== null;
+    return next;
+  });
+  return claimed;
 }
 
 // Opens one workspace on its own, for a view window. False when this computer hasn't joined it (the view window
@@ -222,113 +246,137 @@ async function reopen(id: string, entry: WorkspaceEntry): Promise<boolean> {
   }
 }
 
-// Joins the workspaces this account joined on its other computers, and adds the ones joined only here to its list.
-// Resolves with the list, or null when it couldn't be read.
-async function syncServerList(): Promise<SavedServer[] | null> {
-  // An offline account isn't on the user server, so its workspaces stay only on this device.
-  if (me().offline || me().offlineMode) return null;
-  try {
-    await accountPublished();
-    if (accountSync().state !== "ok") return null;
-    const here = await joinedWorkspaces(me());
-    const saved = await updateVault<SavedServers>(listVault, (current) => {
-      const servers = current?.servers ?? [];
-      const known = new Set(servers.map((s) => s.id));
-      // A join still waiting for the room secret (an mw4 code) isn't listed until it has it.
-      const missing = here.filter((e) => !known.has(e.id) && e.secret);
-      const local = new Map(here.map((entry) => [entry.id, entry]));
-      const refreshed = servers.map((saved) => {
-        const entry = local.get(saved.id);
-        // A copy with an older secret must not overwrite the list's newer one; it takes the list's below.
-        const named = withName(saved);
-        if (entry && ((saved.generation ?? 0) > (entry.generation ?? 0) || !entry.secret)) return named;
-        return !entry || saved.left ? named : {
-          ...named, secret: entry.secret, v: entry.v, generation: entry.generation,
-          recoverySecrets: entry.recoverySecrets, at: saved.at,
-        };
-      });
-      const next = [
-        ...refreshed,
-        ...missing.map((entry) => withName({
-          id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
-          recoverySecrets: entry.recoverySecrets, at: Date.now(),
-        })),
-      ];
-      if (current && JSON.stringify(next) === JSON.stringify(servers)) return null;
-      return {
-        v: 1, servers: next,
-      };
-    });
-    for (const s of saved?.servers ?? []) {
-      if (!s.left && s.name) rememberWorkspaceName(s.id, s.name);
-      if (!s.left && await adoptNewerSecret(me(), s.id, s)) {
-        // Opened again with the list's secret, so it joins the room the other members are in.
-        const server = open.get(s.id);
-        if (server) {
-          // The replacement has a new in-memory voice table and MediaLink. Clear the old call intent so watchVoice
-          // can resume the saved call against that replacement rather than leaving an empty, apparently joined view.
-          if (call()?.workspaceId === s.id) await leaveVoice(false);
-          await closeForReopen(s.id, server);
-          const entry = (await joinedWorkspaces(me())).find((item) => item.id === s.id);
-          if (entry) await reopen(s.id, entry);
-        }
-      }
-      if (s.left || !s.secret || open.has(s.id) || (await joinedWorkspaces(me())).some((e) => e.id === s.id)) continue;
-      try {
-        attach(await joinWorkspaceEntry(me(), {
-          id: s.id, secret: s.secret, v: 3,
-          generation: s.generation, recoverySecrets: s.recoverySecrets,
-        }));
-      } catch (e) {
-        console.warn(`Server ${s.id} from the account's list not joined:`, e);
-      }
-    }
-    return saved?.servers ?? null;
-  } catch (e) {
+// Joins the workspaces this account joined on its other devices, adds the ones joined only here to its list, and
+// follows the ones left elsewhere. Resolves with the list, or null when it couldn't be read. One run at a time.
+let syncingList: Promise<SavedServer[] | null> | null = null;
+function syncServerList(): Promise<SavedServer[] | null> {
+  return (syncingList ??= readServerList().catch((e: unknown) => {
     console.warn("The account's server list wasn't synced:", e);
     return null;
+  }).finally(() => (syncingList = null)));
+}
+
+async function readServerList(): Promise<SavedServer[] | null> {
+  const signedIn = me();
+  // An offline account isn't on the user server, so its workspaces stay only on this device.
+  if (signedIn.offline || signedIn.offlineMode) return null;
+  listReadAt = Date.now();
+  await accountPublished();
+  if (accountSync().state !== "ok") return null;
+  const here = await joinedWorkspaces(signedIn);
+  const left = leftHere.ids(signedIn.id);
+  const saved = devBuild
+    ? await readVaultDoc<SavedServers>(listVault)
+    : await updateVault<SavedServers>(listVault, (current) => mergedList(current, here, left, knownWorkspaceName));
+  // Null also without access to the vault (no agreement key), when nobody can tell what is in it.
+  if (!saved) return accountAgreementKey() ? [] : null;
+  // In the list now, so joining again on another device counts here too. Only cleared here, where nothing joins from
+  // an older copy of the list meanwhile. A dev build's leaves are never in the list.
+  if (!devBuild) for (const id of left) leftHere.remove(signedIn.id, id);
+  const isSignedIn = () => account()?.id === signedIn.id;
+  for (const s of saved.servers) {
+    if (!isSignedIn()) return null;
+    if (s.left) {
+      followLeave(s.id);
+      continue;
+    }
+    if (s.name) rememberWorkspaceName(s.id, s.name);
+    if (await adoptNewerSecret(signedIn, s.id, s)) await reopenWithNewSecret(s.id);
   }
+  // Together, so one that opens slowly doesn't hold back the others.
+  await Promise.all(saved.servers.map(async (s) => {
+    const unwanted = () => !isSignedIn() || open.has(s.id) || leftHere.ids(signedIn.id).has(s.id);
+    if (s.left || !s.secret || unwanted() || (await joinedWorkspaces(signedIn)).some((e) => e.id === s.id) || unwanted()) return;
+    try {
+      attach(await joinWorkspaceEntry(signedIn, {
+        id: s.id, secret: s.secret, v: 3, generation: s.generation, recoverySecrets: s.recoverySecrets,
+      }));
+      if (!current()) showServer(s.id);
+    } catch (e) {
+      console.warn(`Server ${s.id} from the account's list not joined:`, e);
+    }
+  }));
+  return saved.servers;
 }
 
-// A listed workspace with the name this device knows for it; a left one keeps none.
-function withName(saved: SavedServer): SavedServer {
-  if (saved.left) return saved;
-  const name = knownWorkspaceName(saved.id) ?? saved.name;
-  return name ? { ...saved, name } : saved;
+// Opened again with the list's secret, so it joins the room the other members are in.
+async function reopenWithNewSecret(id: string): Promise<void> {
+  const server = open.get(id);
+  if (!server) return;
+  // The replacement has a new in-memory voice table and MediaLink. Clear the old call intent so watchVoice
+  // can resume the saved call against that replacement rather than leaving an empty, apparently joined view.
+  if (call()?.workspaceId === id) await leaveVoice(false);
+  await closeForReopen(id, server);
+  const entry = (await joinedWorkspaces(me())).find((item) => item.id === id);
+  if (entry) await reopen(id, entry);
 }
 
-function recordServer(entry: WorkspaceEntry, left: boolean) {
+// Left on another device of the account. Without data here there is nothing to lose, so it goes; with data the user
+// decides, as this may be the last copy. One being joined again here is left alone.
+const askedToFollow = new Set<string>();
+function followLeave(id: string): void {
+  const server = open.get(id);
+  if (!server || server.entry.inviteToken || rejoined.has(id) || keptHere.ids(me().id).has(id)) return;
+  if (server.ledger.owner === null) {
+    void leaveServerless(id, true, false).catch((e) => console.warn(`Workspace ${id} left elsewhere wasn't removed:`, e));
+    return;
+  }
+  if (askedToFollow.has(id)) return;
+  askedToFollow.add(id);
+  const name = workspaces.byId[id]?.info.name || knownWorkspaceName(id) || "A workspace";
+  showNotice(`You left ${name} on another device`, "Leave it here too? Deleting its data removes this device's copy, which may be the last one.", [
+    { label: "Leave", run: () => void leaveServerless(id, true, false) },
+    { label: "Leave and delete data", run: () => void leaveServerless(id, false, false) },
+    { label: "Keep it here", run: () => keptHere.add(me().id, id) },
+  ]);
+}
+
+// Joined on purpose in this run, so a "left" still in the account's list is out of date.
+const rejoined = new Set<string>();
+
+// Adds a workspace created or joined here to the account's list, for its other devices.
+export function listWorkspace(entry: WorkspaceEntry): void {
+  rejoined.add(entry.id);
+  leftHere.remove(me().id, entry.id);
+  recordSecret(entry);
+}
+
+// Joined with a code without the room secret: listed once a member handed it over (onSecretChange), so the account's
+// other devices never open it with none.
+function recordSecret(entry: WorkspaceEntry): void {
+  if (!entry.secret) return;
+  updateList((current) => {
+    const left = current?.servers.some((saved) => saved.id === entry.id && saved.left);
+    return left && !rejoined.has(entry.id) && !entry.inviteToken ? null : withEntry(current, listedEntry(entry, knownWorkspaceName(entry.id)));
+  });
+}
+
+// Remembered here first: when the list can't be changed now, the next sync does it.
+function recordLeft(id: string): void {
+  rejoined.delete(id);
+  leftHere.add(me().id, id);
+  keptHere.remove(me().id, id);
+  updateList((current) => withEntry(current, { id, secret: "", at: Date.now(), left: true }));
+}
+
+function updateList(change: (current: SavedServers | null) => SavedServers | null): void {
   // An offline account has no user server to keep the list on.
-  if (me().offline || me().offlineMode) return;
-  // Joined with a code without the room secret: listed once a member handed it over (onSecretChange), so the account's
-  // other computers never open it with none.
-  if (!left && !entry.secret) return;
-  void updateVault<SavedServers>(listVault, (current) => ({
-    v: 1,
-    servers: [
-      ...(current?.servers ?? []).filter((s) => s.id !== entry.id),
-      left
-        ? { id: entry.id, secret: "", v: entry.v, at: Date.now(), left: true }
-        : withName({
-            id: entry.id, secret: entry.secret, v: entry.v, generation: entry.generation,
-            recoverySecrets: entry.recoverySecrets, at: Date.now(),
-          }),
-    ],
-  })).catch((e) => console.warn("The account's server list wasn't updated:", e));
+  if (devBuild || me().offline || me().offlineMode) return;
+  void updateVault<SavedServers>(listVault, change).catch((e) => console.warn("The account's server list wasn't updated:", e));
 }
 
 // `folder`: where on this computer the workspace is kept (desktop); the app's storage without one.
 export async function createServerless(name: string, folder?: Folder): Promise<void> {
   const server = await createWorkspace(me(), name, folder);
   attach(server);
-  recordServer(server.entry, false);
+  listWorkspace(server.entry);
   showServer(server.entry.id);
 }
 
 export async function joinServerless(code: string, folder?: Folder): Promise<void> {
   const server = await joinWorkspace(me(), code, folder);
   attach(server);
-  recordServer(server.entry, false);
+  listWorkspace(server.entry);
   showServer(server.entry.id);
 }
 
@@ -336,7 +384,7 @@ export async function joinServerless(code: string, folder?: Folder): Promise<voi
 export async function importServerless(folder: ExistingFolder, code?: string): Promise<void> {
   const server = await importWorkspace(me(), folder, code);
   attach(server);
-  recordServer(server.entry, false);
+  listWorkspace(server.entry);
   showServer(server.entry.id);
 }
 
@@ -348,8 +396,11 @@ export const leaveQuestion = (name: string, keepData: boolean) => keepData
 export async function leaveServerless(id: string, keepData: boolean, note = true): Promise<void> {
   const server = open.get(id);
   if (!server) return;
+  // Before anything that can take long or fail: a leave the list never heard of brings the workspace back.
+  recordLeft(id);
   if (note) await postMemberNote(server, { kind: "leave" });
   if (call()?.workspaceId === id) await leaveVoice();
+  const wasShown = current()?.workspaceId === id;
   closeTabs(tabs().filter((t) => tabLocation(t)?.workspaceId === id).map((t) => t.id));
   removeWorkspace(id);
   forgetRoles(id);
@@ -360,9 +411,8 @@ export async function leaveServerless(id: string, keepData: boolean, note = true
   setVersion((v) => v + 1);
   const leaving = leaveWorkspace(me(), server, keepData);
   const next = workspaces.order[0];
-  if (next) showServer(next);
+  if (next && (wasShown || !current())) showServer(next);
   await leaving;
-  recordServer(server.entry, true);
 }
 
 // Kicked or banned: this device leaves the workspace and forgets its invite (here and in the account's list, so its

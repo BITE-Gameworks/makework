@@ -8,7 +8,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { importChannel } from "./channelArchive";
 import { createWorkspace } from "../p2p/workspaces";
 import { newRowId } from "../p2p/ledger";
-import { attach } from "./serverless";
+import { attach, listWorkspace } from "./serverless";
 import { account } from "./account";
 import { linkUrl } from "./links";
 import { openChannel, openWorkspace as showWorkspace } from "./navigation";
@@ -41,6 +41,7 @@ export async function importExplorePreset(folder?: Folder): Promise<void> {
   if (!me) throw new Error("Not signed in.");
   const workspace = await createWorkspace(me, preset.name ?? "Explore MakeWork", folder);
   attach(workspace);
+  listWorkspace(workspace.entry);
   const workspaceId = workspace.entry.id;
 
   const planned = new Map<string, Planned>();

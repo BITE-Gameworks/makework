@@ -216,8 +216,9 @@ export class Ledger {
     return new LedgerTables(this, manifest);
   }
 
-  // Loads what this device stored; call after registering every plugin.
-  async load(): Promise<void> {
+  // Loads what this device stored; call after registering every plugin. `beforeCheckpoint` registers the tables only
+  // the checkpoint tells of (the workspace's declared plugins), without which it can't be used.
+  async load(beforeCheckpoint?: (checkpoint: StoredCheckpoint) => void): Promise<void> {
     const [stored, checkpoint] = await Promise.all([
       this.store.load(this.workspaceId), this.store.loadCheckpoint?.(this.workspaceId) ?? Promise.resolve(null),
     ]);
@@ -228,6 +229,7 @@ export class Ledger {
       if (state) this.snapshotStates.set(commit.hash, state);
     }
     this.seq = Math.max(-1, ...this.commits.filter((c) => c.replica === this.signer.replica).map((c) => c.seq)) + 1;
+    if (checkpoint) beforeCheckpoint?.(checkpoint);
     if (checkpoint && this.restoreCheckpoint(checkpoint)) {
       this.persistedCheckpointIndex = checkpoint.index;
       this.replay(checkpoint.index);
@@ -238,6 +240,11 @@ export class Ledger {
       }
       this.replay();
     }
+  }
+
+  // For an app that may be killed without closing its workspaces (a phone's, in the background).
+  async saveCheckpointIfBehind(): Promise<void> {
+    if (this.applied - (this.persistedCheckpointIndex ?? 0) >= checkpointEvery) await this.flushCheckpoint();
   }
 
   // Writes a checkpoint of the latest complete commit prefix. Called when closing a workspace.
@@ -867,10 +874,11 @@ export class Ledger {
       }
       if (seenTables.size !== tables.size) return false;
       const prefix = this.commits.slice(0, checkpoint.index);
+      const prefixHashes = new Set(prefix.map((commit) => commit.hash));
       const reasons = new Map<string, string>();
       for (const entry of checkpoint.rejected) {
         if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || typeof entry[1] !== "string"
-          || !prefix.some((commit) => commit.hash === entry[0]) || reasons.has(entry[0])) return false;
+          || !prefixHashes.has(entry[0]) || reasons.has(entry[0])) return false;
         reasons.set(entry[0], entry[1]);
       }
       this.tables = tables;

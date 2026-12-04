@@ -2,7 +2,7 @@ import { contentRef, deleteContent, retainContent, setSynced, storedBlob } from 
 import { storeFile } from "./stream";
 import { Ledger, newRowId, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
 import { compareCommits, verifyCommit, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
-import { declaredManifestsFromSnapshot } from "../system/declared";
+import { registerDeclared } from "../system/declared";
 
 export interface WorkspaceArchive {
   version: 1;
@@ -87,8 +87,7 @@ export function snapshotLoader(ledger: () => Ledger, text: (hash: string) => Pro
       return null;
     }
     if (!isSnapshotState(value)) return null;
-    for (const manifest of declaredManifestsFromSnapshot(value))
-      if (!ledger().manifest(manifest.name)) ledger().register(manifest);
+    registerDeclared(ledger(), value);
     return value;
   };
 }

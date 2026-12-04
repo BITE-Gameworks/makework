@@ -7,7 +7,8 @@ import { compareCommits, type Commit } from "./log";
 import type { CommitStore, StoredCheckpoint } from "./ledger";
 
 export const indexedCommits: CommitStore = {
-  load: (workspaceId) => dbGetRange<Commit>("commits", prefixRange(workspaceId)),
+  // Keyed by hash, so they come in no order; sorted, the ledger adds them without moving any.
+  load: async (workspaceId) => (await dbGetRange<Commit>("commits", prefixRange(workspaceId))).sort(compareCommits),
   add: (workspaceId, commits) => dbPutMany("commits", commits.map((c) => [`${workspaceId}:${c.hash}`, c] as const)),
   compact: (workspaceId, hashes) => dbDeleteMany("commits", hashes.map((hash) => `${workspaceId}:${hash}`)),
   loadCheckpoint: async (workspaceId) => (await dbGet<StoredCheckpoint>("checkpoints", workspaceId)) ?? null,

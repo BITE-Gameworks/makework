@@ -41,6 +41,8 @@ export interface TerminalState {
 
 export interface DesktopBridge {
   platform: string;
+  // Not an installed app (core/devBuild.ts).
+  dev?: boolean;
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).

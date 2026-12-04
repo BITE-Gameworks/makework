@@ -392,3 +392,16 @@ under its own user, with the start options in `/etc/makework-node/options` and t
 worker with `require.resolve` and `__dirname` when loaded, which an ES module bundle doesn't have), mediasoup's
 prebuilt worker (glibc 2.38), a worker built on an ordinary Debian or Ubuntu image (each sets its own glibc as the
 floor), and a single executable made with Node's SEA (mediasoup's worker is a separate program either way).
+
+## 0044 Leaving a workspace counts for the account, and dev builds don't write account data
+
+The account's workspace list on the user server marks a left workspace instead of dropping it. Devices that already had
+the workspace ignored the mark, so it stayed there, and a leave the list missed (offline, the app closed) brought it back.
+
+- A leave is kept on the device until the list has it, and recorded before the workspace closes.
+- A device that still has a workspace left elsewhere removes it when it holds no data for it. With data it asks first,
+  because it may hold the last copy: leave, leave and delete the data, or keep it.
+- Devices read the list at start, on focus and every few minutes, so joins and leaves arrive while the app is open.
+- Explore MakeWork is claimed in the same list (`explore`), so an account gets it once, not once per device.
+- A dev build (`core/devBuild.ts`) runs beside the installed app on the same account. It reads the list and the synced
+  preferences and never writes them. What it changes inside a shared workspace is still an ordinary signed change.

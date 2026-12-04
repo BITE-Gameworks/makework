@@ -45,7 +45,7 @@ import {
 import { requestAction } from "../p2p/requests";
 import { WorkspaceSync } from "../p2p/sync";
 import { SyncScheduler, type CatchUp } from "../p2p/syncQueue";
-import { loadDeclared } from "../system/declared";
+import { loadDeclared, registerDeclared } from "../system/declared";
 import { canSee } from "../p2p/visibility";
 import { SfuCalls, type SfuPeer, type SfuWorkerLike } from "./sfu";
 import { watchConnection } from "./health";
@@ -240,7 +240,7 @@ export class HostedServer {
     ledger = new Ledger(entry.id, signer, workspacePolicy, context.commits, snapshotLoader(() => ledger, text));
     const backend = createLedgerBackend(ledger, localPlugins);
     for (const plugin of plugins) backend.load(plugin);
-    await ledger.load();
+    await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
     const stopDeclared = loadDeclared(ledger, backend);
     const hosted = new HostedServer(entry, context, ledger, backend, describe, stopDeclared);
     void hosted.arrive();

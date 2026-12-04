@@ -34,7 +34,7 @@ import { NodeLink, groupsFor } from "./nodes";
 import { BotHostChannel } from "./botHosts";
 import { PresenceChannel } from "./presence";
 import { VoiceLink } from "./voice";
-import { loadDeclared } from "../system/declared";
+import { loadDeclared, registerDeclared } from "../system/declared";
 import { pairKeys, seal, unseal, isSealed } from "../dm/crypto";
 
 export { inviteCode } from "./invite";
@@ -157,7 +157,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
   const keyring = new ChatKeyring(ledger, account, accountAgreementKey());
   const backend = createLedgerBackend(ledger, localPlugins, { chat: keyring });
   for (const plugin of plugins) backend.load(plugin);
-  await ledger.load();
+  await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
   // The workspace's declared plugins (channels_plugins) get their tables and serve their data; a change to the
   // rows unloads and reloads them, then replays the log so their commits are re-checked and kept.
   const stopDeclared = loadDeclared(ledger, backend);

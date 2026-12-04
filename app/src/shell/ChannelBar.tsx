@@ -20,7 +20,7 @@ import OverlayButton from "../ui/OverlayButton";
 import { connectingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
-import { isServerless } from "../core/serverless";
+import { isServerless, listLoading } from "../core/serverless";
 import Collapse from "../ui/Collapse";
 import { motionMs } from "../ui/presence";
 import { member, memberLoaded } from "../core/members";
@@ -70,10 +70,10 @@ export default function ChannelBar() {
         <Show when={!showingMessages()} fallback={<ConversationList />}>
           <Show when={workspace()} keyed fallback={
             <p class="channel-bar-note">
-              <Show when={bootStatus() && workspaces.order.length === 0} fallback={
+              <Show when={(bootStatus() || listLoading()) && workspaces.order.length === 0} fallback={
                 workspaces.order.length > 0 ? "Pick a workspace to get started." : "No workspaces joined."
               }>
-                <span class="mw-spinner" aria-hidden="true" /> {bootStatus()}
+                <span class="mw-spinner" aria-hidden="true" /> {bootStatus() ?? "Loading your workspaces..."}
               </Show>
             </p>
           }>

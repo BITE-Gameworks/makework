@@ -15,7 +15,7 @@ import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, newRowId, type CommitStore, type Signer, type StoredCheckpoint } from "../../src/p2p/ledger";
 import { replayCommit, signCommit, userNumberOf, workspaceIdOf } from "../../src/p2p/log";
 import { workspacePolicy } from "../../src/p2p/policy";
-import { declaredManifestsFromSnapshot, loadDeclared } from "../../src/system/declared";
+import { declaredManifestsFromSnapshot, loadDeclared, registerDeclared } from "../../src/system/declared";
 import { signedSnapshot } from "./signedSnapshot";
 
 async function signer(): Promise<Signer> {
@@ -214,6 +214,43 @@ describe("ledger", () => {
 
     expect(policyCalls).toBe(1);
     expect(await reopened.api.plugin("chat").read("chat_messages")).toHaveLength(256);
+  });
+
+  it("uses the checkpoint of a workspace with declared plugins, without replaying for them", async () => {
+    const owner = await signer();
+    const { workspaceId, genesis } = await Ledger.createGenesis(owner);
+    const store = durableCommits();
+    const first = await member(workspaceId, owner, store);
+    await first.ledger.adopt(genesis);
+    const manifest = JSON.stringify({
+      name: "notes", version: "1.0.0", tables: [{
+        name: "example_notes_view_notes", parent: null,
+        columns: { note: "text", channel_id: "bigint", author_id: "bigint" }, channel: true, authored: "author_id",
+      }],
+    });
+    await first.api.plugin("channels").call("add-plugin", {
+      plugin_id: "example.notes-view", version: "1.0.0", manifest, package: `mwc:${"0".repeat(64)}`,
+    });
+    const stopFirst = loadDeclared(first.ledger, first.backend);
+    first.ledger.transact("notes.add", () => first.ledger.write({
+      ext: "notes", table: "example_notes_view_notes", kind: "insert", id: newRowId(),
+      values: { note: "kept", channel_id: 1, author_id: first.ledger.me },
+    }));
+    stopFirst();
+    await first.ledger.flushCheckpoint();
+
+    let policyCalls = 0;
+    const ledger = new Ledger(workspaceId, owner, (context) => {
+      policyCalls++;
+      return workspacePolicy(context);
+    }, store);
+    const backend = createLedgerBackend(ledger);
+    for (const plugin of [channels, members, chat, tasks, artboard]) backend.load(plugin);
+    await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
+    const stop = loadDeclared(ledger, backend);
+    expect(policyCalls).toBe(0);
+    expect(await new ApiClient(new MockTransport(backend)).plugin("notes").read("example_notes_view_notes")).toMatchObject([{ note: "kept" }]);
+    stop();
   });
 
   it("falls back to full replay when a late commit sorts before the checkpoint", async () => {

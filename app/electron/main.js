@@ -40,6 +40,8 @@ const distDir = path.join(here, "..", "dist");
 // Settings for dev runs and automated checks; an installed app takes its page and paths from no one's environment.
 const testEnv = (name) => (installed ? undefined : process.env[name]);
 const devUrl = testEnv("MAKEWORK_DEV_URL");
+// Read by preload.cjs: tells the page it isn't an installed app (src/core/devBuild.ts).
+const pageArguments = installed ? [] : ["--makework-dev"];
 
 const appOrigin = devUrl ? new URL(devUrl).origin : "app://makework";
 
@@ -323,6 +325,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
+      additionalArguments: pageArguments,
       sandbox: true,
       // Browser channels; guests are locked down in sharedBrowser.js.
       webviewTag: true,
@@ -390,6 +393,7 @@ function placedWindow(at, { width: wide, height: tall, minWidth, minHeight, webv
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
+      additionalArguments: pageArguments,
       sandbox: true,
       // Browser channels; guests are locked down in sharedBrowser.js.
       ...(webviewTag ? { webviewTag: true } : {}),

@@ -1,23 +1,17 @@
-// Automatically creates the Explore MakeWork preset for new or offline users on their first start.
-// Only when the account has no workspace on any device, and marked per account so deleting it doesn't bring it back.
-// A device that can't tell yet (the account's list unread) asks again on its next start.
+// Creates the Explore MakeWork workspace for an account's very first start: once per account, whatever device it is on
+// and whatever happened to its workspaces since.
 import { account } from "./account";
+import { devBuild } from "./devBuild";
 import { readJson, writeJson } from "./storage";
 import { importExplorePreset } from "./explorePreset";
-import { hasAnyWorkspace } from "./serverless";
+import { claimExplore } from "./serverless";
 
 const key = (id: string) => `mw.explore.offered.${id}`;
 
-const listWaitMs = 5000;
-
 export async function ensureExplorePreset(): Promise<void> {
   const me = account();
-  if (!me || readJson<boolean>(key(me.id), false)) return;
-  if ((await hasAnyWorkspace(listWaitMs)) !== false) return;
+  if (devBuild || !me || readJson<boolean>(key(me.id), false)) return;
+  if (!(await claimExplore())) return;
   writeJson(key(me.id), true);
-  try {
-    await importExplorePreset();
-  } catch (e) {
-    console.warn("Explore preset not created:", e);
-  }
+  await importExplorePreset();
 }
