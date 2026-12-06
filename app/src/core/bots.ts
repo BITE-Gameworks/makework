@@ -333,6 +333,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       need(`read:${plugin}`);
       return (await api.plugin(plugin).read(table, where)).filter((row) => typeof row.channel_id !== "number" || canSeeChannel(workspaceId, row.channel_id, botUser));
     },
+    describe: () => api.describe(),
     onEvent: (plugin, handler) => {
       need(`read:${plugin}`);
       const stop = api.plugin(plugin).onEvent((event) => { if (live() && event) handler(event); });

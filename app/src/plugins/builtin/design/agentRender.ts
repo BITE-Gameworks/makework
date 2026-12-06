@@ -1,5 +1,6 @@
 // A quick picture of a whole design channel for agents to look at: layers drawn in order as plain SVG (paths, rectangles,
 // ellipses, text, nested groups and frames; no effects or rotation), then turned into a PNG data URL.
+import { svgForModel } from "../../../agents/images";
 import type { DesignNode } from "./model";
 import { pathData, scaledPaths } from "./vector";
 
@@ -43,12 +44,5 @@ export function designSvg(nodes: DesignNode[], maxSide = 640): { svg: string; wi
 
 export async function designPng(nodes: DesignNode[]): Promise<string> {
   const { svg, width, height } = designSvg(nodes);
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext("2d")!.drawImage(image, 0, 0, width, height);
-  return canvas.toDataURL("image/png");
+  return svgForModel(svg, width, height);
 }

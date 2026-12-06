@@ -37,3 +37,17 @@ export async function imageForModel(url: string, mime: string, thumb: string | n
     : await new Promise<Blob>((resolve, reject) => (canvas as HTMLCanvasElement).toBlob((b) => (b ? resolve(b) : reject(new Error("The picture could not be shrunk."))), "image/jpeg", 0.85));
   return readAsDataUrl(out);
 }
+
+// A PNG data URL of an SVG drawing (`width` and `height` its size), longest side at most `maxSide`, for agents to
+// look at.
+export async function svgForModel(svg: string, width: number, height: number, maxSide = Infinity): Promise<string> {
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const scale = Math.min(1, maxSide / Math.max(width, height, 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}

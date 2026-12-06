@@ -44,6 +44,12 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   `tasks_assigned` lists theirs too. `workspace_info` (connector only) names the bot, that member and every channel.
 - Skills list channels as `Category/name`, and `findChannel` takes that form when names repeat.
 - `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools.
+- Beyond the skills, the connector offers the plugin API itself (`agents/connectorApi.ts`): `api_plugins`,
+  `api_describe` (the API's `describe`: functions with their arguments, tables), `api_read` (needs `read:<plugin>`)
+  and `api_call` (needs `write:<plugin>`), so the agent can do what a member's screens do where no skill fits.
+- Each connector call ends like a task: the bot's claims and marks in channel views are cleared.
+- Skills that show the model pictures are marked `sees` and offered only to models that see them; the connector's
+  agent does (`SkillEnv.seesPictures`), and gets them at 1024 px: designs, diagram pages and picture files.
 - A device hosting several Coding agent bots in a workspace serves it with the one added first (lowest id); the
   others take over if it stops.
 

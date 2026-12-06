@@ -3,7 +3,10 @@ import { findChannel } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { addEdges, addShapes, defaultEdgeStyle } from "./data";
 import { presets } from "./ends";
-import { toShape } from "./model";
+import { toEdge, toPage, toRow, toShape } from "./model";
+import { renderDiagram } from "./render";
+import { svgForModel } from "../../../agents/images";
+import type { ApiValue } from "../../../api/types";
 import { decodeEmoji } from "../../../markdown/emoji";
 
 const shapeKinds = ["rect", "rounded", "ellipse", "diamond", "parallelogram", "cylinder", "document", "actor", "cloud", "note", "text"];
@@ -16,6 +19,31 @@ async function page(context: BotContext, channelId: number, create: boolean): Pr
 }
 
 export const diagramSkills: AgentSkill[] = [{
+  name: "diagram_look",
+  description: "Shows you a picture of a diagram page, with its shapes, labels and connectors. page is the page's name, empty for the first page.",
+  args: { channel: "string", page: "string" },
+  permissions: ["read:diagram"], channelType: "diagram", sees: true,
+  async run(context, args, env) {
+    const channel = await findChannel(context, String(args.channel), "diagram");
+    const pages = (await context.read("diagram", "diagram_pages", { channel_id: channel.id })).filter((r) => r.deleted !== true)
+      .sort((a, b) => Number(a.z) - Number(b.z)).map((r) => toPage(r as Record<string, ApiValue>));
+    const wanted = lower(args.page);
+    const shown = wanted ? pages.find((p) => lower(p.name) === wanted) : pages[0];
+    if (!shown) throw new Error(wanted ? `#${channel.name} has no page '${args.page}'. Pages: ${pages.map((p) => p.name).join(", ")}.` : "The diagram is empty.");
+    const read = (table: string) => context.read("diagram", table, { page_id: shown.id });
+    const [shapeRows, edgeRows] = await Promise.all([read("diagram_shapes"), read("diagram_edges")]);
+    const shapes = shapeRows.filter((r) => r.deleted !== true).map((r) => toShape(r as Record<string, ApiValue>));
+    if (!shapes.length) return `The page ${shown.name} of #${channel.name} is empty.`;
+    const edges = edgeRows.filter((r) => r.deleted !== true).map((r) => toEdge(r as Record<string, ApiValue>));
+    const ids = new Set(shapes.map((s) => s.id));
+    const rows = (await context.read("diagram", "diagram_rows")).filter((r) => r.deleted !== true && ids.has(Number(r.shape_id)))
+      .map((r) => toRow(r as Record<string, ApiValue>));
+    const { svg, width, height } = renderDiagram(shown, shapes, edges, undefined, rows);
+    const others = pages.length > 1 ? ` Other pages: ${pages.filter((p) => p !== shown).map((p) => p.name).join(", ")}.` : "";
+    return { text: `The page ${shown.name} of #${channel.name}: ${shapes.length} shapes, ${edges.length} connectors.${others}`,
+      images: [await svgForModel(svg, width, height, Math.max(env.imageSide, 1024))] };
+  },
+}, {
   name: "diagram_list",
   description: "Lists the shapes on the first page of a diagram channel.",
   args: { channel: "string" },

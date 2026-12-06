@@ -3,6 +3,7 @@ import { contentBlob } from "../../../core/content";
 import { mimeOfName } from "../../../core/fileNames";
 import { prepareUpload } from "../../../core/files";
 import { clip, findChannel, rowsOfChannels } from "../../../agents/skillKit";
+import { imageForModel } from "../../../agents/images";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
 
@@ -56,6 +57,20 @@ export const filesSkills: AgentSkill[] = [{
     if (!file.url) throw new Error("That file has no content.");
     if (file.mime && !/(?:^text\/)|json|xml|javascript/.test(file.mime)) throw new Error(`That is a ${file.mime} file, not text.`);
     return clip(await (await contentBlob(file.url, file.mime || "text/plain")).text()) || "(empty)";
+  },
+}, {
+  name: "files_look",
+  description: "Shows you a picture file of a files channel (png, jpg, gif, webp...), also one this computer doesn't keep yet.",
+  args: { channel: "string", path: "string" },
+  permissions: ["read:files"], channelType: "files", sees: true,
+  async run(context, args, env) {
+    const channel = await findChannel(context, String(args.channel), "files");
+    const file = find(await entries(context, channel.id), String(args.path));
+    if (file?.kind !== "file") throw new Error(`There is no file '${args.path}'.`);
+    if (!file.url) throw new Error("That file has no content.");
+    const mime = file.mime || mimeOfName(file.name);
+    if (!mime.startsWith("image/")) throw new Error(`That is a ${mime || "file"} file, not a picture.`);
+    return { text: `Here is ${pathOf(await entries(context, channel.id), file)}.`, images: [await imageForModel(file.url, mime, null, Math.max(env.imageSide, 1024))] };
   },
 }, {
   name: "files_write_text",

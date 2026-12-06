@@ -346,6 +346,8 @@ export interface SkillEnv {
   threadId?: number | null;
   // The member the agent works for: who asked in chat, or who runs a connected coding agent.
   askerId?: number;
+  // The model sees pictures (known without asking its server, as for a connected coding agent).
+  seesPictures?: boolean;
   // The job the skill runs for: a long skill stops when it is stopped. (A bot can run several jobs at once.)
   signal?: AbortSignal;
 }
@@ -363,6 +365,8 @@ export interface AgentSkill {
   permissions: string[];
   // The channel type this skill works in; it is only offered when the workspace has one.
   channelType?: string;
+  // It shows the model pictures: only offered to models that see them.
+  sees?: boolean;
   run(context: BotContext, args: Record<string, string | number>, env: SkillEnv): Promise<SkillResult>;
 }
 
@@ -539,6 +543,8 @@ export interface BotContext {
   readonly openLink: (url: string) => boolean;
   // Needs read:<plugin>.
   readonly read: (plugin: string, table: string, where?: Record<string, string | number | boolean | null>) => Promise<Record<string, unknown>[]>;
+  // The workspace's plugins with their functions and tables (the API's `describe`), for agents that call them by name.
+  readonly describe: () => Promise<import("../api/types").PluginInfo[]>;
   readonly onEvent: (plugin: string, handler: (event: { table: string; change: "insert" | "update" | "delete"; ids: number[] }) => void) => () => void;
   readonly member: (userId: number) => { id: number; displayName: string; username: string; bot: boolean };
   // Creates a bot of this workspace hosted by the same member; returns its user id. Needs spawn.
