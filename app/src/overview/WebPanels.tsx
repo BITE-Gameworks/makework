@@ -3,7 +3,7 @@ import { For, Show, createSignal, type JSX } from "solid-js";
 import { resolveLink } from "../core/links";
 import { member } from "../core/members";
 import { plural } from "../core/plural";
-import { relativeTime } from "../core/time";
+import { formatBytes, relativeTime } from "../core/time";
 import type { ChannelOverview, LinkTarget, OverviewMember, OverviewStat } from "../plugins/types";
 import { userMenu } from "../shell/userMenu";
 import { Icon } from "../theme/icons";
@@ -11,6 +11,7 @@ import Avatar from "../ui/Avatar";
 import { openContextMenu } from "../ui/contextMenu";
 import InfoPanel, { InfoActions, InfoHeader, InfoSection } from "../ui/InfoPanel";
 import type { Summary } from "./data";
+import type { Size } from "./sizes";
 import type { Edge, WebLink } from "./links";
 
 // What a card of a web stands for: a channel, a docs page.
@@ -27,7 +28,26 @@ export interface Subject {
   kind?: { id: string; label: string; icon: string };
   // When something in it changed last (ms).
   changed?: number;
+  // How much it takes in bytes, "measuring" until known.
+  size?: Size | "measuring";
 }
+
+export type ShownStat = OverviewStat & { busy?: boolean };
+
+const nodesText = (size: Size) => (size.nodes === null ? "" : `, ${formatBytes(size.nodes)} on nodes`);
+
+export const sizeText = (size: Size) => `${formatBytes(size.here)} here${nodesText(size)}, ${formatBytes(size.total)} in all`;
+
+// A subject's stats, its size first.
+export function statsOf(subject: Subject | undefined): ShownStat[] {
+  const size = subject?.size;
+  const first: ShownStat[] = size === "measuring" ? [{ value: "", label: "Measuring", busy: true }]
+    : size ? [{ value: formatBytes(size.here), label: `here${nodesText(size)}, of ${formatBytes(size.total)}` }] : [];
+  return [...first, ...(subject?.summary?.stats ?? [])];
+}
+
+export const StatValue = (props: { stat: ShownStat }) =>
+  <Show when={!props.stat.busy} fallback={<span class="mw-spinner" aria-hidden="true" />}>{statValue(props.stat)}</Show>;
 
 export const statValue = ({ value }: OverviewStat) =>
   (value instanceof Date ? relativeTime(value.toISOString()) : typeof value === "number" ? value.toLocaleString() : value);
@@ -69,7 +89,7 @@ export function SubjectPanel(props: {
   onEdge: (edge: Edge) => void;
 }) {
   const content = () => props.subject?.summary?.content ?? [];
-  const stats = () => props.subject?.summary?.stats ?? [];
+  const stats = () => statsOf(props.subject);
   return (
     <Show when={props.subject} fallback={<p class="hint">This {props.noun} is gone.</p>}>
       {(subject) => (
@@ -83,7 +103,7 @@ export function SubjectPanel(props: {
             <Show when={stats().length > 0} fallback={<p class="hint">No stats yet.</p>}>
               <dl class="overview-stats">
                 <For each={stats()}>
-                  {(stat) => <div class="overview-stat mw-box"><dd>{statValue(stat)}</dd><dt>{stat.label}</dt></div>}
+                  {(stat) => <div class="overview-stat mw-box"><dd><StatValue stat={stat} /></dd><dt>{stat.label}</dt></div>}
                 </For>
               </dl>
             </Show>

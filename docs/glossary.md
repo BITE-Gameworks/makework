@@ -312,7 +312,7 @@ _Avoid_: workspace folder, server category, workspace category
 ### Views
 
 **overview**:
-A workspace's own page showing its channels as a web of cards, joined where something in one links to another. Each card shows the channel's content, members or stats; picking one shows all three in the side panel. A connection says in short why the two are joined, and picking it lists its links. It holds only channels the member can see. Cards stay where the member drags them, on that device only, and cards with changes since their last visit are highlighted. A docs channel has an overview of its pages that works the same.
+A workspace's own page showing its channels as a web of cards, joined where something in one links to another. Each card shows the channel's content, members or stats; picking one shows all three in the side panel. In stats mode each channel also shows its size on this computer, on the nodes reached now and in all (its rows and the files they point to, not those in deleted folders), and the bottom bar the whole workspace's, signed history included. A connection says in short why the two are joined, and picking it lists its links. It holds only channels the member can see. Cards stay where the member drags them, on that device only, and cards with changes since their last visit are highlighted. A docs channel has an overview of its pages that works the same.
 _Avoid_: graph, map, nodes (a node is a device that hosts a workspace)
 
 **kept view**:

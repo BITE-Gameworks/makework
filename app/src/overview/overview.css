@@ -22,6 +22,20 @@
   color: var(--mw-text-muted);
 }
 
+.overview-status {
+  position: absolute;
+  right: var(--mw-margin);
+  bottom: calc(var(--mw-margin) / 2);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--mw-text-muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .overview-hint {
   top: 0;
   left: 0;

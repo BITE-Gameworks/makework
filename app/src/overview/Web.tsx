@@ -10,7 +10,7 @@ import { Icon } from "../theme/icons";
 import { show, type WebControls } from "./controls";
 import { card, keepPlaces, label, layoutWeb, placeLabels, type Place } from "./layout";
 import { reason, type Edge } from "./links";
-import { LinksPanel, MemberFace, SubjectPanel, memberName, statValue, type Subject } from "./WebPanels";
+import { LinksPanel, MemberFace, SubjectPanel, memberName, StatValue, statsOf, type Subject } from "./WebPanels";
 import "../plugins/builtin/views.css";
 import "../plugins/builtin/canvas/canvas.css";
 import "./overview.css";
@@ -44,6 +44,8 @@ export default function Web(props: {
   empty: string;
   unlinked: string;
   panels: PanelHost;
+  // Beside the zoom controls.
+  status?: JSX.Element;
   onOpen: (id: number, target?: LinkTarget) => void;
   onMenu: (e: MouseEvent, id: number) => void;
 }) {
@@ -308,6 +310,7 @@ export default function Web(props: {
       </Show>
       <ZoomBar zoom={view().zoom} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onActual={() => zoomBy(1 / view().zoom)}
         onFit={() => glideTo(fit())} fitLabel={`Show all ${props.noun}s`} />
+      <Show when={props.status}><div class="overview-status mw-fade-in">{props.status}</div></Show>
     </div>
   );
 }
@@ -315,7 +318,7 @@ export default function Web(props: {
 function CardBody(props: { workspaceId: string; subject: Subject; isNew: boolean }) {
   const items = () => props.subject.summary?.content.flatMap((group) => group.items) ?? [];
   const members = () => props.subject.summary?.members ?? [];
-  const stats = () => props.subject.summary?.stats ?? [];
+  const stats = () => statsOf(props.subject);
   const count = () => ({ content: items(), members: members(), stats: stats() })[show()].length;
   const none = () => ({ content: "Nothing in it yet", members: "Nobody took part yet", stats: "No stats yet" })[show()];
   return (
@@ -347,7 +350,7 @@ function CardBody(props: { workspaceId: string; subject: Subject; isNew: boolean
         </Show>
         <Show when={show() === "stats"}>
           <For each={stats().slice(0, rowsPerCard)}>
-            {(stat) => <span class="overview-card-row mw-fade-in"><b>{statValue(stat)}</b><span>{stat.label}</span></span>}
+            {(stat) => <span class="overview-card-row mw-fade-in"><b><StatValue stat={stat} /></b><span>{stat.label}</span></span>}
           </For>
         </Show>
         <Show when={count() > rowsPerCard}>
