@@ -7,7 +7,7 @@ import { desktop } from "../core/desktop";
 import { workspaces } from "../core/workspaces";
 import type { BotContext } from "../plugins/types";
 import { defaultImageSide } from "./images";
-import { channelPath, channelTypeHints } from "./skillKit";
+import { channelPath, channelTypeHints, isLookup } from "./skillKit";
 import { skillsFor, type AgentSkill, type SkillResult } from "./skills";
 
 // Skills that think with the bot's own language model; a connected agent does that itself.
@@ -45,9 +45,14 @@ async function tools(context: BotContext): Promise<AgentSkill[]> {
   return [workspaceInfo, ...(await skillsFor(context, false)).filter((skill) => !needsModel.has(skill.name))];
 }
 
+// "git_local_folder" -> "Git local folder", for agents that show a tool's title.
+const titleOf = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ");
+
 const schemaOf = (skill: AgentSkill) => ({
   name: skill.name,
+  title: titleOf(skill.name),
   description: skill.description,
+  annotations: { title: titleOf(skill.name), readOnlyHint: isLookup(skill.name), openWorldHint: skill.permissions.includes("web") },
   inputSchema: {
     type: "object",
     properties: Object.fromEntries(Object.entries(skill.args).map(([name, type]) => [name, { type }])),

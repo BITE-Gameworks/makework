@@ -21,18 +21,28 @@ async function board(context: BotContext, channelId: number): Promise<{ columns:
   return { columns, tasks };
 }
 
+// The `finished` argument: done tasks and resolved issues are left out unless asked for, as boards keep hundreds.
+const finishedArg = "finished: yes to also list tasks in done columns and resolved issues, no to leave them out (usually enough).";
+const wantsFinished = (args: Record<string, string | number>) => /^(yes|true|1|y)$/i.test(String(args.finished ?? "").trim());
+const leftOut = (count: number) => (count ? `\n(${count} finished ${count === 1 ? "item" : "items"} left out)` : "");
+
 const findTask = (tasks: Task[], title: string) => tasks.find((t) => lower(t.title) === lower(title)) ?? tasks.find((t) => lower(t.title).includes(lower(title)));
 const findColumn = (columns: Column[], name: string) => columns.find((c) => lower(c.name) === lower(name)) ?? columns.find((c) => lower(c.name).includes(lower(name)));
 
 export const tasksSkills: AgentSkill[] = [{
   name: "tasks_list",
-  description: "Lists the columns of a task board with their tasks.",
-  args: { channel: "string" },
+  description: `Lists the columns of a task board with their tasks. ${finishedArg}`,
+  args: { channel: "string", finished: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "tasks");
     const { columns, tasks } = await board(context, channel.id);
-    return columns.map((c) => `${c.name}${c.done ? " (done)" : ""}:\n${tasks.filter((t) => t.column === c.id).map((t) => `- ${t.title}`).join("\n") || "- (none)"}`).join("\n");
+    const finished = wantsFinished(args);
+    return columns.map((c) => {
+      const own = tasks.filter((t) => t.column === c.id);
+      if (c.done && !finished) return `${c.name} (done): ${own.length} ${own.length === 1 ? "task" : "tasks"}, not listed`;
+      return `${c.name}${c.done ? " (done)" : ""}:\n${own.map((t) => `- ${t.title}`).join("\n") || "- (none)"}`;
+    }).join("\n");
   },
 }, {
   name: "tasks_add",
@@ -67,10 +77,10 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_assigned",
-  description: "Lists the tasks and issues assigned to you and to the member you work for, on every task board you can see, with their column or status, tags and notes.",
-  args: {},
+  description: `Lists the tasks and issues assigned to you and to the member you work for, on every task board you can see, with their column or status, tags and notes. ${finishedArg}`,
+  args: { finished: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
-  async run(context, _args, env) {
+  async run(context, args, env) {
     const people = [{ id: context.bot.id, title: "you" }];
     if (env.askerId !== undefined && env.askerId !== context.bot.id)
       people.push({ id: env.askerId, title: `${context.member(env.askerId).displayName}, whom you work for` });
@@ -90,15 +100,19 @@ export const tasksSkills: AgentSkill[] = [{
       const notes = decodeEmoji(String(r.notes ?? "")).trim();
       return `- ${decodeEmoji(String(r.title ?? ""))} (${where})${tagged}${notes ? `\n  ${notes.slice(0, 400).replaceAll("\n", "\n  ")}` : ""}`;
     };
+    const isFinished = (r: Record<string, unknown>) =>
+      r.kind === "issue" ? r.status === "resolved" : column.get(Number(r.column_id))?.done === true;
     const listFor = (id: number, title: string) => {
       // Tasks from before multiple assignees name one person in assignee_id.
       const theirs = new Set(assignees.filter((a) => Number(a.user_id) === id).map((a) => Number(a.task_id)));
-      const assigned = rows.filter((r) => theirs.has(Number(r.id)) || Number(r.assignee_id) === id);
-      if (!assigned.length) return `Nothing is assigned to ${title}.`;
+      const all = rows.filter((r) => theirs.has(Number(r.id)) || Number(r.assignee_id) === id);
+      const assigned = wantsFinished(args) ? all : all.filter((r) => !isFinished(r));
+      const skipped = leftOut(all.length - assigned.length);
+      if (!assigned.length) return `Nothing ${skipped ? "unfinished " : ""}is assigned to ${title}.${skipped}`;
       return boards.map((b) => {
         const own = assigned.filter((r) => Number(r.channel_id) === b.id);
         return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}` : "";
-      }).filter(Boolean).join("\n\n");
+      }).filter(Boolean).join("\n\n") + skipped;
     };
     if (people.length === 1) return listFor(context.bot.id, "you");
     return people.map(({ id, title }) => `Assigned to ${title}:\n${listFor(id, title)}`).join("\n\n");
