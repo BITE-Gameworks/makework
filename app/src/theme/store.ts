@@ -15,6 +15,8 @@ import frostfall from "./themes/makework-frostfall.json";
 export const defaultThemeId = "makework-dark";
 const userThemesKey = "mw.themes.user";
 const selectedKey = "mw.themes.selected";
+// Read by public/startup.js before the app loads.
+const backgroundKey = "mw.themes.background";
 
 export const builtInThemes = resolve([dark, light, oled, nier, cyber, frostfall, contra] as ThemeFile[]);
 
@@ -45,7 +47,11 @@ export const { themes, theme } = createRoot(() => {
 
 // Call once inside the app's render root.
 export function initTheme(): void {
-  createEffect(() => applyTheme(theme()));
+  createEffect(() => {
+    applyTheme(theme());
+    // A plugin theme isn't known until its plugin loads: its color stays saved meanwhile.
+    if (theme().id === selectedId()) writeJson(backgroundKey, theme().colors.light);
+  });
 }
 
 // Built-in and plugin themes can't be edited, only duplicated.
