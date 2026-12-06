@@ -21,6 +21,7 @@ const key = (path: string[]) => path.join("/").toLowerCase();
 const addedHere = new Map<string, number>();
 
 export const filesDisk: DiskLayout = {
+  about: "The channel's folder tree as it is. Files added, changed, moved or renamed here become the same changes in the channel; deleting one asks in the app first. A file changed both here and in the app becomes \"name (conflict).ext\".",
   entries(context) {
     const { entries, paths } = tree(context);
     const result: DiskEntry[] = [];

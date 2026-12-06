@@ -10,7 +10,7 @@ export const voice: MockPlugin = {
     tables: [
       {
         name: "voice_participants", parent: null,
-        columns: { channel_id: "bigint", user_id: "bigint", muted: "bool", deafened: "bool", sharing: "text", camera: "bool", sound_only: "bool" },
+        columns: { channel_id: "bigint", user_id: "bigint", muted: "bool", deafened: "bool", sharing: "text", camera: "bool", sound_only: "bool", sound: "bool" },
       },
     ],
   },
@@ -38,8 +38,12 @@ export const voice: MockPlugin = {
         { name: "sharing", type: "text", required: false, description: "What is being shared, or nothing." },
         { name: "camera", type: "bool" },
         { name: "sound_only", type: "bool", required: false, description: "The share is sound without a picture." },
+        { name: "sound", type: "bool", required: false, description: "The share has sound." },
       ],
-      (r) => ({ updated: data.update("voice_participants", { ...r.args, sound_only: r.args.sound_only === true }, { user_id: r.userId }) }));
+      (r) => ({
+        updated: data.update("voice_participants", { ...r.args, sound_only: r.args.sound_only === true, sound: r.args.sound === true },
+          { user_id: r.userId }),
+      }));
 
     onApiRead((r) => data.select(r.table, r.where));
     onApiInsert((r) => data.insert(r.table, r.values));

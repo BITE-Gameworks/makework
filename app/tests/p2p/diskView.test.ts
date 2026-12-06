@@ -72,6 +72,18 @@ describe("diskView", () => {
     ]);
   });
 
+  it("writes a guide for coding agents at the root when the workspace is named", async () => {
+    const entries = await diskEntries({
+      ...source({ docs_pages: [{ id: 5, channel_id: 11, parent_id: null, title: "Guide", body: "Hi", z: 1 }] },
+        [{ id: 11, name: "wiki", type: "docs", categoryId: 2, position: 0 }]),
+      workspaceName: "Studio",
+    });
+    expect(paths(entries)).toEqual(["AGENTS.md", "CLAUDE.md", "channels/Text/wiki/Guide.md"]);
+    expect(textOf(entries, "CLAUDE.md")).toBe("@AGENTS.md\n");
+    expect(textOf(entries, "AGENTS.md")).toContain("- `channels/Text/wiki/` (docs)");
+    expect(textOf(entries, "AGENTS.md")).toContain(docsDisk.about);
+  });
+
   it("gives channels with the same name their own folders and leaves content that isn't kept out", async () => {
     const entries = await diskEntries(source({
       files_entries: [

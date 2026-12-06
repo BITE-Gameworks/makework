@@ -14,7 +14,8 @@ import { activeTerminal, attach, closeTerminal, fitTerminal, moveBack, popOut, r
 // How far a pressed tab moves before it is being dragged rather than clicked.
 const dragStart = 6;
 
-export default function TerminalPanel(props: { place: string; onNew: () => void }) {
+// `fill`: takes the whole view (the workspace console) instead of a resizable strip.
+export default function TerminalPanel(props: { place: string; onNew: () => void; fill?: boolean }) {
   let host!: HTMLDivElement;
   const list = () => terminals[props.place] ?? [];
   const active = () => list().find((t) => t.key === activeTerminal(props.place));
@@ -67,8 +68,11 @@ export default function TerminalPanel(props: { place: string; onNew: () => void 
   ]);
 
   return (
-    <section class="code-terminal" style={{ height: terminalHeight() === null ? undefined : `${terminalHeight()}px` }}>
-      <ResizeHandle edge="top" label="Resize terminal" setWidth={setTerminalHeight} save={saveTerminalHeight} />
+    <section class="code-terminal" classList={{ fill: props.fill }}
+      style={{ height: props.fill || terminalHeight() === null ? undefined : `${terminalHeight()}px` }}>
+      <Show when={!props.fill}>
+        <ResizeHandle edge="top" label="Resize terminal" setWidth={setTerminalHeight} save={saveTerminalHeight} />
+      </Show>
       <div class="code-terminal-bar">
         <div class="code-tabs code-terminal-tabs mw-scroll-fade">
           <For each={list()}>{(t) =>

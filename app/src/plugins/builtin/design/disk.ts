@@ -30,6 +30,7 @@ function layout({ rows, kept, fileExtension, name }: DiskContext) {
 }
 
 export const designDisk: DiskLayout = {
+  about: "The design's images, and in `.design/` the document (`document.json`: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of `document.json` change the layers it lists, edits of a vector's `.svg` change its markup, and images added to the folder become image layers.",
   entries(context) {
     const { rows, kept } = context;
     const { data, document, nodes, images, vectors } = layout(context);

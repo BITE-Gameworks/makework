@@ -124,6 +124,7 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   `toggleSidePanel` or, in plugins, `context.toggleSidePanel`.
 - Other members' pointers: `context.cursors` and `ui/RemoteCursors`. A caller's name: `voice/SpeakerName`.
 - Resizable panels: `ui/ResizeHandle`. Disclosures: `ui/Disclosure` with `Collapse`.
+- Items that jump when their box wraps or changes shape: `animateLayoutJumps` (`ui/layoutJumps.ts`).
 - Textareas that grow with their text: `autoGrow` or `fitHeight` (`ui/autoGrow.ts`).
 - A plugin's options: `ClientPlugin.settings` (shown by `plugins/PluginSettingsForm`), never a settings page of its own.
 - Dropdowns: `ui/Select`; text fields with suggestions: `ui/Combobox`. Never a native `<select>` or `<datalist>`.

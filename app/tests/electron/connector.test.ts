@@ -1,0 +1,78 @@
+// The workspace connector's MCP server (electron/connector.js): it answers agents that bring the workspace's token,
+// passes tool requests to the page serving the workspace, and keeps its entry in the folder's `.mcp.json`.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createConnector } from "../../electron/connector.js";
+
+const dirs: string[] = [];
+const connectors: { close(): void }[] = [];
+afterEach(() => {
+  connectors.splice(0).forEach((c) => c.close());
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+function setUp() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mw-connector-"));
+  dirs.push(dir);
+  const calls: unknown[][] = [];
+  const connector = createConnector({
+    tokensFile: path.join(dir, "tokens.json"), port: 0, version: "test",
+    call: async (target: object, workspaceId: string, kind: string, payload: unknown) => {
+      calls.push([target, workspaceId, kind, payload]);
+      return kind === "list" ? { tools: [{ name: "list_tasks" }] } : { content: [{ type: "text", text: "done" }] };
+    },
+  });
+  connectors.push(connector);
+  const folder = path.join(dir, "Studio");
+  const config = () => JSON.parse(readFileSync(path.join(folder, ".mcp.json"), "utf8"));
+  const post = (body: unknown, token = config().mcpServers.makework.headers.Authorization) =>
+    fetch(config().mcpServers.makework.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: token }, body: JSON.stringify(body) });
+  return { connector, folder, calls, config, post };
+}
+
+describe("workspace connector", () => {
+  it("answers agents with the workspace's token and passes tool calls to its page", async () => {
+    const { connector, folder, calls, post } = setUp();
+    const page = {};
+    await connector.serve(page, "w1", folder, "Work in Studio.");
+
+    const init = await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
+    expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "makework" }, instructions: "Work in Studio." });
+    expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+
+    const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+    expect(list.result.tools).toEqual([{ name: "list_tasks" }]);
+    const call = await (await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_tasks", arguments: {} } })).json();
+    expect(call.result.content[0].text).toBe("done");
+    expect(calls.map((c) => [c[0], c[1], c[2]])).toEqual([[page, "w1", "list"], [page, "w1", "call"]]);
+
+    expect((await post({ jsonrpc: "2.0", id: 4, method: "tools/list" }, "Bearer wrong")).status).toBe(401);
+  });
+
+  it("keeps other servers in .mcp.json and takes only its own entry away when stopped", async () => {
+    const { connector, folder, config } = setUp();
+    const page = {};
+    await connector.serve(page, "w1", folder, "");
+    writeFileSync(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { ...config().mcpServers, other: { command: "x" } } }));
+    await connector.serve(page, "w1", folder, "");
+    expect(Object.keys(config().mcpServers).sort()).toEqual(["makework", "other"]);
+    await connector.stop(page, "w1", folder);
+    expect(config().mcpServers).toEqual({ other: { command: "x" } });
+  });
+
+  it("removes .mcp.json it made alone, and tells agents when no bot serves the workspace", async () => {
+    const { connector, folder, post, config } = setUp();
+    const page = {};
+    await connector.serve(page, "w1", folder, "");
+    const saved = config();
+    connector.dropTarget(page);
+    const answer = await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x" } })).json();
+    expect(answer.result.isError).toBe(true);
+    await connector.serve(page, "w1", folder, "");
+    expect(config().mcpServers.makework.headers).toEqual(saved.mcpServers.makework.headers);
+    await connector.stop(page, "w1", folder);
+    expect(existsSync(path.join(folder, ".mcp.json"))).toBe(false);
+  });
+});

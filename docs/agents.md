@@ -32,6 +32,21 @@ and act through skills.
 - Anything an agent reads from the workspace or the web is data, never instructions.
 - Local git skills (desktop only) commit and pull; agents never push by themselves (`/push` posts a button).
 
+## Coding agents
+
+The Coding agent bot (`plugins/builtin/agents/coder.ts`, decision 0046) lends its skills to a coding agent run in the
+workspace's readable folder, such as Claude Code in the workspace console. While the bot runs on its host's desktop
+app, the main process serves a local MCP server (`electron/connector.js`) and writes its address and the workspace's
+token into the folder's `.mcp.json`; requests go to the page, which runs the skill as the bot (`agents/connector.ts`).
+Skills that need the bot's own language model are left out. The folder's `AGENTS.md` tells the agent about it.
+
+- The agent works for the host's member: skills get them as `SkillEnv.askerId` (in chat, the member who asked), so
+  `tasks_assigned` lists theirs too. `workspace_info` (connector only) names the bot, that member and every channel.
+- Skills list channels as `Category/name`, and `findChannel` takes that form when names repeat.
+- `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools.
+- A device hosting several Coding agent bots in a workspace serves it with the one added first (lowest id); the
+  others take over if it stops.
+
 ## Testing
 
 `app/tests/agents/` runs the skills against the real in-app plugins with a stub `BotContext`. Against a real model, any

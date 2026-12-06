@@ -610,14 +610,15 @@
 
 /* Participants under a voice channel in the sidebar */
 
-/* Columns shared by every row so avatars and state icons line up: avatar, name, state. */
+/* Columns shared by every row so avatars and state icons line up: avatar, name, state, shared sound. The last column
+   is empty unless someone shares sound, so the right padding leaves room for its gap. */
 .voice-members {
   display: grid;
-  grid-template-columns: auto minmax(0, auto) 1.15em;
+  grid-template-columns: auto minmax(0, auto) 1.15em auto;
   justify-content: end;
   column-gap: 4px;
   margin: 0;
-  padding: 0 10px 2px;
+  padding: 0 6px 2px 10px;
   list-style: none;
 }
 
@@ -664,6 +665,32 @@
 
 .voice-member .voice-state {
   grid-column: 3;
+}
+
+.voice-member-sound {
+  grid-column: 4;
+  display: inline-grid;
+  place-items: center;
+  color: var(--mw-text-muted);
+  --mw-icon-size: 1em;
+}
+
+/* While streaming, the dot sits on a screen icon's display, a little smaller so it stays inside. */
+.voice-state.streaming > * {
+  grid-area: 1 / 1;
+}
+
+.voice-state-screen {
+  display: inline-grid;
+  place-items: center;
+  color: var(--mw-text-muted);
+  --mw-icon-size: 1.15em;
+}
+
+.voice-state.streaming .voice-dot {
+  width: 0.4em;
+  height: 0.4em;
+  margin-bottom: 0.2em;
 }
 
 /* Muted or deafened icon, or the speaking dot, in the same spot. */

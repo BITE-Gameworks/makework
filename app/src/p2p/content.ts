@@ -789,6 +789,10 @@ export class ContentLink implements ContentSync {
     }
   }
 
+  folderName(): string {
+    return this.workspaceName();
+  }
+
   private workspaceName(): string {
     return String(this.rows("channels", "channels_workspace")[0]?.name ?? this.workspaceId);
   }
@@ -810,6 +814,7 @@ export class ContentLink implements ContentSync {
         return provider.file(ref.target.id, format, linkContext(ref.workspaceId, channel));
       },
       forgotten: (channelId) => this.isMarked({ kind: "forgotten", id: channelId }),
+      workspaceName: this.workspaceName(),
     };
   }
 

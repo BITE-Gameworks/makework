@@ -4,7 +4,7 @@
 // kind, so the agent can pick the right place to work.
 import type { AgentItem, BotContext } from "../plugins/types";
 import { agentSource } from "./source";
-import type { AgentSkill } from "./skillKit";
+import { channelPath, type AgentSkill } from "./skillKit";
 
 interface Hit { channel: string; type: string; label: string; text: string }
 
@@ -56,7 +56,7 @@ export const searchSkills: AgentSkill[] = [{
       const line = !group ? "nothing I can read here"
         : indexer?.overview ? indexer.overview(items, context)
           : `${items.length} ${group.noun}${items.length ? `: ${items.slice(0, 5).map((i) => i.label).join(", ")}${items.length > 5 ? ", ..." : ""}` : ""}`;
-      return `#${c.name} (${c.type}): ${line}`;
+      return `#${channelPath(c)} (${c.type}): ${line}`;
     }).join("\n");
   },
 }, {

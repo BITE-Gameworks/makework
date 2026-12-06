@@ -55,6 +55,13 @@ describe("agent skills across channel types", () => {
     expect((await findChannel(context, "file", "files")).name).toBe("files");
   });
 
+  it("tells channels with the same name apart by their category", async () => {
+    const boards = [{ id: 4, name: "board", type: "tasks", category: "Art" }, { id: 6, name: "board", type: "tasks", category: "Code" }];
+    const context = { channels: async () => boards } as unknown as BotContext;
+    await expect(findChannel(context, "board", "tasks")).rejects.toThrow(/name one with its category: Art\/board, Code\/board/);
+    expect((await findChannel(context, "code/Board", "tasks")).id).toBe(6);
+  });
+
   it("writes docs pages, tasks and sheet cells, then finds them by search", async () => {
     const { run } = setup();
     await run("docs_write", { channel: "notes", title: "Launch plan", text: "Ship the zebra feature on Friday." });
@@ -93,6 +100,17 @@ describe("assigned tasks", () => {
     expect(await run("tasks_tag", { channel: "board", task: "Fix the jump", tag: "needs-testing" })).toBe("'Fix the jump' already has #needs-testing.");
     expect(await run("tasks_untag", { channel: "board", task: "Fix the jump", tag: "needs-testing" })).toBe("Took #needs-testing off 'Fix the jump'.");
     expect(await run("tasks_assigned", {})).not.toMatch(/#needs-testing/);
+  });
+
+  it("also lists what is assigned to the member the agent works for", async () => {
+    const { api, context, run } = setup();
+    await run("tasks_add", { channel: "board", title: "Draw the boss", notes: "", column: "" });
+    const [boss] = await api.plugin("tasks").read("tasks_tasks");
+    await api.plugin("tasks").call("assign-task", { task_id: boss.id, user_id: 7, assigned: true });
+    const skill = allSkills().find((s) => s.name === "tasks_assigned")!;
+    const listed = await skill.run(context, {}, { ...env, askerId: 7 }) as string;
+    expect(listed).toMatch(/^Assigned to you:\nNothing is assigned to you\./);
+    expect(listed).toMatch(/Assigned to x, whom you work for:\n#board:\n- Draw the boss/);
   });
 });
 

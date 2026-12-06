@@ -36,6 +36,8 @@ export interface DiskSource {
   // Channels forgotten on this device: nothing of theirs is placed in the readable folder, and files already
   // placed there are removed again by the mirror's next pass (unchanged ones only; see electron/mirror.js).
   forgotten?(channelId: number): boolean;
+  // Set to write AGENTS.md and CLAUDE.md at the folder's root, telling coding agents run there how it works.
+  workspaceName?: string;
 }
 
 export type Namer = (folder: string[], key: string, wanted: string) => string;
@@ -121,9 +123,48 @@ export function diskChannels(source: DiskSource): DiskChannelView[] {
 }
 
 export async function diskEntries(source: DiskSource): Promise<DiskEntry[]> {
-  const entries = await Promise.all(diskChannels(source).map(async ({ layout, base, context }) =>
+  const views = diskChannels(source);
+  const entries = await Promise.all(views.map(async ({ layout, base, context }) =>
     (await layout.entries(context)).map((entry) => ({ ...entry, path: [...base, ...entry.path] }))));
+  if (source.workspaceName !== undefined) entries.push(guideEntries(source.workspaceName, views));
   return entries.flat();
+}
+
+// A guide for coding agents started in the folder (the workspace console opens a terminal there). CLAUDE.md only
+// imports AGENTS.md, which other agents read by that name.
+export function guideEntries(workspaceName: string, views: DiskChannelView[]): DiskEntry[] {
+  const types = [...new Map(views.map((v) => [v.channel.type, v.layout.about])).entries()];
+  const lines = [
+    `# MakeWork workspace: ${decodeEmoji(workspaceName)}`,
+    "",
+    "This folder is the readable copy of a MakeWork workspace, kept by the MakeWork app on this computer. MakeWork is a",
+    "collaboration app: members share channels of many kinds (chat, calls, files, docs, code, designs, sheets) and sync",
+    "them peer to peer. The app writes the channels that have files here and takes edits made here back into the",
+    "workspace, so the other members get them.",
+    "",
+    "## How it works",
+    "",
+    "- Channels are in `channels/<category>/<channel>/`. Work only inside a channel's folder: files elsewhere (like this",
+    "  one) are not synced.",
+    "- The app picks up changes a moment after files stop changing, while it is running. Keep the app open.",
+    "- The app only replaces files it wrote and nobody changed. A file you edited stays as you left it until the app",
+    "  has taken it in.",
+    "- Files this device doesn't keep (large files kept only by other members or nodes) are missing here.",
+    "- Chat, tasks, git and other channels without files are reached through the `makework` MCP server in `.mcp.json`,",
+    "  when the workspace has a Coding agent bot hosted on this computer. Its tools act as that bot, within the",
+    "  permissions the workspace gave it.",
+    "- This file is written by the app and rewritten when the channels change. Edits to it are kept, but stop its updates.",
+    "",
+    "## Kinds of channels",
+    "",
+    ...types.map(([type, about]) => `- **${type}**: ${about ?? "Files written by the channel's plugin; read only."}`),
+    "",
+    "## Channels",
+    "",
+    ...views.map((v) => `- \`${v.base.join("/")}/\` (${v.channel.type})`),
+    "",
+  ];
+  return [{ path: ["AGENTS.md"], text: lines.join("\n") }, { path: ["CLAUDE.md"], text: "@AGENTS.md\n" }];
 }
 
 // The channel a path in the readable folder is in, and the path inside its folder.

@@ -1,7 +1,7 @@
 // Agent skills of tasks channels.
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
-import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
+import { channelPath, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
 
@@ -67,20 +67,18 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_assigned",
-  description: "Lists the tasks and issues assigned to you on every task board you can see, with their column or status, tags and notes.",
+  description: "Lists the tasks and issues assigned to you and to the member you work for, on every task board you can see, with their column or status, tags and notes.",
   args: {},
   permissions: ["read:tasks"], channelType: "tasks",
-  async run(context) {
-    const me = context.bot.id;
+  async run(context, _args, env) {
+    const people = [{ id: context.bot.id, title: "you" }];
+    if (env.askerId !== undefined && env.askerId !== context.bot.id)
+      people.push({ id: env.askerId, title: `${context.member(env.askerId).displayName}, whom you work for` });
     const boards = (await context.channels()).filter((c) => c.type === "tasks");
     const [rows, assignees, links, tags, columns] = await Promise.all([
       rowsOfChannels(context, "tasks", "tasks_tasks", boards), context.read("tasks", "tasks_assignees"), context.read("tasks", "tasks_task_tags"),
       context.read("tasks", "tasks_tags"), context.read("tasks", "tasks_columns"),
     ]);
-    // Tasks from before multiple assignees name one person in assignee_id.
-    const mine = new Set(assignees.filter((a) => Number(a.user_id) === me).map((a) => Number(a.task_id)));
-    const assigned = rows.filter((r) => mine.has(Number(r.id)) || Number(r.assignee_id) === me);
-    if (!assigned.length) return "Nothing is assigned to you.";
     const tagName = new Map(tags.filter((t) => t.deleted !== true).map((t) => [Number(t.id), String(t.name)]));
     const column = new Map(columns.map((c) => [Number(c.id), { name: decodeEmoji(String(c.name)), done: c.is_done === true }]));
     const line = (r: Record<string, unknown>) => {
@@ -92,10 +90,18 @@ export const tasksSkills: AgentSkill[] = [{
       const notes = decodeEmoji(String(r.notes ?? "")).trim();
       return `- ${decodeEmoji(String(r.title ?? ""))} (${where})${tagged}${notes ? `\n  ${notes.slice(0, 400).replaceAll("\n", "\n  ")}` : ""}`;
     };
-    return boards.map((b) => {
-      const own = assigned.filter((r) => Number(r.channel_id) === b.id);
-      return own.length ? `#${b.name}:\n${own.map(line).join("\n")}` : "";
-    }).filter(Boolean).join("\n\n");
+    const listFor = (id: number, title: string) => {
+      // Tasks from before multiple assignees name one person in assignee_id.
+      const theirs = new Set(assignees.filter((a) => Number(a.user_id) === id).map((a) => Number(a.task_id)));
+      const assigned = rows.filter((r) => theirs.has(Number(r.id)) || Number(r.assignee_id) === id);
+      if (!assigned.length) return `Nothing is assigned to ${title}.`;
+      return boards.map((b) => {
+        const own = assigned.filter((r) => Number(r.channel_id) === b.id);
+        return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}` : "";
+      }).filter(Boolean).join("\n\n");
+    };
+    if (people.length === 1) return listFor(context.bot.id, "you");
+    return people.map(({ id, title }) => `Assigned to ${title}:\n${listFor(id, title)}`).join("\n\n");
   },
 }, {
   name: "tasks_tag",

@@ -38,6 +38,7 @@ export interface Participant {
   sharing: string | null;
   // The share is sound without a picture.
   soundOnly: boolean;
+  sound: boolean;
   camera: boolean;
 }
 
@@ -64,7 +65,8 @@ export async function watchVoice(workspaceId: string, api: ApiClient): Promise<v
       const wasIn = inOwnCall(workspaceId);
       setPresence(workspaceId, reconcile(rows.map((r) => ({
         id: r.id, userId: Number(r.user_id), channelId: Number(r.channel_id), muted: r.muted === true,
-        deafened: r.deafened === true, sharing: r.sharing ? String(r.sharing) : null, soundOnly: r.sound_only === true, camera: r.camera === true,
+        deafened: r.deafened === true, sharing: r.sharing ? String(r.sharing) : null, soundOnly: r.sound_only === true,
+        sound: r.sound === true || r.sound_only === true, camera: r.camera === true,
       })), { key: "id" }));
       if (wasIn && !inOwnCall(workspaceId)) dropCall("no longer in the server's call list");
       else if (before) announcePeers(before, peersInCall(workspaceId)!);
@@ -974,7 +976,8 @@ async function pushState() {
   try {
     await workspaceApi(current.workspaceId).plugin("voice").call("set-state", {
       muted: muted(), deafened: deafened(), sharing: sharingLabel(screenStream()),
-      sound_only: isSoundOnly(screenStream()), camera: cameraStream() !== null,
+      sound_only: isSoundOnly(screenStream()), sound: (screenStream()?.getAudioTracks().length ?? 0) > 0,
+      camera: cameraStream() !== null,
     });
   } catch (e) {
     console.warn("Voice state not sent:", e);

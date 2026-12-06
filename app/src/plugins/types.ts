@@ -326,6 +326,9 @@ export interface DiskRemoval {
 }
 
 export interface DiskLayout {
+  // How a channel of this type is laid out in its folder and what edits there do, for the folder's AGENTS.md. Plain
+  // sentences of Markdown.
+  about?: string;
   entries(context: DiskContext): DiskEntry[] | Promise<DiskEntry[]>;
   // Added, changed and moved files made into changes of the data. The context's names are those of a fresh
   // `entries` call, so paths map back to rows the same way.
@@ -341,6 +344,8 @@ export interface SkillEnv {
   imageSide: number;
   channelId?: number;
   threadId?: number | null;
+  // The member the agent works for: who asked in chat, or who runs a connected coding agent.
+  askerId?: number;
   // The job the skill runs for: a long skill stops when it is stopped. (A bot can run several jobs at once.)
   signal?: AbortSignal;
 }

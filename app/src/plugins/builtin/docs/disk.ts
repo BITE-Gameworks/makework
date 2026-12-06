@@ -65,6 +65,7 @@ async function layout(context: DiskContext) {
 }
 
 export const docsDisk: DiskLayout = {
+  about: "Each page is `Title.md`, its sub-pages in a `Title/` folder next to it, the images pages show in `_assets/`. Pages edited here are merged into the page's live text; new `.md` files become pages, and moving or renaming a file moves or renames its page.",
   async entries(context) {
     const { assetFolder, pages, fileOf, texts, keptAssets, exportAssets } = await layout(context);
     const result: DiskEntry[] = pages.map((page) => ({ path: fileOf(page), text: texts.get(page.id)! }));

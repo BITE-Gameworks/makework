@@ -154,6 +154,8 @@ export interface ContentSync {
   canUploadToNode?(hash: string, size: number): boolean;
   // The readable folder, or a channel's folder in it (desktop).
   openFolder?(channelId?: number): void;
+  // The name the readable folder is kept under.
+  folderName?(): string;
   // A new upload from this device, counted until a node received all of it (p2p/deliveries.ts).
   expectDelivery?(hash: string, size: number): void;
   // New uploads from this device that no node reached now has all of yet.

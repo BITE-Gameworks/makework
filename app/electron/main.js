@@ -19,6 +19,7 @@ import { startShareAudio, stopShareAudio } from "./shareAudio.js";
 import { build as buildRelease, checkPlan, detectBuild, uploadAsset } from "./release.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
+import { createConnector } from "./connector.js";
 import { setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, hideOnClose, isQuitting, setTrayIcon, setUpBackground, startedHidden } from "./background.js";
@@ -1365,13 +1366,22 @@ ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
 ipcMain.on("lsp:stop", (_event, id) => codeTools.stopServer(id));
+// `workspaceName`: a workspace console, in the workspace's readable folder instead of a channel's run folder.
 ipcMain.handle("term:start", async (event, options) => {
-  const { workspaceId, channelId, command, shell } = options ?? {};
+  const { workspaceId, channelId, command, shell, workspaceName } = options ?? {};
   const run = typeof command === "string" && command.trim();
-  await approvalFor(event).require(["terminal", workspaceId, channelId, shell ?? null, run || null], run
+  const inWorkspace = typeof workspaceName === "string";
+  await approvalFor(event).require(["terminal", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run || null], run
     ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}`, confirm: "Run" }
-    : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open" });
-  return codeTools.startTerminal(event.sender, options ?? {});
+    : inWorkspace
+      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open" }
+      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open" });
+  let folder;
+  if (inWorkspace) {
+    folder = await mirrorBase(workspaceId, workspaceName);
+    await fs.mkdir(folder, { recursive: true });
+  }
+  return codeTools.startTerminal(event.sender, { ...options, folder });
 });
 ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
@@ -1558,6 +1568,47 @@ ipcMain.handle("mirror:open", async (_event, key, workspaceName, inner) => {
   if (!isInside(base, folder)) folder = base;
   await fs.mkdir(folder, { recursive: true });
   return openPath(folder);
+});
+
+// The workspace connector (electron/connector.js): requests go to the page whose coding agent bot serves the
+// workspace, and come back with its answer.
+const connectorRequests = new Map();
+let nextConnectorRequest = 1;
+const connector = createConnector({
+  tokensFile: path.join(app.getPath("userData"), "connector-tokens.json"),
+  port: installed ? 47615 : 47616,
+  version: app.getVersion(),
+  call: (target, workspaceId, kind, payload) => new Promise((resolve, reject) => {
+    if (target.isDestroyed()) return reject(new Error("MakeWork's window is closed."));
+    const id = nextConnectorRequest++;
+    connectorRequests.set(id, { target, resolve, reject });
+    target.send("connector:request", id, workspaceId, kind, payload);
+  }),
+});
+const watchedConnectorPages = new WeakSet();
+ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, instructions) => {
+  const page = event.sender;
+  if (!watchedConnectorPages.has(page)) {
+    watchedConnectorPages.add(page);
+    page.once("destroyed", () => {
+      connector.dropTarget(page);
+      for (const [id, request] of connectorRequests) {
+        if (request.target !== page) continue;
+        connectorRequests.delete(id);
+        request.reject(new Error("MakeWork's window closed."));
+      }
+    });
+  }
+  await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions);
+});
+ipcMain.handle("connector:stop", async (event, workspaceId, workspaceName) =>
+  connector.stop(event.sender, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName))));
+ipcMain.on("connector:answer", (event, id, result, error) => {
+  const request = connectorRequests.get(id);
+  if (!request || request.target !== event.sender) return;
+  connectorRequests.delete(id);
+  if (error) request.reject(new Error(String(error)));
+  else request.resolve(result);
 });
 
 // A git working copy picked in the dialog before.

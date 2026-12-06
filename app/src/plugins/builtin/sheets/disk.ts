@@ -14,6 +14,7 @@ const object = (value: unknown): Record<string, unknown> => {
 };
 
 export const sheetsDisk: DiskLayout = {
+  about: "Each sheet as `Name.csv` (its values) and `.sheets/Name.json`. Read only: edits here are not taken back into the channel.",
   async entries(context: DiskContext): Promise<DiskEntry[]> {
     const workbook = context.rows("sheets", "sheets_sheets").filter((row) => Number(row.channel_id) === context.channel.id)
       .sort((a, b) => Number(a.z) - Number(b.z) || a.id - b.id).map((row) => {

@@ -51,6 +51,16 @@ export async function pushLocal(context: BotContext, name: string, sub = ""): Pr
 }
 
 export const localGitSkills: AgentSkill[] = [{
+  name: "git_local_folder",
+  description: `Where the local copy of a version control channel is on this computer: its folder, for working in it with your own file and shell tools. ${repoArg}`,
+  args: { channel: "string", repo: "string" },
+  permissions: ["read:git"], channelType: "git",
+  async run(context, args) {
+    const { git, folder, where } = await copyOf(context, String(args.channel), subOf(args));
+    const state = await git.status(folder).catch(() => null);
+    return `${where}: ${folder}${state ? ` (on ${state.branch ?? "no branch"}, ${state.files.length} uncommitted ${state.files.length === 1 ? "change" : "changes"})` : ""}`;
+  },
+}, {
   name: "git_changes",
   description: `Shows the uncommitted changes in the local copy of a version control channel (files and what changed) and the latest commit messages, so you can write a fitting commit message. ${repoArg}`,
   args: { channel: "string", repo: "string" },

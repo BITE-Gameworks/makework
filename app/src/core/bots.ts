@@ -277,7 +277,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
         streams: { mic: media.mic ?? null, camera: null, screen: media.screen ?? null },
         row: {
           channel_id: channelId, muted: !media.mic, deafened: false, sharing: media.screen ? media.label ?? "Media" : null,
-          camera: false, sound_only: !!media.screen && !picture,
+          camera: false, sound_only: !!media.screen && !picture, sound: !!media.screen && media.screen.getAudioTracks().length > 0,
         },
       });
       inCall = channelId;

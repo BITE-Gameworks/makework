@@ -17,10 +17,12 @@ export interface Location {
   channelId: number | null;
   peer?: string;
   // A page of the workspace's own, shown in place of a channel (channelId is null).
-  page?: "overview";
+  page?: WorkspacePage;
   // An object in the channel that a followed link points at; a new object each time.
   target?: { kind: string; id: number | string };
 }
+
+export type WorkspacePage = "overview" | "console";
 
 export interface Tab {
   id: number;
@@ -96,13 +98,16 @@ export function openWorkspace(workspaceId: string): void {
   openChannel(workspaceId, lastChannel.get(workspaceId) ?? null);
 }
 
-export const overviewOpen = (workspaceId: string) => current()?.workspaceId === workspaceId && current()?.page === "overview";
+export const pageOpen = (workspaceId: string, page: WorkspacePage) => current()?.workspaceId === workspaceId && current()?.page === page;
+export const overviewOpen = (workspaceId: string) => pageOpen(workspaceId, "overview");
 
-// The workspace's overview, or with it open back to the channel last open there.
-export function toggleOverview(workspaceId: string): void {
-  if (overviewOpen(workspaceId)) return openWorkspace(workspaceId);
-  updateActive((t) => ({ ...t, stack: [...t.stack.slice(0, t.index + 1), { workspaceId, channelId: null, page: "overview" }], index: t.index + 1 }));
+// A page of the workspace (its overview, its console), or with it open back to the channel last open there.
+export function togglePage(workspaceId: string, page: WorkspacePage): void {
+  if (pageOpen(workspaceId, page)) return openWorkspace(workspaceId);
+  updateActive((t) => ({ ...t, stack: [...t.stack.slice(0, t.index + 1), { workspaceId, channelId: null, page }], index: t.index + 1 }));
 }
+
+export const toggleOverview = (workspaceId: string) => togglePage(workspaceId, "overview");
 
 let lastPeer: string | undefined;
 

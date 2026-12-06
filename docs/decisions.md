@@ -415,3 +415,14 @@ password with `sudo -v` first and waits for Enter before the window closes, afte
 terminal, over SSH or with `--yes`, it works as before. Rejected: a `.desktop` launcher (its command needs an absolute
 path, and GNOME asks to trust it before it runs), and a graphical dialog with zenity or kdialog and pkexec (not
 installed everywhere, and the questions and the service's log on failure still need a terminal).
+
+## 0046 Coding agents work in a workspace as a bot, through a local MCP server
+
+A coding agent such as Claude Code, run in a workspace's readable folder (the workspace console), reaches the channels
+that have no files (chat, tasks, git) through the workspace connector: a local MCP server in the desktop app's main
+process (`electron/connector.js`, streamable HTTP on 127.0.0.1 with JSON answers), entered in the folder's `.mcp.json`
+with a token per workspace. It acts as a Coding agent bot hosted by that device, whose tools are the agent skills its
+permissions allow (`agents/connector.ts`), so members see its work as the bot's and those who manage bots limit what it
+may do. Rejected: acting as the member's own account (no setup, but nothing limits it and nobody can tell its work
+apart), and a stdio server the agent starts itself (it would need its own copy of the workspace and the member's keys,
+where the running app already has both).

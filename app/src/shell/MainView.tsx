@@ -1,6 +1,6 @@
-import { For, Show, createEffect, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, on, onCleanup } from "solid-js";
 import { Transition } from "solid-transition-group";
-import { current, savedLocation, workspaceDirection } from "../core/navigation";
+import { current, savedLocation, workspaceDirection, type WorkspacePage } from "../core/navigation";
 import { createViewSwap, slideEnter, slideExit, waitingSlides } from "../ui/transitions";
 import { channelType, loaderFor } from "../core/channelTypes";
 import { isPopout } from "../core/popout";
@@ -10,6 +10,7 @@ import { bootStatus, narrow, setSidePanel } from "../core/ui";
 import { SwitcherList } from "./QuickSwitcher";
 import LoadingView, { connectingNote } from "./LoadingView";
 import OverviewView from "../overview/OverviewView";
+import ConsoleView from "./ConsoleView";
 import NothingToShow from "./NothingToShow";
 import { isServerless } from "../core/serverless";
 import ChannelHost from "../plugins/ChannelHost";
@@ -116,11 +117,12 @@ export default function MainView() {
 
 // A workspace's own page, or nothing open.
 function NoChannel() {
-  const overviewOf = () => (current()?.page === "overview" && workspaces.byId[current()!.workspaceId] ? current()!.workspaceId : undefined);
+  const pageOf = (page: WorkspacePage) => (current()?.page === page && workspaces.byId[current()!.workspaceId] ? current()!.workspaceId : undefined);
   return (
-    <Show when={overviewOf()} fallback={<EmptyState />} keyed>
-      {(workspaceId) => <OverviewView workspaceId={workspaceId} />}
-    </Show>
+    <Switch fallback={<EmptyState />}>
+      <Match when={pageOf("overview")} keyed>{(workspaceId) => <OverviewView workspaceId={workspaceId} />}</Match>
+      <Match when={pageOf("console")} keyed>{(workspaceId) => <ConsoleView workspaceId={workspaceId} />}</Match>
+    </Switch>
   );
 }
 

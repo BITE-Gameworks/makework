@@ -6,7 +6,8 @@ import { channelType } from "../core/channelTypes";
 import { openLink, searchLinks } from "../core/links";
 import { holdsWords, memberMatches, parseSearch, isEmptySearch } from "../core/searchQuery";
 import { member, memberListVisible } from "../core/members";
-import { canGoBack, canGoForward, closedTabCount, current, goBack, goForward, openChannel, openConversation, openInNewTab, overviewOpen, recentPlaces, reopenClosedTab, toggleOverview } from "../core/navigation";
+import { canGoBack, canGoForward, closedTabCount, current, goBack, goForward, openChannel, openConversation, openInNewTab, overviewOpen, pageOpen, recentPlaces, reopenClosedTab, toggleOverview, togglePage } from "../core/navigation";
+import { desktop } from "../core/desktop";
 import { quickSwitcherOpen, setQuickSwitcherOpen } from "../core/quickSwitcher";
 import { relativeTime } from "../core/time";
 import { appSettings, closeOverlays, narrow, showOverlay, workspacePage, type Overlay } from "../core/ui";
@@ -145,6 +146,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
       command("Settings", "settings", () => showOverlay(appSettings())),
       ...(id ? [
         ...(overviewOpen(id) ? [] : [command("Workspace overview", "overview", () => toggleOverview(id))]),
+        ...(desktop?.code && !pageOpen(id, "console") ? [command("Workspace console", "terminal", () => togglePage(id, "console"))] : []),
         command("Workspace settings", "admin", () => showOverlay(workspacePage(id))),
         { ...command("Workspace members", "profile", () => showOverlay(workspacePage(id, "profile"))), detail: "Your workspace profile" },
       ] : []),

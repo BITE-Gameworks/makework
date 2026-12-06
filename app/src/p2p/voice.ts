@@ -61,11 +61,17 @@ const stuckNegotiationMs = 10_000;
 // `replaces`: the sender's peer id before its app crashed or was killed (it never said bye): the receivers drop that
 // one at once, in the call and in the mesh (`gone`), instead of waiting for its connection to time out. Only a peer of
 // the same member is dropped.
-type Guest = { userId: number; row: Omit<JsonRow, "id">; node?: boolean };
+// `sound`: the sender shares sound. It travels beside the row, not in it, because older apps refuse a row with a
+// column they don't know.
+type Guest = { userId: number; row: Omit<JsonRow, "id">; node?: boolean; sound?: boolean };
 type Presence = {
   userId: number; row: Omit<JsonRow, "id"> | null; refreshMs?: number; node?: boolean; resend?: MediaKind[]; revision?: number;
-  seen?: number; guests?: Guest[]; watching?: string[]; replaces?: string;
+  seen?: number; guests?: Guest[]; watching?: string[]; replaces?: string; sound?: boolean;
 };
+
+type Row = Omit<JsonRow, "id">;
+const wireRow = ({ sound, ...row }: Row): { row: Row; sound?: true } => (sound === true ? { row, sound } : { row });
+const storedRow = (row: Row | null, sound: unknown): Row | null => (row ? { ...row, sound: sound === true } : null);
 type Picture = "screen" | "camera";
 
 const guestMark = "#";
@@ -377,12 +383,14 @@ export class VoiceLink implements MediaLink {
     const [row] = this.backend.data("voice").select(table, { user_id: this.userId });
     const node = this.sfuMode();
     const { id: _id, ...rest } = row ?? {};
-    const own: Presence = { userId: this.userId, row: row ? rest : null, refreshMs: presenceRefreshMs, node, watching: [...this.viewing] };
+    const wire = wireRow(rest);
+    const own: Presence = { userId: this.userId, row: row ? wire.row : null, refreshMs: presenceRefreshMs, node, watching: [...this.viewing] };
+    if (row && wire.sound) own.sound = wire.sound;
     const replaces = this.replaces();
     if (replaces) own.replaces = replaces;
     if (this.guests.size) {
       const node = this.guestsOnNode();
-      own.guests = [...this.guests].map(([userId, guest]) => ({ userId, row: guest.row, node }));
+      own.guests = [...this.guests].map(([userId, guest]) => ({ userId, ...wireRow(guest.row), node }));
     }
     const text = JSON.stringify(own);
     if (text !== this.ownText) {
@@ -445,7 +453,7 @@ export class VoiceLink implements MediaLink {
     // (the old one's row would keep the member in it), after when it is (the member stays, no leave and join sounds).
     const replaced = this.replacedBy(peerId, presence);
     if (replaced && !presence.row) this.dropReplaced(replaced, peerId);
-    const routed = this.takePresence(peerId, presence);
+    const routed = this.takePresence(peerId, { ...presence, row: storedRow(presence.row, presence.sound) });
     if (replaced && presence.row) this.dropReplaced(replaced, peerId);
     if ((returning || watching) && !routed) this.route();
     if (Array.isArray(presence.resend)) this.resendTo(peerId, presence.resend);
@@ -568,7 +576,7 @@ export class VoiceLink implements MediaLink {
       if (!guest || !Number.isSafeInteger(guest.userId) || !guest.row || !this.hostsBot(presence.userId, guest.userId)) continue;
       listed.add(guest.userId);
       this.takePresence(guestKey(peerId, guest.userId), {
-        userId: guest.userId, row: guest.row, refreshMs: presence.refreshMs, node: guest.node === true,
+        userId: guest.userId, row: storedRow(guest.row, guest.sound), refreshMs: presence.refreshMs, node: guest.node === true,
       });
     }
     for (const [key, userId] of [...this.peerUsers])
