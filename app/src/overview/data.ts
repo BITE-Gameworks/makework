@@ -79,6 +79,8 @@ async function summarize(workspaceId: string, channel: Channel, tables: Tables, 
 }
 
 const settleMs = 2000;
+// Reading is work on this thread: the window gets its turn after this much of it.
+const sliceMs = 12;
 // Watch parties belong to voice channels.
 const typeOfPlugin = (plugin: string) => (plugin === "watch" ? "voice" : plugin);
 
@@ -107,6 +109,7 @@ export function createSummaries(workspaceId: string) {
       const plugins = new Set(channels().filter((c) => types.has(c.type)).map((c) => linkContext(workspaceId, c).api.name));
       const times = changeTimes(workspaceLedger(workspaceId)?.log() ?? [], plugins);
       const next = new Map(summaries());
+      let sliceStart = performance.now();
       for (const { id, type } of channels().map((c) => ({ id: c.id, type: c.type }))) {
         const channel = types.has(type) && findChannel(workspaceId, id);
         if (!channel) continue;
@@ -116,9 +119,10 @@ export function createSummaries(workspaceId: string) {
           console.warn(`Overview of channel '${channel.name}' not read:`, e);
         }
         setDone((n) => n + 1);
-        // Reading is work on this thread: the window gets its turn between channels.
+        if (performance.now() - sliceStart < sliceMs) continue;
         await new Promise((resolve) => setTimeout(resolve));
         if (closed) return;
+        sliceStart = performance.now();
       }
       setSummaries(visible(next));
       setReady(true);
