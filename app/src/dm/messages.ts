@@ -306,6 +306,15 @@ async function applyChange(peer: string, from: string, at: number, change: Chang
   await dbPut("messages", next, key);
   tellViews(next);
   if (state.messages[peer]) setState("messages", peer, (m) => m.id === change.of, reconcile(next));
+  const c = conversation(peer);
+  if (c && !("react" in change) && change.at >= c.lastAt) await refreshPreview(peer);
+}
+
+// The conversation list shows the newest message that is still there.
+async function refreshPreview(peer: string): Promise<void> {
+  const stored = await dbGetRange<DmMessage>("messages", prefixRange(`${me!.id}:${peer}`));
+  const last = stored.findLast((m) => !m.deleted);
+  updateConversation(peer, { lastText: last ? preview(last) : "" });
 }
 
 // Scheduled private messages wait sealed on the user server, which hands them over at their time, also while this
