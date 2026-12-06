@@ -110,6 +110,7 @@
       "electron/mediaSource.js",
       "electron/videoTools.js",
       "electron/codeTools.js",
+      "electron/connector.js",
       "electron/commandApproval.js",
       "electron/lspInstall.js",
       "electron/adblock.js",

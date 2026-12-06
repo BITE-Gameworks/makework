@@ -261,6 +261,11 @@ jobs:
         with:
           path: packages
           merge-multiple: true
+      # An artifact of files from more than one folder keeps their folders (the node's), and a release takes files only.
+      - name: Files only
+        run: |
+          find packages -mindepth 2 -type f -exec mv -t packages {} +
+          find packages -mindepth 1 -type d -empty -delete
       # The update check reads this from makework.dev/download, so it goes up with the files it announces.
       - name: Version file for the download page
         run: echo "{\"version\":\"${GITHUB_REF_NAME#v}\"}" > packages/latest.json
