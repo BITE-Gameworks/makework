@@ -335,3 +335,94 @@ fill takes part with its stroke's area; Paper.js can't outline strokes, so `stro
 path (dashes, caps and inside or outside strokes included), which makes those results dense point paths. Dashed
 strokes and round or square caps are kept on strokes (`dash`, `cap`). Polygons and stars are built from their point
 count. Instances show their component when it was copied along, and per-character text styles take the layer's own.
+
+## 0040 Nodes wait longer for ICE consent answers (werift bundled with a change)
+
+werift, the node's WebRTC, checks every 4 to 6 s that each peer still wants its packets (ICE consent, RFC 7675) and
+fails a connection after 30 s without an answer in time. It waited only max(500 ms, 2 x RTT + 200 ms) per answer,
+with the RTT of the idle link when the connection formed, and that RTT changed only with answers in time. A long
+upload that fills the node's downlink (or uplink) makes every answer late, so every member connected before it was
+dropped about 30 s in, all at once, and joined again (`tests/vendor/weriftLoad.test.ts`, "node-downlink"; with the
+uploader's own uplink full, only the uploader). Now the node waits up to 4 s, just under the shortest time to the next
+check, which cancels the last: slow answers count, and a peer that is really gone still fails after 30 s. werift has
+no option for it, so the node build bundles werift and changes the two waits (`app/vite.werift.ts`, failing the build
+if the code isn't found, like `nodeAnnounces`), and the tests load werift through the same change. Rejected: a copy of
+werift in `app/vendor` like Trystero's core (20,000 lines to compare at every update for two numbers), a smaller
+receive window so uploads queue less (caps each uploader at window / RTT), and keeping the node's connections alive
+from the app (consent failing is inside werift's ICE, which closes the connection).
+
+## 0041 The Nodes globe's surface is a map on a sphere (WebGL2)
+
+The Nodes page's globe drew the land as polygons flattened onto a 2D canvas each frame: points behind the globe were
+pushed onto its edge and joined by straight lines, so a coastline ring partly behind it could cut across the disk or
+turn its winding, and the fill painted the sea as land or left holes, changing as it turned (45° from the north
+showed it well). Now a WebGL2 shader draws the sphere (`app/src/shell/globeSurface.ts`): for each pixel of the disk it
+finds the point of the sphere under it, turns it into longitude and latitude and reads an equirectangular map of the
+land there, made once from the same `land-110m` data. The map holds coverage only and the shader colors it, so the
+theme's colors still apply; the graticule is worked out in the shader. Points, lines and labels stay on a 2D canvas
+over it, placed by d3's projection, which turns the same way (`tests/shell/globeSurface.test.ts`). Without WebGL2 the
+globe is a plain disk. Rejected: d3's `geoPath` with its clipping (about 7 ms a frame), the same per pixel on the CPU
+(15 to 25 ms a frame at 560 px), and a fixed picture of the Earth (doesn't follow the theme).
+
+## 0042 Windows share their running transfers
+
+Each window of the app runs the transfers started in it (0009): the copy into the content store before a post
+(`core/uploads.ts`) and the sends to the nodes and members after it (`p2p/content.ts`). A tab popped out while its
+upload ran showed no progress in its view window, and a bar stuck at "Uploading to the node" until the window's next
+check with the nodes, up to 15 s after the upload was done. Now every window tells the others over a `BroadcastChannel`
+what it is copying in and sending, and how far a node got (`core/windowTransfers.ts`), and cards show the furthest of
+all windows. New uploads, deliveries, holds and "finished" marks go to every window as they happen, and a cancel goes
+to the window that runs the transfer, which decides how (a send to a member just ends, one to a node is held back). A
+window sends its state again every 5 s while it has any, and the others forget one they haven't heard from in 15 s, so
+a crashed window leaves no card behind. Downloads aren't shared. Rejected: running uploads in Electron's main process
+(a large change, and nothing for browser tabs), and reading the localStorage the windows already share (written at
+most once a second, and only for what quitting needs to know).
+
+## 0043 The node's Linux download carries its runtime and a call worker built for old glibc
+
+A node used to need Node.js 22 (most server distributions ship 18) and an `npm install` on its computer, whose
+mediasoup install script downloads the call worker from mediasoup's releases. That prebuilt needs glibc 2.38, so calls
+through a node failed on Debian 12, Ubuntu 22.04 and RHEL 9. Now `makework-node-linux-x64.tar.gz` and
+`-linux-arm64.tar.gz` hold everything (`app/scripts/pack-node.mjs`): the bundle, its packages installed at the
+lockfile's versions without install scripts, a worker built from that mediasoup in a manylinux_2_28 container
+(`app/scripts/mediasoup-worker.sh`, glibc 2.28 like Node.js itself), and Node.js (the newest release of one LTS major,
+checked against nodejs.org's SHA-256 sums, so each release brings its fixes). `install.sh` runs it as a systemd service
+under its own user, with the start options in `/etc/makework-node/options` and the data in `/var/lib/makework-node`.
+`makework-node.tar.gz` stays for other systems. Rejected: bundling mediasoup into `makework-node.mjs` (it finds its
+worker with `require.resolve` and `__dirname` when loaded, which an ES module bundle doesn't have), mediasoup's
+prebuilt worker (glibc 2.38), a worker built on an ordinary Debian or Ubuntu image (each sets its own glibc as the
+floor), and a single executable made with Node's SEA (mediasoup's worker is a separate program either way).
+
+## 0044 Leaving a workspace counts for the account, and dev builds don't write account data
+
+The account's workspace list on the user server marks a left workspace instead of dropping it. Devices that already had
+the workspace ignored the mark, so it stayed there, and a leave the list missed (offline, the app closed) brought it back.
+
+- A leave is kept on the device until the list has it, and recorded before the workspace closes.
+- A device that still has a workspace left elsewhere removes it when it holds no data for it. With data it asks first,
+  because it may hold the last copy: leave, leave and delete the data, or keep it.
+- Devices read the list at start, on focus and every few minutes, so joins and leaves arrive while the app is open.
+- Explore MakeWork is claimed in the same list (`explore`), so an account gets it once, not once per device.
+- A dev build (`core/devBuild.ts`) runs beside the installed app on the same account. It reads the list and the synced
+  preferences and never writes them. What it changes inside a shared workspace is still an ordinary signed change.
+
+## 0045 The node installer opens a terminal when started without one
+
+`install.sh` asks for the sudo password and a few questions, and prints the node's code at the end. Opened from a file
+manager it had no terminal: sudo couldn't ask for the password, so nothing happened and nothing said why. Now, started
+without a terminal in a desktop session, it runs again in a terminal window with `--keep-open`, which asks for the
+password with `sudo -v` first and waits for Enter before the window closes, after the code or an error. Run from a
+terminal, over SSH or with `--yes`, it works as before. Rejected: a `.desktop` launcher (its command needs an absolute
+path, and GNOME asks to trust it before it runs), and a graphical dialog with zenity or kdialog and pkexec (not
+installed everywhere, and the questions and the service's log on failure still need a terminal).
+
+## 0046 Coding agents work in a workspace as a bot, through a local MCP server
+
+A coding agent such as Claude Code, run in a workspace's readable folder (the workspace console), reaches the channels
+that have no files (chat, tasks, git) through the workspace connector: a local MCP server in the desktop app's main
+process (`electron/connector.js`, streamable HTTP on 127.0.0.1 with JSON answers), entered in the folder's `.mcp.json`
+with a token per workspace. It acts as a Coding agent bot hosted by that device, whose tools are the agent skills its
+permissions allow (`agents/connector.ts`), so members see its work as the bot's and those who manage bots limit what it
+may do. Rejected: acting as the member's own account (no setup, but nothing limits it and nobody can tell its work
+apart), and a stdio server the agent starts itself (it would need its own copy of the workspace and the member's keys,
+where the running app already has both).

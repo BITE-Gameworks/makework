@@ -4,6 +4,7 @@ import { docsSkills, docsIndex } from "./agentSkills";
 import { docsDisk } from "./disk";
 import DocsView from "./DocsView";
 import { listPages } from "./data";
+import { docsOverview } from "./overview";
 
 export const docsPlugin: ClientPlugin = {
   manifest: {
@@ -17,6 +18,7 @@ export const docsPlugin: ClientPlugin = {
   agentSkills: { docs: [...docsSkills] },
   agentIndex: { docs: docsIndex },
   channelViews: { docs: solidView(DocsView) },
+  overview: { docs: docsOverview },
   disk: { docs: docsDisk },
   links: {
     docs: {

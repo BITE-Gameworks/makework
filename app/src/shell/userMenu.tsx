@@ -1,12 +1,12 @@
 import { copyText } from "../core/clipboard";
-import { For, Show, createResource, onCleanup } from "solid-js";
+import { For, Show, createMemo, createResource, onCleanup } from "solid-js";
 import { currentId, member, myId } from "../core/members";
 import { can, canModerate, isMuted, roleTablesOf, rolesOf, workspaceOwner, setMuted, standingOf } from "../core/roles";
 import { openChannel } from "../core/navigation";
 import { channelLabel, findChannel, workspaceApi, workspaces } from "../core/workspaces";
 import { channelType } from "../core/channelTypes";
 import { canSee, ruleSource, type VisibilityTarget } from "../p2p/visibility";
-import { openSettings, workspacePage, setBotFocus, setSidePanel, showOverlay } from "../core/ui";
+import { closeOverlays, openSettings, workspacePage, setBotFocus, setSidePanel, showOverlay } from "../core/ui";
 import { botTypes } from "../plugins/registry";
 import { BotRow } from "./BotCard";
 import { Icon } from "../theme/icons";
@@ -25,11 +25,19 @@ import VolumeSlider from "../voice/VolumeSlider";
 import { handleOf } from "../core/userServer";
 import { accountIdOf } from "../core/serverless";
 import { showNotice } from "../core/notices";
-import { isBlockedMember } from "../dm/friends";
+import { isBlocked, isBlockedMember } from "../dm/friends";
+import { messageAccount, messagesBlocked } from "../dm/messages";
+import { kickDurations, voiceKicks } from "../voice/kick";
+import { formatWhen } from "../core/time";
 import type { MuteKind } from "../p2p/permissions";
 import { userMessage } from "../api/client";
 import { ConfirmItem } from "./channelMenu";
 import { personEntries } from "./personEntries";
+
+// A member's profile in the side panel, the same one wherever it is opened.
+export const profilePanel = (workspaceId: string, userId: number) => ({
+  key: `profile:${workspaceId}:${userId}`, title: "Profile", render: () => <UserProfile workspaceId={workspaceId} userId={userId} />,
+});
 
 // Right-click menu of a member, wherever they are shown.
 export function userMenu(workspaceId: string, userId: number): MenuEntry[] {
@@ -41,7 +49,7 @@ export function userMenu(workspaceId: string, userId: number): MenuEntry[] {
   return [
     {
       label: "Profile", icon: "profile",
-      action: () => setSidePanel({ title: "Profile", render: () => <UserProfile workspaceId={workspaceId} userId={userId} /> }),
+      action: () => setSidePanel(profilePanel(workspaceId, userId)),
     },
     ...(voiceChannel ? [{ label: `Go to ${voiceChannel.name}`, icon: "channel-voice", action: () => openChannel(workspaceId, voiceChannel.id) }] : []),
     ...(voiceChannel && userId !== myId(workspaceId) ? [
@@ -81,11 +89,12 @@ function botUserMenu(workspaceId: string, userId: number, who: ReturnType<typeof
   const voice = voiceChannelOf(workspaceId, userId);
   const voiceChannel = voice === null ? undefined : findChannel(workspaceId, voice);
   return [
-    { label: "Profile", icon: "profile", action: () => setSidePanel({ title: "Profile", render: () => <UserProfile workspaceId={workspaceId} userId={userId} /> }) },
+    { label: "Profile", icon: "profile", action: () => setSidePanel(profilePanel(workspaceId, userId)) },
     ...(voiceChannel ? [
       { label: `Go to ${voiceChannel.name}`, icon: "channel-voice", action: () => openChannel(workspaceId, voiceChannel.id) },
       "separator" as const,
       ...volumeEntries(userId),
+      ...voiceKickEntries(workspaceId, userId),
       "separator" as const,
     ] : []),
     ...(manage ? [
@@ -116,7 +125,7 @@ function relationEntries(workspaceId: string, userId: number): MenuEntry[] {
   return id ? ["separator", ...personEntries(id, member(workspaceId, userId).displayName)] : [];
 }
 
-// Moderators: mute in calls or in chat, until unmuted.
+// Moderators: kick from the call they are in for a while, and mute in calls or in chat until unmuted.
 function moderationEntries(workspaceId: string, userId: number): MenuEntry[] {
   if (!canModerate(workspaceId, userId, "mute_members")) return [];
   const toggle = (kind: MuteKind) => {
@@ -125,9 +134,31 @@ function moderationEntries(workspaceId: string, userId: number): MenuEntry[] {
       showNotice(on ? "Not muted" : "Not unmuted", userMessage(e)));
   };
   return ["separator",
+    ...voiceKickEntries(workspaceId, userId),
     { label: isMuted(workspaceId, userId, "voice") ? "Unmute in calls" : "Mute in calls", icon: "mic-off", action: toggle("voice") },
     { label: isMuted(workspaceId, userId, "chat") ? "Unmute in chat" : "Mute in chat", icon: "comment", action: toggle("chat") },
   ];
+}
+
+function voiceKickEntries(workspaceId: string, userId: number): MenuEntry[] {
+  const kicks = voiceKicks(workspaceId);
+  if (!kicks || !canModerate(workspaceId, userId, "mute_members")) return [];
+  const channelId = voiceChannelOf(workspaceId, userId);
+  const channel = channelId === null ? undefined : findChannel(workspaceId, channelId);
+  const entries: MenuEntry[] = kicks.of(userId).flatMap((kick) => {
+    const from = findChannel(workspaceId, kick.channel);
+    return from ? [{
+      label: `Let back into ${from.name} (kicked until ${formatWhen(kick.until)})`, icon: "undo",
+      action: () => void kicks.lift(userId, kick.channel).catch((e) => showNotice("Still kicked", userMessage(e))),
+    }] : [];
+  });
+  if (channel) entries.unshift({
+    label: "Kick from voice channel for", icon: "sign-out",
+    items: kickDurations.map(({ label, ms }) => ({
+      label, danger: true, action: () => void kicks.kick(userId, channel.id, ms).catch((e) => showNotice("Not kicked", userMessage(e))),
+    })),
+  });
+  return entries;
 }
 
 // Managers: give this member their own view or edit rule on a category or channel (shell/VisibilityPanel.tsx
@@ -203,6 +234,11 @@ function UserProfile(props: { workspaceId: string; userId: number }) {
   const mine = () => props.userId === myId(props.workspaceId);
   const owner = () => standingOf(props.workspaceId, props.userId).owner;
   const roles = () => rolesOf(props.workspaceId, props.userId);
+  const account = createMemo(() => (mine() || who().bot ? null : accountIdOf(props.workspaceId, props.userId)));
+  const message = () => void messageAccount(account()!).then(() => {
+    closeOverlays();
+    setSidePanel(null);
+  }, (e) => showNotice("Conversation not opened", userMessage(e)));
   const version = () => mine() ? appVersion : peerVersionOf(props.workspaceId, props.userId);
   const voice = () => {
     const id = voiceChannelOf(props.workspaceId, props.userId);
@@ -227,6 +263,12 @@ function UserProfile(props: { workspaceId: string; userId: number }) {
           <button class="mw-button mw-box" onClick={() => showOverlay(workspacePage(props.workspaceId, "profile"))}>
             <Icon name="settings" /> Workspace profile
           </button>
+        </InfoActions>
+      </Show>
+
+      <Show when={account() && !isBlocked(account()!) && !messagesBlocked()}>
+        <InfoActions>
+          <button class="mw-button primary mw-box" onClick={message}><Icon name="messages" /> Message</button>
         </InfoActions>
       </Show>
 

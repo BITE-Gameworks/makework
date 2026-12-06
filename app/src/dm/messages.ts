@@ -10,7 +10,7 @@
 // (dm/windows.ts).
 import { batch, createEffect, createRoot, createSignal, getOwner, runWithOwner } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
-import { account, accountAgreementKey, accountKey } from "../core/account";
+import { account, accountAgreementKey, accountKey, missingKeyAdvice } from "../core/account";
 import { markPresent, refHash } from "../core/content";
 import { dbGet, dbGetRange, dbDeleteRange, dbPut, prefixRange } from "../core/db";
 import { base64url } from "../core/identity";
@@ -156,12 +156,10 @@ export function startMessages(): void {
     return;
   }
   if (!agreementKey) {
-    setBlocked(signed.hasPassword
-      ? "Sign out and sign in again with your password to use private messages on this computer."
-      : signed.inDrive
-        ? "Sign out and continue with Google again to use private messages on this computer."
-        // Its key was never readable, so the message key can't be made from it.
-        : "This account was made before Google accounts were kept in Google Drive, so it can't use private messages.");
+    const advice = missingKeyAdvice();
+    setBlocked(advice
+      ? `${advice} to use private messages on this computer.`
+      : "This account was made before Google accounts were kept in Google Drive, so it can't use private messages.");
     return;
   }
   me = { id: signed.id, signer: { id: signed.id, key: accountKey() }, agreementKey };
@@ -198,6 +196,16 @@ export async function startConversation(query: string): Promise<void> {
   const found = await findPerson(query, me.signer);
   if (found.id === me.id) throw new Error("That's you.");
   openWith(found);
+}
+
+// Opens the conversation with an account known by its id (a workspace's member).
+export async function messageAccount(id: string): Promise<void> {
+  if (blocked()) throw new Error(blocked()!);
+  const known = conversation(id);
+  const person = known ? null : await findAccount({ id });
+  if (known) openConversation(id);
+  else if (person) openWith(person);
+  else throw new Error("This account can't be found on your user server.");
 }
 
 export function openWith(person: PublicAccount): void {
@@ -298,6 +306,15 @@ async function applyChange(peer: string, from: string, at: number, change: Chang
   await dbPut("messages", next, key);
   tellViews(next);
   if (state.messages[peer]) setState("messages", peer, (m) => m.id === change.of, reconcile(next));
+  const c = conversation(peer);
+  if (c && !("react" in change) && change.at >= c.lastAt) await refreshPreview(peer);
+}
+
+// The conversation list shows the newest message that is still there.
+async function refreshPreview(peer: string): Promise<void> {
+  const stored = await dbGetRange<DmMessage>("messages", prefixRange(`${me!.id}:${peer}`));
+  const last = stored.findLast((m) => !m.deleted);
+  updateConversation(peer, { lastText: last ? preview(last) : "" });
 }
 
 // Scheduled private messages wait sealed on the user server, which hands them over at their time, also while this

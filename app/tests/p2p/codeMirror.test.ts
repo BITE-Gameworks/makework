@@ -45,7 +45,7 @@ describe("code channel in the readable folder", () => {
     const calls = mocks.apply.mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     const entries = calls.at(-1)![2] as { path: string[] }[];
-    expect(entries.map((e) => e.path.at(-1)).sort()).toEqual(["Test.cs", "empty.txt"]);
+    expect(entries.filter((e) => e.path[0] === "channels").map((e) => e.path.at(-1)).sort()).toEqual(["Test.cs", "empty.txt"]);
     link.close();
   });
 });

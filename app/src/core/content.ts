@@ -9,6 +9,7 @@
 import { createStore } from "solid-js/store";
 import { dbDelete, dbDeleteRange, dbGet, dbHas, prefixRange } from "./db";
 import { desktop } from "./desktop";
+import { transferShare } from "./windowTransfers";
 
 const prefix = "mwc:";
 
@@ -153,6 +154,8 @@ export interface ContentSync {
   canUploadToNode?(hash: string, size: number): boolean;
   // The readable folder, or a channel's folder in it (desktop).
   openFolder?(channelId?: number): void;
+  // The name the readable folder is kept under.
+  folderName?(): string;
   // A new upload from this device, counted until a node received all of it (p2p/deliveries.ts).
   expectDelivery?(hash: string, size: number): void;
   // New uploads from this device that no node reached now has all of yet.
@@ -255,7 +258,17 @@ const finishedText: Record<Finished, string> = { uploaded: "Uploaded", sent: "Se
 const [finished, setFinished] = createStore<Record<string, Finished | undefined>>({});
 const finishedTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+// Shown in every window of the app (core/windowTransfers.ts).
 export function markFinished(hash: string, kind: Finished): void {
+  showFinished(hash, kind);
+  transferShare().announce({ kind: "finished", hash, finished: kind });
+}
+
+transferShare().onEvent((event) => {
+  if (event.kind === "finished" && Object.hasOwn(finishedText, event.finished)) showFinished(event.hash, event.finished);
+});
+
+function showFinished(hash: string, kind: Finished): void {
   clearTimeout(finishedTimers.get(hash));
   setFinished(hash, kind);
   finishedTimers.set(hash, setTimeout(() => {

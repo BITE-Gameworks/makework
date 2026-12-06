@@ -1,6 +1,6 @@
-import { For, Show, createEffect, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, on, onCleanup } from "solid-js";
 import { Transition } from "solid-transition-group";
-import { current, savedLocation, workspaceDirection } from "../core/navigation";
+import { current, savedLocation, workspaceDirection, type WorkspacePage } from "../core/navigation";
 import { createViewSwap, slideEnter, slideExit, waitingSlides } from "../ui/transitions";
 import { channelType, loaderFor } from "../core/channelTypes";
 import { isPopout } from "../core/popout";
@@ -9,6 +9,8 @@ import ChannelDetails from "./ChannelDetails";
 import { bootStatus, narrow, setSidePanel } from "../core/ui";
 import { SwitcherList } from "./QuickSwitcher";
 import LoadingView, { connectingNote } from "./LoadingView";
+import OverviewView from "../overview/OverviewView";
+import ConsoleView from "./ConsoleView";
 import NothingToShow from "./NothingToShow";
 import { isServerless } from "../core/serverless";
 import ChannelHost from "../plugins/ChannelHost";
@@ -67,7 +69,7 @@ export default function MainView() {
       <Show when={status() === null} fallback={<LoadingView status={status()!} kind={loaderFor(openingType())} />}>
         <Transition mode="outin" onEnter={flow.enter} onExit={flow.exit}>
           <Show when={!showingMessages()} fallback={<MessagesView />}>
-          <Show when={channel()} fallback={<EmptyState />} keyed>
+          <Show when={channel()} fallback={<NoChannel />} keyed>
             {(c) => (
               <Show when={!keepsAlive(c.type)}>
                 <ChannelHost workspaceId={current()!.workspaceId} channel={c}
@@ -110,6 +112,17 @@ export default function MainView() {
         }}
       </For>
     </main>
+  );
+}
+
+// A workspace's own page, or nothing open.
+function NoChannel() {
+  const pageOf = (page: WorkspacePage) => (current()?.page === page && workspaces.byId[current()!.workspaceId] ? current()!.workspaceId : undefined);
+  return (
+    <Switch fallback={<EmptyState />}>
+      <Match when={pageOf("overview")} keyed>{(workspaceId) => <OverviewView workspaceId={workspaceId} />}</Match>
+      <Match when={pageOf("console")} keyed>{(workspaceId) => <ConsoleView workspaceId={workspaceId} />}</Match>
+    </Switch>
   );
 }
 

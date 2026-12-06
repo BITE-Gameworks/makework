@@ -625,6 +625,21 @@ describe("admission", () => {
     return { ...m, update: () => copy(host, m) };
   }
 
+  it("gives another device of the same account the data, with no other member online", async () => {
+    const network = new Network();
+    const { workspaceId, host, owner } = await workspace();
+    start(network, "desktop", host, workspaceId, "secret");
+    const phone = await open(workspaceId, { ...owner, replica: crypto.randomUUID() });
+    start(network, "phone", phone, workspaceId, "secret", { member: false });
+    expect(await until(() => phone.ledger.owner !== null)).toBe(true);
+    expect((await phone.chat.read("chat_messages")).map((m) => m.body)).toEqual(["hello"]);
+
+    await phone.chat.call("post-message", { channel_id: 1, body: "from the phone" });
+    await phone.ledger.flush();
+    expect(await until(() => host.ledger.log().length === phone.ledger.log().length)).toBe(true);
+    expect((await host.chat.read("chat_messages")).map((m) => m.body)).toEqual(["hello", "from the phone"]);
+  });
+
   it("retries a lost authentication challenge on a connection that stays open", async () => {
     const network = new Network();
     const { workspaceId, host } = await workspace();

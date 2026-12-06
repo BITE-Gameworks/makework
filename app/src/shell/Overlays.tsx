@@ -26,7 +26,7 @@ export default function Overlays() {
         </Match>
         <Match when={server()}>
           {(o) => (
-            <OverlayPage visible={presence.visible()} title={`${workspaces.byId[o().workspaceId]?.info.name ?? "Workspace"} ${o().section === "profile" ? "profile" : "settings"}`}
+            <OverlayPage visible={presence.visible()} title={`${workspaces.byId[o().workspaceId]?.info.name ?? "Workspace"} ${o().section === "profile" ? "members" : "settings"}`}
               sections={o().section === "profile" ? [] : workspaceSettingsSections.filter((s) => s.id !== "profile")} section={o().section}
               onSection={(section) => showOverlay({ kind: "workspace", workspaceId: o().workspaceId, section })} onClose={closeOverlays}>
               <WorkspaceSettingsContent workspaceId={o().workspaceId} section={o().section} />

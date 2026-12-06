@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("makeworkDesktop", {
   platform: process.platform,
+  dev: process.argv.includes("--makework-dev"),
   takeLastCrash: () => ipcRenderer.invoke("app:take-last-crash"),
   onFarewell: (handler) => {
     const listener = () => handler();
@@ -301,6 +302,20 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
         ipcRenderer.off("term:exit", exit);
         ipcRenderer.off("term:returned", returned);
       };
+    },
+  },
+  connector: {
+    serve: (workspaceId, workspaceName, instructions) => ipcRenderer.invoke("connector:serve", workspaceId, workspaceName, instructions),
+    stop: (workspaceId, workspaceName) => ipcRenderer.invoke("connector:stop", workspaceId, workspaceName),
+    onRequest: (handler) => {
+      const listener = (_event, id, workspaceId, kind, payload) => {
+        Promise.resolve()
+          .then(() => handler(workspaceId, kind, payload))
+          .then((result) => ipcRenderer.send("connector:answer", id, result, null),
+            (e) => ipcRenderer.send("connector:answer", id, null, String(e?.message ?? e)));
+      };
+      ipcRenderer.on("connector:request", listener);
+      return () => ipcRenderer.off("connector:request", listener);
     },
   },
   mirror: {

@@ -397,7 +397,7 @@ export const designSceneSkills: AgentSkill[] = [{
   name: "design_look",
   description: "Only when asked to review or fix a drawing: shows you a picture of the whole design channel (costs a lot, do not use it after every drawing). Use it to check a drawing. Fix only what is clearly wrong by drawing that shape again with the same name (it replaces the old one); never delete a shape the user asked for.",
   args: { channel: "string" },
-  permissions: ["read:design"], channelType: "design",
+  permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "design");
     const all = await layers(context, channel.id);
@@ -449,9 +449,9 @@ export const designBoardSkills: AgentSkill[] = [{
   name: "design_look_picture",
   description: "Looks at one picture layer of a design (by its #id or name) and shows it to you.",
   args: { channel: "string", layer: "string" },
-  permissions: ["read:design"], channelType: "design",
+  permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const node = layerNamed(pictures(await layers(context, channel.id)), args.layer);
     await context.cursor(channel.id, { x: node.x + node.width / 2, y: node.y + node.height / 2 });
@@ -461,9 +461,9 @@ export const designBoardSkills: AgentSkill[] = [{
   name: "design_look_pictures",
   description: "Looks at up to six picture layers of a design at once and shows them to you, bottom layer first.",
   args: { channel: "string" },
-  permissions: ["read:design"], channelType: "design",
+  permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const shown = pictures(await layers(context, channel.id)).slice(0, 6);
     if (!shown.length) return `#${channel.name} has no pictures.`;

@@ -177,6 +177,8 @@ its own key, and the hosted workspaces listed in `node.json`.
     pings back while the node is taking it in. A node that went silent but is still connected stays a node
     (`NodeLink.isNode`): it keeps its call members while their media through it works (`SfuLink.nodeLost`), other nodes
     keep their call bridges with it, and coming back is no new meeting (no `onNodes`, no full `node-have` again).
+    Under the app, werift's ICE consent waits up to 4 s for each answer (ADR 0040): with its 500 ms, a long upload
+    that filled the node's link had the node drop every member about 30 s in.
 
 ### Files across nodes (RAID 1 copies, RAID 10 pieces, RAID 4/5 parity)
 

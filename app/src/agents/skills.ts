@@ -21,7 +21,7 @@ export async function skillsFor(context: BotContext, sees: boolean): Promise<Age
   const types = new Set((await context.channels()).map((c) => c.type));
   if (await scratchpadFor(context)) for (const type of Object.keys(channelTypeHints)) types.add(type);
   return allSkills().filter((skill) =>
-    skill.permissions.every(context.granted) && (!skill.channelType || types.has(skill.channelType)) && (sees || !skill.name.startsWith("design_look")));
+    skill.permissions.every(context.granted) && (!skill.channelType || types.has(skill.channelType)) && (sees || !skill.sees));
 }
 
 const abilityOf = (permission: string): string =>

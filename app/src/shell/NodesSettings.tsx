@@ -555,18 +555,18 @@ function AddNode(props: { workspaceId: string }) {
         <ol class="node-steps">
           <li>
             <span>
-              On a computer that stays on, install Node.js 22 or newer. Then get the node from{" "}
-              <a href={downloadPage} target="_blank" rel="noopener noreferrer">makework.dev/download</a> and unpack it.
+              On a Linux computer that stays on, get the node from{" "}
+              <a href={downloadPage} target="_blank" rel="noopener noreferrer">makework.dev/download</a> (x64 or arm64)
+              and unpack it. Everything it needs is inside.
             </span>
-            <Command text="tar -xzf makework-node.tar.gz" />
+            <Command text="tar -xzf makework-node-linux-x64.tar.gz" />
           </li>
           <li>
-            <span>Go into the <code>makework-node</code> folder it made and install what it needs.</span>
-            <Command text="npm install --omit=dev" />
-          </li>
-          <li>
-            <span>Start it with the address its invite pages are reached at. It prints its code.</span>
-            <Command text={`node makework-node.mjs start --url https://your.host --rtc-ports ${callPort}-${callPort + 100}`} />
+            <span>
+              Install it with the address its invite pages are reached at. It runs in the background, starts with the
+              computer and prints its code.
+            </span>
+            <Command text={`sudo makework-node/install.sh --url https://your.host --rtc-ports ${callPort}-${callPort + 100}`} />
           </li>
           <li>
             <span>If it is behind a router, forward these ports to that computer. Allow them in its firewall too.</span>
@@ -579,12 +579,13 @@ function AddNode(props: { workspaceId: string }) {
           </li>
           <li>
             <span>Paste its code above. To see it again on the node:</span>
-            <Command text="node makework-node.mjs code" />
+            <Command text="makework-node code" />
           </li>
         </ol>
         <p class="hint">
-          To update it, unpack a newer download over that folder, run the install again and restart the node. Its
-          workspaces and files stay: they are kept in <code>.makework-node</code> in your home folder.
+          To update it, run <code>install.sh</code> from a newer download. Its workspaces and files stay in{" "}
+          <code>/var/lib/makework-node</code>. For macOS and Windows, the download page has a version that runs on
+          Node.js.
         </p>
       </Collapse>
     </div>

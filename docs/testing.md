@@ -30,6 +30,12 @@ every migration on `node:sqlite`), with mail and GitHub caught by a stubbed `fet
   members join, an uploader that drops and comes back, a node that answers late, and the node's event-loop delay while
   a folder is posted (it logs `[health]`). `tests/vendor/trysteroCore.test.ts` ("a node's link under load") does an
   upload, a relayed burst and joins over real WebRTC and logs `[load]`: no peer may leave or be kicked.
+- A node under a long upload: `tests/vendor/weriftLoad.test.ts` uploads to a node over real werift for 45 s, past ICE
+  consent's 30 s, with two idle members pinging it, and shapes one link per case (none, the uploader's uplink, the
+  node's downlink or uplink, by wrapping the sockets' `send`). It logs `[werift-load]` and fails when anyone leaves.
+  About a minute per case, so it runs only when asked: `MW_LOAD=all` (or case names, `MW_LOAD=cpu,node-downlink`).
+- Tests load werift through `app/vite.werift.ts`, like the node build (`server.deps.inline` in `vite.config.ts`), so
+  they run what nodes run. Real Trystero peers over werift for a test: `tests/vendor/realPeers.ts`.
 - Trystero keeps the first action of a name; a second `makeAction` with the same name gets the first one back. One
   owner per channel.
 - `fakeNetwork.ts` replaces Trystero, so races inside Trystero never show there. `tests/vendor/trysteroCore.test.ts`

@@ -165,7 +165,7 @@ function workspaceTitle(workspace: WorkspaceData): string {
   if (!isServerless(workspace.id)) return name;
   const online = onlinePeers(workspace.id);
   if (pending && peersWithData(workspace.id) === 0)
-    return knownWorkspaceName(workspace.id) ? `${name}: waiting for a member to come online` : "Waiting for a member to come online";
+    return `${knownWorkspaceName(workspace.id) ? `${name}: waiting` : "Waiting"} for a member or another of your devices to come online`;
   return `${name} (${online} online)`;
 }
 

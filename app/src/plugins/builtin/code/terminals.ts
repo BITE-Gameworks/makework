@@ -29,7 +29,7 @@ export interface Screen {
 interface Live extends Screen {
   opened: boolean;
   process: number | null;
-  options: { workspaceId: string; channelId: number; shell?: string };
+  options: { workspaceId: string; channelId: number; shell?: string; workspaceName?: string };
 }
 
 // By place (`workspace:channel`).
@@ -140,7 +140,13 @@ export async function openTerminal(place: string, options: Live["options"], titl
   const key = await addTerminal(place, options, title, command);
   const entry = live.get(key)!;
   if (command) entry.term.write(commandLine(command));
-  const process = await desktop!.code!.startTerminal({ ...options, title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
+  let process: number;
+  try {
+    process = await desktop!.code!.startTerminal({ ...options, title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
+  } catch (e) {
+    closeTerminal(place, key);
+    throw e;
+  }
   entry.process = process;
   byProcess.set(process, { place, key });
   // The screen may have been fitted while the shell was starting; a shell wider or narrower than the screen

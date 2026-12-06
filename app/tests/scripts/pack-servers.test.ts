@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS script without types
-import { publicConfig, publicReadme } from "../../scripts/pack-servers.mjs";
+import { publicConfig, publicReadme, serverPackage } from "../../scripts/pack-servers.mjs";
 
 const repoFile = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
@@ -43,5 +43,11 @@ describe("packing the servers", () => {
 
   it("refuses a README that sends people to the source", () => {
     expect(() => publicReadme("Edit app/src/p2p/ice.ts.\n")).toThrow("source");
+  });
+
+  it("pins one wrangler for setup.mjs", () => {
+    const pkg = serverPackage("makework-user-server", "1.2.3");
+    expect(pkg.devDependencies.wrangler).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.scripts.setup).toBe("node setup.mjs");
   });
 });

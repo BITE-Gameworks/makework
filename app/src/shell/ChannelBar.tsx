@@ -1,8 +1,9 @@
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
-import { ApiRequestError, userMessage } from "../api/client";
+import { ApiRequestError, detailedMessage, userMessage } from "../api/client";
 import { channelType, channelTypes, type ChannelType } from "../core/channelTypes";
 import { isForgotten } from "../core/content";
-import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, workspaceDirection } from "../core/navigation";
+import { desktop } from "../core/desktop";
+import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, overviewOpen, pageOpen, toggleOverview, togglePage, workspaceDirection } from "../core/navigation";
 import { openContextMenu } from "../ui/contextMenu";
 import { categoryMenu, channelMenu } from "./channelMenu";
 import { userMenu } from "./userMenu";
@@ -14,13 +15,14 @@ import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder }
 import { isCollapsed, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
 import { Icon } from "../theme/icons";
 import {
-  bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlayShowing, workspacePage, toggleOverlay,
+  bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlay, overlayShowing, workspacePage, toggleOverlay,
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
+import { animateLayoutJumps } from "../ui/layoutJumps";
 import { connectingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
-import { isServerless } from "../core/serverless";
+import { isServerless, listLoading } from "../core/serverless";
 import Collapse from "../ui/Collapse";
 import { motionMs } from "../ui/presence";
 import { member, memberLoaded } from "../core/members";
@@ -40,6 +42,7 @@ import { prepareUpload } from "../core/files";
 import { workspaceApi } from "../core/workspaces";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { acceptsFiles, dropFilesOnChannel } from "../plugins/builtin/channelFileDrop";
+import { showToast } from "../core/notices";
 import { dropCodeFile, hasCodeFile, readCodePayload } from "../plugins/builtin/codeDrag";
 import { playSound } from "../theme/sounds";
 import { focusWhenShown } from "../ui/focus";
@@ -69,10 +72,10 @@ export default function ChannelBar() {
         <Show when={!showingMessages()} fallback={<ConversationList />}>
           <Show when={workspace()} keyed fallback={
             <p class="channel-bar-note">
-              <Show when={bootStatus() && workspaces.order.length === 0} fallback={
+              <Show when={(bootStatus() || listLoading()) && workspaces.order.length === 0} fallback={
                 workspaces.order.length > 0 ? "Pick a workspace to get started." : "No workspaces joined."
               }>
-                <span class="mw-spinner" aria-hidden="true" /> {bootStatus()}
+                <span class="mw-spinner" aria-hidden="true" /> {bootStatus() ?? "Loading your workspaces..."}
               </Show>
             </p>
           }>
@@ -82,6 +85,37 @@ export default function ChannelBar() {
       </Transition>
     </aside>
   );
+}
+
+// Picks the header's layout from what fits with the whole name: the name and the buttons in one row; else the buttons
+// 2 by 2 beside the name; else the name on its own line (cut only when longer than that), the buttons below in one
+// row if they fit, else 2 by 2. Runs before the
+// header's other resize observers, so they see the layout it picked.
+function fitHeader(header: HTMLElement, name: () => string) {
+  const fit = () => {
+    const title = header.querySelector<HTMLElement>(":scope > h1");
+    const actions = header.querySelector<HTMLElement>(".channel-bar-actions");
+    if (!title || !actions) return;
+    const buttons = [...actions.children].map((b) => (b as HTMLElement).offsetWidth);
+    const style = getComputedStyle(header);
+    const gap = parseFloat(style.columnGap) || 0;
+    const buttonGap = parseFloat(getComputedStyle(actions).columnGap) || 0;
+    const row = buttons.reduce((sum, w) => sum + w, 0) + buttonGap * Math.max(0, buttons.length - 1);
+    const grid = Math.max(0, ...buttons) * Math.min(2, buttons.length) + (buttons.length > 1 ? buttonGap : 0);
+    const width = header.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (width <= 0) return;
+    // The text's own width: the box is wider than it on a line of its own.
+    const text = document.createRange();
+    text.selectNodeContents(title);
+    const titleWidth = Math.ceil(text.getBoundingClientRect().width);
+    const layout = titleWidth + gap + row <= width ? "row" : titleWidth + gap + grid <= width ? "grid" : "stacked";
+    header.dataset.layout = layout;
+    header.toggleAttribute("data-grid", layout === "stacked" && row > width);
+  };
+  const observer = new ResizeObserver(fit);
+  observer.observe(header);
+  createEffect(on(name, () => queueMicrotask(fit), { defer: true }));
+  onCleanup(() => observer.disconnect());
 }
 
 function WorkspaceChannels(props: { workspace: WorkspaceData }) {
@@ -98,12 +132,30 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
 
   return (
     <div class="workspace-channels">
-      <header class="channel-bar-header" data-drag-region>
+      <header class="channel-bar-header" data-drag-region ref={(el) => {
+        fitHeader(el, () => props.workspace.info.name);
+        animateLayoutJumps(el, () => [...el.querySelectorAll<HTMLElement>(":scope > h1, .channel-bar-actions > *")]);
+      }}>
         <h1 title={props.workspace.info.name} data-drag-region>{props.workspace.info.name}</h1>
-        <OverlayButton class="icon-button" icon="profile" label="Your profile in this workspace" motion="grow"
-          open={overlayShowing(workspacePage(props.workspace.id, "profile"))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id, "profile"))} />
-        <OverlayButton class="icon-button" icon="admin" label="Workspace settings" motion="tilt"
-          open={overlayShowing(workspacePage(props.workspace.id))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id))} />
+        <div class="channel-bar-actions" data-drag-region>
+          <OverlayButton class="icon-button" icon="overview" label="Workspace overview" motion="turn"
+            open={overviewOpen(props.workspace.id) && !overlay()} onToggle={() => {
+              // Under a settings page the overview is already there: closing the page shows it.
+              if (!overlay() || !overviewOpen(props.workspace.id)) toggleOverview(props.workspace.id);
+              closeOverlays();
+            }} />
+          <OverlayButton class="icon-button" icon="profile" label="Workspace members" motion="grow"
+            open={overlayShowing(workspacePage(props.workspace.id, "profile"))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id, "profile"))} />
+          <OverlayButton class="icon-button" icon="admin" label="Workspace settings" motion="tilt"
+            open={overlayShowing(workspacePage(props.workspace.id))} onToggle={() => toggleOverlay(workspacePage(props.workspace.id))} />
+          <Show when={desktop?.code}>
+            <OverlayButton class="icon-button" icon="terminal" label="Workspace console" motion="grow"
+              open={pageOpen(props.workspace.id, "console") && !overlay()} onToggle={() => {
+                if (!overlay() || !pageOpen(props.workspace.id, "console")) togglePage(props.workspace.id, "console");
+                closeOverlays();
+              }} />
+          </Show>
+        </div>
       </header>
       <div class="channel-tools">
         <SearchBox class="channel-search" workspaceId={props.workspace.id} value={query()} onInput={setQuery}
@@ -379,7 +431,10 @@ function ChannelRow(props: {
           return;
         }
         if (e.dataTransfer?.types.includes("Files")) {
-          if (acceptsFiles(props.channel) && can(props.workspaceId, "edit_content")) void dropFilesOnChannel(props.workspaceId, props.channel, e.dataTransfer).catch(() => {});
+          if (acceptsFiles(props.channel) && can(props.workspaceId, "edit_content")) {
+            void dropFilesOnChannel(props.workspaceId, props.channel, e.dataTransfer)
+              .then((note) => note && showToast(note), (err) => showToast(detailedMessage(err)));
+          }
           return;
         }
         finishChannelDrop(props.workspaceId);
@@ -455,6 +510,9 @@ function VoiceMembers(props: { workspaceId: string; channelId: number }) {
                   <SpeakerName class="voice-member-name" workspaceId={props.workspaceId} userId={p.userId} />
                 </Show>
                 <VoiceState workspaceId={props.workspaceId} participant={p} />
+                <Show when={p.sound}>
+                  <span class="voice-member-sound mw-fade-in" title="Sharing sound"><Icon name="volume" /></span>
+                </Show>
               </li>
             );
           }}

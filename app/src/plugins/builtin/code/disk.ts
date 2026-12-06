@@ -12,6 +12,7 @@ function tree(context: DiskContext) {
   return { files, paths, byPath: new Map(files.map((file) => [key(paths.get(file.id)!), file])) };
 }
 export const codeDisk: DiskLayout = {
+  about: "The project's files as they are. Edits, new files and folders, moves and renames become the same changes in the channel.",
   async entries(context) {
     const { files, paths } = tree(context);
     const entries: DiskEntry[] = [];

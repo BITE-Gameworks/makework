@@ -130,7 +130,8 @@ export class FakeRoom {
   getPeers() {
     return Object.fromEntries([...this.peers].map((peer) => {
       let connection = this.connections.get(peer);
-      if (!connection) this.connections.set(peer, (connection = {} as RTCPeerConnection));
+      // Its events can be listened to, like a real one's (node/health.ts); none ever fires.
+      if (!connection) this.connections.set(peer, (connection = new EventTarget() as RTCPeerConnection));
       return [peer, connection];
     }));
   }

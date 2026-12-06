@@ -26,7 +26,7 @@ export default function ViewerOverlay() {
   // Like overlays, an open file closes when the user goes to another channel or tab.
   const place = createMemo(() => {
     const here = current();
-    return `${activeTabId()}:${here?.workspaceId}:${here?.channelId}:${here?.peer ?? ""}`;
+    return `${activeTabId()}:${here?.workspaceId}:${here?.channelId}:${here?.peer ?? ""}:${here?.page ?? ""}`;
   });
   createEffect(on(place, () => closeFile(), { defer: true }));
 

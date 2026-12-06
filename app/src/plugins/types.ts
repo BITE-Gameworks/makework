@@ -1,6 +1,7 @@
 // The contract between the app and client plugins. Documented for authors in docs/plugins.md.
 import type { JSX } from "solid-js";
 import type { PluginClient } from "../api/client";
+import type { Row } from "../api/types";
 import type { JsonRow } from "../system/data";
 import type { SoundName, ThemeFile } from "../theme/schema";
 
@@ -221,6 +222,37 @@ export interface ExportProvider {
   file?(id: number | string, format: string, context: LinkContext): Promise<{ name: string; blob: Blob }>;
 }
 
+// What a channel holds, for the workspace's overview: every set at once, so a provider reads its rows once.
+export interface ChannelOverview {
+  // What is in it, in titled groups, the most interesting group and item first. Empty groups are
+  // left out by the app.
+  content: { title: string; items: OverviewItem[] }[];
+  // Figures that matter for the type ({ value: 251, label: "messages" }), the most telling first. Zeros are fine: the
+  // app leaves them out.
+  stats: OverviewStat[];
+  // Who took part and how much, in the type's own unit (`contribution`). People who aren't members (a repository's
+  // commit authors) go by name.
+  members: OverviewMember[];
+  // One contribution, in words: "message", "change". "" when `count` says nothing worth showing.
+  contribution: string;
+  // Text of the channel that may hold links to other channels; the app finds them. `in` names what the text is part of
+  // (asked for only when there is a link in it).
+  texts?: OverviewText[];
+}
+// Opens `target` in the channel, or just the channel without one.
+export interface OverviewItem extends LinkInfo { target?: LinkTarget }
+export interface OverviewText { text: string; in?: () => OverviewItem }
+// A Date shows as the time since it ("5 minutes ago").
+export interface OverviewStat { label: string; value: number | string | Date }
+export type OverviewMember = ({ userId: number } | { name: string }) & { count: number };
+
+export interface OverviewContext extends LinkContext {
+  // The channel's rows of one of the plugin's tables (its channel_id), or for a child table the rows whose `by.column`
+  // is one of `by.ids`. Tables are read once for all channels of the type.
+  rows(table: string, by?: { column: string; ids: Iterable<number> }): Promise<Row[]>;
+}
+export type OverviewProvider = (context: OverviewContext) => Promise<ChannelOverview>;
+
 // Renders into the element; the returned function is called on unmount.
 export type Mount = (element: HTMLElement) => void | (() => void);
 export type ChannelView = (element: HTMLElement, context: ChannelContext) => void | (() => void);
@@ -294,6 +326,9 @@ export interface DiskRemoval {
 }
 
 export interface DiskLayout {
+  // How a channel of this type is laid out in its folder and what edits there do, for the folder's AGENTS.md. Plain
+  // sentences of Markdown.
+  about?: string;
   entries(context: DiskContext): DiskEntry[] | Promise<DiskEntry[]>;
   // Added, changed and moved files made into changes of the data. The context's names are those of a fresh
   // `entries` call, so paths map back to rows the same way.
@@ -309,6 +344,10 @@ export interface SkillEnv {
   imageSide: number;
   channelId?: number;
   threadId?: number | null;
+  // The member the agent works for: who asked in chat, or who runs a connected coding agent.
+  askerId?: number;
+  // The model sees pictures (known without asking its server, as for a connected coding agent).
+  seesPictures?: boolean;
   // The job the skill runs for: a long skill stops when it is stopped. (A bot can run several jobs at once.)
   signal?: AbortSignal;
 }
@@ -326,6 +365,8 @@ export interface AgentSkill {
   permissions: string[];
   // The channel type this skill works in; it is only offered when the workspace has one.
   channelType?: string;
+  // It shows the model pictures: only offered to models that see them.
+  sees?: boolean;
   run(context: BotContext, args: Record<string, string | number>, env: SkillEnv): Promise<SkillResult>;
 }
 
@@ -362,6 +403,7 @@ export interface ClientPlugin {
   viewers?: Record<string, FileViewer>;         // by viewer id
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
+  overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;
   agentSkills?: Record<string, AgentSkill[]>;   // by channel type id
@@ -461,6 +503,8 @@ export interface BotCall {
   // a call of its own in another channel, or the channel is not a voice channel the bot may use.
   join(channelId: number, media: { mic?: MediaStream | null; screen?: MediaStream | null; label?: string }): Promise<void>;
   leave(): void;
+  // `handler` runs after a moderator removed the bot from its call.
+  onRemoved(handler: () => void): void;
 }
 
 export interface BotContext {
@@ -499,6 +543,8 @@ export interface BotContext {
   readonly openLink: (url: string) => boolean;
   // Needs read:<plugin>.
   readonly read: (plugin: string, table: string, where?: Record<string, string | number | boolean | null>) => Promise<Record<string, unknown>[]>;
+  // The workspace's plugins with their functions and tables (the API's `describe`), for agents that call them by name.
+  readonly describe: () => Promise<import("../api/types").PluginInfo[]>;
   readonly onEvent: (plugin: string, handler: (event: { table: string; change: "insert" | "update" | "delete"; ids: number[] }) => void) => () => void;
   readonly member: (userId: number) => { id: number; displayName: string; username: string; bot: boolean };
   // Creates a bot of this workspace hosted by the same member; returns its user id. Needs spawn.

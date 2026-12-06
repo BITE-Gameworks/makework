@@ -41,6 +41,8 @@ export interface TerminalState {
 
 export interface DesktopBridge {
   platform: string;
+  // Not an installed app (core/devBuild.ts).
+  dev?: boolean;
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
@@ -348,7 +350,8 @@ export interface DesktopBridge {
     stopServer(id: number): void;
     onServer(handler: (id: number, event: { text?: string; exit?: number | null; errors?: string }) => void): () => void;
     terminalsAvailable(): Promise<boolean>;
-    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; cols: number; rows: number }): Promise<number>;
+    // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
+    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; cols: number; rows: number }): Promise<number>;
     writeTerminal(id: number, data: string): void;
     resizeTerminal(id: number, cols: number, rows: number): void;
     // Stops the terminal's program (it can run again); closeTerminal ends the terminal and closes its window.
@@ -364,6 +367,15 @@ export interface DesktopBridge {
     returnTerminal(id: number): void;
     // `returned`: a popped-out terminal came back to this page.
     onTerminal(handler: (id: number, event: { data?: string; exit?: number; returned?: TerminalState }) => void): () => void;
+  };
+  // The workspace connector (electron/connector.js): a local MCP server for coding agents run in a workspace's
+  // readable folder, served by this page's coding agent bot (agents/connector.ts).
+  connector?: {
+    // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
+    serve(workspaceId: string, workspaceName: string, instructions: string): Promise<void>;
+    stop(workspaceId: string, workspaceName: string): Promise<void>;
+    // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
+    onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;
   };
   // The workspace's readable folder (p2p/diskView.ts) in ~/MakeWork/<server>/..., or in the workspace's own folder: kept
   // content by hash and generated text files. `key` is the workspace id.

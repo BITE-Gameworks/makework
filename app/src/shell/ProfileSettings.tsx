@@ -77,7 +77,7 @@ export default function ProfileSettings() {
             <span>Color</span>
             <ColorSwatches colors={avatarColors} label="Avatar color" value={me().color} onPick={(color) => void save({ color })} />
           </div>
-          <p class="hint">Each workspace can also have its own nickname and about me (Workspace settings, Your profile).</p>
+          <p class="hint">Each workspace can also have its own nickname and about me (Workspace members, next to the workspace's name).</p>
 
           <div class="account-field">
             <span>Private messages</span>

@@ -4,6 +4,7 @@
 // (input and output volumes, panel widths, the readable-folder setup) stay local on purpose.
 import { createEffect, createRoot } from "solid-js";
 import { account } from "./account";
+import { devBuild } from "./devBuild";
 import { categoryOrders, setCategoryOrders } from "./categoryOrder";
 import { setNotificationsOn, notificationsOn } from "./notifier";
 import { onlineStatusPreference, setOnlineStatusPreference } from "./onlineStatus";
@@ -74,6 +75,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 // Two seconds after the last change, write the changed settings only, so a change made elsewhere meanwhile to
 // another setting isn't overwritten. `change` merges over a newer copy, retried on 409 (core/vault.ts).
 function schedulePush(changes: Record<string, unknown>): void {
+  if (devBuild) return;
   pending = { ...pending, ...changes };
   if (networkDisabled()) {
     clearTimeout(timer);

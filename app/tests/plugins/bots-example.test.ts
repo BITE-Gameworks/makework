@@ -90,6 +90,7 @@ function createContext(
     workspaceId: "w",
     bot: { id: 90, type: "reply", nickname: "Archibald", config },
     api: new ApiClient(new MockTransport(new MockBackend())).plugin("bots"),
+    describe: async () => [],
     userId: 2,
     channel: async (id) => ({ id, name: "general", type: "chat" }),
     messages,
@@ -118,7 +119,7 @@ function createContext(
     marks: () => [],
     library: { entries: async () => [], save: async () => {}, remove: async () => {} },
     online: () => [],
-    call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {} },
+    call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {}, onRemoved: () => {} },
     can: () => false,
   };
 }

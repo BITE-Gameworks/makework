@@ -66,6 +66,7 @@ export class ChatKeyring implements ChatSealer {
   private readonly held = (e: Epoch) => this.keys.get(`${e.channelId}:${e.epoch}:${e.check}`);
 
   seal(channelId: number, authorId: number, text: string): string {
+    if (!this.agreement) throw new InvalidRequest("This device is missing your account's encryption key. Sign out and sign in again to write here.");
     const current = this.epochList(channelId).at(-1);
     const key = current && this.held(current);
     if (!current || !key) throw new InvalidRequest("This channel's key isn't on this device yet. Try again in a moment.");

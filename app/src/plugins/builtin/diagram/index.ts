@@ -5,6 +5,7 @@ import DiagramView from "./DiagramView";
 import { diagramDisk } from "./disk";
 import { diagramExports } from "./exportProvider";
 import { listPages, listShapes } from "./data";
+import { diagramOverview } from "./overview";
 
 export const diagramPlugin: ClientPlugin = {
   manifest: {
@@ -18,6 +19,7 @@ export const diagramPlugin: ClientPlugin = {
   agentSkills: { diagram: [...diagramSkills] },
   agentIndex: { diagram: diagramIndex },
   channelViews: { diagram: solidView(DiagramView) },
+  overview: { diagram: diagramOverview },
   disk: { diagram: diagramDisk },
   exports: { diagram: diagramExports },
   links: {

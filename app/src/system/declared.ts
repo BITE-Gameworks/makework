@@ -189,13 +189,19 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
   return [...manifests.values()];
 }
 
+// For Ledger.load and snapshots: the declared plugins' tables a saved state holds, so its rows decode.
+export function registerDeclared(ledger: Ledger, state: unknown): void {
+  for (const manifest of declaredManifestsFromSnapshot(state))
+    if (!ledger.manifest(manifest.name)) ledger.register(manifest);
+}
+
 // Loads the workspace's declared plugins into the backend and keeps them in step with channels_plugins. Call
 // after ledger.load(): the already-stored log replays once more so commits to these tables are re-checked and
-// kept. Returns a function that stops watching.
+// kept, unless it was loaded with the same tables registered. Returns a function that stops watching.
 export function loadDeclared(ledger: Ledger, backend: { has(name: string): boolean; load(plugin: MockPlugin): void; remove(name: string): void }): () => void {
   const loaded = new Set<string>();
   const signatures = new Map<string, string>();
-  const sync = () => {
+  const sync = (loading = false) => {
     // Everything the workspace wants, by name.
     const wanted = new Map<string, MockManifest>();
     for (const row of ledger.select("channels", "channels_plugins", {})) {
@@ -215,14 +221,15 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
     for (const [name, manifest] of wanted) {
       // Already serving it (unchanged), or a name a built-in plugin has: nothing to do.
       if (loaded.has(name) || backend.has(name)) continue;
+      const known = loading && signaturesOf(ledger.manifest(name)) === signaturesOf(manifest);
       backend.load(declaredPlugin(manifest));
       loaded.add(name);
       signatures.set(name, signaturesOf(manifest));
-      changed = true;
+      if (!known) changed = true;
     }
     if (changed) ledger.reregister();
   };
-  sync();
+  sync(true);
   return ledger.subscribe((event) => {
     if (event.plugin === "channels" && event.table === "channels_plugins") sync();
   });

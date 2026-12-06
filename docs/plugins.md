@@ -168,6 +168,31 @@ export default {
   representation into an element; embeds are only mounted while visible. The link picker includes matching exports.
   `file` is optional and lets disk layouts or download actions materialize a selected format.
 
+- **Overview:** the workspace's Overview shows every channel as a card, joined to the channels it links to. A plugin says
+  what its channels hold with `overview`, keyed by channel type:
+
+  ```js
+  overview: {
+    async example(context) {
+      const notes = await context.rows("example_notes");   // this channel's rows
+      const comments = await context.rows("example_comments", { column: "note_id", ids: notes.map((n) => n.id) });
+      return {
+        content: [{ title: "Notes", items: notes.map((n) => ({ title: n.title, icon: "file", target: { kind: "note", id: n.id } })) }],
+        stats: [{ value: notes.length, label: "notes" }, { value: comments.length, label: "comments" }],
+        members: [{ userId: 7, count: 12 }],   // or { name, count } for people who aren't members
+        contribution: "note",                  // what `count` counts, in the singular
+        // Searched for links to other channels; `in` names what holds the link.
+        texts: notes.map((n) => ({ text: n.body, in: () => ({ title: n.title, icon: "file", target: { kind: "note", id: n.id } }) })),
+      };
+    },
+  },
+  ```
+
+  `context` is the one `links` get, with `rows(table, by?)`: tables are read once for all channels of the type, so use it
+  instead of `api.read`. Put the most interesting groups, items and stats first (a card shows three), and only read: a call
+  that writes would change the workspace for everyone who looks. An item without `target` opens the channel, and a stat
+  whose value is a `Date` shows as the time since. A type without `overview` shows only its exports.
+
 - **File viewers:** declare them under `contributes.viewers` and implement them under `viewers` with the same id.
   The best match by `mimeTypes` (`"image/*"` wildcards work) or `extensions` opens the file; later plugins win, and
   the user can switch with "Open with". A viewer gets an element and the file:

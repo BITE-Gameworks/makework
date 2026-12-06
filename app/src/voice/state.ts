@@ -7,12 +7,15 @@ import { markActive } from "../core/idle";
 import { member, myId } from "../core/members";
 import { botTypeFor } from "../plugins/registry";
 import { isMuted } from "../core/roles";
-import { workspaceApi } from "../core/workspaces";
+import { showNotice } from "../core/notices";
+import { timeUntil } from "../core/time";
+import { findChannel, workspaceApi } from "../core/workspaces";
 import { desktop, type ScreenSource } from "../core/desktop";
 import { isPopout } from "../core/popout";
 import { readJson, writeJson } from "../core/storage";
 import { playSound } from "../theme/sounds";
 import { canCarryMedia, mediaLink, remoteMics, remoteStream, reportedCallSize } from "./media";
+import { onVoiceKick, voiceKicks, type ActiveKick } from "./kick";
 import { createLimiter, isRemoteSpeaking, playRemote, remoteAnalyser, remoteLevel } from "./remote";
 import { cameraChoices, defaultCamera, deviceIdFor, isSystemCamera, systemCameras, type CameraChoice, type CameraFacing } from "./cameras";
 import { createSpeakingDetector, stepLevel } from "./levels";
@@ -35,6 +38,7 @@ export interface Participant {
   sharing: string | null;
   // The share is sound without a picture.
   soundOnly: boolean;
+  sound: boolean;
   camera: boolean;
 }
 
@@ -61,7 +65,8 @@ export async function watchVoice(workspaceId: string, api: ApiClient): Promise<v
       const wasIn = inOwnCall(workspaceId);
       setPresence(workspaceId, reconcile(rows.map((r) => ({
         id: r.id, userId: Number(r.user_id), channelId: Number(r.channel_id), muted: r.muted === true,
-        deafened: r.deafened === true, sharing: r.sharing ? String(r.sharing) : null, soundOnly: r.sound_only === true, camera: r.camera === true,
+        deafened: r.deafened === true, sharing: r.sharing ? String(r.sharing) : null, soundOnly: r.sound_only === true,
+        sound: r.sound === true || r.sound_only === true, camera: r.camera === true,
       })), { key: "id" }));
       if (wasIn && !inOwnCall(workspaceId)) dropCall("no longer in the server's call list");
       else if (before) announcePeers(before, peersInCall(workspaceId)!);
@@ -280,6 +285,9 @@ export async function joinVoice(workspaceId: string, channelId: number, start = 
 async function joinNow(workspaceId: string, channelId: number, start: { muted: boolean; deafened: boolean }): Promise<void> {
   // Already in it (rejoined on start and joined again at once).
   if (isInCall(workspaceId, channelId)) return;
+  const me = myId(workspaceId);
+  const kick = me === null ? null : voiceKicks(workspaceId)?.find(me, channelId);
+  if (kick) return failVoice(kickedText(workspaceId, kick));
   if (call()) await leaveNow(false);
   if (micTesting()) {
     setMicTesting(false);
@@ -341,6 +349,17 @@ async function leaveNow(sound: boolean): Promise<void> {
   }
   if (sound) playSound("leave");
 }
+
+function kickedText(workspaceId: string, kick: ActiveKick): string {
+  const channel = findChannel(workspaceId, kick.channel)?.name ?? "this call";
+  return `${member(workspaceId, kick.by).displayName} kicked you from ${channel}. You can join again ${timeUntil(new Date(kick.until).toISOString()).replace(/^now$/, "in less than a minute")}.`;
+}
+
+onVoiceKick((workspaceId, userId, kick) => {
+  if (userId !== myId(workspaceId) || !isInCall(workspaceId, kick.channel)) return;
+  void leaveVoice();
+  showNotice("Kicked from the call", kickedText(workspaceId, kick));
+});
 
 // Muted in calls by a moderator of the workspace the call is in (others' apps don't play them either).
 export const voiceMutedByModerator = () => {
@@ -957,7 +976,8 @@ async function pushState() {
   try {
     await workspaceApi(current.workspaceId).plugin("voice").call("set-state", {
       muted: muted(), deafened: deafened(), sharing: sharingLabel(screenStream()),
-      sound_only: isSoundOnly(screenStream()), camera: cameraStream() !== null,
+      sound_only: isSoundOnly(screenStream()), sound: (screenStream()?.getAudioTracks().length ?? 0) > 0,
+      camera: cameraStream() !== null,
     });
   } catch (e) {
     console.warn("Voice state not sent:", e);

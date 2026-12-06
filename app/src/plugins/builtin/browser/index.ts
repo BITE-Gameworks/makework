@@ -2,6 +2,7 @@ import { solidView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { browserSkills } from "./agentSkills";
 import BrowserView from "./BrowserView";
+import { browserOverview } from "./overview";
 
 export const browserPlugin: ClientPlugin = {
   manifest: {
@@ -14,4 +15,5 @@ export const browserPlugin: ClientPlugin = {
   },
   agentSkills: { browser: [...browserSkills] },
   channelViews: { browser: solidView(BrowserView) },
+  overview: { browser: browserOverview },
 };

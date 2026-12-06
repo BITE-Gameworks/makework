@@ -138,18 +138,6 @@
   color: var(--mw-text);
 }
 
-.bot-badge {
-  display: inline-block;
-  margin-left: calc(var(--mw-margin) / 3);
-  padding: 0 calc(var(--mw-margin) / 3);
-  border-radius: var(--mw-radius);
-  color: var(--mw-accent);
-  border: 1px solid var(--mw-accent);
-  font-size: 0.72em;
-  line-height: 1.4;
-  vertical-align: middle;
-}
-
 .chat-avatar {
   display: flex;
   align-self: start;

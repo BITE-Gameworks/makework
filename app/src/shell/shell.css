@@ -298,15 +298,50 @@ button:disabled {
   box-shadow: var(--mw-shadow-panel);
 }
 
+/* The workspace's name on the left and its buttons on the right, or both centered on lines of their own. `fitHeader`
+   (ChannelBar.tsx) picks the layout: data-layout "grid" puts the buttons in a 2 by 2 grid beside the name, "stacked"
+   gives the name a line of its own (with data-grid when the buttons don't fit one row there either). */
 .channel-bar-header {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 2px 8px;
   margin-bottom: 4px;
 }
 
+.channel-bar-actions {
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: end;
+  margin-left: auto;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.channel-bar-header[data-layout="grid"] .channel-bar-actions,
+.channel-bar-header[data-grid] .channel-bar-actions {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, auto);
+}
+
+.channel-bar-header[data-layout="stacked"] {
+  justify-content: center;
+}
+
+.channel-bar-header[data-layout="stacked"] h1 {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+.channel-bar-header[data-layout="stacked"] .channel-bar-actions {
+  margin-left: 0;
+}
+
+/* Beside the buttons only when it fits whole; an ellipsis only on a line of its own. */
 .channel-bar-header h1 {
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 100%;
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -718,7 +753,10 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 6px;
+  /* The width also sets the strip's own size, which would otherwise follow the labels' lengths, so one tab's label
+     changed every tab's width. */
   flex: 0 1 180px;
+  width: 180px;
   min-width: 70px;
   padding: 0 4px 0 10px;
   color: var(--mw-text-disabled);
@@ -1075,7 +1113,11 @@ button:disabled {
   background: var(--mw-light);
   opacity: 0;
   transform: scale(1.02);
-  transition: opacity var(--mw-duration) var(--mw-ease), transform var(--mw-duration) var(--mw-ease);
+  transition: opacity var(--mw-duration) var(--mw-ease), transform var(--mw-duration) var(--mw-ease), right var(--mw-duration) var(--mw-ease);
+}
+
+.side-panel.resizing ~ .settings-overlay {
+  transition: none;
 }
 
 .settings-overlay.visible {

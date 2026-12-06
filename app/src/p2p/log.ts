@@ -170,8 +170,16 @@ export function compareCommits(a: Commit, b: Commit): number {
 }
 
 // A member's user id inside every workspace: the first 6 bytes of the account id.
+// Kept per author: a replay asks for it several times per commit.
+const userNumbers = new Map<string, number>();
+const maxUserNumbers = 10_000;
 export function userNumberOf(author: string): number {
-  return fromBase64url(author).slice(0, 6).reduce((n, byte) => n * 256 + byte, 0);
+  const known = userNumbers.get(author);
+  if (known !== undefined) return known;
+  const number = fromBase64url(author).slice(0, 6).reduce((n, byte) => n * 256 + byte, 0);
+  if (userNumbers.size >= maxUserNumbers) userNumbers.clear();
+  userNumbers.set(author, number);
+  return number;
 }
 
 const opKinds = new Set(["insert", "update", "delete"]);

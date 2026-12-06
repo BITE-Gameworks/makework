@@ -16,9 +16,13 @@ export interface Location {
   workspaceId: string;
   channelId: number | null;
   peer?: string;
+  // A page of the workspace's own, shown in place of a channel (channelId is null).
+  page?: WorkspacePage;
   // An object in the channel that a followed link points at; a new object each time.
   target?: { kind: string; id: number | string };
 }
+
+export type WorkspacePage = "overview" | "console";
 
 export interface Tab {
   id: number;
@@ -80,7 +84,7 @@ export function openChannel(workspaceId: string, channelId: number | null, targe
     openInMain({ workspaceId, channelId, ...(target && { target: { ...target } }) });
     return;
   }
-  if (here?.workspaceId === workspaceId && here.channelId === channelId) {
+  if (here?.workspaceId === workspaceId && here.channelId === channelId && !here.page) {
     // Same channel: only point it at the new object.
     if (target) updateActive((t) => ({ ...t, stack: t.stack.map((l, i) => (i === t.index ? { ...l, target: { ...target } } : l)) }));
     return;
@@ -93,6 +97,17 @@ export function openChannel(workspaceId: string, channelId: number | null, targe
 export function openWorkspace(workspaceId: string): void {
   openChannel(workspaceId, lastChannel.get(workspaceId) ?? null);
 }
+
+export const pageOpen = (workspaceId: string, page: WorkspacePage) => current()?.workspaceId === workspaceId && current()?.page === page;
+export const overviewOpen = (workspaceId: string) => pageOpen(workspaceId, "overview");
+
+// A page of the workspace (its overview, its console), or with it open back to the channel last open there.
+export function togglePage(workspaceId: string, page: WorkspacePage): void {
+  if (pageOpen(workspaceId, page)) return openWorkspace(workspaceId);
+  updateActive((t) => ({ ...t, stack: [...t.stack.slice(0, t.index + 1), { workspaceId, channelId: null, page }], index: t.index + 1 }));
+}
+
+export const toggleOverview = (workspaceId: string) => togglePage(workspaceId, "overview");
 
 let lastPeer: string | undefined;
 
@@ -171,7 +186,7 @@ export function closeTabs(ids: number[]): void {
   }
   const list = tabs();
   const remaining = list.filter((t) => !ids.includes(t.id));
-  const closed = list.filter((t) => ids.includes(t.id)).map(tabLocation).filter((l): l is Location => !!l && (l.channelId !== null || !!l.peer));
+  const closed = list.filter((t) => ids.includes(t.id)).map(tabLocation).filter((l): l is Location => !!l && (l.channelId !== null || !!l.peer || !!l.page));
   batch(() => {
     if (closed.length) setClosedTabs([...closedTabs(), ...closed].slice(-closedLimit));
     if (remaining.length === 0) {
@@ -279,7 +294,7 @@ function save() {
   const list = tabs();
   writeJson(tabsKey, {
     tabs: list.map(tabLocation).filter((l): l is Location => !!l)
-      .map(({ workspaceId, channelId, peer }) => ({ workspaceId, channelId, ...(peer && { peer }) })),
+      .map(({ workspaceId, channelId, peer, page }) => ({ workspaceId, channelId, ...(peer && { peer }), ...(page && { page }) })),
     active: Math.max(0, list.findIndex((t) => t.id === activeTabId())),
   });
 }
@@ -302,7 +317,7 @@ function arrive() {
     setServerDirection(lastServer === undefined ? 0 : Math.sign(order.indexOf(here.workspaceId) - order.indexOf(lastServer)));
     lastServer = here.workspaceId;
   } else setServerDirection(0);
-  lastChannel.set(here.workspaceId, here.channelId);
+  if (!here.page) lastChannel.set(here.workspaceId, here.channelId);
   if (here.workspaceId === messagesHome) lastPeer = here.peer;
   if (here.channelId !== null) {
     markRead(here.workspaceId, here.channelId);

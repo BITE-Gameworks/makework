@@ -31,6 +31,7 @@ import i_volume from "@material-symbols/svg-400/sharp/volume_up.svg?raw";
 import i_speaker from "@material-symbols/svg-400/sharp/speaker.svg?raw";
 import i_volume_off from "@material-symbols/svg-400/sharp/volume_off.svg?raw";
 import i_admin from "@material-symbols/svg-400/sharp/build.svg?raw";
+import i_overview from "@material-symbols/svg-400/sharp/webhook.svg?raw";
 import i_camera from "@material-symbols/svg-400/sharp/videocam.svg?raw";
 import i_screen_share from "@material-symbols/svg-400/sharp/screen_share.svg?raw";
 import i_mic_off from "@material-symbols/svg-400/sharp/mic_off.svg?raw";
@@ -71,6 +72,7 @@ import i_upload from "@material-symbols/svg-400/sharp/upload.svg?raw";
 import i_delete from "@material-symbols/svg-400/sharp/delete.svg?raw";
 import i_view_grid from "@material-symbols/svg-400/sharp/grid_view.svg?raw";
 import i_view_list from "@material-symbols/svg-400/sharp/view_list.svg?raw";
+import i_server from "@material-symbols/svg-400/sharp/dns.svg?raw";
 import i_flip from "@material-symbols/svg-400/sharp/flip.svg?raw";
 import i_rotate from "@material-symbols/svg-400/sharp/rotate_right.svg?raw";
 import i_notification from "@material-symbols/svg-400/sharp/notifications.svg?raw";
@@ -208,6 +210,7 @@ export const icons: Record<string, string> = {
   "speaker": i_speaker,
   "volume-off": i_volume_off,
   "admin": i_admin,
+  "overview": i_overview,
   "camera": i_camera,
   "screen-share": i_screen_share,
   "mic": i_channel_voice,
@@ -253,6 +256,7 @@ export const icons: Record<string, string> = {
   "rename": i_docs_edit,
   "view-grid": i_view_grid,
   "view-list": i_view_list,
+  "server": i_server,
   "flip": i_flip,
   "rotate": i_rotate,
   "flip-h": i_flip,

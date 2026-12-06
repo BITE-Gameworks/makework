@@ -135,6 +135,11 @@ describe("screen-share quality through the media link", () => {
   let backend: MockBackend;
   let link: VoiceLink;
   const placed = new Set<(stream: FakeStream, target: string) => void>();
+  // Members kicked from the call.
+  const kicked = new Set<number>();
+  let kicksChanged = () => {};
+  // Who a peer proved to be, where it isn't who it says it is.
+  const proven = new Map<string, number>();
   // Whether new senders have their encodings at once (Chrome) or only once negotiated (some browsers).
   let encodingsAtOnce = true;
 
@@ -184,13 +189,18 @@ describe("screen-share quality through the media link", () => {
         left = leave;
         return () => {};
       },
+      userOf: (peer: string) => proven.get(peer) ?? null,
       joinCall: () => {},
     } as unknown as WorkspaceSync;
     // Calls through nodes switched off, so the call stays a mesh call whatever its size.
     const ledger = { select: () => [{ sfu_calls: false }] } as unknown as Ledger;
     backend = new MockBackend({ userId: 1 });
     backend.load(voice);
-    link = new VoiceLink("srv", backend, sync, 1, ledger);
+    kicked.clear();
+    proven.clear();
+    link = new VoiceLink("srv", backend, sync, 1, ledger, {
+      kicks: { find: (user, channel) => (kicked.has(user) ? { by: 1, channel, until: 0 } : null), onChange: (listener) => void (kicksChanged = listener) },
+    });
     vi.stubGlobal("MediaStream", FakeMediaStream);
   });
 
@@ -223,6 +233,30 @@ describe("screen-share quality through the media link", () => {
   const picture = fakeTrack("video");
   const sound = fakeTrack("audio");
   const share = () => ({ mic: fakeStream(mic), camera: null, screen: fakeStream(picture, sound) }) as never;
+
+  it("leaves a kicked member out of the call, whatever their app or name says, until the kick ends", async () => {
+    join("p2", 2);
+    join("p3", 3);
+    link.setLocal(call, share());
+    await settle();
+    const carries = (peerId: string) => peers[peerId].senders.some((s) => s.track === mic);
+    expect([carries("p2"), carries("p3")]).toEqual([true, true]);
+    kicked.add(2);
+    kicksChanged();
+    await settle();
+    expect([carries("p2"), carries("p3"), rowOf(2)]).toEqual([false, true, undefined]);
+    // Their app says again they are in the call, then says so as someone else.
+    presence({ userId: 2, row: inCall() }, "p2");
+    proven.set("p2", 2);
+    presence({ userId: 9, row: inCall() }, "p2");
+    await settle();
+    expect([carries("p2"), rowOf(2), rowOf(9)]).toEqual([false, undefined, undefined]);
+    kicked.clear();
+    presence({ userId: 2, row: inCall() }, "p2");
+    await settle();
+    expect(carries("p2")).toBe(true);
+    expect(rowOf(2)).toBeDefined();
+  });
 
   it("tunes the share's picture and sound on every connection that carries it, and puts the mic first", async () => {
     join("p2", 2);

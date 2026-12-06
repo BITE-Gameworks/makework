@@ -350,8 +350,8 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const t = terminals.get(id);
     const pty = await loadPty();
     if (!pty) throw new Error("Terminals aren't available in this build.");
-    const { workspaceId, channelId, command, shell } = t.options;
-    const root = rootOf(workspaceId, channelId);
+    const { workspaceId, channelId, command, shell, folder } = t.options;
+    const root = folder ?? rootOf(workspaceId, channelId);
     const program = typeof shell === "string" && shell.trim() ? shell.trim() : defaultShell();
     const powershell = /(pwsh|powershell)(\.exe)?$/i.test(program);
     const cmd = /cmd(\.exe)?$/i.test(program);
@@ -376,12 +376,13 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     });
   }
 
-  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows }) {
+  // `folder`: where it runs instead of the channel's run folder; main resolves it, never the page.
+  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder }) {
     const id = nextId++;
     terminals.set(id, {
       owner: sender, origin: sender, process: null, exitCode: null, backlog: "",
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
-      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal") },
+      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder },
     });
     watchPage(sender);
     try {

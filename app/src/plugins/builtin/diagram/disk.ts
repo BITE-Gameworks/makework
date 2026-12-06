@@ -7,6 +7,7 @@ const jsonName = (id: number) => `page-${id}.json`;
 const svgName = (id: number) => `page-${id}.svg`;
 
 export const diagramDisk: DiskLayout = {
+  about: "Each page as `page-<id>.json` and a picture of it, `page-<id>.svg`. Read only: edits here are not taken back into the channel.",
   entries(context: DiskContext): DiskEntry[] {
     const pages = context.rows("diagram", "diagram_pages").map((row) => toPage(row as Record<string, ApiValue>));
     const shapes = context.rows("diagram", "diagram_shapes").map((row) => toShape(row as Record<string, ApiValue>));

@@ -91,16 +91,12 @@ async function start() {
     serveViewWindows();
     setBootStatus("Opening workspaces...");
     const connected = await startServerless();
-    // Create the Explore MakeWork preset if the account has no workspace and it hasn't been offered yet.
-    try {
-      const { ensureExplorePreset } = await import("./core/exploreAuto");
-      await ensureExplorePreset();
-    } catch (e) {
-      console.warn("Explore preset not checked:", e);
-    }
     if (!restoreTabs(connected) && connected[0]) openWorkspace(connected[0]);
     // Links opened from outside go on top of the restored tabs.
     linksReady();
+    // Not waited for: it needs the account's workspace list from the user server.
+    void import("./core/exploreAuto").then(({ ensureExplorePreset }) => ensureExplorePreset())
+      .catch((e) => console.warn("Explore preset not created:", e));
 
     // A status change can race the first open: refresh the newly attached workspaces in the current mode.
     if (networkModeAtStart !== networkModeChanges) await refreshWorkspaceConnections();

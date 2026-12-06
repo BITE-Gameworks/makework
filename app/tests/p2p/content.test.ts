@@ -1,6 +1,7 @@
 // Forgetting a channel on this device: nothing of a forgotten channel is wanted (except the member's own
 // uploads), freeing it deletes only content nothing else keeps, and the channel can be synced again.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTransferShare, transferShare, type TransferEvent } from "../../src/core/windowTransfers";
 import { ContentLink } from "../../src/p2p/content";
 import type { WorkspaceSync } from "../../src/p2p/sync";
 import { MockBackend } from "../../src/system/backend";
@@ -51,6 +52,16 @@ vi.mock("../../src/p2p/nodes", async (importOriginal) => {
     } : undefined),
   };
 });
+
+// The app's other windows (core/windowTransfers.ts): this window's share talks on a channel of this file's own, where a
+// test opens another window's.
+const windowsChannel = "test-content-windows";
+vi.mock("../../src/core/windowTransfers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core/windowTransfers")>();
+  const share = actual.createTransferShare("test-content-windows");
+  return { ...actual, transferShare: () => share };
+});
+afterAll(() => transferShare().close());
 
 // Stored content doesn't exist under the test runner either: every file asked for is 20 bytes.
 vi.mock("../../src/core/stream", async (importOriginal) => {
@@ -426,5 +437,67 @@ describe("an upload on its way to a node", () => {
     nodeState.peers = [{ user: 2, rtt: null, app: null }];
     expect(link.delivery(pending)).toBe("uploading");
     expect(link.delivery(h(8))).toBeUndefined();
+  });
+
+  // A tab popped out while its upload runs: the window that runs it tells this one.
+  describe("in another window of the app", () => {
+    let other: ReturnType<typeof createTransferShare>;
+    beforeEach(() => {
+      other = createTransferShare(windowsChannel);
+    });
+    afterEach(() => other.close());
+
+    it("shows how far the other window's upload to a node got, until a node has all of it", async () => {
+      other.setSends("w", { [pending]: { sending: 0.4, toNode: true, reached: 0.4 } });
+      await vi.waitFor(() => expect(link.sending(pending)).toBe(0.4));
+      expect(link.sendingToNode(pending)).toBe(true);
+      expect(link.deliveryProgress(pending)).toBe(0.4);
+      // No node reached from this window yet, but the other window's upload is moving.
+      expect(link.delivery(pending)).toBe("uploading");
+
+      other.setSends("w", {});
+      other.announce({ kind: "delivered", workspaceId: "w", hash: pending });
+      await vi.waitFor(() => expect(link.delivery(pending)).toBeUndefined());
+      expect(link.sending(pending)).toBeUndefined();
+      expect(link.deliveryProgress(pending)).toBeUndefined();
+    });
+
+    it("counts an upload the other window starts as on its way", async () => {
+      other.announce({ kind: "expected", workspaceId: "w", hash: h(8) });
+      await vi.waitFor(() => expect(link.delivery(h(8))).toBe("waiting"));
+      other.announce({ kind: "expected", workspaceId: "elsewhere", hash: h(7) });
+      other.announce({ kind: "expected", workspaceId: "w", hash: h(7) });
+      await vi.waitFor(() => expect(link.delivery(h(7))).toBe("waiting"));
+    });
+
+    it("asks the window that sends an upload to cancel it, which decides how", async () => {
+      const heard: TransferEvent[] = [];
+      other.onEvent((event) => heard.push(event));
+      other.setSends("w", { [pending]: { sending: 0.4, toNode: false } });
+      await vi.waitFor(() => expect(link.sending(pending)).toBe(0.4));
+      link.cancelSend(pending);
+      await vi.waitFor(() => expect(heard).toContainEqual({ kind: "cancelSend", workspaceId: "w", hash: pending }));
+      // A send to a member just ends there: nothing is held back here.
+      expect(link.delivery(pending)).not.toBe("held");
+    });
+
+    it("tells the other windows how far its own sends got", async () => {
+      nodeState.nodes = ["node"];
+      await handlers.get("content-want")!({ hash: pending, offset: 0 }, { peerId: "node" });
+      await vi.waitFor(() => expect(other.otherSend("w", pending)).toEqual({ sending: 0.5, toNode: true, reached: 0.5 }));
+      // The node gives way: the send ends, the place it reached stays.
+      handlers.get("content-stop")!({ hash: pending }, { peerId: "node" });
+      await vi.waitFor(() => expect(other.otherSend("w", pending)).toEqual({ sending: undefined, toNode: false, reached: 0.5 }));
+    });
+
+    it("cancels its own send when the other window asks", async () => {
+      nodeState.nodes = ["node"];
+      mine();
+      await handlers.get("content-want")!({ hash: pending, offset: 0 }, { peerId: "node" });
+      await tick();
+      other.announce({ kind: "cancelSend", workspaceId: "w", hash: pending });
+      await vi.waitFor(() => expect(link.delivery(pending)).toBe("held"));
+      expect(stops()).toEqual([{ to: "node", data: { hash: pending } }]);
+    });
   });
 });

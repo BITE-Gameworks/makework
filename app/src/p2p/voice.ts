@@ -20,6 +20,7 @@ import type { Mesh, StreamMeta } from "./mesh";
 import { micTrack, readMicStats } from "../voice/health";
 import { SfuLink, type SfuMode } from "./sfu";
 import type { WorkspaceSync } from "./sync";
+import type { VoiceKickLink } from "./voiceKick";
 
 const table = "voice_participants";
 const kinds: ReadonlySet<MediaKind> = new Set(["mic", "camera", "screen"]);
@@ -60,11 +61,17 @@ const stuckNegotiationMs = 10_000;
 // `replaces`: the sender's peer id before its app crashed or was killed (it never said bye): the receivers drop that
 // one at once, in the call and in the mesh (`gone`), instead of waiting for its connection to time out. Only a peer of
 // the same member is dropped.
-type Guest = { userId: number; row: Omit<JsonRow, "id">; node?: boolean };
+// `sound`: the sender shares sound. It travels beside the row, not in it, because older apps refuse a row with a
+// column they don't know.
+type Guest = { userId: number; row: Omit<JsonRow, "id">; node?: boolean; sound?: boolean };
 type Presence = {
   userId: number; row: Omit<JsonRow, "id"> | null; refreshMs?: number; node?: boolean; resend?: MediaKind[]; revision?: number;
-  seen?: number; guests?: Guest[]; watching?: string[]; replaces?: string;
+  seen?: number; guests?: Guest[]; watching?: string[]; replaces?: string; sound?: boolean;
 };
+
+type Row = Omit<JsonRow, "id">;
+const wireRow = ({ sound, ...row }: Row): { row: Row; sound?: true } => (sound === true ? { row, sound } : { row });
+const storedRow = (row: Row | null, sound: unknown): Row | null => (row ? { ...row, sound: sound === true } : null);
 type Picture = "screen" | "camera";
 
 const guestMark = "#";
@@ -129,6 +136,7 @@ export class VoiceLink implements MediaLink {
   private readonly cleanups: (() => void)[] = [];
   private readonly sendPresence: (presence: Presence, peer?: string) => void;
   private readonly replaces: () => string | null;
+  private readonly kicks: Pick<VoiceKickLink, "find" | "onChange"> | undefined;
 
   constructor(
     private readonly workspaceId: string,
@@ -140,8 +148,10 @@ export class VoiceLink implements MediaLink {
     // word about calls would take the account out of the main window's call for every member it met (ADR 0009), so
     // it takes no part in calls at all, as without a mesh.
     // `replaces`: this device's peer id from before a crash or kill, while it should still be said (core/lastRun.ts).
-    options: { presence?: boolean; replaces?: () => string | null } = {},
+    // `kicks`: the members kept out of a call (voiceKick.ts).
+    options: { presence?: boolean; replaces?: () => string | null; kicks?: Pick<VoiceKickLink, "find" | "onChange"> } = {},
   ) {
+    this.kicks = options.kicks;
     this.replaces = options.replaces ?? (() => null);
     const mesh = sync.mesh;
     if (!mesh || options.presence === false) {
@@ -244,6 +254,7 @@ export class VoiceLink implements MediaLink {
     }));
     this.cleanups.push(() => clearTimeout(this.seenTimer), () => clearTimeout(this.watchTimer), registerMediaLink(workspaceId, this));
     this.mesh = mesh;
+    options.kicks?.onChange(() => this.dropKicked());
     // Calls through the node (ADR 0005): the node is the arbiter of a call's mode, the member asks it to serve and
     // behaves like the answer. The mesh call keeps running under it, so a call moving between modes never has a gap.
     this.sfu = new SfuLink(
@@ -372,12 +383,14 @@ export class VoiceLink implements MediaLink {
     const [row] = this.backend.data("voice").select(table, { user_id: this.userId });
     const node = this.sfuMode();
     const { id: _id, ...rest } = row ?? {};
-    const own: Presence = { userId: this.userId, row: row ? rest : null, refreshMs: presenceRefreshMs, node, watching: [...this.viewing] };
+    const wire = wireRow(rest);
+    const own: Presence = { userId: this.userId, row: row ? wire.row : null, refreshMs: presenceRefreshMs, node, watching: [...this.viewing] };
+    if (row && wire.sound) own.sound = wire.sound;
     const replaces = this.replaces();
     if (replaces) own.replaces = replaces;
     if (this.guests.size) {
       const node = this.guestsOnNode();
-      own.guests = [...this.guests].map(([userId, guest]) => ({ userId, row: guest.row, node }));
+      own.guests = [...this.guests].map(([userId, guest]) => ({ userId, ...wireRow(guest.row), node }));
     }
     const text = JSON.stringify(own);
     if (text !== this.ownText) {
@@ -440,7 +453,7 @@ export class VoiceLink implements MediaLink {
     // (the old one's row would keep the member in it), after when it is (the member stays, no leave and join sounds).
     const replaced = this.replacedBy(peerId, presence);
     if (replaced && !presence.row) this.dropReplaced(replaced, peerId);
-    const routed = this.takePresence(peerId, presence);
+    const routed = this.takePresence(peerId, { ...presence, row: storedRow(presence.row, presence.sound) });
     if (replaced && presence.row) this.dropReplaced(replaced, peerId);
     if ((returning || watching) && !routed) this.route();
     if (Array.isArray(presence.resend)) this.resendTo(peerId, presence.resend);
@@ -563,7 +576,7 @@ export class VoiceLink implements MediaLink {
       if (!guest || !Number.isSafeInteger(guest.userId) || !guest.row || !this.hostsBot(presence.userId, guest.userId)) continue;
       listed.add(guest.userId);
       this.takePresence(guestKey(peerId, guest.userId), {
-        userId: guest.userId, row: guest.row, refreshMs: presence.refreshMs, node: guest.node === true,
+        userId: guest.userId, row: storedRow(guest.row, guest.sound), refreshMs: presence.refreshMs, node: guest.node === true,
       });
     }
     for (const [key, userId] of [...this.peerUsers])
@@ -575,8 +588,24 @@ export class VoiceLink implements MediaLink {
     return !!bot && Number(bot.host) === hostUser;
   }
 
+  // Whether a peer's member is kept out of a channel's call: as who it says it is, and as who it proved to be.
+  private kicked(peerId: string, userId: number, row: Presence["row"]): boolean {
+    if (!this.kicks || !row) return false;
+    const channel = Number(row.channel_id);
+    const proven = this.sync.userOf(isGuestKey(peerId) ? peerId.slice(0, peerId.indexOf(guestMark)) : peerId);
+    return !!this.kicks.find(userId, channel) || (proven !== null && proven !== userId && !!this.kicks.find(proven, channel));
+  }
+
+  // Their row goes, and with it what they get and what is played of theirs. Their refreshes put it back once the kick
+  // is over.
+  private dropKicked(): void {
+    for (const [peerId, userId] of [...this.peerUsers])
+      if (this.kicked(peerId, userId, this.peerRows.get(peerId) ?? null)) this.takePresence(peerId, { userId, row: null });
+  }
+
   // Whether it routed the call's streams again (the presence changed something).
   private takePresence(peerId: string, presence: Presence): boolean {
+    if (this.kicked(peerId, presence.userId, presence.row)) presence = { ...presence, row: null };
     const previous = this.peerUsers.get(peerId);
     this.heard.set(peerId, { at: Date.now(), refreshMs: presence.refreshMs });
     this.metUsers.set(peerId, presence.userId);

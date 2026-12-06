@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeTabId, messagesHome, moveToWindow, notesPeer, openInNewTabAt, poppable, seedPopoutTab, tabLocation, tabs,
+  activeTabId, current, messagesHome, moveToWindow, notesPeer, openInNewTabAt, overviewOpen, poppable, seedPopoutTab, tabLocation, tabs,
+  toggleOverview,
 } from "../../src/core/navigation";
 
 describe("which tabs can have their own window", () => {
@@ -53,5 +54,16 @@ describe("tabs handed to a window", () => {
     expect(tabs()).toHaveLength(3);
     expect(tabLocation(tabs()[0])?.channelId).toBe(3);
     expect(activeTabId()).toBe(tabs()[0].id);
+  });
+});
+
+describe("a workspace's overview", () => {
+  it("opens in place of the channel, and a second press goes back to it", () => {
+    seedPopoutTab({ workspaceId: "w", channelId: 1 });
+    toggleOverview("w");
+    expect(overviewOpen("w")).toBe(true);
+    toggleOverview("w");
+    expect(overviewOpen("w")).toBe(false);
+    expect(current()?.channelId).toBe(1);
   });
 });

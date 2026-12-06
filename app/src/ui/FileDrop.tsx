@@ -3,7 +3,7 @@ import "./FileDrop.css";
 
 // Files dragged in from outside the app: `over` while they are above the element, `on` the handlers for it.
 // The element needs position: relative for the hint.
-export function createFileDrop(onDrop: (data: DataTransfer) => void) {
+export function createFileDrop(onDrop: (data: DataTransfer, event: DragEvent) => void) {
   const [over, setOver] = createSignal(false);
   const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
   return {
@@ -20,7 +20,7 @@ export function createFileDrop(onDrop: (data: DataTransfer) => void) {
         if (!hasFiles(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        onDrop(e.dataTransfer!);
+        onDrop(e.dataTransfer!, e);
       },
     },
   };

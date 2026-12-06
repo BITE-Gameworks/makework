@@ -44,10 +44,12 @@ import {
 } from "../p2p/sfuProtocol";
 import { requestAction } from "../p2p/requests";
 import { WorkspaceSync } from "../p2p/sync";
+import { VoiceKickLink } from "../p2p/voiceKick";
 import { SyncScheduler, type CatchUp } from "../p2p/syncQueue";
-import { loadDeclared } from "../system/declared";
+import { loadDeclared, registerDeclared } from "../system/declared";
 import { canSee } from "../p2p/visibility";
 import { SfuCalls, type SfuPeer, type SfuWorkerLike } from "./sfu";
+import { watchConnection } from "./health";
 import { SfuBridges, sfuBridgeChannel, type BridgeReply, type BridgeRequest } from "./sfuBridge";
 import type { MockBackend } from "../system/backend";
 import { defaultConfig, type HostedEntry } from "./config";
@@ -173,6 +175,8 @@ export class HostedServer {
   private readonly notifySfu:((notice: SfuNotify, peer: string) => void) | null = null;
   // A call split across nodes stays one call: the nodes serving it pipe their members' media to each other (ADR 0007).
   private readonly bridges: SfuBridges;
+  // Members kept out of a call.
+  readonly kicks: VoiceKickLink;
   private readonly askBridge:((peer: string, request: BridgeRequest) => Promise<BridgeReply | null>) | null = null;
   private warnedAddress = false;
   private stopWatchingWorker: () => void = () => {};
@@ -239,7 +243,7 @@ export class HostedServer {
     ledger = new Ledger(entry.id, signer, workspacePolicy, context.commits, snapshotLoader(() => ledger, text));
     const backend = createLedgerBackend(ledger, localPlugins);
     for (const plugin of plugins) backend.load(plugin);
-    await ledger.load();
+    await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
     const stopDeclared = loadDeclared(ledger, backend);
     const hosted = new HostedServer(entry, context, ledger, backend, describe, stopDeclared);
     void hosted.arrive();
@@ -271,6 +275,9 @@ export class HostedServer {
     this.nodes = new NodeLink(entry.id, ledger, this.sync, {
       answerPings: true, answerHoldings: (hashes) => this.holdsHere(hashes), ...context.nodeTiming,
     });
+    this.kicks = new VoiceKickLink(entry.id, ledger, this.sync);
+    this.kicks.onChange(() => void this.dropKicked());
+    this.cleanups.push(() => this.kicks.close());
     this.bridges = new SfuBridges({
       calls: () => this.sfu,
       address: () => this.describe().address,
@@ -312,7 +319,16 @@ export class HostedServer {
         onActivity: (peer) => this.nodes.noteActive(peer),
       });
       const streams = this.streams;
-      this.cleanups.push(mesh.onDirectPeers(() => {}, (peer) => streams.peerLeft(peer)));
+      // Each direct connection's failure is logged (health.ts), with whom it was.
+      const watched = new Map<string, () => void>();
+      this.cleanups.push(mesh.onDirectPeers((peer) => {
+        watched.get(peer)?.();
+        watched.set(peer, watchConnection(room.getPeers()[peer], () => this.peerName(peer)));
+      }, (peer) => {
+        watched.get(peer)?.();
+        watched.delete(peer);
+        streams.peerLeft(peer);
+      }), () => watched.forEach((stop) => stop()));
       // Through NodeLink's `node-have` channel: a second listener here never heard anything (Trystero keeps the first
       // action of a name), so this node knew nothing of what the others keep (mesh-test s8/s9: every file "below").
       this.sendHave = (data, peer) => this.nodes.sendHave(data, peer);
@@ -480,6 +496,7 @@ export class HostedServer {
         // A bot the member hosts may send as itself (a media bot); its own voice mute counts too.
         const bot = request.produce.as === undefined ? undefined : Number(request.produce.as);
         if (bot !== undefined && !this.hostsBot(user, bot)) return { ok: false, error: "That is not your bot." };
+        if (bot !== undefined && this.kicks.find(bot, callId)) return { ok: false, error: "That bot was kicked from this call." };
         if (mediaKind(request.produce.kind) === "audio" && standing(this.roleTables(), bot ?? user, this.ledger.owner).muted.voice) {
           return { ok: false, error: sfuMutedError };
         }
@@ -554,11 +571,25 @@ export class HostedServer {
     return { serve: true, rtpCapabilities: call.router.rtpCapabilities, producers: call.producers(user), kinds: sfuKinds };
   }
 
-  // What keeps a member out of a call: banned now, or kicked (a kick row and no profile, which is "invite them
+  private async dropKicked(): Promise<void> {
+    for (const [peer, { callId, member, user }] of [...this.callMembers]) {
+      if (this.kicks.find(user, callId)) {
+        this.callMembers.delete(peer);
+        this.dropCall(callId, peer);
+        continue;
+      }
+      // A kicked bot of a member who stays.
+      for (const producer of member.own())
+        if (producer.user !== user && this.kicks.find(producer.user, callId)) await member.close(producer.id);
+    }
+  }
+
+  // What keeps a member out of a call: kicked from it for a while, banned now, or kicked (a kick row and no profile, which is "invite them
   // again"), or not a channel it can see like the ledger's own policy says.
   private canJoin(user: number, callId: number): string | null {
     const tables = this.roleTables();
     if (standing(tables, user, this.ledger.owner).banned) return "banned";
+    if (this.kicks.find(user, callId)) return "kicked from the call";
     if (kickedBy((plugin, table, where) => this.ledger.select(plugin, table, where ?? {}), user)) return "not a member";
     const [channel] = this.ledger.select("channels", "channels_channels", { id: callId });
     if (!channel) return "no such channel";
@@ -1509,6 +1540,14 @@ export class HostedServer {
 
   private label() {
     return this.name() || this.entry.id.slice(0, 8);
+  }
+
+  // A peer for the log: the node or member it proved to be, and its peer id.
+  private peerName(peer: string): string {
+    const node = this.nodes.nodeUser(peer);
+    const user = node ?? this.sync.userOf(peer);
+    const who = node !== null ? `node ${node}` : user !== null ? `member ${user}` : "peer";
+    return `[${this.label()}] ${who} (${peer.slice(0, 8)})`;
   }
 }
 

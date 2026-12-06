@@ -1,6 +1,7 @@
 // The frame of every page shown over the workspace (Settings, a workspace's settings and profile): title, close
 // button, a row of section tabs with the sliding underline, Escape to close. The content comes from children.
 import { For, onCleanup, onMount, type JSX } from "solid-js";
+import { pageInset } from "../core/ui";
 import { Icon } from "../theme/icons";
 import TabUnderline from "./TabUnderline";
 import { dialogOpen } from "./Dialog";
@@ -29,7 +30,7 @@ export default function OverlayPage(props: {
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
   return (
-    <div class="settings-overlay" classList={{ visible: props.visible }} role="dialog" aria-modal="true" aria-label={props.title}>
+    <div class="settings-overlay" classList={{ visible: props.visible }} style={{ right: `${pageInset()}px` }} role="dialog" aria-modal="true" aria-label={props.title}>
       <div class="settings-scroll mw-scroll-fade" tabindex="-1" ref={dialog}>
       <header class="settings-header">
         <h1>{props.title}</h1>

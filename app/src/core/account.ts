@@ -114,7 +114,7 @@ interface Session {
 
 interface Keys {
   key: CryptoKey;
-  // Null for sessions saved before private messages; signing in again with the password gives one.
+  // Null for sessions saved before private messages without a device copy; signing in again gives one.
   agreementKey: CryptoKey | null;
 }
 
@@ -145,6 +145,17 @@ export function accountAgreementKey(): CryptoKey | null {
   return agreementKey;
 }
 
+// How to get the agreement key back, to end a sentence that says what needs it; null when it is here.
+export function missingKeyAdvice(): string | null {
+  const signed = account();
+  if (agreementKey || !signed) return null;
+  if (signed.hasPassword) return "Sign out and sign in again with your password";
+  if (signed.inDrive) return "Sign out and continue with Google again";
+  if (signed.github) return "Sign out and continue with GitHub again";
+  // Its key was never readable, so an agreement key can't be made from it.
+  return null;
+}
+
 async function keysFrom(pkcs8: Uint8Array<ArrayBuffer>): Promise<Keys> {
   return { key: await importPrivateKey(pkcs8, false), agreementKey: await importAgreementKey(pkcs8) };
 }
@@ -160,8 +171,13 @@ export async function restoreSession(): Promise<boolean> {
   const session = await dbGet<Session>("sessions", sessionKey);
   const stored = session && await dbGet<StoredAccount>("accounts", session.accountId);
   if (!session || !stored) return false;
-  start(stored, { key: session.key, agreementKey: session.agreementKey ?? stored.agreementKey ?? null });
+  start(stored, { key: session.key, agreementKey: session.agreementKey ?? stored.agreementKey ?? await agreementFromDevice(stored) });
   return true;
+}
+
+async function agreementFromDevice(stored: StoredAccount): Promise<CryptoKey | null> {
+  const pkcs8 = stored.deviceCopy ? await deviceOpen(stored.deviceCopy, await deviceKey()) : null;
+  return pkcs8 && importAgreementKey(pkcs8);
 }
 
 // Sends the code that confirms the email for a new account.
@@ -557,7 +573,7 @@ export async function continueWithGoogle(remember: boolean, loginHint?: string):
   // Its key can't be read back out to save it to Drive, so it stays an account of this device only.
   const linked = all.find((a) => a.google?.sub === google.sub && a.key);
   // (Drive accounts below get a device copy; ones linked here only have a key that can't be read out.)
-  if (linked?.key) return begin(linked, { key: linked.key, agreementKey: linked.agreementKey ?? null }, remember);
+  if (linked?.key) return begin(linked, { key: linked.key, agreementKey: linked.agreementKey ?? await agreementFromDevice(linked) }, remember);
 
   const identity = await createIdentity(true);
   const stored: StoredAccount = {

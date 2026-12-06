@@ -55,6 +55,13 @@ describe("agent skills across channel types", () => {
     expect((await findChannel(context, "file", "files")).name).toBe("files");
   });
 
+  it("tells channels with the same name apart by their category", async () => {
+    const boards = [{ id: 4, name: "board", type: "tasks", category: "Art" }, { id: 6, name: "board", type: "tasks", category: "Code" }];
+    const context = { channels: async () => boards } as unknown as BotContext;
+    await expect(findChannel(context, "board", "tasks")).rejects.toThrow(/name one with its category: Art\/board, Code\/board/);
+    expect((await findChannel(context, "code/Board", "tasks")).id).toBe(6);
+  });
+
   it("writes docs pages, tasks and sheet cells, then finds them by search", async () => {
     const { run } = setup();
     await run("docs_write", { channel: "notes", title: "Launch plan", text: "Ship the zebra feature on Friday." });
@@ -82,17 +89,41 @@ describe("assigned tasks", () => {
     await run("tasks_add", { channel: "board", title: "Fix the jump", notes: "Feels floaty", column: "" });
     await run("tasks_add", { channel: "board", title: "Draw the boss", notes: "", column: "" });
     const [jump] = (await api.plugin("tasks").read("tasks_tasks")).filter((t) => t.title === "Fix the jump");
-    expect(await run("tasks_assigned", {})).toBe("Nothing is assigned to you.");
+    expect(await run("tasks_assigned", { finished: "no" })).toBe("Nothing is assigned to you.");
     await api.plugin("tasks").call("assign-task", { task_id: jump.id, user_id: 1, assigned: true });
-    const mine = await run("tasks_assigned", {}) as string;
+    const mine = await run("tasks_assigned", { finished: "no" }) as string;
     expect(mine).toMatch(/#board:\n- Fix the jump \(.+\)\n {2}Feels floaty/);
     expect(mine).not.toMatch(/Draw the boss/);
 
     expect(await run("tasks_tag", { channel: "board", task: "fix the jump", tag: "#needs-testing" })).toBe("Tagged 'Fix the jump' with #needs-testing.");
-    expect(await run("tasks_assigned", {})).toMatch(/Fix the jump \(.+\) #needs-testing/);
+    expect(await run("tasks_assigned", { finished: "no" })).toMatch(/Fix the jump \(.+\) #needs-testing/);
     expect(await run("tasks_tag", { channel: "board", task: "Fix the jump", tag: "needs-testing" })).toBe("'Fix the jump' already has #needs-testing.");
     expect(await run("tasks_untag", { channel: "board", task: "Fix the jump", tag: "needs-testing" })).toBe("Took #needs-testing off 'Fix the jump'.");
-    expect(await run("tasks_assigned", {})).not.toMatch(/#needs-testing/);
+    expect(await run("tasks_assigned", { finished: "no" })).not.toMatch(/#needs-testing/);
+  });
+
+  it("leaves finished tasks out unless asked for", async () => {
+    const { api, run } = setup();
+    await run("tasks_add", { channel: "board", title: "Fix the jump", notes: "", column: "" });
+    const [jump] = await api.plugin("tasks").read("tasks_tasks");
+    await api.plugin("tasks").call("assign-task", { task_id: jump.id, user_id: 1, assigned: true });
+    const done = (await api.plugin("tasks").read("tasks_columns")).find((c) => c.is_done === true)!;
+    await run("tasks_move", { channel: "board", task: "Fix the jump", column: String(done.name) });
+    expect(await run("tasks_assigned", { finished: "no" })).toBe("Nothing unfinished is assigned to you.\n(1 finished item left out)");
+    expect(await run("tasks_assigned", { finished: "yes" })).toMatch(/- Fix the jump/);
+    expect(await run("tasks_list", { channel: "board", finished: "no" })).toMatch(new RegExp(`${String(done.name)} \\(done\\): 1 task, not listed`));
+    expect(await run("tasks_list", { channel: "board", finished: "yes" })).toMatch(/- Fix the jump/);
+  });
+
+  it("also lists what is assigned to the member the agent works for", async () => {
+    const { api, context, run } = setup();
+    await run("tasks_add", { channel: "board", title: "Draw the boss", notes: "", column: "" });
+    const [boss] = await api.plugin("tasks").read("tasks_tasks");
+    await api.plugin("tasks").call("assign-task", { task_id: boss.id, user_id: 7, assigned: true });
+    const skill = allSkills().find((s) => s.name === "tasks_assigned")!;
+    const listed = await skill.run(context, { finished: "no" }, { ...env, askerId: 7 }) as string;
+    expect(listed).toMatch(/^Assigned to you:\nNothing is assigned to you\./);
+    expect(listed).toMatch(/Assigned to x, whom you work for:\n#board:\n- Draw the boss/);
   });
 });
 

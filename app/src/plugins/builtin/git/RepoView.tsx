@@ -5,6 +5,7 @@ import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
 import { desktop, desktopError, type GitMergeTarget } from "../../../core/desktop";
 import { historyKeys } from "../../../core/history";
+import { showToast } from "../../../core/notices";
 import { isLooking, notify } from "../../../core/notifier";
 import { checkGitHubSignIn, githubLogin, githubRevision, githubSignInReady } from "../../../core/githubAuth";
 import { getToken, tokenRevision, tokenStorage } from "../../../core/secrets";
@@ -359,6 +360,8 @@ export default function RepoView(props: {
   const linkLocalCopy = async () => {
     const current = repo();
     if (!current) return;
+    setError("");
+    setNote("");
     try {
       const picked = await desktop!.git!.pickFolder();
       if (!picked) return;
@@ -367,11 +370,11 @@ export default function RepoView(props: {
         ? !current.url || origin?.url === current.url
         : origin?.host === current.host && origin.path.toLowerCase() === current.path.toLowerCase();
       if (!same) {
-        setError(`That folder's origin is ${picked.origin || "not set"}, not this channel's repository.`);
+        showToast(`That folder's origin is ${picked.origin || "not set"}, not this channel's repository.`);
         return;
       }
       useFolder(picked.path);
-      setNote(`Using ${picked.path} on this computer for commits, branches and pushes.`);
+      showToast(`Using ${picked.path} on this computer for commits, branches and pushes.`);
       // Submodules checked out in it come along.
       void findFolders().then(syncQuietly);
     } catch (e) {
@@ -400,7 +403,7 @@ export default function RepoView(props: {
       const key = await channelConnectionKey(workspaceId, channelId, link.host);
       await cloneTo(link.url, into, { connection: key ?? "" });
       useFolder(into);
-      setNote(`Cloned to ${into}: commits, branches and pushes happen there.`);
+      showToast(`Cloned to ${into}: commits, branches and pushes happen there.`);
       void findFolders().then(syncQuietly);
     } catch (e) {
       if (e instanceof GitAuthError) setSigningIn({ host: e.host, reason: e.message, retry: () => cloneHere(into) });

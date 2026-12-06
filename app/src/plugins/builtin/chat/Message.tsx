@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
+import { accountAgreementKey, missingKeyAdvice } from "../../../core/account";
 import { fileFromUrl } from "../../../core/files";
 import { viewersFor } from "../../registry";
 import { formatBytes, relativeTime } from "../../../core/time";
@@ -62,6 +63,12 @@ export function MessageCard(props: {
       || groupMentionsMe(ctx.workspace.id, props.message.body, props.message.authorId));
   };
 
+  const lockedReason = () => {
+    if (accountAgreementKey()) return "Encrypted. Its key comes from a member who has it, the next time one is online.";
+    const advice = missingKeyAdvice();
+    return advice ? `Encrypted. ${advice} to read it on this device.` : "Encrypted. This account has no key that can open it.";
+  };
+
   return (
     <Show when={props.message.deleted || !hidden()} fallback={
       <article class="chat-message chat-message-deleted mw-box mw-fade-in" data-message-id={props.message.id} onContextMenu={userMenu}>
@@ -79,7 +86,7 @@ export function MessageCard(props: {
         run={run} error={error()}
         beforeBody={<>
           <Show when={props.message.locked}>
-            <p class="muted chat-locked"><Icon name="lock" size={14} /> Encrypted. Its key comes from a member who has it, the next time one is online.</p>
+            <p class="muted chat-locked"><Icon name="lock" size={14} /> {lockedReason()}</p>
           </Show>
           <Show when={props.message.steps.length > 0}><Steps steps={props.message.steps} /></Show>
           <Show when={props.message.threadParent}>

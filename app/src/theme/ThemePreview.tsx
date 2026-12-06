@@ -111,7 +111,9 @@ export default function ThemePreview(props: { colorLabels: Record<ColorKey, stri
               <div class="workspace-channels">
                 <header class="channel-bar-header">
                   <h1>Makeworks</h1>
-                  <OverlayButton class="icon-button" icon="profile" label="Your profile in this workspace" motion="grow"
+                  <OverlayButton class="icon-button" icon="overview" label="Workspace overview" motion="turn"
+                    open={overlay() === "overview"} onToggle={() => setOverlay(overlay() === "overview" ? null : "overview")} />
+                  <OverlayButton class="icon-button" icon="profile" label="Workspace members" motion="grow"
                     open={overlay() === "profile"} onToggle={() => setOverlay(overlay() === "profile" ? null : "profile")} />
                   <OverlayButton class="icon-button" icon="admin" label="Workspace settings" motion="tilt"
                     open={overlay() === "workspace"} onToggle={() => setOverlay(overlay() === "workspace" ? null : "workspace")} />

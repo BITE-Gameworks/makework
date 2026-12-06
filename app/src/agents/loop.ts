@@ -82,7 +82,10 @@ async function overview(context: BotContext): Promise<string> {
 export async function runTask(context: BotContext, options: TaskOptions): Promise<TaskResult> {
   const sees = await llmSeesPictures(options.server);
   const skills = await skillsFor(context, sees);
-  const env = { server: options.server, imageSide: options.imageSide ?? defaultImageSide, channelId: options.channelId, threadId: options.threadId };
+  const env = {
+    server: options.server, imageSide: options.imageSide ?? defaultImageSide, channelId: options.channelId, threadId: options.threadId,
+    askerId: options.askerId,
+  };
   const usable: { name: string; description: string; args: Record<string, "string" | "number"> }[] = [...skills, replySkill, ...(options.role === "helper" ? [failSkill] : [])];
   const system = `${options.persona}\nYour name is ${context.bot.nickname}. You work in a team workspace with several people, `
     + `each chat message starts with the speaker's name.\nWorkspace channels: ${await overview(context)}\n`

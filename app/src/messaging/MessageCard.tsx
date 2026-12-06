@@ -14,6 +14,7 @@ import { videoEmbeds } from "./embeds";
 import { VideoEmbedView } from "./VideoEmbedView";
 import { Icon } from "../theme/icons";
 import Avatar, { type AvatarUser } from "../ui/Avatar";
+import BotBadge from "../ui/BotBadge";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { openContextMenu, type MenuEntry } from "../ui/contextMenu";
 import { botDisplayName } from "../core/members";
@@ -142,7 +143,7 @@ export default function MessageCard(props: {
             <Show when={!props.continued}>
               <span class="chat-name" onContextMenu={props.onAuthorMenu}>
                 {botDisplayName({ ...props.author, bot: props.author.bot === true, botType: props.author.botType ?? "" })}
-                <Show when={props.author.bot}><span class="bot-badge" title="MakeWork bot">makeworker</span></Show>
+                <Show when={props.author.bot}><BotBadge /></Show>
               </span>
               <span class="chat-handle" title={props.author.handle} onContextMenu={props.onAuthorMenu}>
                 @{props.author.username}{props.author.bot ? `#${props.author.tag}` : ""}

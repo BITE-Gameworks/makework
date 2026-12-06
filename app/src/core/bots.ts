@@ -20,6 +20,7 @@ import { standingOf } from "./roles";
 import { canInChannel, canSeeChannel } from "./workspaces";
 import { call as ownCall, voiceChannelOf } from "../voice/state";
 import { mediaLink } from "../voice/media";
+import { onVoiceKick, voiceKicks } from "../voice/kick";
 import type { BotCall, BotCommand, BotContext, BotLibrary, BotMemory } from "../plugins/types";
 import { botConfig, botParent } from "./botConfig";
 
@@ -250,6 +251,12 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     mediaLink(workspaceId)?.setGuest?.(botUser, null);
   };
   cleanups.push(leaveCall);
+  const removed = new Set<() => void>();
+  cleanups.push(onVoiceKick((workspace, userId, kick) => {
+    if (workspace !== workspaceId || userId !== botUser || kick.channel !== inCall) return;
+    leaveCall();
+    for (const handler of removed) handler();
+  }));
   const botCall: BotCall = {
     channelOf: (userId) => { need("voice"); return voiceChannelOf(workspaceId, userId); },
     current: () => inCall,
@@ -260,6 +267,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       if (!link?.setGuest) throw new Error("Calls are not available in this workspace.");
       const channel = await context.channel(channelId);
       if (channel?.type !== "voice") throw new Error("That is not a voice channel I can join.");
+      if (voiceKicks(workspaceId)?.find(botUser, channelId)) throw new Error("I was kicked from that voice channel and can't join it yet.");
       const own = ownCall();
       if (own?.workspaceId === workspaceId && own.channelId !== channelId)
         throw new Error("My host is in a call in another channel, and a device can be in one call at a time.");
@@ -269,12 +277,13 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
         streams: { mic: media.mic ?? null, camera: null, screen: media.screen ?? null },
         row: {
           channel_id: channelId, muted: !media.mic, deafened: false, sharing: media.screen ? media.label ?? "Media" : null,
-          camera: false, sound_only: !!media.screen && !picture,
+          camera: false, sound_only: !!media.screen && !picture, sound: !!media.screen && media.screen.getAudioTracks().length > 0,
         },
       });
       inCall = channelId;
     },
     leave: leaveCall,
+    onRemoved: (handler) => void removed.add(handler),
   };
 
   const context: BotContext = {
@@ -324,6 +333,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       need(`read:${plugin}`);
       return (await api.plugin(plugin).read(table, where)).filter((row) => typeof row.channel_id !== "number" || canSeeChannel(workspaceId, row.channel_id, botUser));
     },
+    describe: () => api.describe(),
     onEvent: (plugin, handler) => {
       need(`read:${plugin}`);
       const stop = api.plugin(plugin).onEvent((event) => { if (live() && event) handler(event); });

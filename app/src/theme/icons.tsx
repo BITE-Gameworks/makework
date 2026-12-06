@@ -15,7 +15,7 @@ import {
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, TextAlignStart, TextAlignCenter, TextAlignEnd,
   Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp,
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
-  Archive, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu,
+  Archive, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
 } from "lucide-static";
 import { theme } from "./store";
 import { iconPack } from "./packs";
@@ -69,6 +69,7 @@ const lucide = {
   speaker: Speaker,
   "volume-off": VolumeX,
   admin: Wrench,
+  overview: Webhook,
   camera: Video,
   "screen-share": Monitor,
   mic: Mic,
@@ -116,6 +117,7 @@ const lucide = {
   rename: Pencil,
   "view-grid": LayoutGrid,
   "view-list": LayoutList,
+  server: Server,
   flip: MirrorRectangular,
   "flip-h": FlipHorizontal2,
   "flip-v": FlipVertical2,

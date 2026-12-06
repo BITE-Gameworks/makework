@@ -34,6 +34,16 @@ paths.
   on its branch, made at its commit or switched to only when it is at that commit, so no file changes. Opening a
   channel and importing do it; the background watch only reads.
 
+## The workspace console
+
+- The terminal button in the channel list opens the workspace's console page (`shell/ConsoleView.tsx`): the code
+  channels' terminals (node-pty in `electron/codeTools.js`, xterm in the theme) running the default shell in the
+  workspace's readable folder. Main resolves that folder from the workspace's name (`term:start` with
+  `workspaceName`); the page never names a path. Its shells keep running while other views are open.
+- Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
+  there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
+  `about` (`DiskLayout`). Files outside `channels/` are not synced.
+
 ## Windows
 
 - View windows (a tab popped out) and terminal windows: decision 0009. Only the main window owns account-wide effects.

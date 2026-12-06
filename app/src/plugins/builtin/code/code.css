@@ -66,6 +66,16 @@
 .code-terminal-bar { display: flex; flex: none; align-items: center; gap: 2px; padding-right: calc(var(--mw-margin) / 2); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
 .code-terminal-host { flex: 1; min-height: 0; padding: calc(var(--mw-margin) / 2) 0 0 calc(var(--mw-margin) / 2); }
 .code-terminal-screen { width: 100%; height: 100%; }
+.code-terminal.fill { flex: 1; height: auto; border-top: none; }
+/* xterm draws its own scrollbar and fades it out after scrolling ("invisible fade"; plain "invisible" when there is
+   nothing to scroll). It stays while there is scrollback, in the colors of the app's other scrollbars. */
+.code-terminal-screen .xterm-scrollable-element > .scrollbar.vertical.invisible.fade { opacity: 1; pointer-events: auto; }
+/* xterm's stylesheet still gives its viewport a native scrollbar that scrolls nothing. */
+.code-terminal-screen .xterm-viewport { scrollbar-width: none; }
+.code-terminal-screen .xterm-viewport::-webkit-scrollbar { display: none; }
+.code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider { border-radius: var(--mw-radius); background: var(--mw-border); }
+.code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider:hover,
+.code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider.active { background: var(--mw-accent); }
 .code-terminal-host.hidden { display: none; }
 .code-terminal-away { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--mw-margin) / 2); }
 .code-terminal-tabs .code-tab.dragging { opacity: .5; }

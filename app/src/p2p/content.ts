@@ -28,6 +28,7 @@ import { FolderSync } from "./folderSync";
 import { ContentStreams } from "./stream";
 import type { WorkspaceSync } from "./sync";
 import { Deliveries } from "./deliveries";
+import { furthest, transferShare, type SharedSend, type TransferEvent } from "../core/windowTransfers";
 import { nodeLinkOf, nodePeers } from "./nodes";
 
 const retryMs = 30_000;
@@ -62,7 +63,8 @@ export class ContentLink implements ContentSync {
   private readonly cleanups: (() => void)[] = [];
   private readonly streams: ContentStreams | null = null;
   // New uploads from this device that no node has all of yet: quitting asks first (p2p/deliveries.ts). `waiting`: the
-  // same for the labels ("Uploading to the node"), reactive; this window's view (another window's show there).
+  // same for the labels ("Uploading to the node"), reactive; kept in step with the app's other windows, which tell
+  // this one about theirs (core/windowTransfers.ts) as this one tells them its sends.
   // `reached`: how far a node got taking each of them in, 0 to 1, kept while the pull pauses (the node gives way to
   // another download, or drops out), so the bar holds its place.
   private readonly deliveries: Deliveries;
@@ -75,6 +77,7 @@ export class ContentLink implements ContentSync {
   private readonly heldKey: string;
   private readonly held = createStore<Record<string, true | undefined>>({});
   private readonly room: SyncRoom | null;
+  private readonly share = transferShare();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,9 +122,12 @@ export class ContentLink implements ContentSync {
         },
         // The furthest any node got: two nodes may take turns, and either one finishing counts.
         onSending: (hash, peer, fraction) => {
-          if (!this.waiting[0][hash] || !nodeLinkOf(workspaceId)?.isNode(peer)) return;
-          this.reached[1](hash, Math.max(this.reached[0][hash] ?? 0, fraction));
+          if (this.waiting[0][hash] && nodeLinkOf(workspaceId)?.isNode(peer)) {
+            this.reached[1](hash, Math.max(this.reached[0][hash] ?? 0, fraction));
+          }
+          this.shareSends();
         },
+        onSendEnded: () => this.shareSends(),
         // Held back from the nodes; members who ask still get it.
         refuse: (hash, peer) => !!nodeLinkOf(workspaceId)?.isNode(peer) && this.readHeld().has(hash),
         // An upload moving to a node says the node is there, though the upload holds back the pings to it.
@@ -143,6 +149,7 @@ export class ContentLink implements ContentSync {
         this.declaredPlugins.has(event.plugin)) this.schedule();
     }));
     this.cleanups.push(registerContentSync(workspaceId, this));
+    this.cleanups.push(this.share.onEvent((event) => this.fromOtherWindow(event)));
     // Renamed, moved, hidden or shown channels change the folder.
     this.cleanups.push(createRoot((dispose) => {
       createEffect(on(() => {
@@ -168,6 +175,7 @@ export class ContentLink implements ContentSync {
     clearTimeout(this.confirmTimer);
     clearTimeout(this.busyTimer);
     this.streams?.close();
+    this.share.setSends(this.workspaceId, {});
     this.cleanups.forEach((cleanup) => cleanup());
     links.delete(this);
   }
@@ -237,8 +245,9 @@ export class ContentLink implements ContentSync {
     return this.streams?.progress(hash);
   }
 
+  // Here or in another window of the app.
   sending(hash: string): number | undefined {
-    return this.streams?.sendingProgress(hash);
+    return furthest(this.streams?.sendingProgress(hash), this.share.otherSend(this.workspaceId, hash)?.sending);
   }
 
   async cancelDownload(hash: string, mark: SyncMark): Promise<void> {
@@ -251,8 +260,12 @@ export class ContentLink implements ContentSync {
   // The user cancelled content going out from here. Its item and this device's copy stay (removing is the user's own
   // act, Delete). A send to a member just ends; the member's app asks again when they open it. An upload to a node, or
   // one waiting for a node, is held back: the node keeps what it got, so sending it on later goes on from there.
+  // Another window of the app sending it decides that itself.
   cancelSend(hash: string): void {
     const peer = this.streams?.sendingTo(hash);
+    if (peer === undefined && this.share.otherSend(this.workspaceId, hash)?.sending !== undefined) {
+      return this.share.announce({ kind: "cancelSend", workspaceId: this.workspaceId, hash });
+    }
     if (peer !== undefined && !nodeLinkOf(this.workspaceId)?.isNode(peer)) return this.streams?.stopSending(hash);
     this.changeHeld((held) => held.add(hash));
     this.streams?.stopSending(hash, false);
@@ -304,6 +317,7 @@ export class ContentLink implements ContentSync {
     const kept = [...held].filter((hash) => wanted.has(hash));
     writeJson(this.heldKey, kept);
     this.showHeld(kept);
+    this.share.announce({ kind: "held", workspaceId: this.workspaceId });
   }
 
   // A new upload from this device, counted until a node received all of it. Only where the workspace has nodes; not an
@@ -319,37 +333,70 @@ export class ContentLink implements ContentSync {
     if (size <= 0 || !nodes?.hasNodes() || !nodes.keptWhole(size)) return false;
     this.deliveries.expect(hash);
     this.waiting[1](hash, true);
+    this.share.announce({ kind: "expected", workspaceId: this.workspaceId, hash });
     return true;
   }
 
   // Where a new upload from here stands while no node has all of it (reactive): "uploading" while a node is reached
-  // (it pulls the upload from here, so quitting would cut it off: the test `undelivered` uses), "waiting" while none is.
-  // "held": the user cancelled it on its way, and no node gets it from here until they send it on.
+  // (it pulls the upload from here, so quitting would cut it off: the test `undelivered` uses) or another window of the
+  // app is sending it, "waiting" while neither. "held": the user cancelled it on its way, and no node gets it from here
+  // until they send it on.
   delivery(hash: string): "uploading" | "waiting" | "held" | undefined {
     if (this.held[0][hash]) return "held";
     if (!this.waiting[0][hash]) return undefined;
-    return nodePeers(this.workspaceId).length > 0 ? "uploading" : "waiting";
+    return nodePeers(this.workspaceId).length > 0 || this.share.otherSend(this.workspaceId, hash) ? "uploading" : "waiting";
   }
 
-  // How much of a new upload from here a node took in so far, 0 to 1 (reactive): kept while the pull pauses, undefined
-  // before a node started and for anything else.
+  // How much of a new upload from here a node took in so far, here or in another window of the app, 0 to 1 (reactive):
+  // kept while the pull pauses, undefined before a node started and for anything else.
   deliveryProgress(hash: string): number | undefined {
-    return this.reached[0][hash];
+    return furthest(this.reached[0][hash], this.share.otherSend(this.workspaceId, hash)?.reached);
   }
 
-  // Whether the content is going to a node now, not to a member. Read after `sending` (see `ContentStreams.sendingTo`).
+  // Whether the content is going to a node now, not to a member, from here or another window of the app. Read after
+  // `sending` (see `ContentStreams.sendingTo`).
   sendingToNode(hash: string): boolean {
+    return this.sendingToNodeHere(hash) || !!this.share.otherSend(this.workspaceId, hash)?.toNode;
+  }
+
+  private sendingToNodeHere(hash: string): boolean {
     const peer = this.streams?.sendingTo(hash);
     return peer !== undefined && !!nodeLinkOf(this.workspaceId)?.isNode(peer);
   }
 
   // A node has all of this new upload now: it no longer counts, and says so for a moment ("On the node").
   private delivered(hash: string) {
+    this.forgetDelivery(hash);
+    if (this.held[0][hash]) this.changeHeld((held) => held.delete(hash));
+    this.share.announce({ kind: "delivered", workspaceId: this.workspaceId, hash });
+    markFinished(hash, "delivered");
+  }
+
+  private forgetDelivery(hash: string) {
     this.deliveries.delivered(hash);
     this.waiting[1](hash, undefined);
     this.reached[1](hash, undefined);
-    if (this.held[0][hash]) this.changeHeld((held) => held.delete(hash));
-    markFinished(hash, "delivered");
+    this.shareSends();
+  }
+
+  // This window's sends and how far nodes got taking in its new uploads, for the app's other windows.
+  private shareSends() {
+    if (this.closed) return;
+    const sends: Record<string, SharedSend> = {};
+    for (const [hash, reached] of Object.entries(this.reached[0])) if (reached !== undefined) sends[hash] = { reached };
+    for (const hash of this.streams?.sendingHashes() ?? []) {
+      sends[hash] = { ...sends[hash], sending: this.streams?.sendingProgress(hash), toNode: this.sendingToNodeHere(hash) };
+    }
+    this.share.setSends(this.workspaceId, sends);
+  }
+
+  // What another window of the app did with this workspace's uploads.
+  private fromOtherWindow(event: TransferEvent) {
+    if (this.closed || !("workspaceId" in event) || event.workspaceId !== this.workspaceId) return;
+    if (event.kind === "expected") this.waiting[1](event.hash, true);
+    else if (event.kind === "delivered") this.forgetDelivery(event.hash);
+    else if (event.kind === "held") this.readHeld();
+    else if (event.kind === "cancelSend" && this.streams?.sendingTo(event.hash) !== undefined) this.cancelSend(event.hash);
   }
 
   // Held back ones are asked about too: one a node got another way (from another member) is no longer held.
@@ -742,6 +789,10 @@ export class ContentLink implements ContentSync {
     }
   }
 
+  folderName(): string {
+    return this.workspaceName();
+  }
+
   private workspaceName(): string {
     return String(this.rows("channels", "channels_workspace")[0]?.name ?? this.workspaceId);
   }
@@ -763,6 +814,7 @@ export class ContentLink implements ContentSync {
         return provider.file(ref.target.id, format, linkContext(ref.workspaceId, channel));
       },
       forgotten: (channelId) => this.isMarked({ kind: "forgotten", id: channelId }),
+      workspaceName: this.workspaceName(),
     };
   }
 

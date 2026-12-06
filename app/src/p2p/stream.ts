@@ -96,6 +96,7 @@ export class ContentStreams {
 
   private readonly onSent?: (hash: string, peer: string) => void;
   private readonly onSending?: (hash: string, peer: string, fraction: number) => void;
+  private readonly onSendEnded?: (hash: string, peer: string) => void;
   private readonly onMissing?: (hash: string) => Promise<boolean | "busy">;
   private readonly refuse?: (hash: string, peer: string) => boolean;
   private readonly invitees?: Invitees;
@@ -104,9 +105,10 @@ export class ContentStreams {
   // `refuse`: content not given to `peer` though it is here, answered as missing (an upload its member holds back from
   // the nodes, p2p/content.ts).
   // `onSent`: `peer` received all of some content from here. `onSending`: how far a send to `peer` got, 0 to 1, each
-  // time its bar moves (`sendingProgress` forgets it when the send ends). `senders`: members served at once. `onMissing`: asked
-  // for content not here, fetch it first (a node loading a file another node keeps); resolves whether it is here now,
-  // or "busy" while it is still on its way (the asker comes back soon instead of counting it as nowhere).
+  // time its bar moves (`sendingProgress` forgets it when the send ends, then `onSendEnded`). `senders`: members served
+  // at once. `onMissing`: asked for content not here, fetch it first (a node loading a file another node keeps);
+  // resolves whether it is here now, or "busy" while it is still on its way (the asker comes back soon instead of
+  // counting it as nowhere).
   // `invitees`: content a peer admitted only by its invite (a joiner, not a member yet) may fetch, a workspace's
   // snapshot state: it needs that before it can become a member. Members-only, a joiner never got it, fell back to the
   // whole history, and got nothing where nobody online still had that (mesh-test s12). With it the
@@ -118,6 +120,7 @@ export class ContentStreams {
     options: {
       idleMs?: number; chunkSize?: number; sliceMs?: number; senders?: number; onSent?: (hash: string, peer: string) => void;
       onSending?: (hash: string, peer: string, fraction: number) => void;
+      onSendEnded?: (hash: string, peer: string) => void;
       onMissing?: (hash: string) => Promise<boolean | "busy">;
       refuse?: (hash: string, peer: string) => boolean;
       invitees?: Invitees;
@@ -128,6 +131,7 @@ export class ContentStreams {
     this.refuse = options.refuse;
     this.onSent = options.onSent;
     this.onSending = options.onSending;
+    this.onSendEnded = options.onSendEnded;
     this.onMissing = options.onMissing;
     this.invitees = options.invitees;
     this.senders = options.senders ?? 1;
@@ -184,6 +188,11 @@ export class ContentStreams {
   // How much of the content has gone to a member while it is being sent to them, 0 to 1.
   sendingProgress(hash: string): number | undefined {
     return this.sendingStore[0][hash];
+  }
+
+  // The content being sent now, by hash.
+  sendingHashes(): string[] {
+    return Object.keys(this.sendingStore[0]);
   }
 
   // The peer this content is being sent to now. Not reactive on its own: read it after `sendingProgress`, which
@@ -587,6 +596,7 @@ export class ContentStreams {
     if (this.sending.get(sending.peer) === sending) {
       this.sending.delete(sending.peer);
       this.sendingStore[1](sending.hash, undefined);
+      this.onSendEnded?.(sending.hash, sending.peer);
     }
   }
 

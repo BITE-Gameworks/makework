@@ -63,6 +63,37 @@ export function createListing(api: PluginClient, channelId: number, folderId: Ac
   });
 }
 
+export async function namesIn(api: PluginClient, channelId: number, folderId: number | null): Promise<Set<string>> {
+  const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("list", { channel_id: channelId, folder_id: folderId });
+  return new Set(rows.map((row) => String(row.name)));
+}
+
+// The entries of the folders open in the tree, by folder. A folder that is gone has none.
+export function createOpenFolders(api: PluginClient, channelId: number, folderIds: Accessor<number[]>) {
+  return createLive<{ id: number; entries: Entry[] }[]>(api, [], () => folderIds().join(), () => Promise.all(folderIds().map(async (id) => {
+    const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("list", { channel_id: channelId, folder_id: id })
+      .catch(() => ({ rows: [] }));
+    return { id, entries: rows.map(toEntry).sort(byName) };
+  })));
+}
+
+// A folder's entries with those of the open folders in it, in the order the tree shows them.
+export function treeRows(top: Entry[], inside: ReadonlyMap<number, Entry[]>, isOpen: (id: number) => boolean): { entry: Entry; depth: number }[] {
+  const rows: { entry: Entry; depth: number }[] = [];
+  // A folder moved while its old and new place are read apart can show in both for a moment: the first one counts.
+  const seen = new Set<number>();
+  const walk = (entries: Entry[], depth: number) => {
+    for (const entry of entries) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      rows.push({ entry, depth });
+      if (entry.kind === "folder" && isOpen(entry.id)) walk(inside.get(entry.id) ?? [], depth + 1);
+    }
+  };
+  walk(top, 0);
+  return rows;
+}
+
 // "name.png" -> "name (2).png" while the name is taken.
 export function freeName(name: string, taken: Set<string>): string {
   if (!taken.has(name)) return name;
@@ -70,6 +101,11 @@ export function freeName(name: string, taken: Set<string>): string {
   const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
   for (let n = 2; ; n++) if (!taken.has(`${base} (${n})${ext}`)) return `${base} (${n})${ext}`;
 }
+
+// Where uploads into a folder are listed while they copy in (core/uploads.ts): the Files view shows the ones of the
+// folder it is in, wherever they were started (the view, or a drop on the channel in the channel bar).
+export const folderUploadPlace = (workspaceId: string, channelId: number, folderId: number | null) =>
+  `${workspaceId}:${channelId}:${folderId ?? ""}`;
 
 // Uploads files and folders (each folder becomes a folder entry with its contents) into `folderId`. Returns
 // the new top-level entries' ids; files cancelled while copying in (shown in `place`) are left out.
@@ -103,7 +139,16 @@ const openFolders = new Map<string, number | null>();
 export const lastFolder = (key: string) => openFolders.get(key) ?? null;
 export const rememberFolder = (key: string, id: number | null) => openFolders.set(key, id);
 
+// Which folders each channel's tree has open, for this session.
+const openInTree = new Map<string, ReadonlySet<number>>();
+export const lastOpenFolders = (key: string): ReadonlySet<number> => openInTree.get(key) ?? new Set();
+export const rememberOpenFolders = (key: string, ids: ReadonlySet<number>) => openInTree.set(key, ids);
+
 const layoutKey = "mw.files.layout";
-export type Layout = "grid" | "list";
-export const savedLayout = (): Layout => (readJson<string>(layoutKey, "grid") === "list" ? "list" : "grid");
+export const layouts = [
+  { id: "grid", label: "Grid", icon: "view-grid" },
+  { id: "list", label: "List", icon: "view-list" },
+] as const;
+export type Layout = (typeof layouts)[number]["id"];
+export const savedLayout = (): Layout => (readJson<string>(layoutKey, "grid") === "grid" ? "grid" : "list");
 export const saveLayout = (layout: Layout) => writeJson(layoutKey, layout);
