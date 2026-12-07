@@ -45,6 +45,11 @@ export interface DesktopBridge {
   dev?: boolean;
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
+  // Whether this copy can install an update itself (electron/update.js); `update` downloads the version the download
+  // page offers, installs it and restarts. `onUpdateProgress` gets 0..1 while it downloads.
+  canUpdate?(): Promise<boolean>;
+  update?(version: string): Promise<void>;
+  onUpdateProgress?(handler: (value: number) => void): () => void;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
   takeLastCrash?(): Promise<{ reason: string; exitCode: number; version: string; at: string } | null>;
   // The app is about to quit (core/farewell.ts): the main window leaves its call and says bye, then answers

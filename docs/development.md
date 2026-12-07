@@ -127,6 +127,9 @@ Started by hand from the Actions tab, it keeps the files as the run's artifacts.
 desktop OAuth client secret from the repository secret `GOOGLE_DESKTOP_CLIENT_SECRET` (locally:
 `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` in `app/.env.local`); without it they offer no Google sign-in. Desktop apps read `latest.json` at
 start and every 6 hours and offer an update when it names a newer version, so publish it after the packages.
+Installed apps update themselves from that release where they can (`electron/update.js`): the Windows installer, the
+AppImage, the deb and the rpm, each by its file name above and checked against the digest GitHub keeps for it, so
+renaming a release file breaks updating. macOS and Flatpak open the download page.
 
 ## Code quality
 

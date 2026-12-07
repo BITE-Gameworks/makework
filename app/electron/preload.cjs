@@ -23,6 +23,13 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     return () => ipcRenderer.off("app:quit-check", listener);
   },
   latestVersion: () => ipcRenderer.invoke("app:latest-version"),
+  canUpdate: () => ipcRenderer.invoke("app:can-update"),
+  update: (version) => ipcRenderer.invoke("app:update", version),
+  onUpdateProgress: (handler) => {
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on("app:update-progress", listener);
+    return () => ipcRenderer.off("app:update-progress", listener);
+  },
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),

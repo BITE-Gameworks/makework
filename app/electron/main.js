@@ -17,6 +17,7 @@ import {
 } from "./storage.js";
 import { startShareAudio, stopShareAudio } from "./shareAudio.js";
 import { build as buildRelease, checkPlan, detectBuild, uploadAsset } from "./release.js";
+import * as appUpdate from "./update.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
@@ -612,14 +613,39 @@ ipcMain.on("window:set-icon", (event, dataUrl, count, extra) => {
   if (process.platform === "darwin" && Number.isInteger(count) && count >= 0) app.setBadgeCount(count);
 });
 ipcMain.handle("window:is-maximized", (event) => windowOf(event)?.isMaximized() ?? false);
+ipcMain.handle("app:latest-version", latestVersion);
 // Here and not in the page, so the download site needs no CORS rules (core/updates.ts).
-ipcMain.handle("app:latest-version", async () => {
+async function latestVersion() {
   try {
     const response = await net.fetch("https://makework.dev/download/latest.json", { cache: "no-store" });
     return response.ok ? (await response.json()).version ?? null : null;
   } catch {
     return null;
   }
+}
+const installKind = installed ? appUpdate.installKind() : Promise.resolve(null);
+let updating = null;
+ipcMain.handle("app:can-update", async () => !!(await installKind));
+// Downloads and installs the version the download page offers, then restarts into it. Progress goes to the asking
+// page as "app:update-progress".
+ipcMain.handle("app:update", (event, version) => {
+  updating ??= (async () => {
+    const kind = await installKind;
+    if (!kind) throw new Error("This copy of MakeWork updates from the download page.");
+    if (version !== await latestVersion()) throw new Error("The download page offers another version now. Try again.");
+    const file = await appUpdate.download({
+      version, name: appUpdate.assetName(kind, version), fetch: net.fetch,
+      onProgress: (value) => !event.sender.isDestroyed() && event.sender.send("app:update-progress", value),
+    });
+    const next = await appUpdate.install(kind, file);
+    if (next.onQuit) app.once("will-quit", next.onQuit);
+    if (next.relaunch) app.relaunch(next.execPath ? { execPath: next.execPath, args: process.argv.slice(1) } : undefined);
+    app.quit();
+  })().catch((e) => {
+    updating = null;
+    throw e;
+  });
+  return updating;
 });
 ipcMain.handle("app:take-last-crash", () => {
   try {
