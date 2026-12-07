@@ -102,6 +102,7 @@
       "electron/loopback.js",
       "electron/signInPage.js",
       "electron/release.js",
+      "electron/update.js",
       "electron/gitOps.js",
       "electron/mirror.js",
       "electron/shareAudio.js",

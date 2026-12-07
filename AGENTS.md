@@ -84,6 +84,8 @@ Other people and agents may be working in the same checkout at the same time. Ei
   under `<Show when={data}>`.
 - Moving an element in the DOM resets the scroll positions inside it: keep views in place (`keptInPlace()`).
 - Desktop and platform specifics: `docs/desktop.md`. Read it before touching `electron/` or disk paths.
+- A new file in `app/electron/` must also be added to `build.files` in `app/package.json`, or installed apps fail to
+  start. Run `npm test` in full before pushing: `tests/electron/packageFiles.test.ts` checks this.
 
 ## UI conventions
 
