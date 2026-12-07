@@ -4,6 +4,7 @@
 import type { MockPlugin } from "./backend";
 import { groupRows, type JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 // At most 12 buttons with short labels and a command each; anything else is dropped.
 function cleanButtons(value: unknown): string | null {
@@ -21,7 +22,7 @@ function cleanButtons(value: unknown): string | null {
 export const chat: MockPlugin = {
   manifest: {
     name: "chat",
-    version: "1.0.0",
+    version: appVersion,
     description: "Text channels with threads, reactions, attachments and polls.",
     tables: [
       {

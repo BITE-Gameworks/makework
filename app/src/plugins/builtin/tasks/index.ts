@@ -6,15 +6,21 @@ import { getTask } from "./data";
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { tasksOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const tasksPlugin: ClientPlugin = {
   manifest: {
     id: "makework.tasks",
     icon: "channel-tasks",
     name: "Tasks",
-    version: "0.2.0",
+    version: appVersion,
     description: "Task boards with your own columns, tags, comments, reactions and drag and drop.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "tasks", label: "Tasks", description: "A board of tasks, or a list of issues", icon: "channel-tasks", loader: "board" },
+      ],
+    },
   },
   agentSkills: { tasks: [...tasksSkills] },
   agentIndex: { tasks: tasksIndex },

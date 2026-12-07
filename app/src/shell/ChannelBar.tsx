@@ -36,9 +36,9 @@ import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
 import ResizeHandle from "../ui/ResizeHandle";
 import { ConversationList, showingMessages } from "../dm/MessagesHome";
-import { categoryNote, pluginOfType, pluginPackage, type PluginRecord } from "../plugins/registry";
-import { declaredTypeOf, parseDeclared, resolveDeclared } from "../system/declared";
-import { prepareUpload } from "../core/files";
+import { categoryNote, pluginOfType, sharesWithWorkspace, type PluginRecord } from "../plugins/registry";
+import { addPluginToWorkspace } from "../plugins/workspace";
+import { declaredTypeOf, parseDeclared } from "../system/declared";
 import { workspaceApi } from "../core/workspaces";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { acceptsFiles, dropFilesOnChannel } from "../plugins/builtin/channelFileDrop";
@@ -591,11 +591,19 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
     setError("");
     try {
       const found = pluginOfType(chosen);
-      // An installed plugin with data needs a channels_plugins row before its channel can store anything.
-      if (found?.origin === "installed" && found.plugin.manifest.data && declaredTypeOf(found.plugin.manifest) === chosen
+      // A plugin with declared data needs a channels_plugins row before its channel can store anything. An installed
+      // plugin asks first; a built-in one is the app's own and is added as it is.
+      if (found && sharesWithWorkspace(found) && declaredTypeOf(found.plugin.manifest) === chosen
         && !(await workspaceHas(props.workspaceId, chosen))) {
         if (!can(props.workspaceId, "manage_plugins"))
-          throw new Error("A member with Manage plugins permission must add this plugin to the workspace first.");
+          throw new Error(found.origin === "built-in"
+            ? `A member with Manage plugins permission must make the first ${channelType(chosen).label} channel of this workspace.`
+            : "A member with Manage plugins permission must add this plugin to the workspace first.");
+        if (found.origin === "built-in") {
+          await addPluginToWorkspace(props.workspaceId, found.plugin);
+          await create(channelName, chosen);
+          return;
+        }
         setAdding({ plugin: found, name: channelName });
         setBusy(false);
         return;
@@ -621,16 +629,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
     setBusy(true);
     setError("");
     try {
-      const bytes = await pluginPackage(pending.plugin.plugin.manifest.id);
-      if (!bytes) throw new Error("This device doesn't have the plugin's package.");
-      const file = new File([bytes as BlobPart], `${pending.plugin.plugin.manifest.id}.mwp`, { type: "application/zip" });
-      const upload = await prepareUpload(file);
-      await workspaceApi(props.workspaceId).plugin("channels").call("add-plugin", {
-        plugin_id: pending.plugin.plugin.manifest.id,
-        version: pending.plugin.plugin.manifest.version,
-        manifest: JSON.stringify(resolveDeclared(pending.plugin.plugin)),
-        package: upload.url,
-      });
+      await addPluginToWorkspace(props.workspaceId, pending.plugin.plugin);
       setAdding(null);
       await create(pending.name, declaredTypeOf(pending.plugin.plugin.manifest));
     } catch (e) {

@@ -3,13 +3,14 @@ import { botUsername } from "../core/botName";
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
 import { inviteOpen, inviteProof, inviteTokenKey, inviteUseTextV2 } from "../p2p/invite";
+import { appVersion } from "../core/version";
 
 export const mockUserId = 1;
 
 export const members: MockPlugin = {
   manifest: {
     name: "members",
-    version: "1.0.0",
+    version: appVersion,
     description: "Profiles of the workspace's users.",
     tables: [
       {

@@ -4,11 +4,12 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { idList, InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 export const docs: MockPlugin = {
   manifest: {
     name: "docs",
-    version: "1.0.0",
+    version: appVersion,
     description: "Docs: markdown pages in a tree.",
     tables: [
       {

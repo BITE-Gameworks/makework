@@ -3,6 +3,7 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 export const designKinds = ["frame", "group", "rect", "ellipse", "line", "text", "image", "svg", "path"];
 const containers = new Set(["frame", "group"]);
@@ -29,7 +30,7 @@ interface NewNode {
 export const design: MockPlugin = {
   manifest: {
     name: "design",
-    version: "1.0.0",
+    version: appVersion,
     description: "Design documents: frames, shapes, text and images on an endless canvas.",
     tables: [
       {

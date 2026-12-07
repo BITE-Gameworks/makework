@@ -1,6 +1,7 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const maxBatch = 500;
 const maxCoordinate = 1_000_000;
@@ -16,7 +17,7 @@ interface CellChange {
 export const sheets: MockPlugin = {
   manifest: {
     name: "sheets",
-    version: "0.1.0",
+    version: appVersion,
     description: "Spreadsheets with formulas, formatting, validation rules and calendar mode.",
     tables: [
       {

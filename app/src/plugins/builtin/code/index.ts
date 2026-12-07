@@ -6,9 +6,17 @@ import { listFiles } from "./data";
 import { codeDisk } from "./disk";
 import { codeSettings } from "./settings";
 import { codeOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const codePlugin: ClientPlugin = {
-  manifest: { id: "makework.code", icon: "channel-code", name: "Code", version: "1.0.0", description: "A collaborative code editor with a project file tree.", author: "MakeWork" },
+  manifest: {
+    id: "makework.code", icon: "channel-code", name: "Code", version: appVersion, description: "A collaborative code editor with a project file tree.", author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "code", label: "Code", description: "Files to edit together, with run and terminals", icon: "channel-code", loader: "list" },
+      ],
+    },
+  },
   agentSkills: { code: [...codeSkills] },
   agentIndex: { code: codeIndex },
   channelViews: { code: solidView(CodeView) },

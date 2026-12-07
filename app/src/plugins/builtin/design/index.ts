@@ -7,15 +7,21 @@ import { listNodes } from "./data";
 import { kindIcons } from "./model";
 import { designExports } from "./exportProvider";
 import { designOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const designPlugin: ClientPlugin = {
   manifest: {
     id: "makework.design",
     icon: "channel-design",
     name: "Design",
-    version: "1.0.0",
+    version: appVersion,
     description: "Design documents: frames, shapes, text and images, with layers, properties, snapping and live cursors.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "design", label: "Design", description: "A canvas for layouts, components and prototypes", icon: "channel-design", loader: "canvas" },
+      ],
+    },
   },
   agentSkills: { design: [...designSkills, ...designChangeSkills, ...designDrawSkills, ...designGroupSkills, ...designSceneSkills, ...designComponentSkills, ...designBoardSkills] },
   agentIndex: { design: designIndex },

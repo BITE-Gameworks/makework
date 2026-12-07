@@ -5,15 +5,21 @@ import { filesDisk } from "./disk";
 import FilesView from "./FilesView";
 import { getEntry, searchEntries } from "./data";
 import { filesOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const filesPlugin: ClientPlugin = {
   manifest: {
     id: "makework.files",
     icon: "channel-files",
     name: "Files",
-    version: "1.0.0",
+    version: appVersion,
     description: "Shared folders: upload, browse, open in viewers, move and rename.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "files", label: "Files", description: "Shared folders and files", icon: "channel-files", loader: "grid" },
+      ],
+    },
   },
   agentSkills: { files: [...filesSkills] },
   agentIndex: { files: filesIndex },

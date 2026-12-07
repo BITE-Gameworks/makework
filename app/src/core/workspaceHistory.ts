@@ -105,7 +105,7 @@ export function workspaceHistory(workspaceId: string, log: { commit: Commit; rej
 
 const rowCount = (n: number) => `${n} ${n === 1 ? "row" : "rows"}`;
 const areaNames: Record<string, string> = {
-  channels: "channels", members: "members", roles: "roles", chat: "chat", files: "files", tasks: "tasks", sheets: "sheets", design: "design",
+  channels: "channels", members: "members", roles: "roles", chat: "chat", files: "files", tasks: "tasks", sheets: "sheets", objects: "objects", design: "design",
   diagram: "diagram", docs: "docs", code: "code", git: "version control", browser: "browser", bots: "bots", nodes: "nodes", emoji: "emoji", watch: "watch party",
 };
 

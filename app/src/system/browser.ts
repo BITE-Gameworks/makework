@@ -2,6 +2,7 @@
 // it settles, and everything live (clicks, keys, scrolling) goes between members directly.
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const webUrl = (value: unknown): string => {
   const url = String(value ?? "").trim();
@@ -19,7 +20,7 @@ const historyLimit = 300;
 export const browser: MockPlugin = {
   manifest: {
     name: "browser",
-    version: "1.0.0",
+    version: appVersion,
     description: "A web browser the members of a channel use together: its current page, history and bookmarks.",
     tables: [
       {

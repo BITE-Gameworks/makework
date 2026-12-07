@@ -2,7 +2,7 @@
 // linked anywhere: makework://<server>/<channel>[/<kind>/<id>]. Plugins name and find the objects (LinkProvider).
 // Copied links are web links (https://app.makework.dev/open/...) so other apps make them clickable; opened in a
 // browser they offer the desktop app or the web app (shell/OpenLinkPrompt). Inside MakeWork both forms are the same link.
-import { copyText } from "./clipboard";
+import { appLink, copyLink, isLink, scheme, webLink, webLinkBase } from "./linkText";
 import { createRoot, createSignal, type Accessor } from "solid-js";
 import { channelType } from "./channelTypes";
 import { account } from "./account";
@@ -13,27 +13,12 @@ import { exportProviderFor, linkProviderFor } from "../plugins/registry";
 import type { LinkContext, LinkInfo, LinkResult, LinkTarget } from "../plugins/types";
 import type { MenuEntry } from "../ui/contextMenu";
 
+export { appLink, copyLink, isLink, webLink, webLinkBase };
+
 export interface LinkRef {
   workspaceId: string;
   channelId: number;
   target?: LinkTarget;
-}
-
-const scheme = "makework://";
-export const webLinkBase = "https://app.makework.dev/open/";
-export const isLink = (url: string) => url.startsWith(scheme) || url.startsWith(webLinkBase);
-
-// The makework:// form of a link in either form.
-export function appLink(url: string): string {
-  if (!url.startsWith(webLinkBase)) return url;
-  const rest = url.slice(webLinkBase.length);
-  const end = rest.search(/[?#]/);
-  return scheme + (end < 0 ? rest : rest.slice(0, end));
-}
-
-// The form to share outside MakeWork.
-export function webLink(url: string): string {
-  return url.startsWith(scheme) ? webLinkBase + url.slice(scheme.length) : url;
 }
 
 export function linkUrl(ref: LinkRef): string {
@@ -66,9 +51,6 @@ export function openLink(url: string, newTab = false): boolean {
   return true;
 }
 
-export function copyLink(url: string): void {
-  void copyText(webLink(url), "Link copied");
-}
 
 // Right-click menu entries for a link: makework links open here, others in the browser.
 export function linkMenu(url: string, extra: MenuEntry[] = []): MenuEntry[] {

@@ -1,0 +1,45 @@
+{
+  "id": "makework.objects",
+  "name": "Objects",
+  "version": "1.0.0",
+  "description": "Typed objects with fields and links between them, exported as JSON5 or JSON: game data, characters, places.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "objects",
+    "tables": {
+      "makework_objects_settings": {
+        "columns": { "format": "text" },
+        "channel": true
+      },
+      "makework_objects_types": {
+        "columns": { "name": "text", "color": "text", "z": "real" },
+        "channel": true
+      },
+      "makework_objects_fields": {
+        "columns": { "type_id": "integer", "name": "text", "kind": "text", "config": "json", "z": "real" },
+        "channel": true
+      },
+      "makework_objects_objects": {
+        "columns": {
+          "type_id": "integer", "key": "text", "name": "text", "author_id": "user", "created_at": "text", "updated_at": "text"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_objects_values": {
+        "columns": {
+          "type_id": "integer", "object_id": "integer", "field_id": "integer", "value": "json", "updated_at": "text"
+        },
+        "channel": true
+      },
+      "makework_objects_links": {
+        "columns": {
+          "type_id": "integer", "object_id": "integer", "field_id": "integer", "target_id": "integer", "target_type_id": "integer",
+          "z": "real"
+        },
+        "channel": true
+      }
+    }
+  }
+}

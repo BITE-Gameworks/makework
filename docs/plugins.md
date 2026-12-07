@@ -74,6 +74,10 @@ export default {
   change them. `data.type` selects the channel type and API plugin name for these tables; by default it is the first
   contributed channel type.
 
+  Besides `read`, `insert`, `update` and `delete`, declared tables take `batch`: a JSON list of changes made as one
+  commit (all or none), where `{ "$id": n }` in a value is the id the n-th change inserted. Apps from before it don't
+  have it and answer `no_handler`; make the changes one at a time there.
+
   When a plugin is added to a workspace, its resolved data manifest and package reference become part of that
   workspace's signed history. The registration is permanent (even after its last channel is deleted), so every
   member can replay the plugin's older table changes. Removing the installed client plugin only affects this device.
@@ -87,6 +91,14 @@ export default {
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
   schema. That registration and package reference are immutable in signed history, so updating a local `.mwp` does
   not change the schema already registered in a workspace.
+- **Versions:** an installed or workspace plugin's `version` decides updates (a newer one replaces it). Built-in
+  plugins use the app's version; one that ships a package keeps its own in `manifest.json` and raises it when the
+  package changes.
+- **Built-in plugins with a package:** a built-in channel type can keep its data like an installed plugin and
+  ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
+  `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
+  `import("virtual:mwp/<folder>")` builds the package with the app (`app/vite.packages.ts`). The first channel of
+  the type adds the plugin to the workspace, so apps without it built in install it from there.
 - **Channel types:** `id` is the name of the workspace plugin behind the channel. `icon` is an icon name
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a

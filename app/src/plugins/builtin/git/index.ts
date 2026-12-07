@@ -5,6 +5,7 @@ import ConnectionSettings from "./ConnectionSettings";
 import GitView from "./GitView";
 import { startBackgroundWatch } from "./watch";
 import { gitOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 // Working copies on this device are checked for new remote commits even while their channel isn't open.
 startBackgroundWatch();
@@ -14,9 +15,14 @@ export const gitPlugin: ClientPlugin = {
     id: "makework.git",
     icon: "channel-git",
     name: "Version control",
-    version: "1.0.0",
+    version: appVersion,
     description: "Branches and commit history of a GitHub, GitLab or local repository, imported for the whole workspace.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "git", label: "Version control", description: "A repository's history, branches and releases", icon: "channel-git", loader: "list" },
+      ],
+    },
   },
   agentSkills: { git: [...gitSkills, ...localGitSkills] },
   channelViews: { git: solidView(GitView) },

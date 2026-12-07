@@ -4,6 +4,7 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const contentRef = /^mwc:[0-9a-f]{64}$/;
 export const maxPartyItems = 50;
@@ -11,7 +12,7 @@ export const maxPartyItems = 50;
 export const watch: MockPlugin = {
   manifest: {
     name: "watch",
-    version: "1.0.0",
+    version: appVersion,
     description: "Watch parties: video files played on every member's device in step, in a voice channel.",
     tables: [
       {

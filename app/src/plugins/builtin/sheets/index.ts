@@ -7,15 +7,21 @@ import { sheetsExports } from "./exportProvider";
 import { loadWorkbook } from "./data";
 import { cellAddress, FormulaBook } from "./formula";
 import { sheetsOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const sheetsPlugin: ClientPlugin = {
   manifest: {
     id: "makework.sheets",
     icon: "channel-table",
     name: "Sheets",
-    version: "0.1.0",
+    version: appVersion,
     description: "Spreadsheets with formulas, formatting, validation rules, dropdowns and calendar mode.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "sheets", label: "Sheets", description: "Spreadsheets with formulas, and calendars", icon: "channel-table", loader: "grid" },
+      ],
+    },
   },
   agentSkills: { sheets: [...sheetsSkills] },
   agentIndex: { sheets: sheetsIndex },

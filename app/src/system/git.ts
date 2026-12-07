@@ -6,6 +6,7 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 export interface ImportedCommit {
   sha: string;
@@ -41,7 +42,7 @@ const validSubPath = (path: string) => path.length > 0 && path.length <= maxSubP
 export const git: MockPlugin = {
   manifest: {
     name: "git",
-    version: "1.0.0",
+    version: appVersion,
     description: "Version control: a repository's branches and commit history, imported for the whole workspace.",
     tables: [
       {

@@ -426,3 +426,36 @@ permissions allow (`agents/connector.ts`), so members see its work as the bot's 
 may do. Rejected: acting as the member's own account (no setup, but nothing limits it and nobody can tell its work
 apart), and a stdio server the agent starts itself (it would need its own copy of the workspace and the member's keys,
 where the running app already has both).
+
+## 0047 Objects channels keep one row per value and export by type and key
+
+An objects channel (`plugins/builtin/objects/`) holds types, their fields, objects and links between them, for game
+data (items, upgrades, enemies) and for writers (characters, places). Each value is a row of its own and each link
+too, so two members changing different fields of one object both keep their change; a JSON blob per object would lose
+one of them. Objects have a key, unique in the channel and made from the name, which exports and links go by: the
+export is `{ Type: { key: { name, field: value } } }` with every field filled (its default when the object has none),
+so a game reads a fixed shape. JSON5 is the default format (bare keys, trailing commas, easy to diff); JSON is one
+setting away, and the readable folder writes one file per type in the channel's format. A field that changes kind
+keeps its stored values and shows them as the new kind where they fit, so changing it back loses nothing. Rejected: a
+sheet with a column per field (no links, kinds or defaults), and keys per type (links to any type would need the type
+in every reference).
+
+## 0048 New built-in channel types are declared plugins that ship a package
+
+A built-in channel type whose data fits declared tables (`system/declared.ts`: flat tables with `channel_id`, checked
+by "Edit content" and an optional author column) is built as a declared plugin, not a data plugin in `system/`. Its
+first channel adds the plugin to the workspace (`addPluginToWorkspace`, "Manage plugins") with a `.mwp` built from the
+same sources (`vite.packages.ts`, `package.ts` in the plugin's folder). Apps that have it built in use the built-in;
+older apps already replay declared tables and offer to install a channel's plugin from the workspace, so they keep
+syncing and can open the channel. No log version change is needed. An app that has it built in drops a copy it once
+installed from a workspace (`loadInstalledPlugins`).
+
+What it costs: the plugin's logic runs on the device making a change, through plain reads and writes (no data
+functions), and every member checks its rows with the generic rule only, so built-in rules must not be stricter. An
+action's changes go as one commit through the declared plugins' `batch`; apps from before it replay those commits
+like any other, and the package falls back to one change at a time there. The
+package carries its own copy of Solid and the shared UI it uses, so its view gives the app's menus plain actions
+only (no markup) and follows app signals it needs itself (`package.ts`); the build fails if the package would carry
+app state such as sync, calls or the theme store. Its table schema is fixed once released: a change of tables needs a
+new plugin id. Rejected: a log version raise per new channel type (members on older apps stop syncing until they
+update), and a sandboxed workspace UI (`client-ui`), which can't use the app's components or the plugin contract.

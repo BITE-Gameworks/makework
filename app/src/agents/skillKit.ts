@@ -11,7 +11,7 @@ export type Channel = { id: number; name: string; type: string; category?: strin
 // What each channel type holds, for the prompt: the model picks tools by what a channel is for.
 export const channelTypeHints: Record<string, string> = {
   chat: "messages", files: "files and folders of any kind", code: "source code files", docs: "pages of text", tasks: "a task board",
-  sheets: "spreadsheets", design: "vector design layers", diagram: "diagrams of shapes and connectors",
+  sheets: "spreadsheets", objects: "typed objects with fields and links (game data, characters, places)", design: "vector design layers", diagram: "diagrams of shapes and connectors",
   git: "a git repository", browser: "a shared web browser", voice: "voice calls",
 };
 

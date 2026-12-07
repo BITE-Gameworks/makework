@@ -3,6 +3,7 @@
 import type { MockPlugin } from "./backend";
 import { groupRows, type JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const fileArgs = [
   { name: "mime", type: "text", description: "Media type." },
@@ -16,7 +17,7 @@ const fileArgs = [
 export const files: MockPlugin = {
   manifest: {
     name: "files",
-    version: "1.0.0",
+    version: appVersion,
     description: "Shared folders and files.",
     tables: [
       {

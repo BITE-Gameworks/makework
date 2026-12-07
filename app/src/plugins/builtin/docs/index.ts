@@ -5,15 +5,21 @@ import { docsDisk } from "./disk";
 import DocsView from "./DocsView";
 import { listPages } from "./data";
 import { docsOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const docsPlugin: ClientPlugin = {
   manifest: {
     id: "makework.docs",
     icon: "channel-docs",
     name: "Docs",
-    version: "1.0.0",
+    version: appVersion,
     description: "Markdown pages in a tree, with preview, edit and side by side modes, and export as .md files.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "docs", label: "Docs", description: "A tree of pages to write together", icon: "channel-docs", loader: "pages" },
+      ],
+    },
   },
   agentSkills: { docs: [...docsSkills] },
   agentIndex: { docs: docsIndex },

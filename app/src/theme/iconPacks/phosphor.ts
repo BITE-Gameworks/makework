@@ -163,6 +163,7 @@ import i_lock from "@phosphor-icons/core/assets/light/lock-light.svg?raw";
 import i_unlock from "@phosphor-icons/core/assets/light/lock-open-light.svg?raw";
 import i_plugin from "@phosphor-icons/core/assets/light/puzzle-piece-light.svg?raw";
 import i_channel_diagram from "@phosphor-icons/core/assets/light/flow-arrow-light.svg?raw";
+import i_channel_objects from "@phosphor-icons/core/assets/light/cube-light.svg?raw";
 import i_diagram_parallelogram from "@phosphor-icons/core/assets/light/parallelogram-light.svg?raw";
 import i_diagram_cylinder from "@phosphor-icons/core/assets/light/cylinder-light.svg?raw";
 import i_diagram_cloud from "@phosphor-icons/core/assets/light/cloud-light.svg?raw";
@@ -354,6 +355,7 @@ const loaded: Record<string, string> = {
   "remove": i_window_minimize,
   "plugin": i_plugin,
   "channel-diagram": i_channel_diagram,
+  "channel-objects": i_channel_objects,
   "diagram-rect": i_design_rect,
   "diagram-rounded": i_window_maximize,
   "diagram-ellipse": i_design_ellipse,

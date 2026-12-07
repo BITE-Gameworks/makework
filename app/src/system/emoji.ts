@@ -4,6 +4,7 @@
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
 import { emojiNameProblem } from "../markdown/emoji";
+import { appVersion } from "../core/version";
 
 export const emojiMimes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 export const maxEmojiBytes = 512 * 1024;
@@ -29,7 +30,7 @@ export function emojiRowProblem(row: Record<string, unknown>): string | null {
 export const emoji: MockPlugin = {
   manifest: {
     name: "emoji",
-    version: "1.0.0",
+    version: appVersion,
     description: "A workspace's own emoji, uploaded as images and usable in messages and reactions.",
     tables: [
       {

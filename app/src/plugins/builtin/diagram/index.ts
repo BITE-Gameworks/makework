@@ -6,15 +6,21 @@ import { diagramDisk } from "./disk";
 import { diagramExports } from "./exportProvider";
 import { listPages, listShapes } from "./data";
 import { diagramOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const diagramPlugin: ClientPlugin = {
   manifest: {
     id: "makework.diagram",
     icon: "channel-diagram",
     name: "Diagram",
-    version: "0.1.0",
+    version: appVersion,
     description: "Collaborative diagrams with attached connectors, shape libraries, pages and .drawio exchange.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "diagram", label: "Diagram", description: "Flowcharts, UML and database diagrams", icon: "channel-diagram", loader: "canvas" },
+      ],
+    },
   },
   agentSkills: { diagram: [...diagramSkills] },
   agentIndex: { diagram: diagramIndex },

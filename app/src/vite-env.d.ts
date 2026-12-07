@@ -15,3 +15,9 @@ interface ImportMetaEnv {
   // GitHub OAuth app for signing in to repositories, instead of the user server's (src/core/githubAuth.ts).
   readonly VITE_GITHUB_CLIENT_ID?: string;
 }
+
+// A built-in plugin's .mwp package (vite.packages.ts): its URL.
+declare module "virtual:mwp/*" {
+  const url: string;
+  export default url;
+}

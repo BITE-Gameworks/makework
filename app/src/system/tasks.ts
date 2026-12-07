@@ -3,6 +3,7 @@
 import type { MockPlugin } from "./backend";
 import { groupRows, type JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 export const defaultColumns: [name: string, isDone: boolean][] = [["To do", false], ["Doing", false], ["Done", true]];
 // Done tasks a done column keeps on the board; older ones are archived. A column's keep_done overrides it, 0 keeps all.
@@ -22,7 +23,7 @@ const colorFor = (name: string) => tagColors[[...name].reduce((h, c) => h + c.ch
 export const tasks: MockPlugin = {
   manifest: {
     name: "tasks",
-    version: "0.6.0",
+    version: appVersion,
     description: "Task boards with custom columns, tags, comments and reactions, plus issues, dependencies and a task history.",
     tables: [
       { name: "tasks_columns", parent: null, columns: { channel_id: "bigint", name: "text", position: "int", is_done: "bool", keep_done: "int", deleted: "bool" } },

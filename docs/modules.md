@@ -43,7 +43,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
   `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, and `builtin/<type>/` (chat, files, tasks, sheets,
-  design, diagram, docs, code, git, browser, bots, agents). `builtin/canvas/` holds the camera, geometry, snapping,
+  objects, design, diagram, docs, code, git, browser, bots, agents). `builtin/canvas/` holds the camera, geometry, snapping,
   selection, export and touch helpers shared by design and diagram.
 - `agents/` what agentic bots run on: `loop.ts` (the tool loop), `skillKit.ts` and the general `skills*.ts` (search,
   memory, web), `dispatch.ts`, `library.ts`, `locks.ts`, `images.ts` (`agents.md`).

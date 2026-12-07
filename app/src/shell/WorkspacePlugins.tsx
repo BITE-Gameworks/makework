@@ -1,11 +1,10 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import { userMessage } from "../api/client";
-import { prepareUpload } from "../core/files";
 import { can } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
-import { parseDeclared, resolveDeclared } from "../system/declared";
-import { pluginPackage, plugins, workspaceSettingsSections } from "../plugins/registry";
-import { updateWorkspacePlugin } from "../plugins/workspace";
+import { parseDeclared } from "../system/declared";
+import { plugins, workspaceSettingsSections } from "../plugins/registry";
+import { addPluginToWorkspace, updateWorkspacePlugin } from "../plugins/workspace";
 import PluginIcon from "../plugins/PluginIcon";
 import type { PluginRecord } from "../plugins/registry";
 import type { Row } from "../p2p/permissions";
@@ -66,16 +65,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
     setBusy(manifest.id);
     setError("");
     try {
-      const bytes = await pluginPackage(manifest.id);
-      if (!bytes) throw new Error("This device doesn't have the plugin package.");
-      const file = new File([bytes as BlobPart], `${manifest.id}.mwp`, { type: "application/zip" });
-      const upload = await prepareUpload(file);
-      await workspaceApi(props.workspaceId).plugin("channels").call("add-plugin", {
-        plugin_id: manifest.id,
-        version: manifest.version,
-        manifest: JSON.stringify(resolveDeclared(record.plugin)),
-        package: upload.url,
-      });
+      await addPluginToWorkspace(props.workspaceId, record.plugin);
       await refresh();
     } catch (e) {
       setError(userMessage(e));

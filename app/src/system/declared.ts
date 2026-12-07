@@ -139,20 +139,60 @@ function isColumnType(type: string): type is ColumnType {
 }
 const columnTypes = new Set<ColumnType>(["text", "int", "bigint", "decimal", "bool", "timestamp"]);
 
-// The generic plugin serving one declared manifest: the usual data functions, and a table's authored column filled
-// with the member who added the row (the policy requires it).
+const maxBatch = 1000;
+
+// One change of a `batch` request. A value { "$id": n } stands for the id of the batch's n-th change, an insert.
+export interface BatchOp {
+  kind: "insert" | "update" | "delete";
+  table: string;
+  values?: Record<string, unknown>;
+  where?: Record<string, unknown>;
+}
+
+// The generic plugin serving one declared manifest: the usual data functions, `batch` for several changes as one
+// commit, and a table's authored column filled with the member who added the row (the policy requires it). Apps from
+// before `batch` replay its commits like any other (each change is checked on its own) but can't make them, so
+// callers fall back to one change at a time when it answers "no_handler".
 export function declaredPlugin(manifest: MockManifest): MockPlugin {
   return {
     manifest,
-    register({ data, onApiRead, onApiInsert, onApiUpdate, onApiDelete }) {
+    register({ data, onApi, onApiRead, onApiInsert, onApiUpdate, onApiDelete }) {
+      const insert = (table: string, values: Record<string, unknown>, userId: number) => {
+        const authored = (manifest.tables.find((t) => t.name === table) as DeclaredTable | undefined)?.authored;
+        return data.insert(table, authored ? { ...values, [authored]: userId } : values);
+      };
       onApiRead((r) => data.select(r.table, r.where));
-      onApiInsert((r) => {
-        const table = manifest.tables.find((t) => t.name === r.table) as DeclaredTable | undefined;
-        const authored = table?.authored;
-        return data.insert(r.table, authored ? { ...r.values, [authored]: r.userId } : r.values);
-      });
+      onApiInsert((r) => insert(r.table, r.values, r.userId));
       onApiUpdate((r) => data.update(r.table, r.values, r.where));
       onApiDelete((r) => data.delete(r.table, r.where));
+      onApi("batch", `Makes up to ${maxBatch} changes as one: ops is a JSON list of { kind, table, values?, where? }, `
+        + "where a value { \"$id\": n } is the id the n-th change inserted. Returns { ids } (inserted ids, null for others).",
+      [{ name: "ops", type: "text" }], (r) => {
+        let ops: unknown;
+        try { ops = JSON.parse(String(r.args.ops)); }
+        catch { throw new InvalidRequest("'ops' must be a JSON list."); }
+        if (!Array.isArray(ops) || ops.length > maxBatch) throw new InvalidRequest(`'ops' must be a list of at most ${maxBatch} changes.`);
+        const ids: (number | null)[] = [];
+        const resolve = (values: unknown) => {
+          if (values === undefined) return {};
+          if (!values || typeof values !== "object" || Array.isArray(values)) throw new InvalidRequest("values and where must be objects.");
+          return Object.fromEntries(Object.entries(values).map(([key, value]) => {
+            if (!value || typeof value !== "object") return [key, value];
+            const ref = (value as { $id?: unknown }).$id;
+            const id = typeof ref === "number" ? ids[ref] : undefined;
+            if (typeof id !== "number") throw new InvalidRequest(`'${key}' names a change that inserted no row.`);
+            return [key, id];
+          }));
+        };
+        for (const op of ops as BatchOp[]) {
+          const table = String(op?.table ?? "");
+          if (op?.kind === "insert") ids.push(insert(table, resolve(op.values), r.userId));
+          else if (op?.kind === "update") { data.update(table, resolve(op.values), resolve(op.where)); ids.push(null); }
+          else if (op?.kind === "delete") { data.delete(table, resolve(op.where)); ids.push(null); }
+          else throw new InvalidRequest("Each change's kind is insert, update or delete.");
+        }
+        return { ids };
+      });
     },
   };
 }

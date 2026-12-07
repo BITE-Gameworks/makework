@@ -1,6 +1,7 @@
 import type { MockPlugin } from "./backend";
 import type { JsonRow } from "./data";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 // Structured shapes have rows (diagram_rows): a UML class and its kin, a database table.
 const structuredKinds = new Set(["uml-class", "uml-abstract", "uml-interface", "uml-enum", "uml-object", "uml-datatype", "db-table", "db-view", "db-junction"]);
@@ -59,7 +60,7 @@ interface NewEdge {
 export const diagram: MockPlugin = {
   manifest: {
     name: "diagram",
-    version: "0.1.0",
+    version: appVersion,
     description: "Collaborative diagrams with shapes and attached connectors.",
     tables: [
       { name: "diagram_pages", parent: null, columns: { channel_id: "bigint", name: "text", z: "decimal", background: "text", grid: "bool", exports: "text" } },

@@ -42,6 +42,9 @@ export { loadErrors };
 
 // The packages of installed plugins, by id: the zip for assets and for sharing a plugin with a workspace.
 const installedPackages = new Map<string, Uint8Array>();
+// Built-in plugins whose data a workspace keeps as a declared plugin: their package, which older apps install from the
+// workspace instead (ADR 0048), made when first needed.
+const builtInPackages = new Map<string, () => Promise<Uint8Array>>();
 const filesCache = new Map<string, Record<string, Uint8Array>>();
 
 export function plugins(): PluginRecord[] {
@@ -63,8 +66,10 @@ export function allChannelTypes(): ChannelTypeInfo[] {
   return [...byId.values()];
 }
 
+// Disabled plugins' types too, so their channels keep their name and icon.
 export function channelTypeInfo(id: string): ChannelTypeInfo | undefined {
-  return allChannelTypes().find((t) => t.id === id);
+  return allChannelTypes().find((t) => t.id === id)
+    ?? records().flatMap((r) => r.plugin.manifest.contributes?.channelTypes ?? []).findLast((t) => t.id === id);
 }
 
 export function channelViewFor(type: string): { view: ChannelView; plugin: PluginManifest } | undefined {
@@ -165,8 +170,10 @@ export function onBotContributionsChange(handler: () => void): () => void {
 }
 
 // `defaultOff` plugins start disabled on a device until the user turns them on (decided once per plugin).
-export function registerBuiltIn(plugin: ClientPlugin, options: { defaultOff?: boolean } = {}): void {
+// `workspacePackage` gives a built-in with declared data its .mwp, shared with each workspace that uses it.
+export function registerBuiltIn(plugin: ClientPlugin, options: { defaultOff?: boolean; workspacePackage?: () => Promise<Uint8Array> } = {}): void {
   const id = plugin.manifest.id;
+  if (options.workspacePackage) builtInPackages.set(id, options.workspacePackage);
   const decided = readJson<string[]>(decidedKey, []);
   if (options.defaultOff && !decided.includes(id)) {
     writeJson(decidedKey, [...decided, id]);
@@ -218,6 +225,11 @@ export async function uninstallPlugin(id: string): Promise<void> {
 export async function loadInstalledPlugins(): Promise<void> {
   await migrateInstalled();
   for (const stored of await dbAll<StoredPackage>("plugins")) {
+    // Installed from a workspace before this app had it built in: the built-in takes over its channels and data.
+    if (records().some((r) => r.origin === "built-in" && r.plugin.manifest.id === stored.id)) {
+      await dbDelete("plugins", stored.id);
+      continue;
+    }
     try {
       add({ plugin: await loadPackage(stored), origin: "installed" });
     } catch (e) {
@@ -226,8 +238,16 @@ export async function loadInstalledPlugins(): Promise<void> {
   }
 }
 
-// The stored package of an installed plugin, for sharing it with a workspace.
+// Whether a workspace keeps this plugin's data as a declared plugin, with its package: installed plugins with data,
+// and built-ins that come with a package.
+export function sharesWithWorkspace(record: PluginRecord): boolean {
+  return !!record.plugin.manifest.data && (record.origin === "installed" || builtInPackages.has(record.plugin.manifest.id));
+}
+
+// The package of an installed plugin, or of a built-in shared with workspaces, for sharing it with a workspace.
 export async function pluginPackage(id: string): Promise<Uint8Array | null> {
+  const builtIn = builtInPackages.get(id);
+  if (builtIn && records().some((r) => r.origin === "built-in" && r.plugin.manifest.id === id)) return builtIn();
   const inMemory = installedPackages.get(id);
   const stored = await dbGet<StoredPackage>("plugins", id);
   const bytes = inMemory ?? (stored ? bytesOf(stored.bytes) : null);

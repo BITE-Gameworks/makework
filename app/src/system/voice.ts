@@ -1,11 +1,12 @@
 // Who is in which voice channel and their mute and share state. A local plugin: these rows stay on this device
 // (p2p/plugins.ts `localPlugins`); calls themselves run in p2p/voice.ts.
 import type { MockPlugin } from "./backend";
+import { appVersion } from "../core/version";
 
 export const voice: MockPlugin = {
   manifest: {
     name: "voice",
-    version: "1.0.0",
+    version: appVersion,
     description: "Voice channel presence.",
     tables: [
       {

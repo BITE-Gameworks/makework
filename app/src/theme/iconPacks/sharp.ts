@@ -169,6 +169,7 @@ import i_unlock from "@material-symbols/svg-400/sharp/lock_open.svg?raw";
 import i_remove from "@material-symbols/svg-400/sharp/remove.svg?raw";
 import i_plugin from "@material-symbols/svg-400/sharp/extension.svg?raw";
 import i_channel_diagram from "@material-symbols/svg-400/sharp/schema.svg?raw";
+import i_channel_objects from "@material-symbols/svg-400/sharp/deployed_code.svg?raw";
 import i_diagram_rounded from "@material-symbols/svg-400/sharp/check_box_outline_blank.svg?raw";
 import i_diagram_cylinder from "@material-symbols/svg-400/sharp/database.svg?raw";
 import i_diagram_cloud from "@material-symbols/svg-400/sharp/cloud.svg?raw";
@@ -359,6 +360,7 @@ export const icons: Record<string, string> = {
   "remove": i_remove,
   "plugin": i_plugin,
   "channel-diagram": i_channel_diagram,
+  "channel-objects": i_channel_objects,
   "diagram-rect": i_design_rect,
   "diagram-rounded": i_diagram_rounded,
   "diagram-ellipse": i_design_ellipse,
