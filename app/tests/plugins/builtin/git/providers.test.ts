@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RepoAccessError, parseRepoLink, readerFor } from "../../../../src/plugins/builtin/git/providers";
+import { RepoAccessError, isCopyOf, parseRepoLink, readerFor } from "../../../../src/plugins/builtin/git/providers";
 
 // A fetch that answers from a table of URL -> JSON (or a status), and records the requests.
 function stubFetch(routes: Record<string, unknown | { status: number; headers?: Record<string, string> }>) {
@@ -29,6 +29,21 @@ describe("repository links", () => {
     expect(parseRepoLink("https://code.example.org/team/app")).toMatchObject({ provider: null, host: "code.example.org" });
     expect(parseRepoLink("not a link")).toBeNull();
     expect(parseRepoLink("https://github.com/")).toBeNull();
+  });
+
+  it("recognizes a folder holding a channel's repository by its origin", () => {
+    const github = { provider: "github" as const, host: "github.com", path: "Owner/Repo", url: "https://github.com/Owner/Repo" };
+    for (const origin of ["https://github.com/Owner/Repo", "https://github.com/owner/repo.git", "git@github.com:owner/repo.git", "ssh://git@github.com/Owner/Repo"])
+      expect(isCopyOf(github, origin)).toBe(true);
+    expect(isCopyOf(github, "https://github.com/owner/other")).toBe(false);
+    expect(isCopyOf(github, "https://gitlab.com/owner/repo")).toBe(false);
+    expect(isCopyOf(github, "")).toBe(false);
+    const gitlab = { provider: "gitlab" as const, host: "gitlab.example.org", path: "team/app", url: "https://gitlab.example.org/team/app" };
+    expect(isCopyOf(gitlab, "ssh://git@gitlab.example.org:2222/team/app.git")).toBe(true);
+    // Imported from a folder: known by that folder's origin, or not at all.
+    const folder = { provider: "local" as const, host: "", path: "/home/me/app", url: "https://github.com/owner/app" };
+    expect(isCopyOf(folder, "git@github.com:owner/app.git")).toBe(true);
+    expect(isCopyOf({ ...folder, url: "" }, "git@github.com:owner/app.git")).toBe(false);
   });
 });
 

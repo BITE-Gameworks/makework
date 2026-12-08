@@ -218,6 +218,11 @@ export interface DesktopBridge {
   // Local git repositories: only folders picked in the dialog can be read.
   git?: {
     pickFolder(): Promise<{ path: string; name: string; origin: string } | null>;
+    // Repositories already on this computer a channel without a working copy here could use (folders picked before,
+    // those in ~/MakeWork/Repositories), and what became of its folder here (`linked`, the one it was linked to);
+    // nothing is looked for while that folder is present. `useCopy` makes a found one a folder the page may work in.
+    localCopies(linked: string | null): Promise<GitLocalCopies>;
+    useCopy(folder: string): Promise<{ path: string; name: string; origin: string }>;
     // A free folder to clone the repository `name` into: under ~/MakeWork/Repositories, or under `parent` once it was
     // picked with pickCloneParent.
     cloneLocation(name: string, parent?: string): Promise<string>;
@@ -576,6 +581,17 @@ export type GitRevertResult = { branch: string; restored: string } & (
   | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
   | { ok: false; reason: "mass-delete"; deleted: number; total: number }
   | { ok: false; reason: "failed"; message: string });
+// A repository on this computer: its folder, the folder as people know it ("~/MakeWork/Repositories/x"), its origin.
+export interface GitCopy {
+  path: string;
+  shown: string;
+  origin: string;
+}
+export interface GitLocalCopies {
+  // The linked folder: there and readable, missing, there but not one the page may read; null when none was given.
+  linked: "present" | "gone" | "unreadable" | null;
+  copies: GitCopy[];
+}
 // A stash: changes put aside (`files`, newest first in the list), with the branch it was made on.
 export interface GitStash {
   sha: string;

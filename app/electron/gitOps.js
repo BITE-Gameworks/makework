@@ -304,6 +304,24 @@ export async function cloneRepo(git, url, target) {
   await remoteRun(git, parent, url, ["clone", "--no-recurse-submodules", "--", url, target], repositoryCloneTimeoutMs);
 }
 
+// The repositories among `folders` that could be a channel's working copy: each one there, the top folder of a
+// repository, with an origin. Returns [{ path, origin }], each repository once even when reached through a link.
+export async function findCopies(git, folders) {
+  const copies = [];
+  const seen = new Set();
+  for (const folder of folders) {
+    const real = await fs.realpath(folder).catch(() => null);
+    if (!real || seen.has(real) || !(await fs.stat(real)).isDirectory()) continue;
+    const top = (await git(folder, ["rev-parse", "--show-toplevel"], { allowCodes: [0, 128] })).out.trim();
+    if (!top || (await fs.realpath(top).catch(() => null)) !== real) continue;
+    const origin = (await git(folder, ["remote", "get-url", "origin"], { allowCodes: [0, 2, 128] })).out.trim();
+    if (!origin) continue;
+    seen.add(real);
+    copies.push({ path: folder, origin });
+  }
+  return copies;
+}
+
 // Puts a submodule that is on no branch onto `wanted` (else its remote's default branch), only where that
 // changes no file: a new branch made at its commit (following origin's of that name when there is one), or an
 // existing one that is at exactly that commit. Anything else stays as it is, with the reason.

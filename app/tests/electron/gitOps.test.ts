@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, graph, listFiles, mergeBranch,
+  blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, findCopies, graph, listFiles, mergeBranch,
   mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashConflicts, stashDelete, stashList, stashPush, stashResolved, stashRestore, status, attachBranch, prepareSubmodules, submodules, switchBranch, withCredentials,
   applyPatch, discardFiles, workingDiff,
 } from "../../electron/gitOps.js";
@@ -55,6 +55,21 @@ beforeEach(async () => {
 });
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("finding copies of a repository", () => {
+  it("lists repositories' top folders with their origin, each repository once", async () => {
+    const noOrigin = path.join(root, "no-origin");
+    sh(root, "init", "-q", noOrigin);
+    const plain = path.join(root, "plain");
+    fs.mkdirSync(plain);
+    const link = path.join(root, "link-to-a");
+    fs.symlinkSync(a, link);
+    write(a, "inside/x.txt", "x\n");
+    const found = await findCopies(git, [link, a, b, noOrigin, path.join(a, "inside"), plain, path.join(root, "missing")]);
+    // `a` is the repository the link reaches, so only the link's path is listed.
+    expect(found).toEqual([{ path: link, origin: remote }, { path: b, origin: remote }]);
+  });
+});
 
 describe("git safety: commits", () => {
   it("needs a message and chosen files, and commits only those", async () => {

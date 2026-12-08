@@ -551,3 +551,14 @@ still refuses to write over anything. The original stash leaves the list only af
 stash and leaving conflict markers in the files, as git's own `stash apply` does (the working copy would hold a
 half-done restore); writing the resolved files with `git restore --source` (it skips git's checks against
 overwriting changes and its staging of new files).
+
+## 0057 Copies already on the computer are offered, not linked
+
+Each profile keeps its own channel folders, so another profile (the Flatpak and the AppImage have one each), a reset or
+another computer with the same folders saw no working copy and offered "Clone to this computer" for a repository
+already there; cloning again made "name 2" next to it. A channel without a usable folder now looks at the
+folders this profile was given and the ones in `~/MakeWork/Repositories`, and offers the one whose origin is the
+channel's repository with one click. It is never linked by itself: for a repository imported from a folder, linking
+imports that folder's commits, unpushed branches included, into the workspace, and linking clones missing submodules
+into it. Rejected: linking a found copy by itself (for the reasons above); searching the whole home folder (slow, and
+wider than what the user handed the app).

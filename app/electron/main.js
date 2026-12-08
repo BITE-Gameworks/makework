@@ -1093,8 +1093,13 @@ function runGit(cwd, args) {
   });
 }
 
+const isFolder = async (folder) => (await fs.stat(folder).catch(() => null))?.isDirectory() ?? false;
+const goneMessage = (folder) => `${folder} isn't there any more: it was moved or deleted, or its drive isn't connected.`;
+
 async function pickedFolder(folder) {
   if (!(await readGitFolders()).has(folder)) throw new Error("Pick the folder again: it isn't one this app may read.");
+  // Git would say it isn't installed: a missing working folder fails the same way as a missing program.
+  if (!(await isFolder(folder))) throw new Error(goneMessage(folder));
   return folder;
 }
 
@@ -1226,6 +1231,45 @@ ipcMain.handle("git:clone-location", async (_event, name, parent) => {
     const folder = path.join(base, n === 1 ? segment : `${segment} ${n}`);
     if (await emptyOrMissing(folder)) return folder;
   }
+});
+// Copies of repositories already on this computer, for a channel without a working copy here (decision 0057): the
+// folders picked before and the plain folders directly in the clone folder. `linked`: the channel's folder here, which
+// is "present", "gone" (missing) or "unreadable" (not one this app may read); nothing is looked for while it is
+// present. A copy joins the folders the page may read only once the user chooses it (`git:use-copy`).
+const cloneRootFolders = async () => {
+  const root = cloneRoot();
+  return (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => path.join(root, e.name));
+};
+// A path as people know it: under the home folder (reached through a link or not) as "~/...", except on Windows.
+async function shownPath(folder) {
+  if (process.platform === "win32") return folder;
+  const home = app.getPath("home");
+  for (const base of new Set([home, await fs.realpath(home).catch(() => home)])) {
+    if (folder === base || folder.startsWith(base + path.sep)) return `~${folder.slice(base.length)}`;
+  }
+  return folder;
+}
+ipcMain.handle("git:local-copies", async (_event, linked) => {
+  const allowed = await readGitFolders();
+  let state = null;
+  if (typeof linked === "string") {
+    state = !(await isFolder(linked)) ? "gone" : allowed.has(linked) ? "present" : "unreadable";
+    if (state === "present") return { linked: state, copies: [] };
+  }
+  const found = await gitOps.findCopies(gitRunner, [...(await cloneRootFolders()), ...allowed]);
+  return { linked: state, copies: await Promise.all(found.map(async (copy) => ({ ...copy, shown: await shownPath(copy.path) }))) };
+});
+// The copy the user chose: one git:local-copies can find (a picked folder, or a plain folder directly in the clone
+// folder) that is still a repository's top folder with an origin. Comes back like git:pick-folder.
+ipcMain.handle("git:use-copy", async (_event, folder) => {
+  if (typeof folder !== "string" || !path.isAbsolute(folder) || path.resolve(folder) !== folder) throw new Error("Not a folder on this computer.");
+  const inCloneRoot = path.dirname(folder) === cloneRoot() && !!(await fs.lstat(folder).catch(() => null))?.isDirectory();
+  if (!inCloneRoot && !(await readGitFolders()).has(folder)) throw new Error("That folder isn't one MakeWork may use.");
+  if (!(await isFolder(folder))) throw new Error(goneMessage(folder));
+  const [copy] = await gitOps.findCopies(gitRunner, [folder]);
+  if (!copy) throw new Error("That folder isn't a repository with an origin any more.");
+  await allowGitFolders([folder]);
+  return { path: folder, name: path.basename(folder), origin: copy.origin };
 });
 // MAKEWORK_TEST_CLONE_PARENT replaces the dialog in automated checks.
 ipcMain.handle("git:pick-clone-parent", async (event) => {

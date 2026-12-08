@@ -7,6 +7,8 @@ paths.
 
 - Installed builds use `~/.config/makework` (`%APPDATA%\makework`), dev runs `makework-dev`, test instances their
   `--user-data-dir`. One running copy per profile (`requestSingleInstanceLock`): a second start focuses the first.
+  The Flatpak has its own profile (see Linux), so moving between it and the AppImage or a package starts from another
+  profile: other sign-ins, and other channel folders (git channels offer the copies they find, see Git working copies).
 - Electron's `app.isPackaged` is true for any executable not named electron(.exe), so the main process asks
   `installed` (`electron/installed.js`) instead; lint rule `is-packaged`.
 - Vite only reloads the page; the main process and preload load at start. `dev:desktop` restarts Electron when
@@ -33,6 +35,13 @@ paths.
   with git's plain checkout so a repository's own `update` command never runs) and puts each one that is on no branch
   on its branch, made at its commit or switched to only when it is at that commit, so no file changes. Opening a
   channel and importing do it; the background watch only reads.
+- A channel without a working copy here, or whose folder is gone, gets the copies of its repository already on this
+  computer (decision 0057): `git:local-copies` looks at the folders in `git-folders.json` and the plain folders directly
+  in `~/MakeWork/Repositories`, and returns each repository's top folder with its origin; the page matches the origin.
+  A found folder joins `git-folders.json` only when the user chooses it (`git:use-copy`, which checks it is one of
+  those again). Each channel's folder here is in the page's storage (`mw.git.folder.<workspace>:<channel>`).
+- A picked folder that is gone (moved, deleted, a drive not connected) is refused as such before git runs: git itself
+  fails the same way for a missing working folder as for a missing git.
 
 ## The workspace console
 
