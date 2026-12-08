@@ -503,3 +503,28 @@ atlas's new size into the same change (`withAtlases`, `design/editor.ts`), so un
 it. Animations cut their frames from the exported image of the layer, so a sheet imported as an image and an atlas play
 the same way. Rejected: copying the layers into the atlas (a second set of rows to keep in step); computing the size
 on every member (each would write it).
+
+## 0053 A paint layer is a base image and the strokes painted since
+
+A paint project's layer is its base image (a PNG in content) with strokes on top; each stroke is a patch, its pixels
+as a PNG over a rectangle (inline in the row while small) with how it lands: painted on, erased, or replacing the
+rectangle (`paint/data.ts`, `paint/raster.ts`; a declared plugin, decision 0048). Every member paints the strokes in the same order (time, then id), so
+strokes made at the same time by several members all land, the way code edits merge. Once a layer holds many strokes,
+the next member who paints there bakes them into a new base and drops them in one change. Undo paints back the pixels
+the stroke covered, so it works after a bake too. Resolution is pixels per unit of size: changing it resamples the
+layers and drops their strokes. Rejected: one PNG per layer rewritten on each stroke (members painting together would
+overwrite each other's strokes); storing brush input to replay (every device would have to paint the same pixels from
+it, brushes and pressure included).
+
+The picture is also kept flattened (`paint_files.image`): the painting member saves one PNG a few seconds after
+painting stops, for the readable folder and agents, which then need neither the layers nor the strokes. `$` embeds draw
+from the layers instead, so they follow painting at once.
+
+## 0054 View shortcuts are keymaps that people rebind per device
+
+Every view with shortcuts names its actions and their default keys in a keymap (`core/keymap.ts`), and its Shortcuts
+panel rebinds them by pressing the new keys. Bindings are kept per device (`keymap.overrides`), since keyboards, pens and
+drawing pads differ between devices. Keys are named by their place on the keyboard (`KeyboardEvent.code`), so
+Shift+1 is the same chord on every layout. Pen and mouse buttons are chords too ("Pen button", "Pen eraser", "Middle
+button"); a drawing pad's buttons send keys, so they bind like any key. Rejected: bindings synced with the account (one
+person's pad buttons mean nothing on another device), and the browser's `key` (it changes with Shift and the layout).

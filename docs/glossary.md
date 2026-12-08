@@ -345,6 +345,11 @@ _Avoid_: saved messages, memo
 
 ### Design
 
+**imported export**:
+An image layer made from another channel's export (`props.source`, its link). It is brought up to date when the design
+opens, or from its menu; one whose source is gone keeps its last picture.
+_Avoid_: embed (an export shown in a message)
+
 **main component**:
 A frame in a design document marked to be reused (`props.main`). Changing it changes its instances.
 _Avoid_: master component, symbol
@@ -383,6 +388,33 @@ _Avoid_: sprite sheet (that is any image of frames), texture page
 **animation**:
 A layer played as frames (`props.animation`): an atlas's layers in order, or the layer cut into a grid. It exports as
 an animated GIF or APNG.
+
+### Paint
+
+**picture**:
+A project in a paint channel: a frame of a set size and resolution with layers to paint on. Its resolution is pixels
+per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art).
+_Avoid_: canvas (the design and diagram board), image (any picture file), document
+
+**stroke**:
+What one drag of a brush, a shape or a fill paints on a layer, stored as a patch of pixels until the layer is baked
+(ADR 0053).
+
+**bake**:
+Saving a layer's strokes into its base image, so the layer is one image again.
+
+**brush**:
+A tip stamped along a stroke, with how pressure changes its size and opacity. Built-in brushes come with the app;
+installed ones (from image files, GIMP or Photoshop brushes, or icons) belong to the channel, for everyone in it.
+Smudge and blur are brushes that change the pixels already there instead of adding color.
+
+**selection**:
+An outline in a picture (a rectangle or drawn freehand) that painting stays inside. The move tool lifts what it holds,
+or the whole layer, to move, scale and turn; the pixels float until they are put down as one change.
+
+**flattened picture**:
+The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
+it, so they need no layers or strokes.
 
 ### Diagrams
 

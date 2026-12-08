@@ -1,6 +1,7 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { historyKeys } from "../../../core/history";
+import { renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/links";
 import { relativeTime } from "../../../core/time";
 import Markdown from "../../../markdown/Markdown";
@@ -291,7 +292,13 @@ export default function DocsView(props: { context: ChannelContext }) {
 
   const undoKeys = historyKeys(ctx.history, (e) => setError(userMessage(e)));
   return (
-    <div class="view docs" role="presentation" onKeyDown={(e) => !(e.target as HTMLElement).closest("textarea, input") && undoKeys(e)}>
+    <div class="view docs" role="presentation" onKeyDown={(e) => {
+      if (!renameKeymap.is(e, "rename")) return (e.target as HTMLElement).closest("textarea, input") || undoKeys(e);
+      const title = e.currentTarget.querySelector<HTMLInputElement>(".docs-title");
+      if (!title || title.disabled) return;
+      e.preventDefault();
+      title.select();
+    }}>
       <header class="view-header">
         <div class="docs-heading">
           {/* Narrow: the page list opens from beside the page's name. */}

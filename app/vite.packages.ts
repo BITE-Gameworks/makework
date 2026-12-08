@@ -2,7 +2,7 @@
 // the workspace (ADR 0048). `import("virtual:mwp/<name>")` builds src/plugins/builtin/<name>/package.ts with its
 // manifest.json into a package and gives its URL: an asset in builds, a data URL while developing. The package is
 // a module of its own (installed plugins can't import the app's), so it brings its own copy of what it uses.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { build, type Plugin } from "vite";
@@ -76,7 +76,8 @@ export function builtinPackages(define: Record<string, string>): Plugin {
       const { bytes, modules } = await packageOf(name, define);
       for (const module of modules) if (!module.startsWith("\0")) this.addWatchFile(module);
       // Read into the package directly, not imported: watched too, so a new version rebuilds it while developing.
-      for (const file of ["manifest.json", "icon.svg"]) this.addWatchFile(join(builtinDir, name, file));
+      // Only files that exist: the dev server resolves every watched file as an import of the package.
+      for (const file of ["manifest.json", "icon.svg"].map((f) => join(builtinDir, name, f)).filter((f) => existsSync(f))) this.addWatchFile(file);
       if (serving) return `export default ${JSON.stringify(`data:application/zip;base64,${Buffer.from(bytes).toString("base64")}`)};`;
       const ref = this.emitFile({ type: "asset", name: `${name}.mwp`, source: bytes });
       return `export default import.meta.ROLLUP_FILE_URL_${ref};`;

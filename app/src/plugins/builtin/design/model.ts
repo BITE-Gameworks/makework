@@ -173,6 +173,8 @@ export interface Props {
   constraints: Constraints;
   atlas: Atlas | null;
   animation: SpriteAnimation | null;
+  // An image imported from another channel's export: its link, to bring the picture up to date.
+  source: string | null;
 }
 
 // The unrotated box: top left in the parent's coordinates, turned around its center.
@@ -198,7 +200,7 @@ export interface DesignNode extends Fields {
   thumb: string | null;
 }
 
-export type Change = Partial<Fields>;
+export type Change = Partial<Fields & { url: string | null; thumb: string | null }>;
 
 export const defaultTextStyle: TextStyle = {
   family: "Inter", size: 16, weight: 400, italic: false, align: "left", lineHeight: 0, letterSpacing: 0, verticalAlign: "top", underline: false, strike: false,
@@ -241,7 +243,7 @@ export function defaultProps(kind: NodeKind): Props {
     fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false, mask: false,
     text: "", textStyle: { ...defaultTextStyle }, sizing: "width", svg: "", tint: null, vector: null,
     main: false, instanceOf: null, master: null, overrides: [], variantSet: false, interactions: [], scroll: "none",
-    constraints: { h: "left", v: "top" }, atlas: null, animation: null,
+    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null,
   };
   switch (kind) {
     case "frame": return { ...base, fills: [solid("#ffffff")], clip: true };

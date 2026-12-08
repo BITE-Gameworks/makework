@@ -11,10 +11,6 @@
   min-height: 0;
 }
 
-.diagram-side-closed:not(.narrow-pane) {
-  display: none;
-}
-
 .diagram-side {
   position: relative;
   display: flex;

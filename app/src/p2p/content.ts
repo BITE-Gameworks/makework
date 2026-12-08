@@ -561,9 +561,12 @@ export class ContentLink implements ContentSync {
     }
 
     for (const node of this.rows("design", "design_nodes")) {
-      if (!node.url || node.deleted === true) continue;
+      if (node.deleted === true) continue;
       const channelId = Number(node.channel_id);
-      if (kept(channelId, node.author_id, () => marked("channel", channelId))) add(node.url);
+      if (!kept(channelId, node.author_id, () => marked("channel", channelId))) continue;
+      if (node.url) add(node.url);
+      // Exports saved as files (design/savedExports.ts) are refs in its props.
+      for (const match of String(node.props ?? "").matchAll(/mwc:[a-f0-9]{64}/g)) add(match[0]);
     }
     // Code files are small text: kept unless the channel was forgotten (their plain copy feeds the readable folder).
     for (const file of this.rows("code", "code_files")) {

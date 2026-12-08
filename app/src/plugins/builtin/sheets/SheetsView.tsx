@@ -13,6 +13,9 @@ import { tagColors } from "../../../system/tasks";
 import { saveBlob } from "../../../ui/download";
 import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
 import "./sheets.css";
+import { historyKeymap } from "../../../core/keymap";
+import ShortcutsButton from "../../ShortcutsButton";
+import { sheetsHints, sheetsKeymap } from "./keys";
 import { copyToClipboard } from "../../../ui/clipboard";
 
 const rowHead = 52;
@@ -448,16 +451,13 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const onGridKey = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "z") {
+    const undo = historyKeymap.find(event);
+    if (undo) {
       event.preventDefault();
-      void (event.shiftKey ? context.history.redo() : context.history.undo()).catch((e) => setError((e as Error).message));
+      void (undo === "undo" ? context.history.undo() : context.history.redo()).catch((e) => setError((e as Error).message));
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "y") {
-      event.preventDefault();
-      void context.history.redo().catch((e) => setError((e as Error).message));
-      return;
-    }
+    const action = sheetsKeymap.find(event);
     const at = selected();
     let next: Address | undefined;
     if (event.key === "ArrowDown") next = { row: Math.min(sizeRows() - 1, at.row + 1), col: at.col };
@@ -470,8 +470,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
       selectCell(next, event.shiftKey);
       return;
     }
-    if (event.key === "F2") { event.preventDefault(); beginEdit(); return; }
-    if (event.key === "Delete" || event.key === "Backspace") {
+    if (action === "edit") { event.preventDefault(); beginEdit(); return; }
+    if (action === "clear") {
       event.preventDefault();
       if (!canEditSheet()) return;
       const addresses = selectionCells();
@@ -479,10 +479,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
       void saveChanges(addresses.map((cell) => ({ ...cell, value: null })), "Clear cells").catch((e) => setError((e as Error).message));
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+    if (action === "bold" || action === "italic" || action === "underline") {
       event.preventDefault();
-      const key = event.key.toLowerCase() === "b" ? "bold" : event.key.toLowerCase() === "i" ? "italic" : "underline";
-      void formatSelection({ [key]: !shownStyle()[key as keyof CellStyle] } as Partial<CellStyle>);
+      void formatSelection({ [action]: !shownStyle()[action] });
       return;
     }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -1231,6 +1230,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
             })()}</span>
           </div>
         </Show>
+        <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} inBar />
       </div>
       <ConfirmPrompt open={!!confirmId()} question="Delete this sheet and its cells and rules?" confirmLabel="Delete"
         onConfirm={() => {

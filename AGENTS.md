@@ -115,13 +115,24 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Long lists: `ui/progressive.ts` `createProgressive`; message lists through `messaging/messageWindow.ts`. Never one
   `<For>` over a list that can grow to thousands. A view's first data comes after its slide in (`afterSlides`).
 - Messages and the message box: `messaging/MessageCard` and `messaging/MessageComposer`, for chat and private messages.
-- Searching across the app: `shell/QuickSwitcher`. New shortcuts go in `shell/shortcuts.ts`.
+- A declared plugin's action as one commit: `Changes` (`plugins/batch.ts`). Its package's followed history and inline
+  styles: `plugins/packageKit.ts`. Content in a package's view goes through `ChannelContext.files`, never `core/content`.
+- A view's side panes: `ui/narrowPanes` (`createPanes` with the view's name, `PaneButton`). Right panes collapse on
+  wide screens from their button, remembered per device.
+- Another channel's export as a picture: `core/exportImage.ts` (its provider's PNG, or its preview drawn by
+  `ui/rasterize.ts`).
+- Searching across the app: `shell/QuickSwitcher`. New app-wide shortcuts go in `shell/shortcuts.ts`.
+- A view's shortcuts: a keymap (`core/keymap.ts` `createKeymap`) with the view's `plugins/ShortcutsButton`, so people
+  can rebind them, also to pen and drawing pad buttons. The button sits in the bottom right of the view (across
+  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`. Never compare `e.key` for one.
 - A caught failure that shouldn't happen: `reportCrash` (`core/crashReports.ts`); nothing is sent without the person
   pressing Send.
 - Feedback on what the user just did: `showToast` (`core/notices.ts`). `showNotice` is for things that need an answer.
 - Copying text: `copyText` (`core/clipboard.ts`), `copyToClipboard` and `createCopied` (`ui/clipboard.ts`). Never
   `navigator.clipboard.writeText` elsewhere.
 - Undo and redo in a view's header: `<div class="view-tools view-history mw-box">`.
+- Controls in a view's header go in `view-tools` groups, which give every kind (icon and text buttons, `ui/Select`,
+  fields) the same height (`plugins/builtin/views.css`); views don't size them themselves.
 - Scrolling areas get `mw-scroll-fade`, except text being edited.
 - Pages over the workspace (Settings, Workspace settings, profile): the `overlay` state in `core/ui.ts`, shown by
   `shell/Overlays.tsx` in `ui/OverlayPage`; buttons are `ui/OverlayButton`.

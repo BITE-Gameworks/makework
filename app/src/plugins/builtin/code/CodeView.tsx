@@ -1,4 +1,7 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
+import ShortcutsButton from "../../ShortcutsButton";
+import { codeKeymap } from "./keys";
 import { createStore } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
@@ -626,9 +629,14 @@ export default function CodeView(props: { context: ChannelContext }) {
   )));
   const undoKeys = historyKeys(ctx.history, fail);
   const keys = (event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+    if (codeKeymap.is(event, "find")) {
       event.preventDefault();
       toggleFind();
+    } else if (renameKeymap.is(event, "rename")) {
+      const target = event.target as HTMLElement;
+      if (target.closest(".monaco-editor, input, textarea") || !selected() || !canEdit()) return;
+      event.preventDefault();
+      setRenaming(selected()!.id);
     } else undoKeys(event);
   };
 
@@ -712,7 +720,7 @@ export default function CodeView(props: { context: ChannelContext }) {
           { label: "Import files...", icon: "upload", action: () => pickImport(null, false) },
           { label: "Import a folder...", icon: "folder-upload", action: () => pickImport(null, true) },
         ] as MenuEntry[])}><Icon name="upload" /></button>
-        <button class="icon-button" classList={{ on: findOpen() }} title="Find in files (Ctrl+Shift+F)" aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
+        <button class="icon-button" classList={{ on: findOpen() }} title={`Find in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")})`} aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
         <HistoryControls history={ctx.history} onError={fail} />
       </div>
       <input ref={filePicker} type="file" multiple hidden onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
@@ -792,6 +800,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>
         <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
+        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} inBar />
       </div>
     </main>
     <DropHint show={fileDrop.over() && canEdit()} label="Drop files, folders or a .zip to add them" />

@@ -1,0 +1,29 @@
+// The entry of the plugin's .mwp (vite.packages.ts), for apps without it built in (packageKit.ts).
+import { addStyle, followedHistory } from "../../packageKit";
+import type { ChannelContext, ClientPlugin } from "../../types";
+import keymapCss from "../../../ui/KeymapPanel.css?inline";
+import canvasCss from "../canvas/canvas.css?inline";
+import codeCss from "../code/code.css?inline";
+import designCss from "../design/design.css?inline";
+import viewsCss from "../views.css?inline";
+import paintCss from "./paint.css?inline";
+import { paintCore } from "./plugin";
+
+const css = [viewsCss, canvasCss, codeCss, designCss, keymapCss, paintCss].join("\n");
+
+const paintPackagePlugin: ClientPlugin = {
+  ...paintCore,
+  channelViews: {
+    paint(element, context: ChannelContext) {
+      addStyle("makework-paint-style", css);
+      const followed = followedHistory(context.history, element);
+      const stop = paintCore.channelViews!.paint(element, { ...context, history: followed.history });
+      return () => {
+        stop?.();
+        followed.dispose();
+      };
+    },
+  },
+};
+
+export default paintPackagePlugin;

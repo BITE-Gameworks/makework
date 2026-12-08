@@ -2,9 +2,9 @@
 // (manifest.json), which every member replays without running this code, so older apps keep them by installing the
 // plugin's package from the workspace; the checks here run on the device making the change.
 import { ApiRequestError, ShownError, type PluginClient } from "../../../api/client";
+import { Changes } from "../../batch";
 import type { ApiValue } from "../../../api/types";
 import { encodeEmoji } from "../../../markdown/emoji";
-import type { BatchOp } from "../../../system/declared";
 import { createLive } from "../../live";
 import {
   catalogFrom, isFileRef, isLinkKind, keyFrom, tables, type Catalog, type ExportFormat, type FieldConfig, type FieldKind, fieldKinds,
@@ -26,54 +26,6 @@ const reservedField = "name";
 
 const now = () => new Date().toISOString();
 const nextZ = (rows: Row[]) => Math.max(0, ...rows.map((row) => Number(row.z) || 0)) + 1;
-
-// The changes one action makes, sent as one commit (the declared plugin's `batch`), so the action happens whole or not
-// at all and members see it as one change. Apps from before `batch` (this plugin's package, installed there) make
-// them one at a time.
-type Ref = { $id: number };
-const batchMissing = new WeakSet<PluginClient>();
-
-class Changes {
-  private readonly ops: BatchOp[] = [];
-
-  insert(table: string, values: Record<string, ApiValue | Ref>): Ref {
-    this.ops.push({ kind: "insert", table, values });
-    return { $id: this.ops.length - 1 };
-  }
-
-  update(table: string, values: Row, where: Row): void {
-    this.ops.push({ kind: "update", table, values, where });
-  }
-
-  delete(table: string, where: Row): void {
-    this.ops.push({ kind: "delete", table, where });
-  }
-
-  // The ids the inserts got, in order of the changes (null for the others).
-  async send(api: PluginClient): Promise<(number | null)[]> {
-    if (this.ops.length === 0) return [];
-    if (!batchMissing.has(api)) {
-      try {
-        return (await api.call<{ ids: (number | null)[] }>("batch", { ops: JSON.stringify(this.ops) })).ids;
-      } catch (e) {
-        if (!(e instanceof ApiRequestError) || e.code !== "no_handler") throw e;
-        batchMissing.add(api);
-      }
-    }
-    const ids: (number | null)[] = [];
-    const resolved = (values: Record<string, unknown> = {}) => Object.fromEntries(Object.entries(values).map(([key, value]) =>
-      [key, value && typeof value === "object" ? ids[(value as Ref).$id] : value])) as Row;
-    for (const op of this.ops) {
-      if (op.kind === "insert") ids.push(await api.insert(op.table, resolved(op.values)));
-      else {
-        if (op.kind === "update") await api.update(op.table, resolved(op.values), resolved(op.where));
-        else await api.delete(op.table, resolved(op.where));
-        ids.push(null);
-      }
-    }
-    return ids;
-  }
-}
 
 export const emptyCatalog = (): Catalog => ({ format: "json5", types: [], fields: [], objects: [] });
 

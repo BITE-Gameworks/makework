@@ -136,6 +136,21 @@ import i_design_corners_each from "@phosphor-icons/core/assets/light/selection-l
 import i_design_corners_cut from "@phosphor-icons/core/assets/light/octagon-light.svg?raw";
 import i_design_effects from "@phosphor-icons/core/assets/light/sparkle-light.svg?raw";
 import i_help from "@phosphor-icons/core/assets/light/question-light.svg?raw";
+import i_keyboard from "@phosphor-icons/core/assets/light/keyboard-light.svg?raw";
+import i_panel_close from "@phosphor-icons/core/assets/light/caret-line-right-light.svg?raw";
+import i_panel_open from "@phosphor-icons/core/assets/light/caret-line-left-light.svg?raw";
+import i_channel_paint from "@phosphor-icons/core/assets/light/paint-brush-household-light.svg?raw";
+import i_paint_brush from "@phosphor-icons/core/assets/light/paint-brush-light.svg?raw";
+import i_paint_eraser from "@phosphor-icons/core/assets/light/eraser-light.svg?raw";
+import i_paint_bucket from "@phosphor-icons/core/assets/light/paint-bucket-light.svg?raw";
+import i_paint_picker from "@phosphor-icons/core/assets/light/eyedropper-light.svg?raw";
+import i_paint_layers from "@phosphor-icons/core/assets/light/stack-light.svg?raw";
+import i_paint_grid from "@phosphor-icons/core/assets/light/grid-four-light.svg?raw";
+import i_paint_select from "@phosphor-icons/core/assets/light/selection-light.svg?raw";
+import i_paint_lasso from "@phosphor-icons/core/assets/light/lasso-light.svg?raw";
+import i_paint_move from "@phosphor-icons/core/assets/light/arrows-out-cardinal-light.svg?raw";
+import i_paint_smudge from "@phosphor-icons/core/assets/light/fingerprint-light.svg?raw";
+import i_paint_blur from "@phosphor-icons/core/assets/light/drop-half-light.svg?raw";
 import i_design_clip from "@phosphor-icons/core/assets/light/crop-light.svg?raw";
 import i_design_palette from "@phosphor-icons/core/assets/light/palette-light.svg?raw";
 import i_design_gradient from "@phosphor-icons/core/assets/light/gradient-light.svg?raw";
@@ -323,6 +338,21 @@ const loaded: Record<string, string> = {
   "design-corners-cut": i_design_corners_cut,
   "design-effects": i_design_effects,
   "help": i_help,
+  "keyboard": i_keyboard,
+  "panel-close": i_panel_close,
+  "panel-open": i_panel_open,
+  "channel-paint": i_channel_paint,
+  "paint-brush": i_paint_brush,
+  "paint-eraser": i_paint_eraser,
+  "paint-bucket": i_paint_bucket,
+  "paint-picker": i_paint_picker,
+  "paint-layers": i_paint_layers,
+  "paint-grid": i_paint_grid,
+  "paint-select": i_paint_select,
+  "paint-lasso": i_paint_lasso,
+  "paint-move": i_paint_move,
+  "paint-smudge": i_paint_smudge,
+  "paint-blur": i_paint_blur,
   "design-clip": i_design_clip,
   "design-auto-width": i_normalize_width,
   "design-auto-height": i_normalize_height,

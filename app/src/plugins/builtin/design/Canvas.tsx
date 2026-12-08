@@ -411,7 +411,9 @@ export default function Canvas(props: {
           y: dir.y ? q.y + snapShift([w.y], s.y, threshold) : q.y,
         };
       }
-      const box = resizeLocal(g.handle, q, n.width, n.height, keepRatio, fromCenter);
+      // An imported export always keeps its proportions.
+      const ratio = keepRatio || (n.kind === "image" && !!n.props.source);
+      const box = resizeLocal(g.handle, q, n.width, n.height, ratio, fromCenter);
       const width = Math.max(1, box.right - box.left);
       let height = Math.max(n.kind === "line" ? 0 : 1, box.bottom - box.top);
       const change: Change = {};
@@ -1149,7 +1151,7 @@ export function NodeView(props: {
           <Show when={node().kind !== "text" && node().kind !== "line" && node().kind !== "group" && node().kind !== "path"}>
             <div class="design-fill" style={fillStyle(node(), ed.resolve, props.backdrop)}>
               <Show when={node().kind === "image"}>
-                <img class="design-image" classList={{ ghost: !contentUrl(node().url ?? "") }} draggable={false} alt=""
+                <img class="design-image" classList={{ ghost: !contentUrl(node().url ?? ""), whole: !!node().props.source }} draggable={false} alt=""
                   src={contentUrl(node().url ?? "") ?? node().thumb ?? undefined} />
               </Show>
               <Show when={node().kind === "svg" && node().props.svg}>

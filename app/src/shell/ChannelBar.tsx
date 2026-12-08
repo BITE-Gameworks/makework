@@ -4,7 +4,8 @@ import { channelType, channelTypes, type ChannelType } from "../core/channelType
 import { isForgotten } from "../core/content";
 import { desktop } from "../core/desktop";
 import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, overviewOpen, pageOpen, toggleOverview, togglePage, workspaceDirection } from "../core/navigation";
-import { openContextMenu } from "../ui/contextMenu";
+import { openContextMenu, openMenuUnder } from "../ui/contextMenu";
+import { renameKeymap } from "../core/keymap";
 import { categoryMenu, channelMenu } from "./channelMenu";
 import { userMenu } from "./userMenu";
 import { Transition } from "solid-transition-group";
@@ -217,6 +218,8 @@ function Section(props: {
   // A short line after the name, from a plugin.
   note?: string;
   onContextMenu?: (event: MouseEvent) => void;
+  // F2 on the header.
+  onRename?: (header: Element) => void;
   // Dropping a dragged channel on the header puts it at the end of the category.
   dropInto?: () => ChannelDrop | null;
   // Dragging a category header to reorder it (personal, not shared). `next` is the category after this one.
@@ -249,6 +252,11 @@ function Section(props: {
         classList={{ "drop-into": into() }}
         draggable={!!props.categoryDrag}
         onContextMenu={(e) => props.onContextMenu?.(e)}
+        onKeyDown={(e) => {
+          if (!props.onRename || !renameKeymap.is(e, "rename")) return;
+          e.preventDefault();
+          props.onRename(e.currentTarget);
+        }}
         onDragStart={(e) => {
           if (!props.categoryDrag) return;
           setDraggedCategory({ workspaceId: props.workspaceId, categoryId: props.categoryDrag.id });
@@ -324,7 +332,8 @@ function CategorySection(props: { workspaceId: string; category: Category; chann
           if (ids !== current) setCategoryOrder(props.workspaceId, ids);
         },
       }}
-      onContextMenu={(e) => openContextMenu(e, categoryMenu(props.workspaceId, props.category, startAdding))}>
+      onContextMenu={(e) => openContextMenu(e, categoryMenu(props.workspaceId, props.category, startAdding))}
+      onRename={(header) => can(props.workspaceId, "manage_channels") && openMenuUnder(header, categoryMenu(props.workspaceId, props.category, startAdding, true))}>
       <For each={props.channels}>
         {(channel, i) => (
           <ChannelRow workspaceId={props.workspaceId} channel={channel} section="category"
@@ -394,6 +403,12 @@ function ChannelRow(props: {
   return (
     <>
     <div class="channel-row" onContextMenu={(e) => openContextMenu(e, channelMenu(props.workspaceId, props.channel))}
+      onKeyDown={(e) => {
+        if (!renameKeymap.is(e, "rename") || !can(props.workspaceId, "manage_channels")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMenuUnder(e.currentTarget, channelMenu(props.workspaceId, props.channel, true));
+      }}
       draggable={movable()}
       onDragStart={(e) => {
         setDraggedChannel({ workspaceId: props.workspaceId, channelId: props.channel.id });
@@ -603,6 +618,12 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
   const [type, setType] = createSignal(channelTypes()[0]?.id ?? "chat");
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  // Choosing a type names the channel after it, until the name is one the user typed.
+  let typedName = false;
+  const chooseType = (id: string) => {
+    setType(id);
+    if (!typedName || !name().trim()) setName(channelType(id).label.toLowerCase().replace(/\s+/g, "-"));
+  };
   // An installed plugin the workspace doesn't have yet: the first Add asks to add it first.
   const [adding, setAdding] = createSignal<{ plugin: PluginRecord; name: string } | null>(null);
 
@@ -685,7 +706,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
   const choosingType = () => narrow() && !typeChosen();
   const nameField = () => (
     <input class="mw-input mw-box" placeholder="channel-name" value={name()} required ref={(el) => !narrow() && focusWhenShown(el)}
-      onInput={(e) => setName(e.currentTarget.value)} aria-label="Channel name" />
+      onInput={(e) => { setName(e.currentTarget.value); typedName = true; }} aria-label="Channel name" />
   );
   const cancelButton = () => <button type="button" class="mw-button mw-box" onClick={props.onCancel}>Cancel</button>;
   const addButtons = () => (
@@ -709,7 +730,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
       <Switch>
         <Match when={choosingType()}>
           <div class="add-channel-step mw-fade-in">
-            <ChannelTypeList value={type()} onChoose={(id) => { setType(id); setTypeChosen(true); }} />
+            <ChannelTypeList value={type()} onChoose={(id) => { chooseType(id); setTypeChosen(true); }} />
             <div class="add-channel-row">{cancelButton()}</div>
             {importButton()}
           </div>
@@ -728,7 +749,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
         <Match when={!narrow()}>
           <div class="add-channel-step">
             {nameField()}
-            <ChannelTypeList value={type()} onChoose={setType} />
+            <ChannelTypeList value={type()} onChoose={chooseType} />
             {addButtons()}
             {importButton()}
           </div>

@@ -296,29 +296,6 @@
     repeating-conic-gradient(var(--mw-text-disabled) 0 25%, transparent 0 50%) 0 0 / 8px 8px;
 }
 
-.design-shortcuts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 0;
-  padding: var(--mw-margin);
-  overflow-x: hidden;
-  overflow-y: auto;
-  color: var(--mw-text-muted);
-}
-
-.design-shortcuts dt {
-  color: var(--mw-text);
-  font-family: var(--mw-font-code);
-  font-size: 0.9em;
-  white-space: nowrap;
-}
-
-.design-shortcuts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .design-stack {
   display: flex;
   flex-direction: column;
@@ -644,6 +621,10 @@
   pointer-events: none;
 }
 
+.design-image.whole {
+  object-fit: contain;
+}
+
 .design-image.ghost {
   filter: blur(1px);
   opacity: 0.75;
@@ -879,17 +860,6 @@
 
 .design-board.dropping .design-drop-hint {
   opacity: 1;
-}
-
-.design-help {
-  position: absolute;
-  right: calc(var(--mw-margin) / 2);
-  bottom: calc(var(--mw-margin) / 2);
-  background: var(--mw-dark);
-}
-
-.design-help.on {
-  color: var(--mw-accent);
 }
 
 .design-uploads {

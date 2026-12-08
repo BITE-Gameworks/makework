@@ -5,7 +5,7 @@ import { drawSvg, encodeAnimation, isAnimated, saveExports, svgFile, type Animat
 import { animationFrames, atlasData, atlasLayout, exportBox, playOrder, spriteShift } from "./atlas";
 import type { Editor } from "./editor";
 import { svgGradient, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve } from "./model";
-import { dashArray, effectFilter, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
+import { dashArray, effectFilter, fillInset, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -119,9 +119,11 @@ class SvgWriter {
     const out: string[] = [];
     const outline = outlinePath(n, 0);
     // Fills listed top first are drawn bottom first.
+    const inset = fillInset(n);
+    const filled = inset > 0 ? outlinePath(n, -inset) : outline;
     if (n.kind !== "text" && n.kind !== "line" && n.kind !== "group")
       for (const f of [...p.fills].reverse().filter((f) => f.visible))
-        out.push(`<path d="${outline}" ${this.fill(f, n)}/>`);
+        out.push(`<path d="${filled}" ${this.fill(f, n)}/>`);
     let clip = "";
     if (n.kind === "image" || n.kind === "svg" || (n.kind === "frame" && p.clip)) {
       const cid = this.id("clip");

@@ -1,0 +1,492 @@
+/* Paint channels: the code view's explorer and tabs (code.css), design's panels (design.css), and the picture. */
+
+.paint-view .code-tab {
+  max-width: 220px;
+}
+
+.paint-empty {
+  flex: 1;
+}
+
+.paint-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  outline: none;
+}
+
+.paint-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  border-bottom: var(--mw-border-width) solid var(--mw-darker);
+}
+
+.paint-tool-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 32px;
+}
+
+.paint-tool-options .design-field {
+  width: 7em;
+}
+
+.paint-hint {
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+}
+
+.paint-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The picture sits in the stage at the view's pan and zoom. */
+.paint-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--mw-darker);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.paint-stage.panning,
+.paint-stage.tool-hand {
+  cursor: grab;
+}
+
+.paint-stage.tool-picker {
+  cursor: copy;
+}
+
+.paint-stage.tool-move {
+  cursor: move;
+}
+
+.paint-stage.tool-text {
+  cursor: text;
+}
+
+.paint-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  box-shadow: 0 0 0 var(--mw-border-width) var(--mw-border);
+}
+
+/* Transparent pictures show a checkerboard behind them. */
+.paint-frame.transparent {
+  background-color: var(--mw-light);
+  background-image:
+    linear-gradient(45deg, var(--mw-dark) 25%, transparent 25%, transparent 75%, var(--mw-dark) 75%),
+    linear-gradient(45deg, var(--mw-dark) 25%, transparent 25%, transparent 75%, var(--mw-dark) 75%);
+  background-position: 0 0, 8px 8px;
+  background-size: 16px 16px;
+}
+
+.paint-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.paint-canvas.pixelated {
+  image-rendering: pixelated;
+}
+
+.paint-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--mw-text) 18%, transparent) var(--mw-border-width), transparent var(--mw-border-width)),
+    linear-gradient(to bottom, color-mix(in srgb, var(--mw-text) 18%, transparent) var(--mw-border-width), transparent var(--mw-border-width));
+}
+
+/* Where the brush paints: a ring in both a light and a dark line, so it shows on any color. */
+.paint-brush-outline {
+  position: absolute;
+  z-index: 4;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--mw-darker), inset 0 0 0 1px var(--mw-text);
+  pointer-events: none;
+}
+
+.paint-brush-outline.square {
+  border-radius: 0;
+}
+
+.paint-side {
+  border-left: var(--mw-border-width) solid var(--mw-darker);
+}
+
+.paint-panels {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--mw-dark);
+  font-size: 0.9em;
+}
+
+.paint-colors {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+/* The color over the second color, offset like a painter's pair. */
+.paint-color-pair {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.paint-swatch {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.paint-swatch.small {
+  width: 22px;
+  height: 22px;
+}
+
+.paint-swatch.transparent {
+  background-image: linear-gradient(45deg, transparent 45%, var(--mw-danger) 45%, var(--mw-danger) 55%, transparent 55%);
+}
+
+.paint-color-pair .paint-swatch {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+}
+
+.paint-color-pair .primary {
+  left: 0;
+  top: 0;
+  z-index: 1;
+}
+
+.paint-color-pair .secondary {
+  right: 0;
+  bottom: 0;
+}
+
+.paint-recent,
+.paint-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.paint-palette {
+  margin: 6px 0;
+}
+
+.paint-chip {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: var(--mw-border-width) solid var(--mw-darker);
+  border-radius: 3px;
+  color: var(--mw-text-muted);
+  cursor: pointer;
+}
+
+.paint-chip.on {
+  outline: 2px solid var(--mw-accent);
+  outline-offset: 1px;
+}
+
+.paint-chip.add {
+  background: var(--mw-darker);
+}
+
+.paint-wide {
+  justify-content: flex-start;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.paint-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.paint-brush-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.paint-brush-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--mw-radius);
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-brush-item:hover,
+.paint-brush-item.on {
+  color: var(--mw-text);
+}
+
+.paint-brush-item.on {
+  background: color-mix(in srgb, var(--mw-accent) 22%, transparent);
+}
+
+.paint-brush-preview {
+  flex: none;
+  width: 96px;
+  height: 24px;
+  color: var(--mw-text);
+}
+
+.paint-brush-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.paint-brush-settings.disabled {
+  opacity: 0.6;
+}
+
+.paint-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+}
+
+.paint-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.paint-layer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 2px 4px;
+  border-radius: var(--mw-radius);
+  color: var(--mw-text-muted);
+  cursor: pointer;
+}
+
+.paint-layer.on {
+  background: color-mix(in srgb, var(--mw-accent) 22%, transparent);
+  color: var(--mw-text);
+}
+
+.paint-layer.hidden .paint-layer-thumb,
+.paint-layer.hidden .paint-layer-name {
+  opacity: 0.45;
+}
+
+.paint-layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-layer-thumb {
+  flex: none;
+  width: 40px;
+  height: 30px;
+  border: var(--mw-border-width) solid var(--mw-darker);
+  background: var(--mw-light);
+  image-rendering: pixelated;
+}
+
+.paint-layer-options {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.paint-layer-options .design-field {
+  width: 5.5em;
+}
+
+.paint-background {
+  display: flex;
+  align-items: center;
+}
+
+.paint-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: min(420px, 90vw);
+}
+
+.paint-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.paint-label {
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+}
+
+.paint-brush-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--mw-margin);
+}
+
+.paint-browser-heading {
+  margin: 8px 0 0;
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+.paint-brush-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.paint-brush-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  background: var(--mw-darker);
+}
+
+.paint-brush-card.on {
+  box-shadow: inset 0 0 0 2px var(--mw-accent);
+}
+
+.paint-brush-pick {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-brush-pick:hover {
+  color: var(--mw-text);
+}
+
+.paint-brush-card .icon-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+/* The value while a brush's size or opacity is held and dragged. */
+.paint-adjust-label {
+  position: absolute;
+  padding: 2px 6px;
+  background: var(--mw-darker);
+  font-size: 0.85em;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
+}
+
+/* Selection outlines and the move tool's box, drawn in screen pixels over the picture. */
+.paint-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.paint-marquee-under,
+.paint-marquee,
+.paint-transform-box {
+  fill: none;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.paint-marquee-under {
+  stroke: var(--mw-darker);
+}
+
+.paint-marquee {
+  stroke: var(--mw-text);
+  stroke-dasharray: 4 4;
+}
+
+.paint-transform-box {
+  stroke: var(--mw-accent);
+}
+
+.paint-handle {
+  fill: var(--mw-text);
+  stroke: var(--mw-accent);
+  stroke-width: 1px;
+}
+
+/* Text being typed, painted on the layer once done. */
+.paint-text-input {
+  position: absolute;
+  min-width: 2em;
+  margin: 0;
+  padding: 0;
+  border: var(--mw-border-width) dashed var(--mw-accent);
+  background: transparent;
+  line-height: 1.25;
+  white-space: pre;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+
+.paint-options-end {
+  margin-left: auto;
+}

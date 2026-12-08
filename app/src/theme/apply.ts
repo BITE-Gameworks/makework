@@ -1,4 +1,5 @@
 // Writes a theme to CSS variables and data attributes on <html>. Styles read only these.
+import { loadedFontFaces } from "./fontFaces";
 import { defaultSeverityColors, type Theme } from "./schema";
 
 const loadedFonts = new Set<string>();
@@ -49,6 +50,7 @@ function loadFont(family: string, url: string) {
   const key = `${family}\n${url}`;
   if (loadedFonts.has(key)) return;
   loadedFonts.add(key);
+  loadedFontFaces.set(key, { family, url });
   const face = new FontFace(family, `url("${url}")`);
   document.fonts.add(face);
   face.load().catch((e) => console.warn(`Theme font '${family}' failed to load:`, e));

@@ -1,0 +1,349 @@
+// A paint channel: its projects and folders on the left, open projects as tabs, and the open one to paint on.
+import { For, Index, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { userMessage } from "../../../api/client";
+import { readJson, writeJson } from "../../../core/storage";
+import { Icon } from "../../../theme/icons";
+import Collapse from "../../../ui/Collapse";
+import ColorPicker from "../../../ui/ColorPicker";
+import { saveBlob } from "../../../ui/saveBlob";
+import HistoryControls from "../../../ui/HistoryControls";
+import { PaneButton, createPanes } from "../../../ui/narrowPanes";
+import ResizeHandle from "../../../ui/ResizeHandle";
+import Skeleton from "../../../ui/Skeleton";
+import type { ChannelContext, MenuEntry } from "../../types";
+import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
+import TabClose from "../code/TabClose";
+import "../canvas/canvas.css";
+import "../code/code.css";
+import "../design/design.css";
+import { builtInBrushes, parseSettings, type Brush } from "./brushes";
+import { addFolder, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile } from "./data";
+import { importedSize, createBrushes, createFiles, createPalettes, type PaintFile } from "./model";
+import PaintEditor, { type EditorControls } from "./PaintEditor";
+import ProjectDialog, { type ProjectValues } from "./ProjectDialog";
+import { filesContent } from "./content";
+import { makeCanvas, uploadPng } from "./raster";
+import { renameKeymap } from "../../../core/keymap";
+import "../views.css";
+import "./paint.css";
+
+export default function PaintView(props: { context: ChannelContext }) {
+  const ctx = props.context;
+  const api = ctx.api;
+  const channelId = ctx.channel.id;
+  const canEdit = () => ctx.can("edit_content");
+  const files = createFiles(api, channelId);
+  const installed = createBrushes(api, channelId);
+  const palettes = createPalettes(api, channelId);
+  const panes = createPanes<"explorer">();
+  const [error, setError] = createSignal("");
+  const fail = (e: unknown) => setError(userMessage(e));
+  createEffect(() => error() && setTimeout(() => setError(""), 6000));
+
+  const brushes = createMemo<Brush[]>(() => [
+    ...builtInBrushes,
+    ...installed.value.map((b) => ({ key: `installed:${b.id}`, name: b.name, settings: parseSettings(b.settings), tipUrl: b.tip || undefined, installedId: b.id })),
+  ]);
+
+  const byId = createMemo(() => new Map(files.value.map((f) => [f.id, f])));
+  const openKey = `paint.open.${ctx.workspace.id}.${channelId}`;
+  const [open, setOpen] = createSignal<number[]>(readJson(openKey, []));
+  const [active, setActive] = createSignal<number | null>(open()[0] ?? null);
+  createEffect(() => writeJson(openKey, open()));
+  // Projects deleted by someone close.
+  createEffect(() => {
+    if (!files.loaded) return;
+    const live = open().filter((id) => byId().get(id)?.kind === "file");
+    if (live.length !== open().length) setOpen(live);
+    if (active() !== null && !live.includes(active()!)) setActive(live[0] ?? null);
+  });
+  const openFile = (id: number) => {
+    if (!open().includes(id)) setOpen([...open(), id]);
+    setActive(id);
+    panes.close();
+  };
+  const close = (id: number) => {
+    const list = open().filter((x) => x !== id);
+    setOpen(list);
+    if (active() === id) setActive(list[list.length - 1] ?? null);
+  };
+  // A link to a picture opens it.
+  createEffect(() => {
+    const t = ctx.target();
+    if (t?.kind === "picture" && files.loaded && byId().get(Number(t.id))?.kind === "file") openFile(Number(t.id));
+  });
+  const activeFile = () => (active() === null ? undefined : byId().get(active()!));
+
+  // The explorer tree.
+  const [expanded, setExpanded] = createSignal(new Set<number>(readJson<number[]>(`${openKey}.folders`, [])));
+  createEffect(() => writeJson(`${openKey}.folders`, [...expanded()]));
+  const toggle = (id: number) => {
+    const next = new Set(expanded());
+    if (!next.delete(id)) next.add(id);
+    setExpanded(next);
+  };
+  const childrenOf = (parentId: number | null) => files.value.filter((f) => f.parentId === parentId)
+    .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.kind === "folder" ? -1 : 1));
+  const rows = createMemo(() => {
+    const out: { file: PaintFile; depth: number }[] = [];
+    const walk = (parentId: number | null, depth: number) => {
+      for (const f of childrenOf(parentId)) {
+        out.push({ file: f, depth });
+        if (f.kind === "folder" && expanded().has(f.id)) walk(f.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+  const [selected, setSelected] = createSignal<number | null>(null);
+  // New things go in the selected folder, or beside the selected project.
+  const target = () => {
+    const f = selected() === null ? undefined : byId().get(selected()!);
+    return f ? (f.kind === "folder" ? f.id : f.parentId) : null;
+  };
+  const [renaming, setRenaming] = createSignal<number | null>(null);
+  const [creating, setCreating] = createSignal<{ parentId: number | null } | null>(null);
+  const [resizing, setResizing] = createSignal<PaintFile | null>(null);
+  const [dragged, setDragged] = createSignal<number | null>(null);
+  const [dropAt, setDropAt] = createSignal<number | null | undefined>(undefined);
+  let controls: EditorControls | null = null;
+  let picker!: HTMLInputElement;
+  let importParent: number | null = null;
+
+  const uniqueName = (parentId: number | null, base: string) => {
+    const taken = new Set(childrenOf(parentId).map((f) => f.name.toLowerCase()));
+    let name = base;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    return name;
+  };
+
+  const create = async (v: ProjectValues) => {
+    const parentId = creating()?.parentId ?? null;
+    setCreating(null);
+    const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, v.name), width: v.width, height: v.height, scale: v.scale, background: v.background, pixelArt: v.pixelArt });
+    if (parentId !== null) setExpanded(new Set([...expanded(), parentId]));
+    openFile(id);
+    ctx.history.push({ label: `New picture ${v.name}`, icon: "add", undo: () => removeFile(api, id), redo: () => restoreFile(api, id) });
+  };
+
+  const newFolder = async (parentId: number | null) => {
+    const { id } = await addFolder(api, channelId, parentId, uniqueName(parentId, "New folder"));
+    if (parentId !== null) setExpanded(new Set([...expanded(), parentId]));
+    setSelected(id);
+    setRenaming(id);
+  };
+
+  // Images become projects, one pixel of the image to one unit.
+  const importImages = async (list: File[], parentId: number | null) => {
+    for (const file of list) {
+      try {
+        if (!/^image\//.test(file.type)) throw new Error(`${file.name} isn't an image.`);
+        const bitmap = await createImageBitmap(file);
+        const c = makeCanvas(bitmap.width, bitmap.height);
+        c.getContext("2d")!.drawImage(bitmap, 0, 0);
+        const hash = await uploadPng(c, file.name, filesContent(ctx.files));
+        const { id } = await addProject(api, channelId, {
+          parentId, name: uniqueName(parentId, file.name.replace(/\.[^.]+$/, "") || "Image"),
+          ...importedSize(bitmap.width, bitmap.height), background: "", hash,
+        });
+        openFile(id);
+      } catch (e) {
+        fail(e);
+      }
+    }
+  };
+
+  const remove = async (f: PaintFile) => {
+    await removeFile(api, f.id);
+    ctx.history.push({ label: `Delete ${f.name}`, icon: "delete", undo: () => restoreFile(api, f.id), redo: () => removeFile(api, f.id) });
+  };
+
+  const rename = async (f: PaintFile, name: string) => {
+    if (!name || name === f.name) return;
+    await renameFile(api, f.id, name);
+    ctx.history.push({ label: `Rename ${f.name}`, icon: "rename", undo: () => renameFile(api, f.id, f.name), redo: () => renameFile(api, f.id, name) });
+  };
+
+  const move = async (id: number, parentId: number | null) => {
+    const f = byId().get(id);
+    if (!f || f.parentId === parentId || id === parentId) return;
+    await moveFile(api, id, parentId);
+    if (parentId !== null) setExpanded(new Set([...expanded(), parentId]));
+    ctx.history.push({ label: `Move ${f.name}`, icon: "folder", undo: () => moveFile(api, id, f.parentId), redo: () => moveFile(api, id, parentId) });
+  };
+
+  // A project's picture is drawn by its editor: one that isn't open opens first.
+  const download = async (f: PaintFile, withBackground: boolean) => {
+    openFile(f.id);
+    for (let waited = 0; waited < 10_000 && !(controls?.doc.file.id === f.id && controls.doc.layers.length); waited += 100)
+      await new Promise((done) => setTimeout(done, 100));
+    if (controls?.doc.file.id !== f.id) throw new Error(`${f.name} didn't load.`);
+    saveBlob(await controls.doc.png(withBackground), `${f.name}.png`);
+  };
+
+  const resize = async (f: PaintFile, v: ProjectValues) => {
+    setResizing(null);
+    if (!controls) return;
+    const before = { width: f.width, height: f.height, scale: f.scale };
+    const { w, h } = { w: Math.max(1, Math.round(v.width * v.scale)), h: Math.max(1, Math.round(v.height * v.scale)) };
+    const offset = { x: Math.round((w - controls.doc.w) / 2), y: Math.round((h - controls.doc.h) / 2) };
+    const [old, next] = await Promise.all([
+      controls.doc.resized({ w: controls.doc.w, h: controls.doc.h }, "canvas"),
+      controls.doc.resized({ w, h }, v.how, offset),
+    ]);
+    const doc = controls.doc;
+    const apply = (size: typeof before, layers: typeof next) => resizeFile(api, f.id, size, layers)
+      .then(() => doc.onEdit?.());
+    const after = { width: v.width, height: v.height, scale: v.scale };
+    await apply(after, next);
+    ctx.history.push({ label: `Resize ${f.name}`, icon: "normalize-size", undo: () => apply(before, old), redo: () => apply(after, next) });
+  };
+
+  const menu = (e: MouseEvent, f: PaintFile | null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (f) setSelected(f.id);
+    const into = f ? (f.kind === "folder" ? f.id : f.parentId) : null;
+    const entries: MenuEntry[] = [
+      ...(f?.kind === "file" ? [
+        { label: "Open", icon: "channel-paint", action: () => openFile(f.id) },
+        { label: "Download PNG", icon: "download", action: () => void download(f, true).catch(fail) },
+        { label: "Download PNG without background", icon: "download", action: () => void download(f, false).catch(fail) },
+        "separator" as const,
+      ] : []),
+      { label: "New picture", icon: "add", disabled: !canEdit(), action: () => setCreating({ parentId: into }) },
+      { label: "New folder", icon: "folder-add", disabled: !canEdit(), action: () => void newFolder(into).catch(fail) },
+      { label: "Import images...", icon: "upload", disabled: !canEdit(), action: () => { importParent = into; picker.click(); } },
+      ...(f ? [
+        "separator" as const,
+        { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(f.id) },
+        ...(f.parentId !== null ? [{ label: "Move to the top", icon: "folder-up", disabled: !canEdit(), action: () => void move(f.id, null).catch(fail) }] : []),
+        { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void remove(f).catch(fail) },
+      ] : []),
+    ];
+    ctx.openContextMenu(e, entries);
+  };
+
+  const dropOn = (e: DragEvent, folder: number | null) => {
+    const id = dragged();
+    if (id === null && !e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    setDropAt(folder);
+  };
+  const drop = (e: DragEvent, folder: number | null) => {
+    e.preventDefault();
+    setDropAt(undefined);
+    const id = dragged();
+    setDragged(null);
+    if (id !== null) return void move(id, folder).catch(fail);
+    const list = [...(e.dataTransfer?.files ?? [])];
+    if (list.length && canEdit()) void importImages(list, folder);
+  };
+
+  return (
+    <div class="code-view paint-view">
+      <aside class="code-explorer" classList={panes.classes("explorer", "left")} style={{ width: panelWidth("paint.explorer") ? `${panelWidth("paint.explorer")}px` : undefined }}
+        onKeyDown={(e) => {
+          if (!renameKeymap.is(e, "rename") || (e.target as HTMLElement).closest("input, textarea") || selected() === null || !canEdit()) return;
+          e.preventDefault();
+          setRenaming(selected());
+        }}>
+        <div class="code-explorer-head">
+          <span>Pictures</span>
+          <button class="icon-button" title="New picture" aria-label="New picture" disabled={!canEdit()} onClick={() => setCreating({ parentId: target() })}><Icon name="add" /></button>
+          <button class="icon-button" title="New folder" aria-label="New folder" disabled={!canEdit()} onClick={() => void newFolder(target()).catch(fail)}><Icon name="folder-add" /></button>
+          <button class="icon-button" title="Import images as pictures" aria-label="Import images" disabled={!canEdit()} onClick={() => { importParent = target(); picker.click(); }}><Icon name="upload" /></button>
+          <HistoryControls history={ctx.history} onError={fail} />
+        </div>
+        <input ref={picker} type="file" multiple hidden accept="image/*"
+          onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importImages(list, importParent); }} />
+        <div class="code-tree mw-scroll-fade" classList={{ "drop-root": dropAt() === null }} role="tree" aria-label="Pictures" tabIndex={-1}
+          onContextMenu={(e) => menu(e, null)} onDragOver={(e) => dropOn(e, null)} onDragLeave={() => setDropAt(undefined)} onDrop={(e) => drop(e, null)}>
+          <Show when={files.loaded} fallback={<Skeleton kind="list" header={false} />}>
+            <Index each={rows()}>
+              {(row) => {
+                const f = () => row().file;
+                const folder = () => f().kind === "folder";
+                return (
+                  <div class="code-tree-item" classList={{ selected: selected() === f().id || active() === f().id, "drop-inside": folder() && dropAt() === f().id }}
+                    style={{ "--depth": row().depth }} role="treeitem" aria-expanded={folder() ? expanded().has(f().id) : undefined}
+                    draggable={canEdit() && renaming() !== f().id} onDragStart={() => setDragged(f().id)} onDragEnd={() => { setDragged(null); setDropAt(undefined); }}
+                    onDragOver={(e) => { e.stopPropagation(); dropOn(e, folder() ? f().id : f().parentId); }}
+                    onDrop={(e) => { e.stopPropagation(); drop(e, folder() ? f().id : f().parentId); }}
+                    onClick={() => { setSelected(f().id); if (folder()) toggle(f().id); else openFile(f().id); }}
+                    onContextMenu={(e) => menu(e, f())}>
+                    <Show when={folder()} fallback={<span class="code-tree-spacer" />}>
+                      <span class="code-chevron" classList={{ open: expanded().has(f().id) }}><Icon name="collapsed" size={14} /></span>
+                    </Show>
+                    <Icon name={folder() ? "code-folder" : "channel-paint"} size={14} />
+                    <Show when={renaming() === f().id} fallback={<span class="code-tree-name">{f().name}</span>}>
+                      <input class="code-rename" value={f().name} aria-label="Name" ref={(el) => requestAnimationFrame(() => el.select())}
+                        onClick={(e) => e.stopPropagation()}
+                        onBlur={(e) => { setRenaming(null); void rename(f(), e.currentTarget.value.trim()).catch(fail); }}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = f().name; e.currentTarget.blur(); } }} />
+                    </Show>
+                  </div>
+                );
+              }}
+            </Index>
+            <Show when={!rows().length}><p class="code-hint">No pictures yet. Make one, or drop images here.</p></Show>
+          </Show>
+        </div>
+        <ResizeHandle edge="right" label="Resize pictures" setWidth={(w) => setPanelWidth("paint.explorer", w)} save={() => savePanelWidth("paint.explorer")} />
+      </aside>
+      <main class="code-main">
+        <div class="code-tabs-row">
+          <PaneButton panes={panes} pane="explorer" icon="folder" label="Pictures" />
+          <div class="code-tabs mw-scroll-fade">
+            <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
+              <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
+                onContextMenu={(e) => menu(e, file())}>
+                <Icon name="channel-paint" size={14} /><span>{file().name}</span>
+                <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
+              </button>}</Show>}</For>
+          </div>
+          <Show when={activeFile()}>
+            {(f) => (
+              <div class="code-run-buttons">
+                <button class="icon-button" classList={{ on: f().pixelArt }} title="Pixel art: hard pixels" aria-label="Pixel art" aria-pressed={f().pixelArt} disabled={!canEdit()}
+                  onClick={() => void setFile(api, f().id, { pixel_art: !f().pixelArt }).catch(fail)}><Icon name="view-grid" /></button>
+                <button class="icon-button" classList={{ on: f().grid }} title="Pixel grid (when zoomed in)" aria-label="Pixel grid" aria-pressed={f().grid}
+                  onClick={() => void setFile(api, f().id, { grid: !f().grid }).catch(fail)}><Icon name="paint-grid" /></button>
+                <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
+                <BackgroundButton file={f()} disabled={!canEdit()} onPick={(bg) => void setFile(api, f().id, { background: bg }).then(() => controls?.doc.onEdit?.(), fail)} />
+                <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
+              </div>
+            )}
+          </Show>
+        </div>
+        <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+        <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
+          {(f) => (
+            <PaintEditor ctx={ctx} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
+              onError={setError} controls={(c) => (controls = c)} />
+          )}
+        </Show>
+      </main>
+      <Show when={creating()}>
+        <ProjectDialog open={true} name="Untitled" onClose={() => setCreating(null)} onSave={(v) => void create(v).catch(fail)} />
+      </Show>
+      <Show when={resizing()}>
+        {(f) => <ProjectDialog open={true} file={f()} onClose={() => setResizing(null)} onSave={(v) => void resize(f(), v).catch(fail)} />}
+      </Show>
+    </div>
+  );
+}
+
+function BackgroundButton(props: { file: PaintFile; disabled: boolean; onPick(background: string): void }) {
+  return (
+    <div class="paint-background">
+      <ColorPicker class={`paint-swatch small mw-box${props.file.background ? "" : " transparent"}`} value={props.file.background || "#ffffff"}
+        label="Background" style={{ "--swatch": props.file.background || "transparent" }} disabled={props.disabled} onPick={props.onPick} />
+      <Show when={props.file.background}>
+        <button class="icon-button" title="Transparent background" aria-label="Transparent background" disabled={props.disabled} onClick={() => props.onPick("")}>
+          <Icon name="remove" size={14} />
+        </button>
+      </Show>
+    </div>
+  );
+}

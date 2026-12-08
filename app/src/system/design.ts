@@ -7,7 +7,7 @@ import { appVersion } from "../core/version";
 
 export const designKinds = ["frame", "group", "rect", "ellipse", "line", "text", "image", "svg", "path"];
 const containers = new Set(["frame", "group"]);
-const editable = ["parent_id", "name", "z", "x", "y", "width", "height", "rotation", "props"] as const;
+const editable = ["parent_id", "name", "z", "x", "y", "width", "height", "rotation", "props", "url", "thumb"] as const;
 const maxBatch = 500;
 
 interface NewNode {

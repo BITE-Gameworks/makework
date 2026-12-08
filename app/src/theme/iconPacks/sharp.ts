@@ -140,6 +140,21 @@ import i_design_corners_each from "@material-symbols/svg-400/sharp/border_style.
 import i_design_corners_cut from "@material-symbols/svg-400/sharp/hexagon.svg?raw";
 import i_design_effects from "@material-symbols/svg-400/sharp/wand_stars.svg?raw";
 import i_help from "@material-symbols/svg-400/sharp/help.svg?raw";
+import i_keyboard from "@material-symbols/svg-400/sharp/keyboard.svg?raw";
+import i_panel_close from "@material-symbols/svg-400/sharp/right_panel_close.svg?raw";
+import i_panel_open from "@material-symbols/svg-400/sharp/right_panel_open.svg?raw";
+import i_channel_paint from "@material-symbols/svg-400/sharp/palette.svg?raw";
+import i_paint_brush from "@material-symbols/svg-400/sharp/brush.svg?raw";
+import i_paint_eraser from "@material-symbols/svg-400/sharp/ink_eraser.svg?raw";
+import i_paint_bucket from "@material-symbols/svg-400/sharp/format_color_fill.svg?raw";
+import i_paint_picker from "@material-symbols/svg-400/sharp/colorize.svg?raw";
+import i_paint_layers from "@material-symbols/svg-400/sharp/layers.svg?raw";
+import i_paint_grid from "@material-symbols/svg-400/sharp/grid_on.svg?raw";
+import i_paint_select from "@material-symbols/svg-400/sharp/select.svg?raw";
+import i_paint_lasso from "@material-symbols/svg-400/sharp/lasso_select.svg?raw";
+import i_paint_move from "@material-symbols/svg-400/sharp/open_with.svg?raw";
+import i_paint_smudge from "@material-symbols/svg-400/sharp/fingerprint.svg?raw";
+import i_paint_blur from "@material-symbols/svg-400/sharp/blur_on.svg?raw";
 import i_design_clip from "@material-symbols/svg-400/sharp/crop.svg?raw";
 import i_design_auto_width from "@material-symbols/svg-400/sharp/width_full.svg?raw";
 import i_design_palette from "@material-symbols/svg-400/sharp/palette.svg?raw";
@@ -328,6 +343,21 @@ export const icons: Record<string, string> = {
   "design-corners-cut": i_design_corners_cut,
   "design-effects": i_design_effects,
   "help": i_help,
+  "keyboard": i_keyboard,
+  "panel-close": i_panel_close,
+  "panel-open": i_panel_open,
+  "channel-paint": i_channel_paint,
+  "paint-brush": i_paint_brush,
+  "paint-eraser": i_paint_eraser,
+  "paint-bucket": i_paint_bucket,
+  "paint-picker": i_paint_picker,
+  "paint-layers": i_paint_layers,
+  "paint-grid": i_paint_grid,
+  "paint-select": i_paint_select,
+  "paint-lasso": i_paint_lasso,
+  "paint-move": i_paint_move,
+  "paint-smudge": i_paint_smudge,
+  "paint-blur": i_paint_blur,
   "design-clip": i_design_clip,
   "design-auto-width": i_design_auto_width,
   "design-auto-height": i_normalize_height,

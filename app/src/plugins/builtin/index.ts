@@ -11,6 +11,7 @@ import { diagramPlugin } from "./diagram";
 import { docsPlugin } from "./docs";
 import { filesPlugin } from "./files";
 import { gitPlugin } from "./git";
+import { paintPackage, paintPlugin } from "./paint";
 import { tasksPlugin } from "./tasks";
 import { sheetsPlugin } from "./sheets";
 import { objectsPackage, objectsPlugin } from "./objects";
@@ -29,6 +30,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(objectsPlugin, { workspacePackage: objectsPackage });
   registerBuiltIn(designPlugin);
   registerBuiltIn(diagramPlugin);
+  registerBuiltIn(paintPlugin, { workspacePackage: paintPackage });
   registerBuiltIn(docsPlugin);
   registerBuiltIn(codePlugin);
   registerBuiltIn(browserPlugin);

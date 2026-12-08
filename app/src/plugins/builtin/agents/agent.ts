@@ -129,7 +129,7 @@ export const agent: BotType = {
   description: "Answers when mentioned, thinking with a language model on a llama.cpp (or OpenAI-compatible) server.",
   permissions: [
     "memory",
-    ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "browser"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
+    ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "paint", "browser"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
     "read:git", "write:git", "read:channels", "write:channels", "web",
     "write:chat",
   ],

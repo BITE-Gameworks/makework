@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { copyText } from "../../../core/clipboard";
+import { renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
@@ -49,7 +50,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const catalog = createCatalog(api, ctx.channel.id);
   const data = () => catalog.value;
   const canEdit = () => ctx.can("edit_content");
-  const panes = createPanes<"types" | "detail">();
+  const panes = createPanes<"types" | "detail">("objects");
   // null: every type.
   const [typeId, setTypeId] = createSignal<number | null>(lastType(place));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
@@ -343,7 +344,13 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const detailOpen = () => showFields() ? !!type() : !!selected();
 
   return (
-    <div class="view objects-view">
+    <div class="view objects-view" role="presentation" onKeyDown={(e) => {
+      if (!renameKeymap.is(e, "rename")) return;
+      const name = e.currentTarget.querySelector<HTMLInputElement>(".objects-editor-name");
+      if (!name || name.disabled) return;
+      e.preventDefault();
+      name.select();
+    }}>
       <header class="view-header">
         <PaneButton panes={panes} pane="types" icon="view-list" label="Types" />
         <div class="objects-search">
@@ -365,7 +372,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
           <button class="icon-button" title="Export as JSON5 or JSON" aria-label="Export" disabled={!catalog.loaded} onClick={exportMenu}>
             <Icon name="download" />
           </button>
-          <PaneButton panes={panes} pane="detail" icon="info" label="Details" />
+          <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
       <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
@@ -460,7 +467,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
         </main>
 
         <Show when={detailOpen()}>
-          <aside class="objects-detail mw-scroll-fade" classList={panes.classes("detail", "right")}
+          <aside class="objects-detail mw-scroll-fade" ref={panes.ref("detail")} classList={panes.classes("detail", "right")}
             style={{ width: detailWidth() ? `${detailWidth()}px` : undefined }}>
             <ResizeHandle edge="left" label="Resize details" setWidth={setDetailWidth} save={saveDetailWidth} />
             <Switch>

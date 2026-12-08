@@ -1,0 +1,128 @@
+.keymap-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: var(--mw-margin);
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: 0.9em;
+}
+
+.keymap-note {
+  margin: 0;
+  color: var(--mw-text-muted);
+}
+
+.keymap-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  background: var(--mw-darker);
+}
+
+.keymap-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.keymap-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin-top: 6px;
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  text-transform: uppercase;
+}
+
+.keymap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  border-bottom: var(--mw-border-width) solid var(--mw-darker);
+}
+
+.keymap-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.keymap-row.changed .keymap-label {
+  color: var(--mw-accent);
+}
+
+.keymap-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.keymap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 6px;
+  background: var(--mw-darker);
+  font-family: var(--mw-font-code);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.keymap-chip-remove {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.keymap-chip:hover .keymap-chip-remove,
+.keymap-chip-remove:focus-visible {
+  opacity: 1;
+}
+
+.keymap-add {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: var(--mw-border-width) dashed var(--mw-border);
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.keymap-add.waiting {
+  border-color: var(--mw-accent);
+  color: var(--mw-accent);
+}
+
+.keymap-hint {
+  color: var(--mw-text-muted);
+}
+
+.mw-shortcuts-corner {
+  position: absolute;
+  right: calc(var(--mw-margin) / 2);
+  bottom: calc(var(--mw-margin) / 2);
+  z-index: 5;
+  background: var(--mw-dark);
+}
+
+.mw-shortcuts-end {
+  margin-left: auto;
+}

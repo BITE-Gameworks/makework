@@ -4,9 +4,12 @@ import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
 import { ShownError, userMessage } from "../../../api/client";
 import { setSynced } from "../../../core/content";
-import { uploadAndPost } from "../../../core/files";
+import { exportImage } from "../../../core/exportImage";
+import { prepareUpload, uploadAndPost } from "../../../core/files";
+import LinkPicker, { type Pick } from "../../../editor/LinkPicker";
 import { historyKeys } from "../../../core/history";
-import { copyLink } from "../../../core/links";
+import { historyKeymap, renameKeymap } from "../../../core/keymap";
+import { copyLink, openLink } from "../../../core/links";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import HistoryControls from "../../../ui/HistoryControls";
@@ -21,15 +24,15 @@ import Player from "./Player";
 import PrototypePanel from "./PrototypePanel";
 import TabUnderline from "../../../ui/TabUnderline";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
-import { narrow } from "../../../core/ui";
 import Canvas, { type CanvasControls } from "./Canvas";
 import ZoomBar from "../canvas/ZoomBar";
 import { createEditor, layers, type PanelTab, type Tool } from "./editor";
 import LayersPanel from "./LayersPanel";
-import { removeNodes, restoreNodes } from "./data";
+import { removeNodes, restoreNodes, updateNodes } from "./data";
 import { boxAt, defaultProps, solid, type Point } from "./model";
 import PropertiesPanel from "./PropertiesPanel";
-import Shortcuts from "./Shortcuts";
+import { designHints, designKeymap, designTools as tools, keyLabel } from "./keys";
+import ShortcutsButton from "../../ShortcutsButton";
 import { panelWidth, savePanelWidth, setPanelWidth } from "./panels";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { solidMount } from "../../solid";
@@ -38,20 +41,7 @@ import "../views.css";
 import "./design.css";
 import { copyToClipboard } from "../../../ui/clipboard";
 
-const tools: { id: Tool; icon: string; label: string; key: string }[] = [
-  { id: "move", icon: "design-move", label: "Move", key: "V" },
-  { id: "hand", icon: "design-hand", label: "Hand", key: "H" },
-  { id: "frame", icon: "design-frame", label: "Frame", key: "F" },
-  { id: "rect", icon: "design-rect", label: "Rectangle", key: "R" },
-  { id: "ellipse", icon: "design-ellipse", label: "Ellipse", key: "O" },
-  { id: "line", icon: "design-line", label: "Line", key: "L" },
-  { id: "pen", icon: "design-pen", label: "Pen", key: "P" },
-  { id: "pencil", icon: "design-pencil", label: "Pencil", key: "Shift+P" },
-  { id: "text", icon: "design-text", label: "Text", key: "T" },
-];
-const shortcutsPanel = "design-shortcuts";
 const panelTabs: { id: PanelTab; label: string }[] = [{ id: "design", label: "Design" }, { id: "prototype", label: "Prototype" }];
-const toolKeys: Record<string, Tool> = { v: "move", h: "hand", f: "frame", a: "frame", r: "rect", o: "ellipse", l: "line", t: "text" };
 
 // A design document: frames, shapes, text and images on an endless page, a layers list and properties.
 export default function DesignView(props: { context: ChannelContext }) {
@@ -59,7 +49,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   // A design is only usable with its images, so opening one keeps the channel synced on this device.
   setSynced(ctx.workspace.id, { kind: "channel", id: ctx.channel.id }, true);
   const ed = createEditor(ctx);
-  const panes = createPanes<"layers" | "properties">();
+  const panes = createPanes<"layers" | "properties">("design");
   const uploadPlace = `${ctx.workspace.id}:${ctx.channel.id}`;
   const [spaceDown, setSpaceDown] = createSignal(false);
   let canvas!: CanvasControls;
@@ -70,7 +60,8 @@ export default function DesignView(props: { context: ChannelContext }) {
   const fail = (e: unknown) => ed.setError(e instanceof Error && !("code" in e) ? e.message : userMessage(e));
   const undoKeys = historyKeys(ctx.history, fail);
 
-  const addImages = (files: File[], at: Point) => ed.run(async () => {
+  // `source` links an image to the export it was imported from (`refreshSource`); `density` is its pixels per unit.
+  const addImages = (files: File[], at: Point, source: string | null = null, density = 1) => ed.run(async () => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (images.length === 0) throw new Error("Only images can be added to a design.");
     const parent = ed.frameAt(at);
@@ -78,14 +69,14 @@ export default function DesignView(props: { context: ChannelContext }) {
     const ids: number[] = [];
     for (const file of images) {
       const id = await uploadAndPost(uploadPlace, file, async (upload) => {
-        const natural = { w: upload.width ?? 300, h: upload.height ?? 200 };
+        const natural = { w: (upload.width ?? 300) / density, h: (upload.height ?? 200) / density };
         const scale = Math.min(1, 800 / Math.max(natural.w, natural.h));
         const width = natural.w * scale;
         const height = natural.h * scale;
         const box = boxAt({ origin: { x, y: at.y - height / 2 }, angle: 0 }, ed.world(parent), width, height);
         x += width + 20;
         const [added] = await ed.add([{
-          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: defaultProps("image"),
+          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: { ...defaultProps("image"), source },
           url: upload.url, thumb: upload.thumb,
         }], "", false);
         return added;
@@ -96,6 +87,41 @@ export default function DesignView(props: { context: ChannelContext }) {
     ed.select(ids);
     ed.history.push({ label: `Add ${ids.length === 1 ? "image" : `${ids.length} images`}`, icon: "add",
       undo: () => removeNodes(ctx.api, ids), redo: () => restoreNodes(ctx.api, ids) });
+  });
+
+  // Another channel's export, as an image that keeps up with it.
+  const [exportPicker, setExportPicker] = createSignal<{ at: { x: number; top: number; bottom: number }; world: Point } | null>(null);
+  const pickExport = (at: { x: number; top: number; bottom: number }, world: Point) => setExportPicker({ at, world });
+  const addExport = (pick: Pick, world: Point) => ed.run(async () => {
+    if (!pick.embed) return;
+    const { blob, scale } = await exportImage(pick.url);
+    await addImages([new File([blob], `${pick.title}.png`, { type: "image/png" })], world, pick.url, scale);
+  });
+  const refreshing = new Set<number>();
+  const refreshSource = async (id: number) => {
+    const n = ed.node(id);
+    if (!n?.props.source || refreshing.has(id)) return;
+    refreshing.add(id);
+    try {
+      const { blob } = await exportImage(n.props.source);
+      const upload = await prepareUpload(new File([blob], `${n.name}.png`, { type: "image/png" }), { workspaceId: ctx.workspace.id });
+      const now = ed.node(id);
+      if (!now || upload.url === now.url) return;
+      const height = upload.width && upload.height ? now.width * upload.height / upload.width : now.height;
+      await updateNodes(ctx.api, new Map([[id, { url: upload.url, thumb: upload.thumb, height }]]));
+    } finally {
+      refreshing.delete(id);
+    }
+  };
+  // Imported exports are brought up to date once the design opens; one whose source is gone keeps its last picture.
+  let refreshed = false;
+  createEffect(() => {
+    if (refreshed || !ed.live.loaded || !ed.canEdit()) return;
+    refreshed = true;
+    const sourced = ed.live.value.filter((n) => n.kind === "image" && n.props.source).map((n) => n.id);
+    void (async () => {
+      for (const id of sourced) await refreshSource(id).catch(() => {});
+    })();
   });
 
   // Pasted SVG markup becomes a vector layer at its own size; an icon (`fit`) at that size, its currentColor tinted
@@ -215,8 +241,15 @@ export default function DesignView(props: { context: ChannelContext }) {
     const anyUnmasked = sel().some((id) => !ed.node(id)!.props.mask);
     const at = menuAt ?? canvas.toWorld(canvas.center());
     const text = !many && ed.node(sel()[0])?.kind === "text" ? sel()[0] : null;
+    const source = !many ? ed.node(sel()[0])?.props.source ?? null : null;
+    const pointer = { x: e.clientX, top: e.clientY, bottom: e.clientY };
     const entries: MenuEntry[] = has ? [
       ...(text !== null ? [{ label: "Edit text", icon: "design-text", disabled: !can, action: () => ed.setEditing(text) }, "separator" as const] : []),
+      ...(source ? [
+        { label: "Update from source", icon: "refresh", disabled: !can, action: () => void ed.run(() => refreshSource(sel()[0])) },
+        { label: "Open source", icon: "link", action: () => openLink(source, false) },
+        "separator" as const,
+      ] : []),
       { label: "Copy", icon: "copy", action: copy },
       { label: "Paste", icon: "add", disabled: !can, action: () => void pasteFromClipboard(at) },
       { label: "Add icon here...", icon: "icons", disabled: !can, action: () => iconsHere(at) },
@@ -246,6 +279,7 @@ export default function DesignView(props: { context: ChannelContext }) {
       { label: "Add note here", icon: "diagram-note", disabled: !can, action: () => void addNote(ed, at) },
       { label: "Paste", icon: "add", disabled: !can, action: () => void pasteFromClipboard(at) },
       { label: "Add images...", icon: "image", disabled: !can, action: () => picker.click() },
+      { label: "Add an export...", icon: "link", disabled: !can, action: () => pickExport(pointer, at) },
       { label: "Add icon here...", icon: "icons", disabled: !can, action: () => iconsHere(at) },
       "separator",
       { label: "Select all", icon: "check", disabled: ed.children(null).length === 0, action: () => ed.select(ed.children(null)) },
@@ -305,54 +339,78 @@ export default function DesignView(props: { context: ChannelContext }) {
     if (ed.canEdit() && canvas.key(e)) return e.preventDefault();
     undoKeys(e);
     if (e.defaultPrevented) return;
-    const k = e.key.toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
+    const action = renameKeymap.is(e, "rename") ? "rename" : designKeymap.find(e);
+    if (!action) return;
     const can = ed.canEdit();
     const sel = ed.topSelected();
-    const handled = () => e.preventDefault();
-    if (k === " ") { setSpaceDown(true); handled(); }
-    else if ((k === "delete" || k === "backspace") && sel.length && can) { ed.remove(sel); handled(); }
-    else if (k === "escape") {
-      if (ed.tool() !== "move") ed.setTool("move");
-      else if (sel.length === 1 && ed.node(sel[0])!.parentId !== null) ed.select([ed.node(sel[0])!.parentId!]);
-      else ed.select([]);
+    const done = run(action, sel, can);
+    if (done !== false) e.preventDefault();
+  };
+
+  const nudges: Record<string, Point> = {
+    "nudge-left": { x: -1, y: 0 }, "nudge-right": { x: 1, y: 0 }, "nudge-up": { x: 0, y: -1 }, "nudge-down": { x: 0, y: 1 },
+  };
+  // Runs a shortcut's action; false when it does nothing here, so the key keeps its usual meaning.
+  const run = (action: string, sel: number[], can: boolean): unknown => {
+    if (action.startsWith("tool-")) {
+      const tool = action.slice(5) as Tool;
+      if (!can && tool !== "move" && tool !== "hand") return false;
+      return ed.setTool(tool);
     }
-    else if (mod && k === "a") { ed.select(sel.length ? ed.children(ed.node(sel[0])!.parentId) : ed.children(null)); handled(); }
-    else if (mod && k === "d" && can) { void duplicate(ed); handled(); }
-    else if (mod && e.altKey && k === "g" && can) { void frameSelection(ed); handled(); }
-    else if (mod && e.altKey && k === "k" && sel.length && can) { void createComponent(ed); handled(); }
-    else if (mod && e.altKey && k === "b" && sel.length && can) { detachInstances(ed); handled(); }
-    else if (mod && e.altKey && k === "enter") { play(); handled(); }
-    else if (mod && e.shiftKey && k === "g" && can) { void ungroup(ed); handled(); }
-    else if (mod && k === "g" && can) { void groupSelection(ed); handled(); }
-    else if (mod && e.shiftKey && k === "h" && can) { toggleVisible(ed); handled(); }
-    else if (mod && e.shiftKey && k === "l" && can) { toggleLocked(ed); handled(); }
-    else if (mod && (e.key === "]" || e.key === "}") && can) { ed.reorder(e.shiftKey ? "front" : "forward"); handled(); }
-    else if (mod && (e.key === "[" || e.key === "{") && can) { ed.reorder(e.shiftKey ? "back" : "backward"); handled(); }
-    else if (mod && (k === "0")) { canvas.zoomTo(1); handled(); }
-    else if (e.shiftKey && (e.code === "Digit1")) { canvas.fit(); handled(); }
-    else if (e.shiftKey && (e.code === "Digit2")) { zoomToSelection(); handled(); }
-    else if (e.shiftKey && (e.code === "Digit0")) { canvas.zoomTo(1); handled(); }
-    else if (k === "+" || k === "=") { canvas.zoomBy(1.25); handled(); }
-    else if (k === "-") { canvas.zoomBy(1 / 1.25); handled(); }
-    else if (k.startsWith("arrow") && sel.length && can) {
-      const step = e.shiftKey ? 10 : 1;
-      nudge(ed, { x: k === "arrowleft" ? -step : k === "arrowright" ? step : 0, y: k === "arrowup" ? -step : k === "arrowdown" ? step : 0 });
-      handled();
+    const nudgeBy = nudges[action.replace("-far", "")];
+    if (nudgeBy) {
+      if (!sel.length || !can) return false;
+      const step = action.endsWith("-far") ? 10 : 1;
+      return nudge(ed, { x: nudgeBy.x * step, y: nudgeBy.y * step });
     }
-    else if (e.key === "F2" && sel.length === 1 && can) { ed.setRenaming(sel[0]); handled(); }
-    else if (k === "enter" && sel.length === 1) {
-      const n = ed.node(sel[0])!;
-      if (e.shiftKey) { if (n.parentId !== null) ed.select([n.parentId]); }
-      else if ((n.kind === "text" || n.kind === "path") && can) ed.setEditing(n.id);
-      else if (ed.children(n.id).length) ed.select(ed.children(n.id));
-      handled();
+    const editing = sel.length > 0 && can;
+    switch (action) {
+      case "pan": return setSpaceDown(true);
+      case "delete": return editing ? ed.remove(sel) : false;
+      case "escape":
+        if (ed.tool() !== "move") ed.setTool("move");
+        else if (sel.length === 1 && ed.node(sel[0])!.parentId !== null) ed.select([ed.node(sel[0])!.parentId!]);
+        else ed.select([]);
+        return false;
+      case "select-all": return ed.select(sel.length ? ed.children(ed.node(sel[0])!.parentId) : ed.children(null));
+      case "duplicate": return can ? void duplicate(ed) : false;
+      case "frame-selection": return can ? void frameSelection(ed) : false;
+      case "create-component": return editing ? void createComponent(ed) : false;
+      case "detach": return editing ? detachInstances(ed) : false;
+      case "play": return play();
+      case "ungroup": return can ? void ungroup(ed) : false;
+      case "group": return can ? void groupSelection(ed) : false;
+      case "toggle-visible": return can ? toggleVisible(ed) : false;
+      case "toggle-locked": return can ? toggleLocked(ed) : false;
+      case "forward": return can ? ed.reorder("forward") : false;
+      case "backward": return can ? ed.reorder("backward") : false;
+      case "front": return can ? ed.reorder("front") : false;
+      case "back": return can ? ed.reorder("back") : false;
+      case "actual-size": return canvas.zoomTo(1);
+      case "fit": return canvas.fit();
+      case "zoom-selection": return zoomToSelection();
+      case "zoom-in": return canvas.zoomBy(1.25);
+      case "zoom-out": return canvas.zoomBy(1 / 1.25);
+      case "rename": return sel.length === 1 && can ? ed.setRenaming(sel[0]) : false;
+      case "select-parent": {
+        const n = sel.length === 1 ? ed.node(sel[0]) : null;
+        if (!n) return false;
+        if (n.parentId !== null) ed.select([n.parentId]);
+        return;
+      }
+      case "enter": {
+        const n = sel.length === 1 ? ed.node(sel[0]) : null;
+        if (!n) return false;
+        if ((n.kind === "text" || n.kind === "path") && can) ed.setEditing(n.id);
+        else if (ed.children(n.id).length) ed.select(ed.children(n.id));
+        return;
+      }
+      case "flip-x": return editing ? flip(ed, "x") : false;
+      case "flip-y": return editing ? flip(ed, "y") : false;
+      case "note": return can ? void addNote(ed, canvas.toWorld(canvas.center())) : false;
+      case "rotate": return editing ? rotateBy(ed, 90) : false;
     }
-    else if (!mod && !e.altKey && e.shiftKey && (k === "h" || k === "v") && sel.length && can) { flip(ed, k === "h" ? "x" : "y"); handled(); }
-    else if (!mod && !e.altKey && !e.shiftKey && k === "n" && can) { void addNote(ed, canvas.toWorld(canvas.center())); handled(); }
-    else if (!mod && e.altKey && !e.shiftKey && k === "r" && sel.length && can) { rotateBy(ed, 90); handled(); }
-    else if (!mod && !e.altKey && k === "p" && can) ed.setTool(e.shiftKey ? "pencil" : "pen");
-    else if (!mod && !e.altKey && toolKeys[k] && (can || toolKeys[k] === "move" || toolKeys[k] === "hand")) ed.setTool(toolKeys[k]);
+    return false;
   };
 
   // A followed link: select the layer and frame it once the document is loaded.
@@ -368,7 +426,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   });
 
   onMount(() => {
-    const onKeyUp = (e: KeyboardEvent) => e.key === " " && setSpaceDown(false);
+    const onKeyUp = (e: KeyboardEvent) => designKeymap.releases(e, "pan") && setSpaceDown(false);
     const here = (e: Event) => root.contains(document.activeElement) && !editingText(e);
     const onCopy = (e: ClipboardEvent) => {
       if (!here(e) || ed.topSelected().length === 0) return;
@@ -417,7 +475,7 @@ export default function DesignView(props: { context: ChannelContext }) {
         <div class="view-tools mw-box" role="toolbar" aria-label="Tools">
           <For each={tools}>
             {(t) => (
-              <button class="icon-button" classList={{ on: ed.tool() === t.id }} title={`${t.label} (${t.key})`} aria-label={t.label}
+              <button class="icon-button" classList={{ on: ed.tool() === t.id }} title={`${t.label} (${keyLabel(`tool-${t.id}`)})`} aria-label={t.label}
                 aria-pressed={ed.tool() === t.id} disabled={!ed.canEdit() && t.id !== "move" && t.id !== "hand"}
                 onClick={() => ed.setTool(t.id)}>
                 <Icon name={t.icon} />
@@ -426,6 +484,12 @@ export default function DesignView(props: { context: ChannelContext }) {
           </For>
           <button class="icon-button" title="Add images" aria-label="Add images" disabled={!ed.canEdit()} onClick={() => picker.click()}>
             <Icon name="image" />
+          </button>
+          <button class="icon-button" title="Add an export from another channel" aria-label="Add an export" disabled={!ed.canEdit()} onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            pickExport({ x: r.left, top: r.top, bottom: r.bottom }, canvas.toWorld(canvas.center()));
+          }}>
+            <Icon name="link" />
           </button>
           <button class="icon-button" title="Arrange (2 or more selected)" aria-label="Arrange" disabled={!ed.canEdit() || ed.topSelected().length < 2}
             onClick={(e) => ctx.openContextMenu(e, arrangeItems(ed.canEdit()))}>
@@ -450,18 +514,22 @@ export default function DesignView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={fail} />
         </div>
-        <Show when={narrow()}>
-          <div class="view-tools mw-box">
-            <PaneButton panes={panes} pane="layers" icon="design-group" label="Layers" />
-            <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" />
-          </div>
-        </Show>
         <div class="view-tools mw-box">
           <button class="icon-button" classList={{ on: ed.playing() !== null }} title="Play (Ctrl+Alt+Enter)" aria-label="Play"
             aria-pressed={ed.playing() !== null} onClick={() => play()}>
             <Icon name="play" />
           </button>
         </div>
+        <div class="view-tools mw-box">
+          <PaneButton panes={panes} pane="layers" icon="design-group" label="Layers" />
+          <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
+        </div>
+        <Show when={exportPicker()}>
+          {(p) => (
+            <LinkPicker workspaceId={ctx.workspace.id} at={p().at} exportsOnly onClose={() => setExportPicker(null)}
+              onPick={(pick) => { const world = p().world; setExportPicker(null); void addExport(pick, world); }} />
+          )}
+        </Show>
         <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => {
           void addImages([...(e.currentTarget.files ?? [])], canvas.toWorld(canvas.center()));
           e.currentTarget.value = "";
@@ -481,12 +549,8 @@ export default function DesignView(props: { context: ChannelContext }) {
             onFinishText={(id, text, isNew) => finishText(ed, id, text, isNew)} />
           <ZoomBar zoom={ed.view().zoom} onZoomOut={() => canvas.zoomBy(1 / 1.25)} onZoomIn={() => canvas.zoomBy(1.25)}
             onActual={() => canvas.zoomTo(1)} onFit={() => canvas.fit()} fitLabel="Fit everything"
-            keys={{ out: "-", in: "+", actual: "Shift+0", fit: "Shift+1" }} />
-          <button class="design-help icon-button mw-box" classList={{ on: ctx.isSidePanelOpen(shortcutsPanel) }}
-            title="Shortcuts" aria-label="Shortcuts" aria-expanded={ctx.isSidePanelOpen(shortcutsPanel)}
-            onClick={() => ctx.toggleSidePanel(shortcutsPanel, "Shortcuts", solidMount(() => <Shortcuts />))}>
-            <Icon name="help" />
-          </button>
+            keys={{ out: keyLabel("zoom-out"), in: keyLabel("zoom-in"), actual: keyLabel("actual-size"), fit: keyLabel("fit") }} />
+          <ShortcutsButton ctx={ctx} keymaps={[designKeymap, historyKeymap, renameKeymap]} hints={designHints} />
           <div class="design-uploads" onPointerDown={(e) => e.stopPropagation()}>
             <UploadList place={uploadPlace} />
           </div>
@@ -494,7 +558,7 @@ export default function DesignView(props: { context: ChannelContext }) {
             <p class="design-readonly">You can look but not edit: you need the "Edit content" permission.</p>
           </Show>
         </div>
-        <div class="design-side" classList={panes.classes("properties", "right")} style={{ width: panelWidth("properties") ? `${panelWidth("properties")}px` : undefined }}>
+        <div class="design-side" ref={panes.ref("properties")} classList={panes.classes("properties", "right")} style={{ width: panelWidth("properties") ? `${panelWidth("properties")}px` : undefined }}>
           <div class="design-side-column">
             <nav class="settings-tabs design-tabs" aria-label="Panels">
               <For each={panelTabs}>

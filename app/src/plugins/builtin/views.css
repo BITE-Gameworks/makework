@@ -49,8 +49,10 @@
   background: var(--mw-darker);
 }
 
-/* Fields in a group are as tall as its buttons, and a lone field as tall as a group. */
-.view-tools .mw-select-button {
+/* Every control in a group is as tall as its icon buttons, whatever its kind (text buttons, selects, fields), and a
+   lone field as tall as a group. */
+.view-tools > :is(button, input, a),
+.view-tools > .mw-popover-anchor > button {
   height: 28px;
   padding-block: 0;
 }
@@ -84,6 +86,10 @@
 
 /* Narrow screens (ui/narrowPanes.tsx): a view's side pane covers its content from one side while open. Its body
    needs `position: relative`. */
+.pane-collapsed {
+  display: none !important;
+}
+
 .narrow-pane {
   position: absolute !important;
   top: 0;
