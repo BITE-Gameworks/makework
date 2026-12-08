@@ -59,18 +59,12 @@ export default function ExportEmbed(props: { url: string; label: string }) {
       void mountPreview();
       return;
     }
-    let visible = false;
+    // Drawn once it comes near and kept after that: dropping it off screen changes its size when it comes back,
+    // which moves embeds beside it and can push it out again before it is drawn.
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        if (!visible) {
-          visible = true;
-          void mountPreview();
-        }
-      } else if (visible) {
-        visible = false;
-        unmountPreview();
-        setState("waiting");
-      }
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      void mountPreview();
     }, { rootMargin: "160px" });
     observer.observe(root);
     onCleanup(() => observer.disconnect());

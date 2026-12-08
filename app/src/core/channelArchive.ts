@@ -1,6 +1,7 @@
 // A channel as a .zip: `channel.json` (the channel, every row of its plugin that belongs to it, and the profiles
 // of the people in it) and `content/<hash>` for each file whose content is on this device. Importing makes a new
 // channel with new row ids; rows keep their authors, and content refs keep working because they name the bytes.
+// Links in its text to itself, or to channels imported with it, are made to point at the copies.
 import { Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough, strFromU8, strToU8 } from "fflate";
 import type { ApiValue } from "../api/types";
 import { newRowId, type Ledger } from "../p2p/ledger";
@@ -9,6 +10,7 @@ import { personColumns } from "../p2p/people";
 import { localPlugins } from "../p2p/plugins";
 import { channelImportAction } from "../p2p/policy";
 import { hasContent, refHash } from "./content";
+import { linkRewriter, rewriteLiveText, type CopiedChannel } from "./linkRewrite";
 import { workspaceLedger } from "./serverless";
 import type { Channel } from "./workspaces";
 import { chunkSize, contentSize, openWriter, readRange, type ContentWriter } from "./stream";
@@ -24,7 +26,17 @@ interface Archive {
   channel: { name: string; type: string };
   tables: Record<string, Record<string, ApiValue>[]>;
   profiles: Record<string, ApiValue>[];
+  source?: { workspace: string; channel: number };
 }
+
+// Channels imported together, by their ids where they were exported, so links between them keep working.
+export interface ImportLinks {
+  workspace: string;
+  copied: Map<number, CopiedChannel>;
+}
+
+// Live text tables: each row is a Yjs update of one text, grouped by the column naming it.
+const liveTextTables: Record<string, string> = { docs_updates: "page_id" };
 
 function ledgerOf(workspaceId: string): Ledger {
   const ledger = workspaceLedger(workspaceId);
@@ -60,7 +72,7 @@ function channelRows(ledger: Ledger, channel: Channel): Record<string, Record<st
   return tables;
 }
 
-export async function exportChannel(workspaceId: string, channel: Channel): Promise<{ blob: Blob; missing: number }> {
+export async function exportChannel(workspaceId: string, channel: Channel): Promise<{ blob: Blob; missing: number; rows: number[] }> {
   const ledger = ledgerOf(workspaceId);
   const tables = channelRows(ledger, channel);
   const rows = Object.values(tables).flat();
@@ -69,6 +81,7 @@ export async function exportChannel(workspaceId: string, channel: Channel): Prom
     .map(({ id: _, ...profile }) => profile);
   const archive: Archive = {
     format, version, exportedAt: new Date().toISOString(), channel: { name: channel.name, type: channel.type }, tables, profiles,
+    source: { workspace: workspaceId, channel: channel.id },
   };
   const hashes = new Set(rows.flatMap((row) => Object.values(row).map((v) => (typeof v === "string" ? refHash(v) : null))
     .filter((h): h is string => !!h)));
@@ -101,14 +114,14 @@ export async function exportChannel(workspaceId: string, channel: Channel): Prom
   }
   zip.end();
   if (failed) throw failed;
-  return { blob: new Blob(parts as BlobPart[], { type: "application/zip" }), missing };
+  return { blob: new Blob(parts as BlobPart[], { type: "application/zip" }), missing, rows: rows.map((row) => Number(row.id)) };
 }
 
 // Reads the archive one chunk at a time, storing content as it comes; returns the new channel's id. `ids` picks the
 // new channel's id and the new ids of the archive's rows ahead of time (rows it leaves out get fresh ones), so
 // links to them can be written before the import.
 export async function importChannel(workspaceId: string, categoryId: number, file: Blob,
-  ids?: { channel: number; rows: Map<number, number> }): Promise<number> {
+  ids?: { channel: number; rows: Map<number, number> }, links?: ImportLinks): Promise<number> {
   const ledger = ledgerOf(workspaceId);
   const archive = await readArchive(file, workspaceId);
   const manifest = ledger.manifest(archive.channel.type);
@@ -123,6 +136,7 @@ export async function importChannel(workspaceId: string, categoryId: number, fil
   const renamed = ids?.rows ?? new Map<number, number>();
   for (const rows of Object.values(archive.tables)) for (const row of rows)
     if (!renamed.has(Number(row.id))) renamed.set(Number(row.id), newRowId());
+  const rewrite = linksOf(workspaceId, archive, links, { channel: channelId, rows: renamed });
   const ops: Op[] = [{
     ext: "channels", table: "channels_channels", kind: "insert", id: channelId,
     values: { category_id: categoryId, name, type: archive.channel.type, position },
@@ -135,13 +149,16 @@ export async function importChannel(workspaceId: string, categoryId: number, fil
     ops.push({ ext: "members", table: "members_profiles", kind: "insert", id: newRowId(), values: pick(profile, columns) });
   }
   for (const table of manifest?.tables ?? []) {
-    for (const row of archive.tables[table.name] ?? []) {
+    const rows = rewrite ? withLiveTextRewritten(table.name, archive.tables[table.name] ?? [], rewrite) : archive.tables[table.name] ?? [];
+    for (const row of rows) {
       const values = pick(row, table.columns);
       for (const column of Object.keys(values)) {
         if (column === "channel_id") values[column] = channelId;
         // Columns naming a person keep their value; other *_id columns point at rows and are renamed.
         else if (column.endsWith("_id") && !personColumns.has(column) && values[column] !== null)
           values[column] = renamed.get(Number(values[column])) ?? values[column];
+        else if (rewrite && typeof values[column] === "string" && !(column === "data" && table.name in liveTextTables))
+          values[column] = rewrite(values[column] as string);
       }
       ops.push({ ext: manifest!.name, table: table.name, kind: "insert", id: renamed.get(Number(row.id))!, values });
     }
@@ -150,6 +167,27 @@ export async function importChannel(workspaceId: string, categoryId: number, fil
     ledger.transact(channelImportAction, () => ops.slice(i, i + opsPerCommit).forEach((op) => ledger.write(op)));
   await ledger.flush();
   return channelId;
+}
+
+function linksOf(workspaceId: string, archive: Archive, links: ImportLinks | undefined, copy: CopiedChannel): ((text: string) => string) | null {
+  const workspace = links?.workspace ?? archive.source?.workspace;
+  if (!workspace) return null;
+  const copied = new Map(links?.copied);
+  if (archive.source && archive.source.workspace === workspace) copied.set(archive.source.channel, copy);
+  if (copied.size === 0) return null;
+  return linkRewriter(workspace, workspaceId, copied);
+}
+
+// Each live text with links becomes one row holding its rewritten text, in place of its updates.
+function withLiveTextRewritten(table: string, rows: Record<string, ApiValue>[], rewrite: (text: string) => string) {
+  const key = liveTextTables[table];
+  if (!key) return rows;
+  const groups = new Map<ApiValue, Record<string, ApiValue>[]>();
+  for (const row of rows) groups.set(row[key], [...(groups.get(row[key]) ?? []), row]);
+  return [...groups.values()].flatMap((group) => {
+    const data = rewriteLiveText(group.map((row) => String(row.data)), rewrite);
+    return data === null ? group : [{ ...group[group.length - 1], data }];
+  });
 }
 
 function pick(row: Record<string, ApiValue>, columns: Record<string, unknown>): Record<string, ApiValue> {

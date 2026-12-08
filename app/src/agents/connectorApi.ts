@@ -1,11 +1,12 @@
 // The connector's generic tools: the workspace's plugin API, the same functions and tables the app's own screens
 // use, so a connected agent can do what a member can where no skill fits. Reading a plugin needs read:<plugin>,
 // calling its functions write:<plugin>; every change is the bot's and passes the workspace's rules like a member's.
-import type { FunctionInfo, PluginInfo } from "../api/types";
+import type { ApiValue, FunctionInfo, PluginInfo } from "../api/types";
 import { decodeEmoji, encodeEmoji } from "../markdown/emoji";
 import type { BotContext } from "../plugins/types";
 
 type Json = Record<string, unknown>;
+type Values = Record<string, ApiValue>;
 
 export interface ConnectorTool {
   name: string;
@@ -48,6 +49,28 @@ const decodeValues = (value: unknown): unknown =>
       : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decodeValues(v)])) : value;
 const encodeArgs = (args: Json): Json =>
   Object.fromEntries(Object.entries(args).map(([k, v]) => [k, typeof v === "string" ? encodeEmoji(v) : v]));
+
+const object = (value: unknown, what: string): Values => {
+  if (value && typeof value === "object" && !Array.isArray(value)) return encodeArgs(value as Json) as Values;
+  throw new Error(`'${what}' must be an object of column values.`);
+};
+
+// Never every row of a table by leaving `where` out.
+const condition = (value: unknown): Values => {
+  const where = object(value, "where");
+  if (Object.keys(where).length === 0) throw new Error("'where' needs at least one column, such as { \"id\": 12 }.");
+  return where;
+};
+
+// The data functions take their table, values and where as parts of the request, not as arguments.
+async function callFunction(context: BotContext, plugin: string, name: string, given: Json): Promise<unknown> {
+  const client = context.write(plugin);
+  const table = String(given.table ?? "");
+  if (name === "insert") return { id: await client.insert(table, object(given.values, "values")) };
+  if (name === "update") return { updated: await client.update(table, object(given.values, "values"), condition(given.where)) };
+  if (name === "delete") return { deleted: await client.delete(table, condition(given.where)) };
+  return client.call<unknown>(name, encodeArgs(given) as never);
+}
 
 const clipped = (text: string) => (text.length > maxText ? `${text.slice(0, maxText)}\n[cut: ${text.length - maxText} more characters]` : text);
 
@@ -129,7 +152,7 @@ export const connectorApiTools: ConnectorTool[] = [{
       throw new Error(`${plugin.name} has no function '${name}'. Its functions: ${plugin.functions.map((f) => f.name).join(", ")}.`);
     if (!context.granted(`write:${plugin.name}`)) throw new Error(`Calling ${plugin.name}'s functions needs write:${plugin.name}, which this bot lacks.`);
     const given = args.args && typeof args.args === "object" ? args.args as Json : {};
-    const result = await context.write(plugin.name).call<unknown>(name, encodeArgs(given) as never);
+    const result = await callFunction(context, plugin.name, name, given);
     return clipped(result === undefined ? "Done." : JSON.stringify(decodeValues(result)));
   },
 }];

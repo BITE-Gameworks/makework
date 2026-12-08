@@ -9,6 +9,7 @@ import { categoryMenu, channelMenu } from "./channelMenu";
 import { userMenu } from "./userMenu";
 import { Transition } from "solid-transition-group";
 import { slideEnter, slideExit } from "../ui/transitions";
+import { importCategory } from "../core/categoryArchive";
 import { addCategory, addChannel, findCategory, findChannel, moveChannel, workspaces, type Category, type Channel, type WorkspaceData } from "../core/workspaces";
 import { categoryDrop, channelDrop, draggedCategory, draggedChannel, setCategoryDrop, setChannelDrop, setDraggedCategory, setDraggedChannel, type ChannelDrop } from "./channelDrag";
 import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder } from "../core/categoryOrder";
@@ -554,10 +555,32 @@ function AddCategory(props: { workspaceId: string }) {
       setBusy(false);
     }
   };
+  let picker!: HTMLInputElement;
+  const importZip = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { channelIds } = await importCategory(props.workspaceId, file);
+      if (channelIds.length) openChannel(props.workspaceId, channelIds[0]);
+    } catch (e) {
+      setError(e instanceof Error && !(e instanceof ApiRequestError) ? e.message : userMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div class="add-category">
       <Show when={!adding()}>
         <button class="add-category-button" onClick={() => setAdding(true)}><Icon name="add" size={14} /> Add category</button>
+        <Show when={isServerless(props.workspaceId)}>
+          <button class="add-category-button" disabled={busy()} onClick={() => picker.click()}>
+            <Icon name="upload" size={14} /> {busy() ? "Importing..." : "Import a category from .zip"}
+          </button>
+          <input ref={picker} type="file" accept=".zip,application/zip" hidden
+            onChange={(e) => { void importZip(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+          <Show when={!adding() && error()}><p class="warning">{error()}</p></Show>
+        </Show>
       </Show>
       <Collapse open={adding()}>
         <form class="add-channel" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && done()}>

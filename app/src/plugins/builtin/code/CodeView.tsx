@@ -2,10 +2,9 @@ import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup
 import { createStore } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
-import { contentBlob, refHash } from "../../../core/content";
+import { contentBlob } from "../../../core/content";
 import { desktop, desktopError } from "../../../core/desktop";
 import { safeName } from "../../../core/fileNames";
-import { prepareUpload } from "../../../core/files";
 import { historyKeys } from "../../../core/history";
 import { copyLink } from "../../../core/links";
 import { fromBase64, openLiveText, toBase64 } from "../../../core/liveText";
@@ -26,14 +25,14 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import NewFileForm from "../NewFileForm";
 import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
-import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, setLanguage, type CodeFile } from "./data";
+import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
 import { suggest } from "./ai";
 import { attachServer, createEditor, languageOf, languages, problemsOf, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel, { type Hit } from "./FindPanel";
 import { fileUri, startLsp, type LspDiagnostic, type LspSession } from "./lsp";
 import ProblemsPanel from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
-import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, type RunConfig } from "./runs";
+import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
 import { codeSetting, serverFor, serverLanguages } from "./settings";
 import TerminalPanel from "./TerminalPanel";
 import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
@@ -261,9 +260,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     const text = live.ytext.toString();
     setDirty(file.id, false);
     try {
-      const blob = new Blob([text], { type: "text/plain" });
-      const upload = await prepareUpload(new File([blob], file.name, { type: "text/plain" }), { workspaceId: ctx.workspace.id });
-      await api.call("set-content", { file_id: file.id, hash: upload.url, size: blob.size });
+      await saveTextCopy(api, file.id, file.name, text, ctx.workspace.id);
     } catch (e) {
       setDirty(file.id, true);
       fail(e);
@@ -335,12 +332,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   // The run folder: a copy of the channel's files on this computer (the open file with its newest text), written
   // again shortly after the file list changes, and right before a Run.
   const syncFolder = async () => {
-    const entries = files.value.filter((file) => file.kind === "file").map((file) => {
-      const path = segmentsOf(file);
-      if (current?.file.id === file.id) return { path, text: current.live.ytext.toString() };
-      const hash = refHash(file.hash);
-      return hash ? { path, hash } : { path, text: "" };
-    });
+    const entries = runFolderEntries(files.value, (file) => (current?.file.id === file.id ? current.live.ytext.toString() : undefined));
     const result = await desktop!.code!.sync(ctx.workspace.id, ctx.channel.id, entries);
     setFolder(result.folder);
     return result;

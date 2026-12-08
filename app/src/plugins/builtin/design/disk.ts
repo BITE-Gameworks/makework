@@ -1,11 +1,12 @@
-// A design channel on disk: its images in the channel's folder, and in .design/ the document (document.json: the
-// page, colors, palettes and the layer tree) with the markup of vector layers. Edits of document.json change the
+// A design channel on disk: its images in the channel's folder, exports saved as files in exports/, and in .design/
+// the document (document.json: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of document.json change the
 // layers it lists (place, size, name, style, nesting), edits of a vector's .svg change its markup, and images added
 // to the folder become image layers.
 import { mimeOfName, withExtension } from "../../../core/fileNames";
 import { decodeEmoji } from "../../../markdown/emoji";
 import type { JsonRow } from "../../../system/data";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
+import { exportsFolder, savedFiles } from "./savedExports";
 import { defaultProps, sameValue, toNode, toRow, type Change, type DesignNode, type Props } from "./model";
 
 const svgName = (name: string) => (name.toLowerCase().endsWith(".svg") ? name : `${name}.svg`);
@@ -30,7 +31,7 @@ function layout({ rows, kept, fileExtension, name }: DiskContext) {
 }
 
 export const designDisk: DiskLayout = {
-  about: "The design's images, and in `.design/` the document (`document.json`: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of `document.json` change the layers it lists, edits of a vector's `.svg` change its markup, and images added to the folder become image layers.",
+  about: "The design's images, exports saved as files in `exports/`, and in `.design/` the document (`document.json`: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of `document.json` change the layers it lists, edits of a vector's `.svg` change its markup, and images added to the folder become image layers.",
   entries(context) {
     const { rows, kept } = context;
     const { data, document, nodes, images, vectors } = layout(context);
@@ -85,6 +86,12 @@ export const designDisk: DiskLayout = {
       layers: (children.get(null) ?? []).sort(byZ).map(layer),
     }, null, 2);
     result.push({ path: [data, document], text: `${text}\n` });
+    const folder = context.name([], exportsFolder, exportsFolder);
+    for (const node of nodes)
+      for (const { key, file } of savedFiles(node)) {
+        const hash = kept(file.url);
+        if (hash) result.push({ path: [folder, context.name([folder], key, file.name)], hash });
+      }
     return result;
   },
 

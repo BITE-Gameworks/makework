@@ -11,7 +11,13 @@ export function nextExport(list: ExportSetting[]): ExportSetting {
 }
 
 // One row per file to make: size, format, name suffix and remove.
-export function ExportRows(props: { list: ExportSetting[]; disabled?: boolean; onChange: (list: ExportSetting[], label: string) => void }) {
+// `formats`: the choices, the still image formats unless given. With `onSave`, each row can be saved as a file in the
+// channel (again, after changes) and that file deleted.
+export function ExportRows(props: {
+  list: ExportSetting[]; disabled?: boolean; formats?: { value: ExportFormat; label: string }[];
+  onChange: (list: ExportSetting[], label: string) => void;
+  onSave?: (index: number) => Promise<unknown>; onDeleteFile?: (index: number) => void;
+}) {
   return (
     <Index each={props.list}>
       {(x, i) => {
@@ -22,18 +28,55 @@ export function ExportRows(props: { list: ExportSetting[]; disabled?: boolean; o
             <Select label="Size" value={x().scale} disabled={props.disabled}
               options={exportScales.map((v) => ({ value: v, label: `${v}x` }))} onChange={(scale) => edit({ scale }, "Export size")} />
             <Select<ExportFormat> label="Format" value={x().format} disabled={props.disabled}
-              options={exportFormats} onChange={(format) => edit({ format }, "Export format")} />
+              options={props.formats ?? exportFormats} onChange={(format) => edit({ format }, "Export format")} />
             <input class="canvas-export-suffix" aria-label="Name suffix" placeholder="Suffix" value={x().suffix}
               disabled={props.disabled} onChange={(e) => edit({ suffix: e.currentTarget.value.trim() }, "Export suffix")}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+            <Show when={props.onSave}>
+              {(save) => <SaveButton saved={!!x().file} disabled={props.disabled} onSave={() => save()(i)} />}
+            </Show>
             <button class="icon-button" title="Remove export" aria-label="Remove export" disabled={props.disabled}
               onClick={() => props.onChange(props.list.filter((_, j) => j !== i), "Remove export")}>
               <Icon name="remove" />
             </button>
+            <Show when={x().file}>
+              {(file) => (
+                <div class="canvas-export-file mw-fade-in">
+                  <Icon name="file" size={14} />
+                  <span class="canvas-export-file-name" title={file().name}>{file().name}</span>
+                  <Show when={props.onDeleteFile}>
+                    {(remove) => (
+                      <button class="icon-button" title="Delete the saved file" aria-label="Delete the saved file" disabled={props.disabled}
+                        onClick={() => remove()(i)}>
+                        <Icon name="delete" />
+                      </button>
+                    )}
+                  </Show>
+                </div>
+              )}
+            </Show>
           </div>
         );
       }}
     </Index>
+  );
+}
+
+function SaveButton(props: { saved: boolean; disabled?: boolean; onSave: () => Promise<unknown> }) {
+  const [saving, setSaving] = createSignal(false);
+  const label = () => (saving() ? "Saving..." : props.saved ? "Save the file again" : "Save as a file in the channel");
+  return (
+    <button class="icon-button" title={label()} aria-label={label()} disabled={props.disabled || saving()}
+      onClick={async () => {
+        setSaving(true);
+        try {
+          await props.onSave();
+        } finally {
+          setSaving(false);
+        }
+      }}>
+      <Show when={saving()} fallback={<Icon name="file" />}><span class="mw-spinner" /></Show>
+    </button>
   );
 }
 

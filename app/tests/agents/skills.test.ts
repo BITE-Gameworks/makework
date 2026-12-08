@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { ApiClient } from "../../src/api/client";
 import { allSkills } from "../../src/agents/skills";
@@ -11,6 +11,10 @@ import { design } from "../../src/system/design";
 import { installAgentSource } from "./source";
 
 installAgentSource();
+
+vi.mock("../../src/core/files", () => ({
+  prepareUpload: async (file: File) => ({ file, url: `mwc:${(file.size % 16).toString(16).repeat(64)}`, existed: false }),
+}));
 
 const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
 
@@ -42,6 +46,8 @@ describe("agent skills", () => {
     const doc = new Y.Doc();
     for (const row of await api.plugin("code").read("code_updates", { file_id: file.id })) Y.applyUpdate(doc, fromBase64(String(row.data)));
     expect(doc.getText("body").toString()).toBe("print(2)\n");
+    // The plain copy follows, so the readable folder doesn't write the old text back.
+    expect(file).toMatchObject({ hash: `mwc:${"9".repeat(64)}`, size: 9 });
     await expect(skill("code_write_file").run(context, { channel: "refs", path: "a.py", content: "" }, env)).rejects.toThrow(/not a code channel/);
   });
 
@@ -53,6 +59,20 @@ describe("agent skills", () => {
     const rows = await api.plugin("design").read("design_nodes", { channel_id: 2 });
     expect(new Set(rows.map((r) => `${r.x},${r.y}`)).size).toBe(4);
     await expect(skill("design_arrange").run(context, { channel: "refs", layers: "", layout: "spiral" }, env)).rejects.toThrow(/layout/);
+  });
+
+  it("saves a layer's exports as files in the channel and deletes them", async () => {
+    const { api, context, skill } = setup();
+    await api.plugin("design").call("add-nodes", { channel_id: 2, nodes: JSON.stringify([{ kind: "rect", name: "Box", x: 0, y: 0, width: 40, height: 20, props: "{}" }]) });
+    await skill("design_set_export").run(context, { channel: "refs", layer: "Box", format: "svg", scale: 1 }, env);
+    expect(await skill("design_save_export").run(context, { channel: "refs", layer: "Box" }, env)).toMatch(/Saved Box\.svg .*under exports\//);
+    const exports = async () => JSON.parse(String((await api.plugin("design").read("design_nodes", { channel_id: 2 }))[0].props)).exports;
+    expect((await exports())[0].file).toMatchObject({ name: "Box.svg", url: expect.stringMatching(/^mwc:/) });
+    // Choosing the same export again keeps its file.
+    await skill("design_set_export").run(context, { channel: "refs", layer: "Box", format: "svg", scale: 1 }, env);
+    expect((await exports())[0].file?.name).toBe("Box.svg");
+    await skill("design_delete_export_files").run(context, { channel: "refs", layer: "Box" }, env);
+    expect((await exports())[0].file).toBeNull();
   });
 
   it("adds a sticky note as a group of paper and text", async () => {

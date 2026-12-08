@@ -4,9 +4,9 @@ import { claimOrBusy } from "../../../agents/locks";
 import { clip, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import type { ApiValue } from "../../../api/types";
-import { addField, addObject, addType, loadCatalog, setLinks, setValues } from "./data";
+import { addField, addObject, addType, deleteObjects, loadCatalog, setLinks, setValues } from "./data";
 import {
-  exportText, fieldKinds, fieldsOf, isLinkKind, tables, type Catalog, type DataObject, type FieldKind,
+  exportText, fieldKinds, fieldsOf, isLinkKind, tables, type Catalog, type DataObject, type Field, type FieldKind,
 } from "./model";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
@@ -27,33 +27,48 @@ function objectOf(catalog: Catalog, name: string): DataObject {
   throw new Error(`No object named '${name}'.`);
 }
 
-// "field = value" lines (or separated by ;). Link fields take names or keys separated by commas.
-async function applyValues(context: BotContext, catalog: Catalog, object: DataObject, text: string): Promise<string[]> {
-  const api = context.write("objects");
-  const fields = fieldsOf(catalog, object.typeId);
-  const values: Record<number, string | number | boolean | null> = {};
-  const done: string[] = [];
-  for (const line of text.split(/[\n;]/).map((l) => l.trim()).filter(Boolean)) {
+type Planned =
+  | { field: Field; links: number[]; text: string }
+  | { field: Field; value: string | number | boolean | null; text: string };
+
+const escapePattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// "field = value" lines. A ; also starts a new one, but only before a field's name and "=", so text values keep theirs.
+// Link fields take names or keys separated by commas. Everything is checked before anything is written.
+function planValues(catalog: Catalog, typeId: number, owner: string, text: string): Planned[] {
+  const fields = fieldsOf(catalog, typeId);
+  const names = fields.map((f) => escapePattern(f.name)).join("|");
+  const nextField = names ? new RegExp(`;(?=\\s*(?:${names})\\s*=)`, "i") : null;
+  const lines = text.split("\n").flatMap((line) => (nextField ? line.split(nextField) : [line]));
+  return lines.map((l) => l.trim()).filter(Boolean).map((line): Planned => {
     const at = line.indexOf("=");
     if (at < 1) throw new Error(`'${line}' is not field = value.`);
     const name = line.slice(0, at).trim();
     const raw = line.slice(at + 1).trim();
     const field = fields.find((f) => lower(f.name) === lower(name));
-    if (!field) throw new Error(`${object.name} has no field '${name}'. Fields: ${fields.map((f) => f.name).join(", ") || "none"}.`);
+    if (!field) throw new Error(`${owner} has no field '${name}'. Fields: ${fields.map((f) => f.name).join(", ") || "none"}.`);
     if (field.kind === "file") throw new Error(`${field.name} holds a file, which only a member can add.`);
-    if (isLinkKind(field.kind)) {
-      const targets = raw ? raw.split(",").map((n) => objectOf(catalog, n.trim()).id) : [];
-      await setLinks(api, object.id, field.id, targets);
-    } else if (raw === "") values[field.id] = null;
-    else if (field.kind === "number") {
+    const text = `${field.name} = ${raw}`;
+    if (isLinkKind(field.kind)) return { field, links: raw ? raw.split(",").map((n) => objectOf(catalog, n.trim()).id) : [], text };
+    if (raw === "") return { field, value: null, text };
+    if (field.kind === "number") {
       if (!Number.isFinite(Number(raw))) throw new Error(`${field.name} takes a number.`);
-      values[field.id] = Number(raw);
-    } else if (field.kind === "bool") values[field.id] = ["true", "yes", "1"].includes(lower(raw));
-    else values[field.id] = raw;
-    done.push(`${field.name} = ${raw}`);
+      return { field, value: Number(raw), text };
+    }
+    if (field.kind === "bool") return { field, value: ["true", "yes", "1"].includes(lower(raw)), text };
+    return { field, value: raw, text };
+  });
+}
+
+async function writeValues(context: BotContext, objectId: number, planned: Planned[]): Promise<string[]> {
+  const api = context.write("objects");
+  const values: Record<number, string | number | boolean | null> = {};
+  for (const p of planned) {
+    if ("links" in p) await setLinks(api, objectId, p.field.id, p.links);
+    else values[p.field.id] = p.value;
   }
-  if (Object.keys(values).length) await setValues(api, object.id, values);
-  return done;
+  if (Object.keys(values).length) await setValues(api, objectId, values);
+  return planned.map((p) => p.text);
 }
 
 export const objectsSkills: AgentSkill[] = [{
@@ -107,10 +122,15 @@ export const objectsSkills: AgentSkill[] = [{
     const channel = await findChannel(context, String(args.channel), "objects");
     const catalog = await catalogOf(context, channel.id);
     const type = typeOf(catalog, String(args.type));
+    const planned = planValues(catalog, type.id, `${type.name} '${args.name}'`, String(args.values ?? ""));
     const made = await addObject(context.write("objects"), type.id, String(args.name));
-    const updated = await catalogOf(context, channel.id);
-    const object = updated.objects.find((o) => o.id === made.id)!;
-    const done = await applyValues(context, updated, object, String(args.values ?? ""));
+    let done: string[];
+    try {
+      done = await writeValues(context, made.id, planned);
+    } catch (e) {
+      await deleteObjects(context.write("objects"), [made.id]).catch(() => {});
+      throw e;
+    }
     return `Added ${type.name} '${args.name}' (key ${made.key})${done.length ? ` with ${done.join(", ")}` : ""}.`;
   },
 }, {
@@ -123,7 +143,7 @@ export const objectsSkills: AgentSkill[] = [{
     const catalog = await catalogOf(context, channel.id);
     const object = objectOf(catalog, String(args.object));
     claimOrBusy(context, channel.id, `object:${object.id}`, `The object '${object.name}'`);
-    const done = await applyValues(context, catalog, object, String(args.values));
+    const done = await writeValues(context, object.id, planValues(catalog, object.typeId, object.name, String(args.values)));
     return done.length ? `Set ${done.join(", ")} on ${object.name}.` : "There was nothing to set.";
   },
 }];

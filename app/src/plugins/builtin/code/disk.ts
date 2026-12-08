@@ -1,6 +1,6 @@
 import { contentBlob, contentRef, refHash } from "../../../core/content";
 import { openLiveText } from "../../../core/liveText";
-import { isTextBlob, textChange } from "./data";
+import { isTextBlob, saveTextCopy, storeText, textChange } from "./data";
 import { livingRows, treePaths } from "../../../p2p/diskView";
 import type { JsonRow } from "../../../system/data";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
@@ -57,7 +57,11 @@ export const codeDisk: DiskLayout = {
       const old = byPath.get(key(change.kind === "moved" ? change.from! : change.path));
       const parent = await folder(change.path.slice(0, -1));
       const name = change.path.at(-1)!;
-      if (!old) await api.call("add-file", { channel_id: context.channel.id, parent_id: parent, name, hash: contentRef(change.hash), size: change.size ?? 0 });
+      if (!old) {
+        // A file taken in as text is written back as text, so the disk copy never holds its content: it is stored.
+        const content = change.text !== undefined ? (await storeText(name, change.text, context.workspaceId)) : { hash: contentRef(change.hash), size: change.size ?? 0 };
+        await api.call("add-file", { channel_id: context.channel.id, parent_id: parent, name, ...content });
+      }
       else if (change.kind === "moved") {
         if (Number(old.parent_id) !== parent) await api.call("move", { file_id: old.id, parent_id: parent });
         if (name !== String(old.name)) await api.call("rename", { file_id: old.id, name });
@@ -87,6 +91,7 @@ export const codeDisk: DiskLayout = {
             }, "local");
           }
           await live.close();
+          await saveTextCopy(api, old.id, name, change.text, context.workspaceId);
         } else await api.call("set-content", { file_id: old.id, hash: contentRef(change.hash), size: change.size ?? 0 });
       } else {
         context.problem(change, "This file changed in MakeWork too, so the disk version was not applied.");

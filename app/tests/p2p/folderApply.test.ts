@@ -1,14 +1,21 @@
 // Changes made on disk, applied by the files and docs disk layouts through the real plugins.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
 import { diskChannels, livingRows, sha256Text } from "../../src/p2p/diskView";
+import { codeDisk } from "../../src/plugins/builtin/code/disk";
 import { docsDisk } from "../../src/plugins/builtin/docs/disk";
 import { filesDisk } from "../../src/plugins/builtin/files/disk";
 import type { DiskApplyContext, DiskChange, DiskLayout } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
+import { code } from "../../src/system/code";
 import { docs } from "../../src/system/docs";
 import { files } from "../../src/system/files";
+
+vi.mock("../../src/core/files", async (original) => ({
+  ...(await original<typeof import("../../src/core/files")>()),
+  prepareUpload: async (file: File) => ({ file, url: `mwc:${"c".repeat(64)}`, existed: false }),
+}));
 
 const h = (n: number) => n.toString(16).padStart(64, "0");
 
@@ -16,6 +23,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
   const backend = new MockBackend();
   backend.load(files);
   backend.load(docs);
+  backend.load(code);
   const client = new ApiClient(new MockTransport(backend, 0));
   const adopted: { path: string; moveTo?: string; text?: boolean }[] = [];
   const problems: string[] = [];
@@ -30,6 +38,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
     await found.layout.entries(found.context);
     const context: DiskApplyContext = {
       ...found.context,
+      workspaceId: "w1",
       api: (plugin) => client.plugin(plugin),
       adopt: async (change, moveTo, text) => {
         adopted.push({ path: change.path.join("/"), moveTo: moveTo?.join("/"), text });
@@ -68,6 +77,20 @@ describe("files changed on disk", () => {
     expect(after.find((e) => e.id === id)?.url).toBe(`mwc:${h(4)}`);
     expect(after.find((e) => e.name === "a (conflict).png")?.url).toBe(`mwc:${h(5)}`);
     expect(t.adopted.at(-1)).toEqual({ path: "a.png", moveTo: "a (conflict).png", text: undefined });
+    expect(t.problems).toEqual([]);
+  });
+
+  it("saves a plain copy of a code file edited on disk, so the next pass writes the new text", async () => {
+    const t = setup("code", codeDisk);
+    const api = t.client.plugin("code");
+    const { id } = await api.call<{ id: number }>("add-file", { channel_id: 1, parent_id: null, name: "game.js", hash: `mwc:${h(1)}`, size: 44 });
+    await t.apply([{ kind: "changed", path: ["game.js"], hash: h(2), base: `text:${h(9)}`, text: "let score = 0;\n", size: 15, mtimeMs: 1 }]);
+    expect(t.rows("code", "code_files").find((f) => f.id === id)).toMatchObject({ hash: `mwc:${"c".repeat(64)}`, size: 15 });
+    expect(t.adopted).toEqual([{ path: "game.js", moveTo: undefined, text: true }]);
+
+    // A new text file is stored too, so runs and other members find its content.
+    await t.apply([{ kind: "added", path: ["assets", "sprites", "coin.svg"], hash: h(3), text: "<svg/>", size: 6, mtimeMs: 1 }]);
+    expect(t.rows("code", "code_files").find((f) => f.name === "coin.svg")).toMatchObject({ hash: `mwc:${"c".repeat(64)}`, size: 6 });
     expect(t.problems).toEqual([]);
   });
 

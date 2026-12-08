@@ -1,6 +1,7 @@
 import { copyText } from "../core/clipboard";
 import { createSignal } from "solid-js";
 import { ApiRequestError, userMessage } from "../api/client";
+import { exportCategory } from "../core/categoryArchive";
 import { exportChannel } from "../core/channelArchive";
 import { channelType } from "../core/channelTypes";
 import { closeTabs, moveToWindow, openChannel, openInNewTab, poppable, tabLocation, tabs } from "../core/navigation";
@@ -123,15 +124,29 @@ async function exportZip(workspaceId: string, channel: Channel) {
   }
 }
 
+async function exportCategoryZip(workspaceId: string, category: Category, channels: Channel[]) {
+  try {
+    const { blob, missing } = await exportCategory(workspaceId, category, channels);
+    saveBlob(blob, `${category.name}.zip`);
+    if (missing > 0) console.warn(`${missing} files of ${category.name} were not on this device and are only referenced.`);
+  } catch (e) {
+    playSound("error");
+    console.warn("Export failed:", e);
+  }
+}
+
 // Right-click menu of a category header in the channel bar.
 export function categoryMenu(workspaceId: string, category: Category, onAddChannel: () => void): MenuEntry[] {
-  if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }];
   const channels = workspaces.byId[workspaceId]?.channels.filter((c) => c.categoryId === category.id) ?? [];
+  const exportEntry: MenuEntry[] = isServerless(workspaceId)
+    ? [{ label: "Export as .zip", icon: "download", action: () => void exportCategoryZip(workspaceId, category, channels) }] : [];
+  if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }, ...exportEntry];
   const what = channels.length === 0 ? "" : channels.length === 1 ? " and its channel" : ` and its ${channels.length} channels`;
   return [
     { label: "Add channel", icon: "add", action: onAddChannel },
     { label: "Copy name", icon: "copy", action: () => void copyText(category.name) },
     { label: "Permissions", icon: "lock", action: () => showVisibility(workspaceId, "category", category.id) },
+    ...exportEntry,
     "separator",
     {
       render: () => (

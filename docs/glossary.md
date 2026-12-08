@@ -375,6 +375,15 @@ _Avoid_: preview, presentation mode
 **smart animate**:
 A transition in play mode that moves, resizes and recolors the layers two frames share by name path.
 
+**atlas**:
+A frame that shows other layers packed side by side (`props.atlas`), in a grid or packed tightly, and takes the size
+they need. Exporting it saves the image and a JSON file of where each layer is (ADR 0052).
+_Avoid_: sprite sheet (that is any image of frames), texture page
+
+**animation**:
+A layer played as frames (`props.animation`): an atlas's layers in order, or the layer cut into a grid. It exports as
+an animated GIF or APNG.
+
 ### Diagrams
 
 **connector**:

@@ -9,6 +9,7 @@ import type { ChannelContext } from "../../types";
 import { theme } from "../../../theme/store";
 import type { Viewport } from "../canvas/camera";
 export type { Viewport } from "../canvas/camera";
+import { atlasLayout } from "./atlas";
 import { overridesAfter, syncInstances } from "./components";
 import { resizeInside } from "./constraints";
 import { addNodes, createNodes, createPage, createPalettes, removeNodes, restoreNodes, setPage, setPalette, updateNodes, type NewNode } from "./data";
@@ -384,12 +385,36 @@ export function createEditor(ctx: ChannelContext) {
     return out;
   };
 
+  // Atlases take the size their layers need: with the layers they show changed or `gone`, the new size goes into the
+  // same change.
+  const atlases = createMemo(() => live.value.filter((n) => n.props.atlas).map((n) => n.id));
+  const withAtlases = (changes: Map<number, Change>, gone = new Set<number>()) => {
+    if (atlases().length === 0) return changes;
+    const merged = (id: number | null) => {
+      const n = id === null || gone.has(id) ? undefined : node(id);
+      return n && changes.has(n.id) ? { ...n, ...changes.get(n.id) } : n;
+    };
+    const mergedWorld = (id: number | null): Rigid => {
+      const n = merged(id);
+      return n ? compose(mergedWorld(n.parentId), localTransform(n)) : identity;
+    };
+    const touched = (id: number) => changes.has(id) || gone.has(id) || ancestors(id).some((a) => changes.has(a));
+    for (const id of atlases()) {
+      const atlas = merged(id);
+      if (!atlas?.props.atlas || !free(id) || !(changes.has(id) || atlas.props.atlas.sources.some(touched))) continue;
+      const layout = atlasLayout({ node: merged, world: mergedWorld }, id);
+      if (layout && (layout.width !== atlas.width || layout.height !== atlas.height))
+        changes.set(id, { ...changes.get(id), width: layout.width, height: layout.height });
+    }
+    return changes;
+  };
+
   // Saves changes and records them for undo; `old` defaults to what the workspace has.
   // `constrained`: false keeps what is inside resized frames where it is.
   const update = (changes: Map<number, Change>, label: string, icon = "rename", old?: Map<number, Change>, constrained = true) => {
     const asked = new Map([...changes].filter(([id]) => serverById().has(id) && free(id)).map(([id, c]) => [id, clone(c)]));
     if (asked.size === 0 || !canEdit()) return void clearPreview(changes.keys());
-    const real = withOverrides(fitGroups(constrained ? withConstraints(asked) : asked));
+    const real = withOverrides(withAtlases(fitGroups(constrained ? withConstraints(asked) : asked)));
     const undoTo = new Map([...before(real), ...(old ? [...old].filter(([id]) => real.has(id)) : [])]);
     void run(() => save(real));
     history.push({ label, icon, undo: () => save(undoTo), redo: () => save(real) });
@@ -420,7 +445,7 @@ export function createEditor(ctx: ChannelContext) {
       }
     }
     const all = [...gone];
-    const fits = fitGroups(new Map(), gone);
+    const fits = withAtlases(fitGroups(new Map(), gone), gone);
     const unfit = before(fits);
     setSelected(selected().filter((id) => !gone.has(id)));
     const apply = async () => {
@@ -568,7 +593,7 @@ export function createEditor(ctx: ChannelContext) {
     live, node, children, tree, maskOf, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
     selected, select, topSelected, hovered, setHovered, tool, setTool, editing, setEditing, error, setError,
     view, setView, canEdit, run, preview, clearPreview, update, add, remove, reparentChanges, frameAt, reorder,
-    draft, serverById, viewSaved, save, api, history, fitGroups, syncSoon,
+    draft, serverById, viewSaved, save, api, history, fitGroups, syncSoon, workspaceId: ctx.workspace.id,
     instanceOf, isCopy, instanceLayers, mains, instancesOf, panelTab, setPanelTab, playing, setPlaying,
     inkIn, renaming, setRenaming, holder, free, users: ctx.users,
     background, backgroundValue, previewBackground: setBackgroundDraft, setBackground,

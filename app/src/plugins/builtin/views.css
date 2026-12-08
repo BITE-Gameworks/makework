@@ -42,10 +42,22 @@
 .view-tools {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   max-width: 100%;
   gap: 2px;
   padding: 2px;
   background: var(--mw-darker);
+}
+
+/* Fields in a group are as tall as its buttons, and a lone field as tall as a group. */
+.view-tools .mw-select-button {
+  height: 28px;
+  padding-block: 0;
+}
+
+.view-header > .view-input,
+.view-header > * > .view-input {
+  height: 32px;
 }
 
 .view-tools .icon-button.on {

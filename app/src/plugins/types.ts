@@ -330,6 +330,7 @@ export interface DiskChange {
 }
 
 export interface DiskApplyContext extends DiskContext {
+  workspaceId: string;
   api(plugin: string): PluginClient;
   // After the change is in the data: the file on disk is what the app wrote there (content is found there from now
   // on). `moveTo` (a path in the channel folder) moves it first, e.g. to "name (conflict).ext". False when the file
@@ -469,7 +470,7 @@ export type PluginSetting = {
 //   web            search the web and read public pages (desktop app only)
 //   voice          join a voice channel as a member of the call and send sound and picture there
 // Reading and writing chat in the channels it can see, and sending messages, need no permission.
-export type BotPermission = `read:${string}` | `write:${string}` | "memory" | "presence" | "spawn" | "web" | "voice";
+export type BotPermission = `read:${string}` | `write:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
 
 export interface BotAttachment { name: string; mime: string; url: string; thumb: string | null }
 export interface BotMessage { id: number; channelId: number; threadId: number | null; authorId: number; body: string; createdAt: string; attachments?: BotAttachment[] }

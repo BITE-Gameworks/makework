@@ -2,25 +2,46 @@
 // or a JPG inside a PDF.
 import { zipSync } from "fflate";
 import { saveBlob } from "../../../ui/download";
+import { encodeApng, encodeGif, type AnimationFrames } from "./animatedImage";
 
-export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "pdf";
+export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "pdf" | AnimatedFormat;
+export type AnimatedFormat = "gif" | "apng";
 
-// One file to make when exporting: its size factor, format and a name suffix ("" for automatic).
+// A file stored in the workspace's content: its mwc: ref, file name and size in bytes.
+export interface StoredFile {
+  url: string;
+  name: string;
+  size: number;
+}
+
+// An export saved as a file in its channel, as it was when saved; `data`: an atlas's sprite places beside it.
+export interface SavedExport extends StoredFile {
+  data?: StoredFile | null;
+}
+
+// One file to make when exporting: its size factor, format and a name suffix ("" for automatic). `file`: the
+// export saved in the channel, if it was.
 export interface ExportSetting {
   scale: number;
   format: ExportFormat;
   suffix: string;
+  file?: SavedExport | null;
 }
 
 export const exportFormats: { value: ExportFormat; label: string }[] = [
   { value: "png", label: "PNG" }, { value: "jpg", label: "JPG" }, { value: "webp", label: "WEBP" },
   { value: "svg", label: "SVG" }, { value: "pdf", label: "PDF" },
 ];
+export const animatedFormats: { value: AnimatedFormat; label: string }[] = [
+  { value: "gif", label: "GIF" }, { value: "apng", label: "APNG" },
+];
+export const isAnimated = (format: ExportFormat): format is AnimatedFormat => format === "gif" || format === "apng";
 export const exportScales = [0.5, 0.75, 1, 1.5, 2, 3, 4];
 
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
 
-export async function rasterSvg(svg: string, scale: number, type: "image/png" | "image/jpeg" | "image/webp"): Promise<Blob> {
+// The SVG drawn onto a canvas `scale` times its size, on white when `background` is given.
+export async function drawSvg(svg: string, scale: number, background?: string): Promise<HTMLCanvasElement> {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
     const img = new Image();
@@ -31,17 +52,25 @@ export async function rasterSvg(svg: string, scale: number, type: "image/png" | 
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Couldn't draw the export.");
-    if (type === "image/jpeg") {
-      ctx.fillStyle = "#ffffff";
+    if (background) {
+      ctx.fillStyle = background;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't draw the export."))), type, 0.92));
+    return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
 }
+
+export async function rasterSvg(svg: string, scale: number, type: "image/png" | "image/jpeg" | "image/webp"): Promise<Blob> {
+  const canvas = await drawSvg(svg, scale, type === "image/jpeg" ? "#ffffff" : undefined);
+  return await new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't draw the export."))), type, 0.92));
+}
+
+export const encodeAnimation = (format: AnimatedFormat, frames: AnimationFrames) =>
+  format === "gif" ? encodeGif(frames) : encodeApng(frames);
 
 // A one-page PDF showing a JPG, sized to the layer (1 px = 0.75 pt, so it prints at its size on screen).
 async function pdf(jpg: Blob, pixelsWide: number, pixelsHigh: number, width: number, height: number): Promise<Blob> {
@@ -83,6 +112,11 @@ export async function svgFile(svg: string, width: number, height: number, baseNa
   const suffix = setting.suffix || (setting.scale !== 1 && setting.format !== "svg" ? `@${setting.scale}x` : "");
   const name = `${baseName}${suffix}.${setting.format}`;
   if (setting.format === "svg") return { name, blob: new Blob([svg], { type: "image/svg+xml" }) };
+  if (isAnimated(setting.format)) {
+    const canvas = await drawSvg(svg, setting.scale);
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    return { name, blob: encodeAnimation(setting.format, { width: canvas.width, height: canvas.height, frames: [pixels], delay: 100, loop: true }) };
+  }
   if (setting.format === "pdf") {
     const jpg = await rasterSvg(svg, setting.scale, "image/jpeg");
     return { name, blob: await pdf(jpg, Math.max(1, Math.round(width * setting.scale)), Math.max(1, Math.round(height * setting.scale)), width, height) };

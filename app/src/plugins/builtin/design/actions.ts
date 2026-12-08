@@ -4,10 +4,13 @@ import { layers, type Editor } from "./editor";
 import { fromClipboardText, placeCopies, serialize, toClipboardText } from "./clipboard";
 import { copyProps, pickVariant, variantName, variantValues } from "./components";
 import {
-  apply, boundsOf, boxAt, cornersOf, defaultProps, rotate, union,
+  apply, boundsOf, boxAt, cornersOf, defaultProps, newAtlas, rotate, union, type Atlas, type SpriteAnimation,
   type Change, type DesignNode, type Props, type Point, type Rect, type Rigid,
 } from "./model";
 import { mirrorVector } from "./vector";
+import { exportBox, packAtlas } from "./atlas";
+import { withSavedFiles, withoutFiles } from "./savedExports";
+import { isAnimated } from "../canvas/export";
 import { measureText } from "./render";
 import { alignShift, distributeShifts, type Align } from "../canvas/geometry";
 import { arrange, normalize, type Arrangement, type Normalization } from "../canvas/arrange";
@@ -174,8 +177,8 @@ export function propsChanges(ed: Editor, change: (n: DesignNode) => Partial<Prop
   return changes;
 }
 
-export const setProps = (ed: Editor, label: string, change: (n: DesignNode) => Partial<Props> | null, icon?: string) =>
-  ed.update(propsChanges(ed, change), label, icon);
+export const setProps = (ed: Editor, label: string, change: (n: DesignNode) => Partial<Props> | null, icon?: string, ids?: number[]) =>
+  ed.update(propsChanges(ed, change, ids), label, icon);
 
 export function toggleVisible(ed: Editor, ids = ed.topSelected()) {
   const show = ids.some((id) => !ed.node(id)!.props.visible);
@@ -452,4 +455,60 @@ export function renameVariant(ed: Editor, mainId: number, key: string, value: st
   if (!main || !value.trim()) return;
   const name = variantName({ ...variantValues(main.name), [key]: value.trim() });
   if (name !== main.name) ed.update(new Map([[mainId, { name }]]), "Rename variant");
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true }).compare;
+
+// A new atlas of the selected layers, sorted by name ("walk 2" before "walk 10"), to the right of them.
+export async function makeAtlas(ed: Editor) {
+  const ids = ed.topSelected().toSorted((a, b) => byName(ed.node(a)!.name, ed.node(b)!.name) || a - b);
+  const b = ed.selectionBounds();
+  if (ids.length === 0 || !b) return;
+  const atlas = newAtlas(ids);
+  const layout = packAtlas(ids.map((id) => {
+    const box = exportBox(ed, id);
+    return { id, width: box.right - box.left, height: box.bottom - box.top };
+  }), atlas)!;
+  const name = `Atlas ${ed.live.value.filter((n) => n.props.atlas).length + 1}`;
+  const props: Props = { ...defaultProps("frame"), fills: [], atlas, exports: [{ scale: 1, format: "png", suffix: "" }] };
+  await ed.run(async () => {
+    const [id] = await ed.add([{ kind: "frame", name, x: b.right + 100, y: b.top, width: layout.width, height: layout.height, props }], `Make ${name}`);
+    ed.select([id]);
+  });
+}
+
+export function setAtlas(ed: Editor, id: number, atlas: Atlas | null, label: string) {
+  setProps(ed, label, () => ({ atlas: atlas && { ...atlas, sources: [...atlas.sources] } }), "layout-grid", [id]);
+}
+
+export function addToAtlas(ed: Editor, atlasId: number, ids: number[]) {
+  const atlas = ed.node(atlasId)?.props.atlas;
+  if (!atlas) return;
+  const added = ids.filter((id) => id !== atlasId && !atlas.sources.includes(id));
+  setAtlas(ed, atlasId, { ...atlas, sources: [...atlas.sources, ...added] }, `Add ${layers(added.length)} to ${ed.node(atlasId)!.name}`);
+}
+
+// Animations start with a GIF export when the layer has no animated export yet.
+export function setAnimation(ed: Editor, id: number, animation: SpriteAnimation | null, label: string) {
+  setProps(ed, label, (n) => ({
+    animation: animation && { ...animation },
+    ...(animation && !n.props.exports.some((e) => isAnimated(e.format))
+      ? { exports: [...n.props.exports, { scale: 1, format: "gif" as const, suffix: "" }] } : {}),
+  }), "play", [id]);
+}
+
+// Saves the layers' exports at `index` (all when null) as files in the channel, recorded for undo.
+export async function saveExportFiles(ed: Editor, ids: number[], index: number | null) {
+  const changes = new Map<number, Change>();
+  for (const id of ids) {
+    const n = ed.node(id);
+    if (!n || (index !== null && index >= n.props.exports.length)) continue;
+    const exports = await withSavedFiles(ed, n, ed.workspaceId, index === null ? undefined : [index]);
+    changes.set(id, { props: { ...ed.node(id)!.props, exports } });
+  }
+  if (changes.size) ed.update(changes, `Save ${layers(changes.size)} as files`, "file");
+}
+
+export function deleteExportFiles(ed: Editor, ids: number[], index: number | null) {
+  setProps(ed, "Delete saved files", (n) => ({ exports: withoutFiles(n.props.exports, index === null ? undefined : [index]) }), "delete", ids);
 }

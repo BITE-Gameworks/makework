@@ -1,6 +1,6 @@
 import { For, Index, Show } from "solid-js";
 import { Icon } from "../../../theme/icons";
-import { align, distribute, flip, propsChanges, setProps, textSize, type Align } from "./actions";
+import { align, deleteExportFiles, distribute, flip, propsChanges, saveExportFiles, setProps, textSize, type Align } from "./actions";
 import { layers, type Editor } from "./editor";
 import { NumberField, Section } from "./fields";
 import { PaintColor, PalettePanel } from "./Palettes";
@@ -15,6 +15,8 @@ import {
 } from "./model";
 import { exportLayers } from "./export";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
+import { animatedFormats, exportFormats } from "../canvas/export";
+import { AnimationSection, AtlasSection } from "./SpriteSections";
 
 const fonts = ["Inter", "Roboto", "Open Sans", "Lato", "Montserrat", "Poppins", "Arial", "Helvetica", "Georgia",
   "Times New Roman", "Courier New", "Verdana", "Trebuchet MS", "system-ui", "serif", "sans-serif", "monospace"];
@@ -81,10 +83,17 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
   const editPaint = (key: "fills" | "strokes", i: number, part: Partial<Stroke>, label: string, previewOnly = false) =>
     setPaints(key, paintList(key).map((p, j) => (j === i ? { ...p, ...part } : p)), label, previewOnly);
 
-  // Export settings: edits replace the list on every selected layer, like paints.
+  // Export settings: edits replace the list on every selected layer, like paints. Each layer keeps its own saved
+  // files: by place while the list keeps its length, else by matching settings.
   const exportList = () => first()?.props.exports ?? [];
   const setExports = (list: ExportSetting[], label: string) =>
-    setProps(ed, label, () => ({ exports: JSON.parse(JSON.stringify(list)) as ExportSetting[] }), "download");
+    setProps(ed, label, (n) => {
+      const own = n.props.exports;
+      const sameLength = own.length === exportList().length && list.length === own.length;
+      const fileOf = (e: ExportSetting, i: number) => (n.id === first()?.id ? e.file
+        : sameLength ? own[i]?.file : own.find((o) => o.scale === e.scale && o.format === e.format && o.suffix === e.suffix)?.file) ?? null;
+      return { exports: JSON.parse(JSON.stringify(list.map((e, i) => ({ ...e, file: fileOf(e, i) })))) as ExportSetting[] };
+    }, "download");
 
   const effectList = () => first()?.props.effects ?? [];
   const setEffects = (list: Effect[], label: string, previewOnly = false) => {
@@ -446,6 +455,8 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
             </Index>
           </Section>
           <SelectionColors editor={ed} />
+          <AtlasSection editor={ed} />
+          <AnimationSection editor={ed} />
         </fieldset>
 
         <Section title="Export" actions={
@@ -454,7 +465,10 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
             <Icon name="add" />
           </button>
         }>
-          <ExportRows list={exportList()} disabled={!ed.canEdit()} onChange={setExports} />
+          <ExportRows list={exportList()} disabled={!ed.canEdit()} onChange={setExports}
+            onSave={(i) => ed.run(() => saveExportFiles(ed, nodes().map((n) => n.id), i))}
+            onDeleteFile={(i) => deleteExportFiles(ed, nodes().map((n) => n.id), i)}
+            formats={nodes().every((n) => n.props.animation) ? [...exportFormats, ...animatedFormats] : undefined} />
           <ExportButton show={exportList().length > 0}
             label={nodes().length === 1 ? `Export ${first()!.name}` : `Export ${nodes().length} layers`}
             onExport={() => ed.run(() => exportLayers(ed, nodes().map((n) => n.id)))} />

@@ -4,6 +4,10 @@ import { fromBase64, toBase64 } from "../../../core/liveText";
 import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
+import type { ApiValue } from "../../../api/types";
+import { desktop } from "../../../core/desktop";
+import { saveTextCopy, toCodeFile } from "./data";
+import { isApproved, runFolderEntries, toRunConfig, type RunConfig } from "./runs";
 
 type CodeFile = { id: number; parent_id: number | null; kind: string; name: string };
 
@@ -83,10 +87,77 @@ export const codeSkills: AgentSkill[] = [{
       text.insert(0, content);
     });
     await code.call("add-update", { file_id: id, data: toBase64(Y.encodeStateAsUpdate(doc, before)) });
-    await code.call("set-content", { file_id: id, size: content.length });
+    await saveTextCopy(code, id, name, content, context.workspaceId);
     return `${file ? "Replaced" : "Created"} ${args.path} in #${channel.name} (${content.length} characters).`;
   },
+}, {
+  name: "code_run",
+  description: "Runs one of a code channel's run configurations on this computer, in a terminal of the channel, with the channel's files as they are now. Waits up to wait seconds (at most 120) and returns how it ended, or that it still runs, with the end of its output. Only configurations the member approved on this computer run (running one once in the app approves it).",
+  args: { channel: "string", run: "string", wait: "number" },
+  permissions: ["read:code", "run:code"], channelType: "code",
+  async run(context, args, env) {
+    if (!desktop?.code) throw new Error("Runs need the MakeWork desktop app.");
+    const { channel, config, place } = await runConfigOf(context, args);
+    if (!isApproved(place, config, env.askerId ?? null))
+      throw new Error(`"${config.name}" (${config.command}) isn't approved on this computer. Ask the member to run it once in #${channel.name}.`);
+    const files = (await context.read("code", "code_files", { channel_id: channel.id })).filter((row) => row.deleted !== true).map((row) => toCodeFile(row as Record<string, ApiValue>));
+    await desktop.code.sync(context.workspaceId, channel.id, runFolderEntries(files));
+    const { codeSetting } = await import("./settings");
+    const { openTerminal } = await import("./terminals");
+    const shell = (codeSetting("terminal.shell") as string | undefined) || undefined;
+    const key = await openTerminal(place, { workspaceId: context.workspaceId, channelId: channel.id, shell }, config.name, config.command);
+    const until = Date.now() + Math.max(0, Math.min(maxWaitS, Number(args.wait) || 0)) * 1000;
+    while (Date.now() < until && (await runState(place, key))?.running && !env.signal?.aborted) await new Promise((done) => setTimeout(done, 250));
+    return runReport(config, place, key);
+  },
+}, {
+  name: "code_run_output",
+  description: "Shows how the latest run of a code channel's run configuration ended, or that it still runs, with the end of its output.",
+  args: { channel: "string", run: "string" },
+  permissions: ["read:code", "run:code"], channelType: "code",
+  async run(context, args) {
+    const { config, place } = await runConfigOf(context, args);
+    const { terminals } = await import("./terminals");
+    const latest = (terminals[place] ?? []).findLast((t) => t.title === config.name && t.command === config.command);
+    if (!latest) return `"${config.name}" hasn't run on this computer since the app started.`;
+    return runReport(config, place, latest.key);
+  },
+}, {
+  name: "code_run_stop",
+  description: "Stops the latest run of a code channel's run configuration, if it still runs.",
+  args: { channel: "string", run: "string" },
+  permissions: ["read:code", "run:code"], channelType: "code",
+  async run(context, args) {
+    const { config, place } = await runConfigOf(context, args);
+    const { stopTerminal, terminals } = await import("./terminals");
+    const latest = (terminals[place] ?? []).findLast((t) => t.title === config.name && t.running);
+    if (!latest) return `"${config.name}" isn't running.`;
+    stopTerminal(latest.key);
+    return `Stopped "${config.name}".`;
+  },
 }];
+
+const maxWaitS = 120;
+const maxOutput = 4000;
+
+async function runConfigOf(context: BotContext, args: Record<string, unknown>) {
+  const channel = await findChannel(context, String(args.channel), "code");
+  const configs = (await context.read("code", "code_runs", { channel_id: channel.id })).filter((row) => row.deleted !== true).map((row) => toRunConfig(row as Record<string, ApiValue>));
+  const wanted = String(args.run ?? "").trim().toLowerCase();
+  const config = configs.find((c) => c.name.toLowerCase() === wanted);
+  if (!config) throw new Error(`#${channel.name} has no run configuration '${args.run}'. It has: ${configs.map((c) => c.name).join(", ") || "none"}.`);
+  return { channel, config, place: `${context.workspaceId}:${channel.id}` };
+}
+
+// The terminal code loads with the first run, not with the skills.
+const runState = async (place: string, key: number) => ((await import("./terminals")).terminals[place] ?? []).find((t) => t.key === key);
+
+async function runReport(config: RunConfig, place: string, key: number): Promise<string> {
+  const state = await runState(place, key);
+  const { terminalOutput } = await import("./terminals");
+  const how = !state ? "was closed" : state.running ? "is still running" : `ended with code ${state.exitCode ?? "unknown"}`;
+  return `"${config.name}" (${config.command}) ${how}.\n${terminalOutput(key, maxOutput) || "(no output)"}`;
+}
 
 
 const maxScanned = 400;

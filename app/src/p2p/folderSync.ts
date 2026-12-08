@@ -83,6 +83,7 @@ export class FolderSync {
     const full = (inner: string[]) => [...view.base, ...inner].join("/");
     return {
       ...view.context,
+      workspaceId: this.workspaceId,
       api: (plugin) => workspaceApi(this.workspaceId).plugin(plugin),
       adopt: async (change, moveTo, text = false) => !!(await desktop?.mirror?.adopt?.(this.workspaceId, full(change.path), {
         hash: text ? undefined : change.hash, size: change.size ?? 0, mtimeMs: change.mtimeMs ?? 0,

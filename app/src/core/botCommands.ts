@@ -11,6 +11,7 @@ export function botPermissionLabel(permission: string): string {
   if (permission === "web") return "Search the web and read public pages";
   if (permission === "voice") return "Join voice channels and play sound and pictures in calls";
   if (permission === "spawn") return "Create helper bots";
+  if (permission === "run:code") return "Start code channels' run configurations on its host's computer (ones its member approved there)";
   if (permission === "write:git") return "Commit and pull in its host's local git copy (pushing needs a member's button)";
   if (permission.startsWith("write:")) return `Change ${permission.slice(6)} data as the bot`;
   return `Read ${permission.slice(5)} data`;

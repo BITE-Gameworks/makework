@@ -492,3 +492,14 @@ instead of linking, so `channel/name` can be typed out by completion. Not before
 object of an objects channel is an export drawn as its card, live, with images from the source channel's content (the
 link context carries `files`). Rejected: a per-object "exported" switch like design's (objects are small and always
 worth showing).
+
+## 0052 Atlases draw their layers, and whoever changes a layer resizes them
+
+An atlas is a frame with `props.atlas` listing the layers it shows; the canvas and the export draw those layers again
+where the packing puts them (`design/atlas.ts`), never stored copies, so a layer changed is changed in every atlas at
+once. Unlike instances (ADR 0020) nothing in an atlas is edited on its own, so no row-based feature needs the drawn
+copies. Its size is stored like any frame's: the member whose change moves, resizes or removes a layer in it puts the
+atlas's new size into the same change (`withAtlases`, `design/editor.ts`), so undo restores both and nobody else writes
+it. Animations cut their frames from the exported image of the layer, so a sheet imported as an image and an atlas play
+the same way. Rejected: copying the layers into the atlas (a second set of rows to keep in step); computing the size
+on every member (each would write it).
