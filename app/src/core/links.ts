@@ -9,6 +9,7 @@ import { account } from "./account";
 import { assignableMembers, member, memberList, myId } from "./members";
 import { openChannel, openInNewTab } from "./navigation";
 import { findCategory, findChannel, workspaceApi, workspaces, type Channel } from "./workspaces";
+import { channelFiles } from "../plugins/channelFiles";
 import { exportProviderFor, linkProviderFor } from "../plugins/registry";
 import type { LinkContext, LinkInfo, LinkResult, LinkTarget } from "../plugins/types";
 import type { MenuEntry } from "../ui/contextMenu";
@@ -76,6 +77,7 @@ export function linkContext(workspaceId: string, channel: Channel): LinkContext 
     user: { username: account()?.username ?? "", displayName: account()?.displayName ?? "" },
     users: { me: () => myId(workspaceId), get: (id) => member(workspaceId, id), list: () => memberList(workspaceId), assignable: () => assignableMembers(workspaceId) },
     api: workspaceApi(workspaceId).plugin(channel.type),
+    files: channelFiles(workspaceId, channel.id),
   };
 }
 
@@ -141,13 +143,14 @@ export interface SearchHit extends LinkResult {
 }
 
 // Channels and objects on a workspace whose names match, for the link picker. "tasks/fix" searches the
-// channels matching "tasks" for objects matching "fix".
-export async function searchLinks(workspaceId: string, query: string, limit = 12): Promise<SearchHit[]> {
+// channels matching "tasks" for objects matching "fix". With `exportsOnly` it finds exports, and channels that have them.
+export async function searchLinks(workspaceId: string, query: string, limit = 12, exportsOnly = false): Promise<SearchHit[]> {
   const server = workspaces.byId[workspaceId];
   if (!server) return [];
   const q = query.trim().toLowerCase();
   const where = (c: Channel) => `${findCategory(workspaceId, c.categoryId)?.name ?? ""}/${c.name}`;
-  const channels: SearchHit[] = server.channels
+  const listed = exportsOnly ? server.channels.filter((c) => exportProviderFor(c.type)) : server.channels;
+  const channels: SearchHit[] = listed
     .filter((c) => !q || where(c).toLowerCase().includes(q))
     .map((c) => ({
       kind: "channel", id: c.id, title: c.name, detail: channelType(c.type).label, icon: channelType(c.type).icon,
@@ -157,11 +160,11 @@ export async function searchLinks(workspaceId: string, query: string, limit = 12
   const slash = q.lastIndexOf("/");
   const scope = slash < 0 ? "" : q.slice(0, slash);
   const term = slash < 0 ? q : q.slice(slash + 1);
-  const scoped = server.channels.filter((c) => !scope || where(c).toLowerCase().includes(scope));
+  const scoped = listed.filter((c) => !scope || where(c).toLowerCase().includes(scope));
   const objects = await Promise.all(scoped.map(async (c) => {
     const provider = linkProviderFor(c.type);
     const context = linkContext(workspaceId, c);
-    const links = provider?.search
+    const links = provider?.search && !exportsOnly
       ? await provider.search(term, context).catch(() => [])
       : [];
     const exports = await exportProviderFor(c.type)?.list(context).catch(() => []) ?? [];

@@ -146,11 +146,13 @@
   font-family: var(--mw-font-emoji);
 }
 
+/* Images (and export embeds) written on one line sit side by side and wrap; a newline puts them on rows of their own. */
 .md-image {
-  display: block;
+  display: inline-block;
+  vertical-align: top;
   max-width: 100%;
   max-height: 70vh;
-  margin: 4px 0;
+  margin: 4px 4px 4px 0;
 }
 
 .md-image-ask,

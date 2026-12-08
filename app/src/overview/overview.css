@@ -404,3 +404,14 @@
   border-color: var(--mw-accent);
   cursor: grabbing;
 }
+
+.overview-free {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.overview-free > .mw-button {
+  align-self: flex-start;
+}

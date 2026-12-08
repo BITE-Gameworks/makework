@@ -557,7 +557,7 @@ function TagRow(props: { tag: Tag; actions: TaskActions }) {
       </div>
       <Collapse open={picking()}>
         <div class="tasks-tag-swatches">
-          <ColorSwatches colors={tagColors} label={`Color of #${props.tag.name}`} value={props.tag.color} small custom
+          <ColorSwatches colors={tagColors} label={`Color of #${props.tag.name}`} value={props.tag.color} small
             onPick={(color) => color !== props.tag.color && void props.actions.editTag(props.tag, { ...props.tag, color })} />
         </div>
       </Collapse>

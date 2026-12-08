@@ -47,9 +47,12 @@ export default function FieldsEditor(props: {
       <div class="objects-type-head">
         <div class="objects-type-title">
           <span class="objects-icon-pick">
-            <button type="button" class="icon-button mw-box objects-icon-button" aria-label="Type icon" title="Type icon" aria-expanded={picking()}
-              disabled={props.disabled} onClick={() => setPicking(!picking())}>
-              <TypeMark type={props.type} size={18} />
+            <button type="button" class="icon-button mw-box objects-icon-button" classList={{ empty: !props.type.iconSvg }}
+              aria-label={props.type.iconSvg ? "Change icon" : "Set icon"} title={props.type.iconSvg ? "Change icon" : "Set icon"}
+              aria-expanded={picking()} disabled={props.disabled} onClick={() => setPicking(!picking())}>
+              <Show when={props.type.iconSvg} fallback={<Icon name="emoji" size={18} />}>
+                <TypeMark type={props.type} size={18} />
+              </Show>
             </button>
             <Popover open={picking()} onClose={() => setPicking(false)} label="Type icon" placement="below">
               <div class="objects-icon-popover">
@@ -66,13 +69,17 @@ export default function FieldsEditor(props: {
             onChange={(e) => e.currentTarget.value.trim() && props.typeActions.rename(props.type, e.currentTarget.value.trim())}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         </div>
-        <ColorSwatches colors={typeColors} label="Type color" none small disabled={props.disabled} value={props.type.color}
-          onPick={(color) => props.typeActions.color(props.type, color)} />
+        <div class="objects-type-colors">
+          <ColorSwatches colors={typeColors} label="Type color" none small disabled={props.disabled} value={props.type.color}
+            onPick={(color) => props.typeActions.color(props.type, color)} />
+          <Show when={!props.disabled}>
+            <button type="button" class="mw-button mw-box objects-type-delete" classList={{ confirming: confirming() }} aria-expanded={confirming()}
+              onClick={() => setConfirming(!confirming())}>
+              <Icon name="delete" /> Delete type
+            </button>
+          </Show>
+        </div>
         <Show when={!props.disabled}>
-          <button type="button" class="mw-button mw-box objects-type-delete" classList={{ confirming: confirming() }} aria-expanded={confirming()}
-            onClick={() => setConfirming(!confirming())}>
-            <Icon name="delete" /> Delete type
-          </button>
           <ConfirmPrompt open={confirming()} confirmLabel="Delete type"
             question={`Delete "${props.type.name}" with its ${props.count} ${props.count === 1 ? "object" : "objects"}? Links to them are removed too.`}
             onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); props.typeActions.remove(props.type); }} />

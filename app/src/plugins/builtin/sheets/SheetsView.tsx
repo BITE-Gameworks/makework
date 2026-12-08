@@ -863,7 +863,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   <strong>Text color</strong>
                   <ColorSwatches colors={tagColors} value={shownStyle().color ?? ""}
                     onPick={(color) => { void formatSelection({ color: color || undefined }); setColorOpen(null); }}
-                    label="Text color" none custom small disabled={!canEditSheet()} />
+                    label="Text color" none small disabled={!canEditSheet()} />
                 </div>
               </Popover>
             </div>
@@ -877,7 +877,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   <strong>Cell background</strong>
                   <ColorSwatches colors={tagColors} value={shownStyle().background ?? ""}
                     onPick={(color) => { void formatSelection({ background: color || undefined }); setColorOpen(null); }}
-                    label="Cell background" none custom small disabled={!canEditSheet()} />
+                    label="Cell background" none small disabled={!canEditSheet()} />
                 </div>
               </Popover>
             </div>

@@ -112,6 +112,9 @@ export interface ChannelContext {
   closeSidePanel(): void;
   // Opens a file in the best installed viewer, full window.
   openFile(file: FileContext): void;
+  // Files kept in the channel's content: rows point at them by their url (an mwc: ref), and members fetch what the
+  // channel's rows point at. Missing in sandboxed views.
+  files?: ChannelFiles;
   // The object a link pointed at when it opened this channel (a new object each time a link is followed).
   target(): LinkTarget | null;
   // A makework:// link to this channel, or to an object in it.
@@ -197,7 +200,7 @@ export interface LinkInfo {
 export interface LinkResult extends LinkTarget, LinkInfo {}
 
 // What a link provider gets: the channel the object lives in.
-export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api">;
+export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api" | "files">;
 
 // Lets links point at objects in a channel type's channels: names them and finds them for the link picker.
 export interface LinkProvider {
@@ -271,6 +274,25 @@ export interface FileContext {
   // More buttons in the viewer's header (Start a watch party).
   actions?: { label: string; icon: string; run: () => void }[];
 }
+export interface StoredFile {
+  url: string;
+  name: string;
+  mime: string;
+  size: number;
+  // A small preview of an image (data URL), for members who don't have the content yet.
+  thumb: string | null;
+}
+
+export interface ChannelFiles {
+  // Copies the file into this device's content store, with its progress shown, and hands it to `post`, which writes
+  // its url into the plugin's rows. Null when the user cancelled.
+  upload<T>(file: File, post: (stored: StoredFile) => Promise<T>): Promise<T | null>;
+  // A URL to show the content from, reactive; null while it isn't on this device (asking for it fetches it).
+  src(url: string): string | null;
+  // Opens it in the full-window viewer, fetched first if needed.
+  open(file: Omit<StoredFile, "thumb">): void;
+}
+
 export type FileViewer = (element: HTMLElement, file: FileContext) => void | (() => void);
 
 // A channel in the workspace's readable folder on disk (desktop): content files by hash and generated text files, by

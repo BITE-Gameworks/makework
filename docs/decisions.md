@@ -471,3 +471,24 @@ ships a package is updated in the workspace by the first member with "Manage plu
 since an update can only add, this never breaks the workspace's data, and nobody has to find the package file.
 Rejected: a new plugin id per schema change (channels would have to move their data), and versioned schemas that
 apply per commit (more state in every replay for no gain while columns are only added).
+
+## 0050 Object files live in the channel's content; freeing space is per device
+
+A File field of an objects channel holds `{ url, name, mime, size, thumb }`: the file itself is content (an mwc: ref),
+uploaded through the channel context's `files`, so it moves between members and nodes like any channel file and the
+signed rows stay small; the export writes the file's name. Images show as images, from the stored preview until the
+content is here. Files dragged in from outside the app go into a File field, or become new objects of the type shown.
+Old watch parties and synced channels can hold gigabytes on a device with no item there to delete, so the Overview's
+stats offer "Free ... on this device" per channel: the files become pointers again (`ContentSync.free`, saved so they
+are not fetched back on the next start) until opened, own uploads included, with a warning for files no node keeps.
+Deleting for everyone stays with each channel's own Delete. Rejected: files as blobs in the rows (every member and
+node would carry them in the history forever).
+
+## 0051 Exports have their own picker, and every object is one
+
+`#` links anything; `$` finds only exports and embeds the pick, so showing a design frame or an object in a page needs
+no editing of the link (a hand-changed `/node/` link stays a chip without the `!`). Tab completes the word being typed
+instead of linking, so `channel/name` can be typed out by completion. Not before a digit, so prices stay text. Every
+object of an objects channel is an export drawn as its card, live, with images from the source channel's content (the
+link context carries `files`). Rejected: a per-object "exported" switch like design's (objects are small and always
+worth showing).

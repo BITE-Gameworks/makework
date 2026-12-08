@@ -1,6 +1,6 @@
 import { Show, onCleanup, onMount, createSignal } from "solid-js";
-import { findChannel, findCategory } from "../core/workspaces";
-import { linkContext, linkUrl, openLink, parseLink } from "../core/links";
+import { findChannel } from "../core/workspaces";
+import { linkContext, linkUrl, openLink, parseLink, resolveLink } from "../core/links";
 import { exportProviderFor } from "../plugins/registry";
 import { Icon } from "../theme/icons";
 import LinkChip from "./LinkChip";
@@ -77,15 +77,14 @@ export default function ExportEmbed(props: { url: string; label: string }) {
   });
   onCleanup(unmountPreview);
 
+  const exported = () => resolveLink(props.url)();
+  // The channel the export comes from, named with the export: "design/house".
   const source = () => {
     const r = ref();
     const c = channel();
     if (!r || !c) return null;
-    const category = findCategory(r.workspaceId, c.categoryId)?.name;
-    return {
-      url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId }),
-      label: `${category ? `${category} / ` : ""}${c.name}`,
-    };
+    const name = exported() && !exported()!.missing ? exported()!.title : props.label || "Export";
+    return { url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId }), title: `${c.name}/${name}` };
   };
 
   return (
@@ -100,8 +99,9 @@ export default function ExportEmbed(props: { url: string; label: string }) {
         </Show>
       </div>
       <figcaption>
-        <Icon name="image" /> {props.label || "Export"}
-        <Show when={source()}>{(s) => <LinkChip url={s().url} label={s().label} />}</Show>
+        <Show when={source()} fallback={<><Icon name="image" /> {props.label || "Export"}</>}>
+          {(s) => <LinkChip url={s().url} title={s().title} />}
+        </Show>
       </figcaption>
       <a class="mw-export-embed-open" href={source()?.url ?? "#"} aria-label="Open source channel"
         onClick={(e) => {

@@ -23,6 +23,7 @@ import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
 import { linkUrl, openLink } from "../core/links";
+import { channelFiles } from "./channelFiles";
 import { openContextMenu } from "../ui/contextMenu";
 import { userMenu } from "../shell/userMenu";
 import { playSound } from "../theme/sounds";
@@ -141,6 +142,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     };
   };
 
+  const files = channelFiles(props.workspaceId, props.channel.id);
+
   const context = (): ChannelContext => {
     const workspace = { id: props.workspaceId, name: workspaces.byId[props.workspaceId]?.info.name ?? props.workspaceId };
     return {
@@ -160,6 +163,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     isSidePanelOpen: (key) => sidePanelShowing(panelKey(key)),
     closeSidePanel: () => setSidePanel(null),
     openFile,
+    files,
     target: () => {
       const here = current();
       return here?.workspaceId === props.workspaceId && here.channelId === props.channel.id ? here.target ?? null : null;

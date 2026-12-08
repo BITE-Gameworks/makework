@@ -8,7 +8,7 @@ import manifest from "../../../../src/plugins/builtin/objects/manifest.json";
 import {
   addField, addObject, addType, deleteObjects, duplicateObject, loadCatalog, readWith, setField, setLinks, setValues,
 } from "../../../../src/plugins/builtin/objects/data";
-import { exportText, objectMatcher, tables } from "../../../../src/plugins/builtin/objects/model";
+import { exportText, objectMatcher, objectSorter, tables } from "../../../../src/plugins/builtin/objects/model";
 
 // Enough of JSON5 for what the export writes: bare keys and trailing commas.
 const parseJson5 = (text: string) =>
@@ -56,6 +56,26 @@ describe("objects data", () => {
     expect(JSON.parse(exportText(await loadCatalog(readWith(api), 1), "json")).Item[copy.key].upgrades).toEqual(["fire_rune"]);
     await deleteObjects(api, [rune.id]);
     expect(await api.read(tables.links)).toEqual([]);
+  });
+
+  it("keeps files as content refs, exports their names, and orders by any column", async () => {
+    const api = setup();
+    const card = (await addType(api, 1, "Card")).id;
+    const art = (await addField(api, card, "art", "file")).id;
+    const cost = (await addField(api, card, "cost", "number")).id;
+    const imp = await addObject(api, card, "Imp");
+    const dragon = await addObject(api, card, "Dragon");
+    const url = `mwc:${"a".repeat(64)}`;
+    await setValues(api, imp.id, { [art]: { url, name: "imp.png", mime: "image/png", size: 10, thumb: null }, [cost]: 3 });
+    await setValues(api, dragon.id, { [cost]: 1 });
+    await expect(setValues(api, dragon.id, { [art]: "not a file" })).rejects.toThrow("must be a file");
+
+    const catalog = await loadCatalog(readWith(api), 1);
+    expect(catalog.objects.find((o) => o.id === imp.id)!.values[art]).toMatchObject({ url, name: "imp.png" });
+    expect(parseJson5(exportText(catalog, "json5")).Card).toMatchObject({ imp: { art: "imp.png" }, dragon: { art: null } });
+    expect(catalog.objects.filter(objectMatcher(catalog, "imp.png")).map((o) => o.name)).toEqual(["Imp"]);
+    expect([...catalog.objects].sort(objectSorter(catalog, cost, false)).map((o) => o.name)).toEqual(["Dragon", "Imp"]);
+    expect([...catalog.objects].sort(objectSorter(catalog, "name", true)).map((o) => o.name)).toEqual(["Imp", "Dragon"]);
   });
 
   it("makes the same changes one at a time where the app has no batch", async () => {

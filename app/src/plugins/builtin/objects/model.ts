@@ -3,7 +3,7 @@ import type { ApiValue } from "../../../api/types";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { compareText } from "../../../core/text";
 
-export const fieldKinds = ["text", "longtext", "number", "bool", "choice", "link", "links"] as const;
+export const fieldKinds = ["text", "longtext", "number", "bool", "choice", "link", "links", "file"] as const;
 export type FieldKind = typeof fieldKinds[number];
 export type ExportFormat = "json5" | "json";
 
@@ -20,6 +20,22 @@ export const tables = {
 
 export const isLinkKind = (kind: unknown) => kind === "link" || kind === "links";
 
+// A file kept in the channel's content: `url` is its mwc: ref, `thumb` a small preview of an image (a data URL), shown
+// while the content isn't on this device.
+export interface FileRef {
+  url: string;
+  name: string;
+  mime: string;
+  size: number;
+  thumb?: string | null;
+}
+
+export type Value = string | number | boolean | FileRef;
+
+export const isFileRef = (value: unknown): value is FileRef =>
+  !!value && typeof value === "object" && typeof (value as FileRef).url === "string" && /^mwc:[a-f0-9]{64}$/.test((value as FileRef).url);
+export const isImage = (file: FileRef) => file.mime.startsWith("image/");
+
 // A key an exported object goes by: lowercase letters, digits and underscores, from its name.
 export function keyFrom(name: string): string {
   const key = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -28,8 +44,13 @@ export function keyFrom(name: string): string {
 
 // A stored value as a field of this kind shows it, or undefined when it doesn't fit (a field changed kind after the
 // value was set; the value stays, so changing the kind back brings it back).
-export function convertValue(value: unknown, kind: FieldKind): string | number | boolean | undefined {
+export function convertValue(value: unknown, kind: FieldKind): Value | undefined {
   if (value === null || value === undefined) return undefined;
+  if (kind === "file") return isFileRef(value) ? {
+    url: value.url, name: decodeEmoji(String(value.name ?? "file")), mime: String(value.mime ?? ""), size: Number(value.size) || 0,
+    thumb: typeof value.thumb === "string" && value.thumb.startsWith("data:image/") ? value.thumb : null,
+  } : undefined;
+  if (typeof value === "object") return undefined;
   if (kind === "number") {
     if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
     if (typeof value === "boolean") return Number(value);
@@ -85,7 +106,7 @@ export interface DataObject {
   createdAt: string;
   updatedAt: string;
   // By field id.
-  values: Record<number, string | number | boolean>;
+  values: Record<number, Value>;
   links: Record<number, number[]>;
 }
 
@@ -107,7 +128,7 @@ export interface CatalogRows {
 }
 
 export const kindLabels: Record<FieldKind, string> = {
-  text: "Text", longtext: "Long text", number: "Number", bool: "Yes or no", choice: "Choice", link: "Link", links: "Links",
+  text: "Text", longtext: "Long text", number: "Number", bool: "Yes or no", choice: "Choice", link: "Link", links: "Links", file: "File",
 };
 
 const parsed = <T>(value: ApiValue | undefined, fallback: T): T => {
@@ -156,7 +177,7 @@ export function catalogFrom(rows: CatalogRows): Catalog {
 export const fieldsOf = (catalog: Catalog, typeId: number) => catalog.fields.filter((f) => f.typeId === typeId);
 
 // The value an object shows and exports for a field: its own, else the field's default, else the kind's.
-export function valueOf(object: DataObject, field: Field): string | number | boolean {
+export function valueOf(object: DataObject, field: Field): Value {
   const own = object.values[field.id];
   if (own !== undefined) return own;
   if (field.config.default !== undefined) return field.config.default;
@@ -199,7 +220,9 @@ export function exportTree(catalog: Catalog, typeIds?: number[]): Record<string,
       const out: Record<string, unknown> = { name: object.name };
       for (const field of fields) {
         const linked = (object.links[field.id] ?? []).map((id) => keys.get(id)).filter((k) => k !== undefined);
-        out[field.name] = field.kind === "links" ? linked : field.kind === "link" ? linked[0] ?? null : valueOf(object, field);
+        const value = valueOf(object, field);
+        out[field.name] = field.kind === "links" ? linked : field.kind === "link" ? linked[0] ?? null
+          : field.kind === "file" ? (isFileRef(value) ? value.name : null) : value;
       }
       objects[object.key] = out;
     }
@@ -256,7 +279,7 @@ export function objectMatcher(catalog: Catalog, query: string): (object: DataObj
   const names = new Map(catalog.objects.map((o) => [o.id, o]));
   const shown = (object: DataObject, field: Field): unknown[] => field.kind === "link" || field.kind === "links"
     ? (object.links[field.id] ?? []).flatMap((id) => [names.get(id)?.name ?? "", names.get(id)?.key ?? ""])
-    : [valueOf(object, field)];
+    : [textOf(valueOf(object, field))];
   return (object) => tests.every((word) => {
     const own = fields.get(object.typeId) ?? [];
     const match = condition.exec(word);
@@ -276,6 +299,32 @@ export function objectMatcher(catalog: Catalog, query: string): (object: DataObj
   });
 }
 
+// A value as text: a file by its name.
+export const textOf = (value: Value): string | number | boolean => (isFileRef(value) ? value.name : value);
+
+// Orders objects by a column of the list: name, type, key or a field (by id); links by the names they point at.
+export type SortColumn = "name" | "type" | "key" | number;
+export function objectSorter(catalog: Catalog, column: SortColumn, descending: boolean): (a: DataObject, b: DataObject) => number {
+  const types = new Map(catalog.types.map((t) => [t.id, t.name]));
+  const names = new Map(catalog.objects.map((o) => [o.id, o.name]));
+  const field = typeof column === "number" ? catalog.fields.find((f) => f.id === column) : undefined;
+  const key = (o: DataObject): string | number | boolean => {
+    if (column === "name") return o.name;
+    if (column === "type") return types.get(o.typeId) ?? "";
+    if (column === "key") return o.key;
+    if (!field || field.typeId !== o.typeId) return "";
+    if (isLinkKind(field.kind)) return (o.links[field.id] ?? []).map((id) => names.get(id) ?? "").join(", ");
+    return textOf(valueOf(o, field));
+  };
+  const sign = descending ? -1 : 1;
+  return (a, b) => {
+    const x = key(a), y = key(b);
+    const order = typeof x === "number" && typeof y === "number" ? x - y
+      : typeof x === "boolean" && typeof y === "boolean" ? Number(x) - Number(y) : compareText(String(x), String(y));
+    return order * sign || compareText(a.name, b.name) || a.id - b.id;
+  };
+}
+
 // Objects that link to this one, with the field they link through.
 export function backlinks(catalog: Catalog, objectId: number): { object: DataObject; field: Field }[] {
   const fields = new Map(catalog.fields.map((f) => [f.id, f]));
@@ -285,4 +334,9 @@ export function backlinks(catalog: Catalog, objectId: number): { object: DataObj
       const field = fields.get(Number(fieldId));
       return field ? [{ object, field }] : [];
     }));
+}
+
+// Every object is an export, drawn as its card.
+export function objectExports(catalog: Catalog): { id: number; name: string; kinds: "image"[] }[] {
+  return catalog.objects.map((o) => ({ id: o.id, name: o.name, kinds: ["image"] }));
 }

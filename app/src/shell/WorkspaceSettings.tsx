@@ -421,7 +421,7 @@ function Overview(props: { workspaceId: string }) {
       </label>
       <div class="account-field">
         <span>Color</span>
-        <ColorSwatches colors={avatarColors} label="Color" none custom value={info()?.color ?? ""} disabled={!allowed()} onPick={(color) => void save({ color })} />
+        <ColorSwatches colors={avatarColors} label="Color" none value={info()?.color ?? ""} disabled={!allowed()} onPick={(color) => void save({ color })} />
       </div>
       <label class="account-field">
         <span>Welcome channel</span>
@@ -680,7 +680,7 @@ function RoleEditor(props: {
         </label>
         <div class="account-field">
           <span>Color</span>
-          <ColorSwatches colors={avatarColors} label="Role color" none custom value={String(props.role.color ?? "")} disabled={!props.editable} onPick={(color) => void edit({ color })} />
+          <ColorSwatches colors={avatarColors} label="Role color" none value={String(props.role.color ?? "")} disabled={!props.editable} onPick={(color) => void edit({ color })} />
         </div>
         <label class="role-check">
           <input type="checkbox" checked={!!props.role.mentionable} disabled={!props.editable}

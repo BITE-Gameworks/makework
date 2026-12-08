@@ -9,18 +9,25 @@ import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { createProgressive } from "../../../ui/progressive";
 import ResizeHandle from "../../../ui/ResizeHandle";
+import Select from "../../../ui/Select";
 import type { ChannelContext, MenuEntry } from "../../types";
 import {
   addField, addObject, addType, createCatalog, deleteField, deleteObjects, deleteType, duplicateObject, setField, setFormat,
   setLinks, setObject, setType, setValues,
 } from "./data";
 import TypeMark from "./TypeMark";
+import { hasOutsideFiles } from "./FileValue";
 import FieldsEditor, { type FieldActions, type TypeActions } from "./FieldsEditor";
 import {
-  exportText, fieldsOf, isLinkKind, objectMatcher, type DataObject, type ExportFormat, type Field, type ObjectType,
+  exportText, fieldsOf, isFileRef, isLinkKind, objectMatcher, objectSorter, type DataObject, type ExportFormat,
+  type Field, type ObjectType, type SortColumn,
 } from "./model";
+import ObjectCard from "./ObjectCard";
 import ObjectEditor, { type ObjectActions } from "./ObjectEditor";
-import { detailWidth, lastType, rememberType, saveDetailWidth, saveTypesWidth, setDetailWidth, setTypesWidth, typesWidth } from "./panels";
+import {
+  detailWidth, lastLayout, lastSort, lastType, rememberLayout, rememberSort, rememberType, saveDetailWidth, saveTypesWidth, setDetailWidth,
+  setTypesWidth, typesWidth, type ObjectsLayout, type SortBy,
+} from "./panels";
 import ValueInput from "./ValueInput";
 import "../views.css";
 import "./objects.css";
@@ -28,6 +35,10 @@ import "./objects.css";
 // Table columns past these many fields are left to the object's panel.
 const maxColumns = 12;
 const formatLabels: Record<ExportFormat, string> = { json5: "JSON5", json: "JSON" };
+const layoutOptions = [
+  { value: "list" as const, label: "List", icon: "view-list" },
+  { value: "cards" as const, label: "Cards", icon: "view-grid" },
+];
 
 // Types of objects on the left, the objects of the chosen type as a table, and the chosen object (or the type's fields)
 // on the right.
@@ -49,6 +60,12 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const [error, setError] = createSignal("");
   // The object whose panel asks whether to delete it.
   const [deleting, setDeleting] = createSignal<number | null>(null);
+  const [layout, setLayout] = createSignal<ObjectsLayout>(lastLayout(place));
+  const [sort, setSort] = createSignal<SortBy>(lastSort(place));
+  // Where files dragged in from outside would land: an object, or the list (new objects).
+  const [dropTarget, setDropTarget] = createSignal<number | "list" | null>(null);
+  createEffect(on(layout, (l) => rememberLayout(place, l), { defer: true }));
+  createEffect(on(sort, (by) => rememberSort(place, by), { defer: true }));
 
   const type = createMemo(() => data().types.find((t) => t.id === typeId()) ?? null);
   createEffect(() => {
@@ -63,9 +80,23 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     return map;
   });
   const matches = createMemo(() => objectMatcher(data(), query()));
-  const listed = createMemo(() => data().objects.filter((o) => (typeId() === null || o.typeId === typeId()) && matches()(o)));
+  const listed = createMemo(() => {
+    const found = data().objects.filter((o) => (typeId() === null || o.typeId === typeId()) && matches()(o));
+    const by = sort();
+    return by ? found.sort(objectSorter(data(), by.column, by.descending)) : found;
+  });
   const list = createProgressive(listed, { from: "start", first: 60, key: typeId });
   const columns = createMemo(() => (type() ? fieldsOf(data(), type()!.id).slice(0, maxColumns) : []));
+  // A field's order is dropped once its type isn't shown.
+  createEffect(() => {
+    const column = sort()?.column;
+    if (catalog.loaded && typeof column === "number" && !columns().some((f) => f.id === column)) setSort(null);
+  });
+  // Ascending, then descending, then the plain order.
+  const sortBy = (column: SortColumn) => {
+    const by = sort();
+    setSort(by?.column !== column ? { column, descending: false } : by.descending ? null : { column, descending: true });
+  };
   const typeName = (id: number) => data().types.find((t) => t.id === id)?.name ?? "";
   const typeOf = (id: number) => data().types.find((t) => t.id === id);
 
@@ -254,6 +285,61 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     void run(deleteObjects(api, [id]).then(() => { if (selectedId() === id) setSelectedId(null); }));
   };
 
+  // ---- files dragged in from outside the app: kept in the channel's content, in an object's File fields, or as new
+  // objects of the type shown
+
+  const fileFields = (id: number) => fieldsOf(data(), id).filter((f) => f.kind === "file");
+  const store = (file: File) => ctx.files ? ctx.files.upload(file, async (stored) => stored) : Promise.resolve(null);
+
+  // Empty File fields first, one file each; with none empty, the first field takes the first file.
+  const dropOnObject = (object: DataObject, list: File[]) => {
+    const fields = fileFields(object.typeId);
+    if (!fields.length) return setError(`${typeName(object.typeId)} has no File field to keep files in.`);
+    const empty = fields.filter((f) => !isFileRef(object.values[f.id]));
+    const order = [...empty, ...fields.filter((f) => !empty.includes(f))];
+    void run((async () => {
+      for (const [at, file] of list.slice(0, Math.max(1, empty.length)).entries()) {
+        const stored = await store(file);
+        if (stored) objectActions.value(object, order[at], stored);
+      }
+    })());
+  };
+
+  const dropOnList = (list: File[]) => {
+    const t = type();
+    if (!t) return setError("Choose a type first: dropped files become objects of it.");
+    const field = fileFields(t.id)[0];
+    if (!field) return setError(`Give ${t.name} a File field to add files as objects.`);
+    void run((async () => {
+      for (const file of list) {
+        const stored = await store(file);
+        if (!stored) continue;
+        const { id } = await addObject(api, t.id, file.name.replace(/\.[^.]+$/, "") || file.name);
+        await setValues(api, id, { [field.id]: stored });
+      }
+    })());
+  };
+
+  const dropZone = (target: number | "list", drop: (list: File[]) => void) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!canEdit() || !ctx.files || !hasOutsideFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropTarget(target);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) setDropTarget(null);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!canEdit() || !ctx.files || !hasOutsideFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropTarget(null);
+      const list = [...(e.dataTransfer?.files ?? [])];
+      if (list.length) drop(list);
+    },
+  });
+
   const detailOpen = () => showFields() ? !!type() : !!selected();
 
   return (
@@ -275,6 +361,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
               <Icon name="settings" />
             </button>
           </Show>
+          <Select label="View" class="objects-layout" value={layout()} options={layoutOptions} onChange={setLayout} />
           <button class="icon-button" title="Export as JSON5 or JSON" aria-label="Export" disabled={!catalog.loaded} onClick={exportMenu}>
             <Icon name="download" />
           </button>
@@ -310,7 +397,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
           <ResizeHandle edge="right" label="Resize types" setWidth={setTypesWidth} save={saveTypesWidth} />
         </nav>
 
-        <main class="objects-main">
+        <main class="objects-main" classList={{ "drop-here": dropTarget() === "list" }} {...dropZone("list", dropOnList)}>
           <Show when={catalog.loaded && data().types.length === 0}>
             <div class="objects-empty mw-fade-in">
               <p>Make a type first, like Item, Enemy or Character, then give it fields and add objects of it.</p>
@@ -326,33 +413,45 @@ export default function ObjectsView(props: { context: ChannelContext }) {
               </form>
             </Show>
             <div class="objects-table-wrap mw-scroll-fade">
-              <table class="objects-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <Show when={!type()}><th>Type</th><th>Key</th></Show>
-                    <For each={columns()}>{(field) => <th classList={{ number: field.kind === "number" }}>{field.name}</th>}</For>
-                  </tr>
-                </thead>
-                <tbody>
-                  <For each={list.shown()}>
-                    {(object) => (
-                      <tr classList={{ selected: selectedId() === object.id && !showFields() }} onContextMenu={(e) => objectMenu(e, object)}>
-                        <td class="objects-name-cell">
-                          <button type="button" class="objects-open" onClick={() => open(object.id)}>{object.name}</button>
-                        </td>
-                        <Show when={!type()}>
-                          <td><TypeMark type={typeOf(object.typeId)} /> {typeName(object.typeId)}</td>
-                          <td class="objects-key">{object.key}</td>
-                        </Show>
-                        <For each={columns()}>
-                          {(field) => <TableCell field={field} object={object} />}
-                        </For>
+              <Switch>
+                <Match when={layout() === "list"}>
+                  <table class="objects-table">
+                    <thead>
+                      <tr>
+                        <SortHeader column="name" label="Name" />
+                        <Show when={!type()}><SortHeader column="type" label="Type" /><SortHeader column="key" label="Key" /></Show>
+                        <For each={columns()}>{(field) => <SortHeader column={field.id} label={field.name} number={field.kind === "number"} />}</For>
                       </tr>
-                    )}
-                  </For>
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody>
+                      <For each={list.shown()}>
+                        {(object) => (
+                          <tr classList={{ selected: selectedId() === object.id && !showFields(), "drop-here": dropTarget() === object.id }}
+                            onContextMenu={(e) => objectMenu(e, object)} {...dropZone(object.id, (files) => dropOnObject(object, files))}>
+                            <td class="objects-name-cell">
+                              <button type="button" class="objects-open" onClick={() => open(object.id)}>{object.name}</button>
+                            </td>
+                            <Show when={!type()}>
+                              <td><TypeMark type={typeOf(object.typeId)} /> {typeName(object.typeId)}</td>
+                              <td class="objects-key">{object.key}</td>
+                            </Show>
+                            <For each={columns()}>
+                              {(field) => <TableCell field={field} object={object} />}
+                            </For>
+                          </tr>
+                        )}
+                      </For>
+                    </tbody>
+                  </table>
+                </Match>
+                <Match when={layout() === "cards"}>
+                  <div class="objects-cards">
+                    <For each={list.shown()}>
+                      {(object) => <Card object={object} />}
+                    </For>
+                  </div>
+                </Match>
+              </Switch>
               <Show when={catalog.loaded && data().types.length > 0 && listed().length === 0}>
                 <p class="objects-hint objects-none">{query().trim() ? "Nothing matches." : type() ? `No ${type()!.name} yet.` : "No objects yet."}</p>
               </Show>
@@ -389,6 +488,30 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     </div>
   );
 
+  function SortHeader(header: { column: SortColumn; label: string; number?: boolean }) {
+    const by = () => (sort()?.column === header.column ? sort() : null);
+    return (
+      <th classList={{ number: header.number }} aria-sort={by() ? (by()!.descending ? "descending" : "ascending") : "none"}>
+        <button type="button" class="objects-sort" title={`Order by ${header.label}`} onClick={() => sortBy(header.column)}>
+          <span>{header.label}</span>
+          <span class="objects-sort-mark" classList={{ on: !!by() }} aria-hidden="true">
+            <Icon name={by()?.descending ? "sort-down" : "sort-up"} size={12} />
+          </span>
+        </button>
+      </th>
+    );
+  }
+
+  // An object as a card: its first image on top, then every field under its name.
+  function Card(card: { object: DataObject }) {
+    return (
+      <ObjectCard object={card.object} catalog={data()} files={ctx.files}
+        classList={{ selected: selectedId() === card.object.id && !showFields(), "drop-here": dropTarget() === card.object.id }}
+        onClick={() => open(card.object.id)} onContextMenu={(e) => objectMenu(e, card.object)}
+        {...dropZone(card.object.id, (files) => dropOnObject(card.object, files))} />
+    );
+  }
+
   function TableCell(cell: { field: Field; object: DataObject }) {
     return (
       <td classList={{ number: cell.field.kind === "number", longtext: cell.field.kind === "longtext" }}>
@@ -404,7 +527,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
         }>
           <ValueInput catalog={data()} object={cell.object} field={cell.field} disabled={!canEdit()} compact
             onValue={(value) => objectActions.value(cell.object, cell.field, value)}
-            onLinks={(targets) => objectActions.links(cell.object, cell.field, targets)} onOpen={open} />
+            onLinks={(targets) => objectActions.links(cell.object, cell.field, targets)} onOpen={open} files={ctx.files} />
         </Show>
       </td>
     );

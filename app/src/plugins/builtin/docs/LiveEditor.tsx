@@ -10,7 +10,7 @@ const conflictWindowMs = 5_000;
 const conflictNoticeMs = 10_000;
 
 // The markdown box of a docs page: everyone types into the same text, other members' carets show in their colors,
-// # (or Ctrl+K) inserts a link, pasted or dropped images are uploaded and inserted.
+// # (or Ctrl+K) inserts a link, $ an embedded export, pasted or dropped images are uploaded and inserted.
 export default function LiveEditor(props: {
   context: ChannelContext;
   page: PageText;
@@ -22,7 +22,7 @@ export default function LiveEditor(props: {
   let el!: HTMLTextAreaElement;
   const [scroll, setScroll] = createSignal(0);
   const [size, setSize] = createSignal(0);
-  const [picker, setPicker] = createSignal<{ at: { x: number; top: number; bottom: number }; query?: string; from: number } | null>(null);
+  const [picker, setPicker] = createSignal<{ at: { x: number; top: number; bottom: number }; query?: string; from: number; exportsOnly?: boolean } | null>(null);
   const [conflicts, setConflicts] = createSignal<number[]>([]);
   const recentEdits = new Map<number, number>();
   const conflictTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -84,13 +84,24 @@ export default function LiveEditor(props: {
     return others().map((o) => ({ ...o, point: caretPoint(el, o.at), who: ctx.users.get(o.userId) }));
   });
 
-  // # starts a link when it begins a word: the text after it searches channels and objects.
+  // # starts a link when it begins a word: the text after it searches channels and objects. $ searches exports only,
+  // unless a number follows (a price).
   const checkHash = () => {
     const before = el.value.slice(0, el.selectionStart);
-    const match = /(^|\s)#([^\s#]*)$/.exec(before);
-    if (!match) return setPicker(null);
-    const from = el.selectionStart - match[2].length - 1;
-    setPicker({ at: pointAt(from), query: match[2], from });
+    const match = /(^|\s)([#$])([^\s#$]*)$/.exec(before);
+    if (!match || (match[2] === "$" && /^\d/.test(match[3]))) return setPicker(null);
+    const from = el.selectionStart - match[3].length - 1;
+    setPicker({ at: pointAt(from), query: match[3], from, exportsOnly: match[2] === "$" });
+  };
+  const complete = (query: string) => {
+    const p = picker();
+    if (!p || p.query === undefined) return;
+    const text = `${p.exportsOnly ? "$" : "#"}${query}`;
+    props.page.replaceRange(p.from, el.selectionStart, text);
+    queueMicrotask(() => {
+      el.setSelectionRange(p.from + text.length, p.from + text.length);
+      checkHash();
+    });
   };
   const pointAt = (index: number) => {
     const p = caretPoint(el, index);
@@ -147,7 +158,7 @@ export default function LiveEditor(props: {
   return (
     <div class="docs-live">
       <textarea ref={(e) => { el = e; props.ref?.(e); }} class="docs-editor mw-input" spellcheck={true} disabled={props.disabled}
-        placeholder="Write markdown: # Heading, **bold**, - lists, | tables |, ```code```. Type # to link, paste or drop images."
+        placeholder="Write markdown: # Heading, **bold**, - lists, | tables |, ```code```. Type # to link, $ to embed an export, paste or drop images."
         onInput={() => {
           props.page.edit(el.value);
           share();
@@ -208,8 +219,8 @@ export default function LiveEditor(props: {
       </div>
       <Show when={picker()}>
         {(p) => (
-          <LinkPicker workspaceId={ctx.workspace.id} at={p().at} query={p().query} onPick={pick}
-            onClose={() => { setPicker(null); el.focus(); }} keys={(handler) => (pickerKeys = handler)} />
+          <LinkPicker workspaceId={ctx.workspace.id} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
+            onComplete={complete} onClose={() => { setPicker(null); el.focus(); }} keys={(handler) => (pickerKeys = handler)} />
         )}
       </Show>
     </div>

@@ -3,6 +3,7 @@ import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { loadCatalog, readWith } from "./data";
 import { objectsDisk } from "./disk";
+import { objectsExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { objectMatcher } from "./model";
 import ObjectsView from "./ObjectsView";
@@ -22,6 +23,7 @@ export const objectsCore: ClientPlugin = {
   channelViews: { objects: solidView(ObjectsView) },
   overview: { objects: objectsOverview },
   disk: { objects: objectsDisk },
+  exports: { objects: objectsExports },
   links: {
     objects: {
       async resolve(target, context) {

@@ -178,5 +178,19 @@ export function createSizes(workspaceId: string, active: () => boolean) {
     }
     return sizeOf(merged, all.onNodes);
   });
-  return { channels, workspace, measuring: () => !measured() };
+  // The channel's files on this device: their bytes, and how many of those no node reached now is known to keep (nodes
+  // can't be asked: null).
+  const local = (channelId: number): { hashes: string[]; bytes: number; unsure: number | null } => {
+    const all = measured();
+    const held = all?.held.get(channelId);
+    const out = { hashes: [] as string[], bytes: 0, unsure: all?.onNodes ? 0 : null as number | null };
+    for (const [hash, size] of held?.files ?? []) {
+      if (!isLocal(contentRef(hash))) continue;
+      out.hashes.push(hash);
+      out.bytes += size ?? 0;
+      if (out.unsure !== null && !all!.onNodes!.has(hash)) out.unsure += size ?? 0;
+    }
+    return out;
+  };
+  return { channels, workspace, local, refresh: () => refresh(0), measuring: () => !measured() };
 }

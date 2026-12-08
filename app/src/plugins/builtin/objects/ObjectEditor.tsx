@@ -38,12 +38,12 @@ export default function ObjectEditor(props: {
       <div class="objects-editor-fields">
         <For each={fields()} fallback={<p class="objects-hint">{type()?.name ?? "This type"} has no fields yet.</p>}>
           {(field) => (
-            <div class="objects-editor-field" classList={{ wide: field.kind === "longtext" || field.kind === "links" }}>
+            <div class="objects-editor-field" classList={{ wide: field.kind === "longtext" || field.kind === "links" || field.kind === "file" }}>
               <span class="objects-editor-label">{field.name}</span>
               <ValueInput catalog={props.catalog} object={props.object} field={field} disabled={props.disabled}
                 onValue={(value) => props.actions.value(props.object, field, value)}
                 onLinks={(targets) => props.actions.links(props.object, field, targets)}
-                onOpen={props.actions.open} />
+                onOpen={props.actions.open} files={props.context.files} />
             </div>
           )}
         </For>

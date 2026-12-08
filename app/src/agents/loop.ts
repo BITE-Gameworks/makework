@@ -129,7 +129,7 @@ export async function runTask(context: BotContext, options: TaskOptions): Promis
   // The one message of the task: the text, the operations it took and (after changes) an Undo button.
   const finish = async (text: string, keep: number[] = [options.leader?.id ?? options.askerId]) => {
     const steps = await Promise.all(lines.map((line) => withLinks(context, line)));
-    await context.post(options.channelId, `${await withLinks(context, text, keep)}${embeds.length ? `\n\n${embeds.join("\n")}` : ""}`, {
+    await context.post(options.channelId, `${await withLinks(context, text, keep)}${embeds.length ? `\n\n${embeds.join(" ")}` : ""}`, {
       ...target, ...(steps.length ? { steps } : {}),
       ...(options.role !== "helper" && changes ? { buttons: [{ label: "Undo this", command: "/undo" }] } : {}),
     });

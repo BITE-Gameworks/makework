@@ -1,7 +1,7 @@
 {
   "id": "makework.objects",
   "name": "Objects",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Typed objects with fields and links between them, exported as JSON5 or JSON: game data, characters, places.",
   "author": "MakeWork",
   "minApp": "1.0.0",

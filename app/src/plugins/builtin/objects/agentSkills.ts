@@ -40,6 +40,7 @@ async function applyValues(context: BotContext, catalog: Catalog, object: DataOb
     const raw = line.slice(at + 1).trim();
     const field = fields.find((f) => lower(f.name) === lower(name));
     if (!field) throw new Error(`${object.name} has no field '${name}'. Fields: ${fields.map((f) => f.name).join(", ") || "none"}.`);
+    if (field.kind === "file") throw new Error(`${field.name} holds a file, which only a member can add.`);
     if (isLinkKind(field.kind)) {
       const targets = raw ? raw.split(",").map((n) => objectOf(catalog, n.trim()).id) : [];
       await setLinks(api, object.id, field.id, targets);

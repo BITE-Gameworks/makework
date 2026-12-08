@@ -52,6 +52,10 @@ export class ContentLink implements ContentSync {
   private readonly fetches = new Map<string, Promise<boolean>>();
   // Downloads the user cancelled, kept a pointer until the item is opened or synced again (by mark key).
   private readonly skipped = new Map<string, string>();
+  // Content the user freed on this device (Overview): no longer kept here until opened again. Saved, so it isn't
+  // fetched again on the next start.
+  private readonly freedKey: string;
+  private readonly freed: Set<string>;
   // Content with a part on this device from an unfinished download, to delete once nothing wants it.
   private readonly partials = new Set<string>();
   // Content asked for through ensureContent, by how many requests are running.
@@ -100,6 +104,8 @@ export class ContentLink implements ContentSync {
     private readonly order: (peers: string[], hash: string) => string[] = (peers) => peers,
   ) {
     this.marks = readJson<SyncMark[]>(storageKey, []);
+    this.freedKey = `${storageKey}.freed`;
+    this.freed = new Set(readJson<string[]>(this.freedKey, []));
     const deliveriesKey = `${storageKey}.deliveries`;
     this.deliveries = new Deliveries({ read: () => readJson(deliveriesKey, {}), write: (entries) => writeJson(deliveriesKey, entries) });
     for (const hash of this.deliveries.pending(() => true)) this.waiting[1](hash, true);
@@ -248,6 +254,30 @@ export class ContentLink implements ContentSync {
   // Here or in another window of the app.
   sending(hash: string): number | undefined {
     return furthest(this.streams?.sendingProgress(hash), this.share.otherSend(this.workspaceId, hash)?.sending);
+  }
+
+  // Removes this device's copies; they stay pointers, fetched again when opened (`keep`). Own uploads included.
+  async free(hashes: Iterable<string>): Promise<void> {
+    const list = [...hashes];
+    for (const hash of list) this.freed.add(hash);
+    writeJson(this.freedKey, [...this.freed]);
+    this.marksChanged[1]((n) => n + 1);
+    const wanted = wantedEverywhere();
+    for (const hash of list) {
+      if (wanted.has(hash)) continue;
+      for (const link of links) link.streams?.cancel(hash);
+      this.streams?.stopSending(hash);
+      this.deliveries.delivered(hash);
+      this.waiting[1](hash, undefined);
+      this.reached[1](hash, undefined);
+      await deleteContent(hash);
+    }
+  }
+
+  keep(hash: string): void {
+    if (!this.freed.delete(hash)) return;
+    writeJson(this.freedKey, [...this.freed]);
+    this.schedule(true);
   }
 
   async cancelDownload(hash: string, mark: SyncMark): Promise<void> {
@@ -554,6 +584,7 @@ export class ContentLink implements ContentSync {
       if (Number(list.author_id) === this.userId || (file && hashes.has(file))) add(list.manifest);
     }
     for (const hash of this.skipped.keys()) hashes.delete(hash);
+    for (const hash of this.freed) hashes.delete(hash);
     // A workspace's installed plugins' packages and file references: everyone can install the plugin and open
     // its declared content without putting file bytes into the signed data.
     for (const plugin of this.rows("channels", "channels_plugins")) {

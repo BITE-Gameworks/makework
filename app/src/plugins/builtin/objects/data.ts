@@ -7,15 +7,18 @@ import { encodeEmoji } from "../../../markdown/emoji";
 import type { BatchOp } from "../../../system/declared";
 import { createLive } from "../../live";
 import {
-  catalogFrom, isLinkKind, keyFrom, tables, type Catalog, type ExportFormat, type FieldConfig, type FieldKind, fieldKinds,
+  catalogFrom, isFileRef, isLinkKind, keyFrom, tables, type Catalog, type ExportFormat, type FieldConfig, type FieldKind, fieldKinds,
+  type Value,
 } from "./model";
 
 type Row = Record<string, ApiValue>;
 export type Read = (table: string, where: Record<string, ApiValue>) => Promise<Row[]>;
-export type FieldValue = string | number | boolean | null;
+export type FieldValue = Value | null;
 
 const maxName = 100;
 const maxText = 100_000;
+// An image's preview kept with a file value (core/files.ts makes them about 240 px).
+const maxThumb = 60_000;
 const maxLinks = 1000;
 const validKey = /^[A-Za-z0-9_.-]{1,80}$/;
 // Every object has a name of its own, so no field may take it (exports put it beside the fields).
@@ -300,7 +303,13 @@ export async function deleteObjects(api: PluginClient, objectIds: number[]): Pro
 
 // ---- values and links
 
-function stored(field: Row, value: string | number | boolean): string {
+function stored(field: Row, value: Value): string {
+  if (field.kind === "file") {
+    if (!isFileRef(value)) throw new ShownError(`${field.name} must be a file.`);
+    const { url, name, mime, size, thumb } = value;
+    if (name.length > 255 || (thumb && thumb.length > maxThumb)) throw new ShownError(`${field.name} can't hold that file.`);
+    return JSON.stringify({ url, name: encodeEmoji(name), mime, size, thumb: thumb ?? null });
+  }
   if (field.kind === "number") {
     if (typeof value !== "number" || !Number.isFinite(value)) throw new ShownError(`${field.name} must be a number.`);
   } else if (field.kind === "bool") {

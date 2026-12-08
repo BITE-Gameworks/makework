@@ -3,8 +3,10 @@ import { Icon } from "../../../theme/icons";
 import { autoGrow } from "../../../ui/autoGrow";
 import Combobox from "../../../ui/Combobox";
 import Select from "../../../ui/Select";
+import type { ChannelFiles } from "../../types";
 import type { FieldValue } from "./data";
-import { valueOf, type Catalog, type DataObject, type Field } from "./model";
+import FileValue from "./FileValue";
+import { isFileRef, valueOf, type Catalog, type DataObject, type Field } from "./model";
 
 // One field of one object, edited in place: in a table cell (`compact`) or in the object's panel.
 export default function ValueInput(props: {
@@ -16,10 +18,15 @@ export default function ValueInput(props: {
   onValue: (value: FieldValue) => void;
   onLinks: (targets: number[]) => void;
   onOpen?: (objectId: number) => void;
+  files?: ChannelFiles;
 }) {
   const own = () => props.object.values[props.field.id];
   const shown = () => valueOf(props.object, props.field);
   const label = () => props.field.name;
+  const file = () => {
+    const value = shown();
+    return isFileRef(value) ? value : null;
+  };
   const commitText = (text: string) => {
     if (text === String(shown())) return;
     props.onValue(text === "" && props.field.config.default === undefined ? null : text);
@@ -51,6 +58,10 @@ export default function ValueInput(props: {
         <textarea class="mw-input mw-box objects-longtext" rows={1} aria-label={label()} disabled={props.disabled}
           ref={(el) => autoGrow(el, () => String(shown()))} value={String(shown())}
           onChange={(e) => commitText(e.currentTarget.value)} />
+      </Match>
+      <Match when={props.field.kind === "file"}>
+        <FileValue file={file()} files={props.files} label={label()} disabled={props.disabled}
+          compact={props.compact} onFile={(file) => props.onValue(file)} />
       </Match>
       <Match when={props.field.kind === "link" || props.field.kind === "links"}>
         <LinkInput {...props} />

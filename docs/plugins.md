@@ -124,6 +124,7 @@ export default {
   | `openSidePanel(title, mount)` | Opens the side panel; `mount(element)` works like a view and may return a cleanup. |
   | `closeSidePanel()` | |
   | `openFile(file)` | Opens a file in the best viewer. |
+  | `files` | Files kept in the channel's content (missing in sandboxed views): `upload(file, post)` stores a file and hands `post` its `{ url, name, mime, size, thumb }` to write into the plugin's rows; `src(url)` is a URL to show it (fetched when missing); `open(file)` opens it in the viewer. Members fetch what the channel's rows point at. |
   | `target()` | The object a followed link points at, `{ kind, id }`, or null. A new object each time a link is followed, so watch it and scroll to or open that object. |
   | `linkTo(target?)` | A `makework://` link to this channel, or to `{ kind, id }` in it. |
   | `openLink(url)` | Follows a `makework://` link. |
@@ -182,7 +183,10 @@ export default {
   ```
 
   `list` returns `{ id, name, kinds }` entries (`image`, `svg`, `table` or `text`). `render` mounts the requested
-  representation into an element; embeds are only mounted while visible. The link picker includes matching exports.
+  representation into an element; embeds are only mounted while visible. The link picker includes matching exports;
+  typed `$` it lists only exports (and the channels that have them, to narrow to one) and embeds the chosen one. In the
+  picker Tab completes the word being typed (`#des` Tab `/lay` Tab reads `#design/layer`) and Enter links. The
+  render context's `files` shows files of the source channel.
   `file` is optional and lets disk layouts or download actions materialize a selected format.
 
 - **Overview:** the workspace's Overview shows every channel as a card, joined to the channels it links to. A plugin says

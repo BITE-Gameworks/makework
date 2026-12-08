@@ -61,6 +61,15 @@ const objectsPackagePlugin: ClientPlugin = {
       };
     },
   },
+  exports: {
+    objects: {
+      ...objectsCore.exports!.objects,
+      render(id, kind, context, element) {
+        addStyle();
+        return objectsCore.exports!.objects.render(id, kind, context, element);
+      },
+    },
+  },
 };
 
 export default objectsPackagePlugin;

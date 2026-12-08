@@ -75,6 +75,8 @@ export function builtinPackages(define: Record<string, string>): Plugin {
       if (!/^[a-z]+$/.test(name)) this.error(`Unknown built-in package '${name}'.`);
       const { bytes, modules } = await packageOf(name, define);
       for (const module of modules) if (!module.startsWith("\0")) this.addWatchFile(module);
+      // Read into the package directly, not imported: watched too, so a new version rebuilds it while developing.
+      for (const file of ["manifest.json", "icon.svg"]) this.addWatchFile(join(builtinDir, name, file));
       if (serving) return `export default ${JSON.stringify(`data:application/zip;base64,${Buffer.from(bytes).toString("base64")}`)};`;
       const ref = this.emitFile({ type: "asset", name: `${name}.mwp`, source: bytes });
       return `export default import.meta.ROLLUP_FILE_URL_${ref};`;

@@ -148,6 +148,9 @@ export interface ContentSync {
   // The user cancelled content going out from here; its item and this device's copy stay. A send to a member ends. An
   // upload to a node (running, or waiting for one) is held back: no node gets it from here until `uploadToNode`.
   cancelSend?(hash: string): void;
+  // Removes this device's copies of content, kept as pointers until opened again (keep).
+  free?(hashes: Iterable<string>): Promise<void>;
+  keep?(hash: string): void;
   // Sends one of this device's files on to the nodes (a held back upload, or any own file); asks them about it at once.
   uploadToNode?(hash: string, size: number): void;
   // Whether that makes sense: nodes keep it whole, it isn't on its way or held back, and none is known to have it.
@@ -358,8 +361,13 @@ export function canUploadToNode(workspaceId: string, url: string | null | undefi
 }
 
 export async function ensureContent(workspaceId: string, hash: string): Promise<boolean> {
+  contentSync(workspaceId)?.keep?.(hash);
   if (await hasContent(hash)) return true;
   return contentSync(workspaceId)?.ensureContent?.(hash) ?? false;
+}
+
+export async function freeContent(workspaceId: string, hashes: Iterable<string>): Promise<void> {
+  await contentSync(workspaceId)?.free?.(hashes);
 }
 
 export function retainContent(workspaceId: string, hashes: Iterable<string>): () => void {
@@ -406,6 +414,7 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 // Syncs a ghost and resolves once it has arrived (true), or false when it stopped arriving or `signal` was aborted.
 export async function ensureLocal(workspaceId: string, mark: SyncMark, url: string, signal?: AbortSignal): Promise<boolean> {
   const hash = refHash(url);
+  if (hash) contentSync(workspaceId)?.keep?.(hash);
   if (hash && !(await hasContent(hash))) setSynced(workspaceId, mark, true);
   return whenLocal(workspaceId, url, undefined, signal);
 }

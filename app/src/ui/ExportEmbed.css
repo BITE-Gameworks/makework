@@ -1,17 +1,18 @@
+/* Inline, like markdown images: embeds on one line sit side by side. */
 .mw-export-embed {
-  display: block;
+  display: inline-block;
+  vertical-align: top;
   position: relative;
-  width: fit-content;
   max-width: 100%;
   overflow: hidden;
-  margin: var(--mw-margin) 0;
+  margin: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0;
 }
 
 .mw-export-embed-preview {
   display: grid;
   min-width: 12rem;
   min-height: 6rem;
-  place-items: center;
+  place-items: start;
   overflow: hidden;
 }
 

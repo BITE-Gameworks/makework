@@ -9,6 +9,7 @@ import { userMenu } from "../shell/userMenu";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import { openContextMenu } from "../ui/contextMenu";
+import ConfirmPrompt from "../ui/ConfirmPrompt";
 import InfoPanel, { InfoActions, InfoHeader, InfoSection } from "../ui/InfoPanel";
 import type { Summary } from "./data";
 import type { Size } from "./sizes";
@@ -30,6 +31,9 @@ export interface Subject {
   changed?: number;
   // How much it takes in bytes, "measuring" until known.
   size?: Size | "measuring";
+  // Its files on this device, which can be removed from here: `unsure` bytes of them no node is known to keep (null:
+  // no node reached to ask).
+  free?: { bytes: number; unsure: number | null; run: () => Promise<void> };
 }
 
 export type ShownStat = OverviewStat & { busy?: boolean };
@@ -107,6 +111,7 @@ export function SubjectPanel(props: {
                 </For>
               </dl>
             </Show>
+            <Show when={subject().free}>{(free) => <FreeSpace free={free()} />}</Show>
           </InfoSection>
 
           <InfoSection title="Members">
@@ -133,6 +138,37 @@ export function SubjectPanel(props: {
         </InfoPanel>
       )}
     </Show>
+  );
+}
+
+function FreeSpace(props: { free: NonNullable<Subject["free"]> }) {
+  const [asking, setAsking] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const risk = () => props.free.unsure === null
+    ? " No node is reached now, so it can't be checked that they are kept elsewhere."
+    : props.free.unsure > 0 ? ` ${formatBytes(props.free.unsure)} of them isn't on a node: if no other member has it, it is gone.` : "";
+  const run = async () => {
+    setAsking(false);
+    setBusy(true);
+    setError("");
+    try {
+      await props.free.run();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="overview-free">
+      <button class="mw-button mw-box" disabled={busy()} onClick={() => setAsking(true)}>
+        <Icon name="delete" /> {busy() ? "Freeing..." : `Free ${formatBytes(props.free.bytes)} on this device`}
+      </button>
+      <ConfirmPrompt open={asking()} confirmLabel="Free space" onConfirm={() => void run()} onCancel={() => setAsking(false)}
+        question={`Remove this channel's files (${formatBytes(props.free.bytes)}) from this device? They stay in the workspace and download again when opened.${risk()}`} />
+      <Show when={error()}><p class="warning">{error()}</p></Show>
+    </div>
   );
 }
 
