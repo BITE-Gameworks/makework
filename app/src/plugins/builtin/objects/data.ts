@@ -1,7 +1,7 @@
 // What members do in an objects channel, as plain table reads and writes. The tables are a declared plugin's
 // (manifest.json), which every member replays without running this code, so older apps keep them by installing the
 // plugin's package from the workspace; the checks here run on the device making the change.
-import { ApiRequestError, type PluginClient } from "../../../api/client";
+import { ApiRequestError, ShownError, type PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { encodeEmoji } from "../../../markdown/emoji";
 import type { BatchOp } from "../../../system/declared";
@@ -90,13 +90,13 @@ export const createCatalog = (api: PluginClient, channelId: number) =>
 
 async function one(api: PluginClient, table: string, id: number, what: string): Promise<Row> {
   const [row] = await api.read(table, { id });
-  if (!row) throw new Error(`That ${what} no longer exists.`);
+  if (!row) throw new ShownError(`That ${what} no longer exists.`);
   return row;
 }
 
 function name(value: string, what: string): string {
   const result = value.trim();
-  if (!result || result.length > maxName) throw new Error(`${what} names are 1 to ${maxName} characters.`);
+  if (!result || result.length > maxName) throw new ShownError(`${what} names are 1 to ${maxName} characters.`);
   return result;
 }
 
@@ -113,7 +113,7 @@ export async function setFormat(api: PluginClient, channelId: number, format: Ex
 async function typeName(api: PluginClient, channelId: number, value: string, except?: number): Promise<string> {
   const result = name(value, "Type");
   if ((await api.read(tables.types, { channel_id: channelId })).some((t) => t.id !== except && same(t.name, result)))
-    throw new Error(`There is already a type named '${result}'.`);
+    throw new ShownError(`There is already a type named '${result}'.`);
   return encodeEmoji(result);
 }
 
@@ -123,12 +123,30 @@ export async function addType(api: PluginClient, channelId: number, value: strin
   return { id: await api.insert(tables.types, { channel_id: channelId, name: typeNameText, color: "", z }) };
 }
 
-export async function setType(api: PluginClient, typeId: number, changes: { name?: string; color?: string }): Promise<void> {
+const maxIconSvg = 20_000;
+
+// `icon` is { name, svg } from the icon search, or null to remove it.
+export async function setType(api: PluginClient, typeId: number,
+  changes: { name?: string; color?: string; icon?: { name: string; svg: string } | null }): Promise<void> {
   const row = await one(api, tables.types, typeId, "type");
   const values: Row = {};
   if (changes.name !== undefined) values.name = await typeName(api, Number(row.channel_id), changes.name, typeId);
   if (changes.color !== undefined) values.color = changes.color;
-  if (Object.keys(values).length) await api.update(tables.types, values, { id: typeId });
+  if (changes.icon !== undefined) {
+    const { name = "", svg = "" } = changes.icon ?? {};
+    if (svg.length > maxIconSvg || (svg && !svg.trimStart().startsWith("<svg"))) throw new ShownError("That icon can't be used.");
+    values.icon = name;
+    values.icon_svg = svg;
+  }
+  if (!Object.keys(values).length) return;
+  try {
+    await api.update(tables.types, values, { id: typeId });
+  } catch (e) {
+    // The workspace's copy of the plugin is from before type icons: updating it adds their columns.
+    if (changes.icon !== undefined && e instanceof ApiRequestError && e.message.startsWith("42703"))
+      throw new ShownError("Type icons need a newer Objects plugin in this workspace. A member with Manage plugins permission can update it.", { cause: e });
+    throw e;
+  }
 }
 
 // The type with its fields and objects, and every link to those objects. Link fields elsewhere that pointed at the
@@ -159,22 +177,22 @@ function parsedConfig(value: ApiValue | undefined): FieldConfig {
 
 function checkedConfig(config: FieldConfig): string {
   for (const key of ["min", "max", "step"] as const)
-    if (config[key] !== undefined && !Number.isFinite(config[key])) throw new Error(`${key} must be a number.`);
+    if (config[key] !== undefined && !Number.isFinite(config[key])) throw new ShownError(`${key} must be a number.`);
   if (config.options !== undefined && (!Array.isArray(config.options) || config.options.some((o) => typeof o !== "string")))
-    throw new Error("Options must be a list of text.");
+    throw new ShownError("Options must be a list of text.");
   return JSON.stringify(config);
 }
 
 function checkedKind(kind: string): FieldKind {
-  if (!(fieldKinds as readonly string[]).includes(kind)) throw new Error(`A field's kind is one of ${fieldKinds.join(", ")}.`);
+  if (!(fieldKinds as readonly string[]).includes(kind)) throw new ShownError(`A field's kind is one of ${fieldKinds.join(", ")}.`);
   return kind as FieldKind;
 }
 
 async function fieldName(api: PluginClient, typeId: number, value: string, except?: number): Promise<string> {
   const result = name(value, "Field");
-  if (result.toLowerCase() === reservedField) throw new Error("Every object has a name already; pick another field name.");
+  if (result.toLowerCase() === reservedField) throw new ShownError("Every object has a name already; pick another field name.");
   if ((await api.read(tables.fields, { type_id: typeId })).some((f) => f.id !== except && same(f.name, result)))
-    throw new Error(`This type already has a field named '${result}'.`);
+    throw new ShownError(`This type already has a field named '${result}'.`);
   return encodeEmoji(result);
 }
 
@@ -243,8 +261,8 @@ export async function setObject(api: PluginClient, objectId: number, changes: { 
   if (changes.name !== undefined) values.name = encodeEmoji(name(changes.name, "Object"));
   if (changes.key !== undefined) {
     const key = changes.key.trim();
-    if (!validKey.test(key)) throw new Error("Keys are 1 to 80 letters, digits, '_', '.' or '-'.");
-    if ((await takenKeys(api, Number(row.channel_id), objectId)).has(key.toLowerCase())) throw new Error(`Another object already has the key '${key}'.`);
+    if (!validKey.test(key)) throw new ShownError("Keys are 1 to 80 letters, digits, '_', '.' or '-'.");
+    if ((await takenKeys(api, Number(row.channel_id), objectId)).has(key.toLowerCase())) throw new ShownError(`Another object already has the key '${key}'.`);
     values.key = key;
   }
   if (Object.keys(values).length) await api.update(tables.objects, { ...values, updated_at: now() }, { id: objectId });
@@ -284,11 +302,11 @@ export async function deleteObjects(api: PluginClient, objectIds: number[]): Pro
 
 function stored(field: Row, value: string | number | boolean): string {
   if (field.kind === "number") {
-    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${field.name} must be a number.`);
+    if (typeof value !== "number" || !Number.isFinite(value)) throw new ShownError(`${field.name} must be a number.`);
   } else if (field.kind === "bool") {
-    if (typeof value !== "boolean") throw new Error(`${field.name} must be yes or no.`);
+    if (typeof value !== "boolean") throw new ShownError(`${field.name} must be yes or no.`);
   } else if (typeof value !== "string" || value.length > maxText) {
-    throw new Error(`${field.name} must be text of at most ${maxText} characters.`);
+    throw new ShownError(`${field.name} must be text of at most ${maxText} characters.`);
   }
   return JSON.stringify(typeof value === "string" ? encodeEmoji(value) : value);
 }
@@ -303,8 +321,8 @@ export async function setValues(api: PluginClient, objectId: number, changes: Re
   let changed = false;
   for (const [fieldId, value] of Object.entries(changes)) {
     const field = fields.get(Number(fieldId));
-    if (!field) throw new Error("That field is not one of this object's.");
-    if (isLinkKind(field.kind)) throw new Error(`${field.name} holds links.`);
+    if (!field) throw new ShownError("That field is not one of this object's.");
+    if (isLinkKind(field.kind)) throw new ShownError(`${field.name} holds links.`);
     const before = existing.get(field.id);
     if (value === null) {
       if (before) batch.delete(tables.values, { id: before.id });
@@ -328,17 +346,17 @@ export async function setValues(api: PluginClient, objectId: number, changes: Re
 export async function setLinks(api: PluginClient, objectId: number, fieldId: number, targets: number[]): Promise<void> {
   const object = await one(api, tables.objects, objectId, "object");
   const field = await one(api, tables.fields, fieldId, "field");
-  if (field.type_id !== object.type_id) throw new Error("That field is not one of this object's.");
-  if (!isLinkKind(field.kind)) throw new Error(`${field.name} doesn't hold links.`);
+  if (field.type_id !== object.type_id) throw new ShownError("That field is not one of this object's.");
+  if (!isLinkKind(field.kind)) throw new ShownError(`${field.name} doesn't hold links.`);
   const ids = [...new Set(targets)];
   if (ids.length > (field.kind === "link" ? 1 : maxLinks))
-    throw new Error(field.kind === "link" ? `${field.name} links to one object at most.` : `At most ${maxLinks} links.`);
+    throw new ShownError(field.kind === "link" ? `${field.name} links to one object at most.` : `At most ${maxLinks} links.`);
   const wanted = parsedConfig(field.config).target ?? null;
   const objects = new Map((await api.read(tables.objects, { channel_id: Number(object.channel_id) })).map((o) => [o.id, o]));
   for (const id of ids) {
     const target = objects.get(id);
-    if (!target) throw new Error("A linked object no longer exists.");
-    if (wanted !== null && target.type_id !== wanted) throw new Error(`${target.name} is not of the type ${field.name} links to.`);
+    if (!target) throw new ShownError("A linked object no longer exists.");
+    if (wanted !== null && target.type_id !== wanted) throw new ShownError(`${target.name} is not of the type ${field.name} links to.`);
   }
   const before = (await api.read(tables.links, { object_id: objectId, field_id: fieldId })).sort((a, b) => Number(a.z) - Number(b.z));
   if (before.length === ids.length && before.every((l, i) => l.target_id === ids[i])) return;

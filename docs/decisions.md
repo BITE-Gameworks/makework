@@ -456,6 +456,18 @@ action's changes go as one commit through the declared plugins' `batch`; apps fr
 like any other, and the package falls back to one change at a time there. The
 package carries its own copy of Solid and the shared UI it uses, so its view gives the app's menus plain actions
 only (no markup) and follows app signals it needs itself (`package.ts`); the build fails if the package would carry
-app state such as sync, calls or the theme store. Its table schema is fixed once released: a change of tables needs a
-new plugin id. Rejected: a log version raise per new channel type (members on older apps stop syncing until they
+app state such as sync, calls or the theme store. Its tables can only grow (decision 0049). Rejected: a log version raise per new channel type (members on older apps stop syncing until they
 update), and a sandboxed workspace UI (`client-ui`), which can't use the app's components or the plugin contract.
+
+## 0049 Plugin updates may add tables and columns
+
+A workspace plugin's tables used to be fixed when it was first added: every update had to declare exactly the same
+schema, so a built-in channel type could never gain a field (type icons for objects were the first). An update
+(`update-plugin`, "Manage plugins") may now add tables and columns, never remove one or change its type, parent,
+channel, author or owner rules (`extendsDeclaredSchema`). Every member's ledger loads the new tables and replays the
+history with them, so rows from before the update read null in the new columns and every old commit still applies.
+Older apps refuse those updates and writes to the new columns, so the log version went to 12, once. A built-in that
+ships a package is updated in the workspace by the first member with "Manage plugins" who opens it in a newer app;
+since an update can only add, this never breaks the workspace's data, and nobody has to find the package file.
+Rejected: a new plugin id per schema change (channels would have to move their data), and versioned schemas that
+apply per commit (more state in every replay for no gain while columns are only added).

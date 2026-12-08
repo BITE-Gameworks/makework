@@ -100,7 +100,7 @@ export default function SandboxFrame(props: { html: string; api: ApiClient; plug
     } catch (e) {
       const error = e instanceof ApiRequestError
         ? { code: e.code, message: e.message }
-        : { code: "internal_error", message: "Could not reach the server." };
+        : { code: "internal_error", message: "That didn't work. Try again." };
       post({ type: "response", id, response: { ok: false, error } });
     }
   };

@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import IconSearch from "./IconSearch";
-import { fetchIcon } from "./iconify";
+import IconSearch from "../../../ui/IconSearch";
+import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
 import { ShownError, userMessage } from "../../../api/client";
 import { setSynced } from "../../../core/content";
@@ -130,7 +130,7 @@ export default function DesignView(props: { context: ChannelContext }) {
     void addIcon(name, at);
   };
   const iconsPanel = "design-icons";
-  const iconsView = () => solidMount(() => <IconSearch canEdit={ed.canEdit()} onInsert={insertIcon} />);
+  const iconsView = () => solidMount(() => <IconSearch canEdit={ed.canEdit()} draggable onPick={insertIcon} />);
   const toggleIcons = () => {
     iconSpot = null;
     ctx.toggleSidePanel(iconsPanel, "Icons", iconsView());

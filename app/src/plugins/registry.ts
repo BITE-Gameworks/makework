@@ -11,7 +11,7 @@ import { readJson, removeKey, writeJson } from "../core/storage";
 import { appVersion } from "../core/version";
 import { registerIconSet, type IconName } from "../theme/icons";
 import { setPluginThemes } from "../theme/store";
-import { dataNameOf, declaredTypeOf, resolveDeclared, sameDeclaredSchema, type DeclaredManifest } from "../system/declared";
+import { dataNameOf, declaredTypeOf, resolveDeclared, extendsDeclaredSchema, type DeclaredManifest } from "../system/declared";
 import { plugins as serverPlugins } from "../p2p/plugins";
 import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, OverviewProvider, PluginManifest, ViewerInfo } from "./types";
 
@@ -272,8 +272,8 @@ export function validateWorkspacePluginUpdate(
   if (comparePluginVersions(manifest.version, currentVersion) <= 0)
     throw new Error(`Version ${manifest.version} is not newer than the workspace version ${currentVersion}.`);
   const declared = resolveDeclared({ manifest } as ClientPlugin, currentSchema.name);
-  if (!sameDeclaredSchema(currentSchema, declared))
-    throw new Error("Plugin updates must keep the workspace's declared data schema unchanged.");
+  if (!extendsDeclaredSchema(currentSchema, declared))
+    throw new Error("A plugin update can add tables and columns, but can't remove or change them.");
   return { version: manifest.version, manifest: JSON.stringify(declared) };
 }
 

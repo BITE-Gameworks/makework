@@ -1,0 +1,81 @@
+/* Icon search: search, set filter, and a grid of results to click (or drag onto a canvas). */
+.icon-search {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  min-height: 0;
+  height: 100%;
+}
+
+.icon-search p {
+  margin: 0;
+}
+
+/* The channel bar's search box stretches along its row; here the row is a column. */
+.icon-search .channel-search {
+  flex: none;
+}
+
+.icon-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 4px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.icon-search-result {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--mw-dark);
+  border: var(--mw-border-width) solid transparent;
+  color: var(--mw-text);
+  cursor: pointer;
+}
+
+.icon-search-result.draggable {
+  cursor: grab;
+}
+
+.icon-search-result:hover:not(:disabled) {
+  border-color: var(--mw-accent);
+}
+
+/* Under the results: each icon set shown, with its license. */
+.icon-search-licenses {
+  flex: none;
+  max-height: 30%;
+  overflow-y: auto;
+  font-size: 0.85em;
+}
+
+.icon-search-licenses ul {
+  margin: 4px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.icon-search-licenses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--mw-text-muted);
+}
+
+/* An icon chosen from the search (`IconImage`): the theme's text color unless its set is in full color. */
+.icon-image {
+  display: inline-block;
+  flex: none;
+  width: var(--icon-size, 16px);
+  height: var(--icon-size, 16px);
+}
+
+.icon-image.masked {
+  background-color: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.icon-image.colored {
+  background: var(--icon) center / contain no-repeat;
+}

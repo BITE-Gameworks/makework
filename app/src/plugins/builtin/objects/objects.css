@@ -72,6 +72,21 @@
   font-size: 0.85em;
 }
 
+/* A type's icon from the icon search, tinted with the type's color. */
+.objects-type-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--mw-text-muted);
+}
+
+.objects-icon-popover {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  width: 300px;
+  height: 360px;
+}
+
 .objects-dot {
   display: inline-block;
   flex: none;
@@ -408,6 +423,17 @@
   flex-direction: column;
   gap: calc(var(--mw-margin) / 2);
   margin-bottom: var(--mw-margin);
+}
+
+.objects-type-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-type-title .objects-editor-name {
+  flex: 1;
+  min-width: 0;
 }
 
 .objects-type-delete {

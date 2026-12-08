@@ -51,6 +51,9 @@ export interface ObjectType {
   id: number;
   name: string;
   color: string;
+  // An Iconify name ("set:name") and its SVG markup, kept with the type so it shows offline; empty for none.
+  icon: string;
+  iconSvg: string;
   z: number;
 }
 
@@ -143,7 +146,8 @@ export function catalogFrom(rows: CatalogRows): Catalog {
   }
   return {
     format: rows.settings?.format === "json" ? "json" : "json5",
-    types: rows.types.map((t) => ({ id: Number(t.id), name: decodeEmoji(String(t.name ?? "")), color: String(t.color ?? ""), z: Number(t.z) })).sort(byPlace),
+    types: rows.types.map((t) => ({ id: Number(t.id), name: decodeEmoji(String(t.name ?? "")), color: String(t.color ?? ""),
+      icon: String(t.icon ?? ""), iconSvg: String(t.icon_svg ?? ""), z: Number(t.z) })).sort(byPlace),
     fields,
     objects: [...objects.values()].sort((a, b) => compareText(a.name, b.name) || a.id - b.id),
   };

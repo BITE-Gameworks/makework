@@ -114,19 +114,16 @@ export function resolveDeclared(plugin: ClientPlugin, typeOverride?: string): De
   return { name, version: plugin.manifest.version, tables };
 }
 
-export function sameDeclaredSchema(a: DeclaredManifest, b: DeclaredManifest): boolean {
-  const schema = (manifest: DeclaredManifest) => JSON.stringify({
-    name: manifest.name,
-    tables: [...manifest.tables].sort((left, right) => left.name.localeCompare(right.name)).map((table) => ({
-      name: table.name,
-      parent: table.parent,
-      columns: Object.fromEntries(Object.entries(table.columns).sort(([left], [right]) => left.localeCompare(right))),
-      channel: table.channel ?? false,
-      authored: table.authored ?? null,
-      owned: table.owned ?? false,
-    })),
+// Whether `next` keeps every table and column of `previous` as it was: an update may add tables and columns, never
+// remove or change them. Rows from before an update replay with null in the new columns.
+export function extendsDeclaredSchema(previous: DeclaredManifest, next: DeclaredManifest): boolean {
+  if (previous.name !== next.name) return false;
+  return previous.tables.every((table) => {
+    const later = next.tables.find((t) => t.name === table.name);
+    return !!later && (later.parent ?? null) === (table.parent ?? null) && (later.channel ?? false) === (table.channel ?? false)
+      && (later.authored ?? null) === (table.authored ?? null) && (later.owned ?? false) === (table.owned ?? false)
+      && Object.entries(table.columns).every(([column, type]) => later.columns[column] === type);
   });
-  return schema(a) === schema(b);
 }
 
 // The declared column types as the workspace stores them.

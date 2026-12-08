@@ -14,6 +14,7 @@ import {
   addField, addObject, addType, createCatalog, deleteField, deleteObjects, deleteType, duplicateObject, setField, setFormat,
   setLinks, setObject, setType, setValues,
 } from "./data";
+import TypeMark from "./TypeMark";
 import FieldsEditor, { type FieldActions, type TypeActions } from "./FieldsEditor";
 import {
   exportText, fieldsOf, isLinkKind, objectMatcher, type DataObject, type ExportFormat, type Field, type ObjectType,
@@ -66,7 +67,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const list = createProgressive(listed, { from: "start", first: 60, key: typeId });
   const columns = createMemo(() => (type() ? fieldsOf(data(), type()!.id).slice(0, maxColumns) : []));
   const typeName = (id: number) => data().types.find((t) => t.id === id)?.name ?? "";
-  const typeColor = (id: number) => data().types.find((t) => t.id === id)?.color ?? "";
+  const typeOf = (id: number) => data().types.find((t) => t.id === id);
 
   const run = (action: Promise<unknown>): Promise<void> => action.then(() => { setError(""); }, (e) => { setError(userMessage(e)); });
   const open = (id: number) => {
@@ -236,6 +237,11 @@ export default function ObjectsView(props: { context: ChannelContext }) {
       const { id, color: before } = t;
       edit(`change the color of ${t.name}`, () => setType(api, id, { color }), () => setType(api, id, { color: before }));
     },
+    icon: (t, icon) => {
+      const { id } = t;
+      const before = t.icon ? { name: t.icon, svg: t.iconSvg } : null;
+      edit(icon ? `change the icon of ${t.name}` : `remove the icon of ${t.name}`, () => setType(api, id, { icon }), () => setType(api, id, { icon: before }));
+    },
     remove: (t) => run(deleteType(api, t.id).then(() => {
       setShowFields(false);
       setTypeId(null);
@@ -288,7 +294,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
               {(t) => (
                 <button type="button" class="objects-type" classList={{ active: typeId() === t.id }} onContextMenu={(e) => typeMenu(e, t)}
                   onClick={() => { setTypeId(t.id); setSelectedId(null); setShowFields(false); panes.close(); }}>
-                  <span class="objects-dot" style={{ background: t.color || "var(--mw-text-disabled)" }} />
+                  <TypeMark type={t} />
                   <span class="objects-type-name">{t.name}</span>
                   <span class="objects-count">{counts().get(t.id) ?? 0}</span>
                 </button>
@@ -336,7 +342,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
                           <button type="button" class="objects-open" onClick={() => open(object.id)}>{object.name}</button>
                         </td>
                         <Show when={!type()}>
-                          <td><span class="objects-dot" style={{ background: typeColor(object.typeId) || "var(--mw-text-disabled)" }} /> {typeName(object.typeId)}</td>
+                          <td><TypeMark type={typeOf(object.typeId)} /> {typeName(object.typeId)}</td>
                           <td class="objects-key">{object.key}</td>
                         </Show>
                         <For each={columns()}>

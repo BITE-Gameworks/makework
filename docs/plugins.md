@@ -89,8 +89,10 @@ export default {
   not have it; MakeWork asks before installing and identifies the author.
 - **Workspace settings:** Settings > Plugins lists the workspace's registered data plugins and indicates whether
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
-  schema. That registration and package reference are immutable in signed history, so updating a local `.mwp` does
-  not change the schema already registered in a workspace.
+  schema. Updating the plugin in the workspace (a newer version) may add tables and columns, but never remove or
+  change them; rows from before it read null in the new columns. A plugin this device has in a newer version gets
+  an **Update to x.y.z** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
+  data; **Enable** or **Restore** brings it back.
 - **Versions:** an installed or workspace plugin's `version` decides updates (a newer one replaces it). Built-in
   plugins use the app's version; one that ships a package keeps its own in `manifest.json` and raises it when the
   package changes.
@@ -98,7 +100,10 @@ export default {
   ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
   `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
   `import("virtual:mwp/<folder>")` builds the package with the app (`app/vite.packages.ts`). The first channel of
-  the type adds the plugin to the workspace, so apps without it built in install it from there.
+  the type adds the plugin to the workspace, so apps without it built in install it from there. When the built-in
+  is newer than the workspace's copy, the app updates the workspace by itself when a member with Manage plugins
+  opens it (`keepBuiltInsCurrent` in `plugins/workspace.ts`), and its channels offer the update to such members
+  too; raise the version in `manifest.json` whenever its tables or package change.
 - **Channel types:** `id` is the name of the workspace plugin behind the channel. `icon` is an icon name
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a

@@ -12,8 +12,8 @@ import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { solidMount } from "../../solid";
-import IconSearch, { coloredIcon, iconDragType } from "../design/IconSearch";
-import { fetchIcon } from "../design/iconify";
+import IconSearch, { coloredIcon, iconDragType } from "../../../ui/IconSearch";
+import { fetchIcon } from "../../../ui/iconify";
 import { addPage, addRows, addShapes, addEdges, createEdges, createRows, defaultEdgeStyle, removeRows, restoreRows, updateRows, type RowChange, createPages, createShapes, removeEdges, removeShapes, restoreEdges, restoreShapes, updateEdges, updatePage, updateShapes, type NewEdge, type NewShape } from "./data";
 import { clampZoom, fitViewport, toScreen, toWorld, zoomAt, type Viewport } from "../canvas/camera";
 import {
@@ -1096,7 +1096,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   });
 
   const openIcons = () => ctx.toggleSidePanel("diagram-icons", "Icons", solidMount(() => (
-    <IconSearch canEdit={canEdit()} onInsert={(name) => void addIcon(name)} />
+    <IconSearch canEdit={canEdit()} draggable onPick={(name) => void addIcon(name)} />
   )));
   const exportFileInput = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;

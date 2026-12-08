@@ -1,7 +1,11 @@
+import { createEffect, createRoot } from "solid-js";
 import { prepareUpload } from "../core/files";
-import { workspaceApi } from "../core/workspaces";
+import { can } from "../core/roles";
+import { workspaceApi, workspaceList } from "../core/workspaces";
 import { parseDeclared } from "../system/declared";
-import { pluginPackage, validateWorkspacePluginUpdate } from "./registry";
+import {
+  comparePluginVersions, pluginPackage, plugins, sharesWithWorkspace, validateWorkspacePluginUpdate, type PluginRecord,
+} from "./registry";
 import { resolveDeclared } from "../system/declared";
 import type { ClientPlugin } from "./types";
 
@@ -32,4 +36,50 @@ export async function updateWorkspacePlugin(
     manifest: next.manifest,
     package: upload.url,
   });
+}
+
+// This device's copy of a workspace's registered plugin, when it is newer and can be shared with the workspace.
+export function newerOnDevice(registration: Record<string, unknown>): PluginRecord | undefined {
+  const record = plugins().find((r) => r.plugin.manifest.id === String(registration.plugin_id));
+  if (!record || !sharesWithWorkspace(record)) return undefined;
+  try {
+    return comparePluginVersions(record.plugin.manifest.version, String(registration.version)) > 0 ? record : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function updateWorkspacePluginFromDevice(workspaceId: string, registration: Record<string, unknown>): Promise<void> {
+  const bytes = await pluginPackage(String(registration.plugin_id));
+  if (!bytes) throw new Error("This device doesn't have the plugin's package.");
+  await updateWorkspacePlugin(workspaceId, registration, bytes);
+}
+
+// Shares this app's built-in plugins with each workspace whose copies are older, once per workspace and session, when
+// the member may manage plugins. An update can only add tables and columns, so it never breaks the workspace's data;
+// one the workspace refuses (another member updated first, or the schema changed) is left for the settings page.
+export function keepBuiltInsCurrent(): void {
+  const checked = new Set<string>();
+  createRoot(() => createEffect(() => {
+    for (const workspace of workspaceList()) {
+      if (workspace.status !== "ready" || checked.has(workspace.id) || !can(workspace.id, "manage_plugins")) continue;
+      checked.add(workspace.id);
+      void updateBuiltIns(workspace.id);
+    }
+  }));
+}
+
+async function updateBuiltIns(workspaceId: string): Promise<void> {
+  try {
+    const channels = workspaceApi(workspaceId).plugin("channels");
+    const [rows, states] = await Promise.all([channels.read("channels_plugins"), channels.read("channels_plugin_state")]);
+    for (const row of rows) {
+      if (newerOnDevice(row)?.origin !== "built-in") continue;
+      if (states.some((state) => state.plugin_id === row.plugin_id && state.status === "removed")) continue;
+      await updateWorkspacePluginFromDevice(workspaceId, row)
+        .catch((e) => console.warn(`Built-in plugin ${String(row.plugin_id)} not updated in ${workspaceId}:`, e));
+    }
+  } catch (e) {
+    console.warn(`Built-in plugins not checked in ${workspaceId}:`, e);
+  }
 }

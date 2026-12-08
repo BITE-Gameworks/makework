@@ -2,7 +2,10 @@ import { For, Match, Show, Switch, createSignal } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
+import IconSearch from "../../../ui/IconSearch";
+import Popover from "../../../ui/Popover";
 import Select from "../../../ui/Select";
+import TypeMark from "./TypeMark";
 import { fieldKinds, fieldsOf, kindLabels, type Catalog, type Field, type FieldConfig, type FieldKind, type ObjectType } from "./model";
 
 export interface FieldActions {
@@ -15,6 +18,7 @@ export interface FieldActions {
 export interface TypeActions {
   rename(type: ObjectType, name: string): void;
   color(type: ObjectType, color: string): void;
+  icon(type: ObjectType, icon: { name: string; svg: string } | null): void;
   remove(type: ObjectType): void;
 }
 
@@ -23,11 +27,12 @@ const kindOptions = fieldKinds.map((k) => ({ value: k, label: kindLabels[k] }));
 const optionsText = (options?: string[]) => (options ?? []).join(", ");
 const optionsFrom = (text: string) => [...new Set(text.split(",").map((o) => o.trim()).filter(Boolean))];
 
-// A type's name and color, and the fields every object of it has: name, kind, default and limits.
+// A type's name, icon and color, and the fields every object of it has: name, kind, default and limits.
 export default function FieldsEditor(props: {
   catalog: Catalog; type: ObjectType; count: number; disabled: boolean; actions: FieldActions; typeActions: TypeActions;
 }) {
   const [confirming, setConfirming] = createSignal(false);
+  const [picking, setPicking] = createSignal(false);
   const fields = () => fieldsOf(props.catalog, props.type.id);
   const [name, setName] = createSignal("");
   const [kind, setKind] = createSignal<FieldKind>("text");
@@ -40,9 +45,27 @@ export default function FieldsEditor(props: {
   return (
     <div class="objects-fields">
       <div class="objects-type-head">
-        <input class="mw-input mw-box objects-editor-name" aria-label="Type name" value={props.type.name} disabled={props.disabled}
-          onChange={(e) => e.currentTarget.value.trim() && props.typeActions.rename(props.type, e.currentTarget.value.trim())}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <div class="objects-type-title">
+          <span class="objects-icon-pick">
+            <button type="button" class="icon-button mw-box objects-icon-button" aria-label="Type icon" title="Type icon" aria-expanded={picking()}
+              disabled={props.disabled} onClick={() => setPicking(!picking())}>
+              <TypeMark type={props.type} size={18} />
+            </button>
+            <Popover open={picking()} onClose={() => setPicking(false)} label="Type icon" placement="below">
+              <div class="objects-icon-popover">
+                <IconSearch canEdit={!props.disabled} pickLabel="Use" onPick={(name, svg) => { setPicking(false); props.typeActions.icon(props.type, { name, svg }); }} />
+                <Show when={props.type.icon}>
+                  <button type="button" class="mw-button mw-box" onClick={() => { setPicking(false); props.typeActions.icon(props.type, null); }}>
+                    <Icon name="close" /> Remove icon
+                  </button>
+                </Show>
+              </div>
+            </Popover>
+          </span>
+          <input class="mw-input mw-box objects-editor-name" aria-label="Type name" value={props.type.name} disabled={props.disabled}
+            onChange={(e) => e.currentTarget.value.trim() && props.typeActions.rename(props.type, e.currentTarget.value.trim())}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        </div>
         <ColorSwatches colors={typeColors} label="Type color" none small disabled={props.disabled} value={props.type.color}
           onPick={(color) => props.typeActions.color(props.type, color)} />
         <Show when={!props.disabled}>

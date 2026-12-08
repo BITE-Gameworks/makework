@@ -12,7 +12,7 @@ import { emojiRowProblem } from "../system/emoji";
 import { isSealed } from "../dm/crypto";
 import { userNumberOf } from "./log";
 import { canEditIn, canSee, hidesByDefault } from "./visibility";
-import { parseDeclared, sameDeclaredSchema, type DeclaredManifest } from "../system/declared";
+import { extendsDeclaredSchema, parseDeclared, type DeclaredManifest } from "../system/declared";
 import { plugins as serverPlugins } from "./plugins";
 import { botParent } from "../core/botConfig";
 
@@ -231,8 +231,8 @@ const pluginId = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const contentRef = /^mwc:[0-9a-f]{64}$/;
 const declaredName = /^[a-z_][a-z0-9_]{0,62}$/;
 
-// Keep the workspace's plugin table declarations structurally safe for every member, including the owner. The
-// table schema must not change in-place because signed table operations replay against the declaration.
+// Keep the workspace's plugin table declarations structurally safe for every member, including the owner. An update
+// may add tables and columns but not remove or change them, so every signed table operation still replays.
 function validatePluginRegistration(c: PolicyContext): string | null {
   const row = c.after ?? c.before!;
   if (c.op.kind === "insert") {
@@ -274,8 +274,8 @@ function validatePluginRegistration(c: PolicyContext): string | null {
     } catch (e) {
       return (e as Error).message;
     }
-    if (!sameDeclaredSchema(previous, next))
-      return "Plugin updates must keep the workspace's declared data schema unchanged.";
+    if (!extendsDeclaredSchema(previous, next))
+      return "A plugin update can add tables and columns, but can't remove or change them.";
     if (next.version !== row.version) return "The plugin version must match its declared manifest.";
     if (compareVersions(String(row.version), String(c.before!.version ?? "")) <= 0)
       return "A plugin update must use a newer version.";

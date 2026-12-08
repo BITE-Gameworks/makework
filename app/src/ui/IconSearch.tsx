@@ -1,12 +1,13 @@
-// Search icons on Iconify (iconify.ts: Lucide, Phosphor, Material Symbols, game-icons and many more sets) and add
-// them to the design: click adds one, dragging puts it where it is dropped. The licenses of the sets in the results
-// are listed under them.
+// Search icons on Iconify (iconify.ts: Lucide, Phosphor, Material Symbols, game-icons and many more sets) and pick
+// one: click picks it, and where `draggable`, dragging it carries its name (`iconDragType`) to where it is dropped.
+// The licenses of the sets in the results are listed under them.
 import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
-import { Icon } from "../../../theme/icons";
-import Select from "../../../ui/Select";
-import Skeleton from "../../../ui/Skeleton";
+import { Icon } from "../theme/icons";
+import { focusWhenShown } from "./focus";
 import { loadIcons, searchIcons, type IconSet } from "./iconify";
-import { focusWhenShown } from "../../../ui/focus";
+import Select from "./Select";
+import Skeleton from "./Skeleton";
+import "./IconSearch.css";
 
 export const iconDragType = "application/x-makework-icon";
 
@@ -26,7 +27,23 @@ const sets = [
 export const coloredIcon = (name: string) => /^(logos|fluent-emoji|noto|twemoji|flat-color-icons|skill-icons|vscode-icons)/.test(name);
 const dataUrl = (svg: string) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 
-export default function IconSearch(props: { onInsert: (name: string) => void; canEdit: boolean }) {
+// An icon by its SVG markup, `size` px.
+export function IconImage(props: { name: string; svg: string; size?: number }) {
+  return (
+    <span class="icon-image" classList={{ colored: coloredIcon(props.name), masked: !coloredIcon(props.name) }} aria-hidden="true"
+      style={{ "--icon": dataUrl(props.svg), "--icon-size": props.size ? `${props.size}px` : undefined }} />
+  );
+}
+
+// `onPick` gets the icon's name and SVG markup. `pickLabel` names the button ("Add", "Use"); `readOnlyHint` shows
+// instead of picking when `canEdit` is false.
+export default function IconSearch(props: {
+  onPick: (name: string, svg: string) => void;
+  canEdit: boolean;
+  draggable?: boolean;
+  pickLabel?: string;
+  readOnlyHint?: string;
+}) {
   const [query, setQuery] = createSignal("");
   const [set, setSet] = createSignal("");
   const [results, setResults] = createSignal<{ name: string; svg: string }[]>([]);
@@ -70,7 +87,7 @@ export default function IconSearch(props: { onInsert: (name: string) => void; ca
   };
 
   return (
-    <div class="design-icons">
+    <div class="icon-search">
       <label class="channel-search mw-box">
         <input placeholder="Search icons..." value={query()} aria-label="Search icons"
           ref={focusWhenShown}
@@ -78,31 +95,30 @@ export default function IconSearch(props: { onInsert: (name: string) => void; ca
         <Icon name="search" />
       </label>
       <Select label="Icon set" value={set()} options={sets} onChange={setSet} />
-      <Show when={!props.canEdit}><p class="hint">You need the "Edit content" permission to add icons.</p></Show>
+      <Show when={!props.canEdit}><p class="hint">{props.readOnlyHint ?? 'You need the "Edit content" permission to add icons.'}</p></Show>
       <Show when={error()}><p class="warning">{error()}</p></Show>
       <Show when={!busy() || results().length > 0} fallback={<Skeleton kind="grid" header={false} />}>
         <Show when={results().length > 0} fallback={
           <p class="hint">{query().trim() ? (busy() || error() ? "" : "No icons found.") : "Type what you're looking for: arrow, tree, sword, cloud..."}</p>
         }>
-          <div class="design-icon-grid mw-scroll-fade">
+          <div class="icon-search-grid mw-scroll-fade">
             <For each={results()}>
               {(icon) => (
-                <button class="design-icon-result mw-box" title={icon.name} aria-label={`Add ${icon.name}`} disabled={!props.canEdit}
-                  draggable={props.canEdit} onClick={() => props.onInsert(icon.name)}
+                <button type="button" class="icon-search-result mw-box" classList={{ draggable: props.draggable }} title={icon.name}
+                  aria-label={`${props.pickLabel ?? "Add"} ${icon.name}`} disabled={!props.canEdit}
+                  draggable={props.canEdit && props.draggable} onClick={() => props.onPick(icon.name, icon.svg)}
                   onDragStart={(e) => {
                     e.dataTransfer?.setData(iconDragType, icon.name);
                     if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
                   }}>
-                  <Show when={coloredIcon(icon.name)} fallback={<span class="design-icon-mask" style={{ "--icon": dataUrl(icon.svg) }} />}>
-                    <span class="design-icon-image" style={{ "background-image": dataUrl(icon.svg) }} />
-                  </Show>
+                  <IconImage name={icon.name} svg={icon.svg} size={24} />
                 </button>
               )}
             </For>
           </div>
         </Show>
       </Show>
-      <div class="design-icon-licenses">
+      <div class="icon-search-licenses">
         <Show when={shownSets().length > 0}>
           <p class="hint">Licenses of these icons:</p>
           <ul>

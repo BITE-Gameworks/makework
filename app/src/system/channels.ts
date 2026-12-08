@@ -105,7 +105,7 @@ export const channels: MockPlugin = {
         return { id: data.insert("channels_plugin_state", { plugin_id: id, status }) };
       });
 
-    onApi("update-plugin", "Replaces a registered plugin package with a newer version using the same declared data schema.",
+    onApi("update-plugin", "Replaces a registered plugin package with a newer version; its declared data may add tables and columns.",
       [
         { name: "plugin_id", type: "text" },
         { name: "version", type: "text" },

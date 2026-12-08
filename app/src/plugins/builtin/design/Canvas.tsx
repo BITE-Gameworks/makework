@@ -1,5 +1,5 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, type JSX } from "solid-js";
-import { iconDragType } from "./IconSearch";
+import { iconDragType } from "../../../ui/IconSearch";
 import { contentUrl } from "../../../core/content";
 import { motionMs } from "../../../ui/presence";
 import RemoteCursors from "../../../ui/RemoteCursors";
