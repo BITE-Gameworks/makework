@@ -212,6 +212,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     stashList: (folder) => ipcRenderer.invoke("git:stash-list", folder),
     stashPush: (folder, options) => ipcRenderer.invoke("git:stash-push", folder, options),
     stashRestore: (folder, sha) => ipcRenderer.invoke("git:stash-restore", folder, sha),
+    stashConflicts: (folder, sha) => ipcRenderer.invoke("git:stash-conflicts", folder, sha),
+    stashResolved: (folder, options) => ipcRenderer.invoke("git:stash-resolved", folder, options),
     stashDelete: (folder, sha) => ipcRenderer.invoke("git:stash-delete", folder, sha),
     discard: (folder, options) => ipcRenderer.invoke("git:discard", folder, options),
     applyPatch: (folder, patch, reverse) => ipcRenderer.invoke("git:apply-patch", folder, patch, reverse),

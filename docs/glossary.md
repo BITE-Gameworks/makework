@@ -512,7 +512,7 @@ _Avoid_: merge error, hunk, chunk
 
 **resolve** (a conflict):
 To decide what a conflict becomes: some lines of either side, both, neither, or a result written by hand; a whole file
-can also take one side's version. A merge with conflicts is made only once every one is resolved.
+can also take one side's version. A merge or a stash restore with conflicts is made only once every one is resolved.
 _Avoid_: fix
 
 **discard** (changes):

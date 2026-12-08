@@ -29,9 +29,13 @@ Rust, then run `npm rebuild adblock-rs` in `app/` and restart.
 
 npm 11 runs install scripts only for packages listed under `allowScripts` in `app/package.json`. A new package with an
 install script needs `npm install-scripts approve <package>`. After installing, `app/scripts/clean-modules.mjs` deletes
-adblock-rs's Cargo build folder (about 200 MB). Deprecated packages deep in electron-builder's and mediasoup's
-dependencies are replaced through `overrides` in `app/package.json`; don't run `npm audit fix --force`, which "fixes"
-them by going back to electron-builder 24.
+adblock-rs's Cargo build folder (about 200 MB). Deprecated and vulnerable packages deep in electron-builder's,
+mediasoup's and the Capacitor CLI's dependencies are replaced through `overrides` in `app/package.json` (decision
+0055); don't run `npm audit fix --force`, which "fixes" them by going back to electron-builder 24. `npm audit` still
+reports tar under node-gyp, which can't take tar 8 yet; `npm audit --omit=dev` checks what ships and must stay at 0.
+An override set for one package (`"@capacitor/cli": { ... }`) reaches everything below it, so node-gyp gets its own tar
+rule inside app-builder-lib's set, and in npm 10 it hides the top-level rules there, so a rule they need goes into the
+set too.
 
 ## Commands (in `app/`)
 

@@ -272,6 +272,10 @@ export interface DesktopBridge {
     stashList(folder: string): Promise<GitStash[]>;
     stashPush(folder: string, options?: { paths?: string[]; message?: string; includeUntracked?: boolean }): Promise<GitStashResult>;
     stashRestore(folder: string, sha: string): Promise<GitStashResult>;
+    // A restore that would conflict, resolved like a merge: its conflicts against the current commit, then the restore
+    // made with the member's choices (the changes come back uncommitted and the stash leaves the list).
+    stashConflicts(folder: string, sha: string): Promise<GitConflicts>;
+    stashResolved(folder: string, options: { sha: string; receiving: string; files: GitResolution[] }): Promise<GitStashResolvedResult>;
     stashDelete(folder: string, sha: string): Promise<void>;
     // Discarding: the chosen files' changes (all, or `paths`) go and come back with the patch it returns (decision
     // 0033); `applyPatch` applies such a patch, in reverse to take changes out.
@@ -587,7 +591,13 @@ export type GitStashResult =
   | { ok: true; sha?: string; files: string[] }
   | { ok: false; reason: "nothing" }
   | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
-  | { ok: false; reason: "conflicts"; files: string[]; message: string };
+  | { ok: false; reason: "conflicts"; sha: string; files: string[]; message: string };
+export type GitStashResolvedResult =
+  | { ok: true; files: string[]; resolved: number }
+  // `moved`: the current commit changed since; `changed`: the conflicted files aren't the ones resolved.
+  | { ok: false; reason: "moved" | "changed" }
+  | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
+  | { ok: false; reason: "failed"; message: string };
 export type GitCommitResult =
   | { ok: true; sha: string }
   | { ok: false; reason: "empty"; total: number }
@@ -625,6 +635,8 @@ export type GitPushResult =
 // A merge the app starts: the remote's new commits into the current branch (pull), another branch into the current
 // one, or the current branch into another one (switching to it).
 export type GitMergeTarget = { kind: "pull" } | { kind: "branch"; source: string } | { kind: "into"; target: string };
+// What a conflict resolver is for: a merge, or bringing back a stash.
+export type GitResolveTarget = GitMergeTarget | { kind: "stash"; sha: string };
 // One version of a conflicted file (null where that side has no such file).
 export interface GitFileVersion {
   oid: string;
@@ -652,7 +664,7 @@ export interface GitConflicts {
   unsupported: string[];
   // The other files the merge changes, which merge by themselves.
   clean: string[];
-  // The merge commit's message unless the user writes one (git's own).
+  // The merge commit's message unless the user writes one (git's own); for a stash, the stash's own message.
   message: string;
 }
 export type GitFileText = { text: string } | { binary: true } | { tooLarge: true };

@@ -5,7 +5,7 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { userMessage } from "../../../api/client";
-import type { GitChange, GitStash } from "../../../core/desktop";
+import type { GitChange, GitResolveTarget, GitStash } from "../../../core/desktop";
 import type { History } from "../../../core/history";
 import { plural } from "../../../core/plural";
 import { relativeTime } from "../../../core/time";
@@ -30,6 +30,8 @@ export default function Changes(props: {
   // The channel's undo and redo, which discards go into.
   history: History;
   onCommitted: () => void;
+  // A stash restore that conflicts: opens the conflict resolver for it.
+  onResolve: (target: GitResolveTarget) => void;
   openSubmodule?: (path: string) => (() => void) | undefined;
 }) {
   const [state, { refetch }] = createResource(() => props.folder, (folder) => gitCall((git) => git.status(folder)));
@@ -83,10 +85,15 @@ export default function Changes(props: {
   const message = () => [subject().trim(), body().trim()].filter(Boolean).join("\n\n");
   const [includeNew, setIncludeNew] = createSignal(true);
 
-  // Results of stashing and restoring, as the status lines below say them.
+  // Results of stashing and restoring, as the status lines below say them. Conflicts can be resolved while their error
+  // is the one shown.
+  const [resolvable, setResolvable] = createSignal<{ error: string; target: GitResolveTarget } | null>(null);
+  const resolveTarget = () => (resolvable()?.error === error() ? resolvable()!.target : null);
   const show = (m: ActionMessage) => {
-    setError(m.kind === "error" ? [m.text, ...(m.list ?? [])].join(" ") : "");
+    const text = m.kind === "error" ? [m.text, ...(m.list ?? [])].join(" ") : "";
+    setError(text);
     setDone(m.kind === "error" ? "" : m.text);
+    setResolvable(m.resolve ? { error: text, target: m.resolve } : null);
   };
   const stashAct = async (run: () => Promise<Parameters<typeof stashMessage>[0]>, doing: "stash" | "restore") => {
     setBusy(true);
@@ -308,7 +315,16 @@ export default function Changes(props: {
       <TypedConfirm open={!!confirmMass()} word={state()?.branch ?? ""} confirmLabel="Commit anyway"
         question={`This commit removes ${confirmMass()?.deleted ?? 0} of the branch's ${confirmMass()?.total ?? 0} files. Are you sure?`}
         onConfirm={() => void commit(true)} onCancel={() => setConfirmMass(null)} />
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Collapse open={!!error()}>
+        <p class="view-error">{error()}</p>
+        <Show when={resolveTarget()}>
+          {(target) => (
+            <div class="git-resolve-line">
+              <button class="mw-button mw-box accent" disabled={busy()} onClick={() => props.onResolve(target())}>Resolve conflicts</button>
+            </div>
+          )}
+        </Show>
+      </Collapse>
       <Collapse open={!!done()}><p class="hint git-note">{done()}</p></Collapse>
       <Collapse open={props.wc.stashes().length > 0}>
         <section class="git-stashes mw-box" aria-label="Stashes">

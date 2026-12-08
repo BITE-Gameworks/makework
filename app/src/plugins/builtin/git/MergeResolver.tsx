@@ -1,5 +1,5 @@
-// Resolving a merge's conflicts before anything is touched (electron/gitOps.js `mergeConflicts`, `mergeResolved`): the
-// conflicted files in a list, one file at a time with each conflict's two sides line by line (tick the lines to keep,
+// Resolving a merge's conflicts before anything is touched (electron/gitOps.js `mergeConflicts`, `mergeResolved`), or a
+// stash restore's (`stashConflicts`, `stashResolved`): the conflicted files in a list, one file at a time with each conflict's two sides line by line (tick the lines to keep,
 // take one side, both or neither, or write the result by hand), and Finish merge once every conflict is decided. Files
 // that can't be merged line by line (not text, too big, deleted on one side) take one side's version as it is. The
 // choices stay on this device until the merge is made (resolveDrafts.ts).
@@ -7,7 +7,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createResource, cre
 import { createStore, reconcile } from "solid-js/store";
 import { userMessage } from "../../../api/client";
 import type {
-  GitConflictFile, GitConflicts, GitFileText, GitFileTexts, GitFileVersion, GitMergeTarget, GitResolution,
+  GitConflictFile, GitConflicts, GitFileText, GitFileTexts, GitFileVersion, GitResolution, GitResolveTarget,
 } from "../../../core/desktop";
 import { readJson, writeJson } from "../../../core/storage";
 import { highlight } from "../../../markdown/highlight";
@@ -18,7 +18,7 @@ import { createProgressive } from "../../../ui/progressive";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import Skeleton from "../../../ui/Skeleton";
 import { plural } from "../../../core/plural";
-import { resolvedMessage } from "./actions";
+import { resolvedMessage, stashResolvedMessage } from "./actions";
 import { parseUnifiedDiff } from "./diff";
 import DiffView, { DiffLines } from "./DiffView";
 import { gitCall } from "./local";
@@ -62,8 +62,8 @@ const versionsLabel = (f: GitConflictFile, names: Names) =>
 export default function MergeResolver(props: {
   folder: string;
   wc: WorkingCopy;
-  target: GitMergeTarget;
-  // The merge was made; `onClose` leaves the choices for later.
+  target: GitResolveTarget;
+  // The merge or restore was made; `onClose` leaves the choices for later.
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -85,10 +85,10 @@ export default function MergeResolver(props: {
   // A merge's result can come after the resolver closed (a retry from the status line): nothing here is touched then.
   let open = true;
   onCleanup(() => (open = false));
-  const load = async (folder: string, target: GitMergeTarget) => {
+  const load = async (folder: string, target: GitResolveTarget) => {
     setLoadError("");
     try {
-      const found = await gitCall((git) => git.mergeConflicts(folder, target));
+      const found = await gitCall((git) => (target.kind === "stash" ? git.stashConflicts(folder, target.sha) : git.mergeConflicts(folder, target)));
       if (!open) return;
       setConflicts("value", reconcile(found, { key: "path" }));
       // The choices saved on this device for these very versions (another window may have made some).
@@ -100,6 +100,12 @@ export default function MergeResolver(props: {
   };
   createEffect(on(() => [props.folder, props.target] as const, ([folder, target]) => void load(folder, target)));
 
+  const stash = () => props.target.kind === "stash";
+  // The words that differ when the resolver brings back a stash instead of making a merge.
+  const words = () => (stash()
+    ? { action: "restore", tools: "restore the stash with your git tools", busy: "Restoring", finish: "Restore stash",
+      hint: "The changes come back uncommitted, and the stash leaves the list." }
+    : { action: "merge", tools: "merge with your git tools", busy: "Merging", finish: "Finish merge", hint: "Nothing is pushed until you push." });
   const files = () => conflicts.value?.files ?? [];
   const names = (): Names => ({ into: conflicts.value?.into ?? "", from: conflicts.value?.from ?? "" });
   const decide = (file: GitConflictFile, decision: FileDecision | null) => {
@@ -130,7 +136,7 @@ export default function MergeResolver(props: {
   const resolvedCount = () => files().filter((f) => decided(decisions[f.path])).length;
   // Why Finish merge can't go yet, if it can't.
   const waiting = () => {
-    if (conflicts.value?.unsupported.length) return "Some of these conflicts can't be resolved here; merge with your git tools.";
+    if (conflicts.value?.unsupported.length) return `Some of these conflicts can't be resolved here; ${words().tools}.`;
     const left = files().length - resolvedCount();
     return left ? `${left} of ${plural(files().length, "file")} still ${left === 1 ? "needs" : "need"} a decision.` : null;
   };
@@ -165,15 +171,26 @@ export default function MergeResolver(props: {
     const keys = c.files.map((f) => draftKey(folder, f));
     const { receiving, incoming } = c;
     const text = message().trim();
-    await props.wc.act("Merging", (dir) => gitCall((git) => git.mergeResolved(dir, { target, receiving, incoming, message: text, files: resolutions })),
-      (r) => {
-        if (r.ok) {
-          dropDrafts(keys);
-          // The view's own handler (closes the resolver if it's still open, reads the history again).
-          onDone();
-        } else if ((r.reason === "moved" || r.reason === "changed") && open) void load(folder, target);
-        return resolvedMessage(r);
-      });
+    const settle = (r: { ok: boolean; reason?: string }) => {
+      if (r.ok) {
+        dropDrafts(keys);
+        // The view's own handler (closes the resolver if it's still open, reads the history again).
+        onDone();
+      } else if ((r.reason === "moved" || r.reason === "changed") && open) void load(folder, target);
+    };
+    if (target.kind === "stash") {
+      await props.wc.act("Restoring", (dir) => gitCall((git) => git.stashResolved(dir, { sha: target.sha, receiving, files: resolutions })),
+        (r) => {
+          settle(r);
+          return stashResolvedMessage(r);
+        });
+    } else {
+      await props.wc.act("Merging", (dir) => gitCall((git) => git.mergeResolved(dir, { target, receiving, incoming, message: text, files: resolutions })),
+        (r) => {
+          settle(r);
+          return resolvedMessage(r);
+        });
+    }
   };
   const discard = () => {
     setDiscarding(false);
@@ -189,7 +206,10 @@ export default function MergeResolver(props: {
         <h3 class="git-merge-title">
           Resolving conflicts
           <Show when={conflicts.value}>
-            <span class="muted">: merging <code>{names().from}</code> into <code>{names().into}</code></span>
+            <span class="muted">
+              {stash() ? <>: restoring the stash "{conflicts.value!.message}" on <code>{names().into}</code></>
+                : <>: merging <code>{names().from}</code> into <code>{names().into}</code></>}
+            </span>
           </Show>
         </h3>
         <Show when={files().length}>
@@ -203,12 +223,12 @@ export default function MergeResolver(props: {
         </Match>
         <Match when={!conflicts.value}><Skeleton kind="list" header={false} /></Match>
         <Match when={!files().length && !conflicts.value!.unsupported.length}>
-          <p class="view-note">Nothing conflicts any more; merge it the usual way.</p>
+          <p class="view-note">Nothing conflicts any more; {words().action} it the usual way.</p>
         </Match>
         <Match when={true}>
           <Show when={conflicts.value!.unsupported.length}>
             <div class="view-note warning git-merge-unsupported">
-              Some of these conflicts can't be resolved here, so this merge needs your git tools:
+              Some of these conflicts can't be resolved here, so this {words().action} needs your git tools:
               <ul class="git-push-commits"><For each={conflicts.value!.unsupported}>{(m) => <li>{m}</li>}</For></ul>
             </div>
           </Show>
@@ -259,7 +279,7 @@ export default function MergeResolver(props: {
                 <Match when={selectedFile()?.unsupported}>
                   <div class="git-merge-file-view">
                     <header class="git-merge-file-head"><h4 class="git-diff-path">{selectedFile()!.path}</h4></header>
-                    <p class="view-note warning">This kind of conflict can't be resolved here; merge with your git tools. Git says:</p>
+                    <p class="view-note warning">This kind of conflict can't be resolved here; {words().tools}. Git says:</p>
                     <p class="hint">{selectedFile()!.unsupported}</p>
                   </div>
                 </Match>
@@ -282,14 +302,16 @@ export default function MergeResolver(props: {
             </section>
           </div>
           <form class="git-merge-finish" onSubmit={(e) => { e.preventDefault(); void finish(); }}>
-            <input class="mw-input mw-box" value={message()} onInput={(e) => setMessage(e.currentTarget.value)} maxLength={500}
-              placeholder={conflicts.value!.message} aria-label="Merge commit message" />
+            <Show when={!stash()}>
+              <input class="mw-input mw-box" value={message()} onInput={(e) => setMessage(e.currentTarget.value)} maxLength={500}
+                placeholder={conflicts.value!.message} aria-label="Merge commit message" />
+            </Show>
             <button class="mw-button mw-box accent" type="submit" disabled={!!waiting() || preparing() || !!props.wc.busy()}>
-              {props.wc.busy() === "Merging" ? "Merging..." : "Finish merge"}
+              {props.wc.busy() === words().busy ? `${words().busy}...` : words().finish}
             </button>
             <button class="mw-button mw-box" type="button" onClick={() => setDiscarding(!discarding())}
               disabled={!files().some((f) => anyChoice(decisions[f.path]))}>Discard my choices</button>
-            <span class="hint" classList={{ warning: !!waiting() }}>{waiting() ?? "Nothing is pushed until you push."}</span>
+            <span class="hint" classList={{ warning: !!waiting() }}>{waiting() ?? words().hint}</span>
           </form>
           <ConfirmPrompt open={discarding()} question="Discard your choices for these files and start over?" confirmLabel="Discard"
             onConfirm={discard} onCancel={() => setDiscarding(false)} />

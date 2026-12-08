@@ -3,7 +3,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createResource, cre
 import { openChannel } from "../../../core/navigation";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
-import { desktop, desktopError, type GitMergeTarget } from "../../../core/desktop";
+import { desktop, desktopError, type GitResolveTarget } from "../../../core/desktop";
 import { historyKeys } from "../../../core/history";
 import { showToast } from "../../../core/notices";
 import { isLooking, notify } from "../../../core/notifier";
@@ -263,7 +263,7 @@ export default function RepoView(props: {
   const [showCommit, setShowCommit] = createSignal<string | null>(null);
   const [pushing, setPushing] = createSignal(false);
   // A merge whose conflicts are being resolved; `fromPush`: the push panel goes back up once it's made.
-  const [resolving, setResolving] = createSignal<{ target: GitMergeTarget; fromPush: boolean } | null>(null);
+  const [resolving, setResolving] = createSignal<{ target: GitResolveTarget; fromPush: boolean } | null>(null);
   const local = () => !!(folder() && desktop?.git && repo());
   // The working copy's branches, graph and actions; History shows this computer's graph unless `shared` is chosen.
   const wc = createWorkingCopy(() => (local() ? folder() : null));
@@ -744,7 +744,8 @@ export default function RepoView(props: {
           )}
         </Match>
         <Match when={local() && tab() === "changes"}>
-          <Changes folder={folder()!} wc={wc} history={ctx.history} onCommitted={changed} openSubmodule={openSubmodule} />
+          <Changes folder={folder()!} wc={wc} history={ctx.history} onCommitted={changed} openSubmodule={openSubmodule}
+            onResolve={(target) => setResolving({ target, fromPush: false })} />
         </Match>
         <Match when={local() && tab() === "branches"}>
           <Branches folder={folder()!} defaultBranch={repo()!.defaultBranch} onChanged={changed}

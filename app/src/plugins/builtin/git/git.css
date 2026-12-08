@@ -1581,6 +1581,10 @@
   gap: 6px;
 }
 
+.git-resolve-line {
+  margin: 0 var(--mw-margin) calc(var(--mw-margin) / 2);
+}
+
 .git-merge-finish .mw-input {
   flex: 1 1 260px;
   min-width: 0;

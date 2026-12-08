@@ -58,7 +58,10 @@ paths.
 - `dev:desktop` runs with `--no-sandbox` because Ubuntu's AppArmor blocks the sandbox for the unpackaged binary; the deb
   ships an AppArmor profile.
 - Screen share sound: `electron/shareAudio.js` makes a PipeWire virtual source while sharing and links every other
-  app's output into it, so the call itself isn't recorded. Without PipeWire the share has no sound.
+  app's output into it, so the call itself isn't recorded. Without PipeWire sharing sound fails with a message. The
+  Flatpak needs `xdg-run/pipewire-0` for `pw-dump` and `pw-link` (`pactl` alone makes a source nothing is linked to);
+  they run as a "Manager" client, which WirePlumber lets link other apps' streams. Sandboxed apps report process ids
+  from inside their sandbox, so inside Flatpak the app's own playback is told by its app id, not its process ids.
 - Flatpak: `FLATPAK_ID` is set inside; its profile is under `~/.var/app/com.makework.app/`. The runtime has no git, so
   the bundle builds git itself (`build.flatpak` in `package.json`). Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.

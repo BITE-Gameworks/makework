@@ -528,3 +528,26 @@ drawing pads differ between devices. Keys are named by their place on the keyboa
 Shift+1 is the same chord on every layout. Pen and mouse buttons are chords too ("Pen button", "Pen eraser", "Middle
 button"); a drawing pad's buttons send keys, so they bind like any key. Rejected: bindings synced with the account (one
 person's pad buttons mean nothing on another device), and the browser's `key` (it changes with Shift and the layout).
+
+## 0055 Vulnerable build tools get patched dependencies through overrides
+
+The audit warnings in glob, minimatch and tar come only from electron-builder and the Capacitor CLI; nothing that
+ships uses them. Overrides in `app/package.json` lift them to patched versions. tar's fix is version 8, a new API:
+app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same, but node-gyp pipes a download
+into `tar.extract()`, which version 8 no longer returns as a stream, so node-gyp keeps tar 7 and its warning stays
+until node-gyp moves. node-gyp only runs to compile a native module (none needs it: node-pty ships built, adblock-rs
+builds with cargo) and only unpacks headers from nodejs.org and electronjs.org. Rejected: Electron Forge (it uses the
+same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with node-gyp; its stable release can
+replace most of these overrides); tar 8 for node-gyp too (the first native module to compile would break the desktop
+build).
+
+## 0056 Stash conflicts are resolved before the restore
+
+A stash whose files changed in the branch since is resolved like a merge (0016): its conflicts are read with
+`merge-tree` against the commit the stash was made on, and the member decides per file in the same resolver before
+anything changes. The result comes back through `git stash apply` of a stash made from the resolved files on the
+current commit, so it can't conflict, files come back unstaged and new ones staged as in a clean restore, and git
+still refuses to write over anything. The original stash leaves the list only after that. Rejected: applying the
+stash and leaving conflict markers in the files, as git's own `stash apply` does (the working copy would hold a
+half-done restore); writing the resolved files with `git restore --source` (it skips git's checks against
+overwriting changes and its staging of new files).

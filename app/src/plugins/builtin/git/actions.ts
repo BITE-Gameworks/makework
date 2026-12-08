@@ -1,7 +1,8 @@
 // What the version control view offers and says, as plain data: which branch menu items apply (and why the others
 // can't now), and what a push, pull or merge result means for the user. The git work itself is electron/gitOps.js.
 import type {
-  GitBranchMergeResult, GitLocalBranch, GitMergeResult, GitMergeTarget, GitPushResult, GitResolvedResult, GitRevertResult, GitStashResult,
+  GitBranchMergeResult, GitLocalBranch, GitMergeResult, GitMergeTarget, GitPushResult, GitResolvedResult, GitResolveTarget, GitRevertResult,
+  GitStashResolvedResult, GitStashResult,
 } from "../../../core/desktop";
 import { plural } from "../../../core/plural";
 
@@ -77,8 +78,8 @@ export interface ActionMessage {
   stashFirst?: boolean;
   // What was being done ("Pulling"), for the stash's message.
   action?: string;
-  // The merge would conflict: its conflicts can be resolved here first.
-  resolve?: GitMergeTarget;
+  // The merge or stash restore would conflict: its conflicts can be resolved here first.
+  resolve?: GitResolveTarget;
   retry?: () => Promise<unknown>;
   // A page that settles it, opened in the browser.
   link?: { label: string; url: string };
@@ -166,6 +167,20 @@ export function stashMessage(r: GitStashResult, doing: "stash" | "restore"): Act
     case "nothing": return { kind: "info", text: "There are no changes to stash." };
     case "uncommitted": return { kind: "error", text: "Not restored: these files have changes here that the stash would write over. Commit or stash them first:", list: r.files };
     case "untracked": return { kind: "error", text: "Not restored: these files are already here and would be written over. Move them away first:", list: r.files };
-    case "conflicts": return { kind: "error", text: "Not restored: the stash conflicts with what's committed now. Nothing was changed and the stash is kept:", list: r.files };
+    case "conflicts": return {
+      kind: "error", list: r.files, resolve: { kind: "stash", sha: r.sha },
+      text: "Not restored: the stash conflicts with what's committed now in these files. Nothing was changed and the stash is kept; resolve the conflicts to restore it with your choices:",
+    };
+  }
+}
+
+// A stash brought back with the member's choice for every conflicted file.
+export function stashResolvedMessage(r: GitStashResolvedResult): ActionMessage {
+  if (r.ok) return { kind: "ok", text: `Restored ${plural(r.files.length, "file")} from the stash with your choices for ${plural(r.resolved, "file")}.` };
+  switch (r.reason) {
+    case "moved": return { kind: "error", text: "There is a new commit since you started; check the conflicts again." };
+    case "changed": return { kind: "error", text: "The conflicts aren't the same as when you started; check them again." };
+    case "uncommitted": case "untracked": return stashMessage(r, "restore");
+    case "failed": return { kind: "error", text: `The restore didn't go through and was undone; the stash is kept: ${r.message}` };
   }
 }

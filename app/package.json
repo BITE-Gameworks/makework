@@ -156,6 +156,7 @@
         "--socket=x11",
         "--socket=wayland",
         "--socket=pulseaudio",
+        "--filesystem=xdg-run/pipewire-0:ro",
         "--device=all",
         "--filesystem=home",
         "--talk-name=org.freedesktop.Notifications",
@@ -239,7 +240,7 @@
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
     "mediasoup-client": "^3.24.5",
-    "monaco-editor": "0.57.0",
+    "monaco-editor": "^0.53.0",
     "paper": "^0.12.20",
     "rrweb": "^2.1.7",
     "topojson-client": "^3.1.0",
@@ -254,13 +255,23 @@
   },
   "overrides": {
     "@trystero-p2p/core": "$@trystero-p2p/core",
-    "@electron/asar": "4.3.1",
+    "@electron/asar": "4.3.4",
     "global-agent": "4.1.3",
     "node-domexception": "$node-domexception",
     "dompurify": "3.4.17",
     "electron-builder-squirrel-windows": "file:vendor/no-squirrel-windows",
-    "glob@>=9.0.0 <14.0.2": "14.0.4",
-    "minimatch@>=7.0.0 <11.0.1": "11.0.5"
+    "glob@>=9.0.0 <14.0.8": "14.0.8",
+    "minimatch@>=7.0.0 <11.0.11": "11.0.11",
+    "app-builder-lib": {
+      "tar": "8.1.5",
+      "node-gyp": {
+        "tar": "7.5.24"
+      }
+    },
+    "@capacitor/cli": {
+      "tar": "8.1.5",
+      "glob": "14.0.8"
+    }
   },
   "allowScripts": {
     "adblock-rs@0.13.3": true,

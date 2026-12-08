@@ -1457,6 +1457,11 @@ gitWrite("git:stash-push", (cwd, options) => gitOps.stashPush(gitRunner, cwd, {
   message: typeof options?.message === "string" ? options.message : "", includeUntracked: options?.includeUntracked !== false,
 }));
 gitWrite("git:stash-restore", (cwd, sha) => gitOps.stashRestore(gitRunner, cwd, sha));
+// A restore that would conflict: its conflicts (nothing is touched), then the restore with the user's choices.
+gitRead("git:stash-conflicts", (cwd, sha) => gitOps.stashConflicts(gitRunner, cwd, sha));
+gitWrite("git:stash-resolved", (cwd, options) => gitOps.stashResolved(gitRunner, cwd, {
+  sha: options?.sha, receiving: options?.receiving, files: Array.isArray(options?.files) ? options.files.map(resolution) : [],
+}));
 gitWrite("git:stash-delete", (cwd, sha) => gitOps.stashDelete(gitRunner, cwd, sha));
 gitWrite("git:discard", (cwd, options) => gitOps.discardFiles(gitRunner, cwd, {
   paths: Array.isArray(options?.paths) ? options.paths.filter((p) => typeof p === "string") : [],
