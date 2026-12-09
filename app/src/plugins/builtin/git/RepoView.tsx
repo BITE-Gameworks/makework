@@ -1,5 +1,5 @@
 // One repository of a version control channel: the main one, or one of its submodules (`sub`, chosen in GitView).
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { openChannel } from "../../../core/navigation";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
@@ -554,8 +554,52 @@ export default function RepoView(props: {
     }
   };
 
+  // Update, older commits and the menu: in the header, or after the shared graph's source line when nothing else is
+  // in the header, so they don't sit on a row of their own.
+  const toolsInHeader = () => local() || props.repos.length > 1 || (canRelease() && !releasing());
+  const repoTools = () => (
+    <div class="view-tools mw-box">
+      <button class="icon-button" title="Update" aria-label="Update" disabled={!!progress() || !ctx.can("edit_content")}
+        onClick={() => void update("update")}><Icon name="refresh" /></button>
+      <button class="icon-button" title="Import older commits" aria-label="Import older commits" disabled={!!progress() || !ctx.can("edit_content")}
+        onClick={() => void update("older")}><Icon name="history" /></button>
+      <button class="icon-button" title="More" aria-label="More" onClick={(e) => ctx.openContextMenu(e, [
+        ...(sub === "" ? [
+          { label: "Change repository", icon: "rename", disabled: !ctx.can("edit_content"), action: () => setChanging(true) },
+          ...(repo()!.provider === "local" ? [] : [{ label: repo()!.subrepos ? "Submodules are imported too" : "Import its submodules too",
+            icon: repo()!.subrepos ? "check" : "folder", disabled: !ctx.can("edit_content") || !!progress(),
+            action: () => void includeSubmodules(!repo()!.subrepos) }]),
+          ...(desktop?.git ? [folder() && !gone()
+            ? { label: "Stop using my local copy here", icon: "folder",
+                action: () => { useFolder(null); setTab("history"); setPushing(false); setResolving(null); } }
+            : { label: "Use my local copy...", icon: "folder", action: () => void linkLocalCopy() }] : []),
+          ...(canClone() ? [{ label: "Clone to this computer...", icon: "download", disabled: !!progress(), action: () => setCloneAsk(true) }] : []),
+        ] : folder() && desktop?.git ? [{ label: "Open its folder", icon: "folder",
+          action: () => void desktop!.git!.openFolder(folder()!).catch((error) => setError(userMessage(desktopError(error)))) }] : []),
+        ...(githubHere() && githubSignInReady() === true ? (githubUser()
+          ? [{ label: `Signed in to GitHub as ${githubUser()}`, icon: "check", disabled: true, action: () => {} },
+              { label: "Sign out of GitHub here", icon: "close", action: () => void forgetConnection("github.com").catch((e) => setError(userMessage(e))) }]
+          : [{ label: "Sign in to GitHub...", icon: "channel-git",
+              action: () => setSigningIn({ host: "github.com", reason: "Sign in to GitHub for this repository (MakeWork's own connection).", add: true }) }])
+          : []),
+        ...(connectionHost() ? [connectionMenu(connectionHost()!)] : []),
+        // No release option without a connection that can write: the reason, and the way to get one (for
+        // GitHub, unless the sign-in above already offers it).
+        ...(target() && !release() && !release.loading ? [
+          { label: `Releases need a ${releaseHost(target()!).name} connection that can write here`, icon: "info", disabled: true, action: () => {} },
+          ...(target()!.kind === "github" && githubSignInReady() === true && !githubUser() ? []
+            : [{ label: `Connection for releases on ${target()!.host}...`, icon: "add",
+                action: () => setAdding({ reason: "Releases need a connection that can write to this repository.", add: false }) }]),
+        ] : []),
+        ...(sub === "" ? ["separator" as const,
+          { label: "Remove repository", icon: "delete", danger: true, disabled: !ctx.can("edit_content"), action: () => setRemoving(true) }] : []),
+      ])}><Icon name="more" /></button>
+    </div>
+  );
+
   return (
     <div class="view git mw-fade-in" onKeyDown={(e) => local() && undoKeys(e)}>
+      <Show when={!changing() && (repo() ? toolsInHeader() : props.repos.length > 1)}>
       <header class="view-header">
         <Show when={props.repos.length > 1 && !changing()}>
           <Select class="git-repo-pick" label="Repository" value={sub} onChange={props.onShow} search={props.repos.length > 8}
@@ -575,45 +619,10 @@ export default function RepoView(props: {
               <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
             </div>
           </Show>
-          <div class="view-tools mw-box">
-            <button class="icon-button" title="Update" aria-label="Update" disabled={!!progress() || !ctx.can("edit_content")}
-              onClick={() => void update("update")}><Icon name="refresh" /></button>
-            <button class="icon-button" title="Import older commits" aria-label="Import older commits" disabled={!!progress() || !ctx.can("edit_content")}
-              onClick={() => void update("older")}><Icon name="history" /></button>
-            <button class="icon-button" title="More" aria-label="More" onClick={(e) => ctx.openContextMenu(e, [
-              ...(sub === "" ? [
-                { label: "Change repository", icon: "rename", disabled: !ctx.can("edit_content"), action: () => setChanging(true) },
-                ...(repo()!.provider === "local" ? [] : [{ label: repo()!.subrepos ? "Submodules are imported too" : "Import its submodules too",
-                  icon: repo()!.subrepos ? "check" : "folder", disabled: !ctx.can("edit_content") || !!progress(),
-                  action: () => void includeSubmodules(!repo()!.subrepos) }]),
-                ...(desktop?.git ? [folder() && !gone()
-                  ? { label: "Stop using my local copy here", icon: "folder",
-                      action: () => { useFolder(null); setTab("history"); setPushing(false); setResolving(null); } }
-                  : { label: "Use my local copy...", icon: "folder", action: () => void linkLocalCopy() }] : []),
-                ...(canClone() ? [{ label: "Clone to this computer...", icon: "download", disabled: !!progress(), action: () => setCloneAsk(true) }] : []),
-              ] : folder() && desktop?.git ? [{ label: "Open its folder", icon: "folder",
-                action: () => void desktop!.git!.openFolder(folder()!).catch((error) => setError(userMessage(desktopError(error)))) }] : []),
-              ...(githubHere() && githubSignInReady() === true ? (githubUser()
-                ? [{ label: `Signed in to GitHub as ${githubUser()}`, icon: "check", disabled: true, action: () => {} },
-                    { label: "Sign out of GitHub here", icon: "close", action: () => void forgetConnection("github.com").catch((e) => setError(userMessage(e))) }]
-                : [{ label: "Sign in to GitHub...", icon: "channel-git",
-                    action: () => setSigningIn({ host: "github.com", reason: "Sign in to GitHub for this repository (MakeWork's own connection).", add: true }) }])
-                : []),
-              ...(connectionHost() ? [connectionMenu(connectionHost()!)] : []),
-              // No release option without a connection that can write: the reason, and the way to get one (for
-              // GitHub, unless the sign-in above already offers it).
-              ...(target() && !release() && !release.loading ? [
-                { label: `Releases need a ${releaseHost(target()!).name} connection that can write here`, icon: "info", disabled: true, action: () => {} },
-                ...(target()!.kind === "github" && githubSignInReady() === true && !githubUser() ? []
-                  : [{ label: `Connection for releases on ${target()!.host}...`, icon: "add",
-                      action: () => setAdding({ reason: "Releases need a connection that can write to this repository.", add: false }) }]),
-              ] : []),
-              ...(sub === "" ? ["separator" as const,
-                { label: "Remove repository", icon: "delete", danger: true, disabled: !ctx.can("edit_content"), action: () => setRemoving(true) }] : []),
-            ])}><Icon name="more" /></button>
-          </div>
+          <Show when={toolsInHeader()}>{repoTools()}</Show>
         </Show>
       </header>
+      </Show>
 
       <Show when={local() && !changing() && !releasing() && !resolving()}>
         <nav class="settings-tabs git-tabs mw-scroll-fade-x" aria-label="Version control">
@@ -793,7 +802,7 @@ export default function RepoView(props: {
         <Match when={repo()}>
           {(r) => <History context={ctx} repo={r()} main={main()} folder={gone() ? null : folder()} branches={state.value.branches} onOlder={() => void update("older")} onUpdate={() => void update("update")}
             showCommit={showCommit()} onLocal={local() ? () => setShared(false) : undefined} onShow={props.onShow}
-            onClone={canClone() && !progress() ? () => setCloneAsk(true) : undefined}
+            onClone={canClone() && !progress() ? () => setCloneAsk(true) : undefined} tools={toolsInHeader() ? undefined : repoTools()}
             copy={progress() ? null : foundCopy()} onUseCopy={(path) => void useFoundCopy(path)} />}
         </Match>
       </Switch>
@@ -992,6 +1001,8 @@ function History(props: {
   onUseCopy?: (path: string) => void;
   // Shows another of the channel's repositories.
   onShow: (sub: string) => void;
+  // The repository's tools, when the view's header doesn't hold them.
+  tools?: JSX.Element;
 }) {
   const ctx = props.context;
   const ordered = () => [...props.branches].sort((a, b) =>
@@ -1067,6 +1078,7 @@ function History(props: {
             </button>
           )}
         </Show>
+        {props.tools}
       </p>
       <div class="git-columns">
         <nav class="git-branches mw-box mw-scroll-fade" aria-label="Branches">

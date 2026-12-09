@@ -260,6 +260,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
     return extensions.value.filter((extension) => enabled.has(extension.extensionId)).map((extension) => extension.extensionId);
   };
   const [extensionError, setExtensionError] = createSignal("");
+  // The page's own process stopped (a Chromium crash): only this page is gone, and loading it again brings it back.
+  const [crashed, setCrashed] = createSignal(false);
   const [url, setUrl] = createSignal(blank);
   const [title, setTitle] = createSignal("");
   const [address, setAddress] = createSignal<string | null>(null);
@@ -799,7 +801,12 @@ export default function BrowserView(props: { context: ChannelContext }) {
     page.className = "browser-page";
     frame.prepend(page);
     view = page;
+    page.addEventListener("render-process-gone", () => {
+      setCrashed(true);
+      setLoading(false);
+    });
     page.addEventListener("dom-ready", () => {
+      setCrashed(false);
       const first = !ready;
       ready = true;
       page.setZoomFactor(scale());
@@ -1238,6 +1245,13 @@ export default function BrowserView(props: { context: ChannelContext }) {
       </Show>
       <Show when={extensionError()}>
         <div class="browser-notes mw-fade-in"><p class="warning">{extensionError()}</p></div>
+      </Show>
+      <Show when={crashed()}>
+        <div class="browser-notes mw-fade-in">
+          <p class="warning">This page stopped working.{" "}
+            <button class="mw-button mw-box" onClick={() => { setCrashed(false); view?.reload(); }}>Reload</button>
+          </p>
+        </div>
       </Show>
       <Show when={bookmarks.value.length}>
         <nav class="browser-bookmarks mw-scroll-fade mw-fade-in" aria-label="Bookmarks">

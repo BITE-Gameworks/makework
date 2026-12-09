@@ -39,9 +39,8 @@ import SearchBox from "../ui/SearchBox";
 import ResizeHandle from "../ui/ResizeHandle";
 import { ConversationList, showingMessages } from "../dm/MessagesHome";
 import { categoryNote, pluginOfType, sharesWithWorkspace, type PluginRecord } from "../plugins/registry";
-import { addPluginToWorkspace } from "../plugins/workspace";
-import { declaredTypeOf, parseDeclared } from "../system/declared";
-import { workspaceApi } from "../core/workspaces";
+import { addPluginToWorkspace, workspaceHas } from "../plugins/workspace";
+import { declaredTypeOf } from "../system/declared";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { acceptsFiles, dropFilesOnChannel } from "../plugins/builtin/channelFileDrop";
 import { showToast } from "../core/notices";
@@ -796,14 +795,3 @@ function ChannelTypeLabel(props: { type: ChannelType }) {
   );
 }
 
-// Whether the workspace already keeps the plugin's data side (a channels_plugins row with its data name).
-async function workspaceHas(workspaceId: string, type: string): Promise<boolean> {
-  const rows = await workspaceApi(workspaceId).plugin("channels").read("channels_plugins");
-  return rows.some((row) => {
-    try {
-      return parseDeclared(String(row.manifest)).name === type;
-    } catch {
-      return false;
-    }
-  });
-}

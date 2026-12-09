@@ -402,6 +402,8 @@ export default function BookmarksView(props: { context: ChannelContext }) {
         </div>
         <div class="view-tools mw-box">
           <Select label="View" value={layout()} options={layoutOptions} onChange={setLayout} />
+        </div>
+        <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
@@ -532,9 +534,6 @@ export default function BookmarksView(props: { context: ChannelContext }) {
             <aside class="bookmarks-detail mw-scroll-fade" ref={panes.ref("detail")} classList={panes.classes("detail", "right")}
               style={{ width: detailWidth() ? `${detailWidth()}px` : undefined }}>
               <ResizeHandle edge="left" label="Resize details" setWidth={setDetailWidth} save={saveDetailWidth} />
-              <div class="bookmarks-detail-head">
-                <button class="icon-button" title="Close" aria-label="Close details" onClick={() => setSelectedId(null)}><Icon name="close" /></button>
-              </div>
               <BookmarkPanel context={ctx} library={data()} bookmark={b()} canEdit={canEdit()} saving={saving().includes(b().id)} actions={panelActions} />
             </aside>
           )}

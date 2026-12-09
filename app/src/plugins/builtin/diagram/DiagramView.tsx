@@ -1160,6 +1160,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   return (
     <div class="view diagram" role="presentation" onKeyDown={keyDown}>
       <header class="view-header">
+        <PaneButton panes={panes} pane="library" icon="diagram-note" label="Pages and shapes" />
         <div class="view-tools mw-box">
           {/* Renaming turns the page picker into its name field in place: Enter, clicking away or the button again
               saves (the field's blur), Escape cancels. */}
@@ -1203,8 +1204,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
-        <div class="view-tools mw-box">
-          <PaneButton panes={panes} pane="library" icon="diagram-note" label="Pages and shapes" />
+        <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
       </header>

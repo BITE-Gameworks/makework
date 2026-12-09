@@ -1,4 +1,4 @@
-// The panels beside a project: colors and palettes, the brush, and the layers.
+// The panels beside a project: colors and palettes, the brush, the layers and the background.
 import { For, Index, Show, createEffect, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
@@ -45,6 +45,7 @@ export function PaintPanels(props: {
       <ColorSection {...props} fail={fail} />
       <BrushSection {...props} fail={fail} />
       <LayersSection {...props} fail={fail} />
+      <BackgroundSection {...props} fail={fail} />
     </div>
   );
 }
@@ -230,6 +231,25 @@ function BrushSettingsFields(props: { settings: BrushSettings; disabled: boolean
       </div>
       <Switch label="Follow the stroke's direction" checked={s().followDirection} disabled={props.disabled} onChange={(on) => props.onChange({ followDirection: on })} />
     </div>
+  );
+}
+
+// Shows under every layer; empty is transparent.
+function BackgroundSection(props: PanelProps) {
+  const pick = (background: string) => void setFile(props.ctx.api, props.file.id, { background }).then(() => props.doc.onEdit?.(), props.fail);
+  return (
+    <Section title="Background">
+      <div class="paint-background">
+        <ColorPicker class={`paint-swatch small mw-box${props.file.background ? "" : " transparent"}`} value={props.file.background || "#ffffff"}
+          label="Background" style={{ "--swatch": props.file.background || "transparent" }} disabled={!props.canEdit} onPick={pick} />
+        <span class="muted">{props.file.background ? props.file.background : "Transparent"}</span>
+        <Show when={props.file.background}>
+          <button class="icon-button" title="Transparent background" aria-label="Transparent background" disabled={!props.canEdit} onClick={() => pick("")}>
+            <Icon name="remove" size={14} />
+          </button>
+        </Show>
+      </div>
+    </Section>
   );
 }
 

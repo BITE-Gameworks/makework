@@ -23,6 +23,15 @@
   margin-left: auto;
 }
 
+/* The right pane's toggle: last, after undo and redo, above the pane it shows and hides. */
+.view-panes {
+  order: 101;
+}
+
+.view-header:not(:has(> .view-history)) > .view-panes {
+  margin-left: auto;
+}
+
 /* Never squeezed below its text: the tools wrap instead. */
 .view-title {
   display: flex;

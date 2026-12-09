@@ -721,7 +721,6 @@ export default function CodeView(props: { context: ChannelContext }) {
           { label: "Import a folder...", icon: "folder-upload", action: () => pickImport(null, true) },
         ] as MenuEntry[])}><Icon name="upload" /></button>
         <button class="icon-button" classList={{ on: findOpen() }} title={`Find in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")})`} aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
-        <HistoryControls history={ctx.history} onError={fail} />
       </div>
       <input ref={filePicker} type="file" multiple hidden onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
       <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: "" }} onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
@@ -766,6 +765,7 @@ export default function CodeView(props: { context: ChannelContext }) {
           <button class="icon-button" classList={{ on: panelShown(place) }} title="Terminal" aria-label="Terminal" onClick={toggleTerminal}><Icon name="terminal" /></button>
         </div>
       </Show>
+      <div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div>
       </div>
       <ConfirmPrompt open={confirming() !== null} confirmLabel="Run"
         question={confirming() ? `${ctx.users.get(confirming()!.updatedBy).displayName} set "${confirming()!.name}" to run: ${confirming()!.command}  Run it on this computer?` : ""}

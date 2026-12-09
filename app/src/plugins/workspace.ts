@@ -6,9 +6,9 @@ import { workspaceApi, workspaceList } from "../core/workspaces";
 import { parseDeclared } from "../system/declared";
 import { packagedBuiltIn } from "../system/packaged";
 import {
-  comparePluginVersions, pluginPackage, plugins, sharesWithWorkspace, updateBuiltIn, validateWorkspacePluginUpdate, type PluginRecord,
+  comparePluginVersions, pluginOfType, pluginPackage, plugins, sharesWithWorkspace, updateBuiltIn, validateWorkspacePluginUpdate, type PluginRecord,
 } from "./registry";
-import { resolveDeclared } from "../system/declared";
+import { declaredTypeOf, resolveDeclared } from "../system/declared";
 import type { ClientPlugin } from "./types";
 
 // Gives the workspace a plugin's data side: its declared tables and its package (uploaded as content), which members
@@ -21,6 +21,27 @@ export async function addPluginToWorkspace(workspaceId: string, plugin: ClientPl
   await workspaceApi(workspaceId).plugin("channels").call("add-plugin", {
     plugin_id: id, version, manifest: JSON.stringify(resolveDeclared(plugin)), package: upload.url,
   });
+}
+
+// Whether the workspace already keeps a channel type's data side (a channels_plugins row with its data name).
+export async function workspaceHas(workspaceId: string, type: string): Promise<boolean> {
+  const rows = await workspaceApi(workspaceId).plugin("channels").read("channels_plugins");
+  return rows.some((row) => {
+    try {
+      return parseDeclared(String(row.manifest)).name === type;
+    } catch {
+      return false;
+    }
+  });
+}
+
+// Adds the built-in plugin behind a channel type to the workspace when its data needs one and the workspace has none,
+// as making the first channel of that type does.
+export async function addBuiltInFor(workspaceId: string, type: string): Promise<void> {
+  const found = pluginOfType(type);
+  if (!found || found.origin !== "built-in" || !sharesWithWorkspace(found) || declaredTypeOf(found.plugin.manifest) !== type) return;
+  if (await workspaceHas(workspaceId, type)) return;
+  await addPluginToWorkspace(workspaceId, found.plugin);
 }
 
 // Replaces the package a workspace shares for one plugin with a newer version of it (same data schema).

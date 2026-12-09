@@ -74,7 +74,8 @@
   flex-direction: column;
 }
 
-.git-source .mw-icon {
+.git-source > .mw-icon,
+.git-source > .mw-button .mw-icon {
   --mw-icon-size: calc(var(--mw-font-size) * 1.3);
 }
 

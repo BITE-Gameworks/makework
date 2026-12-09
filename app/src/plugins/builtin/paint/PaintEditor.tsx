@@ -2,6 +2,7 @@
 import { setImage } from "./data";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { userMessage } from "../../../api/client";
+import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
@@ -658,7 +659,10 @@ export default function PaintEditor(props: {
           </For>
         </div>
         <ToolOptions pixelArt={props.file.pixelArt} floating={!!floating()} onApply={() => void commitFloating().catch(fail)} onCancel={cancelFloating} />
-        <div class="view-tools mw-box paint-options-end">
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={ctx.history} onError={(e) => props.onError(userMessage(e))} />
+        </div>
+        <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="panels" icon="paint-layers" label="Layers and brushes" side="right" />
         </div>
       </div>

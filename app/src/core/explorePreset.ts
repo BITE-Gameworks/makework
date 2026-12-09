@@ -6,6 +6,7 @@
 // whole weeks to the current month, so their items show up when the preset is opened.
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { importChannel } from "./channelArchive";
+import { addBuiltInFor } from "../plugins/workspace";
 import { createWorkspace } from "../p2p/workspaces";
 import { newRowId } from "../p2p/ledger";
 import { attach, listWorkspace } from "./serverless";
@@ -67,6 +68,8 @@ export async function importExplorePreset(folder?: Folder): Promise<void> {
   };
 
   await addBots(workspace.api, (name) => planned.get(name)?.ids.channel ?? null);
+  for (const type of new Set(preset.categories.flatMap((cat) => cat.channels.map((ch) => ch.type))))
+    await addBuiltInFor(workspaceId, type).catch((e) => console.warn(`Preset plugin ${type} not added`, e));
 
   for (const cat of preset.categories) {
     const { id: categoryId } = await workspace.api.plugin("channels").call<{ id: number }>("add-category", { name: cat.name });

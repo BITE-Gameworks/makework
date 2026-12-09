@@ -134,7 +134,12 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Feedback on what the user just did: `showToast` (`core/notices.ts`). `showNotice` is for things that need an answer.
 - Copying text: `copyText` (`core/clipboard.ts`), `copyToClipboard` and `createCopied` (`ui/clipboard.ts`). Never
   `navigator.clipboard.writeText` elsewhere.
-- Undo and redo in a view's header: `<div class="view-tools view-history mw-box">`.
+- Undo and redo in a view's header: `<div class="view-tools view-history mw-box">`, which sits at the header's right
+  end. Views with tabs or their own toolbar keep them at that bar's right end too, never in a side pane.
+- A view's header runs: a left pane's `PaneButton` first, the title or search, the view's tools, undo and redo, then
+  the right pane's `PaneButton` last in its own `<div class="view-tools view-panes mw-box">`.
+- View panes (`createPanes`) have no close button of their own: their header button shows and hides them. Panels
+  opened for one thing (the shell's side panel, a git commit) close with an X in their head.
 - Controls in a view's header go in `view-tools` groups, which give every kind (icon and text buttons, `ui/Select`,
   fields) the same height (`plugins/builtin/views.css`); views don't size them themselves.
 - Scrolling areas get `mw-scroll-fade`, except text being edited.

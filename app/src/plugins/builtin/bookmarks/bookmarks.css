@@ -352,12 +352,6 @@
   background: var(--mw-dark);
 }
 
-.bookmarks-detail-head {
-  display: flex;
-  justify-content: flex-end;
-  padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0;
-}
-
 .bookmark-panel {
   display: flex;
   flex-direction: column;

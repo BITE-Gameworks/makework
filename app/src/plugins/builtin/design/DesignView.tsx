@@ -469,6 +469,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   return (
     <div class="view design" role="presentation" ref={root} onKeyDown={onKeyDown}>
       <header class="view-header">
+        <PaneButton panes={panes} pane="layers" icon="design-group" label="Layers" />
         <div class="view-tools mw-box" role="toolbar" aria-label="Tools">
           <For each={tools}>
             {(t) => (
@@ -517,8 +518,7 @@ export default function DesignView(props: { context: ChannelContext }) {
             <Icon name="play" />
           </button>
         </div>
-        <div class="view-tools mw-box">
-          <PaneButton panes={panes} pane="layers" icon="design-group" label="Layers" />
+        <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
         <Show when={exportPicker()}>

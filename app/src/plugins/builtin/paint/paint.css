@@ -347,6 +347,7 @@
 .paint-background {
   display: flex;
   align-items: center;
+  gap: calc(var(--mw-margin) / 2);
 }
 
 .paint-dialog {
@@ -487,6 +488,4 @@
   field-sizing: content;
 }
 
-.paint-options-end {
-  margin-left: auto;
-}
+

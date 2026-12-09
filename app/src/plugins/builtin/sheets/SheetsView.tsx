@@ -5,6 +5,7 @@ import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } fro
 import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Select from "../../../ui/Select";
+import HistoryControls from "../../../ui/HistoryControls";
 import Popover from "../../../ui/Popover";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import Skeleton from "../../../ui/Skeleton";
@@ -12,6 +13,7 @@ import type { MenuEntry } from "../../../ui/contextMenu";
 import { tagColors } from "../../../ui/tagColors";
 import { saveBlob } from "../../../ui/saveBlob";
 import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
+import "../views.css";
 import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
@@ -817,11 +819,13 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <header class="mw-sheets-toolbar">
         <Show when={sheet()}>
           {(current) => <>
+            <div class="view-tools mw-box">
             <Select value={current().mode} options={[
               { value: "grid", label: "Table", icon: "channel-table" },
               { value: "calendar", label: "Calendar", icon: "channel-stats" },
             ]} disabled={!canEditSheet()} onChange={(mode) => void run(() => setSheet(api, current().id, { mode }))} label="Sheet type" />
-            <div class="mw-sheets-toolbar-group">
+            </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["left", "text-left", "Align left"], ["center", "text-center", "Align center"], ["right", "text-right", "Align right"],
               ] as const}>{([value, icon, label]) =>
@@ -830,7 +834,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   title={label} aria-label={label} disabled={!canEditSheet()}
                   onClick={() => void formatSelection({ align: value })}><Icon name={icon} /></button>
               }</For>
-              <span class="mw-sheets-toolbar-divider" />
+              </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["top", "text-top", "Align top"], ["middle", "text-middle", "Align middle"], ["bottom", "text-bottom", "Align bottom"],
               ] as const}>{([value, icon, label]) =>
@@ -839,7 +844,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   title={label} aria-label={label} disabled={!canEditSheet()}
                   onClick={() => void formatSelection({ verticalAlign: value })}><Icon name={icon} /></button>
               }</For>
-              <span class="mw-sheets-toolbar-divider" />
+              </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["bold", "format-bold", "Bold"], ["italic", "format-italic", "Italic"],
                 ["underline", "format-underline", "Underline"], ["strike", "format-strike", "Strikethrough"],
@@ -850,6 +856,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   onClick={() => void formatSelection({ [key]: !shownStyle()[key] })}><Icon name={icon} /></button>
               }</For>
             </div>
+            <div class="view-tools mw-box">
             <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
               <button type="button" class="icon-button mw-sheets-format-button" title="Text color" aria-label="Text color"
                 disabled={!canEditSheet()} onClick={() => setColorOpen(colorOpen() === "text" ? null : "text")}>
@@ -878,7 +885,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
                 </div>
               </Popover>
             </div>
-            <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
+            </div>
+            <div class="mw-popover-anchor mw-sheets-toolbar-anchor view-tools mw-box">
               <Select value={targetRule()?.kind ?? shownStyle().format ?? "number"} options={[
                 { value: "number", label: "Number" }, { value: "percent", label: "Percent" }, { value: "currency", label: "Currency" },
                 { value: "date", label: "Date" }, { value: "dropdown", label: "Dropdown" },
@@ -897,12 +905,12 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   </button>
                 </div>
               </Popover>
+              <Show when={shownStyle().format === "currency"}>
+                <Select value={shownStyle().currency ?? "USD"} options={currencyOptions} search
+                  disabled={!canEditSheet()} onChange={(currency) => void formatSelection({ currency })} label="Currency" />
+              </Show>
             </div>
-            <Show when={shownStyle().format === "currency"}>
-              <Select value={shownStyle().currency ?? "USD"} options={currencyOptions} search
-                disabled={!canEditSheet()} onChange={(currency) => void formatSelection({ currency })} label="Currency" />
-            </Show>
-            <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
+            <div class="mw-popover-anchor mw-sheets-toolbar-anchor view-tools mw-box">
               <button type="button" class="mw-button mw-box mw-sheets-transfer" disabled={!workbook.loaded} title="Import / export"
                 onClick={() => setTransferOpen(transferOpen() === "import" ? null : "import")}><Icon name="download" /><span>Import / export</span></button>
               <Popover open={transferOpen() !== null} onClose={() => setTransferOpen(null)} label="Import and export">
@@ -927,6 +935,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
             </div>
           </>}
         </Show>
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={context.history} onError={(e) => setError((e as Error).message)} />
+        </div>
       </header>
       <div class="mw-sheets-formula">
         <code>{selectedName()}</code>

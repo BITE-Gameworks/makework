@@ -4,7 +4,6 @@ import { userMessage } from "../../../api/client";
 import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
-import ColorPicker from "../../../ui/ColorPicker";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
@@ -253,7 +252,6 @@ export default function PaintView(props: { context: ChannelContext }) {
           <button class="icon-button" title="New picture" aria-label="New picture" disabled={!canEdit()} onClick={() => setCreating({ parentId: target() })}><Icon name="add" /></button>
           <button class="icon-button" title="New folder" aria-label="New folder" disabled={!canEdit()} onClick={() => void newFolder(target()).catch(fail)}><Icon name="folder-add" /></button>
           <button class="icon-button" title="Import images as pictures" aria-label="Import images" disabled={!canEdit()} onClick={() => { importParent = target(); picker.click(); }}><Icon name="upload" /></button>
-          <HistoryControls history={ctx.history} onError={fail} />
         </div>
         <input ref={picker} type="file" multiple hidden accept="image/*"
           onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importImages(list, importParent); }} />
@@ -310,11 +308,12 @@ export default function PaintView(props: { context: ChannelContext }) {
                 <button class="icon-button" classList={{ on: f().grid }} title="Pixel grid (when zoomed in)" aria-label="Pixel grid" aria-pressed={f().grid}
                   onClick={() => void setFile(api, f().id, { grid: !f().grid }).catch(fail)}><Icon name="paint-grid" /></button>
                 <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
-                <BackgroundButton file={f()} disabled={!canEdit()} onPick={(bg) => void setFile(api, f().id, { background: bg }).then(() => controls?.doc.onEdit?.(), fail)} />
                 <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
               </div>
             )}
           </Show>
+          {/* With a picture open, undo and redo are in its toolbar. */}
+          <Show when={!activeFile()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
         </div>
         <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
@@ -334,16 +333,3 @@ export default function PaintView(props: { context: ChannelContext }) {
   );
 }
 
-function BackgroundButton(props: { file: PaintFile; disabled: boolean; onPick(background: string): void }) {
-  return (
-    <div class="paint-background">
-      <ColorPicker class={`paint-swatch small mw-box${props.file.background ? "" : " transparent"}`} value={props.file.background || "#ffffff"}
-        label="Background" style={{ "--swatch": props.file.background || "transparent" }} disabled={props.disabled} onPick={props.onPick} />
-      <Show when={props.file.background}>
-        <button class="icon-button" title="Transparent background" aria-label="Transparent background" disabled={props.disabled} onClick={() => props.onPick("")}>
-          <Icon name="remove" size={14} />
-        </button>
-      </Show>
-    </div>
-  );
-}

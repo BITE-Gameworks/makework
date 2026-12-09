@@ -374,6 +374,8 @@ export default function ObjectsView(props: { context: ChannelContext }) {
           <button class="icon-button" title="Export as JSON5 or JSON" aria-label="Export" disabled={!catalog.loaded} onClick={exportMenu}>
             <Icon name="download" />
           </button>
+        </div>
+        <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>

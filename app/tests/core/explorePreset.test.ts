@@ -17,6 +17,11 @@ import { files } from "../../src/system/files";
 import { git } from "../../src/system/git";
 import { sheets } from "../../src/system/sheets";
 import { convertValues, type MockManifest } from "../../src/system/data";
+import { resolveDeclared } from "../../src/system/declared";
+import type { ClientPlugin } from "../../src/plugins/types";
+import bookmarksManifest from "../../src/plugins/builtin/bookmarks/manifest.json";
+import objectsManifest from "../../src/plugins/builtin/objects/manifest.json";
+import paintManifest from "../../src/plugins/builtin/paint/manifest.json";
 import { personColumns } from "../../src/p2p/people";
 import preset from "../../src/presets/explore/preset.json";
 
@@ -24,6 +29,10 @@ const manifests: Record<string, MockManifest> = {
   chat: chat.manifest, docs: docs.manifest, tasks: tasks.manifest, voice: voice.manifest,
   browser: browser.manifest, design: design.manifest, diagram: diagram.manifest, files: files.manifest, git: git.manifest,
   sheets: sheets.manifest,
+  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest].map((manifest) => {
+    const declared = resolveDeclared({ manifest } as unknown as ClientPlugin);
+    return [declared.name, { ...declared, description: "" } as MockManifest];
+  })),
 };
 const dir = new URL("../../src/presets/explore/", import.meta.url);
 

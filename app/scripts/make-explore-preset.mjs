@@ -74,7 +74,7 @@ function canvas(w, h) {
       if (a) set(x, y, typeof color === "function" ? color(x / w, y / h) : color, a === true ? 1 : a);
     }
   };
-  return { w, h, px, fill };
+  return { w, h, px, fill, set };
 }
 
 const hex = (s) => [1, 3, 5].map((i) => Number.parseInt(s.slice(i, i + 2), 16));
@@ -198,8 +198,8 @@ const welcome = () => archive("welcome", "chat", {
       "",
       "- **Talk**: messages, calls and bots",
       "- **Plan**: a task board, spreadsheets and diagrams",
-      "- **Make**: docs, designs, a mood board and shared files",
-      "- **Code and web**: a Git repository and a shared browser",
+      "- **Make**: docs, designs, a mood board, game-style objects, pixel art and shared files",
+      "- **Code and web**: a Git repository, a shared browser and a reading list",
       "- **Workspace**: how roles, invites, plugins and nodes work",
     )),
     message(3, "This is also the workspace's **welcome channel**: when someone joins, MakeWork says so here. Say hello below to try the message box. :point_down:"),
@@ -247,12 +247,17 @@ const guideDocs = () => archive("guide", "docs", {
       `- [handbook](${link("handbook")}): docs, with live embeds of other channels.`,
       `- [website](${link("website")}): a design canvas with frames, text and colors.`,
       `- [mood-board](${link("mood-board")}): a design canvas used as a mood board, to collect and arrange pictures.`,
+      `- [lighthouses](${link("lighthouses")}): objects with typed fields and links between them, exported as JSON for games and tools.`,
+      `- [sprites](${link("sprites")}): pictures and pixel art with layers, brushes and palettes.`,
       `- [shared-files](${link("shared-files")}): folders and files everyone can open.`,
       "",
       "## Code and web",
       "",
       `- [hello-world](${link("hello-world")}): a Git repository's branches and history.`,
       `- [research](${link("research")}): a browser the whole channel shares (desktop app).`,
+      `- [reading-list](${link("reading-list")}): bookmarks with tags, lists and saved copies to read offline.`,
+      "",
+      "Most things can be sent from one channel to another: right-click a message or use the Send button in a browser, and pick Send to.",
       "",
       "## Workspace",
       "",
@@ -769,6 +774,159 @@ const sharedFiles = () => {
   };
 };
 
+// Objects: typed records with fields and links between them.
+const lighthouses = () => {
+  const files = {};
+  const type = (id, name, color, z) => ({ id, channel_id: 1, name, color, icon: "", icon_svg: "", z });
+  const field = (id, typeId, name, kind, config, z) => ({ id, channel_id: 1, type_id: typeId, name, kind, config: JSON.stringify(config), z });
+  const object = (id, typeId, name) => ({
+    id, channel_id: 1, type_id: typeId, key: name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name, author_id: GUIDE, created_at: at(), updated_at: at(),
+  });
+  let valueId = 300;
+  const values = (typeId, objectId, byField) => Object.entries(byField).map(([fieldId, value]) => ({
+    id: valueId++, channel_id: 1, type_id: typeId, object_id: objectId, field_id: Number(fieldId), value: JSON.stringify(value), updated_at: at(),
+  }));
+  const pic = storedPicture(files, "lighthouse.png");
+  const picture = { url: pic.url, name: "lighthouse.png", mime: pic.mime, size: pic.size, thumb: pic.thumb };
+  return archive("lighthouses", "objects", {
+    makework_objects_types: [type(1, "Lighthouse", "#e5484d", 1), type(2, "Keeper", "#3e63dd", 2)],
+    makework_objects_fields: [
+      field(11, 1, "Description", "longtext", {}, 1),
+      field(12, 1, "First lit", "number", { min: 1700, max: 2100, step: 1 }, 2),
+      field(13, 1, "Still lit", "bool", { default: true }, 3),
+      field(14, 1, "Coast", "choice", { options: ["North", "East", "South", "West"] }, 4),
+      field(15, 1, "Keeper", "link", { target: null }, 5),
+      field(16, 1, "Picture", "file", {}, 6),
+      field(21, 2, "Role", "choice", { options: ["Head keeper", "Assistant", "Volunteer"] }, 1),
+      field(22, 2, "Years on duty", "number", { min: 0 }, 2),
+      field(23, 2, "Notes", "text", {}, 3),
+    ],
+    makework_objects_objects: [
+      object(101, 1, "Northpoint"), object(102, 1, "Gull Rock"), object(103, 1, "Harbor Light"),
+      object(201, 2, "Ada Marsh"), object(202, 2, "Tom Reyes"),
+    ],
+    makework_objects_values: [
+      ...values(1, 101, {
+        11: "This is an **objects** channel: records of the types on the left, each with its own fields. Fields add more, links point at other objects, and Export gives the whole set as JSON for a game or a tool.",
+        12: 1858, 13: true, 14: "North", 16: picture,
+      }),
+      ...values(1, 102, { 11: "A small light on a rock off the east coast.", 12: 1902, 13: false, 14: "East" }),
+      ...values(1, 103, { 11: "Guides boats into the harbor.", 12: 1931, 13: true, 14: "South" }),
+      ...values(2, 201, { 21: "Head keeper", 22: 12, 23: "Keeps the logbook." }),
+      ...values(2, 202, { 21: "Volunteer", 22: 2 }),
+    ],
+    makework_objects_links: [
+      { id: 401, channel_id: 1, type_id: 1, object_id: 101, field_id: 15, target_id: 201, target_type_id: 2, z: 1 },
+      { id: 402, channel_id: 1, type_id: 1, object_id: 103, field_id: 15, target_id: 202, target_type_id: 2, z: 1 },
+    ],
+  }, files);
+};
+
+// Paint: pictures made of layers. Pixel art drawn from rows of characters, one per pixel.
+const sprites = () => {
+  const files = {};
+  const colors = { R: hex("#e5484d"), W: hex("#f5f5f5"), D: hex("#2a2f45"), Y: hex("#ffc53d"), G: hex("#8b8d98"), B: hex("#3e63dd"), L: hex("#8fb3ff") };
+  const draw = (c, rows) => rows.forEach((row, y) => [...row].forEach((ch, x) => colors[ch] && c.set(x, y, colors[ch])));
+  const tower = [
+    "......YYYY......",
+    ".....YYYYYY.....",
+    "......DDDD......",
+    "......DYYD......",
+    "......DDDD......",
+    ".....RRRRRR.....",
+    "......RRRR......",
+    "......WWWW......",
+    "......RRRR......",
+    ".....WWWWWW.....",
+    ".....RRRRRR.....",
+    ".....WWWWWW.....",
+    "....RRRRRRRR....",
+    "....GGGGGGGG....",
+    "...GGGGGGGGGG...",
+    "..GGGGGGGGGGGG..",
+  ];
+  const sky = (c) => c.fill(() => true, (x, y) => mix(hex("#1d2b53"), hex("#f76b15"), y * 1.2));
+  const waves = (c) => c.fill(() => true, (x, y) => (Math.sin((x * 2 + y) * Math.PI * 2) > 0.3 ? colors.L : colors.B));
+  const png16 = (...steps) => {
+    const c = canvas(16, 16);
+    for (const step of steps) step(c);
+    return stored(files, png(c)).url;
+  };
+  const skyLayer = png16(sky);
+  const towerLayer = png16((c) => draw(c, tower));
+  const lighthouse = png16(sky, (c) => draw(c, tower));
+  const waveTile = png16(waves);
+  const picture = (id, parentId, kind, name, image = "") => ({
+    id, channel_id: 1, parent_id: parentId, kind, name, width: 16, height: 16, scale: 1, background: "", pixel_art: true, grid: true,
+    palette_id: null, image, author_id: GUIDE, created_at: at(), updated_by: GUIDE, updated_at: at(), deleted: false,
+  });
+  const layer = (id, fileId, name, z, hash) => ({
+    id, channel_id: 1, file_id: fileId, name, z, visible: true, opacity: 1, blend: "normal", locked: false, alpha_lock: false, hash,
+    author_id: GUIDE, created_at: at(), updated_at: at(), deleted: false,
+  });
+  return archive("sprites", "paint", {
+    makework_paint_files: [
+      picture(1, null, "file", "Lighthouse", lighthouse),
+      picture(2, null, "folder", "Tiles"),
+      picture(3, 2, "file", "Waves", waveTile),
+    ],
+    makework_paint_layers: [
+      layer(11, 1, "Sky", 1, skyLayer),
+      layer(12, 1, "Lighthouse", 2, towerLayer),
+      layer(13, 3, "Layer 1", 1, waveTile),
+    ],
+  }, files);
+};
+
+// Bookmarks: links, notes and pictures with tags and lists; one link has a saved copy to read offline.
+const readingList = () => {
+  const files = {};
+  const item = (id, kind, extra) => ({
+    id, channel_id: 1, kind, url: "", title: "", description: "", note: "", excerpt: "", site: "", image: "", icon: "", file: "", file_name: "",
+    mime: "", thumb: "", width: null, height: null, saved: "", saved_at: "", fetched: "ok", favorite: false, archived: false, auto_tagged: false,
+    author_id: GUIDE, created_at: at(), updated_at: at(), deleted: false, ...extra,
+  });
+  const site = (url) => new URL(url).hostname.replace(/^www\./, "");
+  const linkItem = (id, url, title, description, extra = {}) => item(id, "link", { url, title, description, excerpt: description, site: site(url), ...extra });
+  const savedCopy = stored(files, strToU8(lines(
+    "<!DOCTYPE html><meta charset=\"utf-8\"><title>MakeWork</title>",
+    "<header data-title=\"MakeWork\" data-byline=\"\" data-site=\"makework.dev\" data-url=\"https://makework.dev/\"></header>",
+    "<h2>One place to talk, plan and make</h2>",
+    "<p>This is a saved copy: what the page said when it was saved, kept in the workspace so it opens without a connection and after the page changes.</p>",
+    "<p>Press Save page on any link to keep one. Pages that are articles are kept as text and pictures; other pages are kept as they looked.</p>",
+  ))).url;
+  const pic = storedPicture(files, "sea-at-dusk.png");
+  const tag = (id, name, color) => ({ id, channel_id: 1, name, color, author_id: GUIDE, created_at: at(), deleted: false });
+  const list = (id, name, z) => ({ id, channel_id: 1, name, z, author_id: GUIDE, created_at: at(), deleted: false });
+  let joinId = 100;
+  const tagged = (itemId, tagId) => ({ id: joinId++, channel_id: 1, item_id: itemId, tag_id: tagId, auto: false, author_id: GUIDE, created_at: at() });
+  const listed = (listId, itemId) => ({ id: joinId++, channel_id: 1, list_id: listId, item_id: itemId, author_id: GUIDE, created_at: at() });
+  return archive("reading-list", "bookmarks", {
+    makework_bookmarks_items: [
+      item(20, "note", {
+        title: "Start here", favorite: true,
+        note: lines(
+          "This is a **bookmarks** channel: links, notes and pictures to keep, search and tag.",
+          "",
+          "- Paste or drop a link, a picture or a saved .html page to add it.",
+          "- Click a card for its details, tags and lists; click its title to read it.",
+          "- Search with words, #tag, site: and is:favorite.",
+          `- In [research](${link("research")}), the Send button sends the open page here.`,
+        ),
+      }),
+      linkItem(21, "https://makework.dev/", "MakeWork", "One place for a team to talk, plan and make things together.", { saved: savedCopy, saved_at: at(), favorite: true }),
+      linkItem(22, "https://en.wikipedia.org/wiki/Lighthouse", "Lighthouse", "A tower that gives off light to guide ships at sea."),
+      linkItem(23, "https://developer.mozilla.org/", "MDN Web Docs", "Documentation for web developers."),
+      linkItem(24, "https://www.openstreetmap.org/", "OpenStreetMap", "The free map of the world, made by volunteers."),
+      item(25, "image", { title: "Colors for the launch", file: pic.url, file_name: "sea-at-dusk.png", mime: pic.mime, thumb: pic.thumb, width: pic.width, height: pic.height }),
+    ],
+    makework_bookmarks_tags: [tag(1, "inspiration", "#8e4ec6"), tag(2, "docs", "#3e63dd"), tag(3, "tools", "#46a758")],
+    makework_bookmarks_item_tags: [tagged(22, 1), tagged(25, 1), tagged(23, 2), tagged(21, 3), tagged(24, 3)],
+    makework_bookmarks_lists: [list(10, "Launch research", 1), list(11, "To read", 2)],
+    makework_bookmarks_list_items: [listed(10, 22), listed(10, 24), listed(10, 25), listed(11, 23)],
+  }, files);
+};
+
 // ---------- Code and web ----------
 
 // The repository's history is read from GitHub when someone presses Update in the channel.
@@ -860,7 +1018,8 @@ async function main() {
   const files = sharedFiles();
   const channels = [
     welcome(), guideDocs(), general(), lounge(), botPlayground(), roadmap(), budget(), flows(),
-    handbook(), website(), moodBoard(), await files.build(), helloWorld(), research(), workspaceHandbook(),
+    handbook(), website(), moodBoard(), lighthouses(), sprites(), await files.build(), helloWorld(), research(), readingList(),
+    workspaceHandbook(),
   ];
   await mkdir(outDir, { recursive: true });
   for (const old of await readdir(outDir)) if (old.endsWith(".zip")) await rm(join(outDir, old));

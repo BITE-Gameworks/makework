@@ -18,7 +18,8 @@ Each `.zip` holds a single `channel.json`, the format `core/channelArchive.ts` r
 ```
 
 - `channel.type` is the plugin that backs the channel (`chat`, `docs`, `tasks`, `voice`, ...).
-- `tables` holds the rows that plugin keeps, exactly as its manifest in `src/system/*.ts` describes them:
+- `tables` holds the rows that plugin keeps, exactly as its manifest describes them (`src/system/*.ts`, or
+  `manifest.json` for plugins like objects, paint and bookmarks, which the preset adds to the workspace first):
   the column names must match and the values must fit their types (text, bigint, timestamp, ...).
 - `channel_id: 1` and references between rows (`parent_id`, `thread_id`, `message_id`, ...) are placeholders;
   importing a channel gives everything a fresh id.

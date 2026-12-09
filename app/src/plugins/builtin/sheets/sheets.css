@@ -42,46 +42,10 @@
   border-color: var(--mw-accent);
 }
 
-.mw-sheets-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--mw-margin) / 4);
-}
 
-/* Narrow: the groups' buttons flow with the rest of the toolbar instead of running off its right edge. */
-@container sheet (max-width: 640px) {
-  .mw-sheets-toolbar-group {
-    display: contents;
-  }
-}
-
-@container sheet (max-width: 640px) {
-  .mw-sheets-toolbar-divider {
-    display: none;
-  }
-}
-
+/* Room for the color bar under the color buttons' icons. */
 .mw-sheets-toolbar .mw-sheets-format-button {
   position: relative;
-  min-width: 2rem;
-  min-height: 2rem;
-  padding: calc(var(--mw-margin) / 4);
-  color: var(--mw-text);
-}
-
-.mw-sheets-toolbar .mw-sheets-format-button.on {
-  color: var(--mw-accent);
-}
-
-.mw-sheets-toolbar-divider {
-  width: 1px;
-  height: 1.5rem;
-  margin-inline: calc(var(--mw-margin) / 4);
-  background: var(--mw-border);
-}
-
-.mw-sheets-toolbar-anchor {
-  display: inline-flex;
 }
 
 .mw-sheets-color-bar {
