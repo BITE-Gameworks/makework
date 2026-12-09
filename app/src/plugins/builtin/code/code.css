@@ -48,6 +48,23 @@
 .code-plain-bar { display: flex; flex: none; align-items: center; gap: var(--mw-margin); height: 36px; padding: 0 var(--mw-margin); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
 .code-plain-bar > .code-plain-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-monaco { position: absolute; inset: 0; }
+/* Monaco's right-click menu sits in a shadow root in this element: only inherited variables and fonts reach it. */
+.code-monaco.monaco-component {
+  --vscode-menu-background: var(--mw-dark);
+  --vscode-menu-foreground: var(--mw-text-muted);
+  --vscode-menu-border: var(--mw-light);
+  --vscode-strokeThickness: var(--mw-border-width);
+  --vscode-menu-separatorBackground: var(--mw-light);
+  --vscode-menu-selectionBorder: transparent;
+  --vscode-list-hoverBackground: var(--mw-light);
+  --vscode-list-hoverForeground: var(--mw-text);
+  --vscode-disabledForeground: var(--mw-text-disabled);
+  --vscode-widget-shadow: transparent;
+  --vscode-shadow-lg: var(--mw-shadow-popup);
+  --vscode-cornerRadius-large: var(--mw-radius);
+  --vscode-cornerRadius-medium: var(--mw-radius);
+  font-family: var(--mw-font-ui);
+}
 .code-problems-button { appearance: none; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .code-problems-button:hover { color: var(--mw-text); }
 .code-problems-button > span { margin-right: 6px; }

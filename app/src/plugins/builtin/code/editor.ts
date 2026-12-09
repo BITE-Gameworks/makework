@@ -295,6 +295,8 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
   const overflow = document.createElement("div");
   overflow.className = "monaco-editor code-overflow";
   document.body.append(overflow);
+  // With fixed overflow widgets the context menu goes into the editor's container, which needs the theme's colors.
+  element.classList.add("monaco-component");
   const editor = monaco.editor.create(element, {
     overflowWidgetsDomNode: overflow,
     automaticLayout: true, theme: "makework", minimap: { enabled: true }, scrollBeyondLastLine: false, padding: { top: 8 },
