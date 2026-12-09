@@ -1,0 +1,545 @@
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { userMessage } from "../../../api/client";
+import { copyLink } from "../../../core/linkText";
+import { Icon } from "../../../theme/icons";
+import Collapse from "../../../ui/Collapse";
+import ColorSwatches from "../../../ui/ColorSwatches";
+import HistoryControls from "../../../ui/HistoryControls";
+import { PaneButton, createPanes } from "../../../ui/narrowPanes";
+import { createProgressive } from "../../../ui/progressive";
+import ResizeHandle from "../../../ui/ResizeHandle";
+import Select from "../../../ui/Select";
+import { tagColors } from "../../../ui/tagColors";
+import type { ChannelContext, MenuEntry } from "../../types";
+import { BookmarkCard, dragType, type BookmarkActions } from "./BookmarkCard";
+import BookmarkPanel, { type PanelActions } from "./BookmarkPanel";
+import {
+  addList, addLink, addNote, addPicture, createLibrary, editBookmark, editTag, removeBookmarks, removeList, removeTag, renameList,
+  restoreBookmarks, restoreList, restoreTag, setInList, setPreview, setSaved, setTags, tagByNames, type BookmarkEdit,
+} from "./data";
+import { asksArchived, displayTitle, linkFrom, live, matcher, tables, type Bookmark, type BookList, type Tag } from "./model";
+import { previewOf, previewPage, saveCopy, savePage, savedAddress } from "./page";
+import {
+  detailWidth, lastLayout, rememberLayout, saveDetailWidth, saveSideWidth, setDetailWidth, setSideWidth, sideWidth, type Layout,
+} from "./panels";
+import Reader from "./Reader";
+import "../views.css";
+import "./bookmarks.css";
+
+type Section = { kind: "all" | "favorites" | "archive" } | { kind: "list"; id: number } | { kind: "tag"; id: number };
+
+const layoutOptions = [
+  { value: "cards" as const, label: "Cards", icon: "view-grid" },
+  { value: "list" as const, label: "List", icon: "view-list" },
+];
+// Someone else's link waits this long for their own device to read its page before another device does.
+const othersWaitMs = 2 * 60_000;
+
+// Sections, lists and tags on the left; what they hold, searchable, in the middle; the chosen bookmark on the right.
+export default function BookmarksView(props: { context: ChannelContext }) {
+  const ctx = props.context;
+  const api = ctx.api;
+  const place = `${ctx.workspace.id}:${ctx.channel.id}`;
+  const library = createLibrary(api, ctx.channel.id);
+  const data = () => library.value;
+  const canEdit = () => ctx.can("edit_content");
+  let items: HTMLDivElement | undefined;
+  const panes = createPanes<"side" | "detail">("bookmarks", { content: () => items });
+  const [section, setSection] = createSignal<Section>({ kind: "all" });
+  const [query, setQuery] = createSignal("");
+  const [typed, setTyped] = createSignal("");
+  const [layout, setLayout] = createSignal<Layout>(lastLayout(place));
+  const [selectedId, setSelectedId] = createSignal<number | null>(null);
+  const [readingId, setReadingId] = createSignal<number | null>(null);
+  // The reader opens this bookmark's page in a window of its own at once.
+  const [openFirstId, setOpenFirstId] = createSignal<number | null>(null);
+  const [saving, setSaving] = createSignal<number[]>([]);
+  const [error, setError] = createSignal("");
+  const [dropOn, setDropOn] = createSignal<string | null>(null);
+  const [newList, setNewList] = createSignal<string | null>(null);
+  const [renaming, setRenaming] = createSignal<string | null>(null);
+  const [coloring, setColoring] = createSignal<number | null>(null);
+  createEffect(on(layout, (l) => rememberLayout(place, l), { defer: true }));
+
+  const byId = createMemo(() => new Map(data().items.map((b) => [b.id, b])));
+  const tagsById = createMemo(() => new Map(data().tags.map((t) => [t.id, t])));
+  const selected = () => byId().get(selectedId() ?? -1) ?? null;
+  const reading = () => byId().get(readingId() ?? -1) ?? null;
+  const tagCounts = createMemo(() => {
+    const counts = new Map<number, number>();
+    for (const b of data().items) if (!b.archived) for (const id of b.tagIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  });
+  const listCounts = createMemo(() => {
+    const counts = new Map<number, number>();
+    for (const b of data().items) for (const id of b.listIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  });
+  const sectionKey = (s: Section) => ("id" in s ? `${s.kind}:${s.id}` : s.kind);
+  const listed = createMemo(() => {
+    const s = section();
+    const matches = matcher(data(), query());
+    const showArchived = s.kind === "archive" || s.kind === "list" || asksArchived(query());
+    return data().items.filter((b) => (s.kind === "archive" ? b.archived : showArchived || !b.archived)
+      && (s.kind !== "favorites" || b.favorite)
+      && (s.kind !== "list" || b.listIds.includes(s.id))
+      && (s.kind !== "tag" || b.tagIds.includes(s.id))
+      && matches(b));
+  });
+  const shown = createProgressive(listed, { from: "start", first: 60, key: () => sectionKey(section()) });
+  const sectionTitle = () => {
+    const s = section();
+    if (s.kind === "list") return data().lists.find((l) => l.id === s.id)?.name ?? "List";
+    if (s.kind === "tag") return `#${tagsById().get(s.id)?.name ?? ""}`;
+    return s.kind === "favorites" ? "Starred" : s.kind === "archive" ? "Archive" : "All bookmarks";
+  };
+  createEffect(() => {
+    const s = section();
+    if (!library.loaded) return;
+    if ((s.kind === "list" && !data().lists.some((l) => l.id === s.id)) || (s.kind === "tag" && !tagsById().has(s.id))) setSection({ kind: "all" });
+  });
+
+  const run = (action: Promise<unknown>): Promise<void> => action.then(() => { setError(""); }, (e) => { setError(userMessage(e)); });
+  const edit = (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>) =>
+    run(apply().then(() => ctx.history.push({ label, undo: revert, redo: apply })));
+
+  // ---- page previews, read by this device when it can (desktop)
+
+  let queue = Promise.resolve();
+  const filling = new Set<number>();
+  const fill = (b: Bookmark) => {
+    if (filling.has(b.id)) return;
+    filling.add(b.id);
+    queue = queue.then(async () => {
+      const fresh = byId().get(b.id);
+      if (!fresh || fresh.fetched !== "" || fresh.url !== b.url) return;
+      await setPreview(api, b.id, await previewPage(ctx, b.url)).catch(() => {});
+    }).finally(() => filling.delete(b.id));
+  };
+  createEffect(() => {
+    if (!ctx.webPages || !canEdit() || !library.loaded) return;
+    const me = ctx.users.me();
+    for (const b of data().items)
+      if (b.kind === "link" && b.fetched === "" && (b.authorId === me || Date.now() - Date.parse(b.createdAt) > othersWaitMs)) fill(b);
+  });
+
+  // ---- adding
+
+  // New bookmarks also go into the list or tag being looked at.
+  const placeNew = async (id: number) => {
+    const s = section();
+    if (s.kind === "list") await setInList(api, s.id, [id], true);
+    if (s.kind === "tag") await setTags(api, id, [s.id], true);
+    if (s.kind === "favorites") await editBookmark(api, id, { favorite: true });
+  };
+  const addOne = (label: string, make: () => Promise<{ id: number }>) => run(make().then(async ({ id }) => {
+    await placeNew(id);
+    ctx.history.push({ label, undo: () => removeBookmarks(api, [id]), redo: () => restoreBookmarks(api, [id]) });
+  }));
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    const text = typed().trim();
+    if (!text) return;
+    setTyped("");
+    const link = linkFrom(text);
+    void addOne(link ? `save ${link}` : "add a note", () => (link ? addLink(api, ctx.channel.id, link) : addNote(api, ctx.channel.id, text)));
+  };
+  const addPictures = (files: File[]) => {
+    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+      if (!ctx.files) {
+        setError("Pictures can't be added here.");
+        return;
+      }
+      void run(ctx.files.upload(file, (stored) => addOne(`add ${stored.name}`, () => addPicture(api, ctx.channel.id, stored))));
+    }
+  };
+  const isPage = (f: File) => f.type === "text/html" || /\.html?$/i.test(f.name);
+  // A page saved from a browser: kept as a copy on the bookmark of its address (a note when the file doesn't say).
+  const importPage = async (file: File) => {
+    const html = await file.text();
+    const url = savedAddress(html);
+    const page = { url: url || "about:blank", html };
+    const [copy, preview] = await Promise.all([saveCopy(ctx, page), previewOf(ctx, page)]);
+    const existing = url ? (await api.read(tables.items, { channel_id: ctx.channel.id })).find((r) => live(r) && r.url === url) : undefined;
+    if (existing) {
+      const id = Number(existing.id);
+      if (existing.fetched !== "ok") await setPreview(api, id, preview);
+      await setSaved(api, id, copy);
+      return;
+    }
+    const title = preview.title || file.name.replace(/\.html?$/i, "");
+    await addOne(`import ${file.name}`, async () => {
+      const made = url ? await addLink(api, ctx.channel.id, url, { title }) : await addNote(api, ctx.channel.id, preview.description || title, title);
+      await setPreview(api, made.id, preview);
+      await setSaved(api, made.id, copy);
+      return made;
+    });
+  };
+  const addFiles = (files: File[]) => {
+    addPictures(files);
+    for (const file of files.filter(isPage)) void run(importPage(file));
+  };
+  let pictureInput!: HTMLInputElement;
+  const dropped = (e: DragEvent) => {
+    const transfer = e.dataTransfer;
+    if (!transfer || transfer.types.includes(dragType)) return false;
+    e.preventDefault();
+    if (transfer.files.length) addFiles([...transfer.files]);
+    else {
+      const text = transfer.getData("text/uri-list").split("\n").find((l) => l && !l.startsWith("#")) || transfer.getData("text/plain");
+      const link = linkFrom(text ?? "");
+      if (link) void addOne(`save ${link}`, () => addLink(api, ctx.channel.id, link));
+    }
+    return true;
+  };
+
+  // ---- bookmark actions
+
+  const favorite = (b: Bookmark, on: boolean) =>
+    edit(on ? `star ${displayTitle(b)}` : `unstar ${displayTitle(b)}`, () => editBookmark(api, b.id, { favorite: on }), () => editBookmark(api, b.id, { favorite: !on }));
+  const archive = (b: Bookmark, on: boolean) =>
+    edit(on ? `archive ${displayTitle(b)}` : `unarchive ${displayTitle(b)}`, () => editBookmark(api, b.id, { archived: on }), () => editBookmark(api, b.id, { archived: !on }));
+  const remove = (b: Bookmark) => {
+    if (selectedId() === b.id) setSelectedId(null);
+    if (readingId() === b.id) setReadingId(null);
+    void edit(`delete ${displayTitle(b)}`, () => removeBookmarks(api, [b.id]), () => restoreBookmarks(api, [b.id]));
+  };
+  const tag = (b: Bookmark, t: Tag, on: boolean) =>
+    edit(`${on ? "tag" : "untag"} ${displayTitle(b)}`, () => setTags(api, b.id, [t.id], on), () => setTags(api, b.id, [t.id], !on));
+  const inList = (b: Bookmark, list: BookList, on: boolean) =>
+    edit(`${on ? "add to" : "take out of"} ${list.name}`, () => setInList(api, list.id, [b.id], on), () => setInList(api, list.id, [b.id], !on));
+  const visit = (b: Bookmark) => {
+    if (b.kind === "link") window.open(b.url, "_blank", "noopener,noreferrer");
+  };
+  const save = (b: Bookmark) => {
+    if (saving().includes(b.id)) return;
+    setSaving((ids) => [...ids, b.id]);
+    void run(savePage(ctx, b.url).then((url) => setSaved(api, b.id, url))).finally(() => setSaving((ids) => ids.filter((id) => id !== b.id)));
+  };
+  const forget = (b: Bookmark) => {
+    const { saved, savedAt } = b;
+    if (saved) void edit(`forget the saved copy of ${displayTitle(b)}`, () => setSaved(api, b.id, ""), () => setSaved(api, b.id, saved, savedAt));
+  };
+  // A page the user opened themselves: its preview when the app couldn't read one, and a copy of it saved.
+  const useOpened = (b: Bookmark, page: { url: string; html: string }) => {
+    if (!canEdit()) return;
+    setSaving((ids) => [...ids, b.id]);
+    void run((async () => {
+      if (b.fetched !== "ok") await setPreview(api, b.id, await previewOf(ctx, page));
+      await setSaved(api, b.id, await saveCopy(ctx, page));
+    })()).finally(() => setSaving((ids) => ids.filter((id) => id !== b.id)));
+  };
+  const openToSave = (b: Bookmark) => {
+    read(b);
+    setOpenFirstId(b.id);
+  };
+  const read = (b: Bookmark) => {
+    setOpenFirstId(null);
+    setReadingId(b.id);
+    panes.close();
+  };
+
+  const bookmarkMenu = (e: MouseEvent, b: Bookmark) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const entries: MenuEntry[] = [];
+    if (b.kind === "link") {
+      entries.push({ label: "Open in the browser", icon: "open-external", action: () => visit(b) });
+      entries.push({ label: "Read", icon: "reader", action: () => read(b) });
+    }
+    entries.push({ label: "Details", icon: "info", action: () => select(b) });
+    if (canEdit()) {
+      entries.push("separator");
+      entries.push({ label: b.favorite ? "Unstar" : "Star", icon: "star", action: () => void favorite(b, !b.favorite) });
+      entries.push({ label: b.archived ? "Unarchive" : "Archive", icon: b.archived ? "unarchive" : "archive", action: () => void archive(b, !b.archived) });
+      if (data().tags.length)
+        entries.push({ label: "Tags", icon: "tag", items: data().tags.map((t) => ({
+          label: `${b.tagIds.includes(t.id) ? "✓ " : ""}#${t.name}`, swatch: t.color, action: () => void tag(b, t, !b.tagIds.includes(t.id)),
+        })) });
+      if (data().lists.length)
+        entries.push({ label: "Lists", icon: "view-list", items: data().lists.map((l) => ({
+          label: `${b.listIds.includes(l.id) ? "✓ " : ""}${l.name}`, action: () => void inList(b, l, !b.listIds.includes(l.id)),
+        })) });
+      if (b.kind === "link" && ctx.webPages && b.fetched === "failed")
+        entries.push({ label: "Open the page to save it", icon: "open-external", action: () => openToSave(b) });
+      if (b.kind === "link" && ctx.webPages && b.fetched !== "failed")
+        entries.push({ label: b.saved ? "Save the page again" : "Save the page", icon: "download", action: () => save(b), disabled: saving().includes(b.id) });
+      if (b.saved) entries.push({ label: "Forget the saved copy", icon: "delete", action: () => forget(b) });
+    }
+    entries.push("separator");
+    if (b.kind === "link") entries.push({ label: "Copy address", icon: "copy", action: () => copyLink(b.url) });
+    entries.push({ label: "Copy link to this", icon: "link", action: () => copyLink(ctx.linkTo({ kind: "bookmark", id: b.id })) });
+    if (canEdit()) entries.push({ label: "Delete", icon: "delete", danger: true, action: () => remove(b) });
+    ctx.openContextMenu(e, entries);
+  };
+
+  // Shows the bookmark's details, opening their pane when it was closed.
+  function select(b: Bookmark) {
+    setSelectedId(b.id);
+    panes.reveal("detail");
+  }
+
+  const openBookmark = (b: Bookmark) => {
+    setSelectedId(b.id);
+    panes.close();
+    if (b.kind === "link" || b.saved) read(b);
+    else if (b.kind === "image" && b.file) ctx.files?.open({ url: b.file.url, name: b.file.name, mime: b.file.mime, size: 0 });
+  };
+  const cardActions: BookmarkActions = { select, open: openBookmark, visit, favorite: (b, on) => void favorite(b, on), archive: (b, on) => void archive(b, on), menu: bookmarkMenu };
+  const panelActions: PanelActions = {
+    edit(b, changes: BookmarkEdit) {
+      const before: BookmarkEdit = {};
+      for (const key of Object.keys(changes) as (keyof BookmarkEdit)[]) (before as Record<string, unknown>)[key] = b[key];
+      void edit(`edit ${displayTitle(b)}`, () => editBookmark(api, b.id, changes), () => editBookmark(api, b.id, before));
+    },
+    tag: (b, t, on) => void tag(b, t, on),
+    tagByName: (b, name) => void run(tagByNames(api, b.id, [name], { create: true })),
+    inList: (b, list, on) => void inList(b, list, on),
+    save, forget, read, visit, remove, openToSave,
+  };
+
+  let handledTarget: unknown = null;
+  createEffect(() => {
+    const target = ctx.target();
+    if (target?.kind !== "bookmark" || target === handledTarget || !library.loaded) return;
+    handledTarget = target;
+    const b = byId().get(Number(target.id));
+    if (!b) return;
+    if (b.archived && section().kind !== "archive") setSection({ kind: "archive" });
+    setSelectedId(b.id);
+  });
+
+  // ---- lists and tags
+
+  const createList = (e: SubmitEvent) => {
+    e.preventDefault();
+    const name = (newList() ?? "").trim();
+    if (!name) return;
+    void run(addList(api, ctx.channel.id, name).then(({ id }) => {
+      setNewList(null);
+      setSection({ kind: "list", id });
+    }));
+  };
+  const listMenu = (e: MouseEvent, list: BookList) => {
+    if (!canEdit()) return;
+    e.preventDefault();
+    ctx.openContextMenu(e, [
+      { label: "Rename", icon: "rename", action: () => setRenaming(`list:${list.id}`) },
+      { label: "Delete the list", icon: "delete", danger: true,
+        action: () => void edit(`delete the list ${list.name}`, () => removeList(api, list.id), () => restoreList(api, list.id)) },
+    ]);
+  };
+  const tagMenu = (e: MouseEvent, t: Tag) => {
+    if (!canEdit()) return;
+    e.preventDefault();
+    ctx.openContextMenu(e, [
+      { label: "Rename", icon: "rename", action: () => setRenaming(`tag:${t.id}`) },
+      { label: "Color...", icon: "design-palette", action: () => setColoring(t.id) },
+      { label: "Delete the tag", icon: "delete", danger: true,
+        action: () => void edit(`delete #${t.name}`, () => removeTag(api, t.id), () => restoreTag(api, t.id)) },
+    ]);
+  };
+  const rename = (key: string, value: string) => {
+    setRenaming(null);
+    const [kind, id] = [key.split(":")[0], Number(key.split(":")[1])];
+    if (kind === "list") {
+      const before = data().lists.find((l) => l.id === id)?.name ?? "";
+      if (value.trim() && value.trim() !== before) void edit(`rename ${before}`, () => renameList(api, id, value), () => renameList(api, id, before));
+    } else {
+      const before = tagsById().get(id)?.name ?? "";
+      if (value.trim() && value.trim() !== before) void edit(`rename #${before}`, () => editTag(api, id, { name: value }), () => editTag(api, id, { name: before }));
+    }
+  };
+  // Bookmarks dragged onto a list or tag go into it.
+  const dropTarget = (key: string, apply: (id: number) => void) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!canEdit() || !e.dataTransfer?.types.includes(dragType)) return;
+      e.preventDefault();
+      setDropOn(key);
+    },
+    onDragLeave: () => setDropOn(null),
+    onDrop: (e: DragEvent) => {
+      setDropOn(null);
+      const id = Number(e.dataTransfer?.getData(dragType));
+      if (!id) return;
+      e.preventDefault();
+      apply(id);
+    },
+  });
+
+  const SectionButton = (p: { section: Section; icon: string; label: string; count?: number; onContextMenu?: (e: MouseEvent) => void; drop?: ReturnType<typeof dropTarget> }) => {
+    const key = sectionKey(p.section);
+    return (
+      <Show when={renaming() !== key} fallback={
+        <input class="mw-input mw-box bookmarks-rename" value={p.label.replace(/^#/, "")} aria-label="New name" ref={(el) => requestAnimationFrame(() => el.select())}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") rename(key, e.currentTarget.value);
+            if (e.key === "Escape") setRenaming(null);
+          }}
+          onBlur={(e) => rename(key, e.currentTarget.value)} />
+      }>
+        <button type="button" class="bookmarks-section" classList={{ active: sectionKey(section()) === key, "drop-here": dropOn() === key }}
+          onClick={() => { setSection(p.section); panes.close(); }} onContextMenu={p.onContextMenu} {...(p.drop ?? {})}>
+          <Icon name={p.icon} size={14} />
+          <span class="bookmarks-section-name">{p.label}</span>
+          <Show when={p.count !== undefined}><span class="bookmarks-count">{p.count}</span></Show>
+        </button>
+      </Show>
+    );
+  };
+
+  return (
+    <div class="view bookmarks-view">
+      <header class="view-header">
+        <PaneButton panes={panes} pane="side" icon="view-list" label="Lists and tags" />
+        <div class="bookmarks-search">
+          <Icon name="search" size={16} />
+          <input class="mw-input mw-box view-input" type="search" placeholder="Search, or filter like #tag is:starred site:example.com"
+            aria-label="Search bookmarks" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
+        </div>
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
+        </div>
+        <div class="view-tools mw-box">
+          <Select label="View" value={layout()} options={layoutOptions} onChange={setLayout} />
+          <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
+        </div>
+      </header>
+      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <div class="bookmarks-body">
+        <nav class="bookmarks-side mw-scroll-fade" classList={panes.classes("side", "left")} style={{ width: sideWidth() ? `${sideWidth()}px` : undefined }}
+          aria-label="Lists and tags">
+          <SectionButton section={{ kind: "all" }} icon="channel-bookmarks" label="All bookmarks" count={data().items.filter((b) => !b.archived).length} />
+          <SectionButton section={{ kind: "favorites" }} icon="star" label="Starred" count={data().items.filter((b) => b.favorite && !b.archived).length}
+            drop={dropTarget("favorites", (id) => { const b = byId().get(id); if (b && !b.favorite) void favorite(b, true); })} />
+          <SectionButton section={{ kind: "archive" }} icon="archive" label="Archive" count={data().items.filter((b) => b.archived).length}
+            drop={dropTarget("archive", (id) => { const b = byId().get(id); if (b && !b.archived) void archive(b, true); })} />
+          <div class="bookmarks-heading">
+            <span>Lists</span>
+            <Show when={canEdit()}>
+              <button class="icon-button" title="New list" aria-label="New list" onClick={() => setNewList("")}><Icon name="add" size={14} /></button>
+            </Show>
+          </div>
+          <Show when={newList() !== null}>
+            <form class="bookmarks-new-list" onSubmit={createList}>
+              <input class="mw-input mw-box" placeholder="List name" aria-label="New list name" value={newList() ?? ""} ref={(el) => requestAnimationFrame(() => el.focus())}
+                onInput={(e) => setNewList(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && setNewList(null)}
+                onBlur={(e) => !e.currentTarget.value.trim() && setNewList(null)} />
+            </form>
+          </Show>
+          <For each={data().lists}>
+            {(list) => (
+              <SectionButton section={{ kind: "list", id: list.id }} icon="view-list" label={list.name} count={listCounts().get(list.id) ?? 0}
+                onContextMenu={(e) => listMenu(e, list)}
+                drop={dropTarget(`list:${list.id}`, (id) => { const b = byId().get(id); if (b && !b.listIds.includes(list.id)) void inList(b, list, true); })} />
+            )}
+          </For>
+          <Show when={data().tags.length}>
+            <div class="bookmarks-heading"><span>Tags</span></div>
+            <For each={data().tags}>
+              {(t) => (<>
+                <SectionButton section={{ kind: "tag", id: t.id }} icon="tag" label={`#${t.name}`} count={tagCounts().get(t.id) ?? 0}
+                  onContextMenu={(e) => tagMenu(e, t)}
+                  drop={dropTarget(`tag:${t.id}`, (id) => { const b = byId().get(id); if (b && !b.tagIds.includes(t.id)) void tag(b, t, true); })} />
+                <Collapse open={coloring() === t.id}>
+                  <div class="bookmarks-tag-swatches" onKeyDown={(e) => e.key === "Escape" && setColoring(null)}>
+                    <ColorSwatches colors={tagColors} label={`Color of #${t.name}`} value={t.color} small
+                      onPick={(color) => {
+                        const before = t.color;
+                        setColoring(null);
+                        if (color !== before) void edit(`recolor #${t.name}`, () => editTag(api, t.id, { color }), () => editTag(api, t.id, { color: before }));
+                      }} />
+                  </div>
+                </Collapse>
+              </>)}
+            </For>
+          </Show>
+          <ResizeHandle edge="right" label="Resize lists and tags" setWidth={setSideWidth} save={saveSideWidth} />
+        </nav>
+
+        <main class="bookmarks-main" classList={{ "drop-here": dropOn() === "main" }}
+          onDragOver={(e) => {
+            if (!canEdit() || !e.dataTransfer || e.dataTransfer.types.includes(dragType)) return;
+            e.preventDefault();
+            setDropOn("main");
+          }}
+          onDragLeave={(e) => e.currentTarget === e.target && setDropOn(null)}
+          onDrop={(e) => {
+            setDropOn(null);
+            if (canEdit()) dropped(e);
+          }}>
+          <Show when={reading()} fallback={
+            <>
+              <Show when={canEdit()}>
+                <form class="bookmarks-add" onSubmit={submit}>
+                  <input class="mw-input mw-box" placeholder="Paste a link or write a note, then Enter" aria-label="Add a link or a note" value={typed()}
+                    onInput={(e) => setTyped(e.currentTarget.value)}
+                    onPaste={(e) => {
+                      const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+                      if (!files.length) return;
+                      e.preventDefault();
+                      addPictures(files);
+                    }} />
+                  <button type="button" class="icon-button" title="Add pictures or saved pages (.html)" aria-label="Add pictures or saved pages"
+                    onClick={() => pictureInput.click()}>
+                    <Icon name="image" />
+                  </button>
+                  <input ref={pictureInput} type="file" accept="image/*,.html,.htm,text/html" multiple hidden
+                    onChange={(e) => { addFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
+                  <button type="submit" class="mw-button primary mw-box" disabled={!typed().trim()}><Icon name="add" /> Add</button>
+                </form>
+              </Show>
+              <div class="bookmarks-list-head">
+                <h2>{sectionTitle()}</h2>
+                <span class="bookmarks-count">{listed().length}</span>
+              </div>
+              <div class="bookmarks-scroll mw-scroll-fade">
+                <div ref={items} class="bookmarks-items" classList={{ [layout()]: true }}>
+                  <For each={shown.shown()}>
+                    {(b) => (
+                      <BookmarkCard context={ctx} bookmark={b} tags={tagsById()} selected={selectedId() === b.id} layout={layout()}
+                        canEdit={canEdit()} actions={cardActions} />
+                    )}
+                  </For>
+                </div>
+                <Show when={library.loaded && listed().length === 0}>
+                  <div class="bookmarks-empty mw-fade-in">
+                    <Show when={query().trim() || section().kind !== "all"} fallback={
+                      <>
+                        <p>Keep links, notes and pictures here: paste a link above, or drop pages and pictures in.</p>
+                        <p class="bookmarks-hint">Tags and lists sort them; a "Bookmark tagger" bot (Workspace settings, Bots) can tag new ones by itself.</p>
+                      </>
+                    }>
+                      <p class="bookmarks-hint">{query().trim() ? "Nothing matches." : "Nothing here yet."}</p>
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </>
+          }>
+            {(b) => (
+              <Show when={readingId()} keyed>
+                <Reader context={ctx} bookmark={b()} canEdit={canEdit()} saving={saving().includes(b().id)} onSave={() => save(b())} openFirst={openFirstId() === b().id}
+                  onUse={(page) => useOpened(b(), page)}
+                  onForget={() => forget(b())} onClose={() => setReadingId(null)} />
+              </Show>
+            )}
+          </Show>
+        </main>
+
+        <Show when={selected()}>
+          {(b) => (
+            <aside class="bookmarks-detail mw-scroll-fade" ref={panes.ref("detail")} classList={panes.classes("detail", "right")}
+              style={{ width: detailWidth() ? `${detailWidth()}px` : undefined }}>
+              <ResizeHandle edge="left" label="Resize details" setWidth={setDetailWidth} save={saveDetailWidth} />
+              <div class="bookmarks-detail-head">
+                <button class="icon-button" title="Close" aria-label="Close details" onClick={() => setSelectedId(null)}><Icon name="close" /></button>
+              </div>
+              <BookmarkPanel context={ctx} library={data()} bookmark={b()} canEdit={canEdit()} saving={saving().includes(b().id)} actions={panelActions} />
+            </aside>
+          )}
+        </Show>
+      </div>
+    </div>
+  );
+}

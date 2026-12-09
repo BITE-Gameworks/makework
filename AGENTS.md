@@ -56,6 +56,10 @@ Other people and agents may be working in the same checkout at the same time. Ei
 - New features a plugin could provide are built as built-in plugins through the registry. A plugin's options belong to
   it (`ClientPlugin.settings`, `workspaceSettings`); shell and core never read a plugin's settings, and plugins don't
   read each other's. Shared needs go in shared code with no settings of its own (`core/llm.ts`).
+- No spaghetti between features: one plugin or feature never imports another's code, reads its tables or checks for
+  it by name. When two need to work together (a browser channel sending a page to bookmarks), they meet through a
+  generic contract any plugin can provide or use (`ShareTarget`, `LinkProvider`, `ExportProvider`). If none fits, say
+  so and propose one before writing the feature.
 - A new channel type with data is a declared plugin that ships a package (`plugins/builtin/objects/`, decision 0048),
   so members on older apps install it from the workspace instead of losing sync. Its logic uses plain reads and writes,
   its menus get plain actions only, and its package must not import app state (`vite.packages.ts` checks).

@@ -108,6 +108,7 @@ export function MessageCard(props: {
         ]}
         menuEnd={[
           { label: "Copy link", icon: "link", action: () => copyLink(ctx.linkTo({ kind: "message", id: props.message.id })) },
+          ...(props.message.body && !props.message.deleted ? [{ label: "Send to...", icon: "send", action: () => ctx.share({ kind: "text", text: props.message.body }) }] : []),
           ...(canPin() ? [{ label: pinned() ? "Unpin" : "Pin message", icon: pinned() ? "unpin" : "pin", action: togglePin }] : []),
         ]}
         headerExtra={

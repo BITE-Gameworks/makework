@@ -224,6 +224,13 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   web: {
     read: (address) => ipcRenderer.invoke("web:read", address),
     search: (query) => ipcRenderer.invoke("web:search", query),
+    page: (address) => ipcRenderer.invoke("web:page", address),
+    render: (address) => ipcRenderer.invoke("web:render", address),
+    openPage: (address) => ipcRenderer.invoke("web:open-page", address),
+    pageOpen: (token) => ipcRenderer.invoke("web:page-open", token),
+    takePage: (token) => ipcRenderer.invoke("web:take-page", token),
+    closePage: (token) => ipcRenderer.invoke("web:close-page", token),
+    image: (address) => ipcRenderer.invoke("web:image", address),
   },
   video: {
     hasFfmpeg: () => ipcRenderer.invoke("video:has-ffmpeg"),

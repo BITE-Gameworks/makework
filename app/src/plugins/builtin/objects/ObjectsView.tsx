@@ -50,7 +50,8 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const catalog = createCatalog(api, ctx.channel.id);
   const data = () => catalog.value;
   const canEdit = () => ctx.can("edit_content");
-  const panes = createPanes<"types" | "detail">("objects");
+  let cards: HTMLDivElement | undefined;
+  const panes = createPanes<"types" | "detail">("objects", { content: () => cards });
   // null: every type.
   const [typeId, setTypeId] = createSignal<number | null>(lastType(place));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
@@ -109,6 +110,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     setShowFields(false);
     setSelectedId(id);
     panes.close();
+    panes.reveal("detail");
   };
 
   let handledTarget: unknown = null;
@@ -452,7 +454,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
                   </table>
                 </Match>
                 <Match when={layout() === "cards"}>
-                  <div class="objects-cards">
+                  <div ref={cards} class="objects-cards">
                     <For each={list.shown()}>
                       {(object) => <Card object={object} />}
                     </For>

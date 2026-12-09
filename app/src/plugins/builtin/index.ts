@@ -2,6 +2,7 @@
 // contributes its own channel types, views and data.
 import { registerBuiltIn } from "../registry";
 import { agentsPlugin } from "./agents";
+import { bookmarksPackage, bookmarksPlugin } from "./bookmarks";
 import { botsPlugin } from "./bots";
 import { browserPlugin } from "./browser";
 import { codePlugin } from "./code";
@@ -32,6 +33,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(diagramPlugin, { workspacePackage: diagramPackage });
   registerBuiltIn(paintPlugin, { workspacePackage: paintPackage });
   registerBuiltIn(docsPlugin, { workspacePackage: docsPackage });
+  registerBuiltIn(bookmarksPlugin, { workspacePackage: bookmarksPackage });
   registerBuiltIn(codePlugin);
   registerBuiltIn(browserPlugin);
   registerBuiltIn(botsPlugin);

@@ -15,7 +15,7 @@ import HostEditor from "../../HostEditor";
 import {
   issueStatuses, openDependencies, severities, type Board, type IssueStatus, type NewIssue, type Severity, type Tag, type Task,
 } from "./data";
-import { TagChip } from "./TagChip";
+import { TagChip } from "../../../ui/TagChip";
 import TitleField from "./TitleField";
 import { createCopied } from "../../../ui/clipboard";
 
@@ -102,13 +102,13 @@ export default function IssueList(props: {
     <div class="issues">
       <div class="issues-bar">
         <div class="issues-filter" role="group" aria-label="Status">
-          <button class="task-tag mw-box clickable" classList={{ on: Object.keys(statusFilter()).length === 0 }}
+          <button class="tag-chip mw-box clickable" classList={{ on: Object.keys(statusFilter()).length === 0 }}
             aria-pressed={Object.keys(statusFilter()).length === 0} onClick={() => setStatusFilter({})}>
             All {props.board.issues.length}
           </button>
           <For each={issueStatuses}>
             {(s) => (
-              <button class="task-tag mw-box clickable" classList={{ on: statusFilter()[s.value] === "include", off: statusFilter()[s.value] === "exclude" }}
+              <button class="tag-chip mw-box clickable" classList={{ on: statusFilter()[s.value] === "include", off: statusFilter()[s.value] === "exclude" }}
                 title="Click to show only these, again to hide them, again to clear"
                 style={{ "--tag": statusColor[s.value] }} onClick={() => cycleStatus(s.value)}>
                 {s.label} {count(s.value)}

@@ -27,6 +27,7 @@ import { applyGpuChoice, hideOnClose, isQuitting, setTrayIcon, setUpBackground, 
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { loadKeptEngine } from "./adblock.js";
 import { connectPublic, createLookup } from "./webLookup.js";
+import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
 import { commandText, createCommandApproval } from "./commandApproval.js";
@@ -1383,13 +1384,22 @@ ipcMain.handle("github:device-cancel", (_event, handle) => {
   if (flow) flow.cancelled = true;
 });
 ipcMain.handle("github:open-device-page", () => openInBrowser("https://github.com/login/device"));
-// Web lookups for agents (electron/webLookup.js): public sites only, answered as plain text.
+// Web lookups for agents and bookmarks (electron/webLookup.js): public sites only.
 // Through a configured proxy only Chromium's connection gets out, and the proxy picks the address anyway.
 const readPage = async (url, init) =>
   ((await session.defaultSession.resolveProxy(url)) === "DIRECT" ? connectPublic(url, init) : net.fetch(url, init));
 const webLookup = createLookup({ fetch: readPage, searchFetch: (url, init) => net.fetch(url, init) });
 ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));
+ipcMain.handle("web:page", (_event, address) => webLookup.page(String(address)));
+ipcMain.handle("web:render", (_event, address) => renderPage(String(address)));
+// Images a site refuses to plain requests come through the reader's session, which may have passed the site's check.
+ipcMain.handle("web:image", (_event, address) =>
+  webLookup.image(String(address)).catch((e) => readerImage(String(address), 8_000_000).catch(() => { throw e; })));
+ipcMain.handle("web:open-page", (event, address) => openPage(String(address), BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("web:page-open", (_event, token) => isPageOpen(String(token)));
+ipcMain.handle("web:take-page", (_event, token) => takePage(String(token)));
+ipcMain.handle("web:close-page", (_event, token) => closePage(String(token)));
 // Media for the media bot (electron/mediaSource.js): yt-dlp finds the streams, mwmedia://stream/<token> hands them to the page.
 const mediaSource = createMediaSource({
   spawn, fetch: (url, init) => net.fetch(url, init), toolDir: path.join(app.getPath("userData"), "tools"),

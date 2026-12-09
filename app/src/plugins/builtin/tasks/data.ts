@@ -10,7 +10,7 @@ import { ShownError, type PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import type { ReactionSummary } from "../../../ui/Reactions";
-import { tagColors } from "../../../ui/tagColors";
+import { tagColorFor, tagColors, tagNameOf } from "../../../ui/tagColors";
 import { Changes } from "../../batch";
 import { createLive } from "../../live";
 
@@ -523,11 +523,11 @@ export async function removeColumn(api: PluginClient, id: number): Promise<void>
 }
 
 const tagName = (name: string) => {
-  const n = name.trim().replace(/^#/, "").toLowerCase().replace(/\s+/g, "-");
-  if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(n)) throw new ShownError("Tag names are a-z, digits and '-', up to 32 characters.");
+  const n = tagNameOf(name);
+  if (!n) throw new ShownError("Tag names are a-z, digits and '-', up to 32 characters.");
   return n;
 };
-const colorFor = (name: string) => tagColors[[...name].reduce((h, c) => h + c.charCodeAt(0), 0) % tagColors.length];
+const colorFor = tagColorFor;
 const liveTags = async (api: PluginClient, channelId: number) => (await api.read(tables.tags, { channel_id: channelId })).filter(live);
 
 export async function addTag(api: PluginClient, channelId: number, name: string): Promise<{ id: number }> {

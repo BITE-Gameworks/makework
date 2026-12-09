@@ -292,10 +292,20 @@ export interface DesktopBridge {
     // connection each working copy's folder uses: its key, "" for none (plugins/builtin/git/connections.ts).
     useAccount(id: string | null, credentials?: Record<string, string>): Promise<void>;
   };
-  // Web lookups for agents: public sites only, as plain text (electron/webLookup.js).
+  // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
     search(query: string): Promise<{ title: string; url: string; snippet: string }[]>;
+    // The page's HTML as sent, and an image's bytes (at most 8 MB).
+    page(address: string): Promise<{ url: string; type: string; html: string }>;
+    // The page as a browser shows it, after its scripts ran (electron/pageReader.js).
+    render(address: string): Promise<{ url: string; type: string; html: string }>;
+    // The page in a window of its own, for the user to get past a site's check; takePage reads it and closes it.
+    openPage(address: string): Promise<string>;
+    pageOpen(token: string): Promise<boolean>;
+    takePage(token: string): Promise<{ url: string; type: string; html: string }>;
+    closePage(token: string): Promise<void>;
+    image(address: string): Promise<{ url: string; type: string; bytes: Uint8Array }>;
   };
   // Video the page's player can't decode, converted with the computer's own ffmpeg (electron/videoTools.js): the
   // result's name for mwc://converted/<name>, or "none" for sound when the file has none.

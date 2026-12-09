@@ -25,6 +25,8 @@ import { current } from "../core/navigation";
 import { linkUrl, openLink, searchLinks } from "../core/links";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
+import { webPages } from "./webPages";
+import { share } from "../core/share";
 import { mountWeb } from "./hostWeb";
 import { exportImage } from "../core/exportImage";
 import { channelFiles } from "./channelFiles";
@@ -50,6 +52,8 @@ type WorkspacePlugin = { id: string; version: string; package: string; manifest:
 
 // `active` is false while the kept view holding this channel is hidden: its presence and cursor are taken back,
 // its side panels closed and its API client quiet (plugins/live.ts) until it shows again.
+
+
 export default function ChannelHost(props: { workspaceId: string; channel: Channel; fallback: JSX.Element; active?: boolean }) {
   const active = () => props.active ?? true;
   const api = () => workspaceApi(props.workspaceId);
@@ -186,6 +190,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       return { set: setSource, dispose };
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
+    webPages,
+    share: (item) => share(props.workspaceId, item),
     reactions: (element, options) => {
       const [shown, setShown] = createSignal<ReactionSummary[]>([]);
       const dispose = render(() => (

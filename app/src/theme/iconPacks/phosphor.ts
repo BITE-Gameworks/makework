@@ -111,6 +111,10 @@ import i_undo from "@phosphor-icons/core/assets/light/arrow-counter-clockwise-li
 import i_history from "@phosphor-icons/core/assets/light/clock-counter-clockwise-light.svg?raw";
 import i_schedule from "@phosphor-icons/core/assets/light/clock-light.svg?raw";
 import i_archive from "@phosphor-icons/core/assets/light/archive-light.svg?raw";
+import i_channel_bookmarks from "@phosphor-icons/core/assets/light/bookmark-simple-light.svg?raw";
+import i_unarchive from "@phosphor-icons/core/assets/light/tray-arrow-up-light.svg?raw";
+import i_reader from "@phosphor-icons/core/assets/light/book-open-text-light.svg?raw";
+import i_open_external from "@phosphor-icons/core/assets/light/arrow-square-out-light.svg?raw";
 import i_pin from "@phosphor-icons/core/assets/light/push-pin-light.svg?raw";
 import i_play from "@phosphor-icons/core/assets/light/play-light.svg?raw";
 import i_pause from "@phosphor-icons/core/assets/light/pause-light.svg?raw";
@@ -310,6 +314,10 @@ const loaded: Record<string, string> = {
   "history": i_history,
   "schedule": i_schedule,
   "archive": i_archive,
+  "channel-bookmarks": i_channel_bookmarks,
+  "unarchive": i_unarchive,
+  "reader": i_reader,
+  "open-external": i_open_external,
   "pin": i_pin,
   "play": i_play,
   "pause": i_pause,

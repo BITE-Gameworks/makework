@@ -15,7 +15,7 @@ import {
   Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp,
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Fingerprint, Droplets,
-  Archive, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
+  Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
 } from "lucide-static";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
@@ -46,6 +46,7 @@ export const lucide = {
   "docs-page": FileText,
   "channel-code": Code,
   "channel-paint": Paintbrush,
+  "channel-bookmarks": Bookmark,
   "paint-brush": Brush,
   "paint-eraser": Eraser,
   "paint-bucket": PaintBucket,
@@ -176,6 +177,9 @@ export const lucide = {
   history: History,
   schedule: Clock,
   archive: Archive,
+  unarchive: ArchiveRestore,
+  reader: BookOpenText,
+  "open-external": ExternalLink,
   pin: Pin,
   play: Play,
   pause: Pause,

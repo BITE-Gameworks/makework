@@ -24,7 +24,7 @@ import { Activity } from "./Activity";
 import AddForm, { type AddKind } from "./AddForm";
 import { AssigneesProperty, DependenciesProperty, TagsProperty } from "./Properties";
 import IssueList, { severityColor } from "./IssueList";
-import { TagChip } from "./TagChip";
+import { TagChip } from "../../../ui/TagChip";
 import TitleField from "./TitleField";
 import { taskActions, type Run, type TaskActions } from "./actions";
 import HistoryControls from "../../../ui/HistoryControls";

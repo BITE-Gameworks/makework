@@ -14,7 +14,7 @@ import { isSignedPackage } from "./packageSignature";
 import { setPluginThemes } from "../theme/store";
 import { dataNameOf, declaredTypeOf, resolveDeclared, extendsDeclaredSchema, type DeclaredManifest } from "../system/declared";
 import { plugins as serverPlugins } from "../p2p/plugins";
-import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, OverviewProvider, PluginManifest, ViewerInfo } from "./types";
+import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, OverviewProvider, PluginManifest, ShareTarget, ViewerInfo } from "./types";
 import { setBotLookSource } from "../ui/botLook";
 
 export interface PluginRecord {
@@ -90,6 +90,10 @@ export function channelViewFor(type: string): { view: ChannelView; plugin: Plugi
 
 export function linkProviderFor(type: string): LinkProvider | undefined {
   return enabled().reverse().find((p) => p.links?.[type])?.links?.[type];
+}
+
+export function shareTargetFor(type: string): ShareTarget | undefined {
+  return enabled().reverse().find((p) => p.share?.[type])?.share?.[type];
 }
 
 export function exportProviderFor(type: string): ExportProvider | undefined {

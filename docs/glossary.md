@@ -416,6 +416,25 @@ or the whole layer, to move, scale and turn; the pixels float until they are put
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
 it, so they need no layers or strokes.
 
+### Bookmarks
+
+**bookmark**:
+A link, note or picture kept in a bookmarks channel, with tags, lists, a star and an archive flag. A link's preview
+(title, description, picture, icon and about 2 KB of the page's text) is read by the desktop app of whoever added it,
+or after two minutes by any member's desktop app.
+_Avoid_: favorite (the star), link (a `makework://` link)
+
+**saved copy**:
+A page's readable article (Mozilla Readability) with its pictures, kept as the channel's content: members fetch it
+when they read it, like files. The reader shows it, or the live page in the desktop app when there is none.
+
+**list**:
+A named set of bookmarks; one bookmark can be in several. Tags say what a bookmark is about, lists what it is for.
+
+**bookmark tagger**:
+A bot that tags new bookmarks with a language model (llama.cpp or any OpenAI-compatible server) on the device that runs
+it. Its settings choose the channels, the model, how many tags, whether it may make new ones and extra instructions.
+
 ### Diagrams
 
 **connector**:

@@ -25,6 +25,7 @@ import { watchProfile } from "../core/account";
 import { watchOwnProfile } from "../core/members";
 import { watchSyncedPrefs } from "../core/syncedPrefs";
 import "./shell.css";
+import ShareDialog from "./ShareDialog";
 
 export default function Shell() {
   // Narrow: the drawer starts open while nothing is open, and closes once a channel or conversation is picked
@@ -105,6 +106,7 @@ export default function Shell() {
       <Notices />
       <FeedbackDialog />
       <QuickSwitcher />
+      <ShareDialog />
       <WindowControls />
     </div>
   );

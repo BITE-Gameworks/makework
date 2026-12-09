@@ -1,0 +1,43 @@
+{
+  "id": "makework.bookmarks",
+  "name": "Bookmarks",
+  "version": "1.0.0",
+  "description": "Links, notes and pictures worth keeping: tagged, searchable, in lists, with readable copies of pages.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "bookmarks",
+    "tables": {
+      "makework_bookmarks_items": {
+        "columns": {
+          "kind": "text", "url": "text", "title": "text", "description": "text", "note": "text", "excerpt": "text", "site": "text",
+          "image": "text", "icon": "text", "file": "text", "file_name": "text", "mime": "text", "thumb": "text", "width": "real", "height": "real",
+          "saved": "text", "saved_at": "text", "fetched": "text", "favorite": "bool", "archived": "bool", "auto_tagged": "bool",
+          "author_id": "user", "created_at": "text", "updated_at": "text", "deleted": "bool"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_bookmarks_tags": {
+        "columns": { "name": "text", "color": "text", "author_id": "user", "created_at": "text", "deleted": "bool" },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_bookmarks_item_tags": {
+        "columns": { "item_id": "integer", "tag_id": "integer", "auto": "bool", "author_id": "user", "created_at": "text" },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_bookmarks_lists": {
+        "columns": { "name": "text", "z": "real", "author_id": "user", "created_at": "text", "deleted": "bool" },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_bookmarks_list_items": {
+        "columns": { "list_id": "integer", "item_id": "integer", "author_id": "user", "created_at": "text" },
+        "channel": true,
+        "authored": "author_id"
+      }
+    }
+  }
+}

@@ -113,6 +113,10 @@ import i_redo from "@material-symbols/svg-400/sharp/redo.svg?raw";
 import i_history from "@material-symbols/svg-400/sharp/history.svg?raw";
 import i_schedule from "@material-symbols/svg-400/sharp/schedule.svg?raw";
 import i_archive from "@material-symbols/svg-400/sharp/archive.svg?raw";
+import i_channel_bookmarks from "@material-symbols/svg-400/sharp/bookmarks.svg?raw";
+import i_unarchive from "@material-symbols/svg-400/sharp/unarchive.svg?raw";
+import i_reader from "@material-symbols/svg-400/sharp/chrome_reader_mode.svg?raw";
+import i_open_external from "@material-symbols/svg-400/sharp/open_in_new.svg?raw";
 import i_pin from "@material-symbols/svg-400/sharp/keep.svg?raw";
 import i_play from "@material-symbols/svg-400/sharp/play_arrow.svg?raw";
 import i_pause from "@material-symbols/svg-400/sharp/pause.svg?raw";
@@ -315,6 +319,10 @@ export const icons: Record<string, string> = {
   "history": i_history,
   "schedule": i_schedule,
   "archive": i_archive,
+  "channel-bookmarks": i_channel_bookmarks,
+  "unarchive": i_unarchive,
+  "reader": i_reader,
+  "open-external": i_open_external,
   "pin": i_pin,
   "play": i_play,
   "pause": i_pause,

@@ -13,6 +13,7 @@ import { watchResets } from "../core/resets";
 import { watchProfile } from "../core/account";
 import { watchSyncedPrefs } from "../core/syncedPrefs";
 import "./shell.css";
+import ShareDialog from "./ShareDialog";
 
 // A view window: the same app showing the one tab it was popped out for, a channel or a private conversation. No
 // workspace or channel bars (the window is about that tab), no voice panel, no calls, no notifications of its own;
@@ -46,6 +47,7 @@ export default function PopoutShell() {
         </div>
       </div>
       <ContextMenu />
+      <ShareDialog />
       <ResetPrompt />
       <Notices />
       <WindowControls />

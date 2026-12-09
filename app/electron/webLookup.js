@@ -1,4 +1,5 @@
-// Web lookups for agents: a search and a page reader that give back plain text. Only public http(s) hosts are fetched
+// Web lookups for agents and bookmarks: a search, a page reader that gives back plain text, and a page's HTML or an
+// image as they are. Only public http(s) hosts are fetched
 // (never the user's own network), redirects are followed by hand and checked each time, and the answer is cut small.
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -8,6 +9,9 @@ import { isIP } from "node:net";
 import { Readable } from "node:stream";
 
 const maxBytes = 1_500_000;
+const maxImageBytes = 8_000_000;
+const textAccept = "text/html,text/plain;q=0.9,*/*;q=0.1";
+const textType = /^(text\/|application\/(xhtml|json|xml))/i;
 const maxChars = 6000;
 const maxRedirects = 4;
 const timeoutMs = 12_000;
@@ -179,12 +183,12 @@ export function createLookup({ fetch, searchFetch = fetch, resolve = (host) => d
     return url;
   }
 
-  async function get(text, request = fetch) {
+  async function get(text, request = fetch, { accept = textAccept, allowed = textType, limit = maxBytes, what = "a text page" } = {}) {
     let url = await checkUrl(text);
     for (let hops = 0; hops <= maxRedirects; hops++) {
       const response = await request(url.toString(), {
         redirect: "manual", signal: AbortSignal.timeout(timeoutMs),
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; MakeWorkBot/1.0)", Accept: "text/html,text/plain;q=0.9,*/*;q=0.1" },
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; MakeWorkBot/1.0)", Accept: accept },
       });
       if (response.status >= 300 && response.status < 400 && response.headers.get("location")) {
         url = await checkUrl(new URL(response.headers.get("location"), url).toString());
@@ -192,18 +196,20 @@ export function createLookup({ fetch, searchFetch = fetch, resolve = (host) => d
       }
       if (!response.ok) throw new Error(`The site answered ${response.status}.`);
       const type = response.headers.get("content-type") ?? "";
-      if (type && !/^(text\/|application\/(xhtml|json|xml))/i.test(type)) throw new Error(`That is not a text page (${type.split(";")[0]}).`);
+      if (type && !allowed.test(type)) throw new Error(`That is not ${what} (${type.split(";")[0]}).`);
       const reader = response.body.getReader();
       const chunks = [];
       let size = 0;
-      while (size < maxBytes) {
+      while (size < limit) {
         const { done, value } = await reader.read();
         if (done) break;
         chunks.push(value);
         size += value.byteLength;
       }
       await reader.cancel().catch(() => {});
-      return { url: url.toString(), type, body: new TextDecoder().decode(Buffer.concat(chunks)) };
+      if (size >= limit && allowed !== textType) throw new Error(`That is more than ${Math.round(limit / 1e6)} MB.`);
+      const bytes = Buffer.concat(chunks);
+      return { url: url.toString(), type, bytes, body: allowed === textType ? new TextDecoder().decode(bytes) : "" };
     }
     throw new Error("Too many redirects.");
   }
@@ -213,6 +219,15 @@ export function createLookup({ fetch, searchFetch = fetch, resolve = (host) => d
       const page = await get(address);
       const text = /html|xml/i.test(page.type) || /^\s*</.test(page.body) ? htmlToText(page.body) : page.body;
       return { url: page.url, text: text.slice(0, maxChars), truncated: text.length > maxChars };
+    },
+    // A page's HTML as the site sends it (cut at maxBytes), for previews and saved copies.
+    async page(address) {
+      const page = await get(address);
+      return { url: page.url, type: page.type.split(";")[0], html: page.body };
+    },
+    async image(address) {
+      const image = await get(address, fetch, { accept: "image/*", allowed: /^image\//i, limit: maxImageBytes, what: "an image" });
+      return { url: image.url, type: image.type.split(";")[0], bytes: new Uint8Array(image.bytes) };
     },
     async search(query) {
       const text = String(query).trim().slice(0, 200);

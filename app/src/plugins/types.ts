@@ -124,6 +124,17 @@ export interface ChannelContext {
   // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
   // keeps single line breaks.
   markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
+  share(item: ShareItem): void;
+  // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
+  webPages?: {
+    // `rendered`: as a browser shows it, after the page's scripts ran (slower; for reading, not previews).
+    html(url: string, options?: { rendered?: boolean }): Promise<{ url: string; html: string }>;
+    image(url: string): Promise<Blob>;
+    // Opens the page in a window of its own, for the user to get past a site's check (a click, a captcha); take()
+    // reads the page as it is then and closes the window.
+    open(url: string): Promise<{ isOpen(): Promise<boolean>; take(): Promise<{ url: string; html: string }>; close(): void }>;
+  };
   // The app's reactions bar in `element`, with its emoji picker; set() changes the reactions shown.
   reactions(element: HTMLElement, options: { placement?: "above" | "below"; onToggle(code: string): void }): {
     set(reactions: { code: string; count: number; users: number[] }[]): void; dispose(): void;
@@ -266,6 +277,24 @@ export interface SearchHit extends LinkResult {
 
 // What a link provider gets: the channel the object lives in.
 export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api" | "files">;
+
+// Something one channel hands to another ("Send to..."): a link, a page as it is shown (its HTML), or text. The
+// sender doesn't know who takes it; channel types say what they take (ShareTarget).
+export type ShareItem =
+  | { kind: "link"; url: string; title?: string }
+  | { kind: "page"; url: string; title?: string; html: string }
+  | { kind: "text"; text: string; title?: string };
+
+export type ShareContext = LinkContext & Pick<ChannelContext, "webPages">;
+
+// What a channel type takes from others, and how it keeps it.
+export interface ShareTarget {
+  accepts: ShareItem["kind"][];
+  // What sending there does, for the picker: "Save to bookmarks".
+  label?: string;
+  // Keeps the item in the channel; what to tell the sender ("Saved to bookmarks."), or nothing for the default.
+  receive(item: ShareItem, context: ShareContext): Promise<string | void>;
+}
 
 // Lets links point at objects in a channel type's channels: names them and finds them for the link picker.
 export interface LinkProvider {
@@ -500,6 +529,7 @@ export interface ClientPlugin {
   viewers?: Record<string, FileViewer>;         // by viewer id
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
+  share?: Record<string, ShareTarget>;          // by channel type id
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;

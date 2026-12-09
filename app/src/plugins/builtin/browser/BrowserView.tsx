@@ -293,6 +293,13 @@ export default function BrowserView(props: { context: ChannelContext }) {
   const canControl = () => canDrive() && hosting();
 
   const run = (code: string, gesture = false) => (ready && view ? view.executeJavaScript(code, gesture).catch(() => null) : Promise.resolve(null));
+  // The page as shown here, for another channel to keep (ChannelContext.share); just its address when this view can't
+  // read it (another member's mirrored page still loading).
+  const sendPage = async () => {
+    const html = await run("document.documentElement.outerHTML");
+    const page = { url: url(), title: title() || undefined };
+    ctx.share(typeof html === "string" && html ? { kind: "page", ...page, html } : { kind: "link", ...page });
+  };
   const share = (message: BrowserMessage, to?: number) => ctx.events.send({ ...message, v: browserProtocol }, to);
   // When this member last did something; an address another member sends just after is older than that.
   let actedAt = 0;
@@ -1218,6 +1225,9 @@ export default function BrowserView(props: { context: ChannelContext }) {
           <button class="icon-button" classList={{ on: !!bookmarkHere() }} title={bookmarkHere() ? "Remove bookmark" : "Bookmark this page"}
             aria-label="Bookmark" disabled={!canControl() || url() === blank} onClick={() => void toggleBookmark()}>
             <Icon name="star" />
+          </button>
+          <button class="icon-button" title="Send this page to another channel" aria-label="Send to" disabled={url() === blank} onClick={() => void sendPage()}>
+            <Icon name="send" />
           </button>
         </div>
       </header>
