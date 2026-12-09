@@ -2,9 +2,9 @@ import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup
 import { userMessage } from "../../../api/client";
 import { historyKeys } from "../../../core/history";
 import { renameKeymap } from "../../../core/keymap";
-import { copyLink } from "../../../core/links";
+import { copyLink } from "../../../core/linkText";
 import { relativeTime } from "../../../core/time";
-import Markdown from "../../../markdown/Markdown";
+import HostMarkdown from "../../HostMarkdown";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import { DropHint, createFileDrop } from "../../../ui/FileDrop";
@@ -17,13 +17,12 @@ import { fromDrop, fromPicked, type UploadTree } from "../files/folders";
 import ExportPanel from "./ExportPanel";
 import { entriesOf, expandZips, importPages, importTree, pageCount, saveExport } from "./transfer";
 import {
-  addPage, allBodies, createPages, movePage, removePages, restorePages, updatePage, type DocPage,
+  addPage, allBodies, createPages, movePage, pageRow, removePages, restorePages, updatePage, type DocPage,
 } from "./data";
 import { openPageText, type PageText } from "./collab";
 import LiveEditor from "./LiveEditor";
 import PagesOverview from "./PagesOverview";
 import { decodeEmoji } from "../../../markdown/emoji";
-import { setSynced } from "../../../core/content";
 import { editorWidth, lastOpen, mode, rememberOpen, saveEditorWidth, saveTreeWidth, setEditorWidth, setMode, setTreeWidth, treeWidth, type DocsMode } from "./panels";
 import { createTreeStop, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
 import "../views.css";
@@ -41,8 +40,9 @@ export default function DocsView(props: { context: ChannelContext }) {
   const ctx = props.context;
   const api = ctx.api;
   // Pages show their images, so opening a docs channel keeps its content on this device.
-  setSynced(ctx.workspace.id, { kind: "channel", id: ctx.channel.id }, true);
+  ctx.files?.keep();
   const place = `${ctx.workspace.id}:${ctx.channel.id}`;
+  const me = () => ctx.users.me();
   const pages = createPages(api, ctx.channel.id);
   const [openId, setOpenId] = createSignal<number | null>(lastOpen(place));
   // Narrow: the page tree opens over the page and closes once a page is picked.
@@ -119,10 +119,7 @@ export default function DocsView(props: { context: ChannelContext }) {
   createEffect(on(openId, (id) => {
     const previous = page();
     if (previous) void previous.close();
-    setPage(id === null ? null : openPageText(api, id, async () => {
-      const { page: row } = await api.call<{ page: Record<string, unknown> }>("get-page", { page_id: id });
-      return decodeEmoji(String(row.body ?? ""));
-    }, { caretOf: () => editorEl, onError: (e) => setError(userMessage(e)) }));
+    setPage(id === null ? null : openPageText(api, me(), id, async () => decodeEmoji(String((await pageRow(api, id)).body ?? "")), { caretOf: () => editorEl, onError: (e) => setError(userMessage(e)) }));
   }));
   onCleanup(() => void page()?.close());
   const shownText = () => page()?.text() ?? "";
@@ -157,7 +154,7 @@ export default function DocsView(props: { context: ChannelContext }) {
   });
 
   const add = (parentId: number | null) => run(async () => {
-    const id = await addPage(api, ctx.channel.id, parentId, "Untitled");
+    const id = await addPage(api, me(), ctx.channel.id, parentId, "Untitled");
     made.add(id);
     ctx.history.push({ label: "Add page", icon: "add", undo: () => removePages(api, [id]), redo: () => restorePages(api, [id]) });
     if (parentId !== null) setCollapsed(new Set([...collapsed()].filter((c) => c !== parentId)));
@@ -170,8 +167,8 @@ export default function DocsView(props: { context: ChannelContext }) {
     const old = byId().get(id)?.title;
     const next = title.trim();
     if (!next || next === old || old === undefined) return;
-    void run(() => updatePage(api, id, { title: next }));
-    ctx.history.push({ label: "Rename page", icon: "rename", undo: () => updatePage(api, id, { title: old }), redo: () => updatePage(api, id, { title: next }) });
+    void run(() => updatePage(api, me(), id, { title: next }));
+    ctx.history.push({ label: "Rename page", icon: "rename", undo: () => updatePage(api, me(), id, { title: old }), redo: () => updatePage(api, me(), id, { title: next }) });
   };
 
   const remove = (id: number) => {
@@ -202,7 +199,7 @@ export default function DocsView(props: { context: ChannelContext }) {
 
   // Exports (transfer.ts): the chosen pages as .md files, sub-pages in folders, images in _assets/.
   const exportPages = async (ids: Set<number>) => {
-    const missing = await saveExport(pages.value, await allBodies(api, ctx.channel.id), ids, ctx.channel.name);
+    const missing = await saveExport(ctx.files!, pages.value, await allBodies(api, ctx.channel.id), ids, ctx.channel.name);
     return missing ? `${missing === 1 ? "1 image wasn't" : `${missing} images weren't`} on this device yet, so ${missing === 1 ? "it was" : "they were"} left out.` : "";
   };
   const exportPage = (id: number) => run(async () => {
@@ -242,7 +239,7 @@ export default function DocsView(props: { context: ChannelContext }) {
     if (!total) return setNotice("No .md files found there.");
     setImporting(`Importing 0 of ${total} pages...`);
     try {
-      const ids = await importPages(api, ctx.channel.id, parent, entries, plan, (n) => setImporting(`Importing ${n} of ${total} pages...`));
+      const ids = await importPages(api, ctx.files!, me(), ctx.channel.id, parent, entries, plan, (n) => setImporting(`Importing ${n} of ${total} pages...`));
       ids.forEach((id) => made.add(id));
       ctx.history.push({ label: total === 1 ? "Import page" : `Import ${total} pages`, icon: "upload",
         undo: () => removePages(api, ids), redo: () => restorePages(api, ids) });
@@ -471,7 +468,7 @@ export default function DocsView(props: { context: ChannelContext }) {
               <Show when={mode() !== "edit" || !canEdit()}>
                 <div class="docs-preview mw-scroll-fade">
                   <Show when={shownText().trim()} fallback={<p class="docs-hint">{page()?.loaded() ? `This page is empty.${canEdit() ? " Switch to Edit to write it." : ""}` : ""}</p>}>
-                    <Markdown source={shownText()} workspaceId={ctx.workspace.id} />
+                    <HostMarkdown context={ctx} source={shownText()} />
                   </Show>
                 </div>
               </Show>

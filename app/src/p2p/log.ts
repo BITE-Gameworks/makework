@@ -58,7 +58,9 @@ export const genesisAction = "workspace.create";
 // older apps would refuse those columns and take any of the rows for the channel's repository.
 // 12 (2026-12-08): a plugin update may add tables and columns to its declared data; older apps would refuse the
 // update and every write to the new columns.
-export const logVersion = 12;
+// 13 (2026-12-09): docs, design, diagram, sheets and tasks may be registered as declared plugins with a package that adds tables and
+// columns to their built-in ones (system/packaged.ts); older apps would refuse those registrations.
+export const logVersion = 13;
 
 // Old signed commits keep their original names and hashes; map them only for replay.
 export function replayCommit(commit: Commit): Commit {

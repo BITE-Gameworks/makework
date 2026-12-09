@@ -2,7 +2,7 @@
 // linked anywhere: makework://<server>/<channel>[/<kind>/<id>]. Plugins name and find the objects (LinkProvider).
 // Copied links are web links (https://app.makework.dev/open/...) so other apps make them clickable; opened in a
 // browser they offer the desktop app or the web app (shell/OpenLinkPrompt). Inside MakeWork both forms are the same link.
-import { appLink, copyLink, isLink, scheme, webLink, webLinkBase } from "./linkText";
+import { appLink, copyLink, isLink, linkUrl, parseLink, webLink, webLinkBase, type LinkRef } from "./linkText";
 import { createRoot, createSignal, type Accessor } from "solid-js";
 import { channelType } from "./channelTypes";
 import { account } from "./account";
@@ -11,38 +11,12 @@ import { openChannel, openInNewTab } from "./navigation";
 import { findCategory, findChannel, workspaceApi, workspaces, type Channel } from "./workspaces";
 import { channelFiles } from "../plugins/channelFiles";
 import { exportProviderFor, linkProviderFor } from "../plugins/registry";
-import type { LinkContext, LinkInfo, LinkResult, LinkTarget } from "../plugins/types";
+import type { LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
+
+export type { SearchHit };
 import type { MenuEntry } from "../ui/contextMenu";
 
-export { appLink, copyLink, isLink, webLink, webLinkBase };
-
-export interface LinkRef {
-  workspaceId: string;
-  channelId: number;
-  target?: LinkTarget;
-}
-
-export function linkUrl(ref: LinkRef): string {
-  const base = `${scheme}${encodeURIComponent(ref.workspaceId)}/${ref.channelId}`;
-  return ref.target ? `${base}/${encodeURIComponent(ref.target.kind)}/${encodeURIComponent(ref.target.id)}` : base;
-}
-
-export function parseLink(url: string): LinkRef | null {
-  const match = /^makework:\/\/([^/\s]+)\/(\d+)(?:\/([a-z][a-z0-9-]*)\/([^/\s]+))?\/?$/.exec(appLink(url.trim()));
-  if (!match) return null;
-  const [, server, channel, kind, id] = match;
-  try {
-    const targetId = id && decodeURIComponent(id);
-    if (kind && targetId && !/^\d+$/.test(targetId) && kind !== "export") return null;
-    return {
-      workspaceId: decodeURIComponent(server),
-      channelId: Number(channel),
-      ...(kind && targetId && { target: { kind, id: /^\d+$/.test(targetId) ? Number(targetId) : targetId } }),
-    };
-  } catch {
-    return null;
-  }
-}
+export { appLink, copyLink, isLink, linkUrl, parseLink, webLink, webLinkBase, type LinkRef };
 
 export function openLink(url: string, newTab = false): boolean {
   const ref = parseLink(url);
@@ -136,11 +110,6 @@ async function resolve(url: string): Promise<ResolvedLink> {
   return { ...info, icon: info.icon ?? type.icon, where };
 }
 
-export interface SearchHit extends LinkResult {
-  url: string;
-  icon: string;
-  where: string;
-}
 
 // Channels and objects on a workspace whose names match, for the link picker. "tasks/fix" searches the
 // channels matching "tasks" for objects matching "fix". With `exportsOnly` it finds exports, and channels that have them.

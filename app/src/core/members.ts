@@ -6,6 +6,7 @@ import { account } from "./account";
 import { cleanBotUsername } from "./botName";
 import { isAssignableBot } from "./botStatus";
 import { isNode } from "./nodes";
+export { matchMembers } from "./memberMatch";
 
 export interface Member {
   id: number;
@@ -58,16 +59,6 @@ export async function loadMembers(workspaceId: string, api: ApiClient): Promise<
 // A member's user id is the first 6 bytes of the account id, so its first two bytes, the tag, are the top 16 bits.
 function memberTag(userId: number): string {
   return Math.floor(userId / 2 ** 32).toString(16).padStart(4, "0");
-}
-
-// Members whose display name or username contains the query, the ones starting with it first, then by name. Used by
-// every member picker (@mentions, ui/MemberSearch).
-export function matchMembers<T extends { displayName: string; username: string }>(list: T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  const starts = (m: T) => m.displayName.toLowerCase().startsWith(q) || m.username.toLowerCase().startsWith(q);
-  return list
-    .filter((m) => m.displayName.toLowerCase().includes(q) || m.username.toLowerCase().includes(q))
-    .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.displayName.localeCompare(b.displayName));
 }
 
 // The member's id now: after a move to another account (several moves are followed), the new account's.

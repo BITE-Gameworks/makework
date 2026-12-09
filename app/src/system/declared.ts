@@ -7,6 +7,7 @@ import type { MockManifest } from "./data";
 import type { MockPlugin } from "./backend";
 import type { ClientPlugin, DeclaredType } from "../plugins/types";
 import { InvalidRequest } from "./errors";
+import { packagedBuiltIn, packagedRegistrationProblem, packagedTables } from "./packaged";
 import type { Ledger } from "../p2p/ledger";
 
 // The tables a workspace row keeps (the data part of a plugin's manifest, resolved to workspace column types).
@@ -128,7 +129,8 @@ export function extendsDeclaredSchema(previous: DeclaredManifest, next: Declared
 
 // The declared column types as the workspace stores them.
 export function columnTypeOf(type: DeclaredType): ColumnType {
-  return type === "integer" || type === "user" ? "bigint" : type === "real" ? "decimal" : type === "bool" ? "bool" : "text";
+  return type === "integer" || type === "user" ? "bigint" : type === "real" ? "decimal" : type === "bool" ? "bool"
+    : type === "time" ? "timestamp" : "text";
 }
 
 function isColumnType(type: string): type is ColumnType {
@@ -195,9 +197,13 @@ export function declaredPlugin(manifest: MockManifest): MockPlugin {
 }
 
 // The backend manifest for one channels_plugins row, or null when the row can't be served (it stays inert).
-export function declaredManifestFromRow(row: { manifest?: unknown }): MockManifest | null {
+export function declaredManifestFromRow(row: { manifest?: unknown; plugin_id?: unknown }): (MockManifest & { extendsBuiltIn?: boolean }) | null {
   try {
     const parsed = parseDeclared(String(row.manifest ?? ""));
+    if (packagedBuiltIn(parsed.name)) {
+      const tables = packagedRegistrationProblem(String(row.plugin_id ?? ""), parsed) ? null : packagedTables(parsed);
+      return tables && { name: parsed.name, version: parsed.version, description: `Data of the '${parsed.name}' plugin.`, tables, extendsBuiltIn: true };
+    }
     return {
       name: parsed.name, version: parsed.version,
       description: `Data of the '${parsed.name}' plugin.`,
@@ -220,7 +226,7 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
     if (!Array.isArray(row) || row.length !== 2 || typeof row[1] !== "object" || row[1] === null) continue;
     const state = row[1] as { values?: unknown };
     if (typeof state.values !== "object" || state.values === null || !("manifest" in state.values)) continue;
-    const manifest = declaredManifestFromRow({ manifest: state.values.manifest });
+    const manifest = declaredManifestFromRow(state.values as { manifest?: unknown; plugin_id?: unknown });
     if (manifest) manifests.set(manifest.name, manifest);
   }
   return [...manifests.values()];
@@ -229,7 +235,7 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
 // For Ledger.load and snapshots: the declared plugins' tables a saved state holds, so its rows decode.
 export function registerDeclared(ledger: Ledger, state: unknown): void {
   for (const manifest of declaredManifestsFromSnapshot(state))
-    if (!ledger.manifest(manifest.name)) ledger.register(manifest);
+    if (!ledger.manifest(manifest.name) || packagedBuiltIn(manifest.name)) ledger.register(manifest);
 }
 
 // Loads the workspace's declared plugins into the backend and keeps them in step with channels_plugins. Call
@@ -240,9 +246,9 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
   const signatures = new Map<string, string>();
   const sync = (loading = false) => {
     // Everything the workspace wants, by name.
-    const wanted = new Map<string, MockManifest>();
+    const wanted = new Map<string, MockManifest & { extendsBuiltIn?: boolean }>();
     for (const row of ledger.select("channels", "channels_plugins", {})) {
-      const manifest = declaredManifestFromRow({ manifest: row.manifest });
+      const manifest = declaredManifestFromRow(row as { manifest?: unknown; plugin_id?: unknown });
       if (manifest) wanted.set(manifest.name, manifest);
     }
     let changed = false;
@@ -256,8 +262,13 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
       }
     }
     for (const [name, manifest] of wanted) {
-      // Already serving it (unchanged), or a name a built-in plugin has: nothing to do.
-      if (loaded.has(name) || backend.has(name)) continue;
+      // Already serving it (unchanged), or a name a built-in plugin has: nothing to do. A packaged built-in gives way
+      // to its registration once that adds tables or columns.
+      if (loaded.has(name)) continue;
+      if (backend.has(name)) {
+        if (!manifest.extendsBuiltIn) continue;
+        backend.remove(name);
+      }
       const known = loading && signaturesOf(ledger.manifest(name)) === signaturesOf(manifest);
       backend.load(declaredPlugin(manifest));
       loaded.add(name);

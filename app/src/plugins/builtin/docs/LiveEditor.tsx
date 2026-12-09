@@ -1,5 +1,4 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { uploadAndPost } from "../../../core/files";
 import LinkPicker, { type Pick } from "../../../editor/LinkPicker";
 import type { ChannelContext } from "../../types";
 import { caretPoint } from "./caret";
@@ -124,11 +123,12 @@ export default function LiveEditor(props: {
   const insertImages = (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (!images.length) return false;
-    const place = `${ctx.workspace.id}:${ctx.channel.id}`;
+    const channelFiles = ctx.files;
+    if (!channelFiles) return false;
     void (async () => {
       for (const file of images) {
         try {
-          await uploadAndPost(place, file, async (upload) => {
+          await channelFiles.upload(file, async (upload) => {
             const at = el.selectionStart;
             // Images go on a line of their own, so they never join a table row or a heading.
             const before = at > 0 && el.value[at - 1] !== "\n" ? "\n\n" : "";
@@ -219,7 +219,7 @@ export default function LiveEditor(props: {
       </div>
       <Show when={picker()}>
         {(p) => (
-          <LinkPicker workspaceId={ctx.workspace.id} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
+          <LinkPicker search={ctx.searchLinks} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
             onComplete={complete} onClose={() => { setPicker(null); el.focus(); }} keys={(handler) => (pickerKeys = handler)} />
         )}
       </Show>

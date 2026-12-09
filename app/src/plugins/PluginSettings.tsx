@@ -1,5 +1,5 @@
 import { For, Show, createSignal, type JSX } from "solid-js";
-import { installPlugin, isEnabled, loadErrors, plugins, setEnabled, uninstallPlugin, updatePlugin } from "./registry";
+import { installPlugin, isEnabled, loadErrors, plugins, setEnabled, sharesWithWorkspace, uninstallPlugin, updatePlugin } from "./registry";
 import { userMessage } from "../api/client";
 import { Switch } from "../ui/Switch";
 import { createFileDrop, DropHint } from "../ui/FileDrop";
@@ -49,8 +49,11 @@ export default function PluginSettings() {
       <Show when={message()}>{(m) => <p classList={{ warning: !m().ok }}>{m().text}</p>}</Show>
       <For each={loadErrors()}>{(error) => <p class="warning">Not loaded: {error}</p>}</For>
 
-      <PluginSection title="Built in" records={plugins().filter((r) => r.origin === "built-in")} />
-      <PluginSection class="plugin-installed" title="Installed" records={plugins().filter((r) => r.origin === "installed")}
+      <PluginSection title="Built in" records={plugins().filter((r) => r.origin === "built-in" && !sharesWithWorkspace(r))} />
+      <PluginSection title="Built in, shared as packages"
+        hint="Workspaces keep these as packages, so members whose app is older install the newest from the workspace."
+        records={plugins().filter((r) => (r.origin === "built-in" && sharesWithWorkspace(r)) || r.updatesBuiltIn)} />
+      <PluginSection class="plugin-installed" title="Installed" records={plugins().filter((r) => r.origin === "installed" && !r.updatesBuiltIn)}
         onUpdate={async (id, file) => {
           const manifest = await updatePlugin(id, await file.arrayBuffer());
           setMessage({ ok: true, text: `Updated ${manifest.name} to ${manifest.version}.` });
@@ -63,6 +66,7 @@ export default function PluginSettings() {
 function PluginSection(props: {
   class?: string;
   title: string;
+  hint?: string;
   records: ReturnType<typeof plugins>;
   onUpdate?: (id: string, file: File) => Promise<void>;
   onError?: (file: File, error: unknown) => void;
@@ -70,6 +74,7 @@ function PluginSection(props: {
   return (
     <section class={`plugin-section ${props.class ?? ""}`}>
       <h3 class="plugin-section-title">{props.title}</h3>
+      <Show when={props.hint}><p class="hint">{props.hint}</p></Show>
       <ul class="plugin-list">
         <For each={props.records}>
           {(record) => {
@@ -80,14 +85,14 @@ function PluginSection(props: {
               <li class="plugin-card mw-box" classList={{ disabled: !isEnabled(m.id) }}>
                 <PluginIcon manifest={m} installed={record.origin === "installed"} />
                 <div class="plugin-info">
-                  <h3>{m.name} <span class="muted">{m.version}</span></h3>
+                  <h3>{m.name} <span class="muted">{m.version}{record.updatesBuiltIn ? ", updated from a workspace" : ""}</span></h3>
                   <p class="muted">{m.id}{m.author ? ` by ${m.author}` : ""}</p>
                   <Show when={m.description}><p>{m.description}</p></Show>
                   <p class="muted">{contributions(m, record.plugin.channelViews)}</p>
                 </div>
                 <div class="plugin-actions">
                   <Switch checked={isEnabled(m.id)} onChange={(on) => setEnabled(m.id, on)} label="Enabled" />
-                  <Show when={record.origin === "installed"}>
+                  <Show when={record.origin === "installed" && !record.updatesBuiltIn}>
                     <Show when={props.onUpdate}>
                       <button class="mw-button mw-box" onClick={() => picker.click()}>Update from file</button>
                       <input ref={picker} type="file" accept=".mwp" hidden onChange={(event) => {

@@ -415,3 +415,9 @@
 .overview-free > .mw-button {
   align-self: flex-start;
 }
+
+/* Wrappers of a web drawn for a channel view (plugins/hostWeb.tsx) and of a view's own tools: laid out as their contents. */
+.overview-host,
+.overview-own-tools {
+  display: contents;
+}

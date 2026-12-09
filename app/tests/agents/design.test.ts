@@ -33,7 +33,7 @@ describe("design change skills", () => {
     await run(one, "design_align", { channel: "logo", layers: "A, B", edge: "left" });
     await run(one, "design_set_color", { channel: "logo", layer: "B", color: "#0000ff" });
     releaseAll(one);
-    const nodes = await api.plugin("design").call<{ rows: Record<string, unknown>[] }>("list-nodes", { channel_id: 1 });
+    const nodes = { rows: await living(api) };
     const b = nodes.rows.find((r) => r.name === "B")!;
     expect(b.x).toBe(10);
     expect(String(b.props)).toContain("#0000ff");
@@ -54,7 +54,7 @@ describe("design change skills", () => {
     await run("design_draw_path", { channel: "logo", name: "Roof", points: "100,200 200,100 300,200", closed: 1, smooth: 0, line_color: "#000000", fill_color: "#aa3300", line_width: 3 });
     await run("design_draw_polygon", { channel: "logo", name: "Sun", x: 500, y: 100, radius: 40, sides: 5, star: 1, line_color: "none", fill_color: "#ffcc00" });
     await expect(run("design_draw_path", { channel: "logo", name: "Bad", points: "5,5", closed: 0, smooth: 0, line_color: "#000000", fill_color: "none", line_width: 1 })).rejects.toThrow(/at least two points/);
-    const { rows } = await api.plugin("design").call<{ rows: Record<string, unknown>[] }>("list-nodes", { channel_id: 1 });
+    const rows = await living(api);
     const roof = rows.find((r) => r.name === "Roof")!;
     expect(roof).toMatchObject({ kind: "path", x: 100, y: 100, width: 200, height: 100 });
     expect(String(roof.props)).toContain("#aa3300");
@@ -78,7 +78,7 @@ describe("design change skills", () => {
     expect(await run("design_group", { channel: "logo", layers: "Body, Lamp", name: "Lighthouse", kind: "group" })).toMatch(/Grouped 2 layers as group "Lighthouse"/);
     const shown = await run("design_show_in_chat", { channel: "logo", layer: "Lighthouse" });
     expect(shown).toMatchObject({ embeds: [expect.stringMatching(/^!\[Lighthouse\]\(makework:\/\/w\d\/1\/export\/\d+\)$/)] });
-    const { rows } = await api.plugin("design").call<{ rows: Record<string, unknown>[] }>("list-nodes", { channel_id: 1 });
+    const rows = await living(api);
     const group = rows.find((r) => r.name === "Lighthouse")!;
     expect(group).toMatchObject({ kind: "group", x: 90, y: 60, width: 70, height: 120 });
     expect(JSON.parse(String(group.props)).exports).toHaveLength(1);
@@ -104,10 +104,14 @@ describe("design change skills", () => {
     expect(first).toMatch(/Skipped.*line 5 \(polygon\).*line 6 \(dance\)/);
     const second = await run("design_draw_scene", { channel: "logo", shapes: "triangle|roof|90|50|100|60|navy|-\nrect|door|130|250|20|50|brown|-|2" });
     expect(second).toMatch(/Drew 1 new shapes and replaced 1/);
-    const { rows } = await api.plugin("design").call<{ rows: Record<string, unknown>[] }>("list-nodes", { channel_id: 1 });
+    const rows = await living(api);
     expect(rows.map((r) => r.name).sort()).toEqual(["door", "lamp", "roof", "sea", "tower"]);
     expect(rows.find((r) => r.name === "roof")).toMatchObject({ y: 50, height: 60 });
     expect(String(rows.find((r) => r.name === "roof")!.props)).toContain("#1b2a4a");
     expect(await run("design_delete", { channel: "logo", layers: "door, sea" })).toMatch(/Deleted 2 layers/);
   });
 });
+
+async function living(api: ApiClient): Promise<Record<string, unknown>[]> {
+  return (await api.plugin("design").read("design_nodes", { channel_id: 1 })).filter((row) => row.deleted !== true);
+}

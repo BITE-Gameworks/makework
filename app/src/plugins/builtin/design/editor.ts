@@ -1,18 +1,20 @@
 // One open design document: its layers, what is selected, unsaved previews and every change with undo.
-import { batch, createEffect, createMemo, createSignal, on } from "solid-js";
+import { batch, createEffect, createMemo, createSelector, createSignal, on } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { userMessage } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import type { History, HistoryEntry } from "../../../core/history";
 import { encodeEmoji } from "../../../markdown/emoji";
 import type { ChannelContext } from "../../types";
-import { theme } from "../../../theme/store";
+import { imageOf } from "./exportProvider";
 import type { Viewport } from "../canvas/camera";
 export type { Viewport } from "../canvas/camera";
 import { atlasLayout } from "./atlas";
 import { overridesAfter, syncInstances } from "./components";
 import { resizeInside } from "./constraints";
-import { addNodes, createNodes, createPage, createPalettes, removeNodes, restoreNodes, setPage, setPalette, updateNodes, type NewNode } from "./data";
+import {
+  addNodes, createNodes, createPage, createPalettes, paletteAction, removeNodes, restoreNodes, setPage, setPalette, updateNodes, type NewNode,
+} from "./data";
 import {
   between, boxAt, boundsOf, compose, cornersOf, identity, inkFor, invert, localTransform, sameValue, union,
   type Change, type DesignNode, type Fields, type Point, type Rect, type Resolve, type Rigid,
@@ -41,6 +43,10 @@ export function createEditor(ctx: ChannelContext) {
   const [draft, setDraft] = createStore<Record<number, Change>>({});
   const [selected, setSelected] = createSignal<number[]>([]);
   const [hovered, setHovered] = createSignal<number | null>(null);
+  // Per layer, so a change notifies only the layers whose state changed.
+  const selectedSet = createMemo(() => new Set(selected()));
+  const isSelected = createSelector(selectedSet, (id: number, set) => set.has(id));
+  const isHovered = createSelector(hovered);
   const [tool, setTool] = createSignal<Tool>("move");
   const [editing, setEditing] = createSignal<number | null>(null);
   const [renaming, setRenaming] = createSignal<number | null>(null);
@@ -139,26 +145,30 @@ export function createEditor(ctx: ChannelContext) {
   }, new Map());
   const children = (parent: number | null) => tree().get(parent) ?? [];
 
-  // The mask each layer shows through: the nearest visible mask below it among its siblings.
+  // Reads only the props, so moves and resizes don't notify what depends on them.
+  const propsOf = (id: number) => draft[id]?.props ?? serverById().get(id)?.props;
+
+  // The mask each layer shows through: the nearest visible mask below it among its siblings. Kept while unchanged,
+  // so every layer's clip isn't checked again.
   const masks = createMemo(() => {
     const out = new Map<number, number>();
     for (const ids of tree().values()) {
       let mask: number | null = null;
       for (const id of ids) {
-        const n = node(id);
-        if (!n?.props.visible) continue;
-        if (n.props.mask) mask = id;
+        const props = propsOf(id);
+        if (!props?.visible) continue;
+        if (props.mask) mask = id;
         else if (mask !== null) out.set(id, mask);
       }
     }
     return out;
-  });
+  }, new Map(), { equals: sameMap });
   const maskOf = (id: number) => masks().get(id) ?? null;
 
   const isShown = (id: number): boolean => {
     for (let n = node(id); n; n = node(n.parentId)) {
       if (!n.props.visible) return false;
-      if (n.parentId === null) return children(null).includes(n.id);
+      if (n.parentId === null) return true;
     }
     return false;
   };
@@ -513,11 +523,11 @@ export function createEditor(ctx: ChannelContext) {
     }
     const page = background();
     if (page) return inkFor(page);
-    return theme().scheme === "dark" ? "#ffffff" : "#000000";
+    return document.documentElement.style.colorScheme === "dark" ? "#ffffff" : "#000000";
   };
 
   // Palette changes, each recorded for undo.
-  const palettesApi = (action: string, args: Record<string, ApiValue>) => api.call<{ id?: number }>(action, args);
+  const palettesApi = (action: string, args: Record<string, ApiValue>) => paletteAction(api, action, args);
   const record = (label: string, undo: () => Promise<unknown>, redo: () => Promise<unknown>) =>
     ctx.history.push({ label, icon: "design-palette", undo, redo });
   const setBackground = (value: string) => {
@@ -591,9 +601,10 @@ export function createEditor(ctx: ChannelContext) {
 
   return {
     live, node, children, tree, maskOf, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
-    selected, select, topSelected, hovered, setHovered, tool, setTool, editing, setEditing, error, setError,
+    selected, select, topSelected, isSelected, hovered, setHovered, isHovered, tool, setTool, editing, setEditing, error, setError,
     view, setView, canEdit, run, preview, clearPreview, update, add, remove, reparentChanges, frameAt, reorder,
     draft, serverById, viewSaved, save, api, history, fitGroups, syncSoon, workspaceId: ctx.workspace.id,
+    image: imageOf(ctx.files), contentSrc: (url: string) => ctx.files?.src(url) ?? null, storeFile: (file: File) => ctx.files ? ctx.files.store(file) : Promise.reject(new Error("Files can't be stored here.")),
     instanceOf, isCopy, instanceLayers, mains, instancesOf, panelTab, setPanelTab, playing, setPlaying,
     inkIn, renaming, setRenaming, holder, free, users: ctx.users,
     background, backgroundValue, previewBackground: setBackgroundDraft, setBackground,
@@ -610,4 +621,10 @@ export const layers = (n: number) => (n === 1 ? "layer" : `${n} layers`);
 
 function sameIds(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+function sameMap<K, V>(a: Map<K, V>, b: Map<K, V>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (b.get(k) !== v) return false;
+  return true;
 }

@@ -3,13 +3,10 @@ import IconSearch from "../../../ui/IconSearch";
 import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
 import { ShownError, userMessage } from "../../../api/client";
-import { setSynced } from "../../../core/content";
-import { exportImage } from "../../../core/exportImage";
-import { prepareUpload, uploadAndPost } from "../../../core/files";
 import LinkPicker, { type Pick } from "../../../editor/LinkPicker";
 import { historyKeys } from "../../../core/history";
 import { historyKeymap, renameKeymap } from "../../../core/keymap";
-import { copyLink, openLink } from "../../../core/links";
+import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import HistoryControls from "../../../ui/HistoryControls";
@@ -47,7 +44,7 @@ const panelTabs: { id: PanelTab; label: string }[] = [{ id: "design", label: "De
 export default function DesignView(props: { context: ChannelContext }) {
   const ctx = props.context;
   // A design is only usable with its images, so opening one keeps the channel synced on this device.
-  setSynced(ctx.workspace.id, { kind: "channel", id: ctx.channel.id }, true);
+  ctx.files?.keep();
   const ed = createEditor(ctx);
   const panes = createPanes<"layers" | "properties">("design");
   const uploadPlace = `${ctx.workspace.id}:${ctx.channel.id}`;
@@ -68,7 +65,7 @@ export default function DesignView(props: { context: ChannelContext }) {
     let x = at.x;
     const ids: number[] = [];
     for (const file of images) {
-      const id = await uploadAndPost(uploadPlace, file, async (upload) => {
+      const id = await ctx.files!.upload(file, async (upload) => {
         const natural = { w: (upload.width ?? 300) / density, h: (upload.height ?? 200) / density };
         const scale = Math.min(1, 800 / Math.max(natural.w, natural.h));
         const width = natural.w * scale;
@@ -94,7 +91,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   const pickExport = (at: { x: number; top: number; bottom: number }, world: Point) => setExportPicker({ at, world });
   const addExport = (pick: Pick, world: Point) => ed.run(async () => {
     if (!pick.embed) return;
-    const { blob, scale } = await exportImage(pick.url);
+    const { blob, scale } = await ctx.exportImage(pick.url);
     await addImages([new File([blob], `${pick.title}.png`, { type: "image/png" })], world, pick.url, scale);
   });
   const refreshing = new Set<number>();
@@ -103,8 +100,8 @@ export default function DesignView(props: { context: ChannelContext }) {
     if (!n?.props.source || refreshing.has(id)) return;
     refreshing.add(id);
     try {
-      const { blob } = await exportImage(n.props.source);
-      const upload = await prepareUpload(new File([blob], `${n.name}.png`, { type: "image/png" }), { workspaceId: ctx.workspace.id });
+      const { blob } = await ctx.exportImage(n.props.source);
+      const upload = await ed.storeFile(new File([blob], `${n.name}.png`, { type: "image/png" }));
       const now = ed.node(id);
       if (!now || upload.url === now.url) return;
       const height = upload.width && upload.height ? now.width * upload.height / upload.width : now.height;
@@ -247,7 +244,7 @@ export default function DesignView(props: { context: ChannelContext }) {
       ...(text !== null ? [{ label: "Edit text", icon: "design-text", disabled: !can, action: () => ed.setEditing(text) }, "separator" as const] : []),
       ...(source ? [
         { label: "Update from source", icon: "refresh", disabled: !can, action: () => void ed.run(() => refreshSource(sel()[0])) },
-        { label: "Open source", icon: "link", action: () => openLink(source, false) },
+        { label: "Open source", icon: "link", action: () => ctx.openLink(source) },
         "separator" as const,
       ] : []),
       { label: "Copy", icon: "copy", action: copy },
@@ -526,7 +523,7 @@ export default function DesignView(props: { context: ChannelContext }) {
         </div>
         <Show when={exportPicker()}>
           {(p) => (
-            <LinkPicker workspaceId={ctx.workspace.id} at={p().at} exportsOnly onClose={() => setExportPicker(null)}
+            <LinkPicker search={ctx.searchLinks} at={p().at} exportsOnly onClose={() => setExportPicker(null)}
               onPick={(pick) => { const world = p().world; setExportPicker(null); void addExport(pick, world); }} />
           )}
         </Show>

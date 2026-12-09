@@ -31,7 +31,7 @@ export interface ViewerInfo {
 
 // The set of values a plugin's declared tables can hold (the reason they sync without running the plugin's code
 // during replay). "user" is the id of one of the workspace's members.
-export type DeclaredType = "text" | "integer" | "real" | "bool" | "json" | "user";
+export type DeclaredType = "text" | "integer" | "real" | "bool" | "json" | "user" | "time";
 
 export interface DeclaredTable {
   // Column names with their types; a column of a child table holding rows of `channel` may declare any of these.
@@ -119,6 +119,22 @@ export interface ChannelContext {
   target(): LinkTarget | null;
   // A makework:// link to this channel, or to an object in it.
   linkTo(target?: LinkTarget): string;
+  // Channels and objects on this workspace whose names match, for a link picker (exports only, if asked).
+  searchLinks(query: string, exportsOnly?: boolean): Promise<SearchHit[]>;
+  // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
+  // keeps single line breaks.
+  markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // The app's reactions bar in `element`, with its emoji picker; set() changes the reactions shown.
+  reactions(element: HTMLElement, options: { placement?: "above" | "below"; onToggle(code: string): void }): {
+    set(reactions: { code: string; count: number; users: number[] }[]): void; dispose(): void;
+  };
+  // The app's rich text editor in `element` (formatting, links, mentions, emoji), writing markdown.
+  editor(element: HTMLElement, options: EditorOptions): EditorHandle;
+  // Draws the overview's web in `element`: things joined by their links, with its tools and side panels. set() changes
+  // what it shows.
+  web(element: HTMLElement, options: WebOptions): { set(data: WebData): void; dispose(): void };
+  // Another channel's export (a mw link to it) drawn as a PNG, and the pixels per unit it was drawn at.
+  exportImage(url: string): Promise<{ blob: Blob; scale: number }>;
   // Follows a makework:// link: opens its channel and points the view at the object.
   openLink(url: string): void;
   // A right-click menu at the pointer.
@@ -198,6 +214,55 @@ export interface LinkInfo {
 }
 
 export interface LinkResult extends LinkTarget, LinkInfo {}
+
+export interface EditorOptions {
+  value?: string;
+  placeholder?: string;
+  minRows?: number;
+  // When set, Enter sends (Shift+Enter, lists and code blocks make new lines; Ctrl+Enter always sends).
+  onSubmit?(markdown: string): void;
+  onBlur?(markdown: string): void;
+  onKeyDown?(event: KeyboardEvent): void;
+  onPasteFiles?(files: File[]): void;
+  // Extra buttons at the end of the editor's row (a send button).
+  actions?: Mount;
+}
+
+export interface EditorHandle {
+  focus(atEnd?: boolean): void;
+  clear(): void;
+  markdown(): string;
+  setMarkdown(markdown: string): void;
+  insertText(text: string): void;
+  dispose(): void;
+}
+
+// What a channel view's web shows (ChannelContext.web).
+export interface WebData {
+  subjects: import("../overview/WebPanels").Subject[];
+  links: import("../overview/links").WebLink[];
+  // False while the first data is being read.
+  ready: boolean;
+}
+
+export interface WebOptions {
+  // What a thing is called ("page"), and what shows while reading, when there is nothing, and when nothing is linked.
+  noun: string;
+  loading: string;
+  empty: string;
+  unlinked: string;
+  onOpen(id: number): void;
+  onMenu(event: MouseEvent, id: number): void;
+  // The view's own controls, beside the web's.
+  tools?: Mount;
+}
+
+// A link picker's match: where it is, and its link.
+export interface SearchHit extends LinkResult {
+  url: string;
+  icon: string;
+  where: string;
+}
 
 // What a link provider gets: the channel the object lives in.
 export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api" | "files">;
@@ -281,6 +346,9 @@ export interface StoredFile {
   size: number;
   // A small preview of an image (data URL), for members who don't have the content yet.
   thumb: string | null;
+  // An image's size in pixels, when it is one.
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface ChannelFiles {
@@ -291,6 +359,12 @@ export interface ChannelFiles {
   src(url: string): string | null;
   // Opens it in the full-window viewer, fetched first if needed.
   open(file: Omit<StoredFile, "thumb">): void;
+  // The file's bytes when this device has them, else null.
+  blob(url: string): Promise<Blob | null>;
+  // Keeps every file the channel's rows point at on this device from now on (a view that shows them all).
+  keep(): void;
+  // Copies the file into the content store without posting it, for content a row names (an image made from an export).
+  store(file: File): Promise<Omit<StoredFile, "name" | "mime" | "size">>;
 }
 
 export type FileViewer = (element: HTMLElement, file: FileContext) => void | (() => void);

@@ -4,7 +4,7 @@
 // @ the member picker. The markdown button swaps to a plain text box showing the markdown itself.
 import { narrow } from "../core/ui";
 import { For, Show, createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink } from "../core/links";
+import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink, searchLinks } from "../core/links";
 import { openContextMenu } from "../ui/contextMenu";
 import { fitHeight } from "../ui/autoGrow";
 import { iconUrl, Icon } from "../theme/icons";
@@ -602,7 +602,7 @@ export default function RichEditor(props: {
       </Show>
       <Show when={picker()}>
         {(p) => (
-          <LinkPicker workspaceId={props.workspaceId} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
+          <LinkPicker search={(query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly)} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
             onComplete={completeLink}
             onClose={() => { setPicker(null); if (p().query === undefined) root.focus(); }}
             keys={(handler) => (pickerKeys = handler)} />

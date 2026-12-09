@@ -1,17 +1,17 @@
 import { For, Show, createSignal } from "solid-js";
 import { relativeTime } from "../../../core/time";
 import { emojiFor } from "../../../markdown/emoji";
-import Markdown from "../../../markdown/Markdown";
+import HostMarkdown from "../../HostMarkdown";
 import { Icon } from "../../../theme/icons";
 import Avatar from "../../../ui/Avatar";
 import Dialog from "../../../ui/Dialog";
 import Popover from "../../../ui/Popover";
 import { createProgressive } from "../../../ui/progressive";
 import Select from "../../../ui/Select";
-import type { ChannelContext } from "../../types";
+import type { ChannelContext, EditorHandle } from "../../types";
 import type { Run, TaskActions } from "./actions";
 import { pasteImages } from "./pasteImages";
-import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
+import HostEditor from "../../HostEditor";
 import {
   issueStatuses, openDependencies, severities, type Board, type IssueStatus, type NewIssue, type Severity, type Tag, type Task,
 } from "./data";
@@ -222,14 +222,14 @@ function IssueCard(props: {
         <Show when={issue().steps.trim()}>
           <div class="issue-text">
             <span class="issue-text-label">Problem description</span>
-            <Markdown source={issue().steps} breaks class="issue-text-body" workspaceId={ctx.workspace.id} />
+            <HostMarkdown context={ctx} source={issue().steps} breaks class="issue-text-body" />
           </div>
         </Show>
         <Show when={issue().lastComment}>
           {(comment) => (
             <div class="issue-text">
               <span class="issue-text-label">{ctx.users.get(comment().authorId).displayName} {relativeTime(comment().createdAt)}</span>
-              <Markdown source={comment().body} breaks class="issue-text-body" workspaceId={ctx.workspace.id} />
+              <HostMarkdown context={ctx} source={comment().body} breaks class="issue-text-body" />
             </div>
           )}
         </Show>
@@ -268,7 +268,7 @@ function NewIssueForm(props: { context: ChannelContext; run: Run; onAdd: (issue:
   const [title, setTitle] = createSignal("");
   const [severity, setSeverity] = createSignal<Severity>("none");
   const [busy, setBusy] = createSignal(false);
-  let steps!: EditorApi;
+  let steps!: EditorHandle;
   const submit = async (e?: Event) => {
     e?.preventDefault();
     if (!title().trim() || busy()) return;
@@ -292,8 +292,8 @@ function NewIssueForm(props: { context: ChannelContext; run: Run; onAdd: (issue:
       </div>
       <div class="task-editor-field column">
         <span>Problem description</span>
-        <RichEditor workspaceId={props.context.workspace.id} placeholder="What goes wrong, and how can someone make it happen?" minRows={5}
-          ref={(api) => (steps = api)} onPasteFiles={pasteImages(props.context.workspace.id, props.run, () => steps)} />
+        <HostEditor context={props.context} placeholder="What goes wrong, and how can someone make it happen?" minRows={5}
+          ref={(api) => (steps = api)} onPasteFiles={pasteImages(props.context.files, props.run, () => steps)} />
       </div>
       <div class="issue-new-actions">
         <button type="button" class="mw-button mw-box" onClick={props.onCancel}>Cancel</button>

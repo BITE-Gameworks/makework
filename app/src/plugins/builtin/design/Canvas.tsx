@@ -1,14 +1,13 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, type JSX } from "solid-js";
 import { iconDragType } from "../../../ui/IconSearch";
-import { contentUrl } from "../../../core/content";
 import { motionMs } from "../../../ui/presence";
-import RemoteCursors from "../../../ui/RemoteCursors";
 import type { ChannelContext } from "../../types";
 import { layers, type Editor, type Tool, type Viewport } from "./editor";
 import { removeNodes, restoreNodes } from "./data";
 import { mirroredProps } from "./actions";
 import { atlasLayout, spriteShift } from "./atlas";
 import { resizeInside } from "./constraints";
+import HostCursors from "../../HostCursors";
 import { fitViewport, toScreen as cameraToScreen, toWorld as cameraToWorld, zoomAt as cameraZoomAt } from "../canvas/camera";
 import { guidesFor, snapShift, snapTargets, type Guide } from "../canvas/snap";
 import { createPinch } from "../canvas/touch";
@@ -933,7 +932,7 @@ export default function Canvas(props: {
             const n = () => ed.node(id)!;
             return (
               <Show when={ed.node(id)}>
-                <div class="design-frame-label" data-label={id} classList={{ selected: ed.selected().includes(id) }}
+                <div class="design-frame-label" data-label={id} classList={{ selected: ed.isSelected(id) }}
                   style={{ width: screenBox(id).width, transform: screenBox(id).transform }}>
                   <span>{n().name}</span>
                 </div>
@@ -1041,7 +1040,7 @@ export default function Canvas(props: {
             </For>
           </svg>
         </Show>
-        <RemoteCursors others={ctx.cursors.others} user={ctx.users.get} toScreen={toScreen} />
+        <HostCursors context={ctx} toScreen={toScreen} view={view} />
         <For each={guides()}>
           {(g) => {
             const a = () => toScreen(g.axis === "x" ? { x: g.at, y: g.from } : { x: g.from, y: g.at });
@@ -1105,16 +1104,17 @@ export function NodeView(props: {
     const variant = ed.node(shownAs());
     return own && variant ? { ...variant, id: own.id, x: own.x, y: own.y, rotation: own.rotation, parentId: own.parentId, z: own.z } : own;
   });
+  const src = () => ed.contentSrc(n()?.url ?? "");
   const scroll = () => {
     const s = props.play && n()?.kind === "frame" ? n()!.props.scroll : "none";
     if (s === "none") return undefined;
     return { "overflow-x": s === "vertical" ? "hidden" : "auto", "overflow-y": s === "horizontal" ? "hidden" : "auto" } as const;
   };
+  // Unchanged while a layer only moves or resizes, so what depends on its look alone isn't worked out again.
+  const look = createMemo(() => n()?.props);
+  const kind = createMemo(() => n()?.kind);
   const filterId = createUniqueId();
-  const groupFilter = createMemo(() => {
-    const node = n();
-    return node?.kind === "group" ? effectFilter(node.props.effects, ed.resolve, filterId) : null;
-  });
+  const groupFilter = createMemo(() => (kind() === "group" ? effectFilter(look()!.effects, ed.resolve, filterId) : null));
   const childBackdrop = () => [...(props.backdrop ?? []), ...(n()?.kind === "group" ? backgroundBlurs(n()!) : [])];
   const maskId = createUniqueId();
   const clippedBy = createMemo(() => {
@@ -1123,16 +1123,17 @@ export function NodeView(props: {
   });
   // A vector is drawn at its own size once and stretched to its box, so resizing changes one transform instead of
   // every point. Gradients depend on the box, so a gradient fill is drawn at the box size.
-  const vector = createMemo(() => (n()?.kind === "path" ? n()!.props.vector : null));
+  const vector = createMemo(() => (kind() === "path" ? look()!.vector : null));
   const nativePath = createMemo(() => (vector() ? pathData(vector()!.paths) : ""));
   const stretch = () => {
     const s = scaleOf(vector()!, n()!.width, n()!.height);
     return `scale(${s.x} ${s.y})`;
   };
-  const path = createMemo(() => (n()?.props.fills.some((f) => f.visible && f.gradient) ? vectorPath(n()!) : ""));
-  const pathStrokes = createMemo(() => (n()?.kind === "path" ? n()!.props.strokes.filter((st) => st.visible && st.width > 0).reverse() : []));
+  const hasGradient = createMemo(() => !!look()?.fills.some((f) => f.visible && f.gradient));
+  const path = createMemo(() => (hasGradient() ? vectorPath(n()!) : ""));
+  const pathStrokes = createMemo(() => (kind() === "path" ? look()!.strokes.filter((st) => st.visible && st.width > 0).reverse() : []));
   const strokes = createMemo(() => (n() && n()!.kind !== "path" ? strokePaths(n()!, ed.resolve) : []));
-  const fills = createMemo(() => [...(n()?.props.fills ?? [])].reverse().filter((f) => f.visible));
+  const fills = createMemo(() => [...(look()?.fills ?? [])].reverse().filter((f) => f.visible));
   return (
     <Show when={n()}>
       {(node) => (
@@ -1151,8 +1152,8 @@ export function NodeView(props: {
           <Show when={node().kind !== "text" && node().kind !== "line" && node().kind !== "group" && node().kind !== "path"}>
             <div class="design-fill" style={fillStyle(node(), ed.resolve, props.backdrop)}>
               <Show when={node().kind === "image"}>
-                <img class="design-image" classList={{ ghost: !contentUrl(node().url ?? ""), whole: !!node().props.source }} draggable={false} alt=""
-                  src={contentUrl(node().url ?? "") ?? node().thumb ?? undefined} />
+                <img class="design-image" classList={{ ghost: !src(), whole: !!node().props.source }} draggable={false} alt=""
+                  src={src() ?? node().thumb ?? undefined} />
               </Show>
               <Show when={node().kind === "svg" && node().props.svg}>
                 <img class="design-image" draggable={false} alt="" src={`data:image/svg+xml,${encodeURIComponent(tintedSvg(node(), ed.resolve))}`} />

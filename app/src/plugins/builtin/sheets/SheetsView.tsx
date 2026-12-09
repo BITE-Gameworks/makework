@@ -2,15 +2,15 @@ import { For, Show, createEffect, on, createMemo, createSignal, onCleanup } from
 import type { ChannelContext } from "../../types";
 import { Icon } from "../../../theme/icons";
 import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } from "./formula";
-import { colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
+import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Select from "../../../ui/Select";
 import Popover from "../../../ui/Popover";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import Skeleton from "../../../ui/Skeleton";
 import type { MenuEntry } from "../../../ui/contextMenu";
-import { tagColors } from "../../../system/tasks";
-import { saveBlob } from "../../../ui/download";
+import { tagColors } from "../../../ui/tagColors";
+import { saveBlob } from "../../../ui/saveBlob";
 import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
 import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
@@ -260,7 +260,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   createEffect(() => {
     if (!workbook.loaded || workbook.value.length || !context.can("edit_content")) return;
-    void api.call("add-sheet", { channel_id: context.channel.id, name: "Sheet 1" }).catch((e) => setError((e as Error).message));
+    void addSheet(api, context.channel.id, "Sheet 1").catch((e) => setError((e as Error).message));
   });
 
   createEffect(() => {
@@ -292,9 +292,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
     try {
       const imported = importWorkbook(new Uint8Array(await file.arrayBuffer()), file.name, workbook.value.map((item) => item.name));
       for (const incoming of imported) {
-        const { id } = await api.call<{ id: number }>("add-sheet", {
-          channel_id: context.channel.id, name: incoming.name,
-        });
+        const { id } = await addSheet(api, context.channel.id, incoming.name);
         for (let start = 0; start < incoming.cells.length; start += 400) {
           await setCells(api, id, incoming.cells.slice(start, start + 400));
         }
@@ -696,8 +694,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
       return;
     }
     void run(() => setSheet(api, sheet()!.id, {
-      ...(rowLimit ? { rows: Number(rowLimit), unlimited_rows: false } : { unlimited_rows: true }),
-      ...(colLimit ? { cols: Number(colLimit), unlimited_cols: false } : { unlimited_cols: true }),
+      rows: rowLimit ? Number(rowLimit) : null,
+      cols: colLimit ? Number(colLimit) : null,
     })).then((saved) => { if (saved) setSizeOpen(false); });
   };
   const saveItemsPerDay = () => {
@@ -732,7 +730,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
   const duplicateSheet = async (id: number) => {
     const source = workbook.value.find((item) => item.id === id);
     if (!source) return;
-    const { id: newId } = await api.call<{ id: number }>("add-sheet", { channel_id: context.channel.id, name: `${source.name} copy` });
+    const { id: newId } = await addSheet(api, context.channel.id, `${source.name} copy`);
     for (let i = 0; i < source.cells.length; i += 500)
       await setCells(api, newId, source.cells.slice(i, i + 500).map((cell) => ({ row: cell.row, col: cell.col, value: cell.value, style: cell.style })));
     for (const rule of source.rules) await setRule(api, newId, rule.range, rule.kind, rule.config);
@@ -1191,7 +1189,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
           }</For>
           <button type="button" class="mw-sheets-add mw-box" aria-label="Add sheet" disabled={!context.can("edit_content")} onClick={() =>
             void run(async () => {
-              const { id } = await api.call<{ id: number }>("add-sheet", { channel_id: context.channel.id, name: `Sheet ${workbook.value.length + 1}` });
+              const { id } = await addSheet(api, context.channel.id, `Sheet ${workbook.value.length + 1}`);
               setSelectedId(id);
             })}><Icon name="add" /></button>
         </div>

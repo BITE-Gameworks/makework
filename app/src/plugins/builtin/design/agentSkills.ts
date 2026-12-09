@@ -1,10 +1,12 @@
 // Agent skills of design channels.
 import { claimOrBusy } from "../../../agents/locks";
-import { linkUrl } from "../../../core/links";
+import { contentBlob, isLocal } from "../../../core/content";
+import { prepareUpload } from "../../../core/files";
+import { linkUrl } from "../../../core/linkText";
 import { designPng } from "./agentRender";
 import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
-import { addNodes, updateNodes } from "./data";
+import { addNodes, removeNodes, updateNodes } from "./data";
 import { snapshotOf } from "./exportProvider";
 import { exportsFolder, withSavedFiles, withoutFiles } from "./savedExports";
 import { copyProps, pickVariant, syncInstances, variantValues } from "./components";
@@ -307,10 +309,11 @@ export const designGroupSkills: AgentSkill[] = [{
     const node = layerNamed(await layers(context, channel.id), args.layer);
     claimOrBusy(context, channel.id, node.id, `Layer "${node.name}"`);
     const design = context.write("design");
-    const { source } = await snapshotOf(design, channel.id);
+    const { source } = await snapshotOf(design, channel.id, async (url) => (isLocal(url) ? contentBlob(url, "image/*") : null));
     const current = source.node(node.id)!;
     const marked = current.props.exports.length ? current : { ...current, props: { ...current.props, exports: [{ scale: 1, format: "png" as const, suffix: "" }] } };
-    const exports = await withSavedFiles({ ...source, node: (id) => (id === node.id ? marked : source.node(id)) }, marked, context.workspaceId);
+    const exports = await withSavedFiles({ ...source, node: (id) => (id === node.id ? marked : source.node(id)) }, marked,
+      (file) => prepareUpload(file, { workspaceId: context.workspaceId }));
     await updateNodes(design, new Map([[node.id, { props: { ...current.props, exports } }]]));
     const names = exports.flatMap((e) => [e.file?.name, e.file?.data?.name]).filter(Boolean);
     return `Saved ${names.join(", ")} from "${node.name}" in #${channel.name}: in the channel's folder under ${exportsFolder}/ (a moment after this, while the app runs).`;
@@ -432,7 +435,7 @@ export const designSceneSkills: AgentSkill[] = [{
       grew = false;
       for (const n of all) if (n.parentId !== null && gone.has(n.parentId) && !gone.has(n.id)) grew = !!gone.add(n.id);
     }
-    await context.write("design").call("remove-nodes", { ids: JSON.stringify([...gone]) });
+    await removeNodes(context.write("design"), [...gone]);
     await syncInstances(context.write("design"), channel.id);
     return `Deleted ${nodes.length} ${nodes.length === 1 ? "layer" : "layers"} from #${channel.name}: ${nodes.map((n) => n.name).join(", ")}.`;
   },

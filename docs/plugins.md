@@ -103,7 +103,12 @@ export default {
   the type adds the plugin to the workspace, so apps without it built in install it from there. When the built-in
   is newer than the workspace's copy, the app updates the workspace by itself when a member with Manage plugins
   opens it (`keepBuiltInsCurrent` in `plugins/workspace.ts`), and its channels offer the update to such members
-  too; raise the version in `manifest.json` whenever its tables or package change.
+  too; raise the version in `manifest.json` whenever its tables or package change. When the workspace's copy is
+  newer than the built-in and signed with MakeWork's key (`plugins/packageSignature.ts`), every member's app takes
+  it in the built-in's place without asking (`updateBuiltIn` in `plugins/registry.ts`); unsigned packages never
+  replace a built-in by themselves. Release builds sign the packages with the `MAKEWORK_PACKAGE_KEY` secret and
+  publish `package-signatures.json`, which the hosted web app's build attaches to its identical packages. Docs,
+  design, diagram, sheets and tasks keep their built-in tables this way (decision 0058).
 - **Channel types:** `id` is the name of the workspace plugin behind the channel. `icon` is an icon name
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a
@@ -130,6 +135,7 @@ export default {
   | `openLink(url)` | Follows a `makework://` link. |
   | `openContextMenu(event, entries)` | A right-click menu: entries `{ label, icon?, action, disabled?, danger? }` or `"separator"`. |
 | `openUserMenu(event, userId)` | The app's right-click menu for a member (profile, copy name, ...). |
+| `markdown`, `editor`, `reactions`, `web` | Parts the app draws into an element of your view, so they look and behave as everywhere else: `markdown(element, { breaks? })` shows markdown (`set(source)`), `editor(element, options)` is the rich text editor writing markdown (`value`, `placeholder`, `minRows`, `onSubmit`, `onBlur`, `onKeyDown`, `onPasteFiles`, `actions`; returns `focus`, `clear`, `markdown`, `setMarkdown`, `insertText`), `reactions(element, { placement?, onToggle })` is a reactions bar with its emoji picker (`set(reactions)`), and `web(element, options)` is the overview's web. Each returns `dispose()`. |
 | `toggleSidePanel(key, title, mount)` | For buttons that open a side panel: opens it, or closes it when the panel named `key` is already open. `openSidePanel(title, mount, key?)` only opens; `isSidePanelOpen(key)` is reactive, for showing the button as active. A channel's panels close when the user leaves it. |
 | `active()` | Whether the view is shown (reactive). False while a channel type with `keepAlive` keeps it open, hidden, after the user left; presence and cursor are held back meanwhile. |
 | `presence` | Live state shared with the other members who have the channel open, never stored: `set(object or null)` sends yours (rate-limited), `others()` gives `{ userId, state }[]` (reactive). The key `cursor` is reserved. |

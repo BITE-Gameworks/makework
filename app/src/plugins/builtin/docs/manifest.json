@@ -1,0 +1,26 @@
+{
+  "id": "docs",
+  "name": "Docs",
+  "version": "1.0.0",
+  "description": "Markdown pages in a tree, with preview, edit and side by side modes, and export as .md files.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "docs",
+    "tables": {
+      "docs_pages": {
+        "columns": {
+          "parent_id": "integer", "title": "text", "body": "text", "z": "real",
+          "author_id": "user", "created_at": "time", "updated_by": "user", "updated_at": "time", "deleted": "bool"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "docs_updates": {
+        "columns": { "page_id": "integer", "data": "text", "author_id": "user", "created_at": "time" },
+        "channel": true,
+        "authored": "author_id"
+      }
+    }
+  }
+}

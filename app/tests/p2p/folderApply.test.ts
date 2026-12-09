@@ -5,6 +5,7 @@ import { MockTransport } from "../../src/mock/transport";
 import { diskChannels, livingRows, sha256Text } from "../../src/p2p/diskView";
 import { codeDisk } from "../../src/plugins/builtin/code/disk";
 import { docsDisk } from "../../src/plugins/builtin/docs/disk";
+import { addPage, updatePage } from "../../src/plugins/builtin/docs/data";
 import { filesDisk } from "../../src/plugins/builtin/files/disk";
 import type { DiskApplyContext, DiskChange, DiskLayout } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
@@ -129,7 +130,7 @@ describe("docs changed on disk", () => {
   it("merges an edited page, adds new pages under their folder's page, and renames moved ones", async () => {
     const t = setup("docs", docsDisk);
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: "Hello" });
+    const id = await addPage(api, null, 1, null, "Guide", "Hello");
     const written = "Hello";
     await t.apply([
       { kind: "changed", path: ["Guide.md"], text: "Hello there", base: `text:${await sha256Text(written)}`, size: 1, mtimeMs: 1 },
@@ -150,8 +151,8 @@ describe("docs changed on disk", () => {
   it("keeps a page edited on disk and in the app as a page of its own", async () => {
     const t = setup("docs", docsDisk);
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: "Hello" });
-    await api.call("update-page", { page_id: id, body: "Hello from the app" });
+    const id = await addPage(api, null, 1, null, "Guide", "Hello");
+    await updatePage(api, null, id, { body: "Hello from the app" });
     await t.apply([{ kind: "changed", path: ["Guide.md"], text: "Hello from disk", base: `text:${await sha256Text("Hello")}`, size: 1, mtimeMs: 1 }]);
     const pages = t.rows("docs", "docs_pages");
     expect(pages.find((p) => p.id === id)?.body).toBe("Hello from the app");
@@ -163,7 +164,7 @@ describe("docs changed on disk", () => {
     const url = "makework://work/5/export/7";
     const t = setup("docs", docsDisk, async () => ({ name: "star", blob: new Blob(["<svg/>"], { type: "image/svg+xml" }) }));
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: `![Star](${url})` });
+    const id = await addPage(api, null, 1, null, "Guide", `![Star](${url})`);
     const { layout, context } = await t.view();
     const written = (await layout.entries(context)).find((entry) => entry.path.join("/") === "Guide.md") as { text: string };
     expect(written.text).toBe("![Star](_assets/star.svg)");

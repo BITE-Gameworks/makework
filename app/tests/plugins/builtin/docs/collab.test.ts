@@ -5,6 +5,7 @@ import { MockBackend } from "../../../../src/system/backend";
 import { docs } from "../../../../src/system/docs";
 import { MockTransport } from "../../../../src/mock/transport";
 import { openPageText } from "../../../../src/plugins/builtin/docs/collab";
+import { addPage, pageRow } from "../../../../src/plugins/builtin/docs/data";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,9 +15,9 @@ describe("docs live text", () => {
     backend.load(docs);
     const client = () => new ApiClient(new MockTransport(backend, 0)).plugin("docs");
     const setup = client();
-    const { id } = await setup.call<{ id: number }>("add-page", { channel_id: 1, title: "Notes", body: "one two" });
+    const id = await addPage(setup, 1, 1, null, "Notes", "one two");
     const errors: unknown[] = [];
-    const open = () => openPageText(client(), id, async () => "one two", { caretOf: () => undefined, onError: (e) => errors.push(e) });
+    const open = () => openPageText(client(), 1, id, async () => "one two", { caretOf: () => undefined, onError: (e) => errors.push(e) });
     const a = open();
     const b = open();
     await sleep(50);
@@ -28,8 +29,7 @@ describe("docs live text", () => {
     await sleep(100);
     expect(a.text()).toBe("zero one two three");
     expect(b.text()).toBe("zero one two three");
-    const { page } = await setup.call<{ page: { body: string } }>("get-page", { page_id: id });
-    expect(page.body).toBe("zero one two three");
+    expect((await pageRow(setup, id)).body).toBe("zero one two three");
     expect(errors).toEqual([]);
     await a.close();
     await b.close();

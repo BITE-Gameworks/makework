@@ -1,24 +1,18 @@
 import type { PluginClient } from "../../../api/client";
-import type { ApiValue } from "../../../api/types";
-import type { ExportInfo, ExportProvider } from "../../types";
-import { listNodes } from "./data";
+import type { ChannelFiles, ExportInfo, ExportProvider } from "../../types";
+import { listNodes, readPage, readPalettes } from "./data";
 import { compose, identity, localTransform, type DesignNode, type ExportFormat, type Resolve, type Rigid } from "./model";
 import { exportFile, type SvgSource } from "./export";
 
-type PaletteData = {
-  palettes: Record<string, ApiValue>[];
-  values: Record<string, ApiValue>[];
-};
-
 // The document as it is now, for exports made outside its view.
-export async function snapshotOf(api: PluginClient, channelId: number): Promise<{ nodes: DesignNode[]; source: SvgSource }> {
+export async function snapshotOf(api: PluginClient, channelId: number, image: SvgSource["image"]): Promise<{ nodes: DesignNode[]; source: SvgSource }> {
   const [nodes, paletteData, pageData] = await Promise.all([
     listNodes(api, channelId),
-    api.call<PaletteData>("list-palettes", { channel_id: channelId }),
-    api.call<{ page: Record<string, ApiValue> | null }>("get-page", { channel_id: channelId }),
+    readPalettes(api, channelId),
+    readPage(api, channelId),
   ]);
   const paletteIds = paletteData.palettes.map((p) => Number(p.id));
-  const activePalette = Number(pageData.page?.palette_id) || paletteIds[0];
+  const activePalette = Number(pageData?.palette_id) || paletteIds[0];
   const values = new Map<number, string>();
   for (const value of paletteData.values)
     if (Number(value.palette_id) === activePalette) values.set(Number(value.color_id), String(value.value));
@@ -48,6 +42,7 @@ export async function snapshotOf(api: PluginClient, channelId: number): Promise<
       world,
       children: (parent) => (children.get(parent) ?? []).map((node) => node.id),
       resolve,
+      image,
     },
   };
 }
@@ -70,7 +65,7 @@ export const designExports: ExportProvider = {
     let objectUrl: string | undefined;
     const draw = async () => {
       try {
-        const { source } = await snapshotOf(context.api, context.channel.id);
+        const { source } = await snapshotOf(context.api, context.channel.id, imageOf(context.files));
         const animated = source.node(Number(id))?.props.animation;
         const { blob } = await exportFile(source, Number(id), { scale: 1, format: animated ? "apng" : "svg", suffix: "" });
         if (!current) return;
@@ -97,7 +92,7 @@ export const designExports: ExportProvider = {
   async file(id, format, context) {
     if (!["png", "jpg", "webp", "svg", "pdf", "gif", "apng"].includes(format))
       throw new Error(`Unsupported design export format '${format}'.`);
-    const { nodes, source } = await snapshotOf(context.api, context.channel.id);
+    const { nodes, source } = await snapshotOf(context.api, context.channel.id, imageOf(context.files));
     const node = nodes.find((item) => item.id === Number(id));
     if (!node || node.props.exports.length === 0) throw new Error("That layer is not an export.");
     const setting = node.props.exports.find((item) => item.format === format)
@@ -106,3 +101,8 @@ export const designExports: ExportProvider = {
     return { name: safeName(result.name), blob: result.blob };
   },
 };
+
+// Stored image content through the channel's files, when the context has them.
+export function imageOf(files: ChannelFiles | undefined): SvgSource["image"] {
+  return async (url) => (files ? files.blob(url) : null);
+}

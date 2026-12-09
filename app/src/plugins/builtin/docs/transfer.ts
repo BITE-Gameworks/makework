@@ -5,10 +5,9 @@
 // Export: the chosen pages as Title.md files, sub-pages in Title/ folders, images in _assets/ with links rewritten.
 import { strToU8, unzipSync, zipSync } from "fflate";
 import type { PluginClient } from "../../../api/client";
-import { storedBlob } from "../../../core/content";
-import { prepareUpload } from "../../../core/files";
 import { sniffExtension } from "../../../core/fileNames";
-import { saveBlob } from "../../../ui/download";
+import { saveBlob } from "../../../ui/saveBlob";
+import type { ChannelFiles } from "../../types";
 import type { UploadTree } from "../files/folders";
 import { addPage, type DocPage } from "./data";
 
@@ -135,12 +134,15 @@ export async function withImages(text: string, mdPath: string[], byPath: Map<str
 }
 
 // Makes the pages under parentId, parents first, and returns their ids in that order.
-export async function importPages(api: PluginClient, channelId: number, parentId: number | null, entries: ImportEntry[],
+export async function importPages(api: PluginClient, files: ChannelFiles, me: number | null, channelId: number, parentId: number | null, entries: ImportEntry[],
   pages: ImportPage[], onProgress?: (done: number) => void): Promise<number[]> {
   const byPath = new Map(entries.map((e) => [e.path.join("/").toLowerCase(), e.file]));
   const uploads = new Map<File, Promise<string>>();
   const upload = (file: File) => {
-    if (!uploads.has(file)) uploads.set(file, prepareUpload(file).then((u) => u.url));
+    if (!uploads.has(file)) uploads.set(file, files.upload(file, async (stored) => stored.url).then((url) => {
+      if (url === null) throw new Error("The import was cancelled.");
+      return url;
+    }));
     return uploads.get(file)!;
   };
   const ids: number[] = [];
@@ -148,7 +150,7 @@ export async function importPages(api: PluginClient, channelId: number, parentId
     for (const page of list) {
       const raw = page.file ? (await page.file.text()).replace(/^﻿/, "").replace(/\r\n?/g, "\n") : "";
       const body = page.file ? await withImages(raw, page.path!, byPath, upload) : "";
-      const id = await addPage(api, channelId, parent, page.title.slice(0, 200).trim() || "Untitled", body);
+      const id = await addPage(api, me, channelId, parent, page.title.slice(0, 200).trim() || "Untitled", body);
       ids.push(id);
       onProgress?.(ids.length);
       await add(page.children, id);
@@ -194,14 +196,14 @@ export function exportFiles(pages: DocPage[], bodies: Map<number, string>, selec
 
 // Saves the chosen pages: one page without images as Title.md, else a .zip with _assets/. Returns how many images
 // weren't on this device (their links stay mwc: refs).
-export async function saveExport(pages: DocPage[], bodies: Map<number, string>, selected: Set<number>, zipName: string): Promise<number> {
+export async function saveExport(files: ChannelFiles, pages: DocPage[], bodies: Map<number, string>, selected: Set<number>, zipName: string): Promise<number> {
   const hashes = new Set<string>();
   for (const id of selected) for (const [, hash] of (bodies.get(id) ?? "").matchAll(mwcRef)) hashes.add(hash);
   const blobs = new Map<string, Blob>();
   const assetNames = new Map<string, string>();
   let missing = 0;
   for (const hash of hashes) {
-    const blob = await storedBlob(hash).catch(() => null);
+    const blob = await files.blob(`mwc:${hash}`);
     if (!blob) {
       missing++;
       continue;
@@ -209,13 +211,13 @@ export async function saveExport(pages: DocPage[], bodies: Map<number, string>, 
     blobs.set(hash, blob);
     assetNames.set(hash, `${hash.slice(0, 12)}${sniffExtension(new Uint8Array(await blob.slice(0, 64).arrayBuffer()))}`);
   }
-  const files = exportFiles(pages, bodies, selected, assetNames);
-  const paths = Object.keys(files);
+  const texts = exportFiles(pages, bodies, selected, assetNames);
+  const paths = Object.keys(texts);
   if (paths.length === 1 && !paths[0].includes("/") && blobs.size === 0) {
-    saveBlob(new Blob([files[paths[0]]], { type: "text/markdown" }), paths[0]);
+    saveBlob(new Blob([texts[paths[0]]], { type: "text/markdown" }), paths[0]);
     return missing;
   }
-  const zip: Record<string, Uint8Array> = Object.fromEntries(paths.map((p) => [p, strToU8(files[p])]));
+  const zip: Record<string, Uint8Array> = Object.fromEntries(paths.map((p) => [p, strToU8(texts[p])]));
   for (const [hash, blob] of blobs) zip[`${assets}/${assetNames.get(hash)}`] = new Uint8Array(await blob.arrayBuffer());
   saveBlob(new Blob([zipSync(zip) as BlobPart], { type: "application/zip" }), `${fileName(zipName)}.zip`);
   return missing;

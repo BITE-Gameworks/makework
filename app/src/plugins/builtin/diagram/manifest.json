@@ -1,0 +1,37 @@
+{
+  "id": "diagram",
+  "name": "Diagram",
+  "version": "1.0.0",
+  "description": "Collaborative diagrams with attached connectors, shape libraries, pages and .drawio exchange.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "diagram",
+    "tables": {
+      "diagram_pages": {
+        "columns": { "name": "text", "z": "real", "background": "text", "grid": "bool", "exports": "text" },
+        "channel": true
+      },
+      "diagram_shapes": {
+        "columns": {
+          "page_id": "integer", "parent_id": "integer", "kind": "text", "x": "real", "y": "real", "w": "real", "h": "real",
+          "rotation": "real", "z": "real", "text": "text", "style": "text", "exports": "text", "deleted": "bool"
+        }
+      },
+      "diagram_edges": {
+        "columns": {
+          "page_id": "integer", "parent_id": "integer", "from_id": "integer", "from_port": "text", "from_x": "real", "from_y": "real",
+          "to_id": "integer", "to_port": "text", "to_x": "real", "to_y": "real", "points": "text",
+          "kind": "text", "start_arrow": "text", "end_arrow": "text", "label": "text", "start_label": "text", "end_label": "text", "style": "text",
+          "deleted": "bool", "from_row": "integer", "to_row": "integer"
+        }
+      },
+      "diagram_rows": {
+        "columns": {
+          "shape_id": "integer", "section": "text", "z": "real", "name": "text", "type": "text", "params": "text", "value": "text",
+          "visibility": "text", "marks": "text", "deleted": "bool"
+        }
+      }
+    }
+  }
+}

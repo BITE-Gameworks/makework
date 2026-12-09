@@ -11,6 +11,7 @@ import { docs } from "../../src/system/docs";
 import { files } from "../../src/system/files";
 import { sheets } from "../../src/system/sheets";
 import { tasks } from "../../src/system/tasks";
+import { assignTask } from "../../src/plugins/builtin/tasks/data";
 import { installAgentSource } from "./source";
 
 installAgentSource();
@@ -90,7 +91,7 @@ describe("assigned tasks", () => {
     await run("tasks_add", { channel: "board", title: "Draw the boss", notes: "", column: "" });
     const [jump] = (await api.plugin("tasks").read("tasks_tasks")).filter((t) => t.title === "Fix the jump");
     expect(await run("tasks_assigned", { finished: "no" })).toBe("Nothing is assigned to you.");
-    await api.plugin("tasks").call("assign-task", { task_id: jump.id, user_id: 1, assigned: true });
+    await assignTask(api.plugin("tasks"), Number(jump.id), 1, true);
     const mine = await run("tasks_assigned", { finished: "no" }) as string;
     expect(mine).toMatch(/#board:\n- Fix the jump \(.+\)\n {2}Feels floaty/);
     expect(mine).not.toMatch(/Draw the boss/);
@@ -106,7 +107,7 @@ describe("assigned tasks", () => {
     const { api, run } = setup();
     await run("tasks_add", { channel: "board", title: "Fix the jump", notes: "", column: "" });
     const [jump] = await api.plugin("tasks").read("tasks_tasks");
-    await api.plugin("tasks").call("assign-task", { task_id: jump.id, user_id: 1, assigned: true });
+    await assignTask(api.plugin("tasks"), Number(jump.id), 1, true);
     const done = (await api.plugin("tasks").read("tasks_columns")).find((c) => c.is_done === true)!;
     await run("tasks_move", { channel: "board", task: "Fix the jump", column: String(done.name) });
     expect(await run("tasks_assigned", { finished: "no" })).toBe("Nothing unfinished is assigned to you.\n(1 finished item left out)");
@@ -119,7 +120,7 @@ describe("assigned tasks", () => {
     const { api, context, run } = setup();
     await run("tasks_add", { channel: "board", title: "Draw the boss", notes: "", column: "" });
     const [boss] = await api.plugin("tasks").read("tasks_tasks");
-    await api.plugin("tasks").call("assign-task", { task_id: boss.id, user_id: 7, assigned: true });
+    await assignTask(api.plugin("tasks"), Number(boss.id), 7, true);
     const skill = allSkills().find((s) => s.name === "tasks_assigned")!;
     const listed = await skill.run(context, { finished: "no" }, { ...env, askerId: 7 }) as string;
     expect(listed).toMatch(/^Assigned to you:\nNothing is assigned to you\./);

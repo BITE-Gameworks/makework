@@ -503,7 +503,7 @@ export async function saveExportFiles(ed: Editor, ids: number[], index: number |
   for (const id of ids) {
     const n = ed.node(id);
     if (!n || (index !== null && index >= n.props.exports.length)) continue;
-    const exports = await withSavedFiles(ed, n, ed.workspaceId, index === null ? undefined : [index]);
+    const exports = await withSavedFiles(ed, n, ed.storeFile, index === null ? undefined : [index]);
     changes.set(id, { props: { ...ed.node(id)!.props, exports } });
   }
   if (changes.size) ed.update(changes, `Save ${layers(changes.size)} as files`, "file");

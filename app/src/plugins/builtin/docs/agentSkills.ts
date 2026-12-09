@@ -5,6 +5,7 @@ import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
 import { clip, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
+import { addPage, addUpdate, updatePage } from "./data";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 // ---- docs
@@ -21,9 +22,8 @@ const findPage = (all: Page[], title: string) => all.find((p) => lower(p.title) 
 async function setBody(context: BotContext, channelId: number, page: Page, newText: string): Promise<void> {
   claimOrBusy(context, channelId, `page:${page.id}`, `The page '${page.title}'`);
   const docs = context.write("docs");
-  const body = encodeEmoji(newText);
   const updates = (await context.read("docs", "docs_updates", { page_id: page.id })).sort((a, b) => Number(a.id) - Number(b.id));
-  if (!updates.length) return void await docs.call("update-page", { page_id: page.id, body });
+  if (!updates.length) return void await updatePage(docs, null, page.id, { body: newText });
   const doc = new Y.Doc();
   for (const row of updates) Y.applyUpdate(doc, fromBase64(String(row.data)));
   const text = doc.getText("body");
@@ -32,7 +32,7 @@ async function setBody(context: BotContext, channelId: number, page: Page, newTe
     text.delete(0, text.length);
     text.insert(0, newText);
   });
-  await docs.call("add-update", { page_id: page.id, data: toBase64(Y.encodeStateAsUpdate(doc, before)), body });
+  await addUpdate(docs, null, page.id, toBase64(Y.encodeStateAsUpdate(doc, before)), encodeEmoji(newText));
 }
 
 export const docsSkills: AgentSkill[] = [{
@@ -63,11 +63,9 @@ export const docsSkills: AgentSkill[] = [{
   permissions: ["read:docs", "write:docs"], channelType: "docs",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "docs");
-    const docs = context.write("docs");
-    const body = encodeEmoji(String(args.text));
     const page = findPage(await pages(context, channel.id), String(args.title));
     if (!page) {
-      await docs.call("add-page", { channel_id: channel.id, title: encodeEmoji(String(args.title)), body });
+      await addPage(context.write("docs"), null, channel.id, null, String(args.title), String(args.text));
       return `Created the page '${args.title}' in #${channel.name}.`;
     }
     await setBody(context, channel.id, page, String(args.text));
@@ -98,7 +96,7 @@ export const docsSkills: AgentSkill[] = [{
     const channel = await findChannel(context, String(args.channel), "docs");
     const page = findPage(await pages(context, channel.id), String(args.title));
     if (!page) {
-      await context.write("docs").call("add-page", { channel_id: channel.id, title: encodeEmoji(String(args.title)), body: encodeEmoji(String(args.text)) });
+      await addPage(context.write("docs"), null, channel.id, null, String(args.title), String(args.text));
       return `Created the page '${args.title}' in #${channel.name}.`;
     }
     await setBody(context, channel.id, page, `${page.body.trimEnd()}\n\n${String(args.text).trim()}\n`);

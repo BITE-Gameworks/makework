@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
-import { searchLinks, type SearchHit } from "../core/links";
+import type { SearchHit } from "../plugins/types";
 import { Icon } from "../theme/icons";
 import { focusWhenShown } from "../ui/focus";
 
@@ -11,7 +11,8 @@ const looksLikeUrl = (text: string) => /^(https?:\/\/|mailto:)\S+$/.test(text.tr
 // after # (or $, for exports only) in the editor; without, it has its own search box. Tab completes the word being
 // typed to the chosen name, so "des" Tab "/lay" Tab reads "design/layer"; Enter links.
 export default function LinkPicker(props: {
-  workspaceId: string;
+  // Matches for what was typed (ChannelContext.searchLinks, or core/links searchLinks).
+  search: (query: string, exportsOnly: boolean) => Promise<SearchHit[]>;
   at: { x: number; top: number; bottom: number };
   query?: string;
   exportsOnly?: boolean;
@@ -25,7 +26,7 @@ export default function LinkPicker(props: {
   const [own, setOwn] = createSignal("");
   // A memo, so the editor re-checking the same text (it does on every arrow key) doesn't reset the selection.
   const query = createMemo(() => props.query ?? own());
-  const [hits] = createResource(query, (q) => (looksLikeUrl(q) ? Promise.resolve([] as SearchHit[]) : searchLinks(props.workspaceId, q, 12, props.exportsOnly)));
+  const [hits] = createResource(query, (q) => (looksLikeUrl(q) ? Promise.resolve([] as SearchHit[]) : props.search(q, !!props.exportsOnly)));
   const [index, setIndex] = createSignal(0);
   createEffect(on(query, () => setIndex(0)));
 

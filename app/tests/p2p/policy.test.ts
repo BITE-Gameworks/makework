@@ -1,3 +1,5 @@
+import * as sheetsData from "../../src/plugins/builtin/sheets/data";
+import * as diagramData from "../../src/plugins/builtin/diagram/data";
 import { describe, expect, it } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { createIdentity } from "../../src/core/identity";
@@ -223,20 +225,20 @@ describe("server policy", () => {
     const { a, b, categoryId } = await server();
     const channel = await addChannel(a, categoryId, "numbers", "sheets");
     const sheetApi = a.api.plugin("sheets");
-    const { id: sheetId } = await sheetApi.call<{ id: number }>("add-sheet", { channel_id: channel.id, name: "Sheet 1" });
-    await sheetApi.call("set-cells", { sheet_id: sheetId, cells: JSON.stringify([{ row: 0, col: 0, value: "one" }]) });
+    const { id: sheetId } = await sheetsData.addSheet(sheetApi, channel.id, "Sheet 1");
+    await sheetsData.setCells(sheetApi, sheetId, [{ row: 0, col: 0, value: "one" }]);
     await a.api.plugin("roles").call("ensure-everyone");
     const [everyone] = await a.api.plugin("roles").read("roles_roles", { everyone: true });
     await a.api.plugin("roles").call("edit-role", { id: everyone.id, name: "everyone", permissions: "" });
     await sync(a, b);
 
     const cells = b.api.plugin("sheets");
-    await expect(cells.call("set-cells", { sheet_id: sheetId, cells: JSON.stringify([{ row: 0, col: 1, value: "two" }]) }))
+    await expect(sheetsData.setCells(cells, sheetId, [{ row: 0, col: 1, value: "two" }]))
       .rejects.toThrow(/Edit content/);
 
     await a.api.plugin("roles").call("edit-role", { id: everyone.id, name: "everyone", permissions: "send_messages,edit_content" });
     await sync(a, b);
-    await cells.call("set-cells", { sheet_id: sheetId, cells: JSON.stringify([{ row: 0, col: 1, value: "two" }]) });
+    await sheetsData.setCells(cells, sheetId, [{ row: 0, col: 1, value: "two" }]);
     await sync(a, b);
     expect((await a.api.plugin("sheets").read("sheets_cells")).map((row) => row.value)).toEqual(["one", "two"]);
   });
@@ -244,24 +246,22 @@ describe("server policy", () => {
   it("requires edit content for diagram changes and keeps shapes attached to their page", async () => {
     const { a, b, categoryId } = await server();
     const channel = await addChannel(a, categoryId, "flow", "diagram");
-    const { id: pageId } = await a.api.plugin("diagram").call<{ id: number }>("add-page", { channel_id: channel.id, name: "Flow" });
-    await a.api.plugin("diagram").call("add-shapes", {
-      page_id: pageId, shapes: JSON.stringify([{ kind: "rect", x: 0, y: 0, w: 100, h: 50 }]),
-    });
+    const { id: pageId } = await diagramData.addPage(a.api.plugin("diagram"), channel.id, "Flow");
+    await diagramData.addShapes(a.api.plugin("diagram"), pageId, [{ kind: "rect", x: 0, y: 0, w: 100, h: 50 }]);
     await a.api.plugin("roles").call("ensure-everyone");
     const rolesA = a.api.plugin("roles");
     const [everyone] = await rolesA.read("roles_roles", { everyone: true });
     await rolesA.call("edit-role", { id: everyone.id, name: "everyone", permissions: "" });
     await sync(a, b);
     const diagramB = b.api.plugin("diagram");
-    await expect(diagramB.call("update-page", { id: pageId, changes: JSON.stringify({ name: "Denied" }) }))
+    await expect(diagramData.updatePage(diagramB, pageId, { name: "Denied" }))
       .rejects.toThrow(/Edit content/);
 
     await rolesA.call("edit-role", { id: everyone.id, name: "everyone", permissions: "edit_content" });
     await sync(a, b);
-    await diagramB.call("update-page", { id: pageId, changes: JSON.stringify({ name: "Allowed" }) });
+    await diagramData.updatePage(diagramB, pageId, { name: "Allowed" });
     await sync(a, b);
-    expect((await a.api.plugin("diagram").call<{ rows: { name: string }[] }>("list-pages", { channel_id: channel.id })).rows[0].name)
+    expect((await diagramData.listPages(a.api.plugin("diagram"), channel.id))[0].name)
       .toBe("Allowed");
   });
 
@@ -270,32 +270,30 @@ describe("server policy", () => {
     const { a, b, categoryId } = await server();
     const channel = await addChannel(a, categoryId, "schema", "diagram");
     const diagramA = a.api.plugin("diagram");
-    const { id: pageId } = await diagramA.call<{ id: number }>("add-page", { channel_id: channel.id, name: "Schema" });
-    const { ids: [table] } = await diagramA.call<{ ids: number[] }>("add-shapes", {
-      page_id: pageId, shapes: JSON.stringify([{ kind: "db-table", x: 0, y: 0, w: 200, h: 80, text: "users" }]),
-    });
-    const { ids: [column] } = await diagramA.call<{ ids: number[] }>("add-rows", { rows: JSON.stringify([{ shape_id: table, section: "columns", name: "id" }]) });
+    const { id: pageId } = await diagramData.addPage(diagramA, channel.id, "Schema");
+    const [table] = await diagramData.addShapes(diagramA, pageId, [{ kind: "db-table", x: 0, y: 0, w: 200, h: 80, text: "users" }]);
+    const [column] = await diagramData.addRows(diagramA, [{ shapeId: table, section: "columns", name: "id" }]);
     await a.api.plugin("roles").call("ensure-everyone");
     const rolesA = a.api.plugin("roles");
     const [everyone] = await rolesA.read("roles_roles", { everyone: true });
     await rolesA.call("edit-role", { id: everyone.id, name: "everyone", permissions: "" });
     await sync(a, b);
     const diagramB = b.api.plugin("diagram");
-    await expect(diagramB.call("update-rows", { changes: JSON.stringify([{ id: column, name: "denied" }]) })).rejects.toThrow(/Edit content/);
+    await expect(diagramData.updateRows(diagramB, new Map([[column, { name: "denied" }]]))).rejects.toThrow(/Edit content/);
     await rolesA.call("edit-role", { id: everyone.id, name: "everyone", permissions: "edit_content" });
     await sync(a, b);
-    await diagramB.call("update-rows", { changes: JSON.stringify([{ id: column, name: "user_id" }]) });
+    await diagramData.updateRows(diagramB, new Map([[column, { name: "user_id" }]]));
     await sync(a, b);
-    expect((await diagramA.call<{ rows: { name: string }[] }>("list-rows", { page_id: pageId })).rows.map((row) => row.name)).toEqual(["user_id"]);
+    expect((await diagramData.listRows(diagramA, pageId)).map((row) => row.name)).toEqual(["user_id"]);
   });
 
   it("blocks sheet edits while locked and lets workspace managers unlock", async () => {
     const { a, b, c, categoryId } = await server();
     const channel = await addChannel(a, categoryId, "numbers", "sheets");
     const sheetsA = a.api.plugin("sheets");
-    const { id } = await sheetsA.call<{ id: number }>("add-sheet", { channel_id: channel.id, name: "Sheet 1" });
-    await sheetsA.call("set-cells", { sheet_id: id, cells: JSON.stringify([{ row: 0, col: 0, value: "initial" }]) });
-    await sheetsA.call("set-sheet", { sheet_id: id, locked: true });
+    const { id } = await sheetsData.addSheet(sheetsA, channel.id, "Sheet 1");
+    await sheetsData.setCells(sheetsA, id, [{ row: 0, col: 0, value: "initial" }]);
+    await sheetsData.setSheet(sheetsA, id, { locked: true });
     await a.api.plugin("roles").call("ensure-everyone");
     const everyone = a.api.plugin("roles");
     const [allMembers] = await everyone.read("roles_roles", { everyone: true });
@@ -311,15 +309,15 @@ describe("server policy", () => {
     await sync(a, b, c);
 
     const sheetsB = b.api.plugin("sheets");
-    await expect(sheetsB.call("set-cells", { sheet_id: id, cells: JSON.stringify([{ row: 0, col: 0, value: "blocked" }]) }))
+    await expect(sheetsData.setCells(sheetsB, id, [{ row: 0, col: 0, value: "blocked" }]))
       .rejects.toThrow(/sheet is locked/);
     const sheetsC = c.api.plugin("sheets");
-    await expect(sheetsC.call("set-sheet", { sheet_id: id, locked: false })).rejects.toThrow(/workspace manager/);
-    await expect(sheetsC.call("set-cells", { sheet_id: id, cells: JSON.stringify([{ row: 0, col: 0, value: "blocked" }]) }))
+    await expect(sheetsData.setSheet(sheetsC, id, { locked: false })).rejects.toThrow(/workspace manager/);
+    await expect(sheetsData.setCells(sheetsC, id, [{ row: 0, col: 0, value: "blocked" }]))
       .rejects.toThrow(/sheet is locked/);
-    await sheetsB.call("set-sheet", { sheet_id: id, locked: false });
+    await sheetsData.setSheet(sheetsB, id, { locked: false });
     await sync(a, b, c);
-    await sheetsC.call("set-cells", { sheet_id: id, cells: JSON.stringify([{ row: 0, col: 0, value: "unlocked" }]) });
+    await sheetsData.setCells(sheetsC, id, [{ row: 0, col: 0, value: "unlocked" }]);
     await sync(a, b, c);
     expect((await sheetsA.read("sheets_cells", { sheet_id: id }))[0].value).toBe("unlocked");
   });
@@ -565,6 +563,24 @@ describe("declared plugin data", () => {
     write(a, "example_notes_view_meta", "insert", 20, { channel_id: notes, locked: true });
     await sync(a, b, c);
     expect(await a.api.plugin("notes").read("example_notes_view_meta")).toMatchObject([{ locked: true }]);
+  });
+
+  it("serves a packaged built-in's tables with the columns its registration adds", async () => {
+    const { a, b, categoryId } = await server();
+    await sync(a, b);
+    const docsManifest = (pages: Record<string, string>) => JSON.stringify({
+      name: "docs", version: "1.0.0", tables: [{ name: "docs_pages", parent: null, columns: pages, channel: true, authored: "author_id" }],
+    });
+    await expect(addPlugin(a, docsManifest({ title: "text", channel_id: "bigint", author_id: "bigint" }), "makework.docs")).rejects.toThrow(/id 'docs'/);
+    await expect(addPlugin(a, docsManifest({ title: "bigint", channel_id: "bigint", author_id: "bigint" }), "docs")).rejects.toThrow(/built-in type text/);
+    await addPlugin(a, docsManifest({ title: "text", channel_id: "bigint", author_id: "bigint", summary: "text" }), "docs");
+    const { id: channel } = await addChannel(a, categoryId, "notes", "docs");
+    await sync(a, b);
+    loadDeclared(a.ledger, a.backend); loadDeclared(b.ledger, b.backend);
+
+    a.ledger.write({ ext: "docs", table: "docs_pages", kind: "insert", id: 1, values: { channel_id: channel, title: "Plan", summary: "short", author_id: a.id } });
+    await sync(a, b);
+    expect(await b.api.plugin("docs").read("docs_pages", { channel_id: channel })).toMatchObject([{ title: "Plan", summary: "short" }]);
   });
 
   it("adds an immutable declared plugin only with Manage plugins", async () => {

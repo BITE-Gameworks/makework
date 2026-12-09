@@ -5,7 +5,7 @@ import Collapse from "../../../ui/Collapse";
 import Disclosure from "../../../ui/Disclosure";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
-import RemoteCursors from "../../../ui/RemoteCursors";
+import HostCursors from "../../HostCursors";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
@@ -32,7 +32,7 @@ import { libraryItems, type LibraryItem } from "./library";
 import { readJson, writeJson } from "../../../core/storage";
 import { defaultStyle, isStructured, portPoint, shapeKinds, shapeName, type DiagramEdge, type DiagramRow, type DiagramShape, type RowSection, type StructuredKind, type EdgeKind, type Port, type ShapeChange, type ShapeKind } from "./model";
 import { encodeDrawio, importDrawio } from "./drawio";
-import { saveBlob } from "../../../ui/download";
+import { saveBlob } from "../../../ui/saveBlob";
 import "../canvas/canvas.css";
 import ZoomBar from "../canvas/ZoomBar";
 import { historyKeymap, renameKeymap } from "../../../core/keymap";
@@ -1418,7 +1418,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
                   <Show when={connectMode()}>
                     <div class="diagram-connect-hint mw-fade-in">Drag from a shape or from empty space to draw a connector.</div>
                   </Show>
-                  <RemoteCursors others={ctx.cursors.others} user={ctx.users.get} toScreen={screenPoint} />
+                  <HostCursors context={ctx} toScreen={screenPoint} view={camera} />
                   <Show when={canEdit() ? selectedEdgeView() : undefined}>
                     {(view) => {
                       const at = (p: () => Point) => {

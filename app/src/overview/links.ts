@@ -1,4 +1,4 @@
-import { parseLink, type LinkRef } from "../core/links";
+import { parseLink, type LinkRef } from "../core/linkText";
 import { plural } from "../core/plural";
 import type { LinkTarget, OverviewItem, OverviewText } from "../plugins/types";
 

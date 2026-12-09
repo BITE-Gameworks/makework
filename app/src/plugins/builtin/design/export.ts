@@ -1,6 +1,5 @@
 // Exporting layers as files. Every format starts from an SVG written from the layer data (not the screen), so
 // exports look the same at any zoom; PNG, JPG and WEBP draw that SVG onto a canvas, PDF holds a JPG of it.
-import { contentBlob, isLocal } from "../../../core/content";
 import { drawSvg, encodeAnimation, isAnimated, saveExports, svgFile, type AnimatedFormat } from "../canvas/export";
 import { animationFrames, atlasData, atlasLayout, exportBox, playOrder, spriteShift } from "./atlas";
 import type { Editor } from "./editor";
@@ -21,6 +20,8 @@ export interface SvgSource {
   world(id: number): { origin: { x: number; y: number }; angle: number };
   children(parent: number | null): number[];
   resolve: Resolve;
+  // An image layer's stored content, null when this device doesn't have it (its thumb is used then).
+  image(url: string): Promise<Blob | null>;
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -131,7 +132,8 @@ class SvgWriter {
       clip = ` clip-path="url(#${cid})"`;
     }
     if (n.kind === "image" && n.url) {
-      const href = isLocal(n.url) ? await blobToDataUrl(await contentBlob(n.url, "image/*")) : n.thumb;
+      const blob = await this.ed.image(n.url);
+      const href = blob ? await blobToDataUrl(blob) : n.thumb;
       if (href) out.push(`<image href="${href}" width="${num(n.width)}" height="${num(n.height)}" preserveAspectRatio="xMidYMid slice"${clip}/>`);
     }
     if (n.kind === "svg" && p.svg)

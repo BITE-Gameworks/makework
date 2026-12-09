@@ -268,7 +268,7 @@ export const nodeIcon = (n: DesignNode) =>
   n.props.main || n.props.variantSet ? "design-component" : n.props.instanceOf !== null ? "design-instance"
     : n.props.mask ? "design-clip" : kindIcons[n.kind];
 
-const kinds = Object.keys(kindLabels) as NodeKind[];
+export const kinds = Object.keys(kindLabels) as NodeKind[];
 
 function parseProps(kind: NodeKind, text: ApiValue): Props {
   const props = defaultProps(kind);

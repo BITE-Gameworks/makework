@@ -1,5 +1,5 @@
 import { Match, Switch } from "solid-js";
-import { botState } from "../core/botStatus";
+import { shownBotState as botState } from "./botLook";
 import BotIcon from "./BotIcon";
 import { identiconPath } from "./identicon";
 import "./Avatar.css";

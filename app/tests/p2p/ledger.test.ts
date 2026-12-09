@@ -537,7 +537,7 @@ describe("ledger", () => {
 
   it("ends with the same tables on both sides after offline edits, in any arrival order", async () => {
     const { a, b } = await server();
-    const { id } = await a.api.plugin("tasks").call<{ id: number }>("add-task", { channel_id: 1, title: "t" });
+    const id = await a.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title: "t" });
     await exchange(a.ledger, b.ledger);
     // Offline: both edit the same task.
     a.backend.data("tasks").update("tasks_tasks", { title: "from a" }, { id });
@@ -612,7 +612,7 @@ describe("ledger replays", () => {
           const tasks = m.ledger.select("tasks", "tasks_tasks", {});
           const pick = tasks[Math.floor(random() * tasks.length)];
           const r = random();
-          if (!pick || r < 0.4) await m.api.plugin("tasks").call("add-task", { channel_id: 1, title: `t${round}.${k}` });
+          if (!pick || r < 0.4) await m.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title: `t${round}.${k}` });
           else if (r < 0.85) m.backend.data("tasks").update("tasks_tasks", { title: `${m.who.author.slice(0, 4)} ${round}.${k}` }, { id: pick.id });
           else m.backend.data("tasks").delete("tasks_tasks", { id: pick.id });
         }

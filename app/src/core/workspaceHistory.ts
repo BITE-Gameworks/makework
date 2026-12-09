@@ -132,9 +132,10 @@ function describe(workspaceId: string, commit: Commit, index: RowIndex): Describ
     return plain ? ` "${plain.length > 60 ? `${plain.slice(0, 60)}...` : plain}"` : "";
   };
   const kind = kindOf[ext] ?? "other";
-  const same = (one: string, many: (n: number) => string, group = commit.action): Described => ({ kind, one, many, group });
+  const action = docsAction(commit) ?? designAction(commit) ?? tasksAction(commit) ?? commit.action;
+  const same = (one: string, many: (n: number) => string, group = action): Described => ({ kind, one, many, group });
 
-  switch (commit.action) {
+  switch (action) {
     case "git.set-branches": return same("updated the branches of a repository", (n) => `updated repository branches ${n} times`);
     case "git.import-commits": return same("imported commits from a repository", (n) => `imported commits ${n} times`);
     case "channels.update": return same("changed the workspace's settings", (n) => `changed the workspace's settings ${n} times`);
@@ -301,7 +302,7 @@ function describe(workspaceId: string, commit: Commit, index: RowIndex): Describ
     case "tasks.add-task": {
       const t = row(op("tasks_tasks"));
       const what = t.kind === "issue" ? "issue" : "task";
-      return same(`added the ${what} "${t.title}" in ${channel(t.channel_id)}`, (n) => `added ${n} ${what}s in ${channel(t.channel_id)}`, `${commit.action}:${t.channel_id}`);
+      return same(`added the ${what} "${t.title}" in ${channel(t.channel_id)}`, (n) => `added ${n} ${what}s in ${channel(t.channel_id)}`, `${action}:${t.channel_id}`);
     }
     case "tasks.edit-task": return same(`edited the task "${row(op("tasks_tasks")).title}"`, (n) => `edited ${n} tasks`);
     case "tasks.move-task": {
@@ -321,12 +322,12 @@ function describe(workspaceId: string, commit: Commit, index: RowIndex): Describ
     case "tasks.add-comment": {
       const c = row(op("tasks_comments"));
       const t = index.get("tasks", "tasks_tasks", c.task_id) ?? {};
-      return same(`commented on "${t.title ?? "a task"}":${quote(c.body)}`, (n) => `commented ${n} times on "${t.title ?? "a task"}"`, `${commit.action}:${c.task_id}`);
+      return same(`commented on "${t.title ?? "a task"}":${quote(c.body)}`, (n) => `commented ${n} times on "${t.title ?? "a task"}"`, `${action}:${c.task_id}`);
     }
     case "tasks.edit-comment": {
       const c = row(op("tasks_comments"));
       const t = index.get("tasks", "tasks_tasks", c.task_id) ?? {};
-      return same(`edited a comment on "${t.title ?? "a task"}"`, (n) => `edited ${n} comments on "${t.title ?? "a task"}"`, `${commit.action}:${c.task_id}`);
+      return same(`edited a comment on "${t.title ?? "a task"}"`, (n) => `edited ${n} comments on "${t.title ?? "a task"}"`, `${action}:${c.task_id}`);
     }
     case "tasks.remove-comment": {
       const c = row(op("tasks_comments"));
@@ -398,11 +399,11 @@ function describe(workspaceId: string, commit: Commit, index: RowIndex): Describ
       const added = ops.filter((o) => o.table === "design_nodes" && o.kind === "insert");
       const first = row(added[0]);
       const what = added.length === 1 ? `the layer ${first.name}` : `${added.length} layers`;
-      return same(`added ${what} to ${channel(first.channel_id)}`, (n) => `added layers ${n} times to ${channel(first.channel_id)}`, `${commit.action}:${first.channel_id}`);
+      return same(`added ${what} to ${channel(first.channel_id)}`, (n) => `added layers ${n} times to ${channel(first.channel_id)}`, `${action}:${first.channel_id}`);
     }
     case "design.update-nodes": {
       const changed = row(op("design_nodes"));
-      return same(`edited ${channel(changed.channel_id)}`, (n) => `edited ${channel(changed.channel_id)} ${n} times`, `${commit.action}:${changed.channel_id}`);
+      return same(`edited ${channel(changed.channel_id)}`, (n) => `edited ${channel(changed.channel_id)} ${n} times`, `${action}:${changed.channel_id}`);
     }
     case "design.remove-nodes": return same(`deleted layers from ${channel(row(op("design_nodes")).channel_id)}`, (n) => `deleted layers ${n} times`);
     case "design.set-page": case "design.add-color": case "design.rename-color": case "design.remove-color": case "design.restore-color":
@@ -428,4 +429,63 @@ function permissionChange(before: ApiValue | undefined, after: ApiValue): string
   const removed = [...had].filter((p) => !has.has(p)).map((p) => p.replaceAll("_", " "));
   const parts = [added.length ? `+${added.join(", +")}` : "", removed.length ? `-${removed.join(", -")}` : ""].filter(Boolean);
   return parts.length ? ` (${parts.join("; ")})` : "";
+}
+
+// Docs pages change through plain writes (decision 0058): the action they amount to, named as before.
+function docsAction(commit: Commit): string | null {
+  if (!["docs.insert", "docs.update", "docs.batch"].includes(commit.action)) return null;
+  const pages = commit.ops.filter((o) => o.table === "docs_pages");
+  if (commit.ops.some((o) => o.table === "docs_updates" && o.kind === "insert")) return "docs.add-update";
+  if (pages.some((o) => o.kind === "insert")) return "docs.add-page";
+  const changed = pages.find((o) => o.kind === "update")?.values ?? {};
+  if (changed.deleted === true) return "docs.remove-pages";
+  if (changed.deleted === false) return "docs.restore-pages";
+  if ("parent_id" in changed || "z" in changed) return "docs.move-page";
+  return pages.length ? "docs.update-page" : null;
+}
+
+// Design's plain writes (decision 0058), named like the old calls so their labels and grouping stay.
+function designAction(commit: Commit): string | null {
+  if (!["design.insert", "design.update", "design.batch"].includes(commit.action)) return null;
+  const nodes = commit.ops.filter((o) => o.table === "design_nodes");
+  if (!nodes.length) return commit.ops.some((o) => o.table.startsWith("design_")) ? "design.set-color" : null;
+  if (nodes.some((o) => o.kind === "insert")) return "design.add-nodes";
+  const changed = nodes.find((o) => o.kind === "update")?.values ?? {};
+  if (changed.deleted === true) return "design.remove-nodes";
+  if (changed.deleted === false) return "design.restore-nodes";
+  return "design.update-nodes";
+}
+
+// Tasks' plain writes (decision 0058), named like the old calls by the history row or the rows they change.
+const historyActions: Record<string, string> = {
+  column: "tasks.move-task", status: "tasks.set-status", severity: "tasks.set-severity", title: "tasks.edit-task", notes: "tasks.edit-task",
+  steps: "tasks.edit-task", assignee: "tasks.assign-task", tag: "tasks.tag-task", depends_on: "tasks.set-dependency", kind: "tasks.convert-task",
+};
+
+function tasksAction(commit: Commit): string | null {
+  if (!["tasks.insert", "tasks.update", "tasks.delete", "tasks.batch"].includes(commit.action)) return null;
+  const on = (table: string) => commit.ops.filter((o) => o.table === table);
+  const logged = on("tasks_history").find((o) => o.kind === "insert");
+  if (logged) return historyActions[String(logged.values?.field)] ?? "tasks.edit-task";
+  const comment = on("tasks_comments")[0];
+  if (comment) return comment.kind === "insert" ? "tasks.add-comment" : comment.values?.deleted === true ? "tasks.remove-comment" : "tasks.edit-comment";
+  if (on("tasks_reactions").length) return "tasks.react";
+  if (on("tasks_tags").some((o) => o.kind === "insert")) return "tasks.add-tag";
+  const columns = on("tasks_columns");
+  if (columns.length) {
+    if (columns.every((o) => o.kind === "insert")) return columns.length === 1 ? "tasks.add-column" : null;
+    const changed = columns.find((o) => o.kind === "update")?.values ?? {};
+    if (changed.deleted === true) return "tasks.remove-column";
+    if ("keep_done" in changed) return "tasks.set-keep-done";
+    if ("name" in changed || "is_done" in changed) return "tasks.edit-column";
+    return "tasks.move-column";
+  }
+  const tasks = on("tasks_tasks");
+  if (tasks.some((o) => o.kind === "insert")) return "tasks.add-task";
+  const changed = tasks.find((o) => o.kind === "update")?.values ?? {};
+  if (changed.deleted === true) return "tasks.remove-task";
+  if (changed.deleted === false) return "tasks.restore-task";
+  if ("archived_at" in changed) return changed.archived_at ? "tasks.archive-task" : "tasks.unarchive-task";
+  if ("column_id" in changed || "position" in changed) return "tasks.move-task";
+  return null;
 }

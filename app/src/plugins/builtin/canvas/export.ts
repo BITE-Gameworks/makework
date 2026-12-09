@@ -1,7 +1,7 @@
 // Files made from an SVG (design layers, diagram pages): the SVG itself, drawn onto a canvas for PNG, JPG and WEBP,
 // or a JPG inside a PDF.
 import { zipSync } from "fflate";
-import { saveBlob } from "../../../ui/download";
+import { saveBlob } from "../../../ui/saveBlob";
 import { encodeApng, encodeGif, type AnimationFrames } from "./animatedImage";
 
 export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "pdf" | AnimatedFormat;

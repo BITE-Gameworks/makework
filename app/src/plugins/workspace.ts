@@ -1,10 +1,12 @@
 import { createEffect, createRoot } from "solid-js";
+import { contentBlob, whenKept } from "../core/content";
 import { prepareUpload } from "../core/files";
 import { can } from "../core/roles";
 import { workspaceApi, workspaceList } from "../core/workspaces";
 import { parseDeclared } from "../system/declared";
+import { packagedBuiltIn } from "../system/packaged";
 import {
-  comparePluginVersions, pluginPackage, plugins, sharesWithWorkspace, validateWorkspacePluginUpdate, type PluginRecord,
+  comparePluginVersions, pluginPackage, plugins, sharesWithWorkspace, updateBuiltIn, validateWorkspacePluginUpdate, type PluginRecord,
 } from "./registry";
 import { resolveDeclared } from "../system/declared";
 import type { ClientPlugin } from "./types";
@@ -58,24 +60,66 @@ export async function updateWorkspacePluginFromDevice(workspaceId: string, regis
 // Shares this app's built-in plugins with each workspace whose copies are older, once per workspace and session, when
 // the member may manage plugins. An update can only add tables and columns, so it never breaks the workspace's data;
 // one the workspace refuses (another member updated first, or the schema changed) is left for the settings page.
+// Every member also takes a workspace's newer copy of a built-in when MakeWork signed it (registry `updateBuiltIn`), at
+// once and whenever the workspace's plugins change.
 export function keepBuiltInsCurrent(): void {
   const checked = new Set<string>();
+  const followed = new Set<string>();
   createRoot(() => createEffect(() => {
     for (const workspace of workspaceList()) {
-      if (workspace.status !== "ready" || checked.has(workspace.id) || !can(workspace.id, "manage_plugins")) continue;
+      if (workspace.status !== "ready") continue;
+      if (!followed.has(workspace.id)) {
+        followed.add(workspace.id);
+        followSignedBuiltIns(workspace.id);
+      }
+      if (checked.has(workspace.id) || !can(workspace.id, "manage_plugins")) continue;
       checked.add(workspace.id);
       void updateBuiltIns(workspace.id);
     }
   }));
 }
 
+function followSignedBuiltIns(workspaceId: string): void {
+  let running = Promise.resolve();
+  const check = () => void (running = running.then(() => takeSignedBuiltIns(workspaceId)));
+  workspaceApi(workspaceId).onEvent((event) => event.plugin === "channels" && event.table === "channels_plugins" && check());
+  check();
+}
+
+async function takeSignedBuiltIns(workspaceId: string): Promise<void> {
+  try {
+    for (const row of await workspaceApi(workspaceId).plugin("channels").read("channels_plugins")) {
+      const id = String(row.plugin_id);
+      const current = plugins().find((r) => r.plugin.manifest.id === id);
+      if (!current || (current.origin !== "built-in" && !current.updatesBuiltIn)) continue;
+      if (comparePluginVersions(String(row.version), current.plugin.manifest.version) <= 0) continue;
+      const url = String(row.package);
+      if (!(await whenKept(workspaceId, url))) continue;
+      await updateBuiltIn(new Uint8Array(await (await contentBlob(url, "application/zip")).arrayBuffer()));
+    }
+  } catch (e) {
+    console.warn(`Newer built-in plugins not taken from ${workspaceId}:`, e);
+  }
+}
+
 async function updateBuiltIns(workspaceId: string): Promise<void> {
   try {
     const channels = workspaceApi(workspaceId).plugin("channels");
-    const [rows, states] = await Promise.all([channels.read("channels_plugins"), channels.read("channels_plugin_state")]);
+    const [rows, states, used] = await Promise.all([
+      channels.read("channels_plugins"), channels.read("channels_plugin_state"), channels.read("channels_channels"),
+    ]);
+    const removed = (id: unknown) => states.some((state) => state.plugin_id === id && state.status === "removed");
+    // Packaged built-ins register with a workspace's first channel of their type; channels made before that need it too.
+    for (const record of plugins()) {
+      const id = record.plugin.manifest.id;
+      if (record.origin !== "built-in" || !sharesWithWorkspace(record) || !packagedBuiltIn(id)) continue;
+      if (rows.some((row) => row.plugin_id === id) || removed(id) || !used.some((channel) => channel.type === id)) continue;
+      await addPluginToWorkspace(workspaceId, record.plugin)
+        .catch((e) => console.warn(`Built-in plugin ${id} not added to ${workspaceId}:`, e));
+    }
     for (const row of rows) {
       if (newerOnDevice(row)?.origin !== "built-in") continue;
-      if (states.some((state) => state.plugin_id === row.plugin_id && state.status === "removed")) continue;
+      if (removed(row.plugin_id)) continue;
       await updateWorkspacePluginFromDevice(workspaceId, row)
         .catch((e) => console.warn(`Built-in plugin ${String(row.plugin_id)} not updated in ${workspaceId}:`, e));
     }

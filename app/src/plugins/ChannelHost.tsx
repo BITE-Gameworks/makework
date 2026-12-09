@@ -22,7 +22,11 @@ import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
-import { linkUrl, openLink } from "../core/links";
+import { linkUrl, openLink, searchLinks } from "../core/links";
+import Markdown from "../markdown/Markdown";
+import { mountEditor } from "./mountEditor";
+import { mountWeb } from "./hostWeb";
+import { exportImage } from "../core/exportImage";
 import { channelFiles } from "./channelFiles";
 import { openContextMenu } from "../ui/contextMenu";
 import { userMenu } from "../shell/userMenu";
@@ -39,6 +43,7 @@ import { parseDeclared } from "../system/declared";
 import ForgottenChannel from "../shell/ForgottenChannel";
 import { contentHosting } from "../p2p/nodes";
 import type { ChannelContext, ChannelView } from "./types";
+import Reactions, { type ReactionSummary } from "../ui/Reactions";
 
 type Remote = { kind: "sandbox"; html: string } | { kind: "generic"; info: PluginInfo } | { kind: "none" };
 type WorkspacePlugin = { id: string; version: string; package: string; manifest: string; status: string };
@@ -169,7 +174,28 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       return here?.workspaceId === props.workspaceId && here.channelId === props.channel.id ? here.target ?? null : null;
     },
     linkTo: (target) => linkUrl({ workspaceId: props.workspaceId, channelId: props.channel.id, target }),
+    searchLinks: (query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly),
+    web: (element, options) => mountWeb(element, {
+      workspaceId: props.workspaceId, channelId: props.channel.id,
+      openSidePanel: (...a) => context().openSidePanel(...a), toggleSidePanel: (...a) => context().toggleSidePanel(...a),
+      isSidePanelOpen: (key) => context().isSidePanelOpen(key),
+    }, options),
+    markdown: (element, options) => {
+      const [source, setSource] = createSignal("");
+      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} />, element);
+      return { set: setSource, dispose };
+    },
+    editor: (element, options) => mountEditor(element, props.workspaceId, options),
+    reactions: (element, options) => {
+      const [shown, setShown] = createSignal<ReactionSummary[]>([]);
+      const dispose = render(() => (
+        <Reactions reactions={shown()} me={myId(props.workspaceId)} nameOf={(id) => member(props.workspaceId, id).displayName}
+          workspaceId={props.workspaceId} placement={options.placement} onToggle={(code) => options.onToggle(code)} />
+      ), element);
+      return { set: setShown, dispose };
+    },
     openLink: (url) => void openLink(url),
+    exportImage,
     openContextMenu,
     openUserMenu: (event, userId) => openContextMenu(event, userMenu(props.workspaceId, userId)),
     playSound,

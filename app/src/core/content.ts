@@ -419,6 +419,14 @@ export async function ensureLocal(workspaceId: string, mark: SyncMark, url: stri
   return whenLocal(workspaceId, url, undefined, signal);
 }
 
+// Resolves once content every member keeps (a workspace's plugin packages) is on this device: true, or false when it
+// stopped arriving.
+export async function whenKept(workspaceId: string, url: string, signal?: AbortSignal): Promise<boolean> {
+  const hash = refHash(url);
+  if (hash) contentSync(workspaceId)?.keep?.(hash);
+  return whenLocal(workspaceId, url, undefined, signal);
+}
+
 // Syncs a ghost and opens it once it has arrived.
 export async function getAndOpen(workspaceId: string, mark: SyncMark, url: string, open: () => void): Promise<void> {
   if (await ensureLocal(workspaceId, mark, url)) open();

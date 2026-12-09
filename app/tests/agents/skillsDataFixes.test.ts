@@ -9,6 +9,8 @@ import type { BotContext, ClientPlugin } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
 import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../src/system/declared";
 import { design } from "../../src/system/design";
+import { addNodes, type NewNode } from "../../src/plugins/builtin/design/data";
+import { defaultProps, type NodeKind } from "../../src/plugins/builtin/design/model";
 import { installAgentSource } from "./source";
 
 installAgentSource();
@@ -49,9 +51,13 @@ describe("agent data fixes", () => {
       { parent_ref: "g", kind: "rect", name: "Dot", x: 0, y: 0, width: 10, height: 10, props: "{}" },
       { kind: "rect", name: "Other", x: 200, y: 0, width: 10, height: 10, props: "{}" },
     ];
-    await api.plugin("design").call("add-nodes", { channel_id: 2, nodes: JSON.stringify(nodes) });
+    await addNodes(api.plugin("design"), 2, withProps(nodes));
     await run("design_delete", { channel: "art", layers: "Card" });
     const left = (await api.plugin("design").read("design_nodes", { channel_id: 2 })).filter((n) => n.deleted !== true);
     expect(left.map((n) => n.name)).toEqual(["Other"]);
   });
 });
+
+function withProps(nodes: Record<string, unknown>[]): NewNode[] {
+  return nodes.map((n) => ({ ...n, props: defaultProps(n.kind as NodeKind) }) as unknown as NewNode);
+}

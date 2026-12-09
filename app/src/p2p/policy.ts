@@ -13,6 +13,7 @@ import { isSealed } from "../dm/crypto";
 import { userNumberOf } from "./log";
 import { canEditIn, canSee, hidesByDefault } from "./visibility";
 import { extendsDeclaredSchema, parseDeclared, type DeclaredManifest } from "../system/declared";
+import { packagedBuiltIn, packagedRegistrationProblem } from "../system/packaged";
 import { plugins as serverPlugins } from "./plugins";
 import { botParent } from "../core/botConfig";
 
@@ -247,8 +248,10 @@ function validatePluginRegistration(c: PolicyContext): string | null {
     }
     if (manifest.version !== row.version) return "The plugin version must match its declared manifest.";
     if (!declaredName.test(manifest.name)) return "The plugin needs a valid channel type name.";
-    if (serverPlugins.some((p) => p.manifest.name === manifest.name))
+    if (serverPlugins.some((p) => p.manifest.name === manifest.name) && !packagedBuiltIn(manifest.name))
       return `'${manifest.name}' is a built-in system plugin.`;
+    const packaged = packagedRegistrationProblem(String(row.plugin_id), manifest);
+    if (packaged) return packaged;
     const prefix = `${String(row.plugin_id).replace(/[.-]/g, "_")}_`;
     if (manifest.tables.some((t) => !t.name.startsWith(prefix)))
       return `Each table name must start with '${prefix}'.`;

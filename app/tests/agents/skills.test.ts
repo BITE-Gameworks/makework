@@ -8,6 +8,8 @@ import type { BotContext } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
 import { code } from "../../src/system/code";
 import { design } from "../../src/system/design";
+import { addNodes, type NewNode } from "../../src/plugins/builtin/design/data";
+import { defaultProps, type NodeKind } from "../../src/plugins/builtin/design/model";
 import { installAgentSource } from "./source";
 
 installAgentSource();
@@ -54,7 +56,7 @@ describe("agent skills", () => {
   it("arranges a design's pictures in a grid without overlap", async () => {
     const { api, context, skill } = setup();
     const nodes = ["a", "b", "c", "d"].map((name) => ({ kind: "image", name, x: 0, y: 0, width: 100, height: 50, url: "mwc:x", props: "{}" }));
-    await api.plugin("design").call("add-nodes", { channel_id: 2, nodes: JSON.stringify(nodes) });
+    await addNodes(api.plugin("design"), 2, withProps(nodes));
     expect(await skill("design_arrange").run(context, { channel: "refs", layers: "", layout: "grid" }, env)).toMatch(/4 layers/);
     const rows = await api.plugin("design").read("design_nodes", { channel_id: 2 });
     expect(new Set(rows.map((r) => `${r.x},${r.y}`)).size).toBe(4);
@@ -63,7 +65,7 @@ describe("agent skills", () => {
 
   it("saves a layer's exports as files in the channel and deletes them", async () => {
     const { api, context, skill } = setup();
-    await api.plugin("design").call("add-nodes", { channel_id: 2, nodes: JSON.stringify([{ kind: "rect", name: "Box", x: 0, y: 0, width: 40, height: 20, props: "{}" }]) });
+    await addNodes(api.plugin("design"), 2, withProps([{ kind: "rect", name: "Box", x: 0, y: 0, width: 40, height: 20, props: "{}" }]));
     await skill("design_set_export").run(context, { channel: "refs", layer: "Box", format: "svg", scale: 1 }, env);
     expect(await skill("design_save_export").run(context, { channel: "refs", layer: "Box" }, env)).toMatch(/Saved Box\.svg .*under exports\//);
     const exports = async () => JSON.parse(String((await api.plugin("design").read("design_nodes", { channel_id: 2 }))[0].props)).exports;
@@ -84,3 +86,7 @@ describe("agent skills", () => {
     expect(rows.filter((r) => r.parent_id === group.id).map((r) => r.kind).sort()).toEqual(["rect", "text"]);
   });
 });
+
+function withProps(nodes: Record<string, unknown>[]): NewNode[] {
+  return nodes.map((n) => ({ ...n, props: defaultProps(n.kind as NodeKind) }) as unknown as NewNode);
+}

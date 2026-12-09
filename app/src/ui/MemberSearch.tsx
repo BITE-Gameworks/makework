@@ -1,5 +1,5 @@
 import { For, Show, createSignal, createUniqueId, type JSX } from "solid-js";
-import { matchMembers } from "../core/members";
+import { matchMembers } from "../core/memberMatch";
 import { handleOf } from "../core/userServer";
 import Avatar from "./Avatar";
 import Popover from "./Popover";

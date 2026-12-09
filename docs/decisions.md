@@ -562,3 +562,21 @@ channel's repository with one click. It is never linked by itself: for a reposit
 imports that folder's commits, unpushed branches included, into the workspace, and linking clones missing submodules
 into it. Rejected: linking a found copy by itself (for the reasons above); searching the whole home folder (slow, and
 wider than what the user handed the app).
+
+## 0058 Docs, design, diagram, sheets and tasks ship packages over their built-in tables
+
+Docs, design, diagram, sheets and tasks change often, so like declared plugins (decision 0048) a workspace keeps each of them as a
+plugin with a package, and members whose app has an older copy install the newer one from the workspace. They keep
+the tables they already had (`docs_pages`, `design_nodes`, ...): the registration's plugin id is the type itself, its
+columns keep the built-in types, and it may only add tables and columns (`system/packaged.ts`). The built-in tables are
+fixed as of log version 13; a workspace serves them with what its registration adds, never what the member's app
+knows, so every member serves the same columns. Their existing rules stay built in, sheet locks and task rows included: every app
+from version 13 has them for these tables. New tables and columns follow the declared rules only, since apps that
+only know them from the registration can't check more. The plugin logic runs on the device making a change, through
+plain reads and writes. Raises the log version to 13, since older apps would refuse these registrations; the five
+names are fixed with it, so adding another built-in this way needs another raise. An app takes a newer package in
+place of its built-in only when it is signed with MakeWork's release key, whose public half the app carries: any
+member with Manage plugins can upload a package, and one that replaced built-ins on its own would run that member's
+code on every device. Rejected: asking each member before every update. Rejected: copying each channel's
+rows into new declared tables (a migration of live data, and rows authored by others can't be inserted as them), and
+converting every built-in channel type (git and code depend on the desktop side, and the rest change rarely).

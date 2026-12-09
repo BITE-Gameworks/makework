@@ -10,15 +10,22 @@ import { dbAll, dbDelete, dbGet, dbPut } from "../core/db";
 import { readJson, removeKey, writeJson } from "../core/storage";
 import { appVersion } from "../core/version";
 import { registerIconSet, type IconName } from "../theme/icons";
+import { isSignedPackage } from "./packageSignature";
 import { setPluginThemes } from "../theme/store";
 import { dataNameOf, declaredTypeOf, resolveDeclared, extendsDeclaredSchema, type DeclaredManifest } from "../system/declared";
 import { plugins as serverPlugins } from "../p2p/plugins";
 import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, OverviewProvider, PluginManifest, ViewerInfo } from "./types";
+import { setBotLookSource } from "../ui/botLook";
 
 export interface PluginRecord {
   plugin: ClientPlugin;
   origin: "built-in" | "installed";
+  // A newer copy of a built-in from a workspace, signed by MakeWork (packageSignature.ts), in the built-in's place.
+  updatesBuiltIn?: boolean;
 }
+
+// Built-ins as registered, to come back when a newer copy that took their place is removed.
+const builtInRecords = new Map<string, PluginRecord>();
 
 // A downloaded or uploaded .mwp, in the "plugins" IndexedDB store.
 interface StoredPackage {
@@ -34,7 +41,11 @@ const maxPackageBytes = 10 * 1024 * 1024;
 const tableName = /^[a-z0-9_]{1,64}$/;
 
 const [records, setRecords] = createSignal<PluginRecord[]>([]);
-const [disabled, setDisabled] = createSignal<string[]>(readJson(disabledKey, []));
+// Built-ins whose id became their channel type when they began shipping a package (decision 0058).
+const renamedIds: Record<string, string> = {
+  "makework.docs": "docs", "makework.design": "design", "makework.diagram": "diagram", "makework.sheets": "sheets", "makework.tasks": "tasks",
+};
+const [disabled, setDisabled] = createSignal<string[]>(readJson<string[]>(disabledKey, []).map((id) => renamedIds[id] ?? id));
 const [loadErrors, setLoadErrors] = createSignal<string[]>([]);
 const botContributionListeners = new Set<() => void>();
 
@@ -157,6 +168,8 @@ export function botTypeFor(id: string): { type: import("./types").BotType; plugi
   return found && { type: found.type, plugin: found.plugin };
 }
 
+setBotLookSource((id) => botTypeFor(id)?.type.look);
+
 export function setEnabled(id: string, on: boolean): void {
   setDisabled((list) => (on ? list.filter((x) => x !== id) : [...new Set([...list, id])]));
   writeJson(disabledKey, disabled());
@@ -179,8 +192,31 @@ export function registerBuiltIn(plugin: ClientPlugin, options: { defaultOff?: bo
     writeJson(decidedKey, [...decided, id]);
     setEnabled(id, false);
   }
-  add({ plugin: checked(plugin), origin: "built-in" });
+  const record: PluginRecord = { plugin: checked(plugin), origin: "built-in" };
+  builtInRecords.set(id, record);
+  add(record);
 }
+
+// Puts a workspace's newer copy of a built-in in its place when MakeWork signed it; false when it isn't one (unsigned,
+// another id, or not newer than what this app runs). Agents keep the built-in's skills when the copy brings none.
+export async function updateBuiltIn(bytes: Uint8Array): Promise<boolean> {
+  if (!isSignedPackage(readPackage(bytes))) return false;
+  const { plugin, sha256 } = await pluginFromPackage(bytes);
+  const id = plugin.manifest.id;
+  const builtIn = builtInRecords.get(id);
+  const current = records().find((r) => r.plugin.manifest.id === id);
+  if (!builtIn || !current || comparePluginVersions(plugin.manifest.version, current.plugin.manifest.version) <= 0) return false;
+  await dbPut("plugins", { id, bytes, sha256 });
+  installedPackages.set(id, bytes);
+  add({ plugin: withBuiltInSkills(plugin, builtIn.plugin), origin: "installed", updatesBuiltIn: true });
+  return true;
+}
+
+const withBuiltInSkills = (plugin: ClientPlugin, builtIn: ClientPlugin): ClientPlugin => ({
+  ...plugin,
+  agentSkills: plugin.agentSkills ?? builtIn.agentSkills,
+  agentIndex: plugin.agentIndex ?? builtIn.agentIndex,
+});
 
 // Installs or updates a plugin from a .mwp package (zip with manifest.json and client.js); the package is kept
 // whole in IndexedDB, so uninstalling can remove it and assets can be read from it.
@@ -216,6 +252,8 @@ export async function updatePlugin(id: string, bytes: ArrayBuffer | Uint8Array, 
 export async function uninstallPlugin(id: string): Promise<void> {
   const hadBots = records().some((record) => record.plugin.manifest.id === id && Object.keys(record.plugin.bots ?? {}).length > 0);
   setRecords((list) => list.filter((r) => !(r.origin === "installed" && r.plugin.manifest.id === id)));
+  const builtIn = builtInRecords.get(id);
+  if (builtIn) add(builtIn);
   installedPackages.delete(id);
   filesCache.delete(id);
   await dbDelete("plugins", id);
@@ -225,8 +263,21 @@ export async function uninstallPlugin(id: string): Promise<void> {
 export async function loadInstalledPlugins(): Promise<void> {
   await migrateInstalled();
   for (const stored of await dbAll<StoredPackage>("plugins")) {
-    // Installed from a workspace before this app had it built in: the built-in takes over its channels and data.
-    if (records().some((r) => r.origin === "built-in" && r.plugin.manifest.id === stored.id)) {
+    // Installed from a workspace before this app had it built in: the built-in takes over its channels and data,
+    // unless it is a signed copy newer than the built-in.
+    const builtIn = builtInRecords.get(stored.id);
+    if (builtIn) {
+      try {
+        const bytes = bytesOf(stored.bytes);
+        const plugin = isSignedPackage(readPackage(bytes)) ? await loadPackage(stored) : null;
+        if (plugin && comparePluginVersions(plugin.manifest.version, builtIn.plugin.manifest.version) > 0) {
+          installedPackages.set(stored.id, bytes);
+          add({ plugin: withBuiltInSkills(plugin, builtIn.plugin), origin: "installed", updatesBuiltIn: true });
+          continue;
+        }
+      } catch {
+        // Unreadable: the built-in is used, as below.
+      }
       await dbDelete("plugins", stored.id);
       continue;
     }
@@ -498,7 +549,7 @@ function checkedManifest(manifest: PluginManifest): PluginManifest {
     if (info.channel !== undefined && typeof info.channel !== "boolean") fail(`data table '${table}' channel must be true or false`);
     if (info.owned !== undefined && typeof info.owned !== "boolean") fail(`data table '${table}' owned must be true or false`);
     for (const [column, type] of Object.entries(info.columns ?? {}))
-      if (!columnId(column) || !["text", "integer", "real", "bool", "json", "user"].includes(type))
+      if (!columnId(column) || !["text", "integer", "real", "bool", "json", "user", "time"].includes(type))
         fail(`data table '${table}' column '${column}' has an unknown type`);
     if (info.authored !== undefined && (typeof info.authored !== "string" || !Object.hasOwn(info.columns, info.authored)))
       fail(`data table '${table}' authored must name one of its columns`);

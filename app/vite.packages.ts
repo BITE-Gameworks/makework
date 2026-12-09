@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { build, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
+import { packageKeys, signatureFile, signPackageFiles, verifyPackageSignature, type PackageSignature } from "./src/plugins/packageSignature";
 
 const prefix = "virtual:mwp/";
 const resolved = "\0mwp:";
@@ -30,7 +31,7 @@ function swapModules(): Plugin {
   };
 }
 
-async function packageOf(name: string, define: Record<string, string>): Promise<{ bytes: Uint8Array; modules: string[] }> {
+async function packageOf(name: string, define: Record<string, string>): Promise<{ bytes: Uint8Array; modules: string[]; signature: PackageSignature | null }> {
   const folder = join(builtinDir, name);
   const output = await build({
     configFile: false,
@@ -56,15 +57,38 @@ async function packageOf(name: string, define: Record<string, string>): Promise<
   };
   try { files["icon.svg"] = readFileSync(join(folder, "icon.svg")); }
   catch { /* the package icon is optional */ }
-  return { bytes: zipSync(files, { level: 6 }), modules: Object.keys(chunk.modules) };
+  const signature = signatureFor(name, files);
+  if (signature) files[signatureFile] = strToU8(JSON.stringify(signature));
+  return { bytes: zipSync(files, { level: 6 }), modules: Object.keys(chunk.modules), signature };
+}
+
+// Release builds sign with MAKEWORK_PACKAGE_KEY. A build without the key (the hosted web app, built from a release's
+// source) takes the release's signatures from the file MAKEWORK_PACKAGE_SIGNATURES names; the build is reproducible,
+// so they match its files, and one that doesn't fails the build instead of shipping a package no app takes.
+function signatureFor(name: string, files: Record<string, Uint8Array>): PackageSignature | null {
+  const key = process.env.MAKEWORK_PACKAGE_KEY;
+  if (key) return signPackageFiles(files, key);
+  const from = process.env.MAKEWORK_PACKAGE_SIGNATURES;
+  if (!from) return null;
+  const signature = (JSON.parse(readFileSync(from, "utf8")) as Record<string, PackageSignature>)[name];
+  if (!signature) throw new Error(`${from} has no signature for the ${name} package.`);
+  if (!verifyPackageSignature(files, signature, packageKeys))
+    throw new Error(`The release's signature doesn't match the ${name} package built here.`);
+  return signature;
 }
 
 export function builtinPackages(define: Record<string, string>): Plugin {
   let serving = false;
+  const signatures: Record<string, PackageSignature> = {};
   return {
     name: "makework-builtin-packages",
     configResolved(config) {
       serving = config.command === "serve";
+    },
+    // The signatures a release publishes beside its files, for builds without the key.
+    generateBundle() {
+      if (process.env.MAKEWORK_PACKAGE_KEY && Object.keys(signatures).length)
+        this.emitFile({ type: "asset", fileName: "package-signatures.json", source: JSON.stringify(signatures, null, 2) });
     },
     resolveId(id) {
       return id.startsWith(prefix) ? resolved + id.slice(prefix.length) : null;
@@ -73,7 +97,8 @@ export function builtinPackages(define: Record<string, string>): Plugin {
       if (!id.startsWith(resolved)) return null;
       const name = id.slice(resolved.length);
       if (!/^[a-z]+$/.test(name)) this.error(`Unknown built-in package '${name}'.`);
-      const { bytes, modules } = await packageOf(name, define);
+      const { bytes, modules, signature } = await packageOf(name, define);
+      if (signature) signatures[name] = signature;
       for (const module of modules) if (!module.startsWith("\0")) this.addWatchFile(module);
       // Read into the package directly, not imported: watched too, so a new version rebuilds it while developing.
       // Only files that exist: the dev server resolves every watched file as an import of the package.
