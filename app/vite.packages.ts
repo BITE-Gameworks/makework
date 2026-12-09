@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
-import { build, type Plugin } from "vite";
+import { build, normalizePath, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
 import { packageKeys, signatureFile, signPackageFiles, verifyPackageSignature, type PackageSignature } from "./src/plugins/packageSignature";
 
@@ -15,7 +15,7 @@ const source = join(import.meta.dirname, "src");
 const builtinDir = join(source, "plugins/builtin");
 // Modules that stand in for app modules inside a package.
 const swaps: Record<string, string> = {
-  [join(source, "theme/icons.tsx")]: join(source, "plugins/packageIcon.tsx"),
+  [normalizePath(join(source, "theme/icons.tsx"))]: join(source, "plugins/packageIcon.tsx"),
 };
 // App state a package must never carry a second copy of: it would start its own sync, calls or theme beside the app's.
 const appState = /\/src\/(shell|p2p|voice|dm|core\/(workspaces|serverless|navigation|members|account|bots|content)|theme\/store)[./]/;
