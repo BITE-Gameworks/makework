@@ -52,10 +52,13 @@ tar -xzf "$work/mediasoup.tgz" -C "$work"
 as_user=()
 if [ "$(basename "$engine")" = docker ]; then as_user=(--user "$(id -u):$(id -g)" -e HOME=/tmp); fi
 
-# The build fetches its pinned dependencies (meson wraps) and meson and ninja through pip.
-"$engine" run --rm "${as_user[@]}" -v "$work/package:/mediasoup:Z" -w /mediasoup/worker \
+# The build fetches its pinned dependencies (meson wraps) and invoke, meson and ninja through pip, as mediasoup's
+# own npm-scripts.mjs does.
+"$engine" run --rm "${as_user[@]}" -v "$work/package:/mediasoup:Z" -w /mediasoup \
+  -e PYTHON=/opt/python/cp312-cp312/bin/python3 -e PYTHONPATH=/mediasoup/worker/pip_invoke \
   "quay.io/pypa/manylinux_2_28_$platform" \
-  bash -c 'make PYTHON=/opt/python/cp312-cp312/bin/python3 mediasoup-worker && strip out/Release/mediasoup-worker'
+  bash -c '"$PYTHON" -m pip install --no-user --target worker/pip_invoke invoke &&
+    "$PYTHON" -m invoke -r worker mediasoup-worker && strip worker/out/Release/mediasoup-worker'
 
 worker="$work/package/worker/out/Release/mediasoup-worker"
 needed="$(objdump -T "$worker" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)"
