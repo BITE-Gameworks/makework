@@ -3,6 +3,7 @@
 import type { MockPlugin } from "./backend";
 import { parseDeclared } from "./declared";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const channelName = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const pluginId = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -10,7 +11,7 @@ const pluginId = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 export const channels: MockPlugin = {
   manifest: {
     name: "channels",
-    version: "1.0.0",
+    version: appVersion,
     description: "The workspace's categories and channels.",
     tables: [
       {
@@ -104,7 +105,7 @@ export const channels: MockPlugin = {
         return { id: data.insert("channels_plugin_state", { plugin_id: id, status }) };
       });
 
-    onApi("update-plugin", "Replaces a registered plugin package with a newer version using the same declared data schema.",
+    onApi("update-plugin", "Replaces a registered plugin package with a newer version; its declared data may add tables and columns.",
       [
         { name: "plugin_id", type: "text" },
         { name: "version", type: "text" },

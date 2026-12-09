@@ -38,13 +38,15 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   `account.ts`, `identity.ts`, `recovery.ts`, `userServer.ts`, `vault.ts`, `syncedPrefs.ts`, `content.ts` and
   `stream.ts` (content by hash, `mwc:` refs), `files.ts`, `uploads.ts`, `windowTransfers.ts` (transfers running in the
   app's other windows, decision 0042), `presence.ts`, `links.ts` (`makework://` links, copied as
-  `https://app.makework.dev/open/...`), `openLinks.ts`, `history.ts` (undo), `roles.ts`, `members.ts`, `notifier.ts`,
+  `https://app.makework.dev/open/...`), `openLinks.ts`, `history.ts` (undo), `keymap.ts` (rebindable shortcuts of views, kept per device; `ui/KeymapPanel` and `plugins/ShortcutsButton` rebind them), `roles.ts`, `members.ts`, `notifier.ts`,
   `ui.ts` (overlays, side panel, `narrow`), `storage.ts` (localStorage JSON), `liveText.ts` (shared Yjs text),
   `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
   `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, and `builtin/<type>/` (chat, files, tasks, sheets,
-  design, diagram, docs, code, git, browser, bots, agents). `builtin/canvas/` holds the camera, geometry, snapping,
-  selection, export and touch helpers shared by design and diagram.
+  objects, design, diagram, paint, docs, code, git, browser, bots, agents). `builtin/canvas/` holds the camera, geometry, snapping,
+  selection, export and touch helpers shared by design and diagram. Objects and paint are declared plugins that ship a
+  package (decision 0048): `batch.ts` sends one action's changes as one commit, and `packageKit.ts` is what a package
+  needs to run in an app that only installed it.
 - `agents/` what agentic bots run on: `loop.ts` (the tool loop), `skillKit.ts` and the general `skills*.ts` (search,
   memory, web), `dispatch.ts`, `library.ts`, `locks.ts`, `images.ts` (`agents.md`).
 - `shell/` the layout: `Shell`, `WorkspaceBar`, `ChannelBar`, `MainView`, `TabBar`, `SidePanel`, `Overlays`, settings
@@ -65,7 +67,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 
 - `app/electron/` the desktop main process: `main.js`, `preload.cjs`, `mirror.js` (readable folders), `gitOps.js`,
   `sharedBrowser.js`, `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
-  servers, terminals), `release.js`, `background.js`, `shareAudio.js` (`desktop.md`).
+  servers, terminals), `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js`
+  (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).
 - `app/scripts/` build, lint, packaging and playtest scripts.
 - `app/vendor/` patched copies of dependencies; read each README before upgrading the package it replaces

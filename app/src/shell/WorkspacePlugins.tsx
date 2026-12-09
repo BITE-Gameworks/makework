@@ -1,11 +1,10 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import { userMessage } from "../api/client";
-import { prepareUpload } from "../core/files";
 import { can } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
-import { parseDeclared, resolveDeclared } from "../system/declared";
-import { pluginPackage, plugins, workspaceSettingsSections } from "../plugins/registry";
-import { updateWorkspacePlugin } from "../plugins/workspace";
+import { parseDeclared } from "../system/declared";
+import { plugins, workspaceSettingsSections } from "../plugins/registry";
+import { addPluginToWorkspace, newerOnDevice, updateWorkspacePlugin, updateWorkspacePluginFromDevice } from "../plugins/workspace";
 import PluginIcon from "../plugins/PluginIcon";
 import type { PluginRecord } from "../plugins/registry";
 import type { Row } from "../p2p/permissions";
@@ -66,16 +65,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
     setBusy(manifest.id);
     setError("");
     try {
-      const bytes = await pluginPackage(manifest.id);
-      if (!bytes) throw new Error("This device doesn't have the plugin package.");
-      const file = new File([bytes as BlobPart], `${manifest.id}.mwp`, { type: "application/zip" });
-      const upload = await prepareUpload(file);
-      await workspaceApi(props.workspaceId).plugin("channels").call("add-plugin", {
-        plugin_id: manifest.id,
-        version: manifest.version,
-        manifest: JSON.stringify(resolveDeclared(record.plugin)),
-        package: upload.url,
-      });
+      await addPluginToWorkspace(props.workspaceId, record.plugin);
       await refresh();
     } catch (e) {
       setError(userMessage(e));
@@ -98,12 +88,13 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
     }
   };
 
-  const update = async (row: Row, file: File) => {
+  const update = async (row: Row, file?: File) => {
     const id = String(row.plugin_id);
     setBusy(id);
     setError("");
     try {
-      await updateWorkspacePlugin(props.workspaceId, row, new Uint8Array(await file.arrayBuffer()));
+      if (file) await updateWorkspacePlugin(props.workspaceId, row, new Uint8Array(await file.arrayBuffer()));
+      else await updateWorkspacePluginFromDevice(props.workspaceId, row);
       await refresh();
     } catch (e) {
       setError(userMessage(e));
@@ -117,7 +108,8 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
       <h2>Plugins</h2>
       <p class="hint">
         Plugins are shared by the workspace. Disabling or removing one keeps its channels, data and signed history;
-        updates must keep the registered data schema unchanged.
+        updates can add tables and columns but not remove or change them. Built-in plugins update by themselves when
+        a member who manages plugins opens the workspace in a newer app.
       </p>
       <Show when={error()}><p class="warning">{error()}</p></Show>
       <h3>In this workspace</h3>
@@ -142,16 +134,21 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
                       {status() !== "enabled" ? ` · ${status() === "removed" ? "Removed" : "Disabled"}` : ""}
                     </p>
                     <Show when={status() === "removed"}>
-                      <p class="hint">Existing channels and data are retained, but channels cannot be opened or created.</p>
+                      <p class="hint">Existing channels and data are retained, but channels cannot be opened or created until it is restored.</p>
                     </Show>
                   </div>
                   <Show when={canManage()}>
                     <div class="workspace-plugin-actions">
-                      <Show when={status() !== "removed"}>
-                        <button class="mw-button mw-box" disabled={!!busy()} onClick={() =>
-                          void setState(id, status() === "disabled" ? "enabled" : "disabled")}>
-                          {busy() === id ? "Saving..." : status() === "disabled" ? "Enable" : "Disable"}
-                        </button>
+                      <button class="mw-button mw-box" disabled={!!busy()} onClick={() =>
+                        void setState(id, status() === "enabled" ? "disabled" : "enabled")}>
+                        {busy() === id ? "Saving..." : status() === "removed" ? "Restore" : status() === "disabled" ? "Enable" : "Disable"}
+                      </button>
+                      <Show when={newerOnDevice(row)}>
+                        {(record) => (
+                          <button class="mw-button mw-box" disabled={!!busy()} onClick={() => void update(row)}>
+                            {busy() === id ? "Updating..." : `Update to ${record().plugin.manifest.version}`}
+                          </button>
+                        )}
                       </Show>
                       <button class="mw-button mw-box" disabled={!!busy()} onClick={() => picker.click()}>Update from file</button>
                       <input ref={picker} type="file" accept=".mwp" hidden onChange={(event) => {

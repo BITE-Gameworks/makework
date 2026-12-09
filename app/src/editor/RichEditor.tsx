@@ -1,10 +1,10 @@
 // A formatting editor that reads and writes markdown, so nobody has to type markdown by hand (typed
 // markdown still works). Toolbar and shortcuts for bold, italic, strike, code, links, lists, quotes and
-// code blocks; "- ", "1. ", "> " and "```" start blocks; # opens the link picker for channels and objects,
+// code blocks; "- ", "1. ", "> " and "```" start blocks; # opens the link picker for channels and objects, $ for exports,
 // @ the member picker. The markdown button swaps to a plain text box showing the markdown itself.
 import { narrow } from "../core/ui";
 import { For, Show, createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink } from "../core/links";
+import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink, searchLinks } from "../core/links";
 import { openContextMenu } from "../ui/contextMenu";
 import { fitHeight } from "../ui/autoGrow";
 import { iconUrl, Icon } from "../theme/icons";
@@ -62,8 +62,8 @@ export default function RichEditor(props: {
   const [empty, setEmpty] = createSignal(true);
   const [active, setActive] = createSignal<Set<Format>>(new Set());
   const [focused, setFocused] = createSignal(false);
-  // # typed in the text, or the toolbar's link button.
-  const [picker, setPicker] = createSignal<{ at: { x: number; top: number; bottom: number }; query?: string } | null>(null);
+  // # or $ typed in the text, or the toolbar's link button.
+  const [picker, setPicker] = createSignal<{ at: { x: number; top: number; bottom: number }; query?: string; exportsOnly?: boolean } | null>(null);
   let pickerKeys: ((e: KeyboardEvent) => boolean) | null = null;
   let hashRange: Range | null = null;
   // @ typed in the text.
@@ -283,12 +283,21 @@ export default function RichEditor(props: {
     insertLink(choice.url, choice.external ? "" : choice.title);
   };
 
+  const completeLink = (query: string) => {
+    const p = picker();
+    if (!hashRange || p?.query === undefined) return;
+    const sel = getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(hashRange);
+    document.execCommand("insertText", false, `${p.exportsOnly ? "$" : "#"}${query}`);
+  };
+
   // The word typed after a trigger character (# or @) at the caret, at the start or after a space.
-  const typedAfter = (trigger: "#" | "@" | "/") => {
+  const typedAfter = (trigger: "#" | "$" | "@" | "/") => {
     const range = selectionInside();
     if (!range?.collapsed || range.startContainer.nodeType !== Node.TEXT_NODE || closest("PRE") || closest("CODE")) return null;
     const before = (range.startContainer.textContent ?? "").slice(0, range.startOffset);
-    const match = new RegExp(`(?:^|[\\s(])\\${trigger}([^\\s#@]{0,40})$`).exec(before);
+    const match = new RegExp(`(?:^|[\\s(])\\${trigger}([^\\s#$@]{0,40})$`).exec(before);
     if (!match) return null;
     const word = document.createRange();
     word.setStart(range.startContainer, range.startOffset - match[1].length - 1);
@@ -297,14 +306,17 @@ export default function RichEditor(props: {
     return { range: word, query: match[1], at: { x: rect.left, top: rect.top, bottom: rect.bottom } };
   };
 
-  // # followed by a word opens the link picker on that word; @ the member picker.
+  // # followed by a word opens the link picker on that word, $ the same for exports only (not before a number: a
+  // price); @ the member picker.
   const checkHash = () => {
-    const typed = typedAfter("#");
+    const hash = typedAfter("#");
+    const dollar = hash ? null : typedAfter("$");
+    const typed = hash ?? (dollar && !/^\d/.test(dollar.query) ? dollar : null);
     if (!typed) {
       if (picker()?.query !== undefined) setPicker(null);
     } else {
       hashRange = typed.range;
-      setPicker({ at: typed.at, query: typed.query });
+      setPicker({ at: typed.at, query: typed.query, exportsOnly: !hash });
     }
     const named = typedAfter("@");
     mentionRange = named?.range ?? null;
@@ -590,7 +602,8 @@ export default function RichEditor(props: {
       </Show>
       <Show when={picker()}>
         {(p) => (
-          <LinkPicker workspaceId={props.workspaceId} at={p().at} query={p().query} onPick={pick}
+          <LinkPicker search={(query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly)} at={p().at} query={p().query} exportsOnly={p().exportsOnly} onPick={pick}
+            onComplete={completeLink}
             onClose={() => { setPicker(null); if (p().query === undefined) root.focus(); }}
             keys={(handler) => (pickerKeys = handler)} />
         )}

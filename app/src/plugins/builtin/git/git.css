@@ -74,7 +74,8 @@
   flex-direction: column;
 }
 
-.git-source .mw-icon {
+.git-source > .mw-icon,
+.git-source > .mw-button .mw-icon {
   --mw-icon-size: calc(var(--mw-font-size) * 1.3);
 }
 
@@ -1579,6 +1580,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.git-resolve-line {
+  margin: 0 var(--mw-margin) calc(var(--mw-margin) / 2);
 }
 
 .git-merge-finish .mw-input {

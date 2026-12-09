@@ -1,5 +1,6 @@
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
+import { prepareUpload } from "../../../core/files";
 import { createLive } from "../../live";
 
 export interface CodeFile {
@@ -12,7 +13,7 @@ export interface CodeFile {
   language: string | null;
 }
 
-const row = (value: Record<string, ApiValue>): CodeFile => ({
+export const toCodeFile = (value: Record<string, ApiValue>): CodeFile => ({
   id: Number(value.id), parentId: value.parent_id == null ? null : Number(value.parent_id),
   kind: value.kind === "folder" ? "folder" : "file", name: String(value.name ?? "Untitled"),
   hash: value.hash == null ? null : String(value.hash), size: Number(value.size ?? 0),
@@ -21,7 +22,7 @@ const row = (value: Record<string, ApiValue>): CodeFile => ({
 
 export async function listFiles(api: PluginClient, channelId: number): Promise<CodeFile[]> {
   const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("list-files", { channel_id: channelId });
-  return rows.map(row);
+  return rows.map(toCodeFile);
 }
 
 export const createFiles = (api: PluginClient, channelId: number) =>
@@ -36,6 +37,18 @@ export const removeFiles = (api: PluginClient, ids: number[]) => Promise.all(ids
 export const restoreFiles = (api: PluginClient, ids: number[]) => Promise.all(ids.map((id) => api.call("restore", { file_id: id })));
 export const renameFile = (api: PluginClient, id: number, name: string) => api.call("rename", { file_id: id, name });
 export const moveFile = (api: PluginClient, id: number, parentId: number | null) => api.call("move", { file_id: id, parent_id: parentId });
+// Text edits live in the file's updates; its plain copy (`hash`) is what the readable folder, runs and new readers
+// start from, so every way of changing the text saves one once the edit is in.
+export async function saveTextCopy(api: PluginClient, fileId: number, name: string, text: string, workspaceId: string): Promise<void> {
+  await api.call("set-content", { file_id: fileId, ...(await storeText(name, text, workspaceId)) });
+}
+
+export async function storeText(name: string, text: string, workspaceId: string): Promise<{ hash: string; size: number }> {
+  const blob = new Blob([text], { type: "text/plain" });
+  const upload = await prepareUpload(new File([blob], name, { type: "text/plain" }), { workspaceId });
+  return { hash: upload.url, size: blob.size };
+}
+
 export const setLanguage = (api: PluginClient, id: number, language: string) => api.call("set-content", { file_id: id, language });
 
 export const isTextBlob = async (blob: Blob) => !(await blob.slice(0, 8192).text()).includes("\0");

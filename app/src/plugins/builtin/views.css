@@ -23,6 +23,15 @@
   margin-left: auto;
 }
 
+/* The right pane's toggle: last, after undo and redo, above the pane it shows and hides. */
+.view-panes {
+  order: 101;
+}
+
+.view-header:not(:has(> .view-history)) > .view-panes {
+  margin-left: auto;
+}
+
 /* Never squeezed below its text: the tools wrap instead. */
 .view-title {
   display: flex;
@@ -42,10 +51,24 @@
 .view-tools {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   max-width: 100%;
   gap: 2px;
   padding: 2px;
   background: var(--mw-darker);
+}
+
+/* Every control in a group is as tall as its icon buttons, whatever its kind (text buttons, selects, fields), and a
+   lone field as tall as a group. */
+.view-tools > :is(button, input, a),
+.view-tools > .mw-popover-anchor > button {
+  height: 28px;
+  padding-block: 0;
+}
+
+.view-header > .view-input,
+.view-header > * > .view-input {
+  height: 32px;
 }
 
 .view-tools .icon-button.on {
@@ -72,6 +95,10 @@
 
 /* Narrow screens (ui/narrowPanes.tsx): a view's side pane covers its content from one side while open. Its body
    needs `position: relative`. */
+.pane-collapsed {
+  display: none !important;
+}
+
 .narrow-pane {
   position: absolute !important;
   top: 0;

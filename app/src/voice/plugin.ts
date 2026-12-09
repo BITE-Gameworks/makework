@@ -3,6 +3,7 @@ import type { ClientPlugin } from "../plugins/types";
 import { voiceOverview } from "./overview";
 import VoiceView from "./VoiceView";
 import { partyLinkKind, watchApi } from "../watch/data";
+import { appVersion } from "../core/version";
 
 // Voice itself is built in; this only puts its view on voice channels.
 export const voicePlugin: ClientPlugin = {
@@ -10,9 +11,14 @@ export const voicePlugin: ClientPlugin = {
     id: "makework.voice",
     icon: "channel-voice",
     name: "Voice",
-    version: "1.0.0",
+    version: appVersion,
     description: "Voice channels: calls, screen sharing and camera.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "voice", label: "Voice", description: "Calls with voice, camera and screen sharing", icon: "channel-voice", loader: "voice", ownWindow: false },
+      ],
+    },
   },
   channelViews: { voice: solidView(VoiceView) },
   overview: { voice: voiceOverview },

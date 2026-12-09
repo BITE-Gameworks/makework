@@ -1,0 +1,152 @@
+// Reads a page the way a browser shows it, for reader views of bookmarks: loaded in a hidden window, or in one the
+// user opens to get past a site's check, with its own in-memory session (no cookies or logins of the user's), its
+// scripts run, and the finished HTML handed back. Every request must go to a public address (webLookup.js), and the
+// page gets no permissions, popups or downloads. One hidden page at a time.
+// Otherwise the session acts like a plain browser, so sites' bot checks pass: no ad blocking (its lists stop the checks'
+// own scripts) and permission checks answered as usual.
+import { randomUUID } from "node:crypto";
+import { BrowserWindow, session } from "electron";
+import { followPublic, publicUrl } from "./webLookup.js";
+
+const partition = "mw-page-reader";
+const loadTimeoutMs = 20_000;
+// After loading, the page's text is read again until it stops growing (scripts filling it in), up to this long.
+const settleMs = 8000;
+const pollMs = 500;
+const maxChars = 3_000_000;
+
+let readerSession = null;
+// Whether a host is public, asked once per host.
+const publicHosts = new Map();
+
+function isPublic(address) {
+  let host;
+  try {
+    host = new URL(address).host;
+  } catch {
+    return Promise.resolve(false);
+  }
+  let known = publicHosts.get(host);
+  if (!known) {
+    known = publicUrl(address).then((url) => url !== null);
+    publicHosts.set(host, known);
+    if (publicHosts.size > 500) publicHosts.delete(publicHosts.keys().next().value);
+  }
+  return known;
+}
+
+function sessionForReading() {
+  if (readerSession) return readerSession;
+  const ses = session.fromPartition(partition);
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|makework)\/\S+/gi, ""));
+  ses.on("will-download", (event) => event.preventDefault());
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    if (/^(data|blob):/i.test(details.url)) return callback({});
+    if (!/^https?:/i.test(details.url)) return callback({ cancel: true });
+    void isPublic(details.url).then((ok) => callback(ok ? {} : { cancel: true }));
+  });
+  readerSession = ses;
+  return ses;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function render(address) {
+  if (!(await publicUrl(address))) throw new Error("That address is not a public website.");
+  const win = new BrowserWindow({
+    show: false, width: 1280, height: 900,
+    webPreferences: {
+      session: sessionForReading(), sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, webgl: false,
+      autoplayPolicy: "user-gesture-required", backgroundThrottling: false, spellcheck: false,
+    },
+  });
+  const contents = win.webContents;
+  contents.setAudioMuted(true);
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  let status = 0;
+  contents.on("did-navigate", (_event, _url, code) => {
+    status = code;
+  });
+  try {
+    let timer;
+    const timedOut = new Promise((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), loadTimeoutMs);
+    });
+    const loaded = await Promise.race([contents.loadURL(address).then(() => "loaded", (e) => e), timedOut]);
+    clearTimeout(timer);
+    if (loaded === "timeout") contents.stop();
+    else if (loaded instanceof Error && !contents.getURL().startsWith("http")) throw new Error("The page didn't load.");
+    if (status >= 400) throw new Error(`The site answered ${status}.`);
+    let length = -1;
+    for (let waited = 0; waited < settleMs; waited += pollMs) {
+      await wait(pollMs);
+      const now = await contents.executeJavaScript("document.body ? document.body.innerText.length : 0", true);
+      if (now === length && now > 0) break;
+      length = now;
+    }
+    const html = await contents.executeJavaScript("document.documentElement.outerHTML", true);
+    return { url: contents.getURL(), type: "text/html", html: String(html).slice(0, maxChars) };
+  } finally {
+    win.destroy();
+  }
+}
+
+let queue = Promise.resolve();
+
+export function renderPage(address) {
+  const result = queue.then(() => render(String(address)));
+  queue = result.catch(() => {});
+  return result;
+}
+
+// ---- pages the user opens themselves, to get past a site's check (a click, a captcha) before the app reads them
+
+const opened = new Map();
+
+export async function openPage(address, parent) {
+  if (!(await publicUrl(address))) throw new Error("That address is not a public website.");
+  const win = new BrowserWindow({
+    parent: parent ?? undefined, width: 1100, height: 850, autoHideMenuBar: true,
+    webPreferences: { session: sessionForReading(), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  win.setMenu(null);
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const token = randomUUID();
+  opened.set(token, win);
+  win.on("closed", () => opened.delete(token));
+  win.loadURL(address).catch(() => {});
+  return token;
+}
+
+export const isPageOpen = (token) => opened.has(token);
+
+// The opened page as it is now; its window closes.
+export async function takePage(token) {
+  const win = opened.get(token);
+  if (!win || win.isDestroyed()) throw new Error("The page's window was closed.");
+  try {
+    const html = await win.webContents.executeJavaScript("document.documentElement.outerHTML", true);
+    return { url: win.webContents.getURL(), type: "text/html", html: String(html).slice(0, maxChars) };
+  } finally {
+    win.destroy();
+  }
+}
+
+export function closePage(token) {
+  const win = opened.get(token);
+  if (win && !win.isDestroyed()) win.destroy();
+}
+
+// An image through the reader's session, which keeps what a site's check gave (its cookie) until the app quits.
+export async function readerImage(address, maxBytes) {
+  const response = await followPublic((url, init) => sessionForReading().fetch(url, init), address, { headers: { Accept: "image/*" } });
+  if (!response.ok) throw new Error(`The site answered ${response.status}.`);
+  const type = (response.headers.get("content-type") ?? "").split(";")[0];
+  if (!/^image\//i.test(type)) throw new Error("That is not an image.");
+  if (Number(response.headers.get("content-length")) > maxBytes) throw new Error(`That is more than ${Math.round(maxBytes / 1e6)} MB.`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw new Error(`That is more than ${Math.round(maxBytes / 1e6)} MB.`);
+  return { url: response.url || address, type, bytes };
+}

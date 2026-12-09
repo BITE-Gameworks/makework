@@ -1,10 +1,10 @@
 // Exporting layers as files. Every format starts from an SVG written from the layer data (not the screen), so
 // exports look the same at any zoom; PNG, JPG and WEBP draw that SVG onto a canvas, PDF holds a JPG of it.
-import { contentBlob, isLocal } from "../../../core/content";
-import { saveExports, svgFile } from "../canvas/export";
+import { drawSvg, encodeAnimation, isAnimated, saveExports, svgFile, type AnimatedFormat } from "../canvas/export";
+import { animationFrames, atlasData, atlasLayout, exportBox, playOrder, spriteShift } from "./atlas";
 import type { Editor } from "./editor";
-import { boundsOf, cornersOf, svgGradient, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve } from "./model";
-import { dashArray, effectFilter, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
+import { svgGradient, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve } from "./model";
+import { dashArray, effectFilter, fillInset, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -20,6 +20,8 @@ export interface SvgSource {
   world(id: number): { origin: { x: number; y: number }; angle: number };
   children(parent: number | null): number[];
   resolve: Resolve;
+  // An image layer's stored content, null when this device doesn't have it (its thumb is used then).
+  image(url: string): Promise<Blob | null>;
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {
@@ -35,6 +37,8 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
 class SvgWriter {
   private readonly defs: string[] = [];
   private next = 0;
+  // Atlases being written, so atlases showing each other stop.
+  private readonly atlases = new Set<number>();
 
   constructor(private readonly ed: SvgSource, private readonly resolve: Resolve) {}
 
@@ -116,9 +120,11 @@ class SvgWriter {
     const out: string[] = [];
     const outline = outlinePath(n, 0);
     // Fills listed top first are drawn bottom first.
+    const inset = fillInset(n);
+    const filled = inset > 0 ? outlinePath(n, -inset) : outline;
     if (n.kind !== "text" && n.kind !== "line" && n.kind !== "group")
       for (const f of [...p.fills].reverse().filter((f) => f.visible))
-        out.push(`<path d="${outline}" ${this.fill(f, n)}/>`);
+        out.push(`<path d="${filled}" ${this.fill(f, n)}/>`);
     let clip = "";
     if (n.kind === "image" || n.kind === "svg" || (n.kind === "frame" && p.clip)) {
       const cid = this.id("clip");
@@ -126,12 +132,24 @@ class SvgWriter {
       clip = ` clip-path="url(#${cid})"`;
     }
     if (n.kind === "image" && n.url) {
-      const href = isLocal(n.url) ? await blobToDataUrl(await contentBlob(n.url, "image/*")) : n.thumb;
+      const blob = await this.ed.image(n.url);
+      const href = blob ? await blobToDataUrl(blob) : n.thumb;
       if (href) out.push(`<image href="${href}" width="${num(n.width)}" height="${num(n.height)}" preserveAspectRatio="xMidYMid slice"${clip}/>`);
     }
     if (n.kind === "svg" && p.svg)
       out.push(`<image href="data:image/svg+xml;base64,${utf8Base64(tintedSvg(n, this.ed.resolve))}" width="${num(n.width)}" height="${num(n.height)}"${clip}/>`);
     if (n.kind === "text") out.push(this.text(n));
+    if (n.kind === "frame" && p.atlas && !this.atlases.has(id)) {
+      this.atlases.add(id);
+      const sprites: string[] = [];
+      for (const sprite of atlasLayout(this.ed, id)?.sprites ?? []) {
+        const shift = spriteShift(this.ed, sprite);
+        const t = this.ed.world(sprite.id);
+        sprites.push(await this.node(sprite.id, `translate(${num(shift.x + t.origin.x)} ${num(shift.y + t.origin.y)}) rotate(${num(t.angle)})`));
+      }
+      this.atlases.delete(id);
+      out.push(`<g${clip}>${sprites.join("")}</g>`);
+    }
     if (n.kind === "frame" || n.kind === "group") {
       // Layers above a mask are drawn inside its clip, up to the next mask.
       const kids: string[] = [];
@@ -167,37 +185,96 @@ class SvgWriter {
     return `<g transform="${transform}"${opacity}${this.filter(p.effects)}>${out.join("")}</g>`;
   }
 
-  // The layer alone, on a canvas the size of its box on the page plus room for strokes and shadows.
-  async document(id: number): Promise<{ svg: string; width: number; height: number }> {
-    const n = this.ed.node(id)!;
+  // The layer alone, on a canvas the size of its box on the page plus room for strokes and shadows. `offset`: where
+  // the layer's own top left is on it, when it isn't turned.
+  async document(id: number): Promise<{ svg: string; width: number; height: number; offset: { x: number; y: number } }> {
     const t = this.ed.world(id);
-    const box = boundsOf(cornersOf(t, n.width, n.height));
-    const reach = Math.max(0,
-      ...n.props.strokes.filter((s) => s.visible).map((s) => (n.kind === "line" || s.align === "center" ? s.width / 2 : s.align === "outside" ? s.width : 0)),
-      ...n.props.effects.filter((e) => e.visible && e.kind === "drop-shadow").map((e) => Math.max(Math.abs(e.x), Math.abs(e.y)) + e.blur + Math.max(0, e.spread)),
-      ...n.props.effects.filter((e) => e.visible && e.kind === "layer-blur").map((e) => e.blur));
-    const left = box.left - reach;
-    const top = box.top - reach;
-    const width = Math.max(1, box.right - box.left + reach * 2);
-    const height = Math.max(1, box.bottom - box.top + reach * 2);
+    const box = exportBox(this.ed, id);
+    const left = box.left;
+    const top = box.top;
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
     const body = await this.node(id, `translate(${num(t.origin.x)} ${num(t.origin.y)}) rotate(${num(t.angle)})`);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${num(width)}" height="${num(height)}" viewBox="${num(left)} ${num(top)} ${num(width)} ${num(height)}">` +
       `<defs>${this.defs.join("")}</defs>${body}</svg>`;
-    return { svg, width, height };
+    return { svg, width, height, offset: { x: t.origin.x - left, y: t.origin.y - top } };
   }
+}
+
+export const exportSvg = (ed: SvgSource, id: number) => new SvgWriter(ed, ed.resolve).document(id);
+
+export interface AnimationPixels {
+  width: number;
+  height: number;
+  frames: Uint8ClampedArray[];
+  delay: number;
+  loop: boolean;
+}
+
+// A layer's animation as pixels `scale` times its size, every frame on a canvas the size of the largest, centered.
+export async function animationPixels(ed: SvgSource, id: number, scale: number): Promise<AnimationPixels | null> {
+  const a = ed.node(id)?.props.animation;
+  const rects = animationFrames(ed, id);
+  if (!a || rects.length === 0) return null;
+  const { svg, offset } = await exportSvg(ed, id);
+  const sheet = await drawSvg(svg, scale);
+  const width = Math.max(1, Math.round(Math.max(...rects.map((r) => r.width)) * scale));
+  const height = Math.max(1, Math.round(Math.max(...rects.map((r) => r.height)) * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const frames = rects.map((r) => {
+    const w = r.width * scale;
+    const h = r.height * scale;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(sheet, (r.x + offset.x) * scale, (r.y + offset.y) * scale, w, h, Math.round((width - w) / 2), Math.round((height - h) / 2), w, h);
+    return ctx.getImageData(0, 0, width, height).data;
+  });
+  const order = playOrder(frames.length, a.playback);
+  return { width, height, frames: order.map((i) => frames[i]), delay: 1000 / Math.max(0.1, a.fps), loop: a.playback !== "once" };
+}
+
+async function animatedFile(ed: SvgSource, id: number, setting: ExportSetting & { format: AnimatedFormat }, name: string) {
+  const pixels = await animationPixels(ed, id, setting.scale);
+  if (!pixels) return null;
+  const suffix = setting.suffix || (setting.scale !== 1 ? `@${setting.scale}x` : "");
+  return { name: `${name}${suffix}.${setting.format}`, blob: encodeAnimation(setting.format, pixels) };
 }
 
 export async function exportFile(ed: SvgSource, id: number, setting: ExportSetting): Promise<{ name: string; blob: Blob }> {
   const n = ed.node(id);
   if (!n) throw new Error(`Layer ${id} no longer exists.`);
-  const { svg, width, height } = await new SvgWriter(ed, ed.resolve).document(id);
-  return svgFile(svg, width, height, n.name || "Layer", setting);
+  const name = n.name || "Layer";
+  if (isAnimated(setting.format)) {
+    const file = await animatedFile(ed, id, { ...setting, format: setting.format }, name);
+    if (file) return file;
+  }
+  const { svg, width, height } = await exportSvg(ed, id);
+  return svgFile(svg, width, height, name, setting);
+}
+
+// An atlas's sprite places for each of its image exports, named like the image.
+export function atlasFiles(ed: SvgSource, id: number, images: { name: string; setting: ExportSetting }[]): { name: string; blob: Blob }[] {
+  const layout = atlasLayout(ed, id);
+  if (!layout) return [];
+  return images.filter((image) => ["png", "jpg", "webp"].includes(image.setting.format)).map((image) => ({
+    name: `${image.name.slice(0, image.name.lastIndexOf("."))}.json`,
+    blob: new Blob([atlasData(layout, (s) => ed.node(s)?.name || "Layer", image.name, image.setting.scale)], { type: "application/json" }),
+  }));
 }
 
 // Exports each layer with each of its settings: one file is saved as it is, several go into one .zip.
 export async function exportLayers(ed: Editor, ids: number[]): Promise<void> {
   const files: { name: string; blob: Blob }[] = [];
-  for (const id of ids)
-    for (const setting of ed.node(id)?.props.exports ?? []) files.push(await exportFile(ed, id, setting));
+  for (const id of ids) {
+    const images: { name: string; setting: ExportSetting }[] = [];
+    for (const setting of ed.node(id)?.props.exports ?? []) {
+      const file = await exportFile(ed, id, setting);
+      files.push(file);
+      images.push({ name: file.name, setting });
+    }
+    files.push(...atlasFiles(ed, id, images));
+  }
   await saveExports(files, ids.length === 1 ? ed.node(ids[0])?.name || "Export" : "Export");
 }

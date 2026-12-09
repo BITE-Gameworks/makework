@@ -23,6 +23,13 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     return () => ipcRenderer.off("app:quit-check", listener);
   },
   latestVersion: () => ipcRenderer.invoke("app:latest-version"),
+  canUpdate: () => ipcRenderer.invoke("app:can-update"),
+  update: (version) => ipcRenderer.invoke("app:update", version),
+  onUpdateProgress: (handler) => {
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on("app:update-progress", listener);
+    return () => ipcRenderer.off("app:update-progress", listener);
+  },
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
@@ -171,6 +178,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   git: {
     pickFolder: () => ipcRenderer.invoke("git:pick-folder"),
+    localCopies: (linked) => ipcRenderer.invoke("git:local-copies", linked),
+    useCopy: (folder) => ipcRenderer.invoke("git:use-copy", folder),
     openFolder: (folder) => ipcRenderer.invoke("git:open-folder", folder),
     cloneLocation: (name, parent) => ipcRenderer.invoke("git:clone-location", name, parent),
     pickCloneParent: () => ipcRenderer.invoke("git:pick-clone-parent"),
@@ -205,6 +214,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     stashList: (folder) => ipcRenderer.invoke("git:stash-list", folder),
     stashPush: (folder, options) => ipcRenderer.invoke("git:stash-push", folder, options),
     stashRestore: (folder, sha) => ipcRenderer.invoke("git:stash-restore", folder, sha),
+    stashConflicts: (folder, sha) => ipcRenderer.invoke("git:stash-conflicts", folder, sha),
+    stashResolved: (folder, options) => ipcRenderer.invoke("git:stash-resolved", folder, options),
     stashDelete: (folder, sha) => ipcRenderer.invoke("git:stash-delete", folder, sha),
     discard: (folder, options) => ipcRenderer.invoke("git:discard", folder, options),
     applyPatch: (folder, patch, reverse) => ipcRenderer.invoke("git:apply-patch", folder, patch, reverse),
@@ -213,6 +224,13 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   web: {
     read: (address) => ipcRenderer.invoke("web:read", address),
     search: (query) => ipcRenderer.invoke("web:search", query),
+    page: (address) => ipcRenderer.invoke("web:page", address),
+    render: (address) => ipcRenderer.invoke("web:render", address),
+    openPage: (address) => ipcRenderer.invoke("web:open-page", address),
+    pageOpen: (token) => ipcRenderer.invoke("web:page-open", token),
+    takePage: (token) => ipcRenderer.invoke("web:take-page", token),
+    closePage: (token) => ipcRenderer.invoke("web:close-page", token),
+    image: (address) => ipcRenderer.invoke("web:image", address),
   },
   video: {
     hasFfmpeg: () => ipcRenderer.invoke("video:has-ffmpeg"),

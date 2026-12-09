@@ -5,15 +5,14 @@ import Collapse from "../../../ui/Collapse";
 import Disclosure from "../../../ui/Disclosure";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
-import { narrow } from "../../../core/ui";
-import RemoteCursors from "../../../ui/RemoteCursors";
+import HostCursors from "../../HostCursors";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { solidMount } from "../../solid";
-import IconSearch, { coloredIcon, iconDragType } from "../design/IconSearch";
-import { fetchIcon } from "../design/iconify";
+import IconSearch, { coloredIcon, iconDragType } from "../../../ui/IconSearch";
+import { fetchIcon } from "../../../ui/iconify";
 import { addPage, addRows, addShapes, addEdges, createEdges, createRows, defaultEdgeStyle, removeRows, restoreRows, updateRows, type RowChange, createPages, createShapes, removeEdges, removeShapes, restoreEdges, restoreShapes, updateEdges, updatePage, updateShapes, type NewEdge, type NewShape } from "./data";
 import { clampZoom, fitViewport, toScreen, toWorld, zoomAt, type Viewport } from "../canvas/camera";
 import {
@@ -33,9 +32,12 @@ import { libraryItems, type LibraryItem } from "./library";
 import { readJson, writeJson } from "../../../core/storage";
 import { defaultStyle, isStructured, portPoint, shapeKinds, shapeName, type DiagramEdge, type DiagramRow, type DiagramShape, type RowSection, type StructuredKind, type EdgeKind, type Port, type ShapeChange, type ShapeKind } from "./model";
 import { encodeDrawio, importDrawio } from "./drawio";
-import { saveBlob } from "../../../ui/download";
+import { saveBlob } from "../../../ui/saveBlob";
 import "../canvas/canvas.css";
 import ZoomBar from "../canvas/ZoomBar";
+import { historyKeymap, renameKeymap } from "../../../core/keymap";
+import ShortcutsButton from "../../ShortcutsButton";
+import { diagramHints, diagramKeymap } from "./keys";
 import "../views.css";
 import "./diagram.css";
 import { focusWhenShown } from "../../../ui/focus";
@@ -46,7 +48,6 @@ const connectorDragType = "application/x-makework-diagram-connector";
 // The connector kind new connectors are drawn with, kept per device.
 const penKey = "mw.diagram.pen";
 const sectionsKey = "mw.diagram.librarySections";
-const propertiesKey = "mw.diagram.propertiesPinned";
 const framedPages = new Set<string>();
 const ports: Port[] = ["n", "e", "s", "w", "c"];
 const cameraByPage = new Map<string, Viewport>();
@@ -120,7 +121,7 @@ const headOptions = [{ value: "none", label: "None", icon: headIcon("") }, ...he
 
 export default function DiagramView(props: { context: ChannelContext }) {
   const ctx = props.context;
-  const panes = createPanes<"library" | "properties">();
+  const panes = createPanes<"library" | "properties">("diagram");
   const pages = createPages(ctx.api, ctx.channel.id);
   const [pageId, setPageId] = createSignal<number | null>(null);
   const page = createMemo(() => pages.value.find((item) => item.id === pageId()) ?? pages.value[0]);
@@ -190,11 +191,6 @@ export default function DiagramView(props: { context: ChannelContext }) {
   });
   createEffect(() => cameraByPage.set(cameraKey(), camera()));
   const canEdit = () => ctx.can("edit_content");
-  const [propertiesPinned, setPropertiesPinned] = createSignal(readJson(propertiesKey, false));
-  const togglePropertiesPinned = () => {
-    setPropertiesPinned(!propertiesPinned());
-    writeJson(propertiesKey, propertiesPinned());
-  };
   const allShapes = createMemo(() => shapesLive.value.map((shape) => {
     const change = preview().get(shape.id);
     return change ? { ...shape, ...change } : shape;
@@ -277,7 +273,6 @@ export default function DiagramView(props: { context: ChannelContext }) {
     const over = right + 24 - board.clientWidth;
     if (over > 0) setCamera({ ...camera(), x: camera().x - over });
   }), { defer: true }));
-  const showProperties = () => propertiesPinned() || selectedShapes().length + selectedEdges().length > 0 || selectedEdge() !== null;
   const run = async (action: () => Promise<unknown>) => {
     try {
       await action();
@@ -1096,7 +1091,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   });
 
   const openIcons = () => ctx.toggleSidePanel("diagram-icons", "Icons", solidMount(() => (
-    <IconSearch canEdit={canEdit()} onInsert={(name) => void addIcon(name)} />
+    <IconSearch canEdit={canEdit()} draggable onPick={(name) => void addIcon(name)} />
   )));
   const exportFileInput = (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
@@ -1108,27 +1103,36 @@ export default function DiagramView(props: { context: ChannelContext }) {
   const keyDown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, [contenteditable=true]")) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    const undo = historyKeymap.find(event);
+    if (undo) {
       event.preventDefault();
-      void ctx.history.undo().catch((e) => setError(userMessage(e)));
-    } else if (event.key === "Delete" || event.key === "Backspace") {
+      void (undo === "undo" ? ctx.history.undo() : ctx.history.redo()).catch((e) => setError(userMessage(e)));
+      return;
+    }
+    const action = renameKeymap.is(event, "rename") ? "rename" : diagramKeymap.find(event);
+    if (action === "delete") {
       if (selected().length || selectedEdges().length) {
         event.preventDefault();
         deleteSelection();
       }
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g") {
+    } else if (action === "group" || action === "ungroup") {
       event.preventDefault();
       const [only] = selectedShapes();
-      if (event.shiftKey) {
+      if (action === "ungroup") {
         if (only?.kind === "group" && selected().length === 1) ungroup(only);
       } else groupSelection();
-    } else if (event.key === " ") {
+    } else if (action === "rename") {
+      if (!canEdit()) return;
+      event.preventDefault();
+      if (selected().length === 1) setEditing(selected()[0]);
+      else if (selected().length === 0 && page()) setRenaming(true);
+    } else if (action === "pan") {
       setSpace(true);
       event.preventDefault();
-    } else if (event.key === "+" || event.key === "=") zoomTo(camera().zoom * 1.25);
-    else if (event.key === "-") zoomTo(camera().zoom / 1.25);
-    else if (event.shiftKey && event.code === "Digit1") fit();
-    else if (event.key === "Escape") {
+    } else if (action === "zoom-in") zoomTo(camera().zoom * 1.25);
+    else if (action === "zoom-out") zoomTo(camera().zoom / 1.25);
+    else if (action === "fit") fit();
+    else if (action === "deselect") {
       setSelected([]);
       setSelectedEdge(null);
       setEditing(null);
@@ -1139,7 +1143,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   onMount(() => {
     const resize = new ResizeObserver(() => setBoardSize({ width: board.clientWidth, height: board.clientHeight }));
     resize.observe(board);
-    const up = (event: KeyboardEvent) => { if (event.key === " ") setSpace(false); };
+    const up = (event: KeyboardEvent) => { if (diagramKeymap.releases(event, "pan")) setSpace(false); };
     window.addEventListener("keyup", up);
     onCleanup(() => {
       resize.disconnect();
@@ -1156,6 +1160,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   return (
     <div class="view diagram" role="presentation" onKeyDown={keyDown}>
       <header class="view-header">
+        <PaneButton panes={panes} pane="library" icon="diagram-note" label="Pages and shapes" />
         <div class="view-tools mw-box">
           {/* Renaming turns the page picker into its name field in place: Enter, clicking away or the button again
               saves (the field's blur), Escape cancels. */}
@@ -1199,18 +1204,9 @@ export default function DiagramView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
-        <Show when={!narrow()}>
-          <div class="view-tools mw-box">
-            <button class="icon-button" classList={{ on: propertiesPinned() }} title="Page properties and export" aria-label="Page properties and export" aria-expanded={propertiesPinned()}
-              onClick={togglePropertiesPinned}><Icon name="settings" /></button>
-          </div>
-        </Show>
-        <Show when={narrow()}>
-          <div class="view-tools mw-box">
-            <PaneButton panes={panes} pane="library" icon="diagram-note" label="Pages and shapes" />
-            <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" />
-          </div>
-        </Show>
+        <div class="view-tools view-panes mw-box">
+          <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
+        </div>
       </header>
       <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
       <div class="diagram-body">
@@ -1246,6 +1242,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
         <main class="diagram-stage">
           <ZoomBar zoom={camera().zoom} onZoomOut={() => zoomTo(camera().zoom / 1.25)} onZoomIn={() => zoomTo(camera().zoom * 1.25)}
             onActual={() => zoomTo(1)} onFit={() => fit()} fitLabel="Fit diagram" />
+          <ShortcutsButton ctx={ctx} keymaps={[diagramKeymap, historyKeymap, renameKeymap]} hints={diagramHints} />
           <div ref={board} class="diagram-board" role="application" tabIndex={0} aria-label="Diagram canvas"
             classList={{ panning: space(), dragging: activeGesture()?.kind === "pan", "connect-mode": connectMode() }}
             style={{ "background-color": page()?.background || undefined, "--diagram-grid": page()?.grid ? "1" : "0" }}
@@ -1421,7 +1418,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
                   <Show when={connectMode()}>
                     <div class="diagram-connect-hint mw-fade-in">Drag from a shape or from empty space to draw a connector.</div>
                   </Show>
-                  <RemoteCursors others={ctx.cursors.others} user={ctx.users.get} toScreen={screenPoint} />
+                  <HostCursors context={ctx} toScreen={screenPoint} view={camera} />
                   <Show when={canEdit() ? selectedEdgeView() : undefined}>
                     {(view) => {
                       const at = (p: () => Point) => {
@@ -1446,7 +1443,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
             </Show>
           </div>
         </main>
-        <div class="diagram-side" classList={{ ...panes.classes("properties", "right"), "diagram-side-closed": !showProperties() }} style={{ width: panelWidth("diagram.properties") ? `${panelWidth("diagram.properties")}px` : undefined }}>
+        <div class="diagram-side" ref={panes.ref("properties")} classList={panes.classes("properties", "right")} style={{ width: panelWidth("diagram.properties") ? `${panelWidth("diagram.properties")}px` : undefined }}>
         <aside class="diagram-properties">
           <Show when={selectedEdgeView()?.edge}>
             {(edge) => <>

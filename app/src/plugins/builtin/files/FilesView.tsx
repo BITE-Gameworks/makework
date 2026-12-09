@@ -24,6 +24,7 @@ import {
 import { fromDrop, fromPicked, itemCount, type UploadTree } from "./folders";
 import { cancelSave, savesIn, startSave, type SaveJob, type SaveMode } from "./save";
 import { historyKeys } from "../../../core/history";
+import { renameKeymap } from "../../../core/keymap";
 import HistoryControls from "../../../ui/HistoryControls";
 import { DropHint, createFileDrop } from "../../../ui/FileDrop";
 import TextEditPanel, { isEditable } from "./TextEditPanel";
@@ -189,7 +190,14 @@ export default function FilesView(props: { context: ChannelContext }) {
 
   let root!: HTMLDivElement;
   const undoKeys = historyKeys(ctx.history, (e) => setError(userMessage(e)));
-  const onKey = (e: KeyboardEvent) => (e.target === document.body || root.contains(e.target as Node)) && undoKeys(e);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.target !== document.body && !root.contains(e.target as Node)) return;
+    if (renameKeymap.is(e, "rename")) {
+      if ((e.target as HTMLElement).closest("input, textarea") || picked() === null) return;
+      e.preventDefault();
+      setRenaming(picked());
+    } else undoKeys(e);
+  };
   document.addEventListener("keydown", onKey);
   onCleanup(() => document.removeEventListener("keydown", onKey));
 

@@ -56,6 +56,13 @@ Other people and agents may be working in the same checkout at the same time. Ei
 - New features a plugin could provide are built as built-in plugins through the registry. A plugin's options belong to
   it (`ClientPlugin.settings`, `workspaceSettings`); shell and core never read a plugin's settings, and plugins don't
   read each other's. Shared needs go in shared code with no settings of its own (`core/llm.ts`).
+- No spaghetti between features: one plugin or feature never imports another's code, reads its tables or checks for
+  it by name. When two need to work together (a browser channel sending a page to bookmarks), they meet through a
+  generic contract any plugin can provide or use (`ShareTarget`, `LinkProvider`, `ExportProvider`). If none fits, say
+  so and propose one before writing the feature.
+- A new channel type with data is a declared plugin that ships a package (`plugins/builtin/objects/`, decision 0048),
+  so members on older apps install it from the workspace instead of losing sync. Its logic uses plain reads and writes,
+  its menus get plain actions only, and its package must not import app state (`vite.packages.ts` checks).
 - Skills for a kind of channel belong to its plugin (`plugins/builtin/<type>/agentSkills.ts`); agents never name a
   plugin's tables.
 - Encrypted chat (decision 0021): new chat writes need their channel key, so they go through the workspace's API
@@ -81,6 +88,8 @@ Other people and agents may be working in the same checkout at the same time. Ei
   under `<Show when={data}>`.
 - Moving an element in the DOM resets the scroll positions inside it: keep views in place (`keptInPlace()`).
 - Desktop and platform specifics: `docs/desktop.md`. Read it before touching `electron/` or disk paths.
+- A new file in `app/electron/` must also be added to `build.files` in `app/package.json`, or installed apps fail to
+  start. Run `npm test` in full before pushing: `tests/electron/packageFiles.test.ts` checks this.
 
 ## UI conventions
 
@@ -110,13 +119,29 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Long lists: `ui/progressive.ts` `createProgressive`; message lists through `messaging/messageWindow.ts`. Never one
   `<For>` over a list that can grow to thousands. A view's first data comes after its slide in (`afterSlides`).
 - Messages and the message box: `messaging/MessageCard` and `messaging/MessageComposer`, for chat and private messages.
-- Searching across the app: `shell/QuickSwitcher`. New shortcuts go in `shell/shortcuts.ts`.
+- A declared plugin's action as one commit: `Changes` (`plugins/batch.ts`). Its package's followed history and inline
+  styles: `plugins/packageKit.ts`. Content in a package's view goes through `ChannelContext.files`, never `core/content`.
+- A view's side panes: `ui/narrowPanes` (`createPanes` with the view's name, `PaneButton`). Right panes collapse on
+  wide screens from their button, remembered per device.
+- Another channel's export as a picture: `core/exportImage.ts` (its provider's PNG, or its preview drawn by
+  `ui/rasterize.ts`).
+- Searching across the app: `shell/QuickSwitcher`. New app-wide shortcuts go in `shell/shortcuts.ts`.
+- A view's shortcuts: a keymap (`core/keymap.ts` `createKeymap`) with the view's `plugins/ShortcutsButton`, so people
+  can rebind them, also to pen and drawing pad buttons. The button sits in the bottom right of the view (across
+  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`. Never compare `e.key` for one.
 - A caught failure that shouldn't happen: `reportCrash` (`core/crashReports.ts`); nothing is sent without the person
   pressing Send.
 - Feedback on what the user just did: `showToast` (`core/notices.ts`). `showNotice` is for things that need an answer.
 - Copying text: `copyText` (`core/clipboard.ts`), `copyToClipboard` and `createCopied` (`ui/clipboard.ts`). Never
   `navigator.clipboard.writeText` elsewhere.
-- Undo and redo in a view's header: `<div class="view-tools view-history mw-box">`.
+- Undo and redo in a view's header: `<div class="view-tools view-history mw-box">`, which sits at the header's right
+  end. Views with tabs or their own toolbar keep them at that bar's right end too, never in a side pane.
+- A view's header runs: a left pane's `PaneButton` first, the title or search, the view's tools, undo and redo, then
+  the right pane's `PaneButton` last in its own `<div class="view-tools view-panes mw-box">`.
+- View panes (`createPanes`) have no close button of their own: their header button shows and hides them. Panels
+  opened for one thing (the shell's side panel, a git commit) close with an X in their head.
+- Controls in a view's header go in `view-tools` groups, which give every kind (icon and text buttons, `ui/Select`,
+  fields) the same height (`plugins/builtin/views.css`); views don't size them themselves.
 - Scrolling areas get `mw-scroll-fade`, except text being edited.
 - Pages over the workspace (Settings, Workspace settings, profile): the `overlay` state in `core/ui.ts`, shown by
   `shell/Overlays.tsx` in `ui/OverlayPage`; buttons are `ui/OverlayButton`.

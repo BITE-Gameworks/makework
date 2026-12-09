@@ -69,6 +69,12 @@ export function openContextMenu(event: MouseEvent, entries: MenuEntry[]): void {
   setContextMenu({ x: box ? box.left : event.clientX, y: box ? box.bottom : event.clientY, entries, opener });
 }
 
+// Opens a menu under an element, as keys do (F2 on a row opens its menu at the rename field).
+export function openMenuUnder(element: Element, entries: MenuEntry[]): void {
+  const box = element.getBoundingClientRect();
+  setContextMenu({ x: box.left, y: box.bottom, entries, opener: null });
+}
+
 export function closeContextMenu(): void {
   setContextMenu(null);
 }

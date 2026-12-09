@@ -1,8 +1,9 @@
 // Agent skills of sheets channels.
-import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
+import { decodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
 import { clip, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
+import { addSheet, setCells } from "./data";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 // ---- sheets
@@ -42,17 +43,17 @@ export const sheetsSkills: AgentSkill[] = [{
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "sheets");
     const sheets = context.write("sheets");
-    const sheet = await sheetOf(context, channel.id, String(args.sheet)) ?? { id: (await sheets.call<{ id: number }>("add-sheet", { channel_id: channel.id, name: "Sheet1" })).id, name: "Sheet1" };
+    const sheet = await sheetOf(context, channel.id, String(args.sheet)) ?? { id: (await addSheet(sheets, channel.id, "Sheet1")).id, name: "Sheet1" };
     const origin = parseCell(String(args.start || "A1"));
     const cells: { row: number; col: number; value: string }[] = [];
     String(args.rows).split("\n").forEach((line, r) => line.split("|").forEach((value, c) => {
       const text = value.trim();
-      if (text !== "") cells.push({ row: origin.row + r, col: origin.col + c, value: encodeEmoji(text) });
+      if (text !== "") cells.push({ row: origin.row + r, col: origin.col + c, value: text });
     }));
     if (!cells.length) throw new Error("There is nothing to write.");
     if (cells.length > 400) throw new Error("Write at most 400 cells at a time.");
     claimOrBusy(context, channel.id, `sheet:${sheet.id}`, `The sheet '${sheet.name}'`);
-    await sheets.call("set-cells", { sheet_id: sheet.id, cells: JSON.stringify(cells) });
+    await setCells(sheets, sheet.id, cells);
     return `Wrote ${cells.length} cells starting at ${String(args.start || "A1").toUpperCase()} on ${sheet.name}.`;
   },
 }, {
@@ -63,10 +64,10 @@ export const sheetsSkills: AgentSkill[] = [{
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "sheets");
     const sheets = context.write("sheets");
-    const sheet = await sheetOf(context, channel.id, String(args.sheet)) ?? { id: (await sheets.call<{ id: number }>("add-sheet", { channel_id: channel.id, name: "Sheet1" })).id, name: "Sheet1" };
+    const sheet = await sheetOf(context, channel.id, String(args.sheet)) ?? { id: (await addSheet(sheets, channel.id, "Sheet1")).id, name: "Sheet1" };
     const { row, col } = parseCell(String(args.cell));
     claimOrBusy(context, channel.id, `cell:${sheet.id}:${row}:${col}`, `Cell ${String(args.cell).toUpperCase()}`);
-    await sheets.call("set-cells", { sheet_id: sheet.id, cells: JSON.stringify([{ row, col, value: encodeEmoji(String(args.value)) }]) });
+    await setCells(sheets, sheet.id, [{ row, col, value: String(args.value) }]);
     return `Set ${String(args.cell).toUpperCase()} on ${sheet.name} to ${args.value}.`;
   },
 }];

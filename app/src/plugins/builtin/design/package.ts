@@ -1,0 +1,26 @@
+// The entry of the plugin's .mwp (vite.packages.ts), for apps whose built-in design is older (packageKit.ts).
+import { addStyle as addStyleOnce, followedHistory } from "../../packageKit";
+import type { ChannelContext, ClientPlugin } from "../../types";
+import canvasCss from "../canvas/canvas.css?inline";
+import viewsCss from "../views.css?inline";
+import designCss from "./design.css?inline";
+import { designCore } from "./plugin";
+
+const addStyle = () => addStyleOnce("makework-design-style", [viewsCss, canvasCss, designCss].join("\n"));
+
+const designPackagePlugin: ClientPlugin = {
+  ...designCore,
+  channelViews: {
+    design(element, context: ChannelContext) {
+      addStyle();
+      const followed = followedHistory(context.history, element);
+      const stop = designCore.channelViews!.design(element, { ...context, history: followed.history });
+      return () => {
+        stop?.();
+        followed.dispose();
+      };
+    },
+  },
+};
+
+export default designPackagePlugin;

@@ -46,7 +46,14 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
 - `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools.
 - Beyond the skills, the connector offers the plugin API itself (`agents/connectorApi.ts`): `api_plugins`,
   `api_describe` (the API's `describe`: functions with their arguments, tables), `api_read` (needs `read:<plugin>`)
-  and `api_call` (needs `write:<plugin>`), so the agent can do what a member's screens do where no skill fits.
+  and `api_call` (needs `write:<plugin>`), so the agent can do what a member's screens do where no skill fits. The
+  data functions (`insert`, `update`, `delete`) take `table`, `values` and `where` in its args; `update` and `delete`
+  need a `where`.
+- `run:code` (Coding agent bots only) lets the agent start a code channel's run configurations on the host
+  (`code_run`, `code_run_output`, `code_run_stop`). Only commands the host's member approved on that computer run, as
+  for a member's own Run, since any member can change a configuration.
+- A design layer's exports can be saved as files in the channel (`design_save_export`, or the file button by an
+  export), which the readable folder shows in the channel's `exports/`; they stay as saved until saved again.
 - Each connector call ends like a task: the bot's claims and marks in channel views are cleared.
 - Skills that show the model pictures are marked `sees` and offered only to models that see them; the connector's
   agent does (`SkillEnv.seesPictures`), and gets them at 1024 px: designs, diagram pages and picture files.

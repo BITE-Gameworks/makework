@@ -91,12 +91,33 @@ describe("keeping a member out of a call", () => {
   });
 
   it("needs Mute members and a higher role, on the receiving device too", async () => {
-    await expect(device(other).link.kick(member.user, call, minute)).rejects.toThrow("below your highest role");
+    await expect(device(other).link.kick(member.user, call, minute)).rejects.toThrow("below or at your highest role");
     const a = device(moderator), b = device(other);
     await a.link.kick(member.user, call, minute);
     await b.receive(a.sent[0]);
     rows.roles_members.push({ id: 2, role_id: 3, user_id: member.user });
     expect(b.link.find(member.user, call)).toBeNull();
+  });
+
+  it("lets moderators of the same role kick each other, not themselves or @everyone peers", async () => {
+    rows.roles_members.push({ id: 2, role_id: 2, user_id: other.user });
+    const a = device(moderator), b = device(other);
+    await b.link.kick(moderator.user, call, minute);
+    await a.receive(b.sent[0]);
+    expect(a.link.find(moderator.user, call)).toMatchObject({ by: other.user });
+    await expect(a.link.kick(moderator.user, call, minute)).rejects.toThrow();
+    rows.roles_roles[0].permissions = "mute_members";
+    await expect(device(member).link.kick(bot, call, minute)).rejects.toThrow();
+  });
+
+  it("lets only someone with every permission kick the owner", async () => {
+    const owner = { ...other, user: 1 };
+    await expect(device(moderator).link.kick(owner.user, call, minute)).rejects.toThrow();
+    rows.roles_roles.push({ id: 4, position: 1, permissions: "administrator" });
+    rows.roles_members.push({ id: 2, role_id: 4, user_id: member.user });
+    const a = device(member);
+    await a.link.kick(owner.user, call, minute);
+    expect(a.link.find(owner.user, call)).toMatchObject({ by: member.user });
   });
 
   it("refuses altered, forged and too long ones", async () => {

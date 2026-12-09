@@ -130,5 +130,13 @@ export function standing(tables: RoleTables, userId: number, ownerId: number | n
   return { owner: false, banned, permissions, muted, highest };
 }
 
+// Kicking from a call needs "Mute members" and a higher role, or the same role above @everyone, so moderators can
+// take each other out of a call they can't leave themselves. Someone with every permission may kick the owner too.
+export function mayKickFromCall(by: Standing, who: Standing): boolean {
+  if (by.banned || !by.permissions.has("mute_members")) return false;
+  if (who.owner) return !by.owner && (by.permissions.has("administrator") || allPermissions.every((p) => by.permissions.has(p)));
+  return who.highest < by.highest || (who.highest === by.highest && by.highest > 0);
+}
+
 // The permissions a channel's edit rules (p2p/visibility.ts) give or take inside that channel.
 export const channelPermissions: Permission[] = ["edit_content", "send_messages"];

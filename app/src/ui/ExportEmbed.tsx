@@ -1,6 +1,6 @@
 import { Show, onCleanup, onMount, createSignal } from "solid-js";
-import { findChannel, findCategory } from "../core/workspaces";
-import { linkContext, linkUrl, openLink, parseLink } from "../core/links";
+import { findChannel } from "../core/workspaces";
+import { linkContext, linkUrl, openLink, parseLink, resolveLink } from "../core/links";
 import { exportProviderFor } from "../plugins/registry";
 import { Icon } from "../theme/icons";
 import LinkChip from "./LinkChip";
@@ -59,33 +59,26 @@ export default function ExportEmbed(props: { url: string; label: string }) {
       void mountPreview();
       return;
     }
-    let visible = false;
+    // Drawn once it comes near and kept after that: dropping it off screen changes its size when it comes back,
+    // which moves embeds beside it and can push it out again before it is drawn.
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        if (!visible) {
-          visible = true;
-          void mountPreview();
-        }
-      } else if (visible) {
-        visible = false;
-        unmountPreview();
-        setState("waiting");
-      }
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      void mountPreview();
     }, { rootMargin: "160px" });
     observer.observe(root);
     onCleanup(() => observer.disconnect());
   });
   onCleanup(unmountPreview);
 
+  const exported = () => resolveLink(props.url)();
+  // The channel the export comes from, named with the export: "design/house".
   const source = () => {
     const r = ref();
     const c = channel();
     if (!r || !c) return null;
-    const category = findCategory(r.workspaceId, c.categoryId)?.name;
-    return {
-      url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId }),
-      label: `${category ? `${category} / ` : ""}${c.name}`,
-    };
+    const name = exported() && !exported()!.missing ? exported()!.title : props.label || "Export";
+    return { url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId }), title: `${c.name}/${name}` };
   };
 
   return (
@@ -100,8 +93,9 @@ export default function ExportEmbed(props: { url: string; label: string }) {
         </Show>
       </div>
       <figcaption>
-        <Icon name="image" /> {props.label || "Export"}
-        <Show when={source()}>{(s) => <LinkChip url={s().url} label={s().label} />}</Show>
+        <Show when={source()} fallback={<><Icon name="image" /> {props.label || "Export"}</>}>
+          {(s) => <LinkChip url={s().url} title={s().title} />}
+        </Show>
       </figcaption>
       <a class="mw-export-embed-open" href={source()?.url ?? "#"} aria-label="Open source channel"
         onClick={(e) => {

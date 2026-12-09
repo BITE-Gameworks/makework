@@ -2,14 +2,13 @@ import { For, Show } from "solid-js";
 import ColorPicker from "./ColorPicker";
 import "./ColorSwatches.css";
 
-// A row of color swatches to pick from; `none` adds "No color" (""), `custom` a swatch that opens the system picker.
+// A row of color swatches to pick from, ending in a swatch that opens the color picker; `none` adds "No color" ("").
 export default function ColorSwatches(props: {
   colors: readonly string[];
   value: string;
   onPick: (color: string) => void;
   label: string;
   none?: boolean;
-  custom?: boolean;
   small?: boolean;
   disabled?: boolean;
 }) {
@@ -27,11 +26,9 @@ export default function ColorSwatches(props: {
             onClick={() => props.onPick(color)} />
         )}
       </For>
-      <Show when={props.custom}>
-        <ColorPicker value={props.value} label="Custom color" class={`mw-swatch custom ${isCustom() ? "selected" : ""}`}
-          style={!isCustom() ? { background: "conic-gradient(#e5484d, #ffc53d, #46a758, #3e63dd, #8e4ec6, #e5484d)" } : undefined}
-          disabled={props.disabled} onPick={props.onPick} />
-      </Show>
+      <ColorPicker value={props.value} label="Custom color" class={`mw-swatch custom ${isCustom() ? "selected" : ""}`}
+        style={!isCustom() ? { background: "conic-gradient(#e5484d, #ffc53d, #46a758, #3e63dd, #8e4ec6, #e5484d)" } : undefined}
+        disabled={props.disabled} onPick={props.onPick} />
     </div>
   );
 }

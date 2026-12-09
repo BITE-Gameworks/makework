@@ -2,17 +2,22 @@ import { For, Show, createEffect, on, createMemo, createSignal, onCleanup } from
 import type { ChannelContext } from "../../types";
 import { Icon } from "../../../theme/icons";
 import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } from "./formula";
-import { colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
+import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Select from "../../../ui/Select";
+import HistoryControls from "../../../ui/HistoryControls";
 import Popover from "../../../ui/Popover";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import Skeleton from "../../../ui/Skeleton";
 import type { MenuEntry } from "../../../ui/contextMenu";
-import { tagColors } from "../../../system/tasks";
-import { saveBlob } from "../../../ui/download";
+import { tagColors } from "../../../ui/tagColors";
+import { saveBlob } from "../../../ui/saveBlob";
 import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
+import "../views.css";
 import "./sheets.css";
+import { historyKeymap } from "../../../core/keymap";
+import ShortcutsButton from "../../ShortcutsButton";
+import { sheetsHints, sheetsKeymap } from "./keys";
 import { copyToClipboard } from "../../../ui/clipboard";
 
 const rowHead = 52;
@@ -257,7 +262,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   createEffect(() => {
     if (!workbook.loaded || workbook.value.length || !context.can("edit_content")) return;
-    void api.call("add-sheet", { channel_id: context.channel.id, name: "Sheet 1" }).catch((e) => setError((e as Error).message));
+    void addSheet(api, context.channel.id, "Sheet 1").catch((e) => setError((e as Error).message));
   });
 
   createEffect(() => {
@@ -289,9 +294,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
     try {
       const imported = importWorkbook(new Uint8Array(await file.arrayBuffer()), file.name, workbook.value.map((item) => item.name));
       for (const incoming of imported) {
-        const { id } = await api.call<{ id: number }>("add-sheet", {
-          channel_id: context.channel.id, name: incoming.name,
-        });
+        const { id } = await addSheet(api, context.channel.id, incoming.name);
         for (let start = 0; start < incoming.cells.length; start += 400) {
           await setCells(api, id, incoming.cells.slice(start, start + 400));
         }
@@ -448,16 +451,13 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const onGridKey = (event: KeyboardEvent) => {
     if (event.target instanceof HTMLInputElement) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "z") {
+    const undo = historyKeymap.find(event);
+    if (undo) {
       event.preventDefault();
-      void (event.shiftKey ? context.history.redo() : context.history.undo()).catch((e) => setError((e as Error).message));
+      void (undo === "undo" ? context.history.undo() : context.history.redo()).catch((e) => setError((e as Error).message));
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "y") {
-      event.preventDefault();
-      void context.history.redo().catch((e) => setError((e as Error).message));
-      return;
-    }
+    const action = sheetsKeymap.find(event);
     const at = selected();
     let next: Address | undefined;
     if (event.key === "ArrowDown") next = { row: Math.min(sizeRows() - 1, at.row + 1), col: at.col };
@@ -470,8 +470,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
       selectCell(next, event.shiftKey);
       return;
     }
-    if (event.key === "F2") { event.preventDefault(); beginEdit(); return; }
-    if (event.key === "Delete" || event.key === "Backspace") {
+    if (action === "edit") { event.preventDefault(); beginEdit(); return; }
+    if (action === "clear") {
       event.preventDefault();
       if (!canEditSheet()) return;
       const addresses = selectionCells();
@@ -479,10 +479,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
       void saveChanges(addresses.map((cell) => ({ ...cell, value: null })), "Clear cells").catch((e) => setError((e as Error).message));
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+    if (action === "bold" || action === "italic" || action === "underline") {
       event.preventDefault();
-      const key = event.key.toLowerCase() === "b" ? "bold" : event.key.toLowerCase() === "i" ? "italic" : "underline";
-      void formatSelection({ [key]: !shownStyle()[key as keyof CellStyle] } as Partial<CellStyle>);
+      void formatSelection({ [action]: !shownStyle()[action] });
       return;
     }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -697,8 +696,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
       return;
     }
     void run(() => setSheet(api, sheet()!.id, {
-      ...(rowLimit ? { rows: Number(rowLimit), unlimited_rows: false } : { unlimited_rows: true }),
-      ...(colLimit ? { cols: Number(colLimit), unlimited_cols: false } : { unlimited_cols: true }),
+      rows: rowLimit ? Number(rowLimit) : null,
+      cols: colLimit ? Number(colLimit) : null,
     })).then((saved) => { if (saved) setSizeOpen(false); });
   };
   const saveItemsPerDay = () => {
@@ -733,7 +732,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
   const duplicateSheet = async (id: number) => {
     const source = workbook.value.find((item) => item.id === id);
     if (!source) return;
-    const { id: newId } = await api.call<{ id: number }>("add-sheet", { channel_id: context.channel.id, name: `${source.name} copy` });
+    const { id: newId } = await addSheet(api, context.channel.id, `${source.name} copy`);
     for (let i = 0; i < source.cells.length; i += 500)
       await setCells(api, newId, source.cells.slice(i, i + 500).map((cell) => ({ row: cell.row, col: cell.col, value: cell.value, style: cell.style })));
     for (const rule of source.rules) await setRule(api, newId, rule.range, rule.kind, rule.config);
@@ -820,11 +819,13 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <header class="mw-sheets-toolbar">
         <Show when={sheet()}>
           {(current) => <>
+            <div class="view-tools mw-box">
             <Select value={current().mode} options={[
               { value: "grid", label: "Table", icon: "channel-table" },
               { value: "calendar", label: "Calendar", icon: "channel-stats" },
             ]} disabled={!canEditSheet()} onChange={(mode) => void run(() => setSheet(api, current().id, { mode }))} label="Sheet type" />
-            <div class="mw-sheets-toolbar-group">
+            </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["left", "text-left", "Align left"], ["center", "text-center", "Align center"], ["right", "text-right", "Align right"],
               ] as const}>{([value, icon, label]) =>
@@ -833,7 +834,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   title={label} aria-label={label} disabled={!canEditSheet()}
                   onClick={() => void formatSelection({ align: value })}><Icon name={icon} /></button>
               }</For>
-              <span class="mw-sheets-toolbar-divider" />
+              </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["top", "text-top", "Align top"], ["middle", "text-middle", "Align middle"], ["bottom", "text-bottom", "Align bottom"],
               ] as const}>{([value, icon, label]) =>
@@ -842,7 +844,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   title={label} aria-label={label} disabled={!canEditSheet()}
                   onClick={() => void formatSelection({ verticalAlign: value })}><Icon name={icon} /></button>
               }</For>
-              <span class="mw-sheets-toolbar-divider" />
+              </div>
+            <div class="view-tools mw-box">
               <For each={[
                 ["bold", "format-bold", "Bold"], ["italic", "format-italic", "Italic"],
                 ["underline", "format-underline", "Underline"], ["strike", "format-strike", "Strikethrough"],
@@ -853,6 +856,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   onClick={() => void formatSelection({ [key]: !shownStyle()[key] })}><Icon name={icon} /></button>
               }</For>
             </div>
+            <div class="view-tools mw-box">
             <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
               <button type="button" class="icon-button mw-sheets-format-button" title="Text color" aria-label="Text color"
                 disabled={!canEditSheet()} onClick={() => setColorOpen(colorOpen() === "text" ? null : "text")}>
@@ -863,7 +867,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   <strong>Text color</strong>
                   <ColorSwatches colors={tagColors} value={shownStyle().color ?? ""}
                     onPick={(color) => { void formatSelection({ color: color || undefined }); setColorOpen(null); }}
-                    label="Text color" none custom small disabled={!canEditSheet()} />
+                    label="Text color" none small disabled={!canEditSheet()} />
                 </div>
               </Popover>
             </div>
@@ -877,11 +881,12 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   <strong>Cell background</strong>
                   <ColorSwatches colors={tagColors} value={shownStyle().background ?? ""}
                     onPick={(color) => { void formatSelection({ background: color || undefined }); setColorOpen(null); }}
-                    label="Cell background" none custom small disabled={!canEditSheet()} />
+                    label="Cell background" none small disabled={!canEditSheet()} />
                 </div>
               </Popover>
             </div>
-            <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
+            </div>
+            <div class="mw-popover-anchor mw-sheets-toolbar-anchor view-tools mw-box">
               <Select value={targetRule()?.kind ?? shownStyle().format ?? "number"} options={[
                 { value: "number", label: "Number" }, { value: "percent", label: "Percent" }, { value: "currency", label: "Currency" },
                 { value: "date", label: "Date" }, { value: "dropdown", label: "Dropdown" },
@@ -900,12 +905,12 @@ export default function SheetsView(props: { context: ChannelContext }) {
                   </button>
                 </div>
               </Popover>
+              <Show when={shownStyle().format === "currency"}>
+                <Select value={shownStyle().currency ?? "USD"} options={currencyOptions} search
+                  disabled={!canEditSheet()} onChange={(currency) => void formatSelection({ currency })} label="Currency" />
+              </Show>
             </div>
-            <Show when={shownStyle().format === "currency"}>
-              <Select value={shownStyle().currency ?? "USD"} options={currencyOptions} search
-                disabled={!canEditSheet()} onChange={(currency) => void formatSelection({ currency })} label="Currency" />
-            </Show>
-            <div class="mw-popover-anchor mw-sheets-toolbar-anchor">
+            <div class="mw-popover-anchor mw-sheets-toolbar-anchor view-tools mw-box">
               <button type="button" class="mw-button mw-box mw-sheets-transfer" disabled={!workbook.loaded} title="Import / export"
                 onClick={() => setTransferOpen(transferOpen() === "import" ? null : "import")}><Icon name="download" /><span>Import / export</span></button>
               <Popover open={transferOpen() !== null} onClose={() => setTransferOpen(null)} label="Import and export">
@@ -930,6 +935,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
             </div>
           </>}
         </Show>
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={context.history} onError={(e) => setError((e as Error).message)} />
+        </div>
       </header>
       <div class="mw-sheets-formula">
         <code>{selectedName()}</code>
@@ -1192,7 +1200,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
           }</For>
           <button type="button" class="mw-sheets-add mw-box" aria-label="Add sheet" disabled={!context.can("edit_content")} onClick={() =>
             void run(async () => {
-              const { id } = await api.call<{ id: number }>("add-sheet", { channel_id: context.channel.id, name: `Sheet ${workbook.value.length + 1}` });
+              const { id } = await addSheet(api, context.channel.id, `Sheet ${workbook.value.length + 1}`);
               setSelectedId(id);
             })}><Icon name="add" /></button>
         </div>
@@ -1231,6 +1239,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
             })()}</span>
           </div>
         </Show>
+        <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} inBar />
       </div>
       <ConfirmPrompt open={!!confirmId()} question="Delete this sheet and its cells and rules?" confirmLabel="Delete"
         onConfirm={() => {

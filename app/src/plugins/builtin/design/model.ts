@@ -105,6 +105,32 @@ export const interaction = (target: number | null): Interaction => ({
   transition: "instant", direction: "left", duration: 300, easing: "ease-out",
 });
 
+// A frame that shows other layers packed side by side, for one image of many sprites. Its size follows them.
+export type AtlasLayout = "grid" | "packed";
+export interface Atlas {
+  sources: number[];     // the layers in it, in order
+  layout: AtlasLayout;   // cells the size of the largest layer, or as tight as they fit
+  columns: number;       // grid: 0 for automatic
+  rows: number;          // grid, when columns is automatic: 0 for automatic
+  padding: number;       // px around each layer
+  powerOfTwo: boolean;   // sides rounded up to 1, 2, 4, 8...
+}
+
+export const newAtlas = (sources: number[]): Atlas =>
+  ({ sources, layout: "grid", columns: 0, rows: 0, padding: 0, powerOfTwo: false });
+
+// A layer played as frames: an atlas's layers in order, or the layer cut into a grid.
+export type Playback = "loop" | "once" | "ping-pong";
+export interface SpriteAnimation {
+  columns: number;
+  rows: number;
+  count: number;         // frames played, 0 for all
+  fps: number;
+  playback: Playback;
+}
+
+export const newAnimation = (): SpriteAnimation => ({ columns: 4, rows: 1, count: 0, fps: 12, playback: "loop" });
+
 // Where a layer goes when its frame is resized: kept to one side, both sides (stretching), centered, or scaled.
 export type HConstraint = "left" | "right" | "both" | "center" | "scale";
 export type VConstraint = "top" | "bottom" | "both" | "center" | "scale";
@@ -145,6 +171,10 @@ export interface Props {
   interactions: Interaction[];
   scroll: Scroll;          // frames scroll their content in play mode
   constraints: Constraints;
+  atlas: Atlas | null;
+  animation: SpriteAnimation | null;
+  // An image imported from another channel's export: its link, to bring the picture up to date.
+  source: string | null;
 }
 
 // The unrotated box: top left in the parent's coordinates, turned around its center.
@@ -170,7 +200,7 @@ export interface DesignNode extends Fields {
   thumb: string | null;
 }
 
-export type Change = Partial<Fields>;
+export type Change = Partial<Fields & { url: string | null; thumb: string | null }>;
 
 export const defaultTextStyle: TextStyle = {
   family: "Inter", size: 16, weight: 400, italic: false, align: "left", lineHeight: 0, letterSpacing: 0, verticalAlign: "top", underline: false, strike: false,
@@ -213,7 +243,7 @@ export function defaultProps(kind: NodeKind): Props {
     fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false, mask: false,
     text: "", textStyle: { ...defaultTextStyle }, sizing: "width", svg: "", tint: null, vector: null,
     main: false, instanceOf: null, master: null, overrides: [], variantSet: false, interactions: [], scroll: "none",
-    constraints: { h: "left", v: "top" },
+    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null,
   };
   switch (kind) {
     case "frame": return { ...base, fills: [solid("#ffffff")], clip: true };
@@ -238,7 +268,7 @@ export const nodeIcon = (n: DesignNode) =>
   n.props.main || n.props.variantSet ? "design-component" : n.props.instanceOf !== null ? "design-instance"
     : n.props.mask ? "design-clip" : kindIcons[n.kind];
 
-const kinds = Object.keys(kindLabels) as NodeKind[];
+export const kinds = Object.keys(kindLabels) as NodeKind[];
 
 function parseProps(kind: NodeKind, text: ApiValue): Props {
   const props = defaultProps(kind);
@@ -250,6 +280,8 @@ function parseProps(kind: NodeKind, text: ApiValue): Props {
     props.strokes = props.strokes.map((s: Partial<Stroke>) => ({ ...stroke("#000000", kind === "line" || kind === "path" ? "center" : "inside"), ...s }));
     props.effects = (props.effects ?? []).map((e) => ({ ...effect(e.kind), ...e }));
     props.interactions = (props.interactions ?? []).map((i) => ({ ...interaction(null), ...i }));
+    if (props.atlas) props.atlas = { ...newAtlas([]), ...props.atlas };
+    if (props.animation) props.animation = { ...newAnimation(), ...props.animation };
   } catch {
     // Unreadable props keep the defaults.
   }

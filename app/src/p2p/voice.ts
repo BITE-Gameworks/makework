@@ -41,6 +41,9 @@ const askAfterMs = 3_000;
 const askAgainMaxMs = 30_000;
 const resendGapMs = 2_000;
 const reconnectGraceMs = 10_000;
+// A member still served by the node is kept through a lost mesh link or silence, but never longer than this: the node
+// can hold a stream of an app that was killed.
+const ghostAfterMs = 5 * 60_000;
 // A caller that stops viewing a picture keeps getting it this long: each start or stop renegotiates the connection,
 // and a member flipping between channels would do that every time.
 const lingerMs = 10_000;
@@ -407,7 +410,7 @@ export class VoiceLink implements MediaLink {
       const heard = this.heard.get(peerId);
       const userId = this.peerUsers.get(peerId);
       if (!row || userId === undefined || !heard?.refreshMs || now - heard.at <= heard.refreshMs * missedRefreshes) continue;
-      if (this.sfuMode() && this.fromNode.has(userId)) continue;
+      if (this.sfuMode() && this.fromNode.has(userId) && now - heard.at <= ghostAfterMs) continue;
       // Another device of the account still in a call keeps the account's row and streams: only this one's entry goes.
       if (this.rowElsewhere(peerId, userId)) {
         this.peerRows.set(peerId, null);
@@ -720,8 +723,8 @@ export class VoiceLink implements MediaLink {
     for (const [peer, since] of this.unreachable) {
       const user = this.peerUsers.get(peer);
       // An independent SFU consumer is still evidence of membership when only the mesh route disappeared.
-      if (this.sfuMode() && user !== undefined && this.fromNode.has(user)) continue;
-      if (now - since >= reconnectGraceMs) this.forget(peer);
+      const onNode = this.sfuMode() && user !== undefined && this.fromNode.has(user);
+      if (now - since >= (onNode ? ghostAfterMs : reconnectGraceMs)) this.forget(peer);
     }
     this.expireLookedAway();
     // Only while our own row says we are in the call: the others send to us only then.

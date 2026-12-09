@@ -23,11 +23,11 @@ export class ApiRequestError extends Error {
 // Text for users, by error code. error.message is for developers only, except policy refusals (below).
 const userMessages: Record<ApiErrorCode, string> = {
   invalid_request: "That request was not valid.",
-  unknown_plugin: "This feature is not available on this server.",
-  no_handler: "This server does not support that action.",
+  unknown_plugin: "This workspace doesn't have that feature.",
+  no_handler: "This workspace doesn't support that action.",
   access_denied: "You don't have access to that.",
-  failed: "The server could not complete that.",
-  internal_error: "Something went wrong on the server.",
+  failed: "The workspace couldn't do that.",
+  internal_error: "Something went wrong in the workspace.",
 };
 
 // An error raised on this device whose message is written for the user (a file that can't be read, ...).
@@ -42,7 +42,7 @@ export function userMessage(error: unknown): string {
   if (error instanceof ShownError) return error.message;
   // Serverless policy refusals (p2p/policy.ts) are written for users.
   if (error instanceof ApiRequestError) return error.code === "access_denied" && error.message ? error.message : userMessages[error.code];
-  return "Could not reach the server.";
+  return "That didn't work. Try again.";
 }
 
 // For actions that run on this device as well: what went wrong there says more than the fallback above.

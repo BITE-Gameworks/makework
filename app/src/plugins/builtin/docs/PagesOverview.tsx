@@ -1,8 +1,6 @@
-import { For, createMemo } from "solid-js";
+import { For, createEffect, createMemo, onCleanup, onMount } from "solid-js";
+import { render } from "solid-js/web";
 import type { Row } from "../../../api/types";
-import { WebTools, createWebControls } from "../../../overview/controls";
-import { edgesOf } from "../../../overview/links";
-import Web, { type PanelHost } from "../../../overview/Web";
 import { createLive } from "../../live";
 import { Icon } from "../../../theme/icons";
 import InfoPanel, { InfoSection } from "../../../ui/InfoPanel";
@@ -11,22 +9,16 @@ import { solidMount } from "../../solid";
 import type { ChannelContext } from "../../types";
 import { pageWeb, unlinkedPages } from "./pageWeb";
 
-// The channel's pages as a web: sub-pages joined to their page, and pages to those they link to.
+// The channel's pages as a web (drawn by the app, ChannelContext.web): sub-pages joined to their page, and pages to
+// those they link to.
 export default function PagesOverview(props: { context: ChannelContext; onOpen: (id: number) => void; onMenu: (e: MouseEvent, id: number) => void }) {
   // eslint-disable-next-line solid/reactivity
   const ctx = props.context;
   const rows = createLive<Row[]>(ctx.api, [], () => ctx.channel.id, async () => live(await ctx.api.read("docs_pages", { channel_id: ctx.channel.id })));
   const web = createMemo(() => pageWeb(rows.value, ctx.workspace.id, ctx.channel.id));
-  const edges = createMemo(() => edgesOf(web().subjects.map((s) => s.id), web().links));
-  const controls = createWebControls(`${ctx.workspace.id}:${ctx.channel.id}`, () => web().subjects);
   const unlinked = createMemo(() => unlinkedPages(web().subjects, web().links));
-  const panels: PanelHost = {
-    open: (key, title, render) => ctx.openSidePanel(title, solidMount(render), key),
-    toggle: (key, title, render) => ctx.toggleSidePanel(key, title, solidMount(render)),
-    isOpen: (key) => ctx.isSidePanelOpen(key),
-  };
   const unlinkedKey = "web:unlinked";
-  const showUnlinked = () => panels.toggle(unlinkedKey, "Unlinked pages", () => (
+  const showUnlinked = () => ctx.toggleSidePanel(unlinkedKey, "Unlinked pages", solidMount(() => (
     <InfoPanel>
       <InfoSection title={`Unlinked pages (${unlinked().length.toLocaleString()})`}>
         <p class="hint">No other page here links to these.</p>
@@ -41,16 +33,22 @@ export default function PagesOverview(props: { context: ChannelContext; onOpen: 
         </For>
       </InfoSection>
     </InfoPanel>
-  ));
-  return (<>
-    <div class="overview-tools">
-      <WebTools controls={controls} noun="page" />
-      <button type="button" class="mw-button mw-box" classList={{ active: panels.isOpen(unlinkedKey) }} aria-pressed={panels.isOpen(unlinkedKey)} onClick={showUnlinked}>
-        <Icon name="link" /> Unlinked ({unlinked().length.toLocaleString()})
-      </button>
-    </div>
-    <Web workspaceId={ctx.workspace.id} subjects={web().subjects} edges={edges()} controls={controls} ready={rows.loaded} loading="Reading pages" noun="page" panels={panels}
-      empty="No pages yet." unlinked="Pages are joined here once one links to another or has sub-pages."
-      onOpen={(id) => props.onOpen(id)} onMenu={(e, id) => props.onMenu(e, id)} />
-  </>);
+  )));
+  const tools = (element: HTMLElement) => render(() => (
+    <button type="button" class="mw-button mw-box" classList={{ active: ctx.isSidePanelOpen(unlinkedKey) }} aria-pressed={ctx.isSidePanelOpen(unlinkedKey)} onClick={showUnlinked}>
+      <Icon name="link" /> Unlinked ({unlinked().length.toLocaleString()})
+    </button>
+  ), element);
+
+  let element!: HTMLDivElement;
+  onMount(() => {
+    const view = ctx.web(element, {
+      noun: "page", loading: "Reading pages", empty: "No pages yet.",
+      unlinked: "Pages are joined here once one links to another or has sub-pages.",
+      onOpen: (id) => props.onOpen(id), onMenu: (e, id) => props.onMenu(e, id), tools,
+    });
+    createEffect(() => view.set({ subjects: web().subjects, links: web().links, ready: rows.loaded }));
+    onCleanup(view.dispose);
+  });
+  return <div ref={element} class="overview-host" />;
 }

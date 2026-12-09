@@ -5,15 +5,21 @@ import ChatView from "./ChatView";
 import { getMessage, listMessages, snippet } from "./data";
 import "./scheduled";
 import { chatOverview } from "./overview";
+import { appVersion } from "../../../core/version";
 
 export const chatPlugin: ClientPlugin = {
   manifest: {
     id: "makework.chat",
     icon: "channel-chat",
     name: "Chat",
-    version: "1.0.0",
+    version: appVersion,
     description: "Text channels with markdown, code, threads, reactions, polls and attachments.",
     author: "MakeWork",
+    contributes: {
+      channelTypes: [
+        { id: "chat", label: "Text chat", description: "Messages, threads, polls and pins", icon: "channel-chat", loader: "messages" },
+      ],
+    },
   },
   agentSkills: { chat: [...chatSkills] },
   agentIndex: { chat: chatIndex },

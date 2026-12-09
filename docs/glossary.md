@@ -179,8 +179,8 @@ _Avoid_: session, call session
 
 **call kick**:
 Keeps a member out of one channel's call for a chosen time (30 seconds to 24 hours). A signed message ("voice-kick"), not
-a row: every device and node checks that its sender has "Mute members" and a higher role, then leaves the member out of
-the call itself, so it holds with a modified app too. Devices keep the kicks until they end and give them to each other
+a row: every device and node checks that its sender has "Mute members" and a higher role (or the same role, above
+@everyone; the owner only by someone with every permission), then leaves the member out of the call itself, so it holds with a modified app too. Devices keep the kicks until they end and give them to each other
 when they connect. A kick covers the bots the member hosts, and a moderator can end it early.
 _Avoid_: disconnect, kick (removing a member from the workspace)
 
@@ -345,6 +345,11 @@ _Avoid_: saved messages, memo
 
 ### Design
 
+**imported export**:
+An image layer made from another channel's export (`props.source`, its link). It is brought up to date when the design
+opens, or from its menu; one whose source is gone keeps its last picture.
+_Avoid_: embed (an export shown in a message)
+
 **main component**:
 A frame in a design document marked to be reused (`props.main`). Changing it changes its instances.
 _Avoid_: master component, symbol
@@ -374,6 +379,61 @@ _Avoid_: preview, presentation mode
 
 **smart animate**:
 A transition in play mode that moves, resizes and recolors the layers two frames share by name path.
+
+**atlas**:
+A frame that shows other layers packed side by side (`props.atlas`), in a grid or packed tightly, and takes the size
+they need. Exporting it saves the image and a JSON file of where each layer is (ADR 0052).
+_Avoid_: sprite sheet (that is any image of frames), texture page
+
+**animation**:
+A layer played as frames (`props.animation`): an atlas's layers in order, or the layer cut into a grid. It exports as
+an animated GIF or APNG.
+
+### Paint
+
+**picture**:
+A project in a paint channel: a frame of a set size and resolution with layers to paint on. Its resolution is pixels
+per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art).
+_Avoid_: canvas (the design and diagram board), image (any picture file), document
+
+**stroke**:
+What one drag of a brush, a shape or a fill paints on a layer, stored as a patch of pixels until the layer is baked
+(ADR 0053).
+
+**bake**:
+Saving a layer's strokes into its base image, so the layer is one image again.
+
+**brush**:
+A tip stamped along a stroke, with how pressure changes its size and opacity. Built-in brushes come with the app;
+installed ones (from image files, GIMP or Photoshop brushes, or icons) belong to the channel, for everyone in it.
+Smudge and blur are brushes that change the pixels already there instead of adding color.
+
+**selection**:
+An outline in a picture (a rectangle or drawn freehand) that painting stays inside. The move tool lifts what it holds,
+or the whole layer, to move, scale and turn; the pixels float until they are put down as one change.
+
+**flattened picture**:
+The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
+it, so they need no layers or strokes.
+
+### Bookmarks
+
+**bookmark**:
+A link, note or picture kept in a bookmarks channel, with tags, lists, a star and an archive flag. A link's preview
+(title, description, picture, icon and about 2 KB of the page's text) is read by the desktop app of whoever added it,
+or after two minutes by any member's desktop app.
+_Avoid_: favorite (the star), link (a `makework://` link)
+
+**saved copy**:
+A page's readable article (Mozilla Readability) with its pictures, kept as the channel's content: members fetch it
+when they read it, like files. The reader shows it, or the live page in the desktop app when there is none.
+
+**list**:
+A named set of bookmarks; one bookmark can be in several. Tags say what a bookmark is about, lists what it is for.
+
+**bookmark tagger**:
+A bot that tags new bookmarks with a language model (llama.cpp or any OpenAI-compatible server) on the device that runs
+it. Its settings choose the channels, the model, how many tags, whether it may make new ones and extra instructions.
 
 ### Diagrams
 
@@ -471,7 +531,7 @@ _Avoid_: merge error, hunk, chunk
 
 **resolve** (a conflict):
 To decide what a conflict becomes: some lines of either side, both, neither, or a result written by hand; a whole file
-can also take one side's version. A merge with conflicts is made only once every one is resolved.
+can also take one side's version. A merge or a stash restore with conflicts is made only once every one is resolved.
 _Avoid_: fix
 
 **discard** (changes):

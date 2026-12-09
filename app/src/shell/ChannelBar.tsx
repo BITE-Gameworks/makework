@@ -4,11 +4,13 @@ import { channelType, channelTypes, type ChannelType } from "../core/channelType
 import { isForgotten } from "../core/content";
 import { desktop } from "../core/desktop";
 import { canGoBack, canGoForward, current, goBack, goForward, openChannel, openInNewTab, overviewOpen, pageOpen, toggleOverview, togglePage, workspaceDirection } from "../core/navigation";
-import { openContextMenu } from "../ui/contextMenu";
+import { openContextMenu, openMenuUnder } from "../ui/contextMenu";
+import { renameKeymap } from "../core/keymap";
 import { categoryMenu, channelMenu } from "./channelMenu";
 import { userMenu } from "./userMenu";
 import { Transition } from "solid-transition-group";
 import { slideEnter, slideExit } from "../ui/transitions";
+import { importCategory } from "../core/categoryArchive";
 import { addCategory, addChannel, findCategory, findChannel, moveChannel, workspaces, type Category, type Channel, type WorkspaceData } from "../core/workspaces";
 import { categoryDrop, channelDrop, draggedCategory, draggedChannel, setCategoryDrop, setChannelDrop, setDraggedCategory, setDraggedChannel, type ChannelDrop } from "./channelDrag";
 import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder } from "../core/categoryOrder";
@@ -36,10 +38,9 @@ import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
 import ResizeHandle from "../ui/ResizeHandle";
 import { ConversationList, showingMessages } from "../dm/MessagesHome";
-import { categoryNote, pluginOfType, pluginPackage, type PluginRecord } from "../plugins/registry";
-import { declaredTypeOf, parseDeclared, resolveDeclared } from "../system/declared";
-import { prepareUpload } from "../core/files";
-import { workspaceApi } from "../core/workspaces";
+import { categoryNote, pluginOfType, sharesWithWorkspace, type PluginRecord } from "../plugins/registry";
+import { addPluginToWorkspace, workspaceHas } from "../plugins/workspace";
+import { declaredTypeOf } from "../system/declared";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { acceptsFiles, dropFilesOnChannel } from "../plugins/builtin/channelFileDrop";
 import { showToast } from "../core/notices";
@@ -216,6 +217,8 @@ function Section(props: {
   // A short line after the name, from a plugin.
   note?: string;
   onContextMenu?: (event: MouseEvent) => void;
+  // F2 on the header.
+  onRename?: (header: Element) => void;
   // Dropping a dragged channel on the header puts it at the end of the category.
   dropInto?: () => ChannelDrop | null;
   // Dragging a category header to reorder it (personal, not shared). `next` is the category after this one.
@@ -248,6 +251,11 @@ function Section(props: {
         classList={{ "drop-into": into() }}
         draggable={!!props.categoryDrag}
         onContextMenu={(e) => props.onContextMenu?.(e)}
+        onKeyDown={(e) => {
+          if (!props.onRename || !renameKeymap.is(e, "rename")) return;
+          e.preventDefault();
+          props.onRename(e.currentTarget);
+        }}
         onDragStart={(e) => {
           if (!props.categoryDrag) return;
           setDraggedCategory({ workspaceId: props.workspaceId, categoryId: props.categoryDrag.id });
@@ -323,7 +331,8 @@ function CategorySection(props: { workspaceId: string; category: Category; chann
           if (ids !== current) setCategoryOrder(props.workspaceId, ids);
         },
       }}
-      onContextMenu={(e) => openContextMenu(e, categoryMenu(props.workspaceId, props.category, startAdding))}>
+      onContextMenu={(e) => openContextMenu(e, categoryMenu(props.workspaceId, props.category, startAdding))}
+      onRename={(header) => can(props.workspaceId, "manage_channels") && openMenuUnder(header, categoryMenu(props.workspaceId, props.category, startAdding, true))}>
       <For each={props.channels}>
         {(channel, i) => (
           <ChannelRow workspaceId={props.workspaceId} channel={channel} section="category"
@@ -393,6 +402,12 @@ function ChannelRow(props: {
   return (
     <>
     <div class="channel-row" onContextMenu={(e) => openContextMenu(e, channelMenu(props.workspaceId, props.channel))}
+      onKeyDown={(e) => {
+        if (!renameKeymap.is(e, "rename") || !can(props.workspaceId, "manage_channels")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openMenuUnder(e.currentTarget, channelMenu(props.workspaceId, props.channel, true));
+      }}
       draggable={movable()}
       onDragStart={(e) => {
         setDraggedChannel({ workspaceId: props.workspaceId, channelId: props.channel.id });
@@ -554,10 +569,32 @@ function AddCategory(props: { workspaceId: string }) {
       setBusy(false);
     }
   };
+  let picker!: HTMLInputElement;
+  const importZip = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { channelIds } = await importCategory(props.workspaceId, file);
+      if (channelIds.length) openChannel(props.workspaceId, channelIds[0]);
+    } catch (e) {
+      setError(e instanceof Error && !(e instanceof ApiRequestError) ? e.message : userMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div class="add-category">
       <Show when={!adding()}>
         <button class="add-category-button" onClick={() => setAdding(true)}><Icon name="add" size={14} /> Add category</button>
+        <Show when={isServerless(props.workspaceId)}>
+          <button class="add-category-button" disabled={busy()} onClick={() => picker.click()}>
+            <Icon name="upload" size={14} /> {busy() ? "Importing..." : "Import a category from .zip"}
+          </button>
+          <input ref={picker} type="file" accept=".zip,application/zip" hidden
+            onChange={(e) => { void importZip(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+          <Show when={!adding() && error()}><p class="warning">{error()}</p></Show>
+        </Show>
       </Show>
       <Collapse open={adding()}>
         <form class="add-channel" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && done()}>
@@ -580,6 +617,12 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
   const [type, setType] = createSignal(channelTypes()[0]?.id ?? "chat");
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  // Choosing a type names the channel after it, until the name is one the user typed.
+  let typedName = false;
+  const chooseType = (id: string) => {
+    setType(id);
+    if (!typedName || !name().trim()) setName(channelType(id).label.toLowerCase().replace(/\s+/g, "-"));
+  };
   // An installed plugin the workspace doesn't have yet: the first Add asks to add it first.
   const [adding, setAdding] = createSignal<{ plugin: PluginRecord; name: string } | null>(null);
 
@@ -591,11 +634,19 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
     setError("");
     try {
       const found = pluginOfType(chosen);
-      // An installed plugin with data needs a channels_plugins row before its channel can store anything.
-      if (found?.origin === "installed" && found.plugin.manifest.data && declaredTypeOf(found.plugin.manifest) === chosen
+      // A plugin with declared data needs a channels_plugins row before its channel can store anything. An installed
+      // plugin asks first; a built-in one is the app's own and is added as it is.
+      if (found && sharesWithWorkspace(found) && declaredTypeOf(found.plugin.manifest) === chosen
         && !(await workspaceHas(props.workspaceId, chosen))) {
         if (!can(props.workspaceId, "manage_plugins"))
-          throw new Error("A member with Manage plugins permission must add this plugin to the workspace first.");
+          throw new Error(found.origin === "built-in"
+            ? `A member with Manage plugins permission must make the first ${channelType(chosen).label} channel of this workspace.`
+            : "A member with Manage plugins permission must add this plugin to the workspace first.");
+        if (found.origin === "built-in") {
+          await addPluginToWorkspace(props.workspaceId, found.plugin);
+          await create(channelName, chosen);
+          return;
+        }
         setAdding({ plugin: found, name: channelName });
         setBusy(false);
         return;
@@ -621,16 +672,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
     setBusy(true);
     setError("");
     try {
-      const bytes = await pluginPackage(pending.plugin.plugin.manifest.id);
-      if (!bytes) throw new Error("This device doesn't have the plugin's package.");
-      const file = new File([bytes as BlobPart], `${pending.plugin.plugin.manifest.id}.mwp`, { type: "application/zip" });
-      const upload = await prepareUpload(file);
-      await workspaceApi(props.workspaceId).plugin("channels").call("add-plugin", {
-        plugin_id: pending.plugin.plugin.manifest.id,
-        version: pending.plugin.plugin.manifest.version,
-        manifest: JSON.stringify(resolveDeclared(pending.plugin.plugin)),
-        package: upload.url,
-      });
+      await addPluginToWorkspace(props.workspaceId, pending.plugin.plugin);
       setAdding(null);
       await create(pending.name, declaredTypeOf(pending.plugin.plugin.manifest));
     } catch (e) {
@@ -663,7 +705,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
   const choosingType = () => narrow() && !typeChosen();
   const nameField = () => (
     <input class="mw-input mw-box" placeholder="channel-name" value={name()} required ref={(el) => !narrow() && focusWhenShown(el)}
-      onInput={(e) => setName(e.currentTarget.value)} aria-label="Channel name" />
+      onInput={(e) => { setName(e.currentTarget.value); typedName = true; }} aria-label="Channel name" />
   );
   const cancelButton = () => <button type="button" class="mw-button mw-box" onClick={props.onCancel}>Cancel</button>;
   const addButtons = () => (
@@ -687,7 +729,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
       <Switch>
         <Match when={choosingType()}>
           <div class="add-channel-step mw-fade-in">
-            <ChannelTypeList value={type()} onChoose={(id) => { setType(id); setTypeChosen(true); }} />
+            <ChannelTypeList value={type()} onChoose={(id) => { chooseType(id); setTypeChosen(true); }} />
             <div class="add-channel-row">{cancelButton()}</div>
             {importButton()}
           </div>
@@ -706,7 +748,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
         <Match when={!narrow()}>
           <div class="add-channel-step">
             {nameField()}
-            <ChannelTypeList value={type()} onChoose={setType} />
+            <ChannelTypeList value={type()} onChoose={chooseType} />
             {addButtons()}
             {importButton()}
           </div>
@@ -753,14 +795,3 @@ function ChannelTypeLabel(props: { type: ChannelType }) {
   );
 }
 
-// Whether the workspace already keeps the plugin's data side (a channels_plugins row with its data name).
-async function workspaceHas(workspaceId: string, type: string): Promise<boolean> {
-  const rows = await workspaceApi(workspaceId).plugin("channels").read("channels_plugins");
-  return rows.some((row) => {
-    try {
-      return parseDeclared(String(row.manifest)).name === type;
-    } catch {
-      return false;
-    }
-  });
-}

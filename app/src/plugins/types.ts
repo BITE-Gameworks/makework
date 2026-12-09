@@ -31,7 +31,7 @@ export interface ViewerInfo {
 
 // The set of values a plugin's declared tables can hold (the reason they sync without running the plugin's code
 // during replay). "user" is the id of one of the workspace's members.
-export type DeclaredType = "text" | "integer" | "real" | "bool" | "json" | "user";
+export type DeclaredType = "text" | "integer" | "real" | "bool" | "json" | "user" | "time";
 
 export interface DeclaredTable {
   // Column names with their types; a column of a child table holding rows of `channel` may declare any of these.
@@ -112,10 +112,40 @@ export interface ChannelContext {
   closeSidePanel(): void;
   // Opens a file in the best installed viewer, full window.
   openFile(file: FileContext): void;
+  // Files kept in the channel's content: rows point at them by their url (an mwc: ref), and members fetch what the
+  // channel's rows point at. Missing in sandboxed views.
+  files?: ChannelFiles;
   // The object a link pointed at when it opened this channel (a new object each time a link is followed).
   target(): LinkTarget | null;
   // A makework:// link to this channel, or to an object in it.
   linkTo(target?: LinkTarget): string;
+  // Channels and objects on this workspace whose names match, for a link picker (exports only, if asked).
+  searchLinks(query: string, exportsOnly?: boolean): Promise<SearchHit[]>;
+  // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
+  // keeps single line breaks.
+  markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
+  share(item: ShareItem): void;
+  // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
+  webPages?: {
+    // `rendered`: as a browser shows it, after the page's scripts ran (slower; for reading, not previews).
+    html(url: string, options?: { rendered?: boolean }): Promise<{ url: string; html: string }>;
+    image(url: string): Promise<Blob>;
+    // Opens the page in a window of its own, for the user to get past a site's check (a click, a captcha); take()
+    // reads the page as it is then and closes the window.
+    open(url: string): Promise<{ isOpen(): Promise<boolean>; take(): Promise<{ url: string; html: string }>; close(): void }>;
+  };
+  // The app's reactions bar in `element`, with its emoji picker; set() changes the reactions shown.
+  reactions(element: HTMLElement, options: { placement?: "above" | "below"; onToggle(code: string): void }): {
+    set(reactions: { code: string; count: number; users: number[] }[]): void; dispose(): void;
+  };
+  // The app's rich text editor in `element` (formatting, links, mentions, emoji), writing markdown.
+  editor(element: HTMLElement, options: EditorOptions): EditorHandle;
+  // Draws the overview's web in `element`: things joined by their links, with its tools and side panels. set() changes
+  // what it shows.
+  web(element: HTMLElement, options: WebOptions): { set(data: WebData): void; dispose(): void };
+  // Another channel's export (a mw link to it) drawn as a PNG, and the pixels per unit it was drawn at.
+  exportImage(url: string): Promise<{ blob: Blob; scale: number }>;
   // Follows a makework:// link: opens its channel and points the view at the object.
   openLink(url: string): void;
   // A right-click menu at the pointer.
@@ -196,8 +226,75 @@ export interface LinkInfo {
 
 export interface LinkResult extends LinkTarget, LinkInfo {}
 
+export interface EditorOptions {
+  value?: string;
+  placeholder?: string;
+  minRows?: number;
+  // When set, Enter sends (Shift+Enter, lists and code blocks make new lines; Ctrl+Enter always sends).
+  onSubmit?(markdown: string): void;
+  onBlur?(markdown: string): void;
+  onKeyDown?(event: KeyboardEvent): void;
+  onPasteFiles?(files: File[]): void;
+  // Extra buttons at the end of the editor's row (a send button).
+  actions?: Mount;
+}
+
+export interface EditorHandle {
+  focus(atEnd?: boolean): void;
+  clear(): void;
+  markdown(): string;
+  setMarkdown(markdown: string): void;
+  insertText(text: string): void;
+  dispose(): void;
+}
+
+// What a channel view's web shows (ChannelContext.web).
+export interface WebData {
+  subjects: import("../overview/WebPanels").Subject[];
+  links: import("../overview/links").WebLink[];
+  // False while the first data is being read.
+  ready: boolean;
+}
+
+export interface WebOptions {
+  // What a thing is called ("page"), and what shows while reading, when there is nothing, and when nothing is linked.
+  noun: string;
+  loading: string;
+  empty: string;
+  unlinked: string;
+  onOpen(id: number): void;
+  onMenu(event: MouseEvent, id: number): void;
+  // The view's own controls, beside the web's.
+  tools?: Mount;
+}
+
+// A link picker's match: where it is, and its link.
+export interface SearchHit extends LinkResult {
+  url: string;
+  icon: string;
+  where: string;
+}
+
 // What a link provider gets: the channel the object lives in.
-export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api">;
+export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api" | "files">;
+
+// Something one channel hands to another ("Send to..."): a link, a page as it is shown (its HTML), or text. The
+// sender doesn't know who takes it; channel types say what they take (ShareTarget).
+export type ShareItem =
+  | { kind: "link"; url: string; title?: string }
+  | { kind: "page"; url: string; title?: string; html: string }
+  | { kind: "text"; text: string; title?: string };
+
+export type ShareContext = LinkContext & Pick<ChannelContext, "webPages">;
+
+// What a channel type takes from others, and how it keeps it.
+export interface ShareTarget {
+  accepts: ShareItem["kind"][];
+  // What sending there does, for the picker: "Save to bookmarks".
+  label?: string;
+  // Keeps the item in the channel; what to tell the sender ("Saved to bookmarks."), or nothing for the default.
+  receive(item: ShareItem, context: ShareContext): Promise<string | void>;
+}
 
 // Lets links point at objects in a channel type's channels: names them and finds them for the link picker.
 export interface LinkProvider {
@@ -271,6 +368,34 @@ export interface FileContext {
   // More buttons in the viewer's header (Start a watch party).
   actions?: { label: string; icon: string; run: () => void }[];
 }
+export interface StoredFile {
+  url: string;
+  name: string;
+  mime: string;
+  size: number;
+  // A small preview of an image (data URL), for members who don't have the content yet.
+  thumb: string | null;
+  // An image's size in pixels, when it is one.
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface ChannelFiles {
+  // Copies the file into this device's content store, with its progress shown, and hands it to `post`, which writes
+  // its url into the plugin's rows. Null when the user cancelled.
+  upload<T>(file: File, post: (stored: StoredFile) => Promise<T>): Promise<T | null>;
+  // A URL to show the content from, reactive; null while it isn't on this device (asking for it fetches it).
+  src(url: string): string | null;
+  // Opens it in the full-window viewer, fetched first if needed.
+  open(file: Omit<StoredFile, "thumb">): void;
+  // The file's bytes when this device has them, else null.
+  blob(url: string): Promise<Blob | null>;
+  // Keeps every file the channel's rows point at on this device from now on (a view that shows them all).
+  keep(): void;
+  // Copies the file into the content store without posting it, for content a row names (an image made from an export).
+  store(file: File): Promise<Omit<StoredFile, "name" | "mime" | "size">>;
+}
+
 export type FileViewer = (element: HTMLElement, file: FileContext) => void | (() => void);
 
 // A channel in the workspace's readable folder on disk (desktop): content files by hash and generated text files, by
@@ -308,6 +433,7 @@ export interface DiskChange {
 }
 
 export interface DiskApplyContext extends DiskContext {
+  workspaceId: string;
   api(plugin: string): PluginClient;
   // After the change is in the data: the file on disk is what the app wrote there (content is found there from now
   // on). `moveTo` (a path in the channel folder) moves it first, e.g. to "name (conflict).ext". False when the file
@@ -403,6 +529,7 @@ export interface ClientPlugin {
   viewers?: Record<string, FileViewer>;         // by viewer id
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
+  share?: Record<string, ShareTarget>;          // by channel type id
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;
@@ -447,7 +574,7 @@ export type PluginSetting = {
 //   web            search the web and read public pages (desktop app only)
 //   voice          join a voice channel as a member of the call and send sound and picture there
 // Reading and writing chat in the channels it can see, and sending messages, need no permission.
-export type BotPermission = `read:${string}` | `write:${string}` | "memory" | "presence" | "spawn" | "web" | "voice";
+export type BotPermission = `read:${string}` | `write:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
 
 export interface BotAttachment { name: string; mime: string; url: string; thumb: string | null }
 export interface BotMessage { id: number; channelId: number; threadId: number | null; authorId: number; body: string; createdAt: string; attachments?: BotAttachment[] }

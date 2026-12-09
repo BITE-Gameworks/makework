@@ -1,11 +1,13 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
+import ShortcutsButton from "../../ShortcutsButton";
+import { codeKeymap } from "./keys";
 import { createStore } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
-import { contentBlob, refHash } from "../../../core/content";
+import { contentBlob } from "../../../core/content";
 import { desktop, desktopError } from "../../../core/desktop";
 import { safeName } from "../../../core/fileNames";
-import { prepareUpload } from "../../../core/files";
 import { historyKeys } from "../../../core/history";
 import { copyLink } from "../../../core/links";
 import { fromBase64, openLiveText, toBase64 } from "../../../core/liveText";
@@ -26,14 +28,14 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import NewFileForm from "../NewFileForm";
 import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
-import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, setLanguage, type CodeFile } from "./data";
+import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
 import { suggest } from "./ai";
 import { attachServer, createEditor, languageOf, languages, problemsOf, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel, { type Hit } from "./FindPanel";
 import { fileUri, startLsp, type LspDiagnostic, type LspSession } from "./lsp";
 import ProblemsPanel from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
-import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, type RunConfig } from "./runs";
+import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
 import { codeSetting, serverFor, serverLanguages } from "./settings";
 import TerminalPanel from "./TerminalPanel";
 import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
@@ -261,9 +263,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     const text = live.ytext.toString();
     setDirty(file.id, false);
     try {
-      const blob = new Blob([text], { type: "text/plain" });
-      const upload = await prepareUpload(new File([blob], file.name, { type: "text/plain" }), { workspaceId: ctx.workspace.id });
-      await api.call("set-content", { file_id: file.id, hash: upload.url, size: blob.size });
+      await saveTextCopy(api, file.id, file.name, text, ctx.workspace.id);
     } catch (e) {
       setDirty(file.id, true);
       fail(e);
@@ -335,12 +335,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   // The run folder: a copy of the channel's files on this computer (the open file with its newest text), written
   // again shortly after the file list changes, and right before a Run.
   const syncFolder = async () => {
-    const entries = files.value.filter((file) => file.kind === "file").map((file) => {
-      const path = segmentsOf(file);
-      if (current?.file.id === file.id) return { path, text: current.live.ytext.toString() };
-      const hash = refHash(file.hash);
-      return hash ? { path, hash } : { path, text: "" };
-    });
+    const entries = runFolderEntries(files.value, (file) => (current?.file.id === file.id ? current.live.ytext.toString() : undefined));
     const result = await desktop!.code!.sync(ctx.workspace.id, ctx.channel.id, entries);
     setFolder(result.folder);
     return result;
@@ -634,9 +629,14 @@ export default function CodeView(props: { context: ChannelContext }) {
   )));
   const undoKeys = historyKeys(ctx.history, fail);
   const keys = (event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+    if (codeKeymap.is(event, "find")) {
       event.preventDefault();
       toggleFind();
+    } else if (renameKeymap.is(event, "rename")) {
+      const target = event.target as HTMLElement;
+      if (target.closest(".monaco-editor, input, textarea") || !selected() || !canEdit()) return;
+      event.preventDefault();
+      setRenaming(selected()!.id);
     } else undoKeys(event);
   };
 
@@ -720,8 +720,7 @@ export default function CodeView(props: { context: ChannelContext }) {
           { label: "Import files...", icon: "upload", action: () => pickImport(null, false) },
           { label: "Import a folder...", icon: "folder-upload", action: () => pickImport(null, true) },
         ] as MenuEntry[])}><Icon name="upload" /></button>
-        <button class="icon-button" classList={{ on: findOpen() }} title="Find in files (Ctrl+Shift+F)" aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
-        <HistoryControls history={ctx.history} onError={fail} />
+        <button class="icon-button" classList={{ on: findOpen() }} title={`Find in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")})`} aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
       </div>
       <input ref={filePicker} type="file" multiple hidden onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
       <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: "" }} onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
@@ -766,6 +765,7 @@ export default function CodeView(props: { context: ChannelContext }) {
           <button class="icon-button" classList={{ on: panelShown(place) }} title="Terminal" aria-label="Terminal" onClick={toggleTerminal}><Icon name="terminal" /></button>
         </div>
       </Show>
+      <div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div>
       </div>
       <ConfirmPrompt open={confirming() !== null} confirmLabel="Run"
         question={confirming() ? `${ctx.users.get(confirming()!.updatedBy).displayName} set "${confirming()!.name}" to run: ${confirming()!.command}  Run it on this computer?` : ""}
@@ -800,6 +800,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>
         <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
+        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} inBar />
       </div>
     </main>
     <DropHint show={fileDrop.over() && canEdit()} label="Drop files, folders or a .zip to add them" />

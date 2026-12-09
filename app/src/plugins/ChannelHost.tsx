@@ -12,16 +12,24 @@ import { account } from "../core/account";
 import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../core/ui";
 import GenericView from "./GenericView";
 import {
-  channelViewFor, comparePluginVersions, installPlugin, isEnabled, pluginAsset, pluginOfType, pluginPackage, setEnabled, updatePlugin,
+  channelViewFor, comparePluginVersions, installPlugin, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
+  updatePlugin,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
-import { updateWorkspacePlugin } from "./workspace";
+import { updateWorkspacePluginFromDevice } from "./workspace";
 import { can } from "../core/roles";
 import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
-import { linkUrl, openLink } from "../core/links";
+import { linkUrl, openLink, searchLinks } from "../core/links";
+import Markdown from "../markdown/Markdown";
+import { mountEditor } from "./mountEditor";
+import { webPages } from "./webPages";
+import { share } from "../core/share";
+import { mountWeb } from "./hostWeb";
+import { exportImage } from "../core/exportImage";
+import { channelFiles } from "./channelFiles";
 import { openContextMenu } from "../ui/contextMenu";
 import { userMenu } from "../shell/userMenu";
 import { playSound } from "../theme/sounds";
@@ -37,12 +45,15 @@ import { parseDeclared } from "../system/declared";
 import ForgottenChannel from "../shell/ForgottenChannel";
 import { contentHosting } from "../p2p/nodes";
 import type { ChannelContext, ChannelView } from "./types";
+import Reactions, { type ReactionSummary } from "../ui/Reactions";
 
 type Remote = { kind: "sandbox"; html: string } | { kind: "generic"; info: PluginInfo } | { kind: "none" };
 type WorkspacePlugin = { id: string; version: string; package: string; manifest: string; status: string };
 
 // `active` is false while the kept view holding this channel is hidden: its presence and cursor are taken back,
 // its side panels closed and its API client quiet (plugins/live.ts) until it shows again.
+
+
 export default function ChannelHost(props: { workspaceId: string; channel: Channel; fallback: JSX.Element; active?: boolean }) {
   const active = () => props.active ?? true;
   const api = () => workspaceApi(props.workspaceId);
@@ -140,6 +151,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     };
   };
 
+  const files = channelFiles(props.workspaceId, props.channel.id);
+
   const context = (): ChannelContext => {
     const workspace = { id: props.workspaceId, name: workspaces.byId[props.workspaceId]?.info.name ?? props.workspaceId };
     return {
@@ -159,12 +172,36 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     isSidePanelOpen: (key) => sidePanelShowing(panelKey(key)),
     closeSidePanel: () => setSidePanel(null),
     openFile,
+    files,
     target: () => {
       const here = current();
       return here?.workspaceId === props.workspaceId && here.channelId === props.channel.id ? here.target ?? null : null;
     },
     linkTo: (target) => linkUrl({ workspaceId: props.workspaceId, channelId: props.channel.id, target }),
+    searchLinks: (query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly),
+    web: (element, options) => mountWeb(element, {
+      workspaceId: props.workspaceId, channelId: props.channel.id,
+      openSidePanel: (...a) => context().openSidePanel(...a), toggleSidePanel: (...a) => context().toggleSidePanel(...a),
+      isSidePanelOpen: (key) => context().isSidePanelOpen(key),
+    }, options),
+    markdown: (element, options) => {
+      const [source, setSource] = createSignal("");
+      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} />, element);
+      return { set: setSource, dispose };
+    },
+    editor: (element, options) => mountEditor(element, props.workspaceId, options),
+    webPages,
+    share: (item) => share(props.workspaceId, item),
+    reactions: (element, options) => {
+      const [shown, setShown] = createSignal<ReactionSummary[]>([]);
+      const dispose = render(() => (
+        <Reactions reactions={shown()} me={myId(props.workspaceId)} nameOf={(id) => member(props.workspaceId, id).displayName}
+          workspaceId={props.workspaceId} placement={options.placement} onToggle={(code) => options.onToggle(code)} />
+      ), element);
+      return { set: setShown, dispose };
+    },
     openLink: (url) => void openLink(url),
+    exportImage,
     openContextMenu,
     openUserMenu: (event, userId) => openContextMenu(event, userMenu(props.workspaceId, userId)),
     playSound,
@@ -284,16 +321,24 @@ function PluginError(props: { name: string; error: unknown }) {
   );
 }
 
-// What to do about the channel's plugin before showing it: a disabled plugin can be turned back on, and a plugin
-// no one here installed, or installed in another version, can be matched to the workspace's stored package.
+// What to do about the channel's plugin before showing it: a disabled plugin can be turned back on, a plugin no one
+// here installed, or installed in another version, can be matched to the workspace's stored package, and a built-in
+// newer than the workspace's copy can be shared with it ("behind").
 function ChannelPluginNote(props: { workspaceId: string; channel: Channel; workspacePlugin?: WorkspacePlugin }) {
   const found = () => pluginOfType(props.channel.type);
-  const mode = (): "install" | "update" | "newer" | undefined => {
+  const mode = (): "install" | "update" | "newer" | "behind" | undefined => {
     const wanted = props.workspacePlugin;
     const have = found();
     if (wanted?.status !== "enabled") return undefined;
     if (!have) return "install";
-    if (have.origin !== "installed") return undefined;
+    if (have.origin !== "installed") {
+      if (!sharesWithWorkspace(have) || have.plugin.manifest.id !== wanted.id) return undefined;
+      try {
+        return comparePluginVersions(have.plugin.manifest.version, wanted.version) > 0 ? "behind" : undefined;
+      } catch {
+        return undefined;
+      }
+    }
     try {
       const order = comparePluginVersions(have.plugin.manifest.version, wanted.version);
       return order < 0 ? "update" : order > 0 ? "newer" : undefined;
@@ -317,7 +362,7 @@ function InstallFromWorkspace(props: {
   channel: Channel;
   workspacePlugin: WorkspacePlugin;
   found?: ReturnType<typeof pluginOfType>;
-  mode: "install" | "update" | "newer";
+  mode: "install" | "update" | "newer" | "behind";
 }) {
   const [info, setInfo] = createSignal<{ name: string; author: string; bytes: Uint8Array } | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -360,13 +405,11 @@ function InstallFromWorkspace(props: {
     setBusy(true);
     setFailed("");
     try {
-      const bytes = await pluginPackage(props.workspacePlugin.id);
-      if (!bytes) throw new Error("This device doesn't have the plugin package.");
-      await updateWorkspacePlugin(props.workspaceId, {
+      await updateWorkspacePluginFromDevice(props.workspaceId, {
         plugin_id: props.workspacePlugin.id,
         version: props.workspacePlugin.version,
         manifest: props.workspacePlugin.manifest,
-      }, bytes);
+      });
     } catch (e) {
       setFailed(e instanceof Error ? e.message : userMessage(e));
     } finally {
@@ -376,22 +419,36 @@ function InstallFromWorkspace(props: {
 
   return (
     <>
-      <div class="channel-plugin-banner">
-        <span>{props.mode === "install"
-          ? `Install plugin "${props.workspacePlugin.id}" from this workspace?`
-          : props.mode === "update"
-            ? `Update plugin "${name()}" to ${props.workspacePlugin.version} from this workspace?`
-            : `This workspace uses "${name()}" ${props.workspacePlugin.version}; you have ${localVersion()}.`}</span>
-        <button class="mw-button mw-box" disabled={busy()} onClick={() => void begin()}>
-          {busy() ? "Working..." : props.mode === "newer" ? `Use ${props.workspacePlugin.version}` : action()}
-        </button>
-        <Show when={props.mode === "newer" && can(props.workspaceId, "manage_plugins")}>
-          <button class="mw-button mw-box" disabled={busy()} onClick={() => void share()}>
-            Update workspace to {localVersion()}
+      <Show when={props.mode === "behind"}>
+        <div class="channel-plugin-banner">
+          <span>This workspace has "{name()}" {props.workspacePlugin.version}; this app has {localVersion()}, which some features need.</span>
+          <Show when={can(props.workspaceId, "manage_plugins")}
+            fallback={<span class="muted">A member with Manage plugins permission can update it.</span>}>
+            <button class="mw-button mw-box" disabled={busy()} onClick={() => void share()}>
+              {busy() ? "Working..." : `Update workspace to ${localVersion()}`}
+            </button>
+          </Show>
+          <Show when={failed()}><span class="warning">{failed()}</span></Show>
+        </div>
+      </Show>
+      <Show when={props.mode !== "behind"}>
+        <div class="channel-plugin-banner">
+          <span>{props.mode === "install"
+            ? `Install plugin "${props.workspacePlugin.id}" from this workspace?`
+            : props.mode === "update"
+              ? `Update plugin "${name()}" to ${props.workspacePlugin.version} from this workspace?`
+              : `This workspace uses "${name()}" ${props.workspacePlugin.version}; you have ${localVersion()}.`}</span>
+          <button class="mw-button mw-box" disabled={busy()} onClick={() => void begin()}>
+            {busy() ? "Working..." : props.mode === "newer" ? `Use ${props.workspacePlugin.version}` : action()}
           </button>
-        </Show>
-        <Show when={failed()}><span class="warning">{failed()}</span></Show>
-      </div>
+          <Show when={props.mode === "newer" && can(props.workspaceId, "manage_plugins")}>
+            <button class="mw-button mw-box" disabled={busy()} onClick={() => void share()}>
+              Update workspace to {localVersion()}
+            </button>
+          </Show>
+          <Show when={failed()}><span class="warning">{failed()}</span></Show>
+        </div>
+      </Show>
       <Show when={info()}>
         {(i) => (
           <ConfirmPrompt

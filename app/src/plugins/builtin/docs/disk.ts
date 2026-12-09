@@ -3,8 +3,8 @@
 // text like typing; new .md files become pages, moved or renamed ones move or rename their page.
 import { decodeEmoji } from "../../../markdown/emoji";
 import { suffixedName, withExtension } from "../../../core/fileNames";
-import { parseLink } from "../../../core/links";
-import { livingRows, sha256Text, treePaths } from "../../../p2p/diskView";
+import { parseLink } from "../../../core/linkText";
+import { livingRows, sha256Text, treePaths } from "../../diskKit";
 import type { JsonRow } from "../../../system/data";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
 import { openPageText } from "./collab";
@@ -89,7 +89,7 @@ export const docsDisk: DiskLayout = {
         const found = byFolder.get(key(folder.slice(0, i)));
         if (found) parent = found.id;
         else {
-          const id: number = await addPage(api, channelId, parent, folder[i - 1]);
+          const id: number = await addPage(api, null, channelId, parent, folder[i - 1]);
           byFolder.set(key(folder.slice(0, i)), { id, parent_id: parent });
           parent = id;
         }
@@ -97,7 +97,7 @@ export const docsDisk: DiskLayout = {
       return parent;
     };
     const setText = async (page: JsonRow, next: string) => {
-      const text = openPageText(api, page.id, async () => decodeEmoji(String(page.body ?? "")), {
+      const text = openPageText(api, null, page.id, async () => decodeEmoji(String(page.body ?? "")), {
         caretOf: () => undefined, onError: (e) => { throw e; },
       });
       await text.ready;
@@ -112,21 +112,21 @@ export const docsDisk: DiskLayout = {
         const next = fromDisk(change.text);
         const page = byFile.get(key(change.kind === "moved" ? change.from! : change.path));
         if (!page) {
-          await addPage(api, channelId, await parentOf(change.path.slice(0, -1)), titleOf(change.path), next);
+          await addPage(api, null, channelId, await parentOf(change.path.slice(0, -1)), titleOf(change.path), next);
         } else if (change.kind === "moved") {
           const parent = await parentOf(change.path.slice(0, -1));
           if (parent !== (page.parent_id ?? null)) {
             const z = Math.max(0, ...pages.filter((p) => (p.parent_id ?? null) === parent).map((p) => Number(p.z))) + 1;
             await movePage(api, page.id, parent, z);
           }
-          if (titleOf(change.path) !== titleOf(change.from!)) await updatePage(api, page.id, { title: titleOf(change.path) });
+          if (titleOf(change.path) !== titleOf(change.from!)) await updatePage(api, null, page.id, { title: titleOf(change.path) });
         } else if (next !== fromDisk(texts.get(page.id)!)) {
           const unchangedInApp = !change.base || change.base === `text:${await sha256Text(texts.get(page.id)!)}`;
           if (unchangedInApp) await setText(page, next);
           else {
             // Edited in the app too since it was written here: the disk version becomes a page of its own.
             const title = suffixedName(decodeEmoji(String(page.title || "Untitled")), "conflict");
-            const id = await addPage(api, channelId, page.parent_id == null ? null : Number(page.parent_id), title, next);
+            const id = await addPage(api, null, channelId, page.parent_id == null ? null : Number(page.parent_id), title, next);
             const folder = change.path.slice(0, -1);
             await context.adopt(change, [...folder, `${context.name(folder, `row:${id}`, title)}.md`], true);
             continue;

@@ -1,5 +1,5 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
-import { searchLinks, type SearchHit } from "../core/links";
+import type { SearchHit } from "../plugins/types";
 import { Icon } from "../theme/icons";
 import { focusWhenShown } from "../ui/focus";
 
@@ -8,20 +8,25 @@ export type Pick = { url: string; title: string; external?: boolean; embed?: boo
 const looksLikeUrl = (text: string) => /^(https?:\/\/|mailto:)\S+$/.test(text.trim());
 
 // Finds channels and objects to link, or takes a web address. With `query` it follows the text typed
-// after # in the editor; without, it has its own search box.
+// after # (or $, for exports only) in the editor; without, it has its own search box. Tab completes the word being
+// typed to the chosen name, so "des" Tab "/lay" Tab reads "design/layer"; Enter links.
 export default function LinkPicker(props: {
-  workspaceId: string;
+  // Matches for what was typed (ChannelContext.searchLinks, or core/links searchLinks).
+  search: (query: string, exportsOnly: boolean) => Promise<SearchHit[]>;
   at: { x: number; top: number; bottom: number };
   query?: string;
+  exportsOnly?: boolean;
   onPick: (pick: Pick) => void;
   onClose: () => void;
+  // Replaces the typed query, for Tab.
+  onComplete?: (query: string) => void;
   // Lets the editor drive the list with its own arrow keys while the caret stays in the text.
   keys?: (handler: (e: KeyboardEvent) => boolean) => void;
 }) {
   const [own, setOwn] = createSignal("");
   // A memo, so the editor re-checking the same text (it does on every arrow key) doesn't reset the selection.
   const query = createMemo(() => props.query ?? own());
-  const [hits] = createResource(query, (q) => (looksLikeUrl(q) ? Promise.resolve([] as SearchHit[]) : searchLinks(props.workspaceId, q)));
+  const [hits] = createResource(query, (q) => (looksLikeUrl(q) ? Promise.resolve([] as SearchHit[]) : props.search(q, !!props.exportsOnly)));
   const [index, setIndex] = createSignal(0);
   createEffect(on(query, () => setIndex(0)));
 
@@ -29,14 +34,36 @@ export default function LinkPicker(props: {
     ? [{ url: query().trim(), title: query().trim(), external: true }]
     : (hits.latest ?? []).map((h) => ({ url: h.url, title: h.title, embed: h.kind === "export" }));
 
+  const setQuery = (text: string) => (props.query === undefined ? setOwn(text) : props.onComplete?.(text));
+  // The query with its last word (after the last /) completed to the hit's name; a channel already complete gets a /.
+  const completed = (hit: SearchHit): string | null => {
+    const q = query();
+    const prefix = q.slice(0, q.lastIndexOf("/") + 1);
+    if (/\s/.test(hit.title)) return null;
+    const text = prefix + hit.title;
+    return text === q && hit.kind === "channel" ? `${text}/` : text;
+  };
+  const choose = (hit: SearchHit) => {
+    // With exports only, a channel narrows the search instead of being linked.
+    if (props.exportsOnly && hit.kind === "channel") setQuery(`${hit.title}/`);
+    else props.onPick({ url: hit.url, title: hit.title, embed: hit.kind === "export" });
+  };
+
   const onKey = (e: KeyboardEvent): boolean => {
     const count = options().length;
+    const hit = looksLikeUrl(query()) ? null : hits.latest?.[index()];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (count) setIndex((index() + (e.key === "ArrowDown" ? 1 : -1) + count) % count);
-    } else if (e.key === "Enter" || e.key === "Tab") {
+    } else if (e.key === "Tab" && !e.shiftKey && hit) {
+      // A name with spaces can't be typed into the query, so it is linked instead.
+      const text = completed(hit);
+      if (text === null) choose(hit);
+      else if (text !== query()) setQuery(text);
+    } else if (e.key === "Enter") {
       const pick = options()[index()];
       if (!pick) return false;
-      props.onPick(pick);
+      if (hit) choose(hit);
+      else props.onPick(pick);
     } else if (e.key === "Escape") props.onClose();
     else return false;
     e.preventDefault();
@@ -62,7 +89,7 @@ export default function LinkPicker(props: {
         <For each={looksLikeUrl(query()) ? [] : hits.latest ?? []}>
           {(hit, i) => (
             <li role="option" aria-selected={i() === index()} classList={{ selected: i() === index() }}
-              onMouseEnter={() => setIndex(i())} onClick={() => props.onPick({ url: hit.url, title: hit.title, embed: hit.kind === "export" })}>
+              onMouseEnter={() => setIndex(i())} onClick={() => choose(hit)}>
               <Icon name={hit.icon} />
               <span class="mw-link-picker-title">{hit.title}</span>
               <span class="mw-link-picker-where">{hit.kind === "channel" || hit.kind === "export" ? hit.detail : hit.where}</span>

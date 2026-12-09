@@ -296,29 +296,6 @@
     repeating-conic-gradient(var(--mw-text-disabled) 0 25%, transparent 0 50%) 0 0 / 8px 8px;
 }
 
-.design-shortcuts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 0;
-  padding: var(--mw-margin);
-  overflow-x: hidden;
-  overflow-y: auto;
-  color: var(--mw-text-muted);
-}
-
-.design-shortcuts dt {
-  color: var(--mw-text);
-  font-family: var(--mw-font-code);
-  font-size: 0.9em;
-  white-space: nowrap;
-}
-
-.design-shortcuts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .design-stack {
   display: flex;
   flex-direction: column;
@@ -541,6 +518,19 @@
   overflow: hidden;
 }
 
+/* An atlas's layers are copies: picking them picks the atlas. */
+.design-atlas,
+.design-atlas-sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.design-atlas-sprite {
+  transform-origin: 0 0;
+}
+
 /* Strokes sit above the content, and may reach outside the box. */
 .design-filter {
   position: absolute;
@@ -629,6 +619,10 @@
   border-radius: inherit;
   object-fit: cover;
   pointer-events: none;
+}
+
+.design-image.whole {
+  object-fit: contain;
 }
 
 .design-image.ghost {
@@ -868,17 +862,6 @@
   opacity: 1;
 }
 
-.design-help {
-  position: absolute;
-  right: calc(var(--mw-margin) / 2);
-  bottom: calc(var(--mw-margin) / 2);
-  background: var(--mw-dark);
-}
-
-.design-help.on {
-  color: var(--mw-accent);
-}
-
 .design-uploads {
   position: absolute;
   right: 8px;
@@ -897,82 +880,6 @@
   color: var(--mw-text-muted);
   transform: translateX(-50%);
   pointer-events: none;
-}
-
-/* Icons panel: search, set filter, and a grid of results to click or drag onto the canvas. */
-.design-icons {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--mw-margin) / 2);
-  min-height: 0;
-  height: 100%;
-}
-
-.design-icons p {
-  margin: 0;
-}
-
-/* The channel bar's search box stretches along its row; here the row is a column. */
-.design-icons .channel-search {
-  flex: none;
-}
-
-.design-icon-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-  gap: 4px;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.design-icon-result {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  background: var(--mw-dark);
-  border: var(--mw-border-width) solid transparent;
-  color: var(--mw-text);
-  cursor: grab;
-}
-
-.design-icon-result:hover:not(:disabled) {
-  border-color: var(--mw-accent);
-}
-
-.design-icon-mask,
-.design-icon-image {
-  width: 24px;
-  height: 24px;
-}
-
-.design-icon-mask {
-  background-color: currentColor;
-  mask: var(--icon) center / contain no-repeat;
-}
-
-.design-icon-image {
-  background: center / contain no-repeat;
-}
-
-/* Under the results: each icon set shown, with its license. */
-.design-icon-licenses {
-  flex: none;
-  max-height: 30%;
-  overflow-y: auto;
-  font-size: 0.85em;
-}
-
-.design-icon-licenses ul {
-  margin: 4px 0 6px;
-  padding: 0;
-  list-style: none;
-}
-
-.design-icon-licenses li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--mw-text-muted);
 }
 
 /* What the pen and point editing can do, over the top of the canvas. */
@@ -1316,4 +1223,27 @@ button.design-component-name:hover {
 
 .design-gradient-stop.on {
   border-color: var(--mw-accent);
+}
+
+/* Atlases and animations */
+
+.design-atlas-sources {
+  margin-top: 4px;
+}
+
+.design-animation-preview {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.design-animation-frame {
+  max-width: calc(100% - 32px);
+  max-height: 160px;
+  image-rendering: pixelated;
+}
+
+.design-animation-frame.hidden {
+  display: none;
 }

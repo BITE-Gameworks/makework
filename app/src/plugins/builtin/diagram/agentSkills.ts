@@ -1,7 +1,7 @@
 // Agent skills of diagram channels.
 import { findChannel } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
-import { addEdges, addShapes, defaultEdgeStyle } from "./data";
+import { addEdges, addPage, addShapes, defaultEdgeStyle } from "./data";
 import { presets } from "./ends";
 import { toEdge, toPage, toRow, toShape } from "./model";
 import { renderDiagram } from "./render";
@@ -15,7 +15,7 @@ async function page(context: BotContext, channelId: number, create: boolean): Pr
   const pages = (await context.read("diagram", "diagram_pages", { channel_id: channelId })).sort((a, b) => Number(a.z) - Number(b.z));
   if (pages[0]) return Number(pages[0].id);
   if (!create) return null;
-  return (await context.write("diagram").call<{ id: number }>("add-page", { channel_id: channelId, name: "Page 1" })).id;
+  return (await addPage(context.write("diagram"), channelId, "Page 1")).id;
 }
 
 export const diagramSkills: AgentSkill[] = [{

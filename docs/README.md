@@ -1,10 +1,10 @@
 # MakeWork documentation
 
 MakeWork is an extensible communication and collaboration app. People meet in **workspaces** with channels of many
-kinds: chat, voice and video calls, files, tasks, sheets, docs, designs, diagrams, code, version control and a shared
-browser. Like Discord, one app connects to many independent workspaces, but no workspace has a server: members keep
-the workspace's data themselves as a log of signed changes and sync it peer to peer. Optional **nodes** (always-on
-headless members) keep files and serve large calls.
+kinds: chat, voice and video calls, files, tasks, sheets, objects (game data, characters, places), docs, designs,
+diagrams, code, version control and a shared browser. Like Discord, one app connects to many independent workspaces,
+but no workspace has a server: members keep the workspace's data themselves as a log of signed changes and sync it
+peer to peer. Optional **nodes** (always-on headless members) keep files and serve large calls.
 
 | Document | What it covers |
 |---|---|

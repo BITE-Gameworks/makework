@@ -7,6 +7,8 @@ paths.
 
 - Installed builds use `~/.config/makework` (`%APPDATA%\makework`), dev runs `makework-dev`, test instances their
   `--user-data-dir`. One running copy per profile (`requestSingleInstanceLock`): a second start focuses the first.
+  The Flatpak has its own profile (see Linux), so moving between it and the AppImage or a package starts from another
+  profile: other sign-ins, and other channel folders (git channels offer the copies they find, see Git working copies).
 - Electron's `app.isPackaged` is true for any executable not named electron(.exe), so the main process asks
   `installed` (`electron/installed.js`) instead; lint rule `is-packaged`.
 - Vite only reloads the page; the main process and preload load at start. `dev:desktop` restarts Electron when
@@ -33,6 +35,13 @@ paths.
   with git's plain checkout so a repository's own `update` command never runs) and puts each one that is on no branch
   on its branch, made at its commit or switched to only when it is at that commit, so no file changes. Opening a
   channel and importing do it; the background watch only reads.
+- A channel without a working copy here, or whose folder is gone, gets the copies of its repository already on this
+  computer (decision 0057): `git:local-copies` looks at the folders in `git-folders.json` and the plain folders directly
+  in `~/MakeWork/Repositories`, and returns each repository's top folder with its origin; the page matches the origin.
+  A found folder joins `git-folders.json` only when the user chooses it (`git:use-copy`, which checks it is one of
+  those again). Each channel's folder here is in the page's storage (`mw.git.folder.<workspace>:<channel>`).
+- A picked folder that is gone (moved, deleted, a drive not connected) is refused as such before git runs: git itself
+  fails the same way for a missing working folder as for a missing git.
 
 ## The workspace console
 
@@ -58,7 +67,10 @@ paths.
 - `dev:desktop` runs with `--no-sandbox` because Ubuntu's AppArmor blocks the sandbox for the unpackaged binary; the deb
   ships an AppArmor profile.
 - Screen share sound: `electron/shareAudio.js` makes a PipeWire virtual source while sharing and links every other
-  app's output into it, so the call itself isn't recorded. Without PipeWire the share has no sound.
+  app's output into it, so the call itself isn't recorded. Without PipeWire sharing sound fails with a message. The
+  Flatpak needs `xdg-run/pipewire-0` for `pw-dump` and `pw-link` (`pactl` alone makes a source nothing is linked to);
+  they run as a "Manager" client, which WirePlumber lets link other apps' streams. Sandboxed apps report process ids
+  from inside their sandbox, so inside Flatpak the app's own playback is told by its app id, not its process ids.
 - Flatpak: `FLATPAK_ID` is set inside; its profile is under `~/.var/app/com.makework.app/`. The runtime has no git, so
   the bundle builds git itself (`build.flatpak` in `package.json`). Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.
@@ -77,6 +89,15 @@ paths.
 
 - Ad-hoc signed (`identity: "-"`, Apple Silicon needs a signature) without the hardened runtime; the microphone and
   camera usage texts are in `extendInfo`.
+
+## Updates
+
+- `core/updates.ts` asks the main process for the version the download page offers (`latest.json`) and shows a notice
+  and a button in Settings > About. Where the copy can update itself (`electron/update.js`: the Windows installer, an
+  AppImage, a deb or rpm install) the button downloads that release's file from GitHub, checks its SHA-256 against
+  the digest GitHub lists, installs it and restarts. The Windows installer runs silently once the app has quit and
+  starts the new version (`--force-run`); deb and rpm install through `pkexec`, which asks for the system password.
+  macOS (not notarized), Flatpak and dev runs open the download page instead.
 
 ## Graphics and power
 

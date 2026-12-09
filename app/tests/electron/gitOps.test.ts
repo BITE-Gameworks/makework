@@ -6,8 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, graph, listFiles, mergeBranch,
-  mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashDelete, stashList, stashPush, stashRestore, status, attachBranch, prepareSubmodules, submodules, switchBranch, withCredentials,
+  blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, findCopies, graph, listFiles, mergeBranch,
+  mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashConflicts, stashDelete, stashList, stashPush, stashResolved, stashRestore, status, attachBranch, prepareSubmodules, submodules, switchBranch, withCredentials,
   applyPatch, discardFiles, workingDiff,
 } from "../../electron/gitOps.js";
 import { pickedPatch } from "../../src/plugins/builtin/git/diff";
@@ -55,6 +55,21 @@ beforeEach(async () => {
 });
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("finding copies of a repository", () => {
+  it("lists repositories' top folders with their origin, each repository once", async () => {
+    const noOrigin = path.join(root, "no-origin");
+    sh(root, "init", "-q", noOrigin);
+    const plain = path.join(root, "plain");
+    fs.mkdirSync(plain);
+    const link = path.join(root, "link-to-a");
+    fs.symlinkSync(a, link);
+    write(a, "inside/x.txt", "x\n");
+    const found = await findCopies(git, [link, a, b, noOrigin, path.join(a, "inside"), plain, path.join(root, "missing")]);
+    // `a` is the repository the link reaches, so only the link's path is listed.
+    expect(found).toEqual([{ path: link, origin: remote }, { path: b, origin: remote }]);
+  });
+});
 
 describe("git safety: commits", () => {
   it("needs a message and chosen files, and commits only those", async () => {
@@ -629,13 +644,85 @@ describe("git safety: stashes", () => {
     write(a, "a.txt", "committed meanwhile\n");
     await commitAll(a, "Meanwhile");
     const committed = head(a);
-    expect(await stashRestore(git, a, sha)).toMatchObject({ ok: false, reason: "conflicts", files: ["a.txt"] });
+    expect(await stashRestore(git, a, sha)).toMatchObject({ ok: false, reason: "conflicts", sha, files: ["a.txt"] });
     expect(files(a)).toBe("");
     expect(read(a, "a.txt")).toBe("committed meanwhile\n");
     expect(fs.existsSync(path.join(a, "fresh.txt"))).toBe(false);
     expect(fs.existsSync(path.join(a, "staged.txt"))).toBe(false);
     expect(head(a)).toBe(committed);
     expect((await stashList(git, a)).map((s) => s.sha)).toEqual([sha]);
+  });
+
+  it("brings back a conflicting stash with the member's choices, keeping other changes, then drops it", async () => {
+    // Untrimmed, so each line keeps its leading status column.
+    const porcelain = (dir: string) => execFileSync("git", ["status", "--porcelain=v1", "--untracked-files=all"], { cwd: dir, env, encoding: "utf8" })
+      .split("\n").filter(Boolean).sort();
+    write(a, "a.txt", "stashed version\n");
+    write(a, "b.txt", "b.txt line one\nline two\nstashed line\n");
+    write(a, "fresh.txt", "stashed new file\n");
+    write(a, "staged.txt", "new and staged\n");
+    sh(a, "add", "staged.txt");
+    const { sha } = (await stashPush(git, a, { message: "Half done" })) as { sha: string };
+    write(a, "a.txt", "committed meanwhile\n");
+    await commitAll(a, "Meanwhile");
+    const committed = head(a);
+    write(a, "c.txt", "unrelated work\n");
+    expect(await stashRestore(git, a, sha)).toMatchObject({ ok: false, reason: "conflicts", sha, files: ["a.txt"] });
+
+    const found = await stashConflicts(git, a, sha);
+    expect(found).toMatchObject({ into: "main", from: "stash", message: "Half done", receiving: committed, incoming: sha, unsupported: [] });
+    expect(found.files.map((f) => f.path)).toEqual(["a.txt"]);
+    expect(found.clean.sort()).toEqual(["b.txt", "staged.txt"]);
+    expect(await mergeFile(git, a, found.files[0])).toEqual({
+      base: { text: "a.txt line one\nline two\n" }, receiving: { text: "committed meanwhile\n" }, incoming: { text: "stashed version\n" },
+    });
+
+    expect(await stashResolved(git, a, { sha, receiving: found.receiving, files: [{ path: "a.txt", content: "both versions\n" }] }))
+      .toMatchObject({ ok: true, resolved: 1 });
+    expect(read(a, "a.txt")).toBe("both versions\n");
+    expect(read(a, "b.txt")).toBe("b.txt line one\nline two\nstashed line\n");
+    expect(read(a, "fresh.txt")).toBe("stashed new file\n");
+    expect(read(a, "c.txt")).toBe("unrelated work\n");
+    // As a clean restore leaves them: changes unstaged, the staged new file staged, the untracked one untracked.
+    expect(porcelain(a)).toEqual([" M a.txt", " M b.txt", " M c.txt", "?? fresh.txt", "A  staged.txt"]);
+    expect(head(a)).toBe(committed);
+    expect(await stashList(git, a)).toEqual([]);
+  });
+
+  it("refuses a resolved restore when the commit moved, the choices don't match or a file is in the way, keeping the stash", async () => {
+    write(a, "a.txt", "stashed version\n");
+    write(a, "fresh.txt", "stashed new file\n");
+    const { sha } = (await stashPush(git, a)) as { sha: string };
+    write(a, "a.txt", "committed meanwhile\n");
+    await commitAll(a, "Meanwhile");
+    const found = await stashConflicts(git, a, sha);
+    const choice = [{ path: "a.txt", side: "incoming" as const }];
+    const resolve = (receiving: string, files: { path: string; side: "receiving" | "incoming" }[] = choice) =>
+      stashResolved(git, a, { sha, receiving, files });
+
+    expect(await resolve(found.receiving, [])).toEqual({ ok: false, reason: "changed" });
+    expect(await resolve(found.receiving, [...choice, { path: "b.txt", side: "incoming" }])).toEqual({ ok: false, reason: "changed" });
+    write(a, "fresh.txt", "mine\n");
+    expect(await resolve(found.receiving)).toMatchObject({ ok: false, reason: "untracked", files: ["fresh.txt"] });
+    expect(read(a, "fresh.txt")).toBe("mine\n");
+    fs.rmSync(path.join(a, "fresh.txt"));
+    write(a, "a.txt", "uncommitted here\n");
+    expect(await resolve(found.receiving)).toMatchObject({ ok: false, reason: "uncommitted", files: ["a.txt"] });
+    expect(read(a, "a.txt")).toBe("uncommitted here\n");
+    sh(a, "restore", "a.txt");
+    write(a, "b.txt", "another commit\n");
+    await commitAll(a, "Another");
+    expect(await resolve(found.receiving)).toEqual({ ok: false, reason: "moved" });
+    expect(files(a)).toBe("");
+    expect((await stashList(git, a)).map((s) => s.sha)).toEqual([sha]);
+
+    // Read again for the new commit: the stash's whole version comes back.
+    const again = await stashConflicts(git, a, sha);
+    expect(await resolve(again.receiving)).toMatchObject({ ok: true, files: ["a.txt", "fresh.txt"], resolved: 1 });
+    expect(read(a, "a.txt")).toBe("stashed version\n");
+    expect(read(a, "fresh.txt")).toBe("stashed new file\n");
+    expect(await stashList(git, a)).toEqual([]);
+    await expect(resolve(again.receiving)).rejects.toThrow(/isn't here any more/);
   });
 
   it("picks stashes by commit id even after others were added, and deletes only the chosen one", async () => {
@@ -1046,15 +1133,16 @@ describe("git safety: the source", () => {
       "pop", "clear"];
     for (const option of forbidden) expect(source).not.toMatch(new RegExp(`\\[\\s*"${option}"|,\\s*"${option}"\\s*[,\\]]`));
     expect(source).not.toMatch(/"\+refs/);
-    // Stashes: only these subcommands, and dropping only in the two functions that check the stash's id first.
+    // Stashes: only these subcommands, and dropping only in the functions that check the stash's id first.
     const stashCommands = [...source.matchAll(/"stash",\s*"([\w-]+)"/g)].map((m) => m[1]);
     expect(stashCommands.length).toBeGreaterThan(0);
     for (const command of stashCommands) expect(["push", "list", "show", "apply", "drop"]).toContain(command);
     const drops = [...source.matchAll(/"stash",\s*"drop"/g)].map((m) => source.lastIndexOf("export async function", m.index));
-    expect(new Set(drops.map((i) => /function (\w+)/.exec(source.slice(i))![1]))).toEqual(new Set(["stashRestore", "stashDelete"]));
-    // Commits are made around the index only by a resolved merge, which checks everything first.
+    expect(new Set(drops.map((i) => /function (\w+)/.exec(source.slice(i))![1]))).toEqual(new Set(["stashRestore", "stashResolved", "stashDelete"]));
+    // Commits are made around the index only for a resolved merge or stash, which check everything first; a resolved
+    // stash's commit is only applied, never put on a branch.
     const commitTrees = [...source.matchAll(/"commit-tree"/g)].map((m) => source.lastIndexOf("export async function", m.index));
     expect(commitTrees.length).toBeGreaterThan(0);
-    expect(new Set(commitTrees.map((i) => /function (\w+)/.exec(source.slice(i))![1]))).toEqual(new Set(["mergeResolved"]));
+    expect(new Set(commitTrees.map((i) => /function (\w+)/.exec(source.slice(i))![1]))).toEqual(new Set(["mergeResolved", "stashResolved"]));
   });
 });

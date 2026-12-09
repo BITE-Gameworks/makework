@@ -47,3 +47,8 @@
   left: 38px;
   top: 22px;
 }
+
+/* Where the app draws cursors for a channel view (plugins/HostCursors.tsx): laid out as its contents. */
+.host-cursors {
+  display: contents;
+}

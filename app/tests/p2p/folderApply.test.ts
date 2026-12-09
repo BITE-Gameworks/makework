@@ -1,14 +1,22 @@
 // Changes made on disk, applied by the files and docs disk layouts through the real plugins.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
 import { diskChannels, livingRows, sha256Text } from "../../src/p2p/diskView";
+import { codeDisk } from "../../src/plugins/builtin/code/disk";
 import { docsDisk } from "../../src/plugins/builtin/docs/disk";
+import { addPage, updatePage } from "../../src/plugins/builtin/docs/data";
 import { filesDisk } from "../../src/plugins/builtin/files/disk";
 import type { DiskApplyContext, DiskChange, DiskLayout } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
+import { code } from "../../src/system/code";
 import { docs } from "../../src/system/docs";
 import { files } from "../../src/system/files";
+
+vi.mock("../../src/core/files", async (original) => ({
+  ...(await original<typeof import("../../src/core/files")>()),
+  prepareUpload: async (file: File) => ({ file, url: `mwc:${"c".repeat(64)}`, existed: false }),
+}));
 
 const h = (n: number) => n.toString(16).padStart(64, "0");
 
@@ -16,6 +24,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
   const backend = new MockBackend();
   backend.load(files);
   backend.load(docs);
+  backend.load(code);
   const client = new ApiClient(new MockTransport(backend, 0));
   const adopted: { path: string; moveTo?: string; text?: boolean }[] = [];
   const problems: string[] = [];
@@ -30,6 +39,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
     await found.layout.entries(found.context);
     const context: DiskApplyContext = {
       ...found.context,
+      workspaceId: "w1",
       api: (plugin) => client.plugin(plugin),
       adopt: async (change, moveTo, text) => {
         adopted.push({ path: change.path.join("/"), moveTo: moveTo?.join("/"), text });
@@ -71,6 +81,20 @@ describe("files changed on disk", () => {
     expect(t.problems).toEqual([]);
   });
 
+  it("saves a plain copy of a code file edited on disk, so the next pass writes the new text", async () => {
+    const t = setup("code", codeDisk);
+    const api = t.client.plugin("code");
+    const { id } = await api.call<{ id: number }>("add-file", { channel_id: 1, parent_id: null, name: "game.js", hash: `mwc:${h(1)}`, size: 44 });
+    await t.apply([{ kind: "changed", path: ["game.js"], hash: h(2), base: `text:${h(9)}`, text: "let score = 0;\n", size: 15, mtimeMs: 1 }]);
+    expect(t.rows("code", "code_files").find((f) => f.id === id)).toMatchObject({ hash: `mwc:${"c".repeat(64)}`, size: 15 });
+    expect(t.adopted).toEqual([{ path: "game.js", moveTo: undefined, text: true }]);
+
+    // A new text file is stored too, so runs and other members find its content.
+    await t.apply([{ kind: "added", path: ["assets", "sprites", "coin.svg"], hash: h(3), text: "<svg/>", size: 6, mtimeMs: 1 }]);
+    expect(t.rows("code", "code_files").find((f) => f.name === "coin.svg")).toMatchObject({ hash: `mwc:${"c".repeat(64)}`, size: 6 });
+    expect(t.problems).toEqual([]);
+  });
+
   it("takes a file reported again before it could be adopted as the same file, not a conflict", async () => {
     const t = setup("files", filesDisk);
     t.state.adoptOk = false;
@@ -106,7 +130,7 @@ describe("docs changed on disk", () => {
   it("merges an edited page, adds new pages under their folder's page, and renames moved ones", async () => {
     const t = setup("docs", docsDisk);
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: "Hello" });
+    const id = await addPage(api, null, 1, null, "Guide", "Hello");
     const written = "Hello";
     await t.apply([
       { kind: "changed", path: ["Guide.md"], text: "Hello there", base: `text:${await sha256Text(written)}`, size: 1, mtimeMs: 1 },
@@ -127,8 +151,8 @@ describe("docs changed on disk", () => {
   it("keeps a page edited on disk and in the app as a page of its own", async () => {
     const t = setup("docs", docsDisk);
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: "Hello" });
-    await api.call("update-page", { page_id: id, body: "Hello from the app" });
+    const id = await addPage(api, null, 1, null, "Guide", "Hello");
+    await updatePage(api, null, id, { body: "Hello from the app" });
     await t.apply([{ kind: "changed", path: ["Guide.md"], text: "Hello from disk", base: `text:${await sha256Text("Hello")}`, size: 1, mtimeMs: 1 }]);
     const pages = t.rows("docs", "docs_pages");
     expect(pages.find((p) => p.id === id)?.body).toBe("Hello from the app");
@@ -140,7 +164,7 @@ describe("docs changed on disk", () => {
     const url = "makework://work/5/export/7";
     const t = setup("docs", docsDisk, async () => ({ name: "star", blob: new Blob(["<svg/>"], { type: "image/svg+xml" }) }));
     const api = t.client.plugin("docs");
-    const { id } = await api.call<{ id: number }>("add-page", { channel_id: 1, title: "Guide", body: `![Star](${url})` });
+    const id = await addPage(api, null, 1, null, "Guide", `![Star](${url})`);
     const { layout, context } = await t.view();
     const written = (await layout.entries(context)).find((entry) => entry.path.join("/") === "Guide.md") as { text: string };
     expect(written.text).toBe("![Star](_assets/star.svg)");

@@ -1,0 +1,50 @@
+{
+  "id": "makework.paint",
+  "name": "Paint",
+  "version": "1.0.0",
+  "description": "Pictures to paint together: layers, textured brushes with pressure, palettes and pixel art.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "paint",
+    "tables": {
+      "makework_paint_files": {
+        "columns": {
+          "parent_id": "integer", "kind": "text", "name": "text", "width": "real", "height": "real", "scale": "real", "background": "text",
+          "pixel_art": "bool", "grid": "bool", "palette_id": "integer", "image": "text",
+          "author_id": "user", "created_at": "text", "updated_by": "user", "updated_at": "text", "deleted": "bool"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_paint_layers": {
+        "columns": {
+          "file_id": "integer", "name": "text", "z": "real", "visible": "bool", "opacity": "real", "blend": "text", "locked": "bool",
+          "alpha_lock": "bool", "hash": "text", "author_id": "user", "created_at": "text", "updated_at": "text", "deleted": "bool"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_paint_strokes": {
+        "columns": {
+          "file_id": "integer", "layer_id": "integer", "x": "integer", "y": "integer", "w": "integer", "h": "integer", "mode": "text",
+          "data": "text", "author_id": "user", "created_at": "text"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_paint_brushes": {
+        "columns": { "name": "text", "tip": "text", "settings": "text", "source": "text", "author_id": "user", "created_at": "text", "deleted": "bool" },
+        "channel": true,
+        "authored": "author_id",
+        "owned": true
+      },
+      "makework_paint_palettes": {
+        "columns": { "name": "text", "colors": "text", "author_id": "user", "created_at": "text", "deleted": "bool" },
+        "channel": true,
+        "authored": "author_id",
+        "owned": true
+      }
+    }
+  }
+}

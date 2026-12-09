@@ -6,6 +6,7 @@
 import { maxStripeMb, minStripeMb } from "../p2p/pieces";
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const contentRefPattern = /^mwc:[0-9a-f]{64}$/;
 
@@ -21,7 +22,7 @@ export type NodeStatus = (typeof nodeStatuses)[number];
 export const nodes: MockPlugin = {
   manifest: {
     name: "nodes",
-    version: "1.0.0",
+    version: appVersion,
     description: "Nodes that keep the workspace's files and serve them to members.",
     tables: [
       {

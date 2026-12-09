@@ -1,0 +1,45 @@
+{
+  "id": "tasks",
+  "name": "Tasks",
+  "version": "1.0.0",
+  "description": "Task boards with your own columns, tags, comments, reactions and drag and drop.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "tasks",
+    "tables": {
+      "tasks_columns": {
+        "columns": { "name": "text", "position": "integer", "is_done": "bool", "keep_done": "integer", "deleted": "bool" },
+        "channel": true
+      },
+      "tasks_tasks": {
+        "columns": {
+          "column_id": "integer", "title": "text", "notes": "text", "position": "integer", "assignee_id": "user",
+          "author_id": "user", "created_at": "time", "done_at": "time", "archived_at": "time", "deleted": "bool",
+          "kind": "text", "severity": "text", "status": "text", "updated_at": "time", "steps": "text"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "tasks_tags": {
+        "columns": { "name": "text", "color": "text", "deleted": "bool" },
+        "channel": true
+      },
+      "tasks_task_tags": { "columns": { "task_id": "integer", "tag_id": "integer" } },
+      "tasks_assignees": { "columns": { "task_id": "integer", "user_id": "user" } },
+      "tasks_comments": {
+        "columns": { "task_id": "integer", "author_id": "user", "body": "text", "created_at": "time", "edited_at": "time", "deleted": "bool" },
+        "authored": "author_id"
+      },
+      "tasks_reactions": {
+        "columns": { "task_id": "integer", "user_id": "user", "code": "text" },
+        "authored": "user_id"
+      },
+      "tasks_dependencies": { "columns": { "task_id": "integer", "depends_on_id": "integer" } },
+      "tasks_history": {
+        "columns": { "task_id": "integer", "actor_id": "user", "field": "text", "from_value": "text", "to_value": "text", "created_at": "time" },
+        "authored": "actor_id"
+      }
+    }
+  }
+}

@@ -6,12 +6,11 @@ import { artboard } from "../../src/system/artboard";
 import { chat } from "../../src/system/chat";
 import { files } from "../../src/system/files";
 import { git } from "../../src/system/git";
-import { tasks } from "../../src/system/tasks";
 import { MockTransport } from "../../src/mock/transport";
 
 function client(name: string) {
   const backend = new MockBackend();
-  for (const ext of [chat, files, tasks, artboard, git]) backend.load(ext);
+  for (const ext of [chat, files, artboard, git]) backend.load(ext);
   return new ApiClient(new MockTransport(backend, 0)).plugin(name);
 }
 
@@ -126,76 +125,6 @@ describe("mock plugins", () => {
     expect(await errorCode(api.call("import-commits", { channel_id: 1, commits: "nope" }))).toBe("invalid_request");
     await api.call("remove-repo", { channel_id: 1 });
     expect(await api.call("known-shas", { channel_id: 1 })).toEqual({ shas: "" });
-  });
-
-  it("tasks: columns, moves, tags, comments and reactions", async () => {
-    const api = client("tasks");
-    const { columns } = await api.call<{ columns: { id: number; name: string }[] }>("list-board", { channel_id: 1 });
-    expect(columns.map((c) => c.name)).toEqual(["To do", "Doing", "Done"]);
-    const [todo, , done] = columns.map((c) => c.id);
-    const add = async (title: string) => (await api.call<{ id: number }>("add-task", { channel_id: 1, title })).id;
-    const [a, b, c] = [await add("a"), await add("b"), await add("c")];
-    type Board = { columns: { id: number }[]; tasks: { id: number; title: string; column_id: number; done_at: string | null; tag_ids: number[]; comment_count: number }[] };
-    const board = () => api.call<Board>("list-board", { channel_id: 1 });
-    await api.call("move-task", { task_id: c, column_id: todo, before_id: a });
-    expect((await board()).tasks.map((t) => t.title)).toEqual(["c", "a", "b"]);
-    await api.call("move-task", { task_id: a, column_id: done });
-    expect((await board()).tasks.find((t) => t.id === a)?.done_at).not.toBeNull();
-    const { id: bug } = await api.call<{ id: number }>("add-tag", { channel_id: 1, name: "#Bug" });
-    expect(await errorCode(api.call("add-tag", { channel_id: 1, name: "bug" }))).toBe("invalid_request");
-    expect(await api.call("tag-task", { task_id: b, tag_id: bug })).toEqual({ added: true });
-    await api.call("add-comment", { task_id: b, body: "looks fine" });
-    await api.call("react", { task_id: b, code: "smile" });
-    const tb = (await board()).tasks.find((t) => t.id === b)!;
-    expect(tb).toMatchObject({ tag_ids: [bug], comment_count: 1 });
-    const { id: extra } = await api.call<{ id: number }>("add-comment", { task_id: b, body: "typo" });
-    await api.call("edit-comment", { comment_id: extra, body: "fixed" });
-    const comments = async () => (await api.call<{ rows: { id: number; body: string; edited_at: string | null }[] }>("list-comments", { task_id: b })).rows;
-    expect((await comments()).find((r) => r.id === extra)).toMatchObject({ body: "fixed", edited_at: expect.any(String) });
-    await api.call("remove-comment", { comment_id: extra });
-    expect((await comments()).map((r) => r.body)).toEqual(["looks fine"]);
-    expect((await board()).tasks.find((t) => t.id === b)).toMatchObject({ comment_count: 1 });
-    await api.call("remove-task", { task_id: c });
-    expect((await board()).tasks.map((t) => t.title)).toEqual(["b", "a"]);
-    await api.call("restore-task", { task_id: c });
-    expect((await board()).tasks.map((t) => t.title)).toEqual(["c", "b", "a"]);
-    await api.call("remove-tag", { tag_id: bug });
-    expect((await board()).tasks.find((t) => t.id === b)?.tag_ids).toEqual([]);
-    await api.call("restore-tag", { tag_id: bug });
-    expect((await board()).tasks.find((t) => t.id === b)?.tag_ids).toEqual([bug]);
-    await api.call("remove-column", { column_id: todo });
-    const after = await board();
-    expect(after.columns).toHaveLength(2);
-    expect(after.tasks.filter((t) => t.title !== "a").every((t) => t.column_id === after.columns[0].id)).toBe(true);
-  });
-
-  it("tasks: several assignees, and the old single assignee column", async () => {
-    const backend = new MockBackend();
-    backend.load(tasks);
-    const api = new ApiClient(new MockTransport(backend, 0)).plugin("tasks");
-    const add = async (title: string) => (await api.call<{ id: number }>("add-task", { channel_id: 1, title })).id;
-    const [a, old] = [await add("a"), await add("old")];
-    const assignees = async (id: number) =>
-      (await api.call<{ task: { assignee_ids: number[] } }>("get-task", { task_id: id })).task.assignee_ids;
-    const assign = (id: number, user: number, assigned: boolean) => api.call("assign-task", { task_id: id, user_id: user, assigned });
-
-    expect(await assign(a, 7, true)).toEqual({ changed: true });
-    expect(await assign(a, 7, true)).toEqual({ changed: false });
-    await assign(a, 8, true);
-    expect(await assignees(a)).toEqual([7, 8]);
-    await api.call("edit-task", { task_id: a, title: "renamed", notes: "" });
-    expect(await assignees(a)).toEqual([7, 8]);
-    await assign(a, 7, false);
-    expect(await assignees(a)).toEqual([8]);
-
-    // A task from before several assignees names one in assignee_id; it moves into a row on the next change.
-    backend.data("tasks").update("tasks_tasks", { assignee_id: 5 }, { id: old });
-    expect(await assignees(old)).toEqual([5]);
-    await assign(old, 6, true);
-    expect(await assignees(old)).toEqual([5, 6]);
-    expect(backend.data("tasks").select("tasks_tasks", { id: old })[0].assignee_id).toBeNull();
-    await assign(old, 5, false);
-    expect(await assignees(old)).toEqual([6]);
   });
 
   it("artboard: places and raises items", async () => {

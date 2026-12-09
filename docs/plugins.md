@@ -74,6 +74,10 @@ export default {
   change them. `data.type` selects the channel type and API plugin name for these tables; by default it is the first
   contributed channel type.
 
+  Besides `read`, `insert`, `update` and `delete`, declared tables take `batch`: a JSON list of changes made as one
+  commit (all or none), where `{ "$id": n }` in a value is the id the n-th change inserted. Apps from before it don't
+  have it and answer `no_handler`; make the changes one at a time there.
+
   When a plugin is added to a workspace, its resolved data manifest and package reference become part of that
   workspace's signed history. The registration is permanent (even after its last channel is deleted), so every
   member can replay the plugin's older table changes. Removing the installed client plugin only affects this device.
@@ -85,8 +89,26 @@ export default {
   not have it; MakeWork asks before installing and identifies the author.
 - **Workspace settings:** Settings > Plugins lists the workspace's registered data plugins and indicates whether
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
-  schema. That registration and package reference are immutable in signed history, so updating a local `.mwp` does
-  not change the schema already registered in a workspace.
+  schema. Updating the plugin in the workspace (a newer version) may add tables and columns, but never remove or
+  change them; rows from before it read null in the new columns. A plugin this device has in a newer version gets
+  an **Update to x.y.z** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
+  data; **Enable** or **Restore** brings it back.
+- **Versions:** an installed or workspace plugin's `version` decides updates (a newer one replaces it). Built-in
+  plugins use the app's version; one that ships a package keeps its own in `manifest.json` and raises it when the
+  package changes.
+- **Built-in plugins with a package:** a built-in channel type can keep its data like an installed plugin and
+  ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
+  `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
+  `import("virtual:mwp/<folder>")` builds the package with the app (`app/vite.packages.ts`). The first channel of
+  the type adds the plugin to the workspace, so apps without it built in install it from there. When the built-in
+  is newer than the workspace's copy, the app updates the workspace by itself when a member with Manage plugins
+  opens it (`keepBuiltInsCurrent` in `plugins/workspace.ts`), and its channels offer the update to such members
+  too; raise the version in `manifest.json` whenever its tables or package change. When the workspace's copy is
+  newer than the built-in and signed with MakeWork's key (`plugins/packageSignature.ts`), every member's app takes
+  it in the built-in's place without asking (`updateBuiltIn` in `plugins/registry.ts`); unsigned packages never
+  replace a built-in by themselves. Release builds sign the packages with the `MAKEWORK_PACKAGE_KEY` secret and
+  publish `package-signatures.json`, which the hosted web app's build attaches to its identical packages. Docs,
+  design, diagram, sheets and tasks keep their built-in tables this way (decision 0058).
 - **Channel types:** `id` is the name of the workspace plugin behind the channel. `icon` is an icon name
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a
@@ -107,11 +129,13 @@ export default {
   | `openSidePanel(title, mount)` | Opens the side panel; `mount(element)` works like a view and may return a cleanup. |
   | `closeSidePanel()` | |
   | `openFile(file)` | Opens a file in the best viewer. |
+  | `files` | Files kept in the channel's content (missing in sandboxed views): `upload(file, post)` stores a file and hands `post` its `{ url, name, mime, size, thumb }` to write into the plugin's rows; `src(url)` is a URL to show it (fetched when missing); `open(file)` opens it in the viewer. Members fetch what the channel's rows point at. |
   | `target()` | The object a followed link points at, `{ kind, id }`, or null. A new object each time a link is followed, so watch it and scroll to or open that object. |
   | `linkTo(target?)` | A `makework://` link to this channel, or to `{ kind, id }` in it. |
   | `openLink(url)` | Follows a `makework://` link. |
   | `openContextMenu(event, entries)` | A right-click menu: entries `{ label, icon?, action, disabled?, danger? }` or `"separator"`. |
 | `openUserMenu(event, userId)` | The app's right-click menu for a member (profile, copy name, ...). |
+| `markdown`, `editor`, `reactions`, `web` | Parts the app draws into an element of your view, so they look and behave as everywhere else: `markdown(element, { breaks? })` shows markdown (`set(source)`), `editor(element, options)` is the rich text editor writing markdown (`value`, `placeholder`, `minRows`, `onSubmit`, `onBlur`, `onKeyDown`, `onPasteFiles`, `actions`; returns `focus`, `clear`, `markdown`, `setMarkdown`, `insertText`), `reactions(element, { placement?, onToggle })` is a reactions bar with its emoji picker (`set(reactions)`), and `web(element, options)` is the overview's web. Each returns `dispose()`. |
 | `toggleSidePanel(key, title, mount)` | For buttons that open a side panel: opens it, or closes it when the panel named `key` is already open. `openSidePanel(title, mount, key?)` only opens; `isSidePanelOpen(key)` is reactive, for showing the button as active. A channel's panels close when the user leaves it. |
 | `active()` | Whether the view is shown (reactive). False while a channel type with `keepAlive` keeps it open, hidden, after the user left; presence and cursor are held back meanwhile. |
 | `presence` | Live state shared with the other members who have the channel open, never stored: `set(object or null)` sends yours (rate-limited), `others()` gives `{ userId, state }[]` (reactive). The key `cursor` is reserved. |
@@ -165,7 +189,10 @@ export default {
   ```
 
   `list` returns `{ id, name, kinds }` entries (`image`, `svg`, `table` or `text`). `render` mounts the requested
-  representation into an element; embeds are only mounted while visible. The link picker includes matching exports.
+  representation into an element; embeds are only mounted while visible. The link picker includes matching exports;
+  typed `$` it lists only exports (and the channels that have them, to narrow to one) and embeds the chosen one. In the
+  picker Tab completes the word being typed (`#des` Tab `/lay` Tab reads `#design/layer`) and Enter links. The
+  render context's `files` shows files of the source channel.
   `file` is optional and lets disk layouts or download actions materialize a selected format.
 
 - **Overview:** the workspace's Overview shows every channel as a card, joined to the channels it links to. A plugin says

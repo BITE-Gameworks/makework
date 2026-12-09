@@ -1,10 +1,14 @@
 // Agent skills of design channels.
 import { claimOrBusy } from "../../../agents/locks";
-import { linkUrl } from "../../../core/links";
+import { contentBlob, isLocal } from "../../../core/content";
+import { prepareUpload } from "../../../core/files";
+import { linkUrl } from "../../../core/linkText";
 import { designPng } from "./agentRender";
 import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
-import { addNodes, updateNodes } from "./data";
+import { addNodes, removeNodes, updateNodes } from "./data";
+import { snapshotOf } from "./exportProvider";
+import { exportsFolder, withSavedFiles, withoutFiles } from "./savedExports";
 import { copyProps, pickVariant, syncInstances, variantValues } from "./components";
 import { actionLabels, transitionLabels, triggerLabels } from "./prototype";
 import {
@@ -53,8 +57,13 @@ export const designSkills: AgentSkill[] = [{
 }];
 
 
+// The layers the app shows: not deleted, and not inside a deleted frame or group.
 async function layers(context: BotContext, channelId: number): Promise<DesignNode[]> {
-  return (await context.read("design", "design_nodes", { channel_id: channelId })).filter((r) => r.deleted !== true).map((r) => toNode(r as never));
+  const nodes = (await context.read("design", "design_nodes", { channel_id: channelId })).filter((r) => r.deleted !== true).map((r) => toNode(r as never));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const shown = (n: DesignNode, depth = 0): boolean =>
+    n.parentId === null || (depth < nodes.length && byId.has(n.parentId) && shown(byId.get(n.parentId)!, depth + 1));
+  return nodes.filter((n) => shown(n));
 }
 
 // A layer by "#id" (as design_list shows it) or by its name.
@@ -267,8 +276,10 @@ export const designGroupSkills: AgentSkill[] = [{
   async run(context, args) {
     const format = exportFormats.includes(lower(args.format)) ? lower(args.format) : "png";
     const scale = Math.max(0.5, Math.min(4, Number(args.scale) || 1));
-    const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) =>
-      new Map([[n.id, { props: { ...n.props, exports: [{ scale, format: format as never, suffix: "" }] } }]]));
+    const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) => {
+      const file = n.props.exports.find((e) => e.format === format && e.scale === scale && !e.suffix)?.file ?? null;
+      return new Map([[n.id, { props: { ...n.props, exports: [{ scale, format: format as never, suffix: "", file }] } }]]);
+    });
     return `"${nodes[0].name}" in #${channel.name} will export as ${format.toUpperCase()} at ${scale}x.`;
   },
 }, {
@@ -287,6 +298,35 @@ export const designGroupSkills: AgentSkill[] = [{
     }
     const url = linkUrl({ workspaceId: context.workspaceId, channelId: channel.id, target: { kind: "export", id: node.id } });
     return { text: `"${node.name}" from #${channel.name} is shown in the answer as ${format}. That is all: reply now to finish.`, embeds: [`![${node.name.replace(/[[\]]/g, "")}](${url})`] };
+  },
+}, {
+  name: "design_save_export",
+  description: "Saves a layer's exports as files in its design channel, as the layer looks now (a PNG at 1x when it has no export yet; design_set_export picks another). The files are in the channel's folder under exports/, where your tools can read them; save again after changes.",
+  args: { channel: "string", layer: "string" },
+  permissions: ["read:design", "write:design"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const node = layerNamed(await layers(context, channel.id), args.layer);
+    claimOrBusy(context, channel.id, node.id, `Layer "${node.name}"`);
+    const design = context.write("design");
+    const { source } = await snapshotOf(design, channel.id, async (url) => (isLocal(url) ? contentBlob(url, "image/*") : null));
+    const current = source.node(node.id)!;
+    const marked = current.props.exports.length ? current : { ...current, props: { ...current.props, exports: [{ scale: 1, format: "png" as const, suffix: "" }] } };
+    const exports = await withSavedFiles({ ...source, node: (id) => (id === node.id ? marked : source.node(id)) }, marked,
+      (file) => prepareUpload(file, { workspaceId: context.workspaceId }));
+    await updateNodes(design, new Map([[node.id, { props: { ...current.props, exports } }]]));
+    const names = exports.flatMap((e) => [e.file?.name, e.file?.data?.name]).filter(Boolean);
+    return `Saved ${names.join(", ")} from "${node.name}" in #${channel.name}: in the channel's folder under ${exportsFolder}/ (a moment after this, while the app runs).`;
+  },
+}, {
+  name: "design_delete_export_files",
+  description: "Deletes the files a layer's exports were saved as (design_save_export). The exports themselves stay.",
+  args: { channel: "string", layer: "string" },
+  permissions: ["read:design", "write:design"], channelType: "design",
+  async run(context, args) {
+    const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) =>
+      new Map([[n.id, { props: { ...n.props, exports: withoutFiles(n.props.exports) } }]]));
+    return `Deleted the saved files of "${nodes[0].name}" in #${channel.name}.`;
   },
 }];
 
@@ -389,7 +429,13 @@ export const designSceneSkills: AgentSkill[] = [{
     if (!refs.length) throw new Error("Name the layers to delete, separated by commas.");
     const nodes = [...new Map(refs.map((ref) => layerNamed(all, ref)).map((n) => [n.id, n])).values()];
     for (const n of nodes) claimOrBusy(context, channel.id, n.id, `Layer "${n.name}"`);
-    await context.write("design").call("remove-nodes", { ids: JSON.stringify(nodes.map((n) => n.id)) });
+    // What is inside a frame or group goes with it, as in the app.
+    const gone = new Set(nodes.map((n) => n.id));
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const n of all) if (n.parentId !== null && gone.has(n.parentId) && !gone.has(n.id)) grew = !!gone.add(n.id);
+    }
+    await removeNodes(context.write("design"), [...gone]);
     await syncInstances(context.write("design"), channel.id);
     return `Deleted ${nodes.length} ${nodes.length === 1 ? "layer" : "layers"} from #${channel.name}: ${nodes.map((n) => n.name).join(", ")}.`;
   },

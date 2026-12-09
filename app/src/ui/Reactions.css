@@ -221,3 +221,8 @@
   object-fit: contain;
   vertical-align: -0.2em;
 }
+
+/* Where the app draws a reactions bar for a channel view (plugins/HostReactions.tsx): laid out as its contents. */
+.host-reactions {
+  display: contents;
+}

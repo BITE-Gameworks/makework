@@ -1,9 +1,9 @@
 # MakeWork
 
 An extensible communication and collaboration app. Workspaces hold channels for chat, voice and video calls, screen
-sharing, files, tasks, sheets, docs, designs, diagrams, code, version control and a shared browser, plus bots and
-agents. There is no workspace server: members keep a workspace's data as a log of signed changes and sync it peer to
-peer, with optional always-on **nodes** for files and large calls.
+sharing, files, tasks, sheets, objects, docs, designs, diagrams, code, version control and a shared browser, plus bots
+and agents. There is no workspace server: members keep a workspace's data as a log of signed changes and sync it peer
+to peer, with optional always-on **nodes** for files and large calls.
 
 The app is in `app/` (TypeScript, SolidJS, Vite; Electron for desktop, Capacitor for Android, and a web build).
 `user-server/` and `turn-worker/` are the two small Cloudflare workers for accounts and TURN credentials.

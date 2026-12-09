@@ -109,8 +109,10 @@ export function fillStyle(n: DesignNode, resolve: Resolve, backdrop: string[] = 
     ...visibleEffects(p, "inner-shadow").map((e) => `inset ${e.x}px ${e.y}px ${e.blur}px ${e.spread}px ${shadowColor(e, resolve)}`),
   ];
   const blurs = [...backdrop, ...backgroundBlurs(n)];
+  const inset = fillInset(n);
   return {
     ...cornerStyle(n),
+    ...(inset > 0 && { "clip-path": `path("${outlinePath(n, -inset)}")` }),
     "background-image": backgrounds(p, resolve),
     "box-shadow": shadows.length ? shadows.join(", ") : undefined,
     "backdrop-filter": blurs.length ? blurs.join(" ") : undefined,
@@ -140,6 +142,16 @@ export function textStyle(n: DesignNode, resolve: Resolve): JSX.CSSProperties {
 
 const offsetOf = (s: Stroke, kind: DesignNode["kind"]) =>
   kind === "line" || kind === "path" || s.align === "center" ? 0 : s.align === "inside" ? -s.width / 2 : s.width / 2;
+
+// How far the fill stops short of the edge: an opaque, solid stroke inside the edge covers it, and a fill ending
+// on the stroke's outer edge shows through there as a thin rim where both edges are smoothed. Ending it under the
+// stroke's middle hides that. Shadows drawn from the fill's box need the whole fill.
+export function fillInset(n: DesignNode): number {
+  if (n.kind === "line" || n.kind === "path" || n.kind === "text" || n.kind === "group") return 0;
+  if (!shadowsAsFilter(n) && visibleEffects(n.props, "drop-shadow").length) return 0;
+  const covering = n.props.strokes.filter((s) => s.visible && s.align === "inside" && s.width > 0 && s.opacity >= 1 && !s.dash?.length);
+  return Math.max(0, ...covering.map((s) => Math.min(s.width / 2, n.width / 2, n.height / 2)));
+}
 
 // The outline of a layer grown by `d` (shrunk when negative), as an SVG path in the layer's coordinates.
 export function outlinePath(n: DesignNode, d: number): string {

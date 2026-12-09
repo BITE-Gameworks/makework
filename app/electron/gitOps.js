@@ -13,7 +13,8 @@
 // - repositories and missing submodules are cloned only into an empty or missing folder, and a submodule is put on a
 //   branch only when that changes no file;
 // - stashes are restored only when nothing in the way would be overwritten (a failed restore is undone and the stash
-//   kept), and removed from the list only after a clean restore or a confirmed delete, always picked by commit id;
+//   kept); one that would conflict only once the user chose what every conflicted file becomes, decided before anything
+//   is touched like a merge. They leave the list only after a restore or a confirmed delete, always picked by commit id;
 // - changes are discarded only as a patch git applies in reverse, all or nothing, and the app keeps that same patch to
 //   bring them back (decision 0033): nothing goes that isn't in it, and nothing is touched if any of it doesn't apply.
 // Every function takes the `git` runner from createGit, so main.js and the tests share all of it.
@@ -301,6 +302,24 @@ export async function cloneRepo(git, url, target) {
   const parent = path.dirname(target);
   await fs.mkdir(parent, { recursive: true });
   await remoteRun(git, parent, url, ["clone", "--no-recurse-submodules", "--", url, target], repositoryCloneTimeoutMs);
+}
+
+// The repositories among `folders` that could be a channel's working copy: each one there, the top folder of a
+// repository, with an origin. Returns [{ path, origin }], each repository once even when reached through a link.
+export async function findCopies(git, folders) {
+  const copies = [];
+  const seen = new Set();
+  for (const folder of folders) {
+    const real = await fs.realpath(folder).catch(() => null);
+    if (!real || seen.has(real) || !(await fs.stat(real)).isDirectory()) continue;
+    const top = (await git(folder, ["rev-parse", "--show-toplevel"], { allowCodes: [0, 128] })).out.trim();
+    if (!top || (await fs.realpath(top).catch(() => null)) !== real) continue;
+    const origin = (await git(folder, ["remote", "get-url", "origin"], { allowCodes: [0, 2, 128] })).out.trim();
+    if (!origin) continue;
+    seen.add(real);
+    copies.push({ path: folder, origin });
+  }
+  return copies;
 }
 
 // Puts a submodule that is on no branch onto `wanted` (else its remote's default branch), only where that
@@ -722,38 +741,51 @@ export async function stashPush(git, cwd, { paths = [], message = "", includeUnt
   return { ok: true, sha, files: chosen.map((f) => f.path) };
 }
 
+// What bringing back a stash would write: `tracked` files (changed, added or removed) and `untracked` ones it adds. Refused
+// (`blocked`: { reason, files }) when a tracked one has uncommitted changes, or something is already where it adds a
+// file. Else what undoing it needs: the files the last commit has, and the ones it adds.
+async function stashPlan(git, cwd, tracked, untracked) {
+  const dirty = new Set(await trackedChanges(git, cwd));
+  const busy = tracked.filter((f) => dirty.has(f));
+  if (busy.length) return { blocked: { reason: "uncommitted", files: busy } };
+  // Files it adds that the last commit doesn't have: like its untracked ones, nothing may be there yet.
+  const inHead = tracked.length
+    ? (await run(git, cwd, ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...tracked])).split("\0").filter(Boolean) : [];
+  const inHeadSet = new Set(inHead);
+  const added = [...untracked, ...tracked.filter((f) => !inHeadSet.has(f))];
+  const present = [];
+  for (const file of added) if (await fs.access(path.join(cwd, file)).then(() => true, () => false)) present.push(file);
+  if (present.length) return { blocked: { reason: "untracked", files: present } };
+  return { blocked: null, tracked, inHead, added };
+}
+
+// Applies a stash (or a commit shaped like one) checked by stashPlan. One that conflicts or fails is undone: nothing of
+// its files was changed before, so the last commit is what they were, and the ones it adds weren't there at all.
+// Returns { ok: true } or { ok: false, conflicted, message }.
+async function applyStash(git, cwd, commit, { tracked, inHead, added }) {
+  const { code, out } = await git(cwd, ["stash", "apply", commit], { allowCodes: [0, 1, 128], timeoutMs: 120_000 });
+  const conflicted = (await status(git, cwd)).filter((f) => f.kind === "conflicted").map((f) => f.path);
+  if (code === 0 && !conflicted.length) return { ok: true };
+  const indexed = new Set(added.length ? (await run(git, cwd, ["ls-files", "-z", "--cached", "--", ...added])).split("\0").filter(Boolean) : []);
+  const back = [...inHead, ...added.filter((f) => indexed.has(f))];
+  if (back.length) await run(git, cwd, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...back], { timeoutMs: 120_000 });
+  for (const file of added) await fs.rm(path.join(cwd, file), { force: true });
+  return { ok: false, conflicted: conflicted.length ? conflicted : tracked, message: out.trim() };
+}
+
 // Brings a stash's changes back, then removes it from the list. Refused with nothing touched when a changed or
-// untracked file is in the way; a restore that conflicts is undone (the stash's files go back to the last commit, the
-// untracked ones it had just added are removed) and the stash is kept. Returns { ok, reason?, files }.
+// untracked file is in the way; a restore that conflicts is undone and the stash kept, and its conflicts can be
+// resolved (`stashConflicts`, `stashResolved`). Returns { ok, reason?, files } (and the stash's `sha` on conflicts).
 export async function stashRestore(git, cwd, sha) {
   const entry = await stashRef(git, cwd, sha);
   if (!entry) throw new GitRefusal("That stash isn't here any more.");
   const state = await repoState(git, cwd);
   if (state.operation) throw new GitRefusal(`A ${state.operation} is in progress; finish it in your git tools first.`);
   const untracked = await stashUntracked(git, cwd, sha);
-  const tracked = entry.files.filter((f) => !untracked.includes(f));
-  const dirty = new Set(await trackedChanges(git, cwd));
-  const busy = tracked.filter((f) => dirty.has(f));
-  if (busy.length) return { ok: false, reason: "uncommitted", files: busy };
-  // Files the stash adds that the last commit doesn't have: like its untracked ones, nothing may be there yet.
-  const inHead = new Set(tracked.length
-    ? (await run(git, cwd, ["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...tracked])).split("\0").filter(Boolean) : []);
-  const added = [...untracked, ...tracked.filter((f) => !inHead.has(f))];
-  const present = [];
-  for (const file of added) if (await fs.access(path.join(cwd, file)).then(() => true, () => false)) present.push(file);
-  if (present.length) return { ok: false, reason: "untracked", files: present };
-
-  const { code, out } = await git(cwd, ["stash", "apply", sha], { allowCodes: [0, 1, 128], timeoutMs: 120_000 });
-  const conflicted = (await status(git, cwd)).filter((f) => f.kind === "conflicted").map((f) => f.path);
-  if (code !== 0 || conflicted.length) {
-    // Nothing of these files was changed before (checked above), so the last commit is what they were, and the ones
-    // it doesn't have weren't there at all.
-    const indexed = new Set(added.length ? (await run(git, cwd, ["ls-files", "-z", "--cached", "--", ...added])).split("\0").filter(Boolean) : []);
-    const back = [...inHead, ...added.filter((f) => indexed.has(f))];
-    if (back.length) await run(git, cwd, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...back], { timeoutMs: 120_000 });
-    for (const file of added) await fs.rm(path.join(cwd, file), { force: true });
-    return { ok: false, reason: "conflicts", files: conflicted.length ? conflicted : tracked, message: out.trim() };
-  }
+  const plan = await stashPlan(git, cwd, entry.files.filter((f) => !untracked.includes(f)), untracked);
+  if (plan.blocked) return { ok: false, ...plan.blocked };
+  const applied = await applyStash(git, cwd, sha, plan);
+  if (!applied.ok) return { ok: false, reason: "conflicts", sha, files: applied.conflicted, message: applied.message };
   // Removed from the list only now that its changes are back in the files.
   const again = await stashRef(git, cwd, sha);
   if (again) await run(git, cwd, ["stash", "drop", again.ref]);
@@ -1121,9 +1153,11 @@ const resolvable = new Set(["CONFLICT (contents)", "CONFLICT (binary)", "CONFLIC
 
 // What git makes of the merge, with nothing touched (merge-tree only writes objects): the merged tree, conflicted
 // files with markers in it; each conflicted file's versions ({ oid, mode }, null where that side has no file) and,
-// for a kind of conflict not resolved here, git's message (`unsupported`, also listed on its own).
-async function mergeTree(git, cwd, receiving, incoming) {
-  const { code, out } = await git(cwd, ["merge-tree", "--write-tree", "-z", receiving, incoming], { allowCodes: [0, 1, 128, 129] });
+// for a kind of conflict not resolved here, git's message (`unsupported`, also listed on its own). `base`: the commit
+// both sides started from, when it isn't in their history (a stash's).
+async function mergeTree(git, cwd, receiving, incoming, base = null) {
+  const args = ["merge-tree", "--write-tree", "-z", ...(base ? [`--merge-base=${base}`] : []), receiving, incoming];
+  const { code, out } = await git(cwd, args, { allowCodes: [0, 1, 128, 129] });
   if (code > 1) throw new GitRefusal("This version of git can't merge without touching the files; resolve the conflicts with your git tools.");
   const [tree, ...rest] = out.split("\0");
   // The versions end with an empty record; git's messages follow: <count>, that many paths, <type>, <message>.
@@ -1219,6 +1253,44 @@ export async function mergeDiff(git, cwd, receiving, tree, file) {
   return { patch: out, truncated };
 }
 
+// The merged tree with the user's choice written in for every conflicted file (see mergeResolved), on a scratch index;
+// null when the choices aren't for exactly the conflicted files.
+async function resolvedTree(git, cwd, merged, files) {
+  const conflicted = new Map(merged.files.map((f) => [f.path, f]));
+  const chosen = new Map(files.map((f) => [checkPath(f?.path), f]));
+  if (chosen.size !== files.length || chosen.size !== conflicted.size || [...chosen.keys()].some((p) => !conflicted.has(p))) return null;
+
+  // A file written from its text keeps the mode git's merge gave it (an executable bit set on either side stays).
+  const written = [...chosen].filter(([, choice]) => typeof choice.content === "string").map(([file]) => file);
+  const mergedModes = new Map(written.length ? (await run(git, cwd, ["ls-tree", "-r", "-z", merged.tree, "--", ...written]))
+    .split("\0").filter(Boolean).map((line) => [line.slice(line.indexOf("\t") + 1), line.split(" ")[0]]) : []);
+  // The chosen files as index entries; mode 0 takes a path out.
+  const none = `0 ${"0".repeat(merged.tree.length)}`;
+  const entries = [];
+  for (const [file, choice] of chosen) {
+    const versions = conflicted.get(file);
+    if (choice.delete === true) entries.push(`${none}\t${file}`);
+    else if (choice.side === "receiving" || choice.side === "incoming") {
+      const version = versions[choice.side];
+      entries.push(version ? `${version.mode} ${version.oid}\t${file}` : `${none}\t${file}`);
+    } else if (typeof choice.content === "string") {
+      const mode = mergedModes.get(file) ?? (versions.receiving ?? versions.incoming ?? versions.base).mode;
+      if (mode === "160000") throw new GitRefusal(`${file} is a submodule; choose one side's commit for it.`);
+      const oid = (await run(git, cwd, ["hash-object", "-w", "--no-filters", "--stdin"], { input: choice.content })).trim();
+      entries.push(`${mode} ${oid}\t${file}`);
+    } else throw new GitRefusal(`Choose what ${file} becomes.`);
+  }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mw-git-"));
+  try {
+    const extraEnv = { GIT_INDEX_FILE: path.join(dir, "index") };
+    await run(git, cwd, ["read-tree", merged.tree], { extraEnv });
+    await run(git, cwd, ["update-index", "-z", "--index-info"], { extraEnv, input: entries.map((e) => `${e}\0`).join("") });
+    return (await run(git, cwd, ["write-tree"], { extraEnv })).trim();
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 // Makes the merge with the user's choice for every conflicted file (`files`: { path, content }, { path, side:
 // "receiving" | "incoming" } or { path, delete: true }), for exactly the two commits the choices were made for. Checked
 // first, with nothing touched: no uncommitted changes, the receiving branch still where it was (`moved`), the incoming
@@ -1242,41 +1314,8 @@ export async function mergeResolved(git, cwd, { target, receiving, incoming, mes
 
   const merged = await mergeTree(git, cwd, receiving, incomingCommit);
   if (merged.unsupported.length) throw new GitRefusal(`Some of these conflicts can't be resolved here; merge with your git tools: ${merged.unsupported.join(" ")}`);
-  const conflicted = new Map(merged.files.map((f) => [f.path, f]));
-  const chosen = new Map(files.map((f) => [checkPath(f?.path), f]));
-  if (chosen.size !== files.length || chosen.size !== conflicted.size || [...chosen.keys()].some((p) => !conflicted.has(p)))
-    return { ok: false, reason: "changed", ...names };
-
-  // A file written from its text keeps the mode git's merge gave it (an executable bit set on either side stays).
-  const written = [...chosen].filter(([, choice]) => typeof choice.content === "string").map(([file]) => file);
-  const mergedModes = new Map(written.length ? (await run(git, cwd, ["ls-tree", "-r", "-z", merged.tree, "--", ...written]))
-    .split("\0").filter(Boolean).map((line) => [line.slice(line.indexOf("\t") + 1), line.split(" ")[0]]) : []);
-  // The chosen files as index entries; mode 0 takes a path out.
-  const none = `0 ${"0".repeat(receiving.length)}`;
-  const entries = [];
-  for (const [file, choice] of chosen) {
-    const versions = conflicted.get(file);
-    if (choice.delete === true) entries.push(`${none}\t${file}`);
-    else if (choice.side === "receiving" || choice.side === "incoming") {
-      const version = versions[choice.side];
-      entries.push(version ? `${version.mode} ${version.oid}\t${file}` : `${none}\t${file}`);
-    } else if (typeof choice.content === "string") {
-      const mode = mergedModes.get(file) ?? (versions.receiving ?? versions.incoming ?? versions.base).mode;
-      if (mode === "160000") throw new GitRefusal(`${file} is a submodule; choose one side's commit for it.`);
-      const oid = (await run(git, cwd, ["hash-object", "-w", "--no-filters", "--stdin"], { input: choice.content })).trim();
-      entries.push(`${mode} ${oid}\t${file}`);
-    } else throw new GitRefusal(`Choose what ${file} becomes.`);
-  }
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mw-git-"));
-  let tree;
-  try {
-    const extraEnv = { GIT_INDEX_FILE: path.join(dir, "index") };
-    await run(git, cwd, ["read-tree", merged.tree], { extraEnv });
-    await run(git, cwd, ["update-index", "-z", "--index-info"], { extraEnv, input: entries.map((e) => `${e}\0`).join("") });
-    tree = (await run(git, cwd, ["write-tree"], { extraEnv })).trim();
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
+  const tree = await resolvedTree(git, cwd, merged, files);
+  if (!tree) return { ok: false, reason: "changed", ...names };
   if ((await fileCount(git, cwd, tree)) === 0 && (await fileCount(git, cwd, receiving)) > 0) return { ok: false, reason: "empty", ...names };
 
   // The message git's own merge would write, unless the user wrote one.
@@ -1293,5 +1332,62 @@ export async function mergeResolved(git, cwd, { target, receiving, incoming, mes
     if (sides.switchTo && before) await switchBranch(git, cwd, before).catch(() => {});
     return { ok: false, reason: "failed", message: e.message, ...names };
   }
-  return { ok: true, sha, merged: count, resolved: chosen.size, ...names };
+  return { ok: true, sha, merged: count, resolved: files.length, ...names };
+}
+
+// A stash that conflicts with the current commit is resolved the same way: its changes are a merge of the commit it was
+// made on, the current one and the stash's files, read with merge-tree (nothing touched), and the result comes back as
+// uncommitted changes, never a commit on the branch.
+
+// The stash's conflicts with the current commit, changing nothing: like mergeConflicts, with `from` "stash" and the
+// stash's own `message`.
+export async function stashConflicts(git, cwd, sha) {
+  const entry = await stashRef(git, cwd, sha);
+  if (!entry) throw new GitRefusal("That stash isn't here any more.");
+  const state = await repoState(git, cwd);
+  if (state.operation) throw new GitRefusal(`A ${state.operation} is in progress; finish it in your git tools first.`);
+  const receiving = await commitOf(git, cwd, "HEAD");
+  const { tree, files, unsupported } = await mergeTree(git, cwd, receiving, sha, await commitOf(git, cwd, `${sha}^1`));
+  const conflicted = new Set(files.map((f) => f.path));
+  const changed = (await run(git, cwd, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", receiving, tree])).split("\0").filter(Boolean);
+  return {
+    into: state.branch ?? "HEAD", from: "stash", receiving, incoming: sha, tree, files, unsupported, clean: changed.filter((f) => !conflicted.has(f)),
+    message: entry.message,
+  };
+}
+
+// Brings a stash back with the user's choice for every conflicted file (`files` as for mergeResolved), for the current
+// commit the choices were made against (`receiving`), then removes it from the list. Checked first, with nothing
+// touched: the stash still there, the current commit the same (`moved`), a choice for every conflicted file and no
+// other (`changed`), nothing in the way (as stashRestore). Returns { ok: true, files, resolved } or { ok: false, reason }.
+export async function stashResolved(git, cwd, { sha, receiving, files } = {}) {
+  const entry = await stashRef(git, cwd, sha);
+  if (!entry) throw new GitRefusal("That stash isn't here any more.");
+  checkSha(receiving);
+  const state = await repoState(git, cwd);
+  if (state.operation) throw new GitRefusal(`A ${state.operation} is in progress; finish it in your git tools first.`);
+  if ((await commitOf(git, cwd, "HEAD")) !== receiving) return { ok: false, reason: "moved" };
+  if (!Array.isArray(files)) throw new GitRefusal("Choose what every conflicted file becomes.");
+  const merged = await mergeTree(git, cwd, receiving, sha, await commitOf(git, cwd, `${sha}^1`));
+  if (merged.unsupported.length)
+    throw new GitRefusal(`Some of these conflicts can't be resolved here; restore the stash with your git tools: ${merged.unsupported.join(" ")}`);
+  const tree = await resolvedTree(git, cwd, merged, files);
+  if (!tree) return { ok: false, reason: "changed" };
+
+  const untrackedCommit = (await git(cwd, ["rev-parse", "--verify", "--quiet", `${sha}^3`], { allowCodes: [0, 1, 128] })).out.trim();
+  const untracked = await stashUntracked(git, cwd, sha);
+  const tracked = (await run(git, cwd, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", receiving, tree])).split("\0").filter(Boolean);
+  const plan = await stashPlan(git, cwd, tracked, untracked);
+  if (plan.blocked) return { ok: false, ...plan.blocked };
+  // The result comes back the way git brings back any stash: as one made on the current commit, so applying it can't
+  // conflict, changed files come back unstaged and new ones staged, and the untracked ones come along. It is never put
+  // on a branch.
+  const index = await commitOf(git, cwd, `${sha}^2`);
+  const parents = [receiving, index, ...(untrackedCommit ? [untrackedCommit] : [])].flatMap((p) => ["-p", p]);
+  const resolved = (await run(git, cwd, ["commit-tree", tree, ...parents, "-m", entry.message])).trim();
+  const applied = await applyStash(git, cwd, resolved, plan);
+  if (!applied.ok) return { ok: false, reason: "failed", message: applied.message };
+  const again = await stashRef(git, cwd, sha);
+  if (again) await run(git, cwd, ["stash", "drop", again.ref]);
+  return { ok: true, files: entry.files, resolved: files.length };
 }

@@ -56,7 +56,11 @@ export const genesisAction = "workspace.create";
 // 10 (2026-11-03): members' keys in their profiles; older apps would refuse those columns.
 // 11 (2026-11-14): a version control channel's submodules as further rows of git_repos (sub_path, pinned, subrepos);
 // older apps would refuse those columns and take any of the rows for the channel's repository.
-export const logVersion = 11;
+// 12 (2026-12-08): a plugin update may add tables and columns to its declared data; older apps would refuse the
+// update and every write to the new columns.
+// 13 (2026-12-09): docs, design, diagram, sheets and tasks may be registered as declared plugins with a package that adds tables and
+// columns to their built-in ones (system/packaged.ts); older apps would refuse those registrations.
+export const logVersion = 13;
 
 // Old signed commits keep their original names and hashes; map them only for replay.
 export function replayCommit(commit: Commit): Commit {

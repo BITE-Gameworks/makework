@@ -2,11 +2,12 @@
 // Images travel as data URLs until file storage exists. Items from before 1.1.0 have no kind and are images.
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 export const artboard: MockPlugin = {
   manifest: {
     name: "artboard",
-    version: "1.1.0",
+    version: appVersion,
     description: "Artboards: images, notes and drawings arranged on an endless canvas.",
     tables: [
       {

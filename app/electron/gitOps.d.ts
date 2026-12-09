@@ -3,7 +3,7 @@
 import type {
   GitBlameLine, GitBranchList, GitBranchMergeResult, GitChange, GitCommitResult, GitConflictFile, GitConflicts, GitFileTexts, GitGraph,
   GitMergeResult, GitMergeTarget, GitPatch, GitPushCheck, GitPushResult, GitRemoteChange, GitRepoState, GitResolution, GitResolvedResult,
-  GitPreparedSubmodule, GitRevertResult, GitStash, GitStashResult, GitSubmodule, GitDiscardResult,
+  GitPreparedSubmodule, GitRevertResult, GitStash, GitStashResolvedResult, GitStashResult, GitSubmodule, GitDiscardResult,
 } from "../src/core/desktop";
 
 export type Git = (cwd: string, args: string[], options?: {
@@ -35,6 +35,7 @@ export function prepareSubmodules(git: Git, cwd: string, options?: {
   gitFor?: (folder: string) => Git;
 }): Promise<GitPreparedSubmodule[]>;
 export function cloneRepo(git: Git, url: string, target: string): Promise<void>;
+export function findCopies(git: Git, folders: string[]): Promise<{ path: string; origin: string }[]>;
 export function attachBranch(git: Git, cwd: string, wanted: string | null): Promise<Pick<GitPreparedSubmodule, "onBranch" | "attached" | "left">>;
 export function workingDiff(git: Git, cwd: string, file: string): Promise<GitPatch>;
 export function showCommit(git: Git, cwd: string, sha: string): Promise<GitPatch>;
@@ -68,3 +69,5 @@ export function mergeDiff(git: Git, cwd: string, receiving: string, tree: string
 export function mergeResolved(git: Git, cwd: string, options: {
   target: GitMergeTarget; receiving: string; incoming: string; message: string; files: GitResolution[];
 }): Promise<GitResolvedResult>;
+export function stashConflicts(git: Git, cwd: string, sha: string): Promise<GitConflicts>;
+export function stashResolved(git: Git, cwd: string, options: { sha: string; receiving: string; files: GitResolution[] }): Promise<GitStashResolvedResult>;

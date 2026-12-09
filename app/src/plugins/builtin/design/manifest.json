@@ -1,0 +1,39 @@
+{
+  "id": "design",
+  "name": "Design",
+  "version": "1.0.0",
+  "description": "Design documents: frames, shapes, text and images, with layers, properties, snapping and live cursors.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "design",
+    "tables": {
+      "design_nodes": {
+        "columns": {
+          "parent_id": "integer", "kind": "text", "name": "text", "z": "real",
+          "x": "real", "y": "real", "width": "real", "height": "real", "rotation": "real",
+          "props": "text", "url": "text", "thumb": "text",
+          "author_id": "user", "created_at": "time", "deleted": "bool"
+        },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "design_pages": {
+        "columns": { "name": "text", "background": "text", "z": "real", "palette_id": "integer" },
+        "channel": true
+      },
+      "design_colors": {
+        "columns": { "name": "text", "z": "real", "deleted": "bool" },
+        "channel": true
+      },
+      "design_palettes": {
+        "columns": { "name": "text", "z": "real", "deleted": "bool" },
+        "channel": true
+      },
+      "design_color_values": {
+        "columns": { "palette_id": "integer", "color_id": "integer", "value": "text" },
+        "channel": true
+      }
+    }
+  }
+}

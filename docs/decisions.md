@@ -426,3 +426,157 @@ permissions allow (`agents/connector.ts`), so members see its work as the bot's 
 may do. Rejected: acting as the member's own account (no setup, but nothing limits it and nobody can tell its work
 apart), and a stdio server the agent starts itself (it would need its own copy of the workspace and the member's keys,
 where the running app already has both).
+
+## 0047 Objects channels keep one row per value and export by type and key
+
+An objects channel (`plugins/builtin/objects/`) holds types, their fields, objects and links between them, for game
+data (items, upgrades, enemies) and for writers (characters, places). Each value is a row of its own and each link
+too, so two members changing different fields of one object both keep their change; a JSON blob per object would lose
+one of them. Objects have a key, unique in the channel and made from the name, which exports and links go by: the
+export is `{ Type: { key: { name, field: value } } }` with every field filled (its default when the object has none),
+so a game reads a fixed shape. JSON5 is the default format (bare keys, trailing commas, easy to diff); JSON is one
+setting away, and the readable folder writes one file per type in the channel's format. A field that changes kind
+keeps its stored values and shows them as the new kind where they fit, so changing it back loses nothing. Rejected: a
+sheet with a column per field (no links, kinds or defaults), and keys per type (links to any type would need the type
+in every reference).
+
+## 0048 New built-in channel types are declared plugins that ship a package
+
+A built-in channel type whose data fits declared tables (`system/declared.ts`: flat tables with `channel_id`, checked
+by "Edit content" and an optional author column) is built as a declared plugin, not a data plugin in `system/`. Its
+first channel adds the plugin to the workspace (`addPluginToWorkspace`, "Manage plugins") with a `.mwp` built from the
+same sources (`vite.packages.ts`, `package.ts` in the plugin's folder). Apps that have it built in use the built-in;
+older apps already replay declared tables and offer to install a channel's plugin from the workspace, so they keep
+syncing and can open the channel. No log version change is needed. An app that has it built in drops a copy it once
+installed from a workspace (`loadInstalledPlugins`).
+
+What it costs: the plugin's logic runs on the device making a change, through plain reads and writes (no data
+functions), and every member checks its rows with the generic rule only, so built-in rules must not be stricter. An
+action's changes go as one commit through the declared plugins' `batch`; apps from before it replay those commits
+like any other, and the package falls back to one change at a time there. The
+package carries its own copy of Solid and the shared UI it uses, so its view gives the app's menus plain actions
+only (no markup) and follows app signals it needs itself (`package.ts`); the build fails if the package would carry
+app state such as sync, calls or the theme store. Its tables can only grow (decision 0049). Rejected: a log version raise per new channel type (members on older apps stop syncing until they
+update), and a sandboxed workspace UI (`client-ui`), which can't use the app's components or the plugin contract.
+
+## 0049 Plugin updates may add tables and columns
+
+A workspace plugin's tables used to be fixed when it was first added: every update had to declare exactly the same
+schema, so a built-in channel type could never gain a field (type icons for objects were the first). An update
+(`update-plugin`, "Manage plugins") may now add tables and columns, never remove one or change its type, parent,
+channel, author or owner rules (`extendsDeclaredSchema`). Every member's ledger loads the new tables and replays the
+history with them, so rows from before the update read null in the new columns and every old commit still applies.
+Older apps refuse those updates and writes to the new columns, so the log version went to 12, once. A built-in that
+ships a package is updated in the workspace by the first member with "Manage plugins" who opens it in a newer app;
+since an update can only add, this never breaks the workspace's data, and nobody has to find the package file.
+Rejected: a new plugin id per schema change (channels would have to move their data), and versioned schemas that
+apply per commit (more state in every replay for no gain while columns are only added).
+
+## 0050 Object files live in the channel's content; freeing space is per device
+
+A File field of an objects channel holds `{ url, name, mime, size, thumb }`: the file itself is content (an mwc: ref),
+uploaded through the channel context's `files`, so it moves between members and nodes like any channel file and the
+signed rows stay small; the export writes the file's name. Images show as images, from the stored preview until the
+content is here. Files dragged in from outside the app go into a File field, or become new objects of the type shown.
+Old watch parties and synced channels can hold gigabytes on a device with no item there to delete, so the Overview's
+stats offer "Free ... on this device" per channel: the files become pointers again (`ContentSync.free`, saved so they
+are not fetched back on the next start) until opened, own uploads included, with a warning for files no node keeps.
+Deleting for everyone stays with each channel's own Delete. Rejected: files as blobs in the rows (every member and
+node would carry them in the history forever).
+
+## 0051 Exports have their own picker, and every object is one
+
+`#` links anything; `$` finds only exports and embeds the pick, so showing a design frame or an object in a page needs
+no editing of the link (a hand-changed `/node/` link stays a chip without the `!`). Tab completes the word being typed
+instead of linking, so `channel/name` can be typed out by completion. Not before a digit, so prices stay text. Every
+object of an objects channel is an export drawn as its card, live, with images from the source channel's content (the
+link context carries `files`). Rejected: a per-object "exported" switch like design's (objects are small and always
+worth showing).
+
+## 0052 Atlases draw their layers, and whoever changes a layer resizes them
+
+An atlas is a frame with `props.atlas` listing the layers it shows; the canvas and the export draw those layers again
+where the packing puts them (`design/atlas.ts`), never stored copies, so a layer changed is changed in every atlas at
+once. Unlike instances (ADR 0020) nothing in an atlas is edited on its own, so no row-based feature needs the drawn
+copies. Its size is stored like any frame's: the member whose change moves, resizes or removes a layer in it puts the
+atlas's new size into the same change (`withAtlases`, `design/editor.ts`), so undo restores both and nobody else writes
+it. Animations cut their frames from the exported image of the layer, so a sheet imported as an image and an atlas play
+the same way. Rejected: copying the layers into the atlas (a second set of rows to keep in step); computing the size
+on every member (each would write it).
+
+## 0053 A paint layer is a base image and the strokes painted since
+
+A paint project's layer is its base image (a PNG in content) with strokes on top; each stroke is a patch, its pixels
+as a PNG over a rectangle (inline in the row while small) with how it lands: painted on, erased, or replacing the
+rectangle (`paint/data.ts`, `paint/raster.ts`; a declared plugin, decision 0048). Every member paints the strokes in the same order (time, then id), so
+strokes made at the same time by several members all land, the way code edits merge. Once a layer holds many strokes,
+the next member who paints there bakes them into a new base and drops them in one change. Undo paints back the pixels
+the stroke covered, so it works after a bake too. Resolution is pixels per unit of size: changing it resamples the
+layers and drops their strokes. Rejected: one PNG per layer rewritten on each stroke (members painting together would
+overwrite each other's strokes); storing brush input to replay (every device would have to paint the same pixels from
+it, brushes and pressure included).
+
+The picture is also kept flattened (`paint_files.image`): the painting member saves one PNG a few seconds after
+painting stops, for the readable folder and agents, which then need neither the layers nor the strokes. `$` embeds draw
+from the layers instead, so they follow painting at once.
+
+## 0054 View shortcuts are keymaps that people rebind per device
+
+Every view with shortcuts names its actions and their default keys in a keymap (`core/keymap.ts`), and its Shortcuts
+panel rebinds them by pressing the new keys. Bindings are kept per device (`keymap.overrides`), since keyboards, pens and
+drawing pads differ between devices. Keys are named by their place on the keyboard (`KeyboardEvent.code`), so
+Shift+1 is the same chord on every layout. Pen and mouse buttons are chords too ("Pen button", "Pen eraser", "Middle
+button"); a drawing pad's buttons send keys, so they bind like any key. Rejected: bindings synced with the account (one
+person's pad buttons mean nothing on another device), and the browser's `key` (it changes with Shift and the layout).
+
+## 0055 Vulnerable build tools get patched dependencies through overrides
+
+The audit warnings in glob, minimatch and tar come only from electron-builder and the Capacitor CLI; nothing that
+ships uses them. Overrides in `app/package.json` lift them to patched versions. tar's fix is version 8, a new API:
+app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same, but node-gyp pipes a download
+into `tar.extract()`, which version 8 no longer returns as a stream, so node-gyp keeps tar 7 and its warning stays
+until node-gyp moves. node-gyp only runs to compile a native module (none needs it: node-pty ships built, adblock-rs
+builds with cargo) and only unpacks headers from nodejs.org and electronjs.org. Rejected: Electron Forge (it uses the
+same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with node-gyp; its stable release can
+replace most of these overrides); tar 8 for node-gyp too (the first native module to compile would break the desktop
+build).
+
+## 0056 Stash conflicts are resolved before the restore
+
+A stash whose files changed in the branch since is resolved like a merge (0016): its conflicts are read with
+`merge-tree` against the commit the stash was made on, and the member decides per file in the same resolver before
+anything changes. The result comes back through `git stash apply` of a stash made from the resolved files on the
+current commit, so it can't conflict, files come back unstaged and new ones staged as in a clean restore, and git
+still refuses to write over anything. The original stash leaves the list only after that. Rejected: applying the
+stash and leaving conflict markers in the files, as git's own `stash apply` does (the working copy would hold a
+half-done restore); writing the resolved files with `git restore --source` (it skips git's checks against
+overwriting changes and its staging of new files).
+
+## 0057 Copies already on the computer are offered, not linked
+
+Each profile keeps its own channel folders, so another profile (the Flatpak and the AppImage have one each), a reset or
+another computer with the same folders saw no working copy and offered "Clone to this computer" for a repository
+already there; cloning again made "name 2" next to it. A channel without a usable folder now looks at the
+folders this profile was given and the ones in `~/MakeWork/Repositories`, and offers the one whose origin is the
+channel's repository with one click. It is never linked by itself: for a repository imported from a folder, linking
+imports that folder's commits, unpushed branches included, into the workspace, and linking clones missing submodules
+into it. Rejected: linking a found copy by itself (for the reasons above); searching the whole home folder (slow, and
+wider than what the user handed the app).
+
+## 0058 Docs, design, diagram, sheets and tasks ship packages over their built-in tables
+
+Docs, design, diagram, sheets and tasks change often, so like declared plugins (decision 0048) a workspace keeps each of them as a
+plugin with a package, and members whose app has an older copy install the newer one from the workspace. They keep
+the tables they already had (`docs_pages`, `design_nodes`, ...): the registration's plugin id is the type itself, its
+columns keep the built-in types, and it may only add tables and columns (`system/packaged.ts`). The built-in tables are
+fixed as of log version 13; a workspace serves them with what its registration adds, never what the member's app
+knows, so every member serves the same columns. Their existing rules stay built in, sheet locks and task rows included: every app
+from version 13 has them for these tables. New tables and columns follow the declared rules only, since apps that
+only know them from the registration can't check more. The plugin logic runs on the device making a change, through
+plain reads and writes. Raises the log version to 13, since older apps would refuse these registrations; the five
+names are fixed with it, so adding another built-in this way needs another raise. An app takes a newer package in
+place of its built-in only when it is signed with MakeWork's release key, whose public half the app carries: any
+member with Manage plugins can upload a package, and one that replaced built-ins on its own would run that member's
+code on every device. Rejected: asking each member before every update. Rejected: copying each channel's
+rows into new declared tables (a migration of live data, and rows authored by others can't be inserted as them), and
+converting every built-in channel type (git and code depend on the desktop side, and the rest change rarely).

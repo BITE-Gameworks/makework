@@ -6,13 +6,14 @@ import { createStore } from "solid-js/store";
 import type { Row } from "../p2p/permissions";
 import { botAssignable } from "./botConfig";
 import { peerStatusOf } from "./presence";
+import { setBotStateSource, type BotState } from "../ui/botLook";
 
 type Entry = { workspaceId: string; host: number; off: boolean; me: number | null; assignable: boolean };
 const [bots, setBots] = createStore<Record<number, Entry>>({});
 // Bot rows (ids) a device of this account runs, by workspace.
 const [running, setRunning] = createStore<Record<string, Record<number, true>>>({});
 
-export type BotState = "on" | "off" | "waiting";
+export type { BotState } from "../ui/botLook";
 
 export function botState(userId: number | undefined): BotState {
   const entry = userId === undefined ? undefined : bots[userId];
@@ -41,3 +42,5 @@ export const isAssignableBot = (userId: number): boolean => bots[userId]?.assign
 export function setBotsRunning(workspaceId: string, userIds: number[]): void {
   setRunning(workspaceId, Object.fromEntries(userIds.map((id) => [id, true as const])));
 }
+
+setBotStateSource(botState);

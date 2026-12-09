@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  branchMenuItems, commitMenuItems, mergeMessage, pullMessage, pushMessage, resolvedMessage, revertMessage, stashMessage, type MenuState,
+  branchMenuItems, commitMenuItems, mergeMessage, pullMessage, pushMessage, resolvedMessage, revertMessage, stashMessage, stashResolvedMessage, type MenuState,
 } from "../../../../src/plugins/builtin/git/actions";
 
 const base: MenuState = {
@@ -115,8 +115,20 @@ describe("stash messages", () => {
   it("says what was put aside or brought back, and offers stashing when changes are in the way", () => {
     expect(stashMessage({ ok: true, sha: "s", files: ["a", "b"] }, "stash").text).toMatch(/^Stashed 2 files\./);
     expect(stashMessage({ ok: true, files: ["a"] }, "restore").text).toBe("Restored 1 file from the stash.");
-    expect(stashMessage({ ok: false, reason: "conflicts", files: ["a"], message: "" }, "restore")).toMatchObject({ kind: "error", list: ["a"] });
+    expect(stashMessage({ ok: false, reason: "conflicts", sha: "s", files: ["a"], message: "" }, "restore"))
+      .toMatchObject({ kind: "error", list: ["a"], resolve: { kind: "stash", sha: "s" } });
     expect(mergeMessage({ ok: false, reason: "uncommitted", files: ["x.ts"], into: "main", from: "feature" }, { kind: "branch", source: "feature" })
       .stashFirst).toBe(true);
+  });
+
+  it("says what a restore with the member's choices did", () => {
+    expect(stashResolvedMessage({ ok: true, files: ["a", "b"], resolved: 1 }).text).toBe("Restored 2 files from the stash with your choices for 1 file.");
+    expect(stashResolvedMessage({ ok: false, reason: "moved" }).text).toMatch(/new commit since you started/);
+    expect(stashResolvedMessage({ ok: false, reason: "changed" }).text).toMatch(/aren't the same/);
+    // Something in the way is said as a plain restore says it, with no offer to stash the changes first.
+    const blocked = stashResolvedMessage({ ok: false, reason: "uncommitted", files: ["a"] });
+    expect(blocked).toMatchObject({ kind: "error", list: ["a"] });
+    expect(blocked.stashFirst).toBeUndefined();
+    expect(stashResolvedMessage({ ok: false, reason: "failed", message: "boom" }).text).toBe("The restore didn't go through and was undone; the stash is kept: boom");
   });
 });

@@ -6,7 +6,7 @@ import Popover from "../../../ui/Popover";
 import type { ChannelContext } from "../../types";
 import type { TaskActions } from "./actions";
 import { isFinished, type Board, type Tag, type Task } from "./data";
-import { TagChip } from "./TagChip";
+import { TagChip } from "../../../ui/TagChip";
 
 // One property of a task in the side panel: its label, what it holds as chips, a button that opens the picker, and
 // `quick`, a shortcut shown after it.
@@ -50,7 +50,7 @@ export function AssigneesProperty(props: { context: ChannelContext; task: Task; 
             <span class="task-person mw-box mw-fade-in" onContextMenu={(e) => ctx.openUserMenu(e, id)}>
               <Avatar user={ctx.users.get(id)} size={16} />
               {ctx.users.get(id).displayName}
-              <button class="task-tag-remove" aria-label={`Unassign ${ctx.users.get(id).displayName}`} onClick={() => void props.actions.assign(props.task, id, false)}>
+              <button class="tag-chip-remove" aria-label={`Unassign ${ctx.users.get(id).displayName}`} onClick={() => void props.actions.assign(props.task, id, false)}>
                 <Icon name="close" size={12} />
               </button>
             </span>
@@ -125,7 +125,7 @@ export function DependenciesProperty(props: {
                   <>
                     <Icon name={icon(other())} size={13} />
                     <button class="task-dependency-title" title="Open" onClick={() => props.onOpen(other().id)}>{other().title}</button>
-                    <button class="task-tag-remove" aria-label={`Remove ${other().title}`} onClick={() => void link(other(), false)}>
+                    <button class="tag-chip-remove" aria-label={`Remove ${other().title}`} onClick={() => void link(other(), false)}>
                       <Icon name="close" size={12} />
                     </button>
                   </>

@@ -17,6 +17,7 @@ import {
 } from "./storage.js";
 import { startShareAudio, stopShareAudio } from "./shareAudio.js";
 import { build as buildRelease, checkPlan, detectBuild, uploadAsset } from "./release.js";
+import * as appUpdate from "./update.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
@@ -26,6 +27,7 @@ import { applyGpuChoice, hideOnClose, isQuitting, setTrayIcon, setUpBackground, 
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { loadKeptEngine } from "./adblock.js";
 import { connectPublic, createLookup } from "./webLookup.js";
+import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
 import { commandText, createCommandApproval } from "./commandApproval.js";
@@ -612,14 +614,39 @@ ipcMain.on("window:set-icon", (event, dataUrl, count, extra) => {
   if (process.platform === "darwin" && Number.isInteger(count) && count >= 0) app.setBadgeCount(count);
 });
 ipcMain.handle("window:is-maximized", (event) => windowOf(event)?.isMaximized() ?? false);
+ipcMain.handle("app:latest-version", latestVersion);
 // Here and not in the page, so the download site needs no CORS rules (core/updates.ts).
-ipcMain.handle("app:latest-version", async () => {
+async function latestVersion() {
   try {
     const response = await net.fetch("https://makework.dev/download/latest.json", { cache: "no-store" });
     return response.ok ? (await response.json()).version ?? null : null;
   } catch {
     return null;
   }
+}
+const installKind = installed ? appUpdate.installKind() : Promise.resolve(null);
+let updating = null;
+ipcMain.handle("app:can-update", async () => !!(await installKind));
+// Downloads and installs the version the download page offers, then restarts into it. Progress goes to the asking
+// page as "app:update-progress".
+ipcMain.handle("app:update", (event, version) => {
+  updating ??= (async () => {
+    const kind = await installKind;
+    if (!kind) throw new Error("This copy of MakeWork updates from the download page.");
+    if (version !== await latestVersion()) throw new Error("The download page offers another version now. Try again.");
+    const file = await appUpdate.download({
+      version, name: appUpdate.assetName(kind, version), fetch: net.fetch,
+      onProgress: (value) => !event.sender.isDestroyed() && event.sender.send("app:update-progress", value),
+    });
+    const next = await appUpdate.install(kind, file);
+    if (next.onQuit) app.once("will-quit", next.onQuit);
+    if (next.relaunch) app.relaunch(next.execPath ? { execPath: next.execPath, args: process.argv.slice(1) } : undefined);
+    app.quit();
+  })().catch((e) => {
+    updating = null;
+    throw e;
+  });
+  return updating;
 });
 ipcMain.handle("app:take-last-crash", () => {
   try {
@@ -1067,8 +1094,13 @@ function runGit(cwd, args) {
   });
 }
 
+const isFolder = async (folder) => (await fs.stat(folder).catch(() => null))?.isDirectory() ?? false;
+const goneMessage = (folder) => `${folder} isn't there any more: it was moved or deleted, or its drive isn't connected.`;
+
 async function pickedFolder(folder) {
   if (!(await readGitFolders()).has(folder)) throw new Error("Pick the folder again: it isn't one this app may read.");
+  // Git would say it isn't installed: a missing working folder fails the same way as a missing program.
+  if (!(await isFolder(folder))) throw new Error(goneMessage(folder));
   return folder;
 }
 
@@ -1201,6 +1233,45 @@ ipcMain.handle("git:clone-location", async (_event, name, parent) => {
     if (await emptyOrMissing(folder)) return folder;
   }
 });
+// Copies of repositories already on this computer, for a channel without a working copy here (decision 0057): the
+// folders picked before and the plain folders directly in the clone folder. `linked`: the channel's folder here, which
+// is "present", "gone" (missing) or "unreadable" (not one this app may read); nothing is looked for while it is
+// present. A copy joins the folders the page may read only once the user chooses it (`git:use-copy`).
+const cloneRootFolders = async () => {
+  const root = cloneRoot();
+  return (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => path.join(root, e.name));
+};
+// A path as people know it: under the home folder (reached through a link or not) as "~/...", except on Windows.
+async function shownPath(folder) {
+  if (process.platform === "win32") return folder;
+  const home = app.getPath("home");
+  for (const base of new Set([home, await fs.realpath(home).catch(() => home)])) {
+    if (folder === base || folder.startsWith(base + path.sep)) return `~${folder.slice(base.length)}`;
+  }
+  return folder;
+}
+ipcMain.handle("git:local-copies", async (_event, linked) => {
+  const allowed = await readGitFolders();
+  let state = null;
+  if (typeof linked === "string") {
+    state = !(await isFolder(linked)) ? "gone" : allowed.has(linked) ? "present" : "unreadable";
+    if (state === "present") return { linked: state, copies: [] };
+  }
+  const found = await gitOps.findCopies(gitRunner, [...(await cloneRootFolders()), ...allowed]);
+  return { linked: state, copies: await Promise.all(found.map(async (copy) => ({ ...copy, shown: await shownPath(copy.path) }))) };
+});
+// The copy the user chose: one git:local-copies can find (a picked folder, or a plain folder directly in the clone
+// folder) that is still a repository's top folder with an origin. Comes back like git:pick-folder.
+ipcMain.handle("git:use-copy", async (_event, folder) => {
+  if (typeof folder !== "string" || !path.isAbsolute(folder) || path.resolve(folder) !== folder) throw new Error("Not a folder on this computer.");
+  const inCloneRoot = path.dirname(folder) === cloneRoot() && !!(await fs.lstat(folder).catch(() => null))?.isDirectory();
+  if (!inCloneRoot && !(await readGitFolders()).has(folder)) throw new Error("That folder isn't one MakeWork may use.");
+  if (!(await isFolder(folder))) throw new Error(goneMessage(folder));
+  const [copy] = await gitOps.findCopies(gitRunner, [folder]);
+  if (!copy) throw new Error("That folder isn't a repository with an origin any more.");
+  await allowGitFolders([folder]);
+  return { path: folder, name: path.basename(folder), origin: copy.origin };
+});
 // MAKEWORK_TEST_CLONE_PARENT replaces the dialog in automated checks.
 ipcMain.handle("git:pick-clone-parent", async (event) => {
   const testParent = testEnv("MAKEWORK_TEST_CLONE_PARENT");
@@ -1313,13 +1384,22 @@ ipcMain.handle("github:device-cancel", (_event, handle) => {
   if (flow) flow.cancelled = true;
 });
 ipcMain.handle("github:open-device-page", () => openInBrowser("https://github.com/login/device"));
-// Web lookups for agents (electron/webLookup.js): public sites only, answered as plain text.
+// Web lookups for agents and bookmarks (electron/webLookup.js): public sites only.
 // Through a configured proxy only Chromium's connection gets out, and the proxy picks the address anyway.
 const readPage = async (url, init) =>
   ((await session.defaultSession.resolveProxy(url)) === "DIRECT" ? connectPublic(url, init) : net.fetch(url, init));
 const webLookup = createLookup({ fetch: readPage, searchFetch: (url, init) => net.fetch(url, init) });
 ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));
+ipcMain.handle("web:page", (_event, address) => webLookup.page(String(address)));
+ipcMain.handle("web:render", (_event, address) => renderPage(String(address)));
+// Images a site refuses to plain requests come through the reader's session, which may have passed the site's check.
+ipcMain.handle("web:image", (_event, address) =>
+  webLookup.image(String(address)).catch((e) => readerImage(String(address), 8_000_000).catch(() => { throw e; })));
+ipcMain.handle("web:open-page", (event, address) => openPage(String(address), BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("web:page-open", (_event, token) => isPageOpen(String(token)));
+ipcMain.handle("web:take-page", (_event, token) => takePage(String(token)));
+ipcMain.handle("web:close-page", (_event, token) => closePage(String(token)));
 // Media for the media bot (electron/mediaSource.js): yt-dlp finds the streams, mwmedia://stream/<token> hands them to the page.
 const mediaSource = createMediaSource({
   spawn, fetch: (url, init) => net.fetch(url, init), toolDir: path.join(app.getPath("userData"), "tools"),
@@ -1431,6 +1511,11 @@ gitWrite("git:stash-push", (cwd, options) => gitOps.stashPush(gitRunner, cwd, {
   message: typeof options?.message === "string" ? options.message : "", includeUntracked: options?.includeUntracked !== false,
 }));
 gitWrite("git:stash-restore", (cwd, sha) => gitOps.stashRestore(gitRunner, cwd, sha));
+// A restore that would conflict: its conflicts (nothing is touched), then the restore with the user's choices.
+gitRead("git:stash-conflicts", (cwd, sha) => gitOps.stashConflicts(gitRunner, cwd, sha));
+gitWrite("git:stash-resolved", (cwd, options) => gitOps.stashResolved(gitRunner, cwd, {
+  sha: options?.sha, receiving: options?.receiving, files: Array.isArray(options?.files) ? options.files.map(resolution) : [],
+}));
 gitWrite("git:stash-delete", (cwd, sha) => gitOps.stashDelete(gitRunner, cwd, sha));
 gitWrite("git:discard", (cwd, options) => gitOps.discardFiles(gitRunner, cwd, {
   paths: Array.isArray(options?.paths) ? options.paths.filter((p) => typeof p === "string") : [],

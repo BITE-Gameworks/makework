@@ -248,40 +248,6 @@
   font-size: 0.85em;
 }
 
-.task-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--tag) 60%, transparent);
-  background: color-mix(in srgb, var(--tag) 22%, transparent);
-  color: var(--mw-text);
-  font-size: 0.8em;
-  line-height: 1.5;
-  white-space: nowrap;
-  transition: background-color var(--mw-duration) var(--mw-ease), opacity var(--mw-duration) var(--mw-ease);
-}
-
-.task-tag.clickable {
-  cursor: pointer;
-  opacity: 0.7;
-}
-
-.task-tag.clickable:hover,
-.task-tag.on {
-  opacity: 1;
-}
-
-.task-tag.on {
-  background: color-mix(in srgb, var(--tag) 55%, transparent);
-}
-
-.task-tag.off {
-  opacity: 1;
-  text-decoration: line-through;
-  background: transparent;
-}
-
 .task-copy {
   position: relative;
   order: 2;
@@ -328,16 +294,6 @@
   font-size: 0.8em;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.task-tag-remove {
-  display: grid;
-  place-items: center;
-  color: var(--mw-text-muted);
-}
-
-.task-tag-remove:hover {
-  color: var(--mw-text);
 }
 
 .tasks-tagbar {

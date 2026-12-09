@@ -1,13 +1,13 @@
 // Members kept out of a channel's call for a while. Each kick is signed by who made it and judged by every device like a
-// mute: that needs "Mute members" and a higher role. Every device and node leaves a kicked member out of the call by
-// itself (voice.ts, node/host.ts), so it holds whatever the member's own app does. The kicks are not in the workspace's
-// log: devices keep them until they end and give them to each other when they connect.
+// mute: that needs "Mute members" and a higher role, or the same one (mayKickFromCall). Every device and node leaves a
+// kicked member out of the call by itself (voice.ts, node/host.ts), so it holds whatever the member's own app does. The
+// kicks are not in the workspace's log: devices keep them until they end and give them to each other when they connect.
 import { accountId, sign } from "../core/identity";
 import { maxKickMs, receiveVoiceKick, registerVoiceKicks, type ActiveKick, type VoiceKicks } from "../voice/kick";
 import type { Ledger } from "./ledger";
 import { userNumberOf } from "./log";
 import { fresh, jwk, verifySigned } from "./nodes";
-import { roleTablesFrom, standing } from "./permissions";
+import { mayKickFromCall, roleTablesFrom, standing } from "./permissions";
 import type { WorkspaceSync } from "./sync";
 
 type Key = { x: string; y: string };
@@ -93,7 +93,7 @@ export class VoiceKickLink implements VoiceKicks {
   private async say(target: number, channel: number, ms: number): Promise<void> {
     const signer = this.options.signer?.();
     const user = this.ledger.me;
-    if (!signer || !this.mayKick(user, target)) throw new Error("You can only do this to members below your highest role.");
+    if (!signer || !this.mayKick(user, target)) throw new Error("You can only do this to members below or at your highest role.");
     // After every earlier word on it, also one from a device whose clock is ahead.
     const before = [...this.kicks.values()].filter((k) => k.target === target && k.channel === channel).map((k) => k.time);
     const time = Math.max(Date.now(), ...before.map((t) => t + 1));
@@ -170,8 +170,7 @@ export class VoiceKickLink implements VoiceKicks {
 
   private mayKick(user: number, target: number): boolean {
     const roles = roleTablesFrom((plugin, table) => this.ledger.select(plugin, table, {}));
-    const by = standing(roles, user, this.ledger.owner), who = standing(roles, target, this.ledger.owner);
-    return !by.banned && by.permissions.has("mute_members") && !who.owner && who.highest < by.highest;
+    return user !== target && mayKickFromCall(standing(roles, user, this.ledger.owner), standing(roles, target, this.ledger.owner));
   }
 }
 

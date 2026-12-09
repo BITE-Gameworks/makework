@@ -7,6 +7,7 @@ import type { MockManifest } from "./data";
 import type { MockPlugin } from "./backend";
 import type { ClientPlugin, DeclaredType } from "../plugins/types";
 import { InvalidRequest } from "./errors";
+import { packagedBuiltIn, packagedRegistrationProblem, packagedTables } from "./packaged";
 import type { Ledger } from "../p2p/ledger";
 
 // The tables a workspace row keeps (the data part of a plugin's manifest, resolved to workspace column types).
@@ -114,24 +115,22 @@ export function resolveDeclared(plugin: ClientPlugin, typeOverride?: string): De
   return { name, version: plugin.manifest.version, tables };
 }
 
-export function sameDeclaredSchema(a: DeclaredManifest, b: DeclaredManifest): boolean {
-  const schema = (manifest: DeclaredManifest) => JSON.stringify({
-    name: manifest.name,
-    tables: [...manifest.tables].sort((left, right) => left.name.localeCompare(right.name)).map((table) => ({
-      name: table.name,
-      parent: table.parent,
-      columns: Object.fromEntries(Object.entries(table.columns).sort(([left], [right]) => left.localeCompare(right))),
-      channel: table.channel ?? false,
-      authored: table.authored ?? null,
-      owned: table.owned ?? false,
-    })),
+// Whether `next` keeps every table and column of `previous` as it was: an update may add tables and columns, never
+// remove or change them. Rows from before an update replay with null in the new columns.
+export function extendsDeclaredSchema(previous: DeclaredManifest, next: DeclaredManifest): boolean {
+  if (previous.name !== next.name) return false;
+  return previous.tables.every((table) => {
+    const later = next.tables.find((t) => t.name === table.name);
+    return !!later && (later.parent ?? null) === (table.parent ?? null) && (later.channel ?? false) === (table.channel ?? false)
+      && (later.authored ?? null) === (table.authored ?? null) && (later.owned ?? false) === (table.owned ?? false)
+      && Object.entries(table.columns).every(([column, type]) => later.columns[column] === type);
   });
-  return schema(a) === schema(b);
 }
 
 // The declared column types as the workspace stores them.
 export function columnTypeOf(type: DeclaredType): ColumnType {
-  return type === "integer" || type === "user" ? "bigint" : type === "real" ? "decimal" : type === "bool" ? "bool" : "text";
+  return type === "integer" || type === "user" ? "bigint" : type === "real" ? "decimal" : type === "bool" ? "bool"
+    : type === "time" ? "timestamp" : "text";
 }
 
 function isColumnType(type: string): type is ColumnType {
@@ -139,28 +138,72 @@ function isColumnType(type: string): type is ColumnType {
 }
 const columnTypes = new Set<ColumnType>(["text", "int", "bigint", "decimal", "bool", "timestamp"]);
 
-// The generic plugin serving one declared manifest: the usual data functions, and a table's authored column filled
-// with the member who added the row (the policy requires it).
+const maxBatch = 1000;
+
+// One change of a `batch` request. A value { "$id": n } stands for the id of the batch's n-th change, an insert.
+export interface BatchOp {
+  kind: "insert" | "update" | "delete";
+  table: string;
+  values?: Record<string, unknown>;
+  where?: Record<string, unknown>;
+}
+
+// The generic plugin serving one declared manifest: the usual data functions, `batch` for several changes as one
+// commit, and a table's authored column filled with the member who added the row (the policy requires it). Apps from
+// before `batch` replay its commits like any other (each change is checked on its own) but can't make them, so
+// callers fall back to one change at a time when it answers "no_handler".
 export function declaredPlugin(manifest: MockManifest): MockPlugin {
   return {
     manifest,
-    register({ data, onApiRead, onApiInsert, onApiUpdate, onApiDelete }) {
+    register({ data, onApi, onApiRead, onApiInsert, onApiUpdate, onApiDelete }) {
+      const insert = (table: string, values: Record<string, unknown>, userId: number) => {
+        const authored = (manifest.tables.find((t) => t.name === table) as DeclaredTable | undefined)?.authored;
+        return data.insert(table, authored ? { ...values, [authored]: userId } : values);
+      };
       onApiRead((r) => data.select(r.table, r.where));
-      onApiInsert((r) => {
-        const table = manifest.tables.find((t) => t.name === r.table) as DeclaredTable | undefined;
-        const authored = table?.authored;
-        return data.insert(r.table, authored ? { ...r.values, [authored]: r.userId } : r.values);
-      });
+      onApiInsert((r) => insert(r.table, r.values, r.userId));
       onApiUpdate((r) => data.update(r.table, r.values, r.where));
       onApiDelete((r) => data.delete(r.table, r.where));
+      onApi("batch", `Makes up to ${maxBatch} changes as one: ops is a JSON list of { kind, table, values?, where? }, `
+        + "where a value { \"$id\": n } is the id the n-th change inserted. Returns { ids } (inserted ids, null for others).",
+      [{ name: "ops", type: "text" }], (r) => {
+        let ops: unknown;
+        try { ops = JSON.parse(String(r.args.ops)); }
+        catch { throw new InvalidRequest("'ops' must be a JSON list."); }
+        if (!Array.isArray(ops) || ops.length > maxBatch) throw new InvalidRequest(`'ops' must be a list of at most ${maxBatch} changes.`);
+        const ids: (number | null)[] = [];
+        const resolve = (values: unknown) => {
+          if (values === undefined) return {};
+          if (!values || typeof values !== "object" || Array.isArray(values)) throw new InvalidRequest("values and where must be objects.");
+          return Object.fromEntries(Object.entries(values).map(([key, value]) => {
+            if (!value || typeof value !== "object") return [key, value];
+            const ref = (value as { $id?: unknown }).$id;
+            const id = typeof ref === "number" ? ids[ref] : undefined;
+            if (typeof id !== "number") throw new InvalidRequest(`'${key}' names a change that inserted no row.`);
+            return [key, id];
+          }));
+        };
+        for (const op of ops as BatchOp[]) {
+          const table = String(op?.table ?? "");
+          if (op?.kind === "insert") ids.push(insert(table, resolve(op.values), r.userId));
+          else if (op?.kind === "update") { data.update(table, resolve(op.values), resolve(op.where)); ids.push(null); }
+          else if (op?.kind === "delete") { data.delete(table, resolve(op.where)); ids.push(null); }
+          else throw new InvalidRequest("Each change's kind is insert, update or delete.");
+        }
+        return { ids };
+      });
     },
   };
 }
 
 // The backend manifest for one channels_plugins row, or null when the row can't be served (it stays inert).
-export function declaredManifestFromRow(row: { manifest?: unknown }): MockManifest | null {
+export function declaredManifestFromRow(row: { manifest?: unknown; plugin_id?: unknown }): (MockManifest & { extendsBuiltIn?: boolean }) | null {
   try {
     const parsed = parseDeclared(String(row.manifest ?? ""));
+    if (packagedBuiltIn(parsed.name)) {
+      const tables = packagedRegistrationProblem(String(row.plugin_id ?? ""), parsed) ? null : packagedTables(parsed);
+      return tables && { name: parsed.name, version: parsed.version, description: `Data of the '${parsed.name}' plugin.`, tables, extendsBuiltIn: true };
+    }
     return {
       name: parsed.name, version: parsed.version,
       description: `Data of the '${parsed.name}' plugin.`,
@@ -183,7 +226,7 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
     if (!Array.isArray(row) || row.length !== 2 || typeof row[1] !== "object" || row[1] === null) continue;
     const state = row[1] as { values?: unknown };
     if (typeof state.values !== "object" || state.values === null || !("manifest" in state.values)) continue;
-    const manifest = declaredManifestFromRow({ manifest: state.values.manifest });
+    const manifest = declaredManifestFromRow(state.values as { manifest?: unknown; plugin_id?: unknown });
     if (manifest) manifests.set(manifest.name, manifest);
   }
   return [...manifests.values()];
@@ -192,7 +235,7 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
 // For Ledger.load and snapshots: the declared plugins' tables a saved state holds, so its rows decode.
 export function registerDeclared(ledger: Ledger, state: unknown): void {
   for (const manifest of declaredManifestsFromSnapshot(state))
-    if (!ledger.manifest(manifest.name)) ledger.register(manifest);
+    if (!ledger.manifest(manifest.name) || packagedBuiltIn(manifest.name)) ledger.register(manifest);
 }
 
 // Loads the workspace's declared plugins into the backend and keeps them in step with channels_plugins. Call
@@ -203,9 +246,9 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
   const signatures = new Map<string, string>();
   const sync = (loading = false) => {
     // Everything the workspace wants, by name.
-    const wanted = new Map<string, MockManifest>();
+    const wanted = new Map<string, MockManifest & { extendsBuiltIn?: boolean }>();
     for (const row of ledger.select("channels", "channels_plugins", {})) {
-      const manifest = declaredManifestFromRow({ manifest: row.manifest });
+      const manifest = declaredManifestFromRow(row as { manifest?: unknown; plugin_id?: unknown });
       if (manifest) wanted.set(manifest.name, manifest);
     }
     let changed = false;
@@ -219,8 +262,13 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
       }
     }
     for (const [name, manifest] of wanted) {
-      // Already serving it (unchanged), or a name a built-in plugin has: nothing to do.
-      if (loaded.has(name) || backend.has(name)) continue;
+      // Already serving it (unchanged), or a name a built-in plugin has: nothing to do. A packaged built-in gives way
+      // to its registration once that adds tables or columns.
+      if (loaded.has(name)) continue;
+      if (backend.has(name)) {
+        if (!manifest.extendsBuiltIn) continue;
+        backend.remove(name);
+      }
       const known = loading && signaturesOf(ledger.manifest(name)) === signaturesOf(manifest);
       backend.load(declaredPlugin(manifest));
       loaded.add(name);

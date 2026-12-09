@@ -1,6 +1,7 @@
 import { copyText } from "../core/clipboard";
 import { createSignal } from "solid-js";
 import { ApiRequestError, userMessage } from "../api/client";
+import { exportCategory } from "../core/categoryArchive";
 import { exportChannel } from "../core/channelArchive";
 import { channelType } from "../core/channelTypes";
 import { closeTabs, moveToWindow, openChannel, openInNewTab, poppable, tabLocation, tabs } from "../core/navigation";
@@ -45,7 +46,8 @@ function folderEntry(workspaceId: string, channel: Channel): MenuEntry[] {
 }
 
 // Right-click menu of a channel in the channel bar.
-export function channelMenu(workspaceId: string, channel: Channel): MenuEntry[] {
+// `renaming` opens the menu with its rename field shown (F2).
+export function channelMenu(workspaceId: string, channel: Channel, renaming = false): MenuEntry[] {
   const path = `${findCategory(workspaceId, channel.categoryId)?.name ?? ""}/${channel.name}`;
   const starred = isStarred(workspaceId, channel.id);
   const voice: MenuEntry[] = channel.type !== "voice" ? [] : isInCall(workspaceId, channel.id)
@@ -96,7 +98,7 @@ export function channelMenu(workspaceId: string, channel: Channel): MenuEntry[] 
     ...(can(workspaceId, "manage_channels") ? [{ label: "Permissions", icon: "lock", action: () => showVisibility(workspaceId, "channel", channel.id) }] : []),
     ...(can(workspaceId, "manage_channels") ? ["separator" as const, {
       render: () => (
-        <RenameItem value={channel.name} label="Rename channel"
+        <RenameItem value={channel.name} label="Rename channel" open={renaming}
           clean={(name) => name.trim().toLowerCase().replace(/\s+/g, "-")}
           onSave={(name) => renameChannel(workspaceId, channel.id, name)} />
       ),
@@ -123,19 +125,33 @@ async function exportZip(workspaceId: string, channel: Channel) {
   }
 }
 
+async function exportCategoryZip(workspaceId: string, category: Category, channels: Channel[]) {
+  try {
+    const { blob, missing } = await exportCategory(workspaceId, category, channels);
+    saveBlob(blob, `${category.name}.zip`);
+    if (missing > 0) console.warn(`${missing} files of ${category.name} were not on this device and are only referenced.`);
+  } catch (e) {
+    playSound("error");
+    console.warn("Export failed:", e);
+  }
+}
+
 // Right-click menu of a category header in the channel bar.
-export function categoryMenu(workspaceId: string, category: Category, onAddChannel: () => void): MenuEntry[] {
-  if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }];
+export function categoryMenu(workspaceId: string, category: Category, onAddChannel: () => void, renaming = false): MenuEntry[] {
   const channels = workspaces.byId[workspaceId]?.channels.filter((c) => c.categoryId === category.id) ?? [];
+  const exportEntry: MenuEntry[] = isServerless(workspaceId)
+    ? [{ label: "Export as .zip", icon: "download", action: () => void exportCategoryZip(workspaceId, category, channels) }] : [];
+  if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }, ...exportEntry];
   const what = channels.length === 0 ? "" : channels.length === 1 ? " and its channel" : ` and its ${channels.length} channels`;
   return [
     { label: "Add channel", icon: "add", action: onAddChannel },
     { label: "Copy name", icon: "copy", action: () => void copyText(category.name) },
     { label: "Permissions", icon: "lock", action: () => showVisibility(workspaceId, "category", category.id) },
+    ...exportEntry,
     "separator",
     {
       render: () => (
-        <RenameItem value={category.name} label="Rename category" clean={(name) => name.trim()}
+        <RenameItem value={category.name} label="Rename category" open={renaming} clean={(name) => name.trim()}
           onSave={(name) => renameCategory(workspaceId, category.id, name)} />
       ),
     },
@@ -163,7 +179,7 @@ function closeTabsOf(workspaceId: string, channelIds: number[]) {
 }
 
 // A menu entry that opens a name field inside the menu; Enter saves, Escape cancels.
-export function RenameItem(props: { value: string; label: string; clean: (name: string) => string; onSave: (name: string) => Promise<void> }) {
+export function RenameItem(props: { value: string; label: string; clean: (name: string) => string; onSave: (name: string) => Promise<void>; open?: boolean }) {
   const [editing, setEditing] = createSignal(false);
   const [name, setName] = createSignal(props.value);
   const [error, setError] = createSignal("");
@@ -175,6 +191,7 @@ export function RenameItem(props: { value: string; label: string; clean: (name: 
       input.select();
     });
   };
+  if (props.open) open();
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     const cleaned = props.clean(name());

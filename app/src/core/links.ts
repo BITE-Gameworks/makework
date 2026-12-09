@@ -2,61 +2,21 @@
 // linked anywhere: makework://<server>/<channel>[/<kind>/<id>]. Plugins name and find the objects (LinkProvider).
 // Copied links are web links (https://app.makework.dev/open/...) so other apps make them clickable; opened in a
 // browser they offer the desktop app or the web app (shell/OpenLinkPrompt). Inside MakeWork both forms are the same link.
-import { copyText } from "./clipboard";
+import { appLink, copyLink, isLink, linkUrl, parseLink, webLink, webLinkBase, type LinkRef } from "./linkText";
 import { createRoot, createSignal, type Accessor } from "solid-js";
 import { channelType } from "./channelTypes";
 import { account } from "./account";
 import { assignableMembers, member, memberList, myId } from "./members";
 import { openChannel, openInNewTab } from "./navigation";
 import { findCategory, findChannel, workspaceApi, workspaces, type Channel } from "./workspaces";
+import { channelFiles } from "../plugins/channelFiles";
 import { exportProviderFor, linkProviderFor } from "../plugins/registry";
-import type { LinkContext, LinkInfo, LinkResult, LinkTarget } from "../plugins/types";
+import type { LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
+
+export type { SearchHit };
 import type { MenuEntry } from "../ui/contextMenu";
 
-export interface LinkRef {
-  workspaceId: string;
-  channelId: number;
-  target?: LinkTarget;
-}
-
-const scheme = "makework://";
-export const webLinkBase = "https://app.makework.dev/open/";
-export const isLink = (url: string) => url.startsWith(scheme) || url.startsWith(webLinkBase);
-
-// The makework:// form of a link in either form.
-export function appLink(url: string): string {
-  if (!url.startsWith(webLinkBase)) return url;
-  const rest = url.slice(webLinkBase.length);
-  const end = rest.search(/[?#]/);
-  return scheme + (end < 0 ? rest : rest.slice(0, end));
-}
-
-// The form to share outside MakeWork.
-export function webLink(url: string): string {
-  return url.startsWith(scheme) ? webLinkBase + url.slice(scheme.length) : url;
-}
-
-export function linkUrl(ref: LinkRef): string {
-  const base = `${scheme}${encodeURIComponent(ref.workspaceId)}/${ref.channelId}`;
-  return ref.target ? `${base}/${encodeURIComponent(ref.target.kind)}/${encodeURIComponent(ref.target.id)}` : base;
-}
-
-export function parseLink(url: string): LinkRef | null {
-  const match = /^makework:\/\/([^/\s]+)\/(\d+)(?:\/([a-z][a-z0-9-]*)\/([^/\s]+))?\/?$/.exec(appLink(url.trim()));
-  if (!match) return null;
-  const [, server, channel, kind, id] = match;
-  try {
-    const targetId = id && decodeURIComponent(id);
-    if (kind && targetId && !/^\d+$/.test(targetId) && kind !== "export") return null;
-    return {
-      workspaceId: decodeURIComponent(server),
-      channelId: Number(channel),
-      ...(kind && targetId && { target: { kind, id: /^\d+$/.test(targetId) ? Number(targetId) : targetId } }),
-    };
-  } catch {
-    return null;
-  }
-}
+export { appLink, copyLink, isLink, linkUrl, parseLink, webLink, webLinkBase, type LinkRef };
 
 export function openLink(url: string, newTab = false): boolean {
   const ref = parseLink(url);
@@ -66,9 +26,6 @@ export function openLink(url: string, newTab = false): boolean {
   return true;
 }
 
-export function copyLink(url: string): void {
-  void copyText(webLink(url), "Link copied");
-}
 
 // Right-click menu entries for a link: makework links open here, others in the browser.
 export function linkMenu(url: string, extra: MenuEntry[] = []): MenuEntry[] {
@@ -94,6 +51,7 @@ export function linkContext(workspaceId: string, channel: Channel): LinkContext 
     user: { username: account()?.username ?? "", displayName: account()?.displayName ?? "" },
     users: { me: () => myId(workspaceId), get: (id) => member(workspaceId, id), list: () => memberList(workspaceId), assignable: () => assignableMembers(workspaceId) },
     api: workspaceApi(workspaceId).plugin(channel.type),
+    files: channelFiles(workspaceId, channel.id),
   };
 }
 
@@ -152,20 +110,16 @@ async function resolve(url: string): Promise<ResolvedLink> {
   return { ...info, icon: info.icon ?? type.icon, where };
 }
 
-export interface SearchHit extends LinkResult {
-  url: string;
-  icon: string;
-  where: string;
-}
 
 // Channels and objects on a workspace whose names match, for the link picker. "tasks/fix" searches the
-// channels matching "tasks" for objects matching "fix".
-export async function searchLinks(workspaceId: string, query: string, limit = 12): Promise<SearchHit[]> {
+// channels matching "tasks" for objects matching "fix". With `exportsOnly` it finds exports, and channels that have them.
+export async function searchLinks(workspaceId: string, query: string, limit = 12, exportsOnly = false): Promise<SearchHit[]> {
   const server = workspaces.byId[workspaceId];
   if (!server) return [];
   const q = query.trim().toLowerCase();
   const where = (c: Channel) => `${findCategory(workspaceId, c.categoryId)?.name ?? ""}/${c.name}`;
-  const channels: SearchHit[] = server.channels
+  const listed = exportsOnly ? server.channels.filter((c) => exportProviderFor(c.type)) : server.channels;
+  const channels: SearchHit[] = listed
     .filter((c) => !q || where(c).toLowerCase().includes(q))
     .map((c) => ({
       kind: "channel", id: c.id, title: c.name, detail: channelType(c.type).label, icon: channelType(c.type).icon,
@@ -175,11 +129,11 @@ export async function searchLinks(workspaceId: string, query: string, limit = 12
   const slash = q.lastIndexOf("/");
   const scope = slash < 0 ? "" : q.slice(0, slash);
   const term = slash < 0 ? q : q.slice(slash + 1);
-  const scoped = server.channels.filter((c) => !scope || where(c).toLowerCase().includes(scope));
+  const scoped = listed.filter((c) => !scope || where(c).toLowerCase().includes(scope));
   const objects = await Promise.all(scoped.map(async (c) => {
     const provider = linkProviderFor(c.type);
     const context = linkContext(workspaceId, c);
-    const links = provider?.search
+    const links = provider?.search && !exportsOnly
       ? await provider.search(term, context).catch(() => [])
       : [];
     const exports = await exportProviderFor(c.type)?.list(context).catch(() => []) ?? [];

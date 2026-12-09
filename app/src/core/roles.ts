@@ -2,7 +2,7 @@
 // The UI only hides what would be refused anyway: every member's policy (p2p/policy.ts) decides.
 import { createStore, reconcile } from "solid-js/store";
 import type { ApiClient } from "../api/client";
-import { guestsFrom, standing, withGuests, type MuteKind, type Permission, type RoleTables, type Row, type Standing } from "../p2p/permissions";
+import { guestsFrom, mayKickFromCall, standing, withGuests, type MuteKind, type Permission, type RoleTables, type Row, type Standing } from "../p2p/permissions";
 import { myId } from "./members";
 import { trimChars } from "./text";
 
@@ -94,6 +94,11 @@ export function canModerate(workspaceId: string, userId: number, permission: Per
   const mine = standingOf(workspaceId, me);
   const theirs = standingOf(workspaceId, userId);
   return mine.permissions.has(permission) && !theirs.owner && theirs.highest < mine.highest;
+}
+
+export function canKickFromCall(workspaceId: string, userId: number): boolean {
+  const me = myId(workspaceId);
+  return me !== null && me !== userId && mayKickFromCall(standingOf(workspaceId, me), standingOf(workspaceId, userId));
 }
 
 export async function setMuted(api: ApiClient, userId: number, kind: MuteKind, on: boolean): Promise<void> {

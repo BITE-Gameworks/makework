@@ -51,8 +51,28 @@
 
 .canvas-export {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   margin-top: 4px;
+}
+
+/* The saved file, on its own line under its export. */
+.canvas-export-file {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 4px;
+  color: var(--mw-text-muted);
+}
+
+.canvas-export-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .canvas-export .mw-select {

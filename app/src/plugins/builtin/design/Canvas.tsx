@@ -1,13 +1,13 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, type JSX } from "solid-js";
-import { iconDragType } from "./IconSearch";
-import { contentUrl } from "../../../core/content";
+import { iconDragType } from "../../../ui/IconSearch";
 import { motionMs } from "../../../ui/presence";
-import RemoteCursors from "../../../ui/RemoteCursors";
 import type { ChannelContext } from "../../types";
 import { layers, type Editor, type Tool, type Viewport } from "./editor";
 import { removeNodes, restoreNodes } from "./data";
 import { mirroredProps } from "./actions";
+import { atlasLayout, spriteShift } from "./atlas";
 import { resizeInside } from "./constraints";
+import HostCursors from "../../HostCursors";
 import { fitViewport, toScreen as cameraToScreen, toWorld as cameraToWorld, zoomAt as cameraZoomAt } from "../canvas/camera";
 import { guidesFor, snapShift, snapTargets, type Guide } from "../canvas/snap";
 import { createPinch } from "../canvas/touch";
@@ -410,7 +410,9 @@ export default function Canvas(props: {
           y: dir.y ? q.y + snapShift([w.y], s.y, threshold) : q.y,
         };
       }
-      const box = resizeLocal(g.handle, q, n.width, n.height, keepRatio, fromCenter);
+      // An imported export always keeps its proportions.
+      const ratio = keepRatio || (n.kind === "image" && !!n.props.source);
+      const box = resizeLocal(g.handle, q, n.width, n.height, ratio, fromCenter);
       const width = Math.max(1, box.right - box.left);
       let height = Math.max(n.kind === "line" ? 0 : 1, box.bottom - box.top);
       const change: Change = {};
@@ -930,7 +932,7 @@ export default function Canvas(props: {
             const n = () => ed.node(id)!;
             return (
               <Show when={ed.node(id)}>
-                <div class="design-frame-label" data-label={id} classList={{ selected: ed.selected().includes(id) }}
+                <div class="design-frame-label" data-label={id} classList={{ selected: ed.isSelected(id) }}
                   style={{ width: screenBox(id).width, transform: screenBox(id).transform }}>
                   <span>{n().name}</span>
                 </div>
@@ -1038,7 +1040,7 @@ export default function Canvas(props: {
             </For>
           </svg>
         </Show>
-        <RemoteCursors others={ctx.cursors.others} user={ctx.users.get} toScreen={toScreen} />
+        <HostCursors context={ctx} toScreen={toScreen} view={view} />
         <For each={guides()}>
           {(g) => {
             const a = () => toScreen(g.axis === "x" ? { x: g.at, y: g.from } : { x: g.from, y: g.at });
@@ -1087,9 +1089,14 @@ export interface PlayState {
   swaps: () => Record<number, number>;
 }
 
-// `backdrop`: background blur of the groups around this layer, which its shapes draw.
-export function NodeView(props: { editor: Editor; id: number; backdrop?: string[]; onFinishText: (id: number, text: string) => void; play?: PlayState }) {
+// `backdrop`: background blur of the groups around this layer, which its shapes draw. `copy`: drawn again in an
+// atlas, which can't be picked or edited there; `atlases` the atlases it is drawn in.
+export function NodeView(props: {
+  editor: Editor; id: number; backdrop?: string[]; onFinishText: (id: number, text: string) => void; play?: PlayState;
+  copy?: "root" | "inside"; atlases?: number[];
+}) {
   const ed = props.editor;
+  const editing = () => !props.copy && ed.editing() === props.id;
   const shownAs = () => props.play?.swaps()[props.id];
   // A swapped layer keeps its place and shows the variant's look and layers.
   const n = createMemo(() => {
@@ -1097,38 +1104,40 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
     const variant = ed.node(shownAs());
     return own && variant ? { ...variant, id: own.id, x: own.x, y: own.y, rotation: own.rotation, parentId: own.parentId, z: own.z } : own;
   });
+  const src = () => ed.contentSrc(n()?.url ?? "");
   const scroll = () => {
     const s = props.play && n()?.kind === "frame" ? n()!.props.scroll : "none";
     if (s === "none") return undefined;
     return { "overflow-x": s === "vertical" ? "hidden" : "auto", "overflow-y": s === "horizontal" ? "hidden" : "auto" } as const;
   };
+  // Unchanged while a layer only moves or resizes, so what depends on its look alone isn't worked out again.
+  const look = createMemo(() => n()?.props);
+  const kind = createMemo(() => n()?.kind);
   const filterId = createUniqueId();
-  const groupFilter = createMemo(() => {
-    const node = n();
-    return node?.kind === "group" ? effectFilter(node.props.effects, ed.resolve, filterId) : null;
-  });
+  const groupFilter = createMemo(() => (kind() === "group" ? effectFilter(look()!.effects, ed.resolve, filterId) : null));
   const childBackdrop = () => [...(props.backdrop ?? []), ...(n()?.kind === "group" ? backgroundBlurs(n()!) : [])];
   const maskId = createUniqueId();
   const clippedBy = createMemo(() => {
-    const mask = ed.node(ed.maskOf(props.id));
+    const mask = props.copy === "root" ? undefined : ed.node(ed.maskOf(props.id));
     return mask && n() ? maskShape(mask, n()!) : null;
   });
   // A vector is drawn at its own size once and stretched to its box, so resizing changes one transform instead of
   // every point. Gradients depend on the box, so a gradient fill is drawn at the box size.
-  const vector = createMemo(() => (n()?.kind === "path" ? n()!.props.vector : null));
+  const vector = createMemo(() => (kind() === "path" ? look()!.vector : null));
   const nativePath = createMemo(() => (vector() ? pathData(vector()!.paths) : ""));
   const stretch = () => {
     const s = scaleOf(vector()!, n()!.width, n()!.height);
     return `scale(${s.x} ${s.y})`;
   };
-  const path = createMemo(() => (n()?.props.fills.some((f) => f.visible && f.gradient) ? vectorPath(n()!) : ""));
-  const pathStrokes = createMemo(() => (n()?.kind === "path" ? n()!.props.strokes.filter((st) => st.visible && st.width > 0).reverse() : []));
+  const hasGradient = createMemo(() => !!look()?.fills.some((f) => f.visible && f.gradient));
+  const path = createMemo(() => (hasGradient() ? vectorPath(n()!) : ""));
+  const pathStrokes = createMemo(() => (kind() === "path" ? look()!.strokes.filter((st) => st.visible && st.width > 0).reverse() : []));
   const strokes = createMemo(() => (n() && n()!.kind !== "path" ? strokePaths(n()!, ed.resolve) : []));
-  const fills = createMemo(() => [...(n()?.props.fills ?? [])].reverse().filter((f) => f.visible));
+  const fills = createMemo(() => [...(look()?.fills ?? [])].reverse().filter((f) => f.visible));
   return (
     <Show when={n()}>
       {(node) => (
-        <div class={`design-node ${node().kind}`} data-node={props.id} classList={{ editing: ed.editing() === props.id, mask: node().props.mask }}
+        <div class={`design-node ${node().kind}`} data-node={props.copy ? undefined : props.id} classList={{ editing: editing(), mask: node().props.mask }}
           style={{ ...boxStyle(node(), ed.resolve, groupFilter() ? filterId : undefined), "clip-path": clippedBy() ? `url(#${maskId})` : undefined }}>
           <Show when={clippedBy()}>
             {(shape) => (
@@ -1143,8 +1152,8 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
           <Show when={node().kind !== "text" && node().kind !== "line" && node().kind !== "group" && node().kind !== "path"}>
             <div class="design-fill" style={fillStyle(node(), ed.resolve, props.backdrop)}>
               <Show when={node().kind === "image"}>
-                <img class="design-image" classList={{ ghost: !contentUrl(node().url ?? "") }} draggable={false} alt=""
-                  src={contentUrl(node().url ?? "") ?? node().thumb ?? undefined} />
+                <img class="design-image" classList={{ ghost: !src(), whole: !!node().props.source }} draggable={false} alt=""
+                  src={src() ?? node().thumb ?? undefined} />
               </Show>
               <Show when={node().kind === "svg" && node().props.svg}>
                 <img class="design-image" draggable={false} alt="" src={`data:image/svg+xml,${encodeURIComponent(tintedSvg(node(), ed.resolve))}`} />
@@ -1176,7 +1185,7 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
           </Show>
           <Show when={node().kind === "text"}>
             <div class="design-text-box" style={textBoxStyle(node())}>
-              <Show when={ed.editing() === props.id} fallback={
+              <Show when={editing()} fallback={
                 <div class="design-text" classList={{ wrap: node().props.sizing !== "width" }} style={textStyle(node(), ed.resolve)}>{node().props.text}</div>
               }>
                 <TextEditor node={node()} resolve={ed.resolve} onDone={(text) => props.onFinishText(props.id, text)} />
@@ -1186,8 +1195,12 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
           <Show when={node().kind === "frame" || node().kind === "group"}>
             <div class="design-children" classList={{ clip: node().kind === "frame" && node().props.clip }}
               style={{ ...(node().props.clip ? cornerStyle(node()) : {}), ...scroll() }}>
+              <Show when={node().kind === "frame" && node().props.atlas && !props.atlases?.includes(props.id)}>
+                <AtlasSprites editor={ed} id={props.id} atlases={[...(props.atlases ?? []), props.id]} onFinishText={props.onFinishText} />
+              </Show>
               <For each={ed.children(shownAs() ?? props.id)}>
-                {(id) => <NodeView editor={ed} id={id} backdrop={childBackdrop()} onFinishText={props.onFinishText} play={props.play} />}
+                {(id) => <NodeView editor={ed} id={id} backdrop={childBackdrop()} onFinishText={props.onFinishText} play={props.play}
+                  copy={props.copy && "inside"} atlases={props.atlases} />}
               </For>
             </div>
           </Show>
@@ -1201,6 +1214,35 @@ export function NodeView(props: { editor: Editor; id: number; backdrop?: string[
         </div>
       )}
     </Show>
+  );
+}
+
+// The layers an atlas shows, each where its export goes in the atlas.
+function AtlasSprites(props: { editor: Editor; id: number; atlases: number[]; onFinishText: (id: number, text: string) => void }) {
+  const ed = props.editor;
+  const layout = createMemo(() => atlasLayout(ed, props.id));
+  const ids = createMemo<number[]>((before) => {
+    const next = layout()?.sprites.map((s) => s.id) ?? [];
+    return before.length === next.length && before.every((id, i) => id === next[i]) ? before : next;
+  }, []);
+  const place = (id: number) => {
+    const sprite = layout()?.sprites.find((s) => s.id === id);
+    const n = ed.node(id);
+    if (!sprite || !n) return undefined;
+    const shift = spriteShift(ed, sprite);
+    const parent = ed.world(n.parentId);
+    return `translate(${shift.x + parent.origin.x}px, ${shift.y + parent.origin.y}px) rotate(${parent.angle}deg)`;
+  };
+  return (
+    <div class="design-atlas" aria-hidden="true">
+      <For each={ids()}>
+        {(id) => (
+          <div class="design-atlas-sprite" style={{ transform: place(id) }}>
+            <NodeView editor={ed} id={id} copy="root" atlases={props.atlases} onFinishText={props.onFinishText} />
+          </div>
+        )}
+      </For>
+    </div>
   );
 }
 

@@ -3,16 +3,16 @@
 import { createSignal } from "solid-js";
 import * as Y from "yjs";
 import type { PluginClient } from "../../../api/client";
-import type { ApiValue } from "../../../api/types";
 import { liveTextLocal, liveTextRemote, openLiveText } from "../../../core/liveText";
 import { encodeEmoji } from "../../../markdown/emoji";
+import { addUpdate, listUpdates, pageRow, updatePage } from "./data";
 
 export type PageText = ReturnType<typeof openPageText>;
 export type PageEdit = { origin: "local" | "remote"; paragraph: number };
 
 // `seed` is the page's plain text, used when the page has no updates yet (pages written before live editing).
 // `caretOf` names the textarea whose caret should stay on the same character when others' edits arrive.
-export function openPageText(api: PluginClient, pageId: number, seed: () => Promise<string>, options: {
+export function openPageText(api: PluginClient, me: number | null, pageId: number, seed: () => Promise<string>, options: {
   caretOf: () => HTMLTextAreaElement | undefined;
   onError: (e: unknown) => void;
 }) {
@@ -36,17 +36,8 @@ export function openPageText(api: PluginClient, pageId: number, seed: () => Prom
     }
   };
   live = openLiveText({
-    list: async () => {
-      const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("list-updates", { page_id: pageId });
-      return rows.map((row) => ({ id: Number(row.id), data: String(row.data) }));
-    },
-    add: async (data, replaces) => {
-      const { id } = await api.call<{ id: number }>("add-update", {
-        page_id: pageId, data, body: encodeEmoji(live.ytext.toString()),
-        ...(replaces.length ? { replaces: JSON.stringify(replaces) } : {}),
-      });
-      return id;
-    },
+    list: () => listUpdates(api, pageId),
+    add: (data, replaces) => addUpdate(api, me, pageId, data, encodeEmoji(live.ytext.toString()), replaces),
     seed,
     subscribe: (refresh) => api.onEvent((event) => event.table === "docs_updates" && refresh()),
     onRemote: async (apply) => {
@@ -77,10 +68,9 @@ export function openPageText(api: PluginClient, pageId: number, seed: () => Prom
   // their part, so after merging their rows the copy is saved again if it no longer matches.
   const refreshBody = async () => {
     if (live.saving()) return;
-    const { page } = await api.call<{ page: Record<string, ApiValue> }>("get-page", { page_id: pageId });
+    const page = await pageRow(api, pageId);
     // Stored text is trimmed, so compare it that way.
-    const body = encodeEmoji(ytext.toString());
-    if (String(page.body ?? "").trim() !== body.trim()) await api.call("update-page", { page_id: pageId, body });
+    if (String(page.body ?? "").trim() !== encodeEmoji(ytext.toString()).trim()) await updatePage(api, me, pageId, { body: ytext.toString() });
   };
 
   // Turns the textarea's new value into the smallest edit: one changed range between a common start and end.

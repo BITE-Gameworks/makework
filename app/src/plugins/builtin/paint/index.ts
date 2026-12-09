@@ -1,0 +1,15 @@
+import type { ClientPlugin } from "../../types";
+import { paintIndex, paintSkills } from "./agentSkills";
+import { paintCore } from "./plugin";
+
+export const paintPlugin: ClientPlugin = {
+  ...paintCore,
+  agentSkills: { paint: paintSkills },
+  agentIndex: { paint: paintIndex },
+};
+
+// The plugin's .mwp, which the workspace shares with members whose app doesn't have it built in.
+export async function paintPackage(): Promise<Uint8Array> {
+  const { default: url } = await import("virtual:mwp/paint");
+  return new Uint8Array(await (await fetch(url)).arrayBuffer());
+}

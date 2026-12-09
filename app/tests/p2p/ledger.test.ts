@@ -391,6 +391,30 @@ describe("ledger", () => {
     stopBootstrap();
   });
 
+  it("adds the columns a plugin update declares, keeping the rows from before it", async () => {
+    const { a, b } = await server();
+    const notes = (version: string, columns: Record<string, string>) => JSON.stringify({
+      name: "notes", version, tables: [{ name: "example_notes_notes", parent: null, columns: { channel_id: "bigint", ...columns }, channel: true }],
+    });
+    const channelsApi = a.api.plugin("channels");
+    await channelsApi.call("add-plugin", { plugin_id: "example.notes", version: "1.0.0", manifest: notes("1.0.0", { note: "text" }), package: `mwc:${"0".repeat(64)}` });
+    const stopA = loadDeclared(a.ledger, a.backend);
+    await a.api.plugin("notes").insert("example_notes_notes", { channel_id: 1, note: "before" });
+    const update = (version: string, columns: Record<string, string>) => channelsApi.call("update-plugin", {
+      plugin_id: "example.notes", version, manifest: notes(version, columns), package: `mwc:${"1".repeat(64)}`,
+    });
+    await expect(update("1.1.0", { note: "bigint" })).rejects.toThrow();
+    await update("1.1.0", { note: "text", pinned: "bool" });
+    await a.api.plugin("notes").insert("example_notes_notes", { channel_id: 1, note: "after", pinned: true });
+
+    await exchange(a.ledger, b.ledger);
+    const stopB = loadDeclared(b.ledger, b.backend);
+    const rows = await new ApiClient(new MockTransport(b.backend)).plugin("notes").read("example_notes_notes");
+    expect(rows.map((r) => [r.note, r.pinned]).sort()).toEqual([["after", true], ["before", null]]);
+    stopA();
+    stopB();
+  });
+
   it("rejects a late pre-cutoff commit without invalidating a full-history snapshot", async () => {
     const { workspaceId, a } = await server();
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "at cutoff" });
@@ -513,7 +537,7 @@ describe("ledger", () => {
 
   it("ends with the same tables on both sides after offline edits, in any arrival order", async () => {
     const { a, b } = await server();
-    const { id } = await a.api.plugin("tasks").call<{ id: number }>("add-task", { channel_id: 1, title: "t" });
+    const id = await a.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title: "t" });
     await exchange(a.ledger, b.ledger);
     // Offline: both edit the same task.
     a.backend.data("tasks").update("tasks_tasks", { title: "from a" }, { id });
@@ -588,7 +612,7 @@ describe("ledger replays", () => {
           const tasks = m.ledger.select("tasks", "tasks_tasks", {});
           const pick = tasks[Math.floor(random() * tasks.length)];
           const r = random();
-          if (!pick || r < 0.4) await m.api.plugin("tasks").call("add-task", { channel_id: 1, title: `t${round}.${k}` });
+          if (!pick || r < 0.4) await m.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title: `t${round}.${k}` });
           else if (r < 0.85) m.backend.data("tasks").update("tasks_tasks", { title: `${m.who.author.slice(0, 4)} ${round}.${k}` }, { id: pick.id });
           else m.backend.data("tasks").delete("tasks_tasks", { id: pick.id });
         }

@@ -1,9 +1,10 @@
 // Agent skills of tasks channels.
-import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
+import { decodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
 import { channelPath, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
+import { addTag, addTask, columnsOf, editTask, moveTask, tagTask } from "./data";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 // ---- tasks
@@ -13,7 +14,7 @@ type Task = { id: number; title: string; notes: string; column: number };
 async function board(context: BotContext, channelId: number): Promise<{ columns: Column[]; tasks: Task[] }> {
   // A board gets its default columns when first opened; opening it here is a change, so only for bots that may make one.
   if (context.granted("write:tasks") && (await context.read("tasks", "tasks_columns", { channel_id: channelId })).length === 0)
-    await context.write("tasks").call("list-board", { channel_id: channelId });
+    await columnsOf(context.write("tasks"), channelId);
   const columns = (await context.read("tasks", "tasks_columns", { channel_id: channelId })).filter((r) => r.deleted !== true)
     .sort((a, b) => Number(a.position) - Number(b.position)).map((r) => ({ id: Number(r.id), name: decodeEmoji(String(r.name)), done: r.is_done === true }));
   const tasks = (await context.read("tasks", "tasks_tasks", { channel_id: channelId })).filter((r) => r.deleted !== true && !r.archived_at)
@@ -55,8 +56,8 @@ export const tasksSkills: AgentSkill[] = [{
     const column = String(args.column).trim() ? findColumn(columns, String(args.column)) : columns[0];
     if (!column) throw new Error(`There is no column '${args.column}'. Columns: ${columns.map((c) => c.name).join(", ")}.`);
     const tasks = context.write("tasks");
-    const { id } = await tasks.call<{ id: number }>("add-task", { channel_id: channel.id, title: encodeEmoji(String(args.title)), column_id: column.id });
-    if (String(args.notes).trim()) await tasks.call("edit-task", { task_id: id, title: encodeEmoji(String(args.title)), notes: encodeEmoji(String(args.notes)) });
+    const { id } = await addTask(tasks, channel.id, String(args.title), column.id);
+    if (String(args.notes).trim()) await editTask(tasks, { id, title: String(args.title), notes: String(args.notes) });
     return `Added '${args.title}' to ${column.name} on #${channel.name}.`;
   },
 }, {
@@ -72,7 +73,7 @@ export const tasksSkills: AgentSkill[] = [{
     const column = findColumn(columns, String(args.column));
     if (!column) throw new Error(`There is no column '${args.column}'. Columns: ${columns.map((c) => c.name).join(", ")}.`);
     claimOrBusy(context, channel.id, `task:${task.id}`, `The task '${task.title}'`);
-    await context.write("tasks").call("move-task", { task_id: task.id, column_id: column.id });
+    await moveTask(context.write("tasks"), task.id, column.id, null);
     return `Moved '${task.title}' to ${column.name}.`;
   },
 }, {
@@ -142,13 +143,13 @@ async function setTag(context: BotContext, args: Record<string, string | number>
   let tagId = tags.find((t) => lower(t.name) === name)?.id as number | undefined;
   if (tagId === undefined) {
     if (!on) return `'${task.title}' doesn't have #${name}.`;
-    tagId = (await write.call<{ id: number }>("add-tag", { channel_id: channel.id, name })).id;
+    tagId = (await addTag(write, channel.id, name)).id;
   }
   const has = (await context.read("tasks", "tasks_task_tags", { task_id: task.id, tag_id: tagId })).length > 0;
   if (has === on) return `'${task.title}' ${on ? "already has" : "doesn't have"} #${name}.`;
   claimOrBusy(context, channel.id, `task:${task.id}`, `The task '${task.title}'`);
-  // tag-task toggles: it puts the tag on, or takes it off when it is there.
-  await write.call("tag-task", { task_id: task.id, tag_id: tagId });
+  // tagTask toggles: it puts the tag on, or takes it off when it is there.
+  await tagTask(write, task.id, tagId);
   return on ? `Tagged '${task.title}' with #${name}.` : `Took #${name} off '${task.title}'.`;
 }
 

@@ -10,6 +10,7 @@ import { setBootStatus } from "./core/ui";
 import { startIdleTracker } from "./core/idle";
 import { registerBuiltInPlugins } from "./plugins/builtin";
 import { loadInstalledPlugins } from "./plugins/registry";
+import { keepBuiltInsCurrent } from "./plugins/workspace";
 import PerfMeter from "./dev/PerfMeter";
 import Auth from "./shell/Auth";
 import { watchBackButton } from "./shell/backButton";
@@ -89,6 +90,7 @@ async function start() {
       return;
     }
     serveViewWindows();
+    keepBuiltInsCurrent();
     setBootStatus("Opening workspaces...");
     const connected = await startServerless();
     if (!restoreTabs(connected) && connected[0]) openWorkspace(connected[0]);

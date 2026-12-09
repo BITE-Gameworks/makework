@@ -2,7 +2,8 @@ import { For, Show, createResource } from "solid-js";
 import { openFeedback, systemLabel } from "../core/feedback";
 import { member } from "../core/members";
 import { peerVersions } from "../core/presence";
-import { openDownloadPage, updateAvailable } from "../core/updates";
+import { canSelfUpdate, installUpdate, updateAvailable, updateProgress } from "../core/updates";
+import { ProgressBar } from "../ui/UploadList";
 import { hostOf, userServer, userServerVersion } from "../core/userServer";
 import { appVersion, compareVersions, newerThanMine } from "../core/version";
 import { workspaceList, type WorkspaceData } from "../core/workspaces";
@@ -64,7 +65,11 @@ export default function AboutSettings() {
         <strong>Version {appVersion}</strong>
         <p class="hint">{systemLabel()}. This is an early version and may have some bugs.</p>
         <Show when={updateAvailable()}>
-          <button class="mw-button primary mw-box mw-fade-in" onClick={openDownloadPage}><Icon name="download" /> Get version {updateAvailable()}</button>
+          <Show when={updateProgress() === null} fallback={<ProgressBar value={updateProgress()!} label={`Downloading version ${updateAvailable()}`} />}>
+            <button class="mw-button primary mw-box mw-fade-in" onClick={() => void installUpdate()}>
+              <Icon name="download" /> {canSelfUpdate() ? `Update to version ${updateAvailable()}` : `Get version ${updateAvailable()}`}
+            </button>
+          </Show>
         </Show>
       </div>
       <div class="account-field">

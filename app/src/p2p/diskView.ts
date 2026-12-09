@@ -6,6 +6,9 @@ import { numberedName, safeName } from "../core/fileNames";
 import { decodeEmoji } from "../markdown/emoji";
 import type { DiskChange, DiskContext, DiskEntry, DiskLayout } from "../plugins/types";
 import type { JsonRow } from "../system/data";
+import { livingRows, sha256Text, treePaths } from "../plugins/diskKit";
+
+export { livingRows, sha256Text, treePaths };
 
 export const channelsFolder = "channels";
 
@@ -155,6 +158,17 @@ export function guideEntries(workspaceName: string, views: DiskChannelView[]): D
     "  permissions the workspace gave it.",
     "- This file is written by the app and rewritten when the channels change. Edits to it are kept, but stop its updates.",
     "",
+    "## Doing your tasks",
+    "",
+    "When asked to do your tasks in a tasks channel (\"do your tasks in <channel>\"):",
+    "",
+    "- Work through the open tasks and issues assigned to you (the bot) on that board.",
+    "- A fix you could verify (tests, a build, a check you ran): move the task to a done column, or set the issue to",
+    "  resolved.",
+    "- A fix you couldn't verify (it needs a person to look or a live setup): leave a short comment saying what changed and",
+    "  how to check it; set an issue to needs testing.",
+    "- Something you can't do or are unsure about: comment why and leave it where it is.",
+    "",
     "## Kinds of channels",
     "",
     ...types.map(([type, about]) => `- **${type}**: ${about ?? "Files written by the channel's plugin; read only."}`),
@@ -191,47 +205,4 @@ export function pairMoves(changes: DiskChange[]): DiskChange[] {
   for (const change of changes)
     if (!used.has(change) && !(change.kind === "added" && moved.has(change.path.join("/")))) result.push(change);
   return result;
-}
-
-// Rows that aren't deleted and whose parents (by `parent_id`, rows of the same list) aren't either. Big trees are
-// walked once: each row's answer is kept.
-export function livingRows(rows: JsonRow[]): JsonRow[] {
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const living = new Map<number, boolean>();
-  const alive = (row: JsonRow): boolean => {
-    let result = living.get(row.id);
-    if (result === undefined) {
-      living.set(row.id, false);
-      const parent = row.parent_id == null ? undefined : byId.get(Number(row.parent_id));
-      result = row.deleted !== true && (row.parent_id == null || (!!parent && alive(parent)));
-      living.set(row.id, result);
-    }
-    return result;
-  };
-  return rows.filter(alive);
-}
-
-// The folder path of a row in a tree, by `parent_id`: each parent's name from `nameOf`, unique in its folder.
-export function treePaths(rows: JsonRow[], name: (folder: string[], key: string, wanted: string) => string,
-  nameOf: (row: JsonRow) => string, root: string[] = []): Map<number, string[]> {
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const paths = new Map<number, string[]>();
-  const pathOf = (row: JsonRow): string[] => {
-    let result = paths.get(row.id);
-    if (!result) {
-      const parent = row.parent_id == null ? undefined : byId.get(Number(row.parent_id));
-      const folder = parent ? pathOf(parent) : root;
-      result = [...folder, name(folder, `row:${row.id}`, nameOf(row))];
-      paths.set(row.id, result);
-    }
-    return result;
-  };
-  for (const row of rows) pathOf(row);
-  return paths;
-}
-
-// "text:" records hash a file's text with SHA-256 (electron/mirror.js), as hex.
-export async function sha256Text(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

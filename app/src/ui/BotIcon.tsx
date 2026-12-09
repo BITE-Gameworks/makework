@@ -1,6 +1,6 @@
 import { For, Show, createMemo, onCleanup, onMount, type JSX } from "solid-js";
 import { trackEyes } from "./botEyes";
-import { botTypeFor } from "../plugins/registry";
+import { botTypeLook } from "./botLook";
 import type { BotFrame, BotPalette } from "../plugins/types";
 
 // Generated robot faces for bots, and only for bots: a head with a dark outline and a dark screen whose eyes glow
@@ -56,7 +56,7 @@ const pick = <T,>(list: T[], r: () => number): T => list[Math.floor(r() * list.l
 
 export function botIconParts(seed: string, type: string, state: "on" | "off" | "waiting" = "on"): JSX.Element {
   const r = random(`${seed}:look`);
-  const look = botTypeFor(type)?.type.look;
+  const look = botTypeLook(type);
   const base = look
     ? palettes[paletteIndex[pick(look.palettes, r)]]
     : palettes[(hash(type || seed) >>> 13) % palettes.length];

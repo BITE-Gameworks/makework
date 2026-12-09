@@ -2,14 +2,14 @@ import { copyText } from "../../../core/clipboard";
 import { For, Show, createEffect, createMemo, createSignal, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { relativeTime } from "../../../core/time";
-import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
+import HostEditor from "../../HostEditor";
 import { pasteImages } from "./pasteImages";
 import { decodeEmoji } from "../../../markdown/emoji";
-import Markdown from "../../../markdown/Markdown";
+import HostMarkdown from "../../HostMarkdown";
 import { Icon } from "../../../theme/icons";
 import Avatar from "../../../ui/Avatar";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
-import type { ChannelContext } from "../../types";
+import type { ChannelContext, EditorHandle } from "../../types";
 import type { Run } from "./actions";
 import {
   addComment, createComments, createHistory, editComment, removeComment, severityLabel, statusLabel,
@@ -25,7 +25,7 @@ export function Activity(props: { context: ChannelContext; board: Board; task: T
   const taskId = () => props.task.id;
   const comments = createComments(ctx.api, taskId);
   const history = createHistory(ctx.api, taskId);
-  let editor!: EditorApi;
+  let editor!: EditorHandle;
   const send = (md: string) => {
     if (!md.trim()) return;
     void props.run(async () => {
@@ -89,8 +89,8 @@ export function Activity(props: { context: ChannelContext; board: Board; task: T
           )}
         </For>
       </ol>
-      <RichEditor workspaceId={ctx.workspace.id} placeholder="Comment, Enter to send" ref={(api) => (editor = api)} onSubmit={send} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
-        actions={<button type="button" class="icon-button accent" title="Send" aria-label="Send comment" onClick={() => send(editor.markdown())}><Icon name="send" /></button>} />
+      <HostEditor context={ctx} placeholder="Comment, Enter to send" ref={(api) => (editor = api)} onSubmit={send} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
+        actions={() => <button type="button" class="icon-button accent" title="Send" aria-label="Send comment" onClick={() => send(editor.markdown())}><Icon name="send" /></button>} />
     </section>
   );
 }
@@ -102,7 +102,7 @@ function CommentView(props: { context: ChannelContext; comment: Comment; run: Ru
   const mine = () => c.authorId === ctx.users.me();
   const canDelete = () => mine() || ctx.can("manage_messages");
   const [editing, setEditing] = createSignal(false);
-  let editEditor!: EditorApi;
+  let editEditor!: EditorHandle;
   const [confirmDelete, setConfirmDelete] = createSignal(false);
   // A save that fails opens the edit again with what was typed (messaging/MessageCard does the same).
   const [failedEdit, setFailedEdit] = createSignal<string | null>(null);
@@ -146,10 +146,10 @@ function CommentView(props: { context: ChannelContext; comment: Comment; run: Ru
             </span>
           </Show>
         </header>
-        <Show when={editing()} fallback={<Markdown source={c.body} breaks class="task-comment-body" workspaceId={ctx.workspace.id} />}>
+        <Show when={editing()} fallback={<HostMarkdown context={ctx} source={c.body} breaks class="task-comment-body" />}>
           <div class="task-comment-edit mw-fade-in">
-            <RichEditor workspaceId={ctx.workspace.id} value={failedEdit() ?? decodeEmoji(c.body)}
-              ref={(api) => { editEditor = api; requestAnimationFrame(() => api.focus(true)); }} onSubmit={save} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editEditor)}
+            <HostEditor context={ctx} value={failedEdit() ?? decodeEmoji(c.body)}
+              ref={(api) => { editEditor = api; requestAnimationFrame(() => api.focus(true)); }} onSubmit={save} onPasteFiles={pasteImages(ctx.files, props.run, () => editEditor)}
               onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), setEditing(false))} />
             <p class="task-comment-hint muted">Enter to save, Esc to cancel</p>
           </div>

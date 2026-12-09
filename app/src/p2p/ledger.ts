@@ -158,9 +158,9 @@ function movedOp(op: Op, moved: Map<number, number>): Op {
   return { ...op, id, values };
 }
 
-// An op's values checked against its columns, or why they don't fit. The result doesn't depend on the tables, so
-// replays reuse it instead of checking every value again.
-const checked = new WeakMap<Op, { values: Record<string, ApiValue> } | { error: string }>();
+// An op's values checked against its columns, or why they don't fit. Replays reuse it instead of checking every value
+// again; it is cleared when plugins' tables change (`reregister`), since a column a plugin update added makes an op fit.
+let checked = new WeakMap<Op, { values: Record<string, ApiValue> } | { error: string }>();
 
 export class Ledger {
   private readonly manifests = new Map<string, MockManifest>();
@@ -260,6 +260,7 @@ export class Ledger {
   // Replays the whole log from the start. Used after tables a plugin registered late (a workspace's declared
   // plugins, loadDeclared) are known: commits to them were rejected at load and are re-checked and applied now.
   reregister(): void {
+    checked = new WeakMap();
     this.replay(0);
   }
 

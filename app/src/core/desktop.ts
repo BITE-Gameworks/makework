@@ -45,6 +45,11 @@ export interface DesktopBridge {
   dev?: boolean;
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
+  // Whether this copy can install an update itself (electron/update.js); `update` downloads the version the download
+  // page offers, installs it and restarts. `onUpdateProgress` gets 0..1 while it downloads.
+  canUpdate?(): Promise<boolean>;
+  update?(version: string): Promise<void>;
+  onUpdateProgress?(handler: (value: number) => void): () => void;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
   takeLastCrash?(): Promise<{ reason: string; exitCode: number; version: string; at: string } | null>;
   // The app is about to quit (core/farewell.ts): the main window leaves its call and says bye, then answers
@@ -213,6 +218,11 @@ export interface DesktopBridge {
   // Local git repositories: only folders picked in the dialog can be read.
   git?: {
     pickFolder(): Promise<{ path: string; name: string; origin: string } | null>;
+    // Repositories already on this computer a channel without a working copy here could use (folders picked before,
+    // those in ~/MakeWork/Repositories), and what became of its folder here (`linked`, the one it was linked to);
+    // nothing is looked for while that folder is present. `useCopy` makes a found one a folder the page may work in.
+    localCopies(linked: string | null): Promise<GitLocalCopies>;
+    useCopy(folder: string): Promise<{ path: string; name: string; origin: string }>;
     // A free folder to clone the repository `name` into: under ~/MakeWork/Repositories, or under `parent` once it was
     // picked with pickCloneParent.
     cloneLocation(name: string, parent?: string): Promise<string>;
@@ -267,6 +277,10 @@ export interface DesktopBridge {
     stashList(folder: string): Promise<GitStash[]>;
     stashPush(folder: string, options?: { paths?: string[]; message?: string; includeUntracked?: boolean }): Promise<GitStashResult>;
     stashRestore(folder: string, sha: string): Promise<GitStashResult>;
+    // A restore that would conflict, resolved like a merge: its conflicts against the current commit, then the restore
+    // made with the member's choices (the changes come back uncommitted and the stash leaves the list).
+    stashConflicts(folder: string, sha: string): Promise<GitConflicts>;
+    stashResolved(folder: string, options: { sha: string; receiving: string; files: GitResolution[] }): Promise<GitStashResolvedResult>;
     stashDelete(folder: string, sha: string): Promise<void>;
     // Discarding: the chosen files' changes (all, or `paths`) go and come back with the patch it returns (decision
     // 0033); `applyPatch` applies such a patch, in reverse to take changes out.
@@ -278,10 +292,20 @@ export interface DesktopBridge {
     // connection each working copy's folder uses: its key, "" for none (plugins/builtin/git/connections.ts).
     useAccount(id: string | null, credentials?: Record<string, string>): Promise<void>;
   };
-  // Web lookups for agents: public sites only, as plain text (electron/webLookup.js).
+  // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
     search(query: string): Promise<{ title: string; url: string; snippet: string }[]>;
+    // The page's HTML as sent, and an image's bytes (at most 8 MB).
+    page(address: string): Promise<{ url: string; type: string; html: string }>;
+    // The page as a browser shows it, after its scripts ran (electron/pageReader.js).
+    render(address: string): Promise<{ url: string; type: string; html: string }>;
+    // The page in a window of its own, for the user to get past a site's check; takePage reads it and closes it.
+    openPage(address: string): Promise<string>;
+    pageOpen(token: string): Promise<boolean>;
+    takePage(token: string): Promise<{ url: string; type: string; html: string }>;
+    closePage(token: string): Promise<void>;
+    image(address: string): Promise<{ url: string; type: string; bytes: Uint8Array }>;
   };
   // Video the page's player can't decode, converted with the computer's own ffmpeg (electron/videoTools.js): the
   // result's name for mwc://converted/<name>, or "none" for sound when the file has none.
@@ -567,6 +591,17 @@ export type GitRevertResult = { branch: string; restored: string } & (
   | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
   | { ok: false; reason: "mass-delete"; deleted: number; total: number }
   | { ok: false; reason: "failed"; message: string });
+// A repository on this computer: its folder, the folder as people know it ("~/MakeWork/Repositories/x"), its origin.
+export interface GitCopy {
+  path: string;
+  shown: string;
+  origin: string;
+}
+export interface GitLocalCopies {
+  // The linked folder: there and readable, missing, there but not one the page may read; null when none was given.
+  linked: "present" | "gone" | "unreadable" | null;
+  copies: GitCopy[];
+}
 // A stash: changes put aside (`files`, newest first in the list), with the branch it was made on.
 export interface GitStash {
   sha: string;
@@ -582,7 +617,13 @@ export type GitStashResult =
   | { ok: true; sha?: string; files: string[] }
   | { ok: false; reason: "nothing" }
   | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
-  | { ok: false; reason: "conflicts"; files: string[]; message: string };
+  | { ok: false; reason: "conflicts"; sha: string; files: string[]; message: string };
+export type GitStashResolvedResult =
+  | { ok: true; files: string[]; resolved: number }
+  // `moved`: the current commit changed since; `changed`: the conflicted files aren't the ones resolved.
+  | { ok: false; reason: "moved" | "changed" }
+  | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
+  | { ok: false; reason: "failed"; message: string };
 export type GitCommitResult =
   | { ok: true; sha: string }
   | { ok: false; reason: "empty"; total: number }
@@ -620,6 +661,8 @@ export type GitPushResult =
 // A merge the app starts: the remote's new commits into the current branch (pull), another branch into the current
 // one, or the current branch into another one (switching to it).
 export type GitMergeTarget = { kind: "pull" } | { kind: "branch"; source: string } | { kind: "into"; target: string };
+// What a conflict resolver is for: a merge, or bringing back a stash.
+export type GitResolveTarget = GitMergeTarget | { kind: "stash"; sha: string };
 // One version of a conflicted file (null where that side has no such file).
 export interface GitFileVersion {
   oid: string;
@@ -647,7 +690,7 @@ export interface GitConflicts {
   unsupported: string[];
   // The other files the merge changes, which merge by themselves.
   clean: string[];
-  // The merge commit's message unless the user writes one (git's own).
+  // The merge commit's message unless the user writes one (git's own); for a stash, the stash's own message.
   message: string;
 }
 export type GitFileText = { text: string } | { binary: true } | { tooLarge: true };

@@ -1,0 +1,659 @@
+.objects-search {
+  display: flex;
+  flex: 1 1 16em;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--mw-text-muted);
+}
+
+.objects-search input {
+  flex: 1;
+}
+
+.objects-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.objects-types {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: calc(var(--mw-channel-bar-width) * 0.8);
+  border-right: var(--mw-border-width) solid var(--mw-darker);
+  background: var(--mw-dark);
+}
+
+.objects-type-list {
+  flex: 1;
+  min-height: 0;
+  padding: calc(var(--mw-margin) / 2) 0;
+  overflow-y: auto;
+}
+
+.objects-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px var(--mw-margin);
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  text-align: left;
+  transition: background var(--mw-duration) var(--mw-ease), color var(--mw-duration) var(--mw-ease);
+}
+
+.objects-type.active {
+  background: var(--mw-darker);
+  color: var(--mw-text);
+}
+
+@media (hover: hover) {
+  .objects-type:hover {
+    color: var(--mw-text);
+  }
+}
+
+.objects-type-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objects-count {
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+}
+
+/* A type's icon from the icon search, tinted with the type's color. */
+.objects-type-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--mw-text-muted);
+}
+
+.objects-icon-popover {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  width: 300px;
+  height: 360px;
+}
+
+.objects-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+}
+
+.objects-new-type,
+.objects-new-object,
+.objects-field-add {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.objects-new-type input,
+.objects-new-object input,
+.objects-field-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.objects-field-add {
+  flex-wrap: wrap;
+  padding: calc(var(--mw-margin) / 2) 0;
+}
+
+.objects-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.objects-empty {
+  padding: var(--mw-margin);
+  max-width: 36em;
+}
+
+.objects-hint {
+  color: var(--mw-text-disabled);
+}
+
+.objects-none {
+  padding: 0 var(--mw-margin);
+}
+
+.objects-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.objects-table {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+
+.objects-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px;
+  background: var(--mw-dark);
+  color: var(--mw-text-muted);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.objects-table th:first-child,
+.objects-table td:first-child {
+  padding-left: var(--mw-margin);
+}
+
+.objects-table td {
+  padding: 2px 8px;
+  border-top: var(--mw-border-width) solid var(--mw-darker);
+  vertical-align: middle;
+}
+
+.objects-table th.number,
+.objects-table td.number {
+  text-align: right;
+}
+
+.objects-table tr.selected td {
+  background: var(--mw-darker);
+}
+
+.objects-table td .mw-input {
+  width: 100%;
+  min-width: 6em;
+}
+
+.objects-table td.number .mw-input {
+  min-width: 5em;
+  text-align: right;
+}
+
+.objects-open {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: var(--mw-text);
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .objects-open:hover {
+    color: var(--mw-accent);
+  }
+}
+
+.objects-name-cell {
+  white-space: nowrap;
+}
+
+.objects-key {
+  color: var(--mw-text-muted);
+  font-family: var(--mw-font-mono, monospace);
+  font-size: 0.9em;
+}
+
+.objects-excerpt {
+  display: block;
+  max-width: 18em;
+  overflow: hidden;
+  color: var(--mw-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A value the object doesn't set itself: its field's default. */
+.objects-number.inherited {
+  color: var(--mw-text-muted);
+}
+
+.objects-detail {
+  position: relative;
+  flex: none;
+  width: 340px;
+  overflow-y: auto;
+  border-left: var(--mw-border-width) solid var(--mw-darker);
+  background: var(--mw-dark);
+}
+
+.objects-detail-inner {
+  padding: var(--mw-margin);
+}
+
+.objects-detail-title {
+  margin: 0 0 calc(var(--mw-margin) / 2);
+  font-size: 1em;
+  font-weight: 400;
+  color: var(--mw-text-muted);
+}
+
+.objects-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mw-margin);
+}
+
+.objects-editor-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-editor-name {
+  font-size: 1.15em;
+}
+
+.objects-editor-key,
+.objects-field-config label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+}
+
+.objects-editor-key input {
+  font-family: var(--mw-font-mono, monospace);
+}
+
+.objects-editor-fields {
+  display: grid;
+  grid-template-columns: minmax(5em, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-editor-field {
+  display: contents;
+}
+
+.objects-editor-field.wide .objects-editor-label {
+  align-self: start;
+  padding-top: 6px;
+}
+
+.objects-editor-label {
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.objects-longtext {
+  overflow: hidden;
+  resize: none;
+}
+
+.objects-check {
+  justify-self: start;
+}
+
+.objects-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.objects-links.compact {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.objects-link-add {
+  flex: 1 1 10em;
+  min-width: 8em;
+}
+
+.objects-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px 1px 8px;
+  background: var(--mw-darker);
+  white-space: nowrap;
+}
+
+.objects-chip-name {
+  border: none;
+  background: none;
+  color: var(--mw-text);
+  padding: 2px 0;
+}
+
+.objects-chip-detail {
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+}
+
+.objects-backlinks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.objects-meta {
+  margin: 0;
+  color: var(--mw-text-disabled);
+  font-size: 0.85em;
+}
+
+.objects-fields {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  background: var(--mw-darker);
+}
+
+.objects-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.objects-field-name {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+
+.objects-field-tools {
+  display: flex;
+}
+
+.objects-field-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-field-config label {
+  flex: 1 1 4.5em;
+  min-width: 0;
+}
+
+.objects-field-config label.objects-wide {
+  flex-basis: 100%;
+}
+
+.objects-field-config label.objects-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.objects-field-config input {
+  width: 100%;
+  min-width: 0;
+}
+
+.objects-menu-colors {
+  padding: 4px 8px;
+}
+
+.objects-type-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  margin-bottom: var(--mw-margin);
+}
+
+.objects-type-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-type-title .objects-editor-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.objects-type-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.objects-type-delete {
+  margin-left: auto;
+}
+
+.objects-icon-button.empty {
+  border-style: dashed;
+  color: var(--mw-text-disabled);
+}
+
+/* ---- ordering by a column */
+
+.objects-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+/* Always takes its room, so ordering by a column doesn't widen it. */
+.objects-sort-mark {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.objects-sort-mark.on {
+  visibility: visible;
+}
+
+.objects-table th.number .objects-sort {
+  flex-direction: row-reverse;
+}
+
+@media (hover: hover) {
+  .objects-sort:hover {
+    color: var(--mw-text);
+  }
+}
+
+.objects-layout {
+  min-width: 7.5em;
+}
+
+/* ---- files dragged in from outside */
+
+.objects-main.drop-here,
+.objects-table tr.drop-here td,
+.objects-card.drop-here,
+.objects-file.over {
+  outline: 2px dashed var(--mw-accent);
+  outline-offset: -2px;
+}
+
+/* ---- cards */
+
+.objects-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  align-items: start;
+  gap: var(--mw-margin);
+  padding: var(--mw-margin);
+}
+
+.objects-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--mw-dark);
+  cursor: pointer;
+  transition: background var(--mw-duration) var(--mw-ease);
+}
+
+/* Embedded in a message or page, whose background isn't known: a tint of the text color always stands apart from it,
+   lighter on dark themes and darker on light ones. */
+.objects-card.objects-embed {
+  max-width: 360px;
+  background: color-mix(in srgb, var(--mw-text) 7%, transparent);
+}
+
+@media (hover: hover) {
+  .objects-card.objects-embed:hover {
+    background: color-mix(in srgb, var(--mw-text) 11%, transparent);
+  }
+}
+
+.objects-card.selected {
+  background: var(--mw-darker);
+}
+
+@media (hover: hover) {
+  .objects-card:hover {
+    background: var(--mw-darker);
+  }
+}
+
+.objects-card-cover {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.objects-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 4px;
+}
+
+.objects-card-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.objects-card-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 12px 12px;
+}
+
+.objects-card-field dt {
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+}
+
+.objects-card-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.objects-card-field dd.longtext {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: pre-wrap;
+}
+
+.objects-card-image {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+}
+
+.objects-card-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---- file fields */
+
+.objects-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.objects-file-name,
+.objects-file-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--mw-text);
+  text-align: left;
+}
+
+.objects-file-name span:not(.muted) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objects-file-image img,
+.objects-file-image .objects-file-missing {
+  display: block;
+  max-width: 100%;
+  max-height: 240px;
+}
+
+.objects-file-missing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  background: var(--mw-darker);
+  color: var(--mw-text-disabled);
+}
+
+.objects-card-cover.objects-file-missing {
+  width: 100%;
+  height: 120px;
+}
+
+.objects-file-none {
+  color: var(--mw-text-disabled);
+}
+
+.objects-file-actions {
+  display: flex;
+  gap: 2px;
+}

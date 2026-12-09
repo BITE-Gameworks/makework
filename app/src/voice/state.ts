@@ -725,7 +725,7 @@ async function systemAudio(): Promise<MediaStream | null> {
   try {
     if (!(await Promise.race([desktop!.shareAudio!.start(), timeout]))) {
       void desktop!.shareAudio!.stop();
-      failVoice("Sharing sound needs PipeWire on Linux, and it didn't answer.");
+      failVoice("Sharing sound needs PipeWire on Linux, and MakeWork couldn't reach it.");
       return null;
     }
     // A new source takes a moment to show up in the device list.

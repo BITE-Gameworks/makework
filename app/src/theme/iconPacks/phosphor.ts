@@ -111,6 +111,10 @@ import i_undo from "@phosphor-icons/core/assets/light/arrow-counter-clockwise-li
 import i_history from "@phosphor-icons/core/assets/light/clock-counter-clockwise-light.svg?raw";
 import i_schedule from "@phosphor-icons/core/assets/light/clock-light.svg?raw";
 import i_archive from "@phosphor-icons/core/assets/light/archive-light.svg?raw";
+import i_channel_bookmarks from "@phosphor-icons/core/assets/light/bookmark-simple-light.svg?raw";
+import i_unarchive from "@phosphor-icons/core/assets/light/tray-arrow-up-light.svg?raw";
+import i_reader from "@phosphor-icons/core/assets/light/book-open-text-light.svg?raw";
+import i_open_external from "@phosphor-icons/core/assets/light/arrow-square-out-light.svg?raw";
 import i_pin from "@phosphor-icons/core/assets/light/push-pin-light.svg?raw";
 import i_play from "@phosphor-icons/core/assets/light/play-light.svg?raw";
 import i_pause from "@phosphor-icons/core/assets/light/pause-light.svg?raw";
@@ -136,6 +140,21 @@ import i_design_corners_each from "@phosphor-icons/core/assets/light/selection-l
 import i_design_corners_cut from "@phosphor-icons/core/assets/light/octagon-light.svg?raw";
 import i_design_effects from "@phosphor-icons/core/assets/light/sparkle-light.svg?raw";
 import i_help from "@phosphor-icons/core/assets/light/question-light.svg?raw";
+import i_keyboard from "@phosphor-icons/core/assets/light/keyboard-light.svg?raw";
+import i_panel_close from "@phosphor-icons/core/assets/light/caret-line-right-light.svg?raw";
+import i_panel_open from "@phosphor-icons/core/assets/light/caret-line-left-light.svg?raw";
+import i_channel_paint from "@phosphor-icons/core/assets/light/paint-brush-household-light.svg?raw";
+import i_paint_brush from "@phosphor-icons/core/assets/light/paint-brush-light.svg?raw";
+import i_paint_eraser from "@phosphor-icons/core/assets/light/eraser-light.svg?raw";
+import i_paint_bucket from "@phosphor-icons/core/assets/light/paint-bucket-light.svg?raw";
+import i_paint_picker from "@phosphor-icons/core/assets/light/eyedropper-light.svg?raw";
+import i_paint_layers from "@phosphor-icons/core/assets/light/stack-light.svg?raw";
+import i_paint_grid from "@phosphor-icons/core/assets/light/grid-four-light.svg?raw";
+import i_paint_select from "@phosphor-icons/core/assets/light/selection-light.svg?raw";
+import i_paint_lasso from "@phosphor-icons/core/assets/light/lasso-light.svg?raw";
+import i_paint_move from "@phosphor-icons/core/assets/light/arrows-out-cardinal-light.svg?raw";
+import i_paint_smudge from "@phosphor-icons/core/assets/light/fingerprint-light.svg?raw";
+import i_paint_blur from "@phosphor-icons/core/assets/light/drop-half-light.svg?raw";
 import i_design_clip from "@phosphor-icons/core/assets/light/crop-light.svg?raw";
 import i_design_palette from "@phosphor-icons/core/assets/light/palette-light.svg?raw";
 import i_design_gradient from "@phosphor-icons/core/assets/light/gradient-light.svg?raw";
@@ -163,6 +182,7 @@ import i_lock from "@phosphor-icons/core/assets/light/lock-light.svg?raw";
 import i_unlock from "@phosphor-icons/core/assets/light/lock-open-light.svg?raw";
 import i_plugin from "@phosphor-icons/core/assets/light/puzzle-piece-light.svg?raw";
 import i_channel_diagram from "@phosphor-icons/core/assets/light/flow-arrow-light.svg?raw";
+import i_channel_objects from "@phosphor-icons/core/assets/light/cube-light.svg?raw";
 import i_diagram_parallelogram from "@phosphor-icons/core/assets/light/parallelogram-light.svg?raw";
 import i_diagram_cylinder from "@phosphor-icons/core/assets/light/cylinder-light.svg?raw";
 import i_diagram_cloud from "@phosphor-icons/core/assets/light/cloud-light.svg?raw";
@@ -294,6 +314,10 @@ const loaded: Record<string, string> = {
   "history": i_history,
   "schedule": i_schedule,
   "archive": i_archive,
+  "channel-bookmarks": i_channel_bookmarks,
+  "unarchive": i_unarchive,
+  "reader": i_reader,
+  "open-external": i_open_external,
   "pin": i_pin,
   "play": i_play,
   "pause": i_pause,
@@ -322,6 +346,21 @@ const loaded: Record<string, string> = {
   "design-corners-cut": i_design_corners_cut,
   "design-effects": i_design_effects,
   "help": i_help,
+  "keyboard": i_keyboard,
+  "panel-close": i_panel_close,
+  "panel-open": i_panel_open,
+  "channel-paint": i_channel_paint,
+  "paint-brush": i_paint_brush,
+  "paint-eraser": i_paint_eraser,
+  "paint-bucket": i_paint_bucket,
+  "paint-picker": i_paint_picker,
+  "paint-layers": i_paint_layers,
+  "paint-grid": i_paint_grid,
+  "paint-select": i_paint_select,
+  "paint-lasso": i_paint_lasso,
+  "paint-move": i_paint_move,
+  "paint-smudge": i_paint_smudge,
+  "paint-blur": i_paint_blur,
   "design-clip": i_design_clip,
   "design-auto-width": i_normalize_width,
   "design-auto-height": i_normalize_height,
@@ -354,6 +393,7 @@ const loaded: Record<string, string> = {
   "remove": i_window_minimize,
   "plugin": i_plugin,
   "channel-diagram": i_channel_diagram,
+  "channel-objects": i_channel_objects,
   "diagram-rect": i_design_rect,
   "diagram-rounded": i_window_maximize,
   "diagram-ellipse": i_design_ellipse,

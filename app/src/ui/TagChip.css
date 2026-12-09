@@ -1,0 +1,44 @@
+/* A tag as a chip (ui/TagChip.tsx), colored by --tag. */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--tag) 60%, transparent);
+  background: color-mix(in srgb, var(--tag) 22%, transparent);
+  color: var(--mw-text);
+  font-size: 0.8em;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition: background-color var(--mw-duration) var(--mw-ease), opacity var(--mw-duration) var(--mw-ease);
+}
+
+.tag-chip.clickable {
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.tag-chip.clickable:hover,
+.tag-chip.on {
+  opacity: 1;
+}
+
+.tag-chip.on {
+  background: color-mix(in srgb, var(--tag) 55%, transparent);
+}
+
+.tag-chip.off {
+  opacity: 1;
+  text-decoration: line-through;
+  background: transparent;
+}
+
+.tag-chip-remove {
+  display: grid;
+  place-items: center;
+  color: var(--mw-text-muted);
+}
+
+.tag-chip-remove:hover {
+  color: var(--mw-text);
+}

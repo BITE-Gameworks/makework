@@ -3,11 +3,12 @@
 import type { MockPlugin } from "./backend";
 import { InvalidRequest } from "./errors";
 import { defaultPermissions, isMuteKind, isPermission } from "../p2p/permissions";
+import { appVersion } from "../core/version";
 
 export const roles: MockPlugin = {
   manifest: {
     name: "roles",
-    version: "1.0.0",
+    version: appVersion,
     description: "Roles, their permissions and members, bans and mutes.",
     tables: [
       {

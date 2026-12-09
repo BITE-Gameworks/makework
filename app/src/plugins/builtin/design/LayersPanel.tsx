@@ -117,13 +117,13 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
             <Show when={ed.node(id)}>
               <div class="design-layer" data-layer={id} draggable={ed.canEdit() && renaming() !== id}
                 classList={{
-                  selected: ed.selected().includes(id), hover: ed.hovered() === id, hidden: !n().props.visible,
+                  selected: ed.isSelected(id), hover: ed.isHovered(id), hidden: !n().props.visible,
                   locked: n().props.locked, component: n().props.main || n().props.instanceOf !== null,
                   "drop-above": drop()?.id === id && drop()!.where === "above",
                   "drop-below": drop()?.id === id && drop()!.where === "below",
                   "drop-inside": drop()?.id === id && drop()!.where === "inside",
                 }}
-                role="treeitem" aria-level={(rows().depth.get(id) ?? 0) + 1} aria-selected={ed.selected().includes(id)}
+                role="treeitem" aria-level={(rows().depth.get(id) ?? 0) + 1} aria-selected={ed.isSelected(id)}
                 aria-expanded={hasChildren() ? expanded().has(id) : undefined}
                 tabIndex={treeStop.tabIndex(id)} ref={treeRow} onFocus={() => treeStop.focused(id)}
                 onKeyDown={treeKeys({

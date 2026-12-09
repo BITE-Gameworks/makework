@@ -10,6 +10,6 @@ export const coder: BotType = {
   randomName: robotName,
   label: "Coding agent",
   description: "Lets a coding agent such as Claude Code, started in the workspace's console on the bot's host, work in the channels its permissions allow. Desktop app only.",
-  permissions: [...(agent.permissions ?? []), "read:chat", "read:members"],
+  permissions: [...(agent.permissions ?? []), "read:chat", "read:members", "run:code"],
   start: (context) => serveConnector(context),
 };

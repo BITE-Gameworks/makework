@@ -1,6 +1,7 @@
 // The workspace's overview: the channels the member sees, as a web.
 import { Show, createMemo, onCleanup } from "solid-js";
 import { channelType } from "../core/channelTypes";
+import { freeContent } from "../core/content";
 import { openChannel } from "../core/navigation";
 import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../core/ui";
 import { findCategory, findChannel, workspaces } from "../core/workspaces";
@@ -22,12 +23,19 @@ export default function OverviewView(props: { workspaceId: string }) {
   const channels = () => workspaces.byId[workspaceId]?.channels ?? [];
   // Measured once the cards are read, so the web shows first.
   const sizes = createSizes(workspaceId, () => show() === "stats" && ready());
+  const freeOf = (channelId: number): Subject["free"] => {
+    if (show() !== "stats" || sizes.measuring()) return undefined;
+    const { hashes, bytes, unsure } = sizes.local(channelId);
+    if (!hashes.length) return undefined;
+    return { bytes, unsure, run: () => freeContent(workspaceId, hashes).then(sizes.refresh) };
+  };
   const subjects = createMemo(() => channels().map((c): Subject => {
     const type = channelType(c.type);
     const category = findCategory(workspaceId, c.categoryId)?.name;
     return { id: c.id, name: c.name, icon: type.icon, note: category, subtitle: `${type.label} channel${category ? ` in ${category}` : ""}`, summary: summaries().get(c.id),
       kind: { id: c.type, label: type.label, icon: type.icon }, changed: summaries().get(c.id)?.changed,
-      size: show() !== "stats" ? undefined : sizes.measuring() ? "measuring" : sizes.channels().get(c.id) ?? { here: 0, nodes: sizes.workspace()?.nodes == null ? null : 0, total: 0 } };
+      size: show() !== "stats" ? undefined : sizes.measuring() ? "measuring" : sizes.channels().get(c.id) ?? { here: 0, nodes: sizes.workspace()?.nodes == null ? null : 0, total: 0 },
+      free: freeOf(c.id) };
   }));
   const controls = createWebControls(workspaceId, subjects);
   const edges = createMemo(() => edgesOf(channels().map((c) => c.id), channels().flatMap((c) => summaries().get(c.id)?.links ?? [])));

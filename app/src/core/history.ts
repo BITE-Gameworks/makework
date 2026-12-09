@@ -1,6 +1,7 @@
 // Undo/redo per channel: views record what this user did as entries that can be done and undone again.
 // Kept for the session per channel, so switching tabs or channels keeps it. Steps run one at a time.
 import { createRoot, createSignal } from "solid-js";
+import { historyKeymap } from "./keymap";
 
 export interface HistoryEntry {
   label: string;
@@ -84,10 +85,10 @@ function createHistory(): History {
 export function historyKeys(history: History, onError: (e: unknown) => void) {
   return (e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || target.closest("input, textarea, select, [contenteditable='true']")) return;
-    const key = e.key.toLowerCase();
-    if (key === "z" && !e.shiftKey) history.undo().catch(onError);
-    else if ((key === "z" && e.shiftKey) || key === "y") history.redo().catch(onError);
+    if (target.closest("input, textarea, select, [contenteditable='true']")) return;
+    const action = historyKeymap.find(e);
+    if (action === "undo") history.undo().catch(onError);
+    else if (action === "redo") history.redo().catch(onError);
     else return;
     e.preventDefault();
   };

@@ -241,6 +241,16 @@ export async function rerun(place: string, key: number) {
   }
 }
 
+// The terminal's text, its last `max` characters.
+export function terminalOutput(key: number, max: number): string {
+  const buffer = live.get(key)?.term.buffer.active;
+  if (!buffer) return "";
+  const lines: string[] = [];
+  for (let i = 0; i < buffer.length; i++) lines.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  const text = lines.join("\n").trimEnd();
+  return text.length > max ? text.slice(-max) : text;
+}
+
 export function stopTerminal(key: number) {
   const process = live.get(key)?.process;
   if (process != null) desktop!.code!.killTerminal(process);

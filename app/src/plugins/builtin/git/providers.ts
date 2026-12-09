@@ -97,6 +97,14 @@ export function parseRepoLink(text: string): { provider: "github" | "gitlab" | n
   return { provider, host, path, url: provider === "github" ? `https://github.com/${path}` : `https://${host}/${path}` };
 }
 
+// Whether a folder whose origin is `origin` holds this repository: the same host and path, in any case, through https
+// or ssh. A repository imported from a folder is known by that folder's origin, so one without an origin matches none.
+export function isCopyOf(repo: { provider: Provider; host: string; path: string; url: string }, origin: string): boolean {
+  const link = parseRepoLink(origin);
+  const own = repo.provider === "local" ? parseRepoLink(repo.url) : { host: repo.host, path: repo.path };
+  return !!link && !!own && link.host === own.host.toLowerCase() && link.path.toLowerCase() === own.path.toLowerCase();
+}
+
 export function readerFor(ref: RepoRef, token: string | null, fetchFn: Fetch = fetch): RepoReader {
   if (ref.provider === "github") return github(ref, token, fetchFn);
   if (ref.provider === "gitlab") return gitlab(ref, token, fetchFn);

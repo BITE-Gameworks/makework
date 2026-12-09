@@ -5,6 +5,7 @@ import MarkdownViewer from "./MarkdownViewer";
 import { AudioViewer, VideoViewer } from "./MediaViewer";
 import TextViewer from "./TextViewer";
 import "./viewers.css";
+import { appVersion } from "../core/version";
 
 export const codeExtensions = [
   "txt", "log", "csv", "tsv", "json", "jsonc", "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "xml", "html", "htm",
@@ -19,7 +20,7 @@ export const viewersPlugin: ClientPlugin = {
     id: "makework.viewers",
     icon: "docs-preview",
     name: "File viewers",
-    version: "1.0.0",
+    version: appVersion,
     description: "Images, video, audio, markdown, code and text.",
     author: "MakeWork",
     contributes: {

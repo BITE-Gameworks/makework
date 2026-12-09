@@ -2,7 +2,7 @@ import { copyText } from "../../../core/clipboard";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
-import { copyLink } from "../../../core/links";
+import { copyLink } from "../../../core/linkText";
 import { relativeTime } from "../../../core/time";
 import { decodeEmoji, emojiFor } from "../../../markdown/emoji";
 import { Icon } from "../../../theme/icons";
@@ -13,9 +13,9 @@ import ColorSwatches from "../../../ui/ColorSwatches";
 import { closeContextMenu } from "../../../ui/contextMenu";
 import Popover from "../../../ui/Popover";
 import { motionMs } from "../../../ui/presence";
-import Reactions from "../../../ui/Reactions";
+import HostReactions from "../../HostReactions";
 import { solidMount } from "../../solid";
-import type { ChannelContext, MenuEntry } from "../../types";
+import type { ChannelContext, EditorHandle, MenuEntry } from "../../types";
 import {
   archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadMode, openDependencies, reactToTask, saveAutoAssign,
   savedFilter, saveFilter, saveMode, severities, tagColors, unfinishedDependencies, type Board, type Column, type Tag, type Task,
@@ -24,13 +24,13 @@ import { Activity } from "./Activity";
 import AddForm, { type AddKind } from "./AddForm";
 import { AssigneesProperty, DependenciesProperty, TagsProperty } from "./Properties";
 import IssueList, { severityColor } from "./IssueList";
-import { TagChip } from "./TagChip";
+import { TagChip } from "../../../ui/TagChip";
 import TitleField from "./TitleField";
 import { taskActions, type Run, type TaskActions } from "./actions";
 import HistoryControls from "../../../ui/HistoryControls";
 import { historyKeys } from "../../../core/history";
 import MemberSearch from "../../../ui/MemberSearch";
-import RichEditor, { type EditorApi } from "../../../editor/RichEditor";
+import HostEditor from "../../HostEditor";
 import { pasteImages } from "./pasteImages";
 import Select from "../../../ui/Select";
 import Dialog from "../../../ui/Dialog";
@@ -557,7 +557,7 @@ function TagRow(props: { tag: Tag; actions: TaskActions }) {
       </div>
       <Collapse open={picking()}>
         <div class="tasks-tag-swatches">
-          <ColorSwatches colors={tagColors} label={`Color of #${props.tag.name}`} value={props.tag.color} small custom
+          <ColorSwatches colors={tagColors} label={`Color of #${props.tag.name}`} value={props.tag.color} small
             onPick={(color) => color !== props.tag.color && void props.actions.editTag(props.tag, { ...props.tag, color })} />
         </div>
       </Collapse>
@@ -742,10 +742,10 @@ function TaskEditor(props: {
               <span>Problem description</span>
               <For each={[task().id]}>
                 {() => {
-                  let editor: EditorApi | undefined;
+                  let editor: EditorHandle | undefined;
                   return (
-                    <RichEditor workspaceId={ctx.workspace.id} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
-                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
+                    <HostEditor context={ctx} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
+                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().steps).trim() && void props.actions.setSteps(task(), md.trim())} />
                   );
                 }}
@@ -757,10 +757,10 @@ function TaskEditor(props: {
               <span>Description</span>
               <For each={[task().id]}>
                 {() => {
-                  let editor: EditorApi | undefined;
+                  let editor: EditorHandle | undefined;
                   return (
-                    <RichEditor workspaceId={ctx.workspace.id} value={decodeEmoji(task().notes)} placeholder="What needs doing, and anything that helps" minRows={3}
-                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.workspace.id, props.run, () => editor)}
+                    <HostEditor context={ctx} value={decodeEmoji(task().notes)} placeholder="What needs doing, and anything that helps" minRows={3}
+                      ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().notes).trim() && save({ notes: md.trim() })} />
                   );
                 }}
@@ -774,8 +774,8 @@ function TaskEditor(props: {
             <DependenciesProperty board={props.board} task={task()} direction="blocks" actions={props.actions} onOpen={props.onOpen} />
           </div>
           <div class="task-editor-row">
-            <Reactions reactions={task().reactions} me={ctx.users.me()} nameOf={(id) => ctx.users.get(id).displayName} workspaceId={ctx.workspace.id}
-              placement="below" onToggle={(code) => void props.run(() => reactToTask(ctx.api, task().id, code))} />
+            <HostReactions context={ctx} reactions={task().reactions}
+              placement="below" onToggle={(code) => void props.run(() => reactToTask(ctx.api, ctx.users.me() ?? 0, task().id, code))} />
             <span class="mw-editor-spacer" />
             <button class="mw-button mw-box" onClick={() => void props.actions.convert(task())}>
               {task().kind === "issue" ? "Convert to task" : "Convert to issue"}

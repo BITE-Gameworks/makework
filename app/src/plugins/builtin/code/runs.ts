@@ -3,18 +3,21 @@
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { approve as approveCommand, mayRun } from "../../../core/approvedCommands";
+import { refHash } from "../../../core/content";
 import { desktop } from "../../../core/desktop";
 import { readJson, writeJson } from "../../../core/storage";
+import { safeName } from "../../../core/fileNames";
 import { createLive } from "../../live";
+import type { CodeFile } from "./data";
 
 export interface RunConfig { id: number; name: string; command: string; updatedBy: number }
 
-const row = (value: Record<string, ApiValue>): RunConfig => ({
+export const toRunConfig = (value: Record<string, ApiValue>): RunConfig => ({
   id: Number(value.id), name: String(value.name ?? ""), command: String(value.command ?? ""), updatedBy: Number(value.updated_by ?? value.author_id),
 });
 
 export const createRuns = (api: PluginClient, channelId: number) => createLive<RunConfig[]>(api, [], () => channelId,
-  async () => (await api.call<{ rows: Record<string, ApiValue>[] }>("list-runs", { channel_id: channelId })).rows.map(row));
+  async () => (await api.call<{ rows: Record<string, ApiValue>[] }>("list-runs", { channel_id: channelId })).rows.map(toRunConfig));
 
 const approvedKey = (place: string) => `code.approved.${place}`;
 export const isApproved = (place: string, run: RunConfig, me: number | null) => mayRun(approvedKey(place), run, me);
@@ -50,4 +53,23 @@ export function fileCommand(language: string, path: string, hasFile: (name: stri
     case "shell": return `bash ${file}`;
     default: return null;
   }
+}
+
+// The channel's files as the run folder gets them: each file's plain copy, or newer text `textOf` gives (the file
+// open in an editor).
+export function runFolderEntries(files: CodeFile[], textOf: (file: CodeFile) => string | undefined = () => undefined) {
+  const byId = new Map(files.map((file) => [file.id, file]));
+  const segmentsOf = (file: CodeFile) => {
+    const out: string[] = [];
+    for (let at: CodeFile | undefined = file; at && out.length <= files.length; at = at.parentId === null ? undefined : byId.get(at.parentId))
+      out.unshift(safeName(at.name));
+    return out;
+  };
+  return files.filter((file) => file.kind === "file").map((file) => {
+    const path = segmentsOf(file);
+    const text = textOf(file);
+    if (text !== undefined) return { path, text };
+    const hash = refHash(file.hash);
+    return hash ? { path, hash } : { path, text: "" };
+  });
 }

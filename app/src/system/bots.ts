@@ -1,6 +1,7 @@
 import type { MockPlugin } from "./backend";
 import { botUsername } from "../core/botName";
 import { InvalidRequest } from "./errors";
+import { appVersion } from "../core/version";
 
 const botType = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // A bot's memory (keys and values together).
@@ -12,7 +13,7 @@ const defaultNickname = (id: number) => `${funnyNames[Math.abs(id) % funnyNames.
 export const bots: MockPlugin = {
   manifest: {
     name: "bots",
-    version: "0.1.0",
+    version: appVersion,
     description: "Workspace bots and the member whose devices run them.",
     tables: [{
       name: "bots_bots", parent: null,

@@ -1,0 +1,27 @@
+{
+  "id": "sheets",
+  "name": "Sheets",
+  "version": "1.0.0",
+  "description": "Spreadsheets with formulas, formatting, validation rules, dropdowns and calendar mode.",
+  "author": "MakeWork",
+  "minApp": "1.0.0",
+  "data": {
+    "type": "sheets",
+    "tables": {
+      "sheets_sheets": {
+        "columns": {
+          "name": "text", "color": "text", "z": "real", "rows": "integer", "cols": "integer", "mode": "text", "calendar": "text",
+          "locked": "bool", "frozen_rows": "integer", "frozen_cols": "integer", "col_widths": "text", "row_heights": "text"
+        },
+        "channel": true
+      },
+      "sheets_cells": {
+        "columns": { "sheet_id": "integer", "row": "integer", "col": "integer", "value": "text", "style": "text", "author_id": "user", "updated_at": "time" },
+        "authored": "author_id"
+      },
+      "sheets_rules": {
+        "columns": { "sheet_id": "integer", "range": "text", "kind": "text", "config": "text" }
+      }
+    }
+  }
+}

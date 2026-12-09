@@ -32,6 +32,8 @@
         { "name": "handbook", "type": "docs", "file": "channels/handbook.zip" },
         { "name": "website", "type": "design", "file": "channels/website.zip" },
         { "name": "mood-board", "type": "design", "file": "channels/mood-board.zip" },
+        { "name": "lighthouses", "type": "objects", "file": "channels/lighthouses.zip" },
+        { "name": "sprites", "type": "paint", "file": "channels/sprites.zip" },
         { "name": "shared-files", "type": "files", "file": "channels/shared-files.zip" }
       ]
     },
@@ -39,7 +41,8 @@
       "name": "Code and web",
       "channels": [
         { "name": "hello-world", "type": "git", "file": "channels/hello-world.zip" },
-        { "name": "research", "type": "browser", "file": "channels/research.zip" }
+        { "name": "research", "type": "browser", "file": "channels/research.zip" },
+        { "name": "reading-list", "type": "bookmarks", "file": "channels/reading-list.zip" }
       ]
     },
     {
