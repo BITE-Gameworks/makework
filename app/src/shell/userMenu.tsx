@@ -1,7 +1,7 @@
 import { copyText } from "../core/clipboard";
 import { For, Show, createMemo, createResource, onCleanup } from "solid-js";
 import { currentId, member, myId } from "../core/members";
-import { can, canModerate, isMuted, roleTablesOf, rolesOf, workspaceOwner, setMuted, standingOf } from "../core/roles";
+import { can, canKickFromCall, canModerate, isMuted, roleTablesOf, rolesOf, workspaceOwner, setMuted, standingOf } from "../core/roles";
 import { openChannel } from "../core/navigation";
 import { channelLabel, findChannel, workspaceApi, workspaces } from "../core/workspaces";
 import { channelType } from "../core/channelTypes";
@@ -127,22 +127,22 @@ function relationEntries(workspaceId: string, userId: number): MenuEntry[] {
 
 // Moderators: kick from the call they are in for a while, and mute in calls or in chat until unmuted.
 function moderationEntries(workspaceId: string, userId: number): MenuEntry[] {
-  if (!canModerate(workspaceId, userId, "mute_members")) return [];
   const toggle = (kind: MuteKind) => {
     const on = !isMuted(workspaceId, userId, kind);
     return () => void setMuted(workspaceApi(workspaceId), userId, kind, on).catch((e) =>
       showNotice(on ? "Not muted" : "Not unmuted", userMessage(e)));
   };
-  return ["separator",
-    ...voiceKickEntries(workspaceId, userId),
+  const mutes: MenuEntry[] = canModerate(workspaceId, userId, "mute_members") ? [
     { label: isMuted(workspaceId, userId, "voice") ? "Unmute in calls" : "Mute in calls", icon: "mic-off", action: toggle("voice") },
     { label: isMuted(workspaceId, userId, "chat") ? "Unmute in chat" : "Mute in chat", icon: "comment", action: toggle("chat") },
-  ];
+  ] : [];
+  const entries = [...voiceKickEntries(workspaceId, userId), ...mutes];
+  return entries.length > 0 ? ["separator", ...entries] : [];
 }
 
 function voiceKickEntries(workspaceId: string, userId: number): MenuEntry[] {
   const kicks = voiceKicks(workspaceId);
-  if (!kicks || !canModerate(workspaceId, userId, "mute_members")) return [];
+  if (!kicks || !canKickFromCall(workspaceId, userId)) return [];
   const channelId = voiceChannelOf(workspaceId, userId);
   const channel = channelId === null ? undefined : findChannel(workspaceId, channelId);
   const entries: MenuEntry[] = kicks.of(userId).flatMap((kick) => {

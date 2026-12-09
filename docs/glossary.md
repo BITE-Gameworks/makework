@@ -179,8 +179,8 @@ _Avoid_: session, call session
 
 **call kick**:
 Keeps a member out of one channel's call for a chosen time (30 seconds to 24 hours). A signed message ("voice-kick"), not
-a row: every device and node checks that its sender has "Mute members" and a higher role, then leaves the member out of
-the call itself, so it holds with a modified app too. Devices keep the kicks until they end and give them to each other
+a row: every device and node checks that its sender has "Mute members" and a higher role (or the same role, above
+@everyone; the owner only by someone with every permission), then leaves the member out of the call itself, so it holds with a modified app too. Devices keep the kicks until they end and give them to each other
 when they connect. A kick covers the bots the member hosts, and a moderator can end it early.
 _Avoid_: disconnect, kick (removing a member from the workspace)
 
