@@ -19,7 +19,8 @@ import { sheets } from "../system/sheets";
 import { tasks } from "../system/tasks";
 import { voice } from "../system/voice";
 import { watch } from "../system/watch";
+import { workspace } from "../system/workspace";
 
-export const plugins: MockPlugin[] = [channels, members, roles, bots, chat, voice, files, tasks, artboard, design, diagram, docs, code, sheets, git, nodes, browser, emoji, watch];
+export const plugins: MockPlugin[] = [channels, members, roles, bots, chat, voice, files, tasks, artboard, design, diagram, docs, code, sheets, git, nodes, browser, emoji, watch, workspace];
 // Kept in memory on each device instead of the log (short-lived state like voice presence).
 export const localPlugins = ["voice"];

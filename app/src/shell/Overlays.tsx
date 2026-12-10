@@ -1,12 +1,15 @@
 // Shows the open overlay page (core/ui.ts overlay): the app's settings or a workspace's. Keeps the last one while it
 // fades out.
-import { Match, Show, Switch, createMemo } from "solid-js";
+import { Match, Show, Switch, createMemo, lazy } from "solid-js";
+import { ownSources } from "../core/ai/settings";
 import { workspaces } from "../core/workspaces";
-import { closeOverlays, overlay, showOverlay, type Overlay } from "../core/ui";
+import { appSettings, closeOverlays, overlay, showOverlay, type Overlay } from "../core/ui";
 import OverlayPage from "../ui/OverlayPage";
 import { createPresence } from "../ui/presence";
-import { SettingsContent, settingsSections } from "./Settings";
-import { WorkspaceSettingsContent, workspaceSettingsSections } from "./WorkspaceSettings";
+import { SettingsContent, shownSettingsSections } from "./Settings";
+import { WorkspaceSettingsContent, shownWorkspaceSettingsSections } from "./WorkspaceSettings";
+
+const AiNodeView = lazy(() => import("./AiNodeView"));
 
 export default function Overlays() {
   const presence = createPresence(() => overlay() !== null);
@@ -15,19 +18,35 @@ export default function Overlays() {
     const o = shown();
     return o?.kind === "workspace" ? o : null;
   };
+  const aiNode = () => {
+    const o = shown();
+    return o?.kind === "aiNode" ? ownSources().find((s) => s.id === o.sourceId) ?? null : null;
+  };
+  const section = () => {
+    const o = shown();
+    return o && o.kind !== "aiNode" ? o.section : "";
+  };
   return (
     <Show when={presence.mounted()}>
       <Switch>
         <Match when={shown()?.kind === "app"}>
-          <OverlayPage visible={presence.visible()} title="Settings" sections={settingsSections} section={shown()!.section}
-            onSection={(section) => showOverlay({ kind: "app", section })} onClose={closeOverlays}>
-            <SettingsContent section={shown()!.section} />
+          <OverlayPage visible={presence.visible()} title="Settings" sections={shownSettingsSections()} section={section()}
+            onSection={(next) => showOverlay({ kind: "app", section: next })} onClose={closeOverlays}>
+            <SettingsContent section={section()} />
           </OverlayPage>
+        </Match>
+        <Match when={aiNode()}>
+          {(source) => (
+            <OverlayPage visible={presence.visible()} title={`AI Node: ${source().label || source().url}`} sections={[]} section=""
+              onSection={() => {}} onClose={() => showOverlay(appSettings("ai"))}>
+              <AiNodeView source={source()} />
+            </OverlayPage>
+          )}
         </Match>
         <Match when={server()}>
           {(o) => (
             <OverlayPage visible={presence.visible()} title={`${workspaces.byId[o().workspaceId]?.info.name ?? "Workspace"} ${o().section === "profile" ? "members" : "settings"}`}
-              sections={o().section === "profile" ? [] : workspaceSettingsSections.filter((s) => s.id !== "profile")} section={o().section}
+              sections={o().section === "profile" ? [] : shownWorkspaceSettingsSections().filter((s) => s.id !== "profile")} section={o().section}
               onSection={(section) => showOverlay({ kind: "workspace", workspaceId: o().workspaceId, section })} onClose={closeOverlays}>
               <WorkspaceSettingsContent workspaceId={o().workspaceId} section={o().section} />
             </OverlayPage>

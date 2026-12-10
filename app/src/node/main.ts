@@ -25,6 +25,7 @@ import { watchEventLoop } from "./health";
 import { openMediasoupWorker, sharedWorker } from "./sfu";
 import { startWeb } from "./web";
 import { trimEnd } from "../core/text";
+import { NodeAi } from "./ai";
 
 const usage = `MakeWork node
 
@@ -38,6 +39,13 @@ const usage = `MakeWork node
         Stops hosting a workspace and deletes this node's copy of its history.
   list
         The hosted workspaces and what the running node last reported about them.
+  ai list
+        The model sources this node offers members who have "Use nodes' AI" in its workspaces.
+  ai add <name> --kind openai|anthropic [--url URL] [--key KEY | --key-env VAR]
+        Offers a source's models: an OpenAI-compatible server (llama.cpp, Ollama, OpenAI...) or Claude. The key
+        stays on this node; --key-env reads it from an environment variable, out of the shell's history.
+  ai remove <name>
+        Stops offering a source.
 
   --data DIR    where the node keeps its data (default ~/.makework-node, or MAKEWORK_NODE_DATA)
   <workspace> is a workspace id or the start of one.
@@ -108,9 +116,45 @@ async function main() {
     }
     case "list":
       return list(dir);
+    case "ai":
+      return aiCommand(dir, args, flags);
     default:
       console.log(usage);
   }
+}
+
+async function aiCommand(dir: string, args: string[], flags: Flags) {
+  const [action, name] = args;
+  if (action === "list" || !action) {
+    const sources = (await readConfig(dir)).ai?.sources ?? [];
+    if (!sources.length) console.log("No model sources. Add one with `ai add`.");
+    for (const s of sources) console.log(`${s.name}  ${s.kind === "anthropic" ? "Claude" : s.url}${s.key ? "  (key set)" : ""}`);
+    return;
+  }
+  if (!name) throw new Error(`Name the source: ai ${action} <name>.`);
+  if (action === "remove") {
+    let found = false;
+    await updateConfig(dir, (config) => {
+      const sources = config.ai?.sources ?? [];
+      found = sources.some((s) => s.name === name);
+      config.ai = { sources: sources.filter((s) => s.name !== name) };
+    });
+    console.log(found ? `No longer offering ${name}.` : `No source named ${name}.`);
+    return;
+  }
+  if (action !== "add") throw new Error(`Unknown: ai ${action}. Use ai list, ai add or ai remove.`);
+  const kind = flags.kind === "anthropic" ? "anthropic" : flags.kind === "openai" || flags.kind === undefined ? "openai" : null;
+  if (!kind) throw new Error("--kind is openai or anthropic.");
+  const url = typeof flags.url === "string" ? trimEnd(flags.url.trim(), "/") : "";
+  if (kind === "openai" && !/^https?:\/\//i.test(url)) throw new Error("An OpenAI-compatible source needs --url http://... (llama.cpp: http://localhost:8080).");
+  const key = typeof flags.key === "string" ? flags.key : typeof flags["key-env"] === "string" ? process.env[flags["key-env"]] : undefined;
+  if (flags["key-env"] && !key) throw new Error(`The environment variable ${String(flags["key-env"])} is empty.`);
+  if (kind === "anthropic" && !key) throw new Error("Claude needs a key: --key or --key-env.");
+  await updateConfig(dir, (config) => {
+    const sources = (config.ai?.sources ?? []).filter((s) => s.name !== name);
+    config.ai = { sources: [...sources, { name, kind, url: kind === "anthropic" ? "" : url, ...(key ? { key } : {}) }] };
+  });
+  console.log(`Offering ${name}. Members with "Use nodes' AI" see its models within a minute.`);
 }
 
 async function list(dir: string) {
@@ -171,6 +215,7 @@ async function start(dir: string, flags: Flags) {
   const content = fileContent(dir);
   const geo = new GeoIp(dir, config0.geoip === "off" ? "off" : "country");
   const started = Date.now();
+  const ai = new NodeAi(dir);
   let config = config0;
   console.info(`MakeWork node ${identity.id.slice(0, 8)}, data in ${dir}`);
   watchEventLoop();
@@ -210,6 +255,7 @@ async function start(dir: string, flags: Flags) {
       });
     },
     openSfu: () => sfuWorker.get(),
+    ai,
   };
 
   let reconciling: Promise<void> = Promise.resolve();
@@ -317,6 +363,7 @@ async function start(dir: string, flags: Flags) {
     console.info("Stopping...");
     for (const server of hosted.values()) await server.close().catch(() => {});
     sfuWorker.close();
+    await ai.close().catch(() => {});
     process.exit(0);
   };
   process.on("SIGINT", () => void stop());

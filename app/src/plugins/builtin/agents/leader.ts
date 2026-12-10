@@ -1,12 +1,12 @@
 import { dispatch } from "../../../agents/dispatch";
-import { llmComplete, llmContextSize, llmJson, llmSeesPictures } from "../../../core/llm";
+import { aiComplete, aiContextSize, aiJson, aiSeesPictures } from "../../../core/ai";
 import { skillsFor } from "../../../agents/skills";
 import { withLinks } from "../../../agents/links";
 import { runTask } from "../../../agents/loop";
 import { leaderLook, superAiName } from "../bots/identity";
 import type { BotCommand, BotContext, BotMessage, BotType } from "../../types";
 import { beginJob, JobEnded, type Job } from "../../../agents/jobs";
-import { agent, attachedImages, defaultPersona, fit, plain, record, recent, serverOf, stepLimitOf, tokenCapOf } from "./agent";
+import { agent, attachedImages, defaultPersona, fit, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
 import { beginWork, endWork } from "../../../agents/work";
 import { botParent } from "../../../core/botConfig";
 
@@ -86,8 +86,7 @@ export const leader: BotType = {
   settings: {
     ...Object.fromEntries(Object.entries(agent.settings ?? {}).filter(([key]) => key !== "librarian")),
     helpers: { label: "Helpers at most (1 to 4)", type: "number", default: 2 },
-    helperServer: { label: "Helpers' server address (empty: same as mine)", type: "text", placeholder: "http://localhost:8081" },
-    helperModel: { label: "Helpers' model (empty: same as mine)", type: "text", placeholder: "" },
+    helperModel: { label: "Helpers' model (empty: same as mine)", type: "text", placeholder: "", suggest: agent.settings!.model.suggest },
     approve: { label: "Ask before starting helpers", type: "bool", default: true },
   },
   commands: leaderCommands,
@@ -111,16 +110,16 @@ export const leader: BotType = {
 };
 
 async function lead(context: BotContext, message: BotMessage, text: string, job: Job): Promise<null> {
-  const server = await serverOf(context);
+  const ai = aiOf(context);
   const want = Math.min(maxHelpers, Math.max(1, Number(context.bot.config.helpers) || 2));
   const asker = context.member(message.authorId).displayName;
   const channels = (await context.channels()).slice(0, 40).map((c) => `#${c.name} (${c.type})`).join(", ");
   const onUsage = (reply: Parameters<typeof record>[1]) => { record(context.bot.id, reply); job.add(reply.promptTokens + reply.completionTokens); };
-  const sees = await llmSeesPictures(server);
+  const sees = await aiSeesPictures(ai);
   const tools = (await skillsFor(context, sees)).map((s) => `${s.name}: ${s.description}`).join("\n");
   const wantsHelpers = /\b(sub-?agents?|helpers?|delegate|spin up|your team|assistants?)\b/i;
   const plan = async (request: string) => {
-    const planned = await llmJson<Plan>(server, [
+    const planned = await aiJson<Plan>(ai, [
       { role: "system", content: `You lead a small team of helper agents in a team workspace. Channels: ${channels}.\n`
         + `Each helper has exactly these tools and nothing else:\n${tools}\n`
         + `If the request asks for changes in the workspace that split into independent tasks, list the tasks (at most ${maxTasks}), `
@@ -145,25 +144,24 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   // Helpers are for work in several places: tasks in one channel are one person's job.
   const worthHelpers = () => tasks.length >= minimum() && (wantsHelpers.test(request) || new Set(tasks.map((t) => t.channel.trim().toLowerCase().replace(/^#/, ''))).size >= 2);
   const common = {
-    server, persona: String(context.bot.config.persona || defaultPersona), asker, askerId: message.authorId,
+    ai, persona: String(context.bot.config.persona || defaultPersona), asker, askerId: message.authorId,
     channelId: message.channelId, threadId: message.threadId, onUsage: (reply: Parameters<typeof record>[1]) => record(context.bot.id, reply), job, maxSteps: await stepLimitOf(context),
   };
   const single = async () => {
-    const contextTokens = await llmContextSize(server);
+    const contextTokens = await aiContextSize(ai);
     const history = fit("", await recent(context, message), "", contextTokens ? contextTokens - 1500 : null).slice(1, -1);
     await runTask(context, { ...common, extraSystem: leaderNote, request, history, images: await attachedImages(context, message), imageSide: Number(context.bot.config.imageSize) || undefined });
   };
   if (!worthHelpers()) { await single(); return null; }
 
-  // Helpers may think with another server or model than the leader (a small fast one for simple tasks).
-  const helperServer = String(context.bot.config.helperServer ?? "").trim() || context.bot.config.server;
+  // Helpers may think with another model than the leader (a small fast one for simple tasks).
   const helperModel = String(context.bot.config.helperModel ?? "").trim() || context.bot.config.model;
   // Helpers are bots of their own, kept between jobs and powered on only while they work.
   const count = Math.min(want, tasks.length);
   let rows = (await context.api.read("bots_bots")).filter((row) => parentOf(row) === context.bot.id);
   for (let i = rows.length; i < count; i++)
     await context.createBot("agent", assistantName(context.bot.nickname, i), {
-      server: helperServer, model: helperModel, apiKey: context.bot.config.apiKey,
+      model: helperModel,
       persona: "You are a careful helper. You do exactly the task you are given.",
     });
   rows = (await context.api.read("bots_bots")).filter((row) => parentOf(row) === context.bot.id).slice(0, count);
@@ -193,13 +191,15 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   }
   const helperIds = rows.map((row) => Number(row.user_id));
   beginWork(context.bot.id, message.authorId, [context.bot.id, ...helperIds]);
-  // Helpers kept from earlier jobs take their server and model from the leader's helper settings (else its own) and its permissions (they are off, so this is safe).
+  // Helpers kept from earlier jobs take their model from the leader's helper settings (else its own) and its permissions (they are off, so this is safe).
   const wantedPermissions = (agent.permissions ?? []).filter((p) => p !== "spawn" && context.granted(p));
   for (const [i, row] of rows.entries()) {
     if (String(row.nickname) !== assistantName(context.bot.nickname, i)) await context.renameBot(Number(row.user_id), assistantName(context.bot.nickname, i));
     let config: Record<string, unknown> = {};
     try { config = JSON.parse(String(row.config || "{}")); } catch { config = {}; }
-    const next = { ...config, server: helperServer, model: helperModel, apiKey: context.bot.config.apiKey, _permissions: wantedPermissions };
+    const next: Record<string, unknown> = { ...config, model: helperModel, _permissions: wantedPermissions };
+    delete next.server;
+    delete next.apiKey;
     if (JSON.stringify(next) !== JSON.stringify(config)) await context.api.call("update", { id: row.id, config: JSON.stringify(next) });
     await context.api.call("set-status", { id: row.id, status: "enabled" });
   }
@@ -221,7 +221,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
     job.check();
     for (const [i, r] of reports) await context.log(`Report ${i + 1} from ${r.helper}${r.ok ? "" : " (failed)"}: ${r.report.replace(/\s+/g, " ")}`);
     const summary = [...reports.entries()].sort(([a], [b]) => a - b).map(([, r]) => `- ${r.title} (${r.helper})${r.ok ? "" : " FAILED"}: ${r.report}`).join("\n");
-    const review = await llmComplete(server, [
+    const review = await aiComplete(ai, [
       { role: "system", content: `You lead a team of helper agents. They finished the tasks you gave them. Check their reports against the request, `
         + `then tell the user briefly what was done and what failed or looks wrong (reports marked FAILED, or reports that don't match the task). Plain text, no tool calls.` },
       { role: "user", content: `${asker} asked: ${request}\n\nReports:\n${summary}` },

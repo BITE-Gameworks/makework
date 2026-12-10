@@ -1,5 +1,7 @@
 // A workspace's settings: overview, roles, members and bans, invite. Controls the signed-in user may not use are
 // disabled; every member's policy refuses those changes anyway.
+import { aiEnabled } from "../core/ai";
+import { WorkspaceAiSettings } from "./AiSettings";
 import { showToast } from "../core/notices";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
@@ -64,8 +66,12 @@ export const workspaceSettingsSections = [
   { id: "bots", label: "Bots", keywords: "credentials agents" },
   { id: "invite", label: "Invite", keywords: "invites code link guest" },
   { id: "nodes", label: "Nodes", keywords: "storage copies" },
+  { id: "ai", label: "AI", keywords: "language models llm servers roles" },
   { id: "history", label: "History", keywords: "undo revert snapshot archive log" },
 ] as const;
+
+// The sections shown now: AI only while AI features are on.
+export const shownWorkspaceSettingsSections = () => workspaceSettingsSections.filter((s) => s.id !== "ai" || aiEnabled());
 
 // One server's settings sections, shown in the overlay page (shell/Overlays.tsx).
 export function WorkspaceSettingsContent(props: { workspaceId: string; section: string }) {
@@ -82,6 +88,7 @@ export function WorkspaceSettingsContent(props: { workspaceId: string; section: 
           <Match when={props.section === "bots"}><div class="mw-fade-in"><Bots workspaceId={id} /></div></Match>
           <Match when={props.section === "members"}><div class="mw-fade-in"><Members workspaceId={id} /></div></Match>
           <Match when={props.section === "invite"}><div class="mw-fade-in"><Invite workspaceId={id} /></div></Match>
+          <Match when={props.section === "ai" && aiEnabled()}><div class="mw-fade-in"><WorkspaceAiSettings workspaceId={id} /></div></Match>
           <Match when={props.section === "nodes"}><div class="mw-fade-in"><NodesSettings workspaceId={id} /></div></Match>
           <Match when={props.section === "history"}><div class="mw-fade-in"><History workspaceId={id} /></div></Match>
         </Switch>

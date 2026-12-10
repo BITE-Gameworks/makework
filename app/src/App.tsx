@@ -91,6 +91,7 @@ async function start() {
     }
     serveViewWindows();
     keepBuiltInsCurrent();
+    void import("./core/ai/aiNode").then(({ keepHostedAiNode }) => keepHostedAiNode());
     setBootStatus("Opening workspaces...");
     const connected = await startServerless();
     if (!restoreTabs(connected) && connected[0]) openWorkspace(connected[0]);

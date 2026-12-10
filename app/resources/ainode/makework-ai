@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs the AI Node with the Node.js it came with: makework-ai <start|code|token|devices|forget|hardware> [options].
+here="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")"
+exec "$here/runtime/node" "$here/makework-ai.mjs" "$@"

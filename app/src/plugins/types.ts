@@ -466,13 +466,14 @@ export interface DiskLayout {
 // What an agent can do in a channel of some type: a typed function the model picks. The plugin that owns the channel type
 // contributes these (`ClientPlugin.agentSkills`), so a new plugin works with agents without agents knowing it.
 export interface SkillEnv {
-  server: import("../core/llm").LlmServer;
+  ai: import("../core/ai").AiTarget;
   imageSide: number;
   channelId?: number;
   threadId?: number | null;
   // The member the agent works for: who asked in chat, or who runs a connected coding agent.
   askerId?: number;
-  // The model sees pictures (known without asking its server, as for a connected coding agent).
+  // The model sees pictures, as the agent loop or the connector knows: skills don't ask, so declared plugins'
+  // packages need no app code for it. Unset means it doesn't.
   seesPictures?: boolean;
   // The job the skill runs for: a long skill stops when it is stopped. (A bot can run several jobs at once.)
   signal?: AbortSignal;
@@ -636,6 +637,10 @@ export interface BotCall {
 
 export interface BotContext {
   readonly workspaceId: string;
+  // The device's AI for this workspace (core/ai), for bots in declared plugins' packages, which can't import it: a
+  // reply in the shape of `schema` from the model named, else the role's.
+  readonly aiJson: <T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number }) => Promise<T>;
   readonly bot: { id: number; type: string; nickname: string; config: Record<string, unknown> };
   readonly api: PluginClient;
   readonly userId: number;
@@ -717,7 +722,10 @@ export interface BotType {
     label: string; type: "text" | "number" | "bool" | "channel" | "channels" | "credential"; default?: string | number | boolean;
     // For channel settings: only channels of this type are offered ("voice").
     channelType?: string;
-    placeholder?: string; secret?: boolean; suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient) => Promise<string[]>;
+    placeholder?: string; secret?: boolean;
+    // `models` lists the models the workspace's AI offers on this device, for a model setting (declared plugins'
+    // packages can't import core/ai).
+    suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient, workspaceId: string, models: () => Promise<string[]>) => Promise<string[]>;
   }>;
   // Settings a new bot of this type starts with.
   defaultConfig?: () => Record<string, unknown>;

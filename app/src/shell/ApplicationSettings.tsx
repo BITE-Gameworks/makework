@@ -2,9 +2,10 @@ import { Show, createResource } from "solid-js";
 import { desktop, desktopError, type BackgroundSettings, type GpuChoice } from "../core/desktop";
 import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from "../core/power";
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
+import { aiEnabled, setAiEnabled } from "../core/ai";
 import Select from "../ui/Select";
 
-// Settings > Application: downloads, power saving, and on desktop what closing the window does, starting with the
+// Settings > Application: downloads, power saving, AI features, and on desktop what closing the window does, starting with the
 // computer and the graphics card.
 export default function ApplicationSettings() {
   return (
@@ -36,6 +37,15 @@ export default function ApplicationSettings() {
         Leaves out effects that redraw the window all the time: the fading edges of scrolling areas, animated typing
         and loading dots, blinking bots and the Nodes globe turning by itself; spinners tick instead of turning.
         Scrolling stays smoother on a laptop and the battery lasts longer. Set for this device only.
+      </p>
+      <h3>AI</h3>
+      <label class="settings-check">
+        <input type="checkbox" checked={aiEnabled()} onChange={(e) => setAiEnabled(e.currentTarget.checked)} />
+        Use AI features (large language models, Stable Diffusion and the like)
+      </label>
+      <p class="hint">
+        Shows the AI settings here and in workspaces, and lets plugins and bots on this device use models. When off,
+        nothing on this device sends anything to a model. Set for this device only.
       </p>
       <Show when={desktop}>
         <DesktopSettings />

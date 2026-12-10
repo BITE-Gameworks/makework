@@ -15,7 +15,7 @@ import { installAgentSource } from "./source";
 
 installAgentSource();
 
-const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
+const env = { ai: {}, imageSide: 512 };
 
 function setup() {
   const backend = new MockBackend({ userId: 7 });

@@ -50,8 +50,13 @@ export interface NodeConfig {
   // Opens the room members add this node from: half of the node's code (p2p/pair.ts), made on first start; `code --new`
   // makes another, and the old code stops working.
   pairSecret?: string;
+  // Models this node offers the members of every workspace it hosts who may use them (node/ai.ts). Keys stay here.
+  ai?: { sources: NodeAiSource[] };
   servers: HostedEntry[];
 }
+
+// "openai": any OpenAI-compatible server (llama.cpp, Ollama, OpenAI, OpenRouter...); "anthropic": Claude.
+export interface NodeAiSource { name: string; kind: "openai" | "anthropic"; url: string; key?: string }
 
 export const defaultConfig: NodeConfig = {
   port: 8080, url: "", address: "", geoip: "country", senders: 32, receivers: 8, cacheGb: 2, healAfterMin: 15, servers: [],

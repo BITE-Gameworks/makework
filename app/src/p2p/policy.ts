@@ -15,6 +15,7 @@ import { canEditIn, canSee, hidesByDefault } from "./visibility";
 import { extendsDeclaredSchema, parseDeclared, type DeclaredManifest } from "../system/declared";
 import { packagedBuiltIn, packagedRegistrationProblem } from "../system/packaged";
 import { plugins as serverPlugins } from "./plugins";
+import { settingPermission } from "../system/workspace";
 import { botParent } from "../core/botConfig";
 
 // Converted servers start with the owner's import of the old data; members replaying the log still need it.
@@ -853,6 +854,12 @@ const rules: Record<string, Rule> = {
         ? null : "You can only decide as yourself."),
       () => (validPage(c.after!.page) ? null : pagePathRule),
     );
+  },
+  // The workspace's own settings: each key's prefix names its permission; unknown keys are refused.
+  "workspace/workspace_settings": (c, me) => {
+    const permission = settingPermission((c.after ?? c.before!).key);
+    if (!permission || (c.after && c.before && c.after.key !== c.before.key)) return "That setting can't be changed.";
+    return need(me, permission);
   },
   // How many nodes keep each file: "Manage nodes".
   "nodes/nodes_settings": (_c, me) => need(me, "manage_nodes"),

@@ -292,6 +292,22 @@ export interface DesktopBridge {
     // connection each working copy's folder uses: its key, "" for none (plugins/builtin/git/connections.ts).
     useAccount(id: string | null, credentials?: Record<string, string>): Promise<void>;
   };
+  // The AI Node on this computer (with a token, no pairing needed) and those announced on the network
+  // (electron/aiNode.js).
+  aiNode?: {
+    local(): Promise<{ url: string; name: string; token: string | null } | null>;
+    find(): Promise<{ url: string; name: string }[]>;
+    // The AI Node this app runs itself (electron/aiNodeHost.js). `external`: one already ran, so it started none.
+    host(on: boolean): Promise<AiNodeHostStatus>;
+    hostStatus(): Promise<AiNodeHostStatus>;
+    onHostStatus(handler: (status: AiNodeHostStatus) => void): () => void;
+  };
+  // Requests to servers on the local network, which the page's secure origin can't send over plain http.
+  localFetch?: {
+    send(id: string, address: string, init?: { method?: string; headers?: Record<string, string>; body?: string }):
+      Promise<{ status: number; type: string; body: string }>;
+    stop(id: string): Promise<void>;
+  };
   // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
@@ -714,6 +730,8 @@ export type GitMergeResult =
   | { ok: true; merged: number; fastForward: boolean }
   | { ok: false; reason: "nothing" | "uncommitted" | "conflicts" | "unknown"; check: GitPushCheck }
   | { ok: false; reason: "failed"; message: string; check: GitPushCheck };
+
+export interface AiNodeHostStatus { running: boolean; starting: boolean; error: string | null; external: boolean; log: string[] }
 
 export const desktop: DesktopBridge | undefined =
   typeof window !== "undefined" ? (window as { makeworkDesktop?: DesktopBridge }).makeworkDesktop : undefined;

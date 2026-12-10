@@ -1,0 +1,158 @@
+// MakeWork AI Node: runs local models on a computer with a graphics card for the app and nodes (docs/ai.md). Built
+// with `npm run build:ainode` into dist-ainode/; run `node dist-ainode/makework-ai.mjs <command>`.
+import { readFile, writeFile } from "node:fs/promises";
+import { aiServiceType } from "../../electron/aiNode.js";
+import { announce } from "../../electron/mdns.js";
+import { aiDataDir, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
+import { detectHardware, graphicsMemory } from "./hardware";
+import { startAiServer } from "./server";
+import { AiNodeService } from "./service";
+
+const localDevice = "This computer";
+
+const usage = `MakeWork AI Node
+
+  start [--port 41434] [--lan | --no-lan] [--name NAME]
+        Runs the AI Node and prints its pairing code. With --lan other computers on the network reach it and find it;
+        without, only this computer. The options are saved for the next start.
+  code [--new]
+        Prints the code a device pairs with (Settings > AI > AI Nodes). Each code works once.
+  token <name>
+        Pairs a MakeWork node (or another program) by hand and prints its token, for
+        \`makework-node ai add <name> --kind openai --url http://this-computer:41434 --key-env VAR\`.
+  devices
+        The devices and nodes paired with this AI Node.
+  forget <name>
+        Unpairs a device: its token stops working.
+  hardware
+        What this computer has for running models.
+
+  --data DIR    where the AI Node keeps its settings and models (default ~/.makework-ai, or MAKEWORK_AI_DATA)
+`;
+
+type Flags = Record<string, string | true>;
+
+function parseArgs(argv: string[]): { command: string; args: string[]; flags: Flags } {
+  const args: string[] = [];
+  const flags: Flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith("--")) {
+      args.push(arg);
+      continue;
+    }
+    const [name, inline] = arg.slice(2).split("=", 2);
+    if (inline !== undefined) flags[name] = inline;
+    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[name] = argv[++i];
+    else flags[name] = true;
+  }
+  return { command: args.shift() ?? "help", args, flags };
+}
+
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+async function start(dir: string, flags: Flags): Promise<void> {
+  const stored = await readAiConfig(dir);
+  if (typeof flags.port === "string") {
+    const port = Number(flags.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port takes a port number.");
+    stored.port = port;
+  }
+  if (flags.lan === true) stored.lan = true;
+  if (flags["no-lan"] === true) stored.lan = false;
+  if (typeof flags.name === "string" && flags.name.trim()) stored.name = flags.name.trim().slice(0, 80);
+  // The app on this computer reads a token of its own from local.json instead of pairing.
+  const kept = await readFile(localFile(dir), "utf8").then((t) => String(JSON.parse(t).token ?? ""), () => "");
+  const token = kept && stored.devices.some((d) => d.hash === tokenHash(kept)) ? kept : newToken();
+  stored.devices = [...stored.devices.filter((d) => d.name !== localDevice), { name: localDevice, hash: tokenHash(token), created: new Date().toISOString() }];
+  await writeAiConfig(dir, stored);
+  await writeFile(localFile(dir), JSON.stringify({ port: stored.port, token }), { mode: 0o600 });
+
+  const service = new AiNodeService(dir, __APP_VERSION__);
+  await service.open();
+  const config = service.settings();
+  const server = startAiServer(service, (name) => console.info(`Paired with ${name}. The next code is ${service.settings().pairCode}.`));
+  server.on("error", (e) => {
+    console.error(`Could not listen on port ${config.port}: ${e.message}`);
+    process.exit(1);
+  });
+  server.listen(config.port, config.lan ? "0.0.0.0" : "127.0.0.1", () => {
+    console.info(`MakeWork AI Node "${config.name}" on port ${config.port}${config.lan ? ", reached from the network" : ", this computer only (--lan to share it)"}.`);
+    console.info(`Pairing code: ${config.pairCode}`);
+  });
+  const announced = config.lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
+  const stop = () => {
+    announced?.stop();
+    service.close();
+    server.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  // Run by the desktop app (electron/aiNodeHost.js): it asks to stop, or goes away.
+  if (process.send) {
+    process.on("message", (message) => message === "stop" && stop());
+    process.on("disconnect", stop);
+  }
+}
+
+async function main() {
+  const { command, args, flags } = parseArgs(process.argv.slice(2));
+  const dir = aiDataDir(typeof flags.data === "string" ? flags.data : undefined);
+  switch (command) {
+    case "start":
+      return start(dir, flags);
+    case "code": {
+      const config = await readAiConfig(dir);
+      if (flags.new === true) config.pairCode = newPairCode();
+      await writeAiConfig(dir, config);
+      console.log(config.pairCode);
+      return;
+    }
+    case "token": {
+      const name = args.join(" ").trim();
+      if (!name) throw new Error("Name what the token is for, like `token home-node`.");
+      const config = await readAiConfig(dir);
+      if (config.devices.some((d) => d.name === name)) throw new Error(`"${name}" is paired already; \`forget\` it first for a new token.`);
+      const token = newToken();
+      config.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString() });
+      await writeAiConfig(dir, config);
+      console.log(token);
+      return;
+    }
+    case "devices": {
+      const config = await readAiConfig(dir);
+      if (!config.devices.length) console.log("No paired devices.");
+      for (const d of config.devices) console.log(`${d.name}  (paired ${d.created.slice(0, 10)})`);
+      return;
+    }
+    case "forget": {
+      const name = args.join(" ").trim();
+      const config = await readAiConfig(dir);
+      const left = config.devices.filter((d) => d.name !== name);
+      if (left.length === config.devices.length) throw new Error(`No paired device "${name}". See \`devices\`.`);
+      config.devices = left;
+      await writeAiConfig(dir, config);
+      console.log(`Forgot ${name}. A running AI Node stops taking its token at once.`);
+      return;
+    }
+    case "hardware": {
+      const h = await detectHardware(dir);
+      for (const g of h.gpus) console.log(`Graphics: ${g.name}, ${gb(g.memory)}${g.free !== null ? ` (${gb(g.free)} free)` : ""}`);
+      if (!h.gpus.length) console.log("Graphics: none found; models run on the CPU.");
+      if (h.cuda) console.log(`CUDA: ${h.cuda}`);
+      console.log(`Memory: ${gb(h.ram)} (${gb(h.freeRam)} free)`);
+      console.log(`CPU: ${h.cpu.name}, ${h.cpu.cores} threads${h.cpu.avx2 ? ", AVX2" : ""}${h.cpu.avx512 ? ", AVX-512" : ""}`);
+      if (h.freeDisk !== null) console.log(`Free disk: ${gb(h.freeDisk)}`);
+      console.log(`Graphics memory free for models: ${gb(graphicsMemory(h))}`);
+      return;
+    }
+    default:
+      console.log(usage);
+  }
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : String(e));
+  process.exit(1);
+});

@@ -10,7 +10,7 @@ import { installAgentSource } from "./source";
 
 installAgentSource();
 
-const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
+const env = { ai: {}, imageSide: 512 };
 
 describe("git and browser skills", () => {
   it("reads a repository's branches and log, and drives a shared browser", async () => {

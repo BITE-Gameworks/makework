@@ -27,6 +27,8 @@ import { applyGpuChoice, hideOnClose, isQuitting, setTrayIcon, setUpBackground, 
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { loadKeptEngine } from "./adblock.js";
 import { connectPublic, createLookup } from "./webLookup.js";
+import { findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
+import { aiNodeScript, createAiNodeHost } from "./aiNodeHost.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
@@ -1389,6 +1391,21 @@ ipcMain.handle("github:open-device-page", () => openInBrowser("https://github.co
 const readPage = async (url, init) =>
   ((await session.defaultSession.resolveProxy(url)) === "DIRECT" ? connectPublic(url, init) : net.fetch(url, init));
 const webLookup = createLookup({ fetch: readPage, searchFetch: (url, init) => net.fetch(url, init) });
+// AI Nodes and model servers on the local network (electron/aiNode.js).
+// The AI Node the app runs itself (Settings > AI > Run AI on this computer).
+const aiNodeHost = createAiNodeHost({
+  script: aiNodeScript(path.join(here, "..")),
+  onChange: (status) => {
+    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send("ai-node:host-status", status);
+  },
+});
+app.on("will-quit", () => void aiNodeHost.stop());
+ipcMain.handle("ai-node:host", (_event, on) => (on ? aiNodeHost.start() : aiNodeHost.stop()));
+ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
+ipcMain.handle("ai-node:local", () => localAiNode());
+ipcMain.handle("ai-node:find", () => findAiNodes());
+ipcMain.handle("local-fetch:send", (_event, id, address, init) => localFetch(String(id), String(address), init));
+ipcMain.handle("local-fetch:stop", (_event, id) => stopLocalFetch(String(id)));
 ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));
 ipcMain.handle("web:page", (_event, address) => webLookup.page(String(address)));

@@ -15,7 +15,11 @@ export const [bootStatus, setBootStatus] = createSignal<string | null>("Starting
 
 // The page over the workspace: the app's settings, or one workspace's settings (whose "profile" section is the
 // Profile button's). Only one shows at a time, and every button for one toggles it the same way (toggleOverlay).
-export type Overlay = { kind: "app"; section: string } | { kind: "workspace"; workspaceId: string; section: string };
+// "aiNode": one of this device's AI Nodes, opened from Settings > AI, which it goes back to.
+export type Overlay =
+  | { kind: "app"; section: string }
+  | { kind: "workspace"; workspaceId: string; section: string }
+  | { kind: "aiNode"; sourceId: string };
 const [overlay, setOverlay] = createSignal<Overlay | null>(null);
 export { overlay };
 let lastAppSection = "appearance";
@@ -36,7 +40,8 @@ export function closeOverlays(): void {
 // The button an overlay belongs to: app settings, a workspace's profile, or a workspace's other sections.
 function owner(o: Overlay | null): string | null {
   if (!o) return null;
-  return o.kind === "app" ? "app" : `${o.section === "profile" ? "profile" : "workspace"}:${o.workspaceId}`;
+  if (o.kind === "app" || o.kind === "aiNode") return "app";
+  return `${o.section === "profile" ? "profile" : "workspace"}:${o.workspaceId}`;
 }
 
 // Whether the button for `target` should show as open.

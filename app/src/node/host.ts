@@ -43,6 +43,9 @@ import {
   type SfuJoin, type SfuNotify, type SfuReply, type SfuRequest,
 } from "../p2p/sfuProtocol";
 import { requestAction } from "../p2p/requests";
+import { checkAiRequest, type AiModelsReply, type AiRunReply } from "../p2p/nodeAi";
+import { dailyTokensKey } from "../system/workspace";
+import type { NodeAi } from "./ai";
 import { WorkspaceSync } from "../p2p/sync";
 import { VoiceKickLink } from "../p2p/voiceKick";
 import { SyncScheduler, type CatchUp } from "../p2p/syncQueue";
@@ -150,6 +153,8 @@ export interface HostContext {
   // Tests: how often nodes ping each other, and after how long without an answer one is silent (p2p/nodes.ts).
   nodeTiming?: { pingEveryMs: number; deadAfterMs: number };
   updateEntry?: (entry: HostedEntry) => Promise<void>;
+  // The models this node offers members (node/ai.ts), shared by every hosted workspace.
+  ai?: NodeAi;
 }
 
 // Where a hosted server's files are, for status.json and `list`.
@@ -163,6 +168,8 @@ export class HostedServer {
   private readonly streams: ContentStreams | null = null;
   private readonly timers: ReturnType<typeof setInterval>[] = [];
   private readonly cleanups: (() => void)[] = [];
+  // AI requests members sent this node, by peer and the member's id for them, to stop them.
+  private readonly aiRunning = new Map<string, AbortController>();
   private readonly nodes: NodeLink;
   private readonly sendHave:((data: Have, peer?: string) => void) | null = null;
   private readonly pieceGet:{ request(data: PieceGet, options: { target: string; timeoutMs: number }): Promise<Uint8Array | null> } | null = null;
@@ -274,6 +281,7 @@ export class HostedServer {
     });
     this.nodes = new NodeLink(entry.id, ledger, this.sync, {
       answerPings: true, answerHoldings: (hashes) => this.holdsHere(hashes), ...context.nodeTiming,
+      answerAi: context.ai ? this.answerAi(context.ai) : undefined,
     });
     this.kicks = new VoiceKickLink(entry.id, ledger, this.sync);
     this.kicks.onChange(() => void this.dropKicked());
@@ -328,6 +336,7 @@ export class HostedServer {
         watched.get(peer)?.();
         watched.delete(peer);
         streams.peerLeft(peer);
+        this.stopAiOf(peer);
       }), () => watched.forEach((stop) => stop()));
       // Through NodeLink's `node-have` channel: a second listener here never heard anything (Trystero keeps the first
       // action of a name), so this node knew nothing of what the others keep (mesh-test s8/s9: every file "below").
@@ -598,6 +607,54 @@ export class HostedServer {
       return "you can't see that channel";
     }
     return null;
+  }
+
+  // Members with "Use nodes' AI" see this node's models and may use them, up to the workspace's daily limit.
+  private answerAi(ai: NodeAi) {
+    const user = (peer: string) => {
+      const id = this.sync.userOf(peer);
+      if (id === null) return null;
+      const me = standing(this.roleTables(), id, this.ledger.owner);
+      return !me.banned && me.permissions.has("use_ai") ? id : null;
+    };
+    const limit = () => Number(this.ledger.select("workspace", "workspace_settings", { key: dailyTokensKey })[0]?.value) || 0;
+    const running = this.aiRunning;
+    return {
+      models: async (peer: string): Promise<AiModelsReply> => (user(peer) === null ? { models: [] } : ai.models()),
+      run: async (request: unknown, peer: string): Promise<AiRunReply> => {
+        const id = user(peer);
+        if (id === null) return { ok: false, error: "You need the \"Use nodes' AI\" permission." };
+        const checked = checkAiRequest(request);
+        if (typeof checked === "string") return { ok: false, error: checked };
+        if (!checked.id) return ai.run(this.entry.id, id, limit(), checked);
+        const key = `${peer}|${checked.id}`;
+        const stop = new AbortController();
+        running.get(key)?.abort();
+        running.set(key, stop);
+        try {
+          return await ai.run(this.entry.id, id, limit(), checked, stop.signal);
+        } finally {
+          if (running.get(key) === stop) running.delete(key);
+        }
+      },
+      stop: (request: unknown, peer: string): boolean => {
+        const id = (request as { id?: unknown } | null)?.id;
+        const key = `${peer}|${String(id)}`;
+        const stop = running.get(key);
+        stop?.abort();
+        running.delete(key);
+        return !!stop;
+      },
+    };
+  }
+
+  // A member who left gets no answer, so the requests it sent stop.
+  private stopAiOf(peer: string): void {
+    for (const [key, stop] of this.aiRunning) {
+      if (!key.startsWith(`${peer}|`)) continue;
+      stop.abort();
+      this.aiRunning.delete(key);
+    }
   }
 
   private roleTables() {

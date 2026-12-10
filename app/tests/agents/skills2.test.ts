@@ -20,7 +20,7 @@ vi.mock("../../src/core/files", () => ({
   prepareUpload: async (file: File) => ({ file, url: `mwc:${"a".repeat(64)}`, existed: false }),
 }));
 
-const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
+const env = { ai: {}, imageSide: 512 };
 const channelList = [
   { id: 1, name: "files", type: "files" }, { id: 2, name: "code", type: "code" }, { id: 3, name: "notes", type: "docs" },
   { id: 4, name: "board", type: "tasks" }, { id: 5, name: "numbers", type: "sheets" },

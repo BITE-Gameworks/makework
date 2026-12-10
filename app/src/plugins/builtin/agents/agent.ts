@@ -7,8 +7,9 @@ import { indexPass } from "../../../agents/library";
 import { defaultMaxSteps, runTask } from "../../../agents/loop";
 import { askerOf, beginJob, defaultTokenCap, isWorking, stopJob } from "../../../agents/jobs";
 import { registerWorker } from "../../../agents/dispatch";
-import { serverUrlOf, stepsDefaultKey, workspaceDefault } from "./settings";
-import { llmContextSize, llmModels, textOf, type LlmMessage, type LlmServer } from "../../../core/llm";
+import { stepsDefaultKey, workspaceDefault } from "./settings";
+import { textOf, type LlmMessage } from "../../../core/llm";
+import { aiContextSize, aiDescribe, aiModelNames, type AiTarget } from "../../../core/ai";
 import type { BotContext, BotMessage, BotType } from "../../types";
 
 const historyLines = 12;
@@ -29,11 +30,11 @@ export const stepLimitOf = async (context: BotContext): Promise<number> => {
   return Number.isFinite(shared) && shared > 0 ? shared : defaultMaxSteps;
 };
 
-export const serverOf = async (context: BotContext): Promise<LlmServer> => ({
-  baseUrl: await serverUrlOf(context.bot.config, context.api),
-  apiKey: (await context.secret("apiKey")) ?? undefined,
-  model: String(context.bot.config.model ?? ""),
-});
+// The bot's model through the AI of the device hosting it (Settings > AI), else the Smart role's.
+export const aiOf = (context: BotContext): AiTarget =>
+  ({ workspaceId: context.workspaceId, model: String(context.bot.config.model ?? ""), role: "smart" });
+
+export const suggestModels = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) => aiModelNames(workspaceId);
 
 type Usage = { requests: number; promptTokens: number; completionTokens: number; ms: number; lastTokens: number; lastSpeed: number | null };
 const usage = new Map<number, Usage>();
@@ -72,7 +73,7 @@ export async function recent(context: BotContext, message: BotMessage): Promise<
       : { role: "user" as const, content: `${context.member(m.author_id).displayName}: ${plain(context, m.body)}` });
 }
 
-// Drops the oldest history until the prompt fits the server's context, leaving room for the reply.
+// Drops the oldest history until the prompt fits the model's context, leaving room for the reply.
 export function fit(system: string, history: LlmMessage[], last: string, contextTokens: number | null): LlmMessage[] {
   if (!contextTokens) return [{ role: "system", content: system }, ...history, { role: "user", content: last }];
   const budget = (contextTokens - replyTokens - 64) * charsPerToken - system.length - last.length;
@@ -108,7 +109,7 @@ function startLibrarian(context: BotContext): () => void {
     if (!isWorking(context.bot.id)) {
       const job = beginJob(context.bot.id, 0, tokenCapOf(context));
       try {
-        const { written } = await indexPass(context, await serverOf(context), 5, job.signal);
+        const { written } = await indexPass(context, { ...aiOf(context), role: "fast" }, 5, job.signal);
         if (written) await context.log(`Indexed ${written} ${written === 1 ? "entry" : "entries"}.`);
       } catch (e) {
         await context.log(`Indexing stopped: ${e instanceof Error ? e.message : String(e)}`);
@@ -126,7 +127,7 @@ export const agent: BotType = {
   look: agentLook,
   randomName: robotName,
   label: "Agent",
-  description: "Answers when mentioned, thinking with a language model on a llama.cpp (or OpenAI-compatible) server.",
+  description: "Answers when mentioned, thinking with a language model from Settings > AI on the device that runs it.",
   permissions: [
     "memory",
     ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "paint", "browser"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
@@ -136,55 +137,35 @@ export const agent: BotType = {
   isBusy: isWorking,
   stop: stopJob,
   settings: {
-    server: { label: "Server address (empty: the workspace default)", type: "text", placeholder: "http://localhost:8080" },
-    apiKey: { label: "Server key (if it needs one)", type: "credential" },
-    model: {
-      label: "Model", type: "text", placeholder: "The server's own model",
-      suggest: async (config, secret, bots) => llmModels({ baseUrl: await serverUrlOf(config, bots), apiKey: secret ?? undefined }),
-    },
+    model: { label: "Model (empty: the Smart role's)", type: "text", placeholder: "The Smart role's model", suggest: suggestModels },
     persona: { label: "What this agent is for", type: "text", default: defaultPersona },
     maxSteps: { label: "Most steps per task (empty: the workspace default)", type: "number", placeholder: "12" },
     tokenCap: { label: "Most tokens per job (0 for no limit)", type: "number", default: defaultTokenCap },
-    embedServer: { label: "Embedding server for meaning-based recall (optional)", type: "text", placeholder: "http://localhost:8081" },
-    embedModel: { label: "Embedding model (if the server needs a name)", type: "text", placeholder: "" },
+    embedModel: { label: "Embedding model for meaning-based recall (empty: the Embeddings role's)", type: "text", placeholder: "", suggest: suggestModels },
     librarian: { label: "Keep the workspace index up to date when idle (needs the memory permission)", type: "bool", default: false },
     imageSize: { label: "Picture size sent to the model (px, longest side)", type: "number", default: 512 },
   },
   commands: {
     model: {
-      usage: "/model [name]", help: "Shows the model, or switches to another one the server offers.",
+      usage: "/model [name]", help: "Shows the model, or switches to another one I can use.",
       run: async (context, call) => {
-        const server = await serverOf(context);
-        const models = await llmModels(server).catch(() => null);
+        const models = await aiModelNames(context.workspaceId).catch(() => null);
         const name = call.args.trim();
         if (!name) {
-          const list = models?.length ? `\nOn the server: ${models.map((m) => `\`${m}\``).join(", ")}` : "";
-          return `I use ${server.model ? `\`${server.model}\`` : "the server's own model"} at ${server.baseUrl}.${list}`;
+          const list = models?.length ? `\nI can use: ${models.map((m) => `\`${m}\``).join(", ")}` : "";
+          const where = await aiDescribe(aiOf(context)).catch((e) => (e instanceof Error ? e.message : String(e)));
+          return `I use ${where}.${list}`;
         }
-        if (models && !models.includes(name)) return `The server doesn't list \`${name}\`. It has: ${models.map((m) => `\`${m}\``).join(", ") || "nothing"}.`;
+        if (models && !models.includes(name)) return `No source I can use offers \`${name}\`. There are: ${models.map((m) => `\`${m}\``).join(", ") || "none"}.`;
         return (await changeSetting(context, call, "model", name)) ?? `Now using \`${name}\`.`;
-      },
-    },
-    server: {
-      usage: "/server [address]", help: "Shows the server I use, or points me to another one.",
-      run: async (context, call) => {
-        const address = call.args.trim();
-        if (!address) return `I use ${(await serverOf(context)).baseUrl}.`;
-        if (!/^https?:\/\//i.test(address)) return "The address should start with http:// or https://.";
-        try {
-          await llmModels({ ...(await serverOf(context)), baseUrl: address });
-        } catch (e) {
-          return e instanceof Error ? e.message : String(e);
-        }
-        return (await changeSetting(context, call, "server", address)) ?? `Now using ${address}.`;
       },
     },
     context: {
       usage: "/context", help: "Shows the context size and how much of it a chat takes.",
       run: async (context, call) => {
-        const size = await llmContextSize(await serverOf(context));
+        const size = await aiContextSize(aiOf(context));
         const used = usage.get(context.bot.id)?.lastTokens;
-        if (!size) return "The server doesn't say how large its context is.";
+        if (!size) return "The model's source doesn't say how large its context is.";
         const history = (await recent(context, call.message)).reduce((sum, m) => sum + m.content.length, 0);
         const estimate = Math.round((history + systemPrompt(context).length) / charsPerToken);
         return `Context: ${size} tokens per request. This chat would use about ${estimate} of them before my answer`
@@ -253,11 +234,11 @@ export const agent: BotType = {
     },
   },
   async mention(context, message, text) {
-    const server = await serverOf(context);
-    const contextTokens = await llmContextSize(server);
+    const ai = aiOf(context);
+    const contextTokens = await aiContextSize(ai);
     const history = fit("", await recent(context, message), "", contextTokens ? contextTokens - 1500 : null).slice(1, -1);
     await runTask(context, {
-      server, persona: String(context.bot.config.persona || defaultPersona), asker: context.member(message.authorId).displayName,
+      ai, persona: String(context.bot.config.persona || defaultPersona), asker: context.member(message.authorId).displayName,
       askerId: message.authorId, request: plain(context, text), history, images: await attachedImages(context, message),
       imageSide: Number(context.bot.config.imageSize) || defaultImageSide, channelId: message.channelId, threadId: message.threadId,
       onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
@@ -269,7 +250,7 @@ export const agent: BotType = {
     const stopLibrarian = startLibrarian(context);
     const stopWorker = registerWorker(context.bot.id, async (task) => {
       const result = await runTask(context, {
-        server: await serverOf(context), persona: String(context.bot.config.persona || defaultPersona), asker: task.leader.name, askerId: task.leader.id,
+        ai: aiOf(context), persona: String(context.bot.config.persona || defaultPersona), asker: task.leader.name, askerId: task.leader.id,
         request: task.instruction, history: [], channelId: task.channelId, threadId: task.threadId, role: "helper", leader: task.leader, parentJob: task.parent,
         imageSide: Number(context.bot.config.imageSize) || undefined,
         onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),

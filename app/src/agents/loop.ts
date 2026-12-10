@@ -3,7 +3,8 @@ import { withLinks } from "./links";
 import { beginWork, endWork } from "./work";
 import { beginJob, defaultTokenCap, JobEnded, type Job } from "./jobs";
 import { defaultImageSide } from "./images";
-import { llmJson, llmSeesPictures, type LlmMessage, type LlmReply, type LlmServer } from "../core/llm";
+import type { LlmMessage, LlmReply } from "../core/llm";
+import { aiJson, aiSeesPictures, type AiTarget } from "../core/ai";
 import { channelTypeHints, isLookup } from "./skillKit";
 import { lockedAbilities, skillsFor } from "./skills";
 import { agentSource } from "./source";
@@ -41,7 +42,7 @@ const describeSkill = (s: { name: string; description: string; args: Record<stri
   `- ${s.name}(${Object.keys(s.args).join(", ")}): ${s.description}`;
 
 export interface TaskOptions {
-  server: LlmServer;
+  ai: AiTarget;
   persona: string;
   asker: string;
   askerId: number;
@@ -80,11 +81,11 @@ async function overview(context: BotContext): Promise<string> {
 
 // Returns the final reply text (or why it stopped).
 export async function runTask(context: BotContext, options: TaskOptions): Promise<TaskResult> {
-  const sees = await llmSeesPictures(options.server);
+  const sees = await aiSeesPictures(options.ai);
   const skills = await skillsFor(context, sees);
   const env = {
-    server: options.server, imageSide: options.imageSide ?? defaultImageSide, channelId: options.channelId, threadId: options.threadId,
-    askerId: options.askerId,
+    ai: options.ai, imageSide: options.imageSide ?? defaultImageSide, channelId: options.channelId, threadId: options.threadId,
+    askerId: options.askerId, seesPictures: sees,
   };
   const usable: { name: string; description: string; args: Record<string, "string" | "number"> }[] = [...skills, replySkill, ...(options.role === "helper" ? [failSkill] : [])];
   const system = `${options.persona}\nYour name is ${context.bot.nickname}. You work in a team workspace with several people, `
@@ -159,7 +160,7 @@ export async function runTask(context: BotContext, options: TaskOptions): Promis
     const speak = (text: string) => (options.role === "helper" && options.leader ? `<@${options.leader.id}> ${text}` : options.role === "helper" ? text : `<@${options.askerId}> ${text}`);
     for (let step = 0; step < stepLimit; step++) {
       job.check();
-      const { value, reply } = await llmJson<Step>(options.server, messages, schema, { maxTokens: 1500, signal: job.signal }).catch((e) => { job.check(); throw e; });
+      const { value, reply } = await aiJson<Step>(options.ai, messages, schema, { maxTokens: 1500, signal: job.signal }).catch((e) => { job.check(); throw e; });
       options.onUsage(reply);
       job.add(reply.promptTokens + reply.completionTokens);
       job.check();

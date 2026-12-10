@@ -113,7 +113,7 @@ async function runTool(context: BotContext, payload: unknown) {
     args[key] = type === "number" ? Number(value) : String(value);
   }
   try {
-    const result = await skill.run(context, args, { server: { baseUrl: "" }, imageSide: connectorImageSide, seesPictures: true, askerId: context.userId });
+    const result = await skill.run(context, args, { ai: { workspaceId: context.workspaceId }, imageSide: connectorImageSide, seesPictures: true, askerId: context.userId });
     return { content: contentOf(result) };
   } catch (e) {
     return { content: [{ type: "text", text: (e as Error)?.message ?? String(e) }], isError: true };

@@ -1,0 +1,160 @@
+// Talking to an AI Node (src/ainode/, docs/ai.md): pairing with it, which makes it one of this device's sources, and
+// managing its models. The types mirror src/ainode/service.ts.
+import { createEffect, createRoot, createSignal } from "solid-js";
+import { desktop, type AiNodeHostStatus } from "../desktop";
+import { localFetch } from "../localFetch";
+import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
+
+export type Fit = "gpu" | "partly" | "too-large";
+export interface AiNodeGpu { vendor: string; name: string; memory: number; free: number | null }
+export interface AiNodeHardware {
+  platform: string;
+  arch: string;
+  gpus: AiNodeGpu[];
+  cuda: string | null;
+  ram: number;
+  freeRam: number;
+  cpu: { name: string; cores: number; avx2: boolean; avx512: boolean };
+  freeDisk: number | null;
+  programs: { name: string; memory: number }[];
+}
+export interface AiNodeProgress { text: string; done: number; total: number | null; error: string | null }
+export interface AiNodeModel {
+  id: string;
+  repo: string;
+  quant: string;
+  size: number;
+  context: number;
+  embeddings: boolean;
+  license: string | null;
+  autostart: boolean;
+  mmproj: string | null;
+  info: { trainedContext: number | null } | null;
+  state: "loading" | "ready" | "failed" | "stopped";
+  error: string | null;
+  fit: Fit | null;
+}
+export interface AiNodeStatus {
+  name: string;
+  version: string;
+  hardware: AiNodeHardware;
+  llama: { build: string | null; backend: string | null; server: string } | null;
+  install: AiNodeProgress | null;
+  downloads: (AiNodeProgress & { id: string })[];
+  models: AiNodeModel[];
+  hasHfToken: boolean;
+  graphicsBudget: number | null;
+  idleMinutes: number | null;
+}
+export interface HfModel { id: string; downloads: number; likes: number; gated: boolean; pipeline: string | null; license: string | null }
+// A model in a list, with the quantization that suits this AI Node's computer (an estimate until opened).
+export interface ModelSummary extends HfModel { best: { quant: string; size: number; fit: Fit } | null; embeddings: boolean }
+export interface HfChoice { quant: string; size: number; fit: Fit; context: number; installed: boolean }
+
+export const fitLabels: Record<Fit, string> = {
+  gpu: "Fits on the graphics card",
+  partly: "Runs partly on the CPU (slower)",
+  "too-large": "Too large for this computer",
+};
+
+async function call<T>(url: string, token: string | null, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await localFetch(`${url.replace(/\/+$/, "")}${path}`, {
+    method: init.method ?? "GET",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  }).catch(() => {
+    throw new Error(`Could not reach the AI Node at ${url}.`);
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error?.message ?? `The AI Node answered ${response.status}.`);
+  return data as T;
+}
+
+// The calls for one of this device's AI Node sources.
+export function aiNodeApi(source: AiSource) {
+  const go = async <T>(path: string, init?: { method?: string; body?: unknown }) => call<T>(source.url, await sourceKey(source.id), path, init);
+  return {
+    status: () => go<AiNodeStatus>("/api/status"),
+    refreshHardware: () => go<AiNodeHardware>("/api/hardware", { method: "POST" }),
+    installLlama: () => go("/api/llama/install", { method: "POST" }),
+    setHfToken: (token: string) => go("/api/settings", { method: "POST", body: { hfToken: token } }),
+    // null: back to what's free, and to never stopping.
+    setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
+    stopAll: () => go("/api/models/stop-all", { method: "POST" }),
+    search: (query: string) => go<ModelSummary[]>(`/api/hf/search?q=${encodeURIComponent(query)}`),
+    recommended: () => go<ModelSummary[]>("/api/hf/recommended"),
+    removeLlama: () => go("/api/llama/remove", { method: "POST" }),
+    choices: (repo: string) => go<{ choices: HfChoice[]; gated: boolean; license: string | null }>(`/api/hf/choices?repo=${encodeURIComponent(repo)}`),
+    download: (repo: string, quant: string) => go<{ id: string }>("/api/models", { method: "POST", body: { repo, quant } }),
+    dropDownload: (id: string) => go(`/api/downloads/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    start: (id: string) => go(`/api/models/${encodeURIComponent(id)}/start`, { method: "POST" }),
+    stop: (id: string) => go(`/api/models/${encodeURIComponent(id)}/stop`, { method: "POST" }),
+    update: (id: string, change: { context?: number; autostart?: boolean }) => go(`/api/models/${encodeURIComponent(id)}`, { method: "POST", body: change }),
+    remove: (id: string) => go(`/api/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  };
+}
+
+const deviceName = () => `MakeWork ${desktop ? `desktop (${desktop.platform})` : "in a browser"}`;
+
+function addSource(url: string, name: string, token: string): AiSource {
+  const existing = ownSources().find((s) => s.aiNode && s.url === url);
+  const source: AiSource = { id: existing?.id ?? newSourceId(), label: existing?.label || name, kind: "openai", url, aiNode: true };
+  saveOwnSource(source);
+  void setSourceKey(source.id, token);
+  return source;
+}
+
+// Pairs with the AI Node at `url` using the code it shows, and adds it as a source.
+export async function pairAiNode(url: string, code: string): Promise<AiSource> {
+  const address = /^https?:\/\//.test(url.trim()) ? url.trim().replace(/\/+$/, "") : `http://${url.trim().replace(/\/+$/, "")}`;
+  const paired = await call<{ token: string; name: string }>(address, null, "/pair", { method: "POST", body: { code, name: deviceName() } });
+  return addSource(address, paired.name, paired.token);
+}
+
+// The AI Node on this computer (desktop app only), with the token it leaves for this computer's user.
+export async function localAiNode(): Promise<{ url: string; name: string; token: string | null } | null> {
+  return (await desktop?.aiNode?.local().catch(() => null)) ?? null;
+}
+
+export function connectLocalAiNode(found: { url: string; name: string; token: string | null }): AiSource {
+  if (!found.token) throw new Error("The AI Node on this computer left no token. Restart it.");
+  return addSource(found.url, found.name, found.token);
+}
+
+export async function findAiNodes(): Promise<{ url: string; name: string }[]> {
+  return (await desktop?.aiNode?.find().catch(() => [])) ?? [];
+}
+
+const [hostStatus, setHostStatus] = createSignal<AiNodeHostStatus | null>(null);
+// The state of the AI Node this desktop app runs itself, for Settings > AI.
+export { hostStatus as hostedAiNodeStatus };
+
+// Once it runs (or one started by hand already did), it becomes one of this device's sources.
+async function connectWhenUp(status: AiNodeHostStatus): Promise<void> {
+  if (!status.running && !status.external) return;
+  const found = await localAiNode();
+  if (found?.token && !ownSources().some((s) => s.aiNode && s.url === found.url)) connectLocalAiNode(found);
+}
+
+let hosting = false;
+
+// Keeps the AI Node the desktop app runs going while "Run AI on this computer" and "Use AI features" are both on,
+// from the app's start. Main window only.
+export function keepHostedAiNode(): void {
+  const bridge = desktop?.aiNode;
+  if (hosting || !bridge?.host) return;
+  hosting = true;
+  bridge.onHostStatus((status) => {
+    setHostStatus(status);
+    void connectWhenUp(status);
+  });
+  createRoot(() => {
+    createEffect(() => {
+      const on = aiEnabled() && hostsAiNode();
+      void bridge.host(on).then((status) => {
+        setHostStatus(status);
+        void connectWhenUp(status);
+      }, () => {});
+    });
+  });
+}

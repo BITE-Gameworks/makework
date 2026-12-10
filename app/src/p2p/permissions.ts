@@ -20,6 +20,8 @@ export const permissionInfo = {
   mention_everyone: { label: "Mention @everyone", description: "@everyone, @here and every role notify people." },
   view_history: { label: "View history", description: "See the workspace's history of changes." },
   manage_nodes: { label: "Manage nodes", description: "Authorize or ignore nodes, which keep the workspace's files and serve them to members, and see where members who share their location connect." },
+  manage_ai: { label: "Manage AI", description: "Choose the AI the workspace shares with its members: model servers, which models its roles use and how much each member may use the nodes' AI." },
+  use_ai: { label: "Use nodes' AI", description: "Use the models the workspace's nodes offer, with their keys and servers, up to the daily limit per member." },
   send_messages: { label: "Send messages", description: "Write in chat channels, react, vote and comment." },
   edit_content: { label: "Edit content", description: "Change tasks, files and designs." },
 } as const;
@@ -31,7 +33,7 @@ export const defaultPermissions: Permission[] = ["send_messages", "edit_content"
 // Before a workspace has an @everyone role it keeps the rules it started with: everything open but server settings,
 // roles, kicks and bans. Otherwise adding roles would refuse changes members had already made.
 const openPermissions = allPermissions.filter((p) => ![
-  "administrator", "manage_workspace", "manage_invites", "manage_history", "manage_plugins", "manage_bots", "store_credentials", "manage_roles", "kick_members", "ban_members", "mute_members", "manage_nodes", "view_history",
+  "administrator", "manage_workspace", "manage_invites", "manage_history", "manage_plugins", "manage_bots", "store_credentials", "manage_roles", "kick_members", "ban_members", "mute_members", "manage_nodes", "manage_ai", "use_ai", "view_history",
 ].includes(p));
 
 export function isPermission(name: string): name is Permission {

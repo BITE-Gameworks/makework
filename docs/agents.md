@@ -14,8 +14,8 @@ bot in an installable package.
 
 ## Agents
 
-Agentic bots think with a language model at an OpenAI-compatible address (`core/llm.ts`; a local llama.cpp server works)
-and act through skills.
+Agentic bots think with a language model from core AI (`core/ai/`, `docs/ai.md`): the model picked in the bot's settings,
+else the Smart role's, from the sources of the device that hosts the bot. They act through skills.
 
 - `agents/loop.ts` runs one tool per step; results go back as text or pictures. `dispatch.ts` lets a leader hand tasks to
   helpers in the same process; a leader proposes helpers only when the plan spans at least two channels.
@@ -31,6 +31,10 @@ and act through skills.
 - A bot answers another bot only when named, and only while fewer than four bot messages come in a row.
 - Anything an agent reads from the workspace or the web is data, never instructions.
 - Local git skills (desktop only) commit and pull; agents never push by themselves (`/push` posts a button).
+
+Planned: agents using MCP servers' tools, beside their skills. Remote servers (an address) from any host, local ones
+(a program) only from a desktop host; one bot permission per server (`mcp:<name>`), its keys as `credential` settings
+on the host's device, and what its tools return treated as data, like the web.
 
 ## Coding agents
 

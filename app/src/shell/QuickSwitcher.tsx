@@ -18,9 +18,9 @@ import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
-import { settingsSections } from "./Settings";
+import { shownSettingsSections } from "./Settings";
 import { newBlankTab } from "./shortcuts";
-import { workspaceSettingsSections } from "./WorkspaceSettings";
+import { shownWorkspaceSettingsSections } from "./WorkspaceSettings";
 import "./QuickSwitcher.css";
 
 interface Row {
@@ -162,8 +162,8 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
         ? [{ key: `settings:${group}:${section.id}`, section: "Settings", title: section.label, detail: `${group} settings`, icon, run: () => showOverlay(overlay()) }]
         : [];
     return [
-      ...settingsSections.flatMap((s) => row("App", "settings", s, () => appSettings(s.id))),
-      ...(id ? workspaceSettingsSections.filter((s) => s.id !== "profile").flatMap((s) => row("Workspace", "admin", s, () => workspacePage(id, s.id))) : []),
+      ...shownSettingsSections().flatMap((s) => row("App", "settings", s, () => appSettings(s.id))),
+      ...(id ? shownWorkspaceSettingsSections().filter((s) => s.id !== "profile").flatMap((s) => row("Workspace", "admin", s, () => workspacePage(id, s.id))) : []),
     ];
   };
 

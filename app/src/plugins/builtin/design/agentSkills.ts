@@ -18,7 +18,6 @@ import {
 import { fitPaths, smoothThrough, type Anchor } from "./vector";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { imageForModel } from "../../../agents/images";
-import { llmSeesPictures } from "../../../core/llm";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";
 
@@ -497,7 +496,7 @@ export const designBoardSkills: AgentSkill[] = [{
   args: { channel: "string", layer: "string" },
   permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!env.seesPictures) throw new Error("The model can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const node = layerNamed(pictures(await layers(context, channel.id)), args.layer);
     await context.cursor(channel.id, { x: node.x + node.width / 2, y: node.y + node.height / 2 });
@@ -509,7 +508,7 @@ export const designBoardSkills: AgentSkill[] = [{
   args: { channel: "string" },
   permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!env.seesPictures) throw new Error("The model can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const shown = pictures(await layers(context, channel.id)).slice(0, 6);
     if (!shown.length) return `#${channel.name} has no pictures.`;

@@ -30,6 +30,7 @@ import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
 import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
 import { suggest } from "./ai";
+import { aiEnabled } from "../../../core/ai";
 import { attachServer, createEditor, languageOf, languages, problemsOf, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel, { type Hit } from "./FindPanel";
 import { fileUri, startLsp, type LspDiagnostic, type LspSession } from "./lsp";
@@ -481,15 +482,15 @@ export default function CodeView(props: { context: ChannelContext }) {
 
   // AI suggestions, when turned on in the plugin's settings.
   setInlineSource(async (model, before, after, signal) => {
-    if (codeSetting("ai") !== true) return "";
+    if (codeSetting("ai") !== true || !aiEnabled()) return "";
     try {
-      return await suggest(selected()?.name ?? model.name, model.language, before, after, signal);
+      return await suggest(ctx.workspace.id, selected()?.name ?? model.name, model.language, before, after, signal);
     } catch (e) {
       if (!signal.aborted) setError(`AI suggestion: ${userMessage(e)}`);
       return "";
     }
   });
-  createEffect(() => editorReady() && editor?.setInline(codeSetting("ai") === true));
+  createEffect(() => editorReady() && editor?.setInline(codeSetting("ai") === true && aiEnabled()));
   onCleanup(() => {
     setInlineSource(null);
     setOpener(null);

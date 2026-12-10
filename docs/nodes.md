@@ -90,6 +90,9 @@ Ubuntu 22.04 containers.
 | `code [--new]` | Prints the node's code; `--new` makes another and the old one stops working. |
 | `unhost <workspace>` | Stops hosting it and deletes the node's copy of its history. |
 | `list` | Hosted workspaces, who added the node, and what the running node last reported. |
+| `ai list` | The model sources the node offers. |
+| `ai add <name> --kind openai\|anthropic [--url URL] [--key KEY \| --key-env VAR]` | Offers a source's models to members with "Use nodes' AI" in every hosted workspace: an OpenAI-compatible server (llama.cpp, Ollama, OpenAI...) or Claude. The key stays in `node.json`. A running node picks the change up within seconds. |
+| `ai remove <name>` | Stops offering a source. |
 
 **Adding the node to a workspace.** In the app, someone with "Manage nodes" (by default the owner and administrators)
 opens Workspace settings > Nodes > Add a node and pastes the node's code (`mwn1.<node id>.<pair secret>`), optionally
@@ -176,8 +179,9 @@ or the start of one. Adding the node and `unhost` edit `node.json`; a running no
 
 ## Data folder
 
-- `node.json` settings, the pair secret (half of the node's code) and hosted workspaces (with their room secrets: keep
-  the folder private)
+- `node.json` settings, the pair secret (half of the node's code), hosted workspaces (with their room secrets) and AI
+  sources with their keys: keep the folder private
+- `ai-usage.json` tokens each member used of the node's AI today, per workspace, against its daily limit
 - `key.json` the node's key (its identity in every workspace; mode 600)
 - `servers/<id>/commits.jsonl` each workspace's signed history
 - `content/<hash>`, `parts/<hash>.part` files and unfinished downloads, shared between workspaces: the files this node

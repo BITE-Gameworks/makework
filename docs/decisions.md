@@ -580,3 +580,31 @@ member with Manage plugins can upload a package, and one that replaced built-ins
 code on every device. Rejected: asking each member before every update. Rejected: copying each channel's
 rows into new declared tables (a migration of live data, and rows authored by others can't be inserted as them), and
 converting every built-in channel type (git and code depend on the desktop side, and the rest change rarely).
+
+## 0059 Core owns AI, and workspaces share it only through nodes
+
+AI was set up per plugin: the code plugin had its own provider, address and key, the agents plugin kept the
+workspace's server, and the bookmarks tagger read the agents plugin's setting, so one feature depended on another.
+Core now owns AI (`ai.md`): one provider that lists the models a member can use from all sources, set up in
+Settings > AI and Workspace settings > AI. Plugins pick a model by name (an agentic bot's, an image edit tool's) or
+ask for a role (`fast`, `smart`, `code`, `embed`, `vision`, `image`) mapped to a default model; core picks the source.
+Its workspace settings go in a core key and value table, one log version raise for all later core settings. This is the one
+exception to core and shell having no settings for what plugins use: AI is shared infrastructure like the account,
+and a setting per plugin would bring back the duplication. AI is off until a member turns on "Use AI features" on the
+device. A workspace never syncs an AI key, since the ledger reaches every member's device: a node holding the key
+passes requests on, and the ledger only records what it offers. Local models run in the AI Node, a separate
+download, because the computer with a graphics card is often not the one that stays on, and installing builds and
+models doesn't fit the hardened node service; it pairs its own way (0060). Rejected: AI settings per
+plugin (the current duplication); an AI plugin that others use (plugins don't depend on each other); keys in
+workspace settings (every member could read them); local models as a module of the node (above).
+
+## 0060 The AI Node pairs with a code for a token, over HTTP
+
+0059 planned for the AI Node to reuse the node's pairing (a signed room on the mesh). It pairs more simply: it shows
+a code, the app sends it over HTTP and gets a token, and the code changes. To the app and to nodes the AI Node is then
+an OpenAI-compatible server with a key, so the provider, spreading the work and nodes passing requests on need nothing
+new, and a node takes it with `makework-node ai add`. It is reached on the user's own computer or network, so the mesh
+would only add a connection step; the token is kept only as a hash, and wrong codes are limited to five a minute. The
+app on the same computer pairs without a code, from a file only its user can read. Rejected: the mesh pairing (a
+second way for every client to reach models, and nodes would need a mesh client for the AI Node); no pairing on the
+local network (anyone on a shared network could use the graphics card).

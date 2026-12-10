@@ -288,6 +288,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
 
   const context: BotContext = {
     workspaceId,
+    aiJson: async (target, messages, schema, options) =>
+      (await (await import("./ai")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
     call: botCall,
     bot: { id: botUser, type: String(row.type), nickname: String(row.nickname), config },
     api: api.plugin("bots"),

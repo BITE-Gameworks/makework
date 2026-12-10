@@ -221,6 +221,21 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     applyPatch: (folder, patch, reverse) => ipcRenderer.invoke("git:apply-patch", folder, patch, reverse),
     useAccount: (id, credentials) => ipcRenderer.invoke("git:account", id, credentials),
   },
+  aiNode: {
+    local: () => ipcRenderer.invoke("ai-node:local"),
+    find: () => ipcRenderer.invoke("ai-node:find"),
+    host: (on) => ipcRenderer.invoke("ai-node:host", !!on),
+    hostStatus: () => ipcRenderer.invoke("ai-node:host-status"),
+    onHostStatus: (handler) => {
+      const listener = (_event, status) => handler(status);
+      ipcRenderer.on("ai-node:host-status", listener);
+      return () => ipcRenderer.off("ai-node:host-status", listener);
+    },
+  },
+  localFetch: {
+    send: (id, address, init) => ipcRenderer.invoke("local-fetch:send", id, address, init),
+    stop: (id) => ipcRenderer.invoke("local-fetch:stop", id),
+  },
   web: {
     read: (address) => ipcRenderer.invoke("web:read", address),
     search: (query) => ipcRenderer.invoke("web:search", query),

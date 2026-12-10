@@ -1,5 +1,6 @@
 // One bot's settings, permissions, memory and log: in Workspace settings > Bots and in the bot's profile.
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
+import { aiModelNames } from "../core/ai";
 import { userMessage } from "../api/client";
 import { credentialSecret, credentials } from "../core/credentials";
 import { member, myId } from "../core/members";
@@ -152,7 +153,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
                     value={String(config()[key] ?? field.default ?? "")} onInput={(e) => set(key, e.currentTarget.value)} />
                 }>
                   <SuggestField label={field.label} placeholder={field.placeholder} value={String(config()[key] ?? "")}
-                    suggest={async () => field.suggest!(config(), await credentialSecret(props.workspaceId, Number(config().apiKey)).catch(() => null), workspaceApi(props.workspaceId).plugin("bots"))} server={`${String(config().server ?? "")}|${String(config().apiKey ?? "")}`} onCommit={(value) => set(key, value)} />
+                    suggest={async () => field.suggest!(config(), await credentialSecret(props.workspaceId, Number(config().apiKey)).catch(() => null), workspaceApi(props.workspaceId).plugin("bots"), props.workspaceId, () => aiModelNames(props.workspaceId))} server={`${String(config().server ?? "")}|${String(config().apiKey ?? "")}`} onCommit={(value) => set(key, value)} />
                 </Show>
               }>
                 <input class="mw-input mw-box" type="number" value={String(config()[key] ?? field.default ?? "")}
