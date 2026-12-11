@@ -23,6 +23,7 @@ import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
 import { linkUrl, openLink, searchLinks } from "../core/links";
+import { mentionLookup } from "../messaging/mentions";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
 import { webPages } from "./webPages";
@@ -186,7 +187,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     }, options),
     markdown: (element, options) => {
       const [source, setSource] = createSignal("");
-      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} />, element);
+      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} mentions={mentionLookup(context())} />, element);
       return { set: setSource, dispose };
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
