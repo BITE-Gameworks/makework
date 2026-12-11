@@ -10,6 +10,7 @@ import { applyWorkspaceUndo, planWorkspaceUndo } from "./workspaceHistoryActions
 import { credentialSecret, shareWithNewHolders } from "./credentials";
 import { botHostLink, onBotHostLink } from "./botHosts";
 import { encodeEmoji } from "../markdown/emoji";
+import { prepareUpload } from "./files";
 import { openLink } from "./links";
 import { openChannel } from "./navigation";
 import { setBotRows, setBotsRunning } from "./botStatus";
@@ -293,11 +294,20 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
 
   const postWith = (client: ApiClient): BotContext["post"] => async (channelId, text, options) => {
     if (!live()) return 0;
-    return (await client.plugin("chat").call<{ id: number }>("post-message", {
+    const chatApi = client.plugin("chat");
+    const { id } = await chatApi.call<{ id: number }>("post-message", {
       channel_id: channelId, body: encodeEmoji(text), thread_id: options?.threadId ?? null, action: options?.action === true,
       buttons: options?.buttons?.length ? JSON.stringify(options.buttons) : null,
       steps: options?.steps?.length ? options.steps.join("\n") : null,
-    })).id;
+    });
+    for (const file of options?.files ?? []) {
+      const upload = await prepareUpload(file, { workspaceId });
+      await chatApi.call("attach", {
+        message_id: id, name: file.name, mime: file.type || "application/octet-stream", size: file.size,
+        url: upload.url, thumb: upload.thumb, width: upload.width, height: upload.height,
+      });
+    }
+    return id;
   };
   const editWith = (client: ApiClient): BotContext["edit"] => async (messageId, text, buttons) => {
     if (live()) await client.plugin("chat").call("edit-message", { message_id: messageId, body: encodeEmoji(text), buttons: buttons === undefined ? null : JSON.stringify(buttons) });
@@ -332,6 +342,9 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     workspaceId,
     aiJson: async (target, messages, schema, options) =>
       (await (await import("./ai")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
+    aiImage: async (target, request, signal) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal),
+    aiUpscale: async (request, signal) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal),
+    aiImageModels: async () => (await import("./ai")).aiImageModels(workspaceId),
     call: botCall,
     bot: { id: botUser, type: String(row.type), nickname: String(row.nickname), config },
     api: api.plugin("bots"),

@@ -4,6 +4,7 @@ import { helpbot } from "./helpbot";
 import { automoderator } from "./automoderator";
 import { taskbot } from "./taskbot";
 import { mediabot } from "./mediabot";
+import { imagebot } from "./imagebot";
 import { appVersion } from "../../../core/version";
 
 export const botsPlugin: ClientPlugin = {
@@ -12,8 +13,8 @@ export const botsPlugin: ClientPlugin = {
     icon: "bot",
     name: "Built-in bots",
     version: appVersion,
-    description: "Automoderator, Task-bot, Help-bot, Git-bot and Media-bot. Add them in Workspace settings > Bots.",
+    description: "Automoderator, Task-bot, Help-bot, Git-bot, Media-bot and Image-bot. Add them in Workspace settings > Bots.",
     author: "MakeWork",
   },
-  bots: { automoderator, taskbot, helpbot, gitbot, mediabot },
+  bots: { automoderator, taskbot, helpbot, gitbot, mediabot, imagebot },
 };

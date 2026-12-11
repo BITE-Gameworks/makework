@@ -195,6 +195,9 @@ import i_diagram_cloud from "@material-symbols/svg-400/sharp/cloud.svg?raw";
 import i_diagram_note from "@material-symbols/svg-400/sharp/sticky_note_2.svg?raw";
 import i_text_color from "@material-symbols/svg-400/sharp/format_color_text.svg?raw";
 import i_cell_background from "@material-symbols/svg-400/sharp/format_color_fill.svg?raw";
+import i_ai_generate from "@material-symbols/svg-400/sharp/stars_2.svg?raw";
+import i_paint_mask from "@material-symbols/svg-400/sharp/domino_mask.svg?raw";
+import i_ai_upscale from "@material-symbols/svg-400/sharp/high_res.svg?raw";
 
 export const icons: Record<string, string> = {
   "icons": i_icons,
@@ -366,6 +369,9 @@ export const icons: Record<string, string> = {
   "paint-move": i_paint_move,
   "paint-smudge": i_paint_smudge,
   "paint-blur": i_paint_blur,
+  "ai-generate": i_ai_generate,
+  "paint-mask": i_paint_mask,
+  "ai-upscale": i_ai_upscale,
   "design-clip": i_design_clip,
   "design-auto-width": i_design_auto_width,
   "design-auto-height": i_normalize_height,

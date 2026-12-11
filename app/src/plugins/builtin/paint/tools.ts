@@ -2,7 +2,7 @@
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
 
-export type Tool = "select" | "lasso" | "move" | "brush" | "eraser" | "smudge" | "blur" | "fill" | "picker" | "line" | "rect" | "ellipse" | "text" | "hand";
+export type Tool = "select" | "lasso" | "move" | "brush" | "eraser" | "smudge" | "blur" | "fill" | "picker" | "line" | "rect" | "ellipse" | "text" | "hand" | "mask";
 
 export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
   { id: "select", label: "Select", icon: "paint-select", key: "M" },
@@ -21,6 +21,9 @@ export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
   { id: "hand", label: "Hand", icon: "design-hand", key: "H" },
 ];
 
+// Painting where an image model may change the picture, shown while image generation is on.
+export const maskTool = { id: "mask" as const, label: "Mask for image generation", icon: "paint-mask", key: "Shift+M" };
+
 export interface ToolSettings {
   tool: Tool;
   color: string;
@@ -35,6 +38,8 @@ export interface ToolSettings {
   smudge: { size: number; strength: number };
   blur: { size: number; strength: number };
   text: { size: number; font: string; bold: boolean; opacity: number };
+  // paint: a brush; click: Segment Anything finds the object under clicks; box: or inside a box.
+  mask: { size: number; erase: boolean; mode: "paint" | "click" | "box" };
 }
 
 const storageKey = "paint.tools";
@@ -49,6 +54,7 @@ const defaults: ToolSettings = {
   smudge: { size: 24, strength: 0.6 },
   blur: { size: 24, strength: 0.5 },
   text: { size: 32, font: "sans-serif", bold: false, opacity: 1 },
+  mask: { size: 48, erase: false, mode: "paint" },
 };
 
 const saved = readJson<Partial<ToolSettings>>(storageKey, {});
@@ -63,6 +69,12 @@ export function saveToolsSoon() {
 // The settings of the brush or eraser in use: pixel art projects keep their own.
 export const brushSlot = (tool: "brush" | "eraser", pixelArt: boolean): "brush" | "eraser" | "pixelBrush" | "pixelEraser" =>
   pixelArt ? (tool === "brush" ? "pixelBrush" : "pixelEraser") : tool;
+
+export function swapColors() {
+  const { color, secondary } = toolSettings;
+  setToolSettings({ color: secondary, secondary: color });
+  saveToolsSoon();
+}
 
 export function useColor(color: string) {
   setToolSettings("color", color);

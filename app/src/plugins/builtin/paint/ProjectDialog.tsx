@@ -4,6 +4,7 @@ import ColorPicker from "../../../ui/ColorPicker";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
 import { Switch } from "../../../ui/Switch";
+import { Icon } from "../../../theme/icons";
 import { NumberField } from "../design/fields";
 import { pixelSize, type PaintFile } from "./model";
 
@@ -86,13 +87,17 @@ export default function ProjectDialog(props: {
               title="The picture keeps its pixels: the frame grows or crops around its middle">Crop or extend</button>
           </div>
         </Show>
-        <div class="paint-field-grid">
+        <div class="paint-field-grid" classList={{ linkable: !!f && how() === "resample" }}>
           <NumberField label="W" title="Width" value={width()} min={0.01} max={100000} decimals={2} onCommit={setW} />
+          <Show when={f && how() === "resample"}>
+            <button type="button" class="icon-button" classList={{ on: linked() }} aria-pressed={linked()}
+              title={linked() ? "Keeps its proportions: click to set width and height apart" : "Width and height apart: click to keep proportions"}
+              aria-label="Keep proportions" onClick={() => setLinked(!linked())}>
+              <Icon name={linked() ? "link" : "design-detach"} size={14} />
+            </button>
+          </Show>
           <NumberField label="H" title="Height" value={height()} min={0.01} max={100000} decimals={2} onCommit={setH} />
         </div>
-        <Show when={f && how() === "resample"}>
-          <Switch label="Keep proportions" checked={linked()} onChange={setLinked} />
-        </Show>
         <Show when={!f || how() === "resample"}>
           <div class="paint-label" id="paint-resolution">Resolution: pixels per unit of size</div>
           <div class="paint-presets" role="group" aria-labelledby="paint-resolution">

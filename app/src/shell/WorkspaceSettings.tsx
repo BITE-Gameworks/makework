@@ -1,6 +1,6 @@
 // A workspace's settings: overview, roles, members and bans, invite. Controls the signed-in user may not use are
 // disabled; every member's policy refuses those changes anyway.
-import { aiEnabled } from "../core/ai";
+import { aiEnabled, aiOn } from "../core/ai";
 import { WorkspaceAiSettings } from "./AiSettings";
 import { showToast } from "../core/notices";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
@@ -197,7 +197,8 @@ function Bots(props: { workspaceId: string }) {
   const [rows, setRows] = createSignal<Row[]>([]);
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const [nickname, setNickname] = createSignal("");
-  const [type, setType] = createSignal(botTypes()[0]?.id ?? "");
+  const offeredBotTypes = () => botTypes().filter((b) => !b.type.ai || aiOn(b.type.ai));
+  const [type, setType] = createSignal(offeredBotTypes()[0]?.id ?? "");
   const wanted = () => botTypes().find((b) => b.id === type())?.type.permissions ?? [];
   const [declined, setDeclined] = createSignal<string[]>([]);
   const load = async (): Promise<void> => {
@@ -273,7 +274,7 @@ function Bots(props: { workspaceId: string }) {
     <section class="settings-section bot-settings">
       <h2>Bots</h2>
       <p class="hint">Bots run on a member's device. Only one device runs a bot at a time.</p>
-      <Show when={botTypes().length === 0}>
+      <Show when={offeredBotTypes().length === 0}>
         <p class="hint">
           Install a client plugin that contributes bot types, such as Bot examples, in Plugin settings.{" "}
           <button class="mw-button mw-box" onClick={() => openSettings("plugins")}>Open Plugin settings</button>
@@ -282,14 +283,14 @@ function Bots(props: { workspaceId: string }) {
       <Show when={can(props.workspaceId, "store_credentials")}><Credentials workspaceId={props.workspaceId} /></Show>
       <div class="bot-layout">
         <aside class="bot-sidebar">
-          <Show when={can(props.workspaceId, "manage_bots") && botTypes().length}>
+          <Show when={can(props.workspaceId, "manage_bots") && offeredBotTypes().length}>
             <div class="bot-add">
               <label class="account-field">
                 <span>Display name <span class="hint">(optional)</span></span>
                 <input class="mw-input mw-box" placeholder="A name that fits the type, if empty" value={nickname()} onInput={(e) => setNickname(e.currentTarget.value)} />
               </label>
               <div class="bot-add-row">
-                <Select label="Bot type" options={botTypes().map((b) => ({ value: b.id, label: b.type.label }))} value={type()}
+                <Select label="Bot type" options={offeredBotTypes().map((b) => ({ value: b.id, label: b.type.label }))} value={type()}
                   onChange={(value) => { setType(value); setDeclined([]); }} />
                 <button class="mw-button mw-box" onClick={() => void add()}>{wanted().length ? "Approve and add" : "Add bot"}</button>
               </div>

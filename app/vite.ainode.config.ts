@@ -11,7 +11,7 @@ export default defineConfig({
     outDir: "dist-ainode",
     emptyOutDir: true,
     target: "node22",
-    rollupOptions: { output: { entryFileNames: "makework-ai.mjs", format: "es" } },
+    rollupOptions: { output: { entryFileNames: "makework-ai.mjs", format: "es", codeSplitting: false } },
   },
   ssr: { noExternal: true, target: "node" },
 });

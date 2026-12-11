@@ -1,10 +1,11 @@
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, llama.cpp, its models,
-// and models to get from Hugging Face, with how each would run there.
+// and models to get from Hugging Face, with how each would run there; stable-diffusion.cpp and image models from Civitai.
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { aiNodeApi, fitLabels, type AiNodeStatus, type Fit, type ModelSummary } from "../core/ai/aiNode";
+import { aiNodeApi, fitLabels, type AiNodeImageModel, type AiNodeModel, type AiNodeStatus, type Fit, type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
 import { showToast } from "../core/notices";
+import { desktop } from "../core/desktop";
 import { userMessage } from "../api/client";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { ProgressBar } from "../ui/UploadList";
@@ -12,10 +13,11 @@ import { Switch } from "../ui/Switch";
 import Select from "../ui/Select";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
+import { Icon } from "../theme/icons";
 
 type Api = ReturnType<typeof aiNodeApi>;
 
-const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+const sizeText = (bytes: number) => (bytes < 1024 ** 3 ? `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`);
 const pollMs = 1500;
 
 function FitNote(props: { fit: Fit | null }) {
@@ -27,8 +29,8 @@ function Progress(props: { text: string; done: number; total: number | null; err
     <div class="ai-node-progress">
       <span>{props.text}</span>
       <Show when={!props.error} fallback={<span class="warning">{props.error}</span>}>
-        <Show when={props.total} fallback={<span class="hint">{props.done ? gb(props.done) : ""}</span>}>
-          {(total) => <><ProgressBar value={Math.min(1, props.done / total())} label={props.text} /><span class="hint">{gb(props.done)} of {gb(total())}</span></>}
+        <Show when={props.total} fallback={<span class="hint">{props.done ? sizeText(props.done) : ""}</span>}>
+          {(total) => <><ProgressBar value={Math.min(1, props.done / total())} label={props.text} /><span class="hint">{sizeText(props.done)} of {sizeText(total())}</span></>}
         </Show>
       </Show>
       <Show when={props.onStop}>
@@ -42,6 +44,15 @@ const kindOf = (m: ModelSummary) =>
   m.embeddings ? "embeddings" : m.pipeline === "image-text-to-text" || m.pipeline === "any-to-any" ? "sees pictures" : null;
 
 // A model in a list (recommended or found): how it would run here, and its quantizations when opened.
+// A model's page where it came from, opened in the browser.
+function PageLink(props: { href: string; site: string }) {
+  return (
+    <a class="ai-node-page" href={props.href} target="_blank" rel="noopener noreferrer" title={`Open on ${props.site}`} aria-label={`Open on ${props.site}`}>
+      <Icon name="link" size={14} />
+    </a>
+  );
+}
+
 function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void }) {
   const [open, setOpen] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -71,8 +82,9 @@ function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void
         <div class="ai-node-pick-text">
           <div class="ai-node-row">
             <button class="ai-node-name" aria-expanded={open()} onClick={() => setOpen(!open())}>{props.model.id}</button>
+            <PageLink href={`https://huggingface.co/${props.model.id}`} site="Hugging Face" />
             <Show when={props.model.best} fallback={<span class="hint">No GGUF files found.</span>}>
-              {(best) => <><FitNote fit={best().fit} /><span class="hint">{best().quant}, {gb(best().size)}</span></>}
+              {(best) => <><FitNote fit={best().fit} /><span class="hint">{best().quant}, {sizeText(best().size)}</span></>}
             </Show>
           </div>
           <span class="hint">{details()}</span>
@@ -88,7 +100,7 @@ function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void
               {(choice) => (
                 <div class="ai-node-row">
                   <span class="ai-node-quant">{choice.quant}</span>
-                  <span class="hint">{gb(choice.size)}, {choice.context.toLocaleString()} context</span>
+                  <span class="hint">{sizeText(choice.size)}, {choice.context.toLocaleString()} context</span>
                   <FitNote fit={choice.fit} />
                   <button class="mw-button mw-box ai-node-row-end" disabled={choice.installed} onClick={() => void download(choice.quant)}>
                     {choice.installed ? "Downloaded" : "Download"}
@@ -104,25 +116,42 @@ function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void
   );
 }
 
-type Kind = "all" | "chat" | "vision" | "embeddings";
-const kindChoices: { value: Kind; label: string }[] = [
-  { value: "all", label: "All kinds" },
-  { value: "chat", label: "Chat and text" },
-  { value: "vision", label: "Sees pictures" },
-  { value: "embeddings", label: "Embeddings" },
-];
-// Where models come from; Civitai joins with image models.
-type Origin = "huggingface";
-const originChoices: { value: Origin; label: string }[] = [{ value: "huggingface", label: "Hugging Face" }];
+type Kind = "all" | "chat" | "vision" | "embeddings" | "checkpoint" | "lora";
+type Origin = "any" | "huggingface" | "civitai";
+// Hugging Face has the language models, Civitai the image models.
+const kindChoices: Record<Origin, { value: Kind; label: string }[]> = {
+  huggingface: [
+    { value: "all", label: "All kinds" },
+    { value: "chat", label: "Chat and text" },
+    { value: "vision", label: "Sees pictures" },
+    { value: "embeddings", label: "Embeddings" },
+  ],
+  civitai: [
+    { value: "all", label: "All kinds" },
+    { value: "checkpoint", label: "Image models" },
+    { value: "lora", label: "LoRAs" },
+  ],
+  any: [
+    { value: "all", label: "All kinds" },
+    { value: "chat", label: "Chat and text" },
+    { value: "vision", label: "Sees pictures" },
+    { value: "embeddings", label: "Embeddings" },
+    { value: "checkpoint", label: "Image models" },
+    { value: "lora", label: "LoRAs" },
+  ],
+};
+const originLabels: Record<Origin, string> = { any: "Any", huggingface: "Hugging Face", civitai: "Civitai" };
+const imageKind = (kind: Kind) => kind === "checkpoint" || kind === "lora";
 
 const sees = (m: ModelSummary) => m.pipeline === "image-text-to-text" || m.pipeline === "any-to-any" || m.pipeline === "image-to-text";
 const ofKind = (kind: Kind) => (m: ModelSummary) =>
-  kind === "all" || (kind === "embeddings" ? m.embeddings : kind === "vision" ? sees(m) : !m.embeddings);
+  kind === "all" || (!imageKind(kind) && (kind === "embeddings" ? m.embeddings : kind === "vision" ? sees(m) : !m.embeddings));
 
 // Tokens for the places models come from, kept on the AI Node.
 function Accounts(props: { status: AiNodeStatus; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
   const [open, setOpen] = createSignal(false);
   const [token, setToken] = createSignal("");
+  const [civitaiKey, setCivitaiKey] = createSignal("");
   return (
     <div>
       <Disclosure open={open()} onToggle={() => setOpen(!open())}>Accounts</Disclosure>
@@ -140,74 +169,216 @@ function Accounts(props: { status: AiNodeStatus; api: Api; act: (work: () => Pro
               })} />
           </label>
           <p class="hint">Opens gated models. It is kept on the AI Node, never in the app.</p>
+          <Show when={props.status.images}>
+            <label class="ai-node-field">
+              <span>Civitai key</span>
+              <input class="mw-input mw-box" type="password" autocomplete="off" aria-label="Civitai key" value={civitaiKey()}
+                placeholder={props.status.hasCivitaiKey ? "Saved (type to replace)" : "From civitai.com, Account settings"}
+                onInput={(e) => setCivitaiKey(e.currentTarget.value)}
+                onChange={() => void props.act(async () => {
+                  await props.api.setCivitaiKey(civitaiKey());
+                  setCivitaiKey("");
+                  showToast("Saved");
+                })} />
+            </label>
+            <p class="hint">Some image models download only with a key.</p>
+          </Show>
         </div>
       </Collapse>
     </div>
   );
 }
 
+// Models found in one search or recommended, from each place asked.
+interface Found { text: ModelSummary[]; images: ImageModelSummary[] }
+
 function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Promise<unknown>) => Promise<void>; onDownload: () => void }) {
   const [query, setQuery] = createSignal("");
   const [kind, setKind] = createSignal<Kind>("all");
-  const [origin, setOrigin] = createSignal<Origin>("huggingface");
-  const [results, setResults] = createSignal<ModelSummary[] | null>(null);
+  const [picked, setOrigin] = createSignal<Origin>("any");
+  const [adult, setAdult] = createSignal(false);
+  const [results, setResults] = createSignal<Found | null>(null);
   const [searching, setSearching] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [recommended] = createResource(() => props.api.recommended().catch((e) => {
+  // Civitai joins once stable-diffusion.cpp is installed.
+  const withImages = () => !!props.status.images;
+  const origin = (): Origin => (withImages() ? picked() : "huggingface");
+  const asks = () => ({ text: origin() !== "civitai", images: withImages() });
+  const sites = (): ImageSite[] => (origin() === "any" ? ["civitai", "huggingface"] : origin() === "civitai" ? ["civitai"] : ["huggingface"]);
+  const failed = <T,>(e: unknown): T[] => {
     setError(userMessage(e));
     return [];
-  }));
+  };
+  const [recommended] = createResource(() => (asks().text ? true : null), () => props.api.recommended().catch(failed<ModelSummary>));
+  const [recommendedImages] = createResource(() => (asks().images ? { adult: adult(), sites: sites() } : null),
+    (asked) => props.api.recommendedImages(asked.adult, asked.sites).catch(failed<ImageModelSummary>));
+  const origins = () => (["any", "huggingface", "civitai"] as Origin[]).map((value) => ({ value, label: originLabels[value] }));
+  const installed = () => new Set((props.status.images ?? []).map((m) => installedKey(m.source)));
   const search = async () => {
     setError("");
     if (!query().trim()) return setResults(null);
     setSearching(true);
-    try {
-      setResults(await props.api.search(query()));
-    } catch (e) {
-      setError(userMessage(e));
-    } finally {
-      setSearching(false);
-    }
+    const k = kind();
+    const { text, images } = asks();
+    const [textFound, imagesFound] = await Promise.all([
+      text && !imageKind(k) ? props.api.search(query()).catch(failed<ModelSummary>) : [],
+      images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), k === "checkpoint" || k === "lora" ? k : null, adult(), sites()).catch(failed<ImageModelSummary>) : [],
+    ]);
+    setResults({ text: textFound, images: imagesFound });
+    setSearching(false);
   };
-  const shown = (list: ModelSummary[] | undefined) => (list ?? []).filter(ofKind(kind()));
+  const kinds = () => (origin() === "huggingface" && withImages()
+    ? [...kindChoices.huggingface, { value: "checkpoint" as Kind, label: "Image models" }] : kindChoices[origin()]);
+  const pickOrigin = (next: Origin) => {
+    setOrigin(next);
+    if (!kinds().some((c) => c.value === kind())) setKind("all");
+    setError("");
+    if (results()) void search();
+  };
+  const shownText = (list: ModelSummary[] | undefined) => (list ?? []).filter(ofKind(kind()));
+  const shownImages = (list: ImageModelSummary[] | undefined) => (list ?? []).filter((m) => kind() === "all" || m.kind === kind());
+  const rows = (found: Found, empty: string) => (
+    <>
+      <For each={shownText(found.text)}>{(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}</For>
+      <For each={shownImages(found.images)}>
+        {(model) => <ImageRow model={model} api={props.api} installed={installed()} onDownload={props.onDownload} />}
+      </For>
+      <Show when={!shownText(found.text).length && !shownImages(found.images).length}><p class="hint">{empty}</p></Show>
+    </>
+  );
+  const placeholder = () => ({
+    any: "Search (qwen, dreamshaper, or a Civitai link)",
+    huggingface: "Search (qwen, gemma, embedding...)",
+    civitai: "Search (dreamshaper, pony, or a Civitai link)",
+  })[origin()];
+  const recommendHint = () => [
+    asks().text ? `${props.status.models.length ? "Popular" : "Start with one of these: popular"} language models that run well on this computer, each in the quantization that fits best` : null,
+    asks().images ? "image models that run here (FLUX.1, Z-Image Turbo, MiniMax H3 Image, SD 1.5 and SDXL with Pony and Illustrious), the ones that fit on the graphics card first, then LoRAs for them" : null,
+  ].filter(Boolean).join("; ") + ".";
   return (
     <section class="ai-node-column">
       <h3>Get models</h3>
       <div class="ai-node-row">
-        <input class="mw-input mw-box ai-node-search" type="search" placeholder="Search (qwen, gemma, embedding...)" aria-label="Search models"
+        <input class="mw-input mw-box ai-node-search" type="search" aria-label="Search models" placeholder={placeholder()}
           value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && void search()} />
         <button class="mw-button mw-box" onClick={() => void search()}>Search</button>
         <Show when={searching()}><span class="mw-spinner" aria-label="Searching" /></Show>
       </div>
       <div class="ai-node-row">
-        <Select<Kind> label="Kind of model" value={kind()} options={kindChoices} onChange={setKind} />
-        <Select<Origin> label="Where from" value={origin()} options={originChoices} onChange={setOrigin} />
+        <Select<Kind> label="Kind of model" value={kind()} options={kinds()} onChange={(next) => {
+          setKind(next);
+          if (results()) void search();
+        }} />
+        <Show when={withImages()}>
+          <Select<Origin> label="Where from" value={origin()} options={origins()} onChange={pickOrigin} />
+        </Show>
+        <Show when={sites().includes("civitai") && withImages()}>
+          <Switch label="Adult content" checked={adult()} onChange={(on) => {
+            setAdult(on);
+            if (results()) void search();
+          }} />
+        </Show>
       </div>
       <Accounts status={props.status} api={props.api} act={props.act} />
       <Show when={error()}><p class="warning">{error()}</p></Show>
       <Show when={results()} fallback={
         <>
-          <p class="hint">
-            {props.status.models.length ? "Popular" : "Start with one of these: popular"} models that run well on this
-            computer, each in the quantization that fits best. Sizes are estimates until a model is opened.
-          </p>
-          <Show when={!recommended.loading} fallback={<span class="mw-spinner" aria-label="Finding models for this computer" />}>
-            <For each={shown(recommended())} fallback={<p class="hint">None of this kind.</p>}>
-              {(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}
-            </For>
+          <p class="hint">{recommendHint()} Sizes are estimates until a model is opened.</p>
+          <Show when={!recommended.loading && !recommendedImages.loading} fallback={<span class="mw-spinner" aria-label="Finding models for this computer" />}>
+            {rows({ text: asks().text ? recommended() ?? [] : [], images: asks().images ? recommendedImages() ?? [] : [] }, "None of this kind.")}
           </Show>
         </>
       }>
-        {(list) => (
+        {(found) => (
           <>
             <button class="mw-button mw-box ai-node-back" onClick={() => { setQuery(""); setResults(null); }}>Back to recommended</button>
-            <For each={shown(list())} fallback={<p class="hint">Nothing found.</p>}>
-              {(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}
-            </For>
+            {rows(found(), "Nothing found.")}
           </>
         )}
       </Show>
     </section>
+  );
+}
+
+// A model on Civitai: how its newest version would run here, and its other versions when opened.
+// How a downloaded image model and a version in a list are matched.
+const installedKey = (source: AiNodeImageModel["source"]) => (source.site === "civitai" ? `civitai:${source.versionId}` : `huggingface:${source.repo}:${source.choice}`);
+const versionKey = (model: ImageModelSummary, versionId: string) => (model.site === "civitai" ? `civitai:${versionId}` : `huggingface:${model.id}:${versionId}`);
+const siteLabels: Record<ImageSite, string> = { civitai: "Civitai", huggingface: "Hugging Face" };
+
+function ImageRow(props: { model: ImageModelSummary; api: Api; installed: Set<string>; onDownload: () => void }) {
+  const [open, setOpen] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const first = () => props.model.versions[0]!;
+  const page = (versionId?: string) => (props.model.site === "civitai" && versionId ? `${props.model.page}?modelVersionId=${versionId}` : props.model.page);
+  const site = () => siteLabels[props.model.site];
+  const has = (versionId: string) => props.installed.has(versionKey(props.model, versionId));
+  const download = async (versionId: string) => {
+    setError("");
+    try {
+      await props.api.downloadImageModel(props.model, versionId);
+      showToast("Downloading");
+      props.onDownload();
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  };
+  const bases = () => [...new Set(props.model.versions.map((v) => v.baseModel))].join(", ");
+  const details = () => [site(), props.model.kind === "lora" ? "LoRA" : "Image model", bases(), `${props.model.downloads.toLocaleString()} downloads`,
+    props.model.creator ? `by ${props.model.creator}` : null].filter(Boolean).join(", ");
+  type Version = ImageModelSummary["versions"][number];
+  // The same columns in every row, so rows line up however long their text: version, fit, download, graphics memory.
+  const facts = (v: Version) => (
+    <div class="ai-node-facts">
+      <span class="ai-node-quant" title={v.name}>{v.name || "\u2014"}</span>
+      <span>{v.fit ? <FitNote fit={v.fit} /> : null}</span>
+      <span class="hint" title={v.download > v.size ? `${sizeText(v.size)} model, with ${sizeText(v.download - v.size)} of text encoder and VAE not on the AI Node yet` : undefined}>
+        {v.download ? `${sizeText(v.download)} download` : ""}
+      </span>
+      <span class="hint" title="Graphics memory to run it on the card whole">{v.memory ? `${sizeText(v.memory)} on the card` : ""}</span>
+    </div>
+  );
+  const downloadButton = (versionId: string) => (
+    <Show when={!props.model.versions.find((v) => v.id === versionId)?.unsupported}><button class="mw-button mw-box ai-node-row-end" disabled={has(versionId)} onClick={() => void download(versionId)}>
+      {has(versionId) ? "Downloaded" : "Download"}
+    </button></Show>
+  );
+  return (
+    <div class="ai-node-model mw-box">
+      <div class="ai-node-pick">
+        <Show when={props.model.image}>{(src) => <img class="ai-node-thumb" src={src()} alt="" loading="lazy" />}</Show>
+        <div class="ai-node-pick-text">
+          <div class="ai-node-row">
+            <button class="ai-node-name" aria-expanded={open()} onClick={() => setOpen(!open())}>{props.model.name}</button>
+            <PageLink href={page()} site={site()} />
+            <Show when={first().best}><span class="ai-node-best">Best for this computer</span></Show>
+          </div>
+          <Show when={first().unsupported} fallback={facts(first())}>{(why) => <span class="hint">{why()}</span>}</Show>
+          <span class="hint">{details()}</span>
+        </div>
+        {downloadButton(first().id)}
+      </div>
+      <Show when={open()}>
+        <div class="ai-node-choices mw-fade-in">
+          <For each={props.model.versions}>
+            {(version) => (
+              <div class="ai-node-row ai-node-version">
+                <Show when={version.unsupported} fallback={facts(version)}>
+                  {(why) => <span class="ai-node-facts"><span class="ai-node-quant" title={version.name}>{version.name}</span><span class="hint ai-node-why">{why()}</span></span>}
+                </Show>
+                <span class="hint ai-node-version-base">
+                  {version.baseModel}{version.adult ? ", adult" : ""}
+                </span>
+                <Show when={version.best}><span class="ai-node-best">Best here</span></Show>
+                <Show when={props.model.site === "civitai"}><PageLink href={page(version.id)} site={site()} /></Show>
+                {downloadButton(version.id)}
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={error()}><p class="warning">{error()}</p></Show>
+    </div>
   );
 }
 
@@ -233,10 +404,10 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
     <section class="ai-node-card mw-box">
       <h3>This computer</h3>
       <For each={hardware().gpus} fallback={<p>No graphics card found: models run on the CPU.</p>}>
-        {(g) => <p>{g.name}<br /><span class="hint">{gb(g.memory)}{g.free !== null ? `, ${gb(g.free)} free now` : ""}</span></p>}
+        {(g) => <p>{g.name}<br /><span class="hint">{sizeText(g.memory)}{g.free !== null ? `, ${sizeText(g.free)} free now` : ""}</span></p>}
       </For>
       <p class="hint">
-        {gb(hardware().ram)} memory, {hardware().cpu.cores} threads{hardware().freeDisk !== null ? `, ${gb(hardware().freeDisk!)} free disk` : ""}
+        {sizeText(hardware().ram)} memory, {hardware().cpu.cores} threads{hardware().freeDisk !== null ? `, ${sizeText(hardware().freeDisk!)} free disk` : ""}
       </p>
       <Show when={hardware().programs.length}>
         <div>
@@ -244,7 +415,7 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
           <Collapse open={usersOpen()}>
             <div class="ai-node-programs">
               <For each={hardware().programs.filter((p) => p.memory >= 0.05 * 1024 ** 3).slice(0, 8)}>
-                {(p) => <><span>{p.name === "llama-server" ? "AI models (llama-server)" : p.name}</span><span class="hint">{gb(p.memory)}</span></>}
+                {(p) => <><span>{p.name === "llama-server" ? "AI models (llama-server)" : p.name}</span><span class="hint">{sizeText(p.memory)}</span></>}
               </For>
             </div>
             <p class="hint">Turning off hardware acceleration in a program frees its share.</p>
@@ -256,7 +427,7 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
       <label class="ai-node-field">
         <span>Plan models for</span>
         <input class="mw-input mw-box" type="number" min="0" step="0.5" aria-label="Graphics memory for models, in GB"
-          placeholder={`Free now, ${gb(free())}`}
+          placeholder={`Free now, ${sizeText(free())}`}
           value={props.status.graphicsBudget ? +(props.status.graphicsBudget / 1024 ** 3).toFixed(1) : ""}
           onChange={(e) => setBudget(e.currentTarget.value)} />
         <span class="hint">GB</span>
@@ -275,9 +446,28 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
   );
 }
 
+// The Models column, by kind.
+const textCategories: { label: string; has: (m: AiNodeModel) => boolean }[] = [
+  { label: "Chat and text", has: (m) => !m.embeddings },
+  { label: "Embeddings", has: (m) => m.embeddings },
+];
+const imageCategories: { label: string; has: (m: AiNodeImageModel) => boolean }[] = [
+  { label: "Image models", has: (m) => m.kind === "checkpoint" },
+  { label: "LoRAs", has: (m) => m.kind === "lora" },
+];
+
 export default function AiNodeView(props: { source: AiSource }) {
   const api = aiNodeApi(props.source);
   const [error, setError] = createSignal("");
+  // The models folder can be opened when this AI Node is the one on this computer.
+  const [onThisComputer] = createResource(async () => {
+    const local = await desktop?.aiNode?.local().catch(() => null);
+    return !!local && sameServer(local.url, props.source.url);
+  });
+  const openModels = async () => {
+    const problem = await desktop!.aiNode!.openModels().catch((e: Error) => e.message);
+    if (problem) showToast(problem);
+  };
   // Polled often: reconciled into a store, so fields being typed in and rows keep their elements.
   const [state, setState] = createStore<{ status?: AiNodeStatus }>({});
   const refetch = async () => {
@@ -302,6 +492,51 @@ export default function AiNodeView(props: { source: AiSource }) {
   };
   const [removing, setRemoving] = createSignal<string | null>(null);
   const [removingLlama, setRemovingLlama] = createSignal(false);
+  const [removingSd, setRemovingSd] = createSignal(false);
+  const textRow = (model: AiNodeModel) => (
+    <div class="ai-node-model mw-box">
+      <div class="ai-node-row">
+        <strong>{model.id}</strong>
+        <FitNote fit={model.fit} />
+        <span class="ai-node-state ai-node-row-end">
+          {model.state === "ready" ? "Running" : model.state === "loading" ? "Loading..." : model.state === "failed" ? "Failed" : "Stopped"}
+        </span>
+      </div>
+      <span class="hint">
+        {[sizeText(model.size), model.embeddings ? "embeddings" : null, model.mmproj ? "sees pictures" : null, model.license].filter(Boolean).join(", ")}
+      </span>
+      <div class="ai-node-row">
+        <Show when={model.state === "stopped" || model.state === "failed"}
+          fallback={<button class="mw-button mw-box" onClick={() => void act(() => api.stop(model.id))}>Stop</button>}>
+          <button class="mw-button mw-box" disabled={!state.status?.llama} onClick={() => void act(() => api.start(model.id))}>Start</button>
+        </Show>
+        <label class="ai-node-context">
+          <span>Context</span>
+          <input class="mw-input mw-box" type="number" min="512" step="1024" value={model.context} aria-label="Context length"
+            onChange={(e) => void act(() => api.update(model.id, { context: Number(e.currentTarget.value) }))} />
+        </label>
+        <Switch label="Start with the AI Node" checked={model.autostart} onChange={(on) => void act(() => api.update(model.id, { autostart: on }))} />
+        <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
+      </div>
+      <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
+        question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
+        onConfirm={() => { setRemoving(null); void act(() => api.remove(model.id)); }} />
+      <Show when={model.error}><p class="warning">{model.error}</p></Show>
+    </div>
+  );
+  const imageRow = (model: AiNodeImageModel) => (
+    <div class="ai-node-model mw-box">
+      <div class="ai-node-row">
+        <strong>{model.id}</strong>
+        <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
+      </div>
+      <span class="hint">{[model.baseModel, sizeText(model.size), model.adult ? "adult" : null].filter(Boolean).join(", ")}</span>
+      <Show when={model.trainedWords.length}><span class="hint">Trigger words: {model.trainedWords.join(", ")}</span></Show>
+      <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
+        question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
+        onConfirm={() => { setRemoving(null); void act(() => api.removeImageModel(model.id)); }} />
+    </div>
+  );
   return (
     <div class="settings-section ai-node-view">
       <Show when={error()}><p class="warning">{error()}</p></Show>
@@ -332,6 +567,29 @@ export default function AiNodeView(props: { source: AiSource }) {
                   question="Remove llama.cpp from this AI Node? Running models stop; the models themselves stay."
                   onConfirm={() => { setRemovingLlama(false); void act(api.removeLlama); }} />
               </section>
+              <Show when={s().images}>
+                <section class="ai-node-card mw-box">
+                  <h3>stable-diffusion.cpp</h3>
+                  <p>
+                    {s().sdcpp
+                      ? `Build ${s().sdcpp!.build}, ${s().sdcpp!.backend}${s().sdState === "ready" ? ", running" : s().sdState === "loading" ? ", starting" : ""}`
+                      : "Not installed. It makes pictures with image models."}
+                  </p>
+                  <Show when={s().sdError}><p class="warning">{s().sdError}</p></Show>
+                  <Show when={s().sdInstall}>{(job) => <Progress {...job()} />}</Show>
+                  <div class="ai-node-row">
+                    <Show when={!s().sdInstall || s().sdInstall!.error}>
+                      <button class="mw-button mw-box" onClick={() => void act(api.installSd)}>{s().sdcpp ? "Update" : "Install"}</button>
+                    </Show>
+                    <Show when={s().sdcpp}>
+                      <button class="mw-button mw-box" onClick={() => setRemovingSd(true)}>Remove</button>
+                    </Show>
+                  </div>
+                  <ConfirmPrompt open={removingSd()} confirmLabel="Remove" onCancel={() => setRemovingSd(false)}
+                    question="Remove stable-diffusion.cpp from this AI Node? The image models stay."
+                    onConfirm={() => { setRemovingSd(false); void act(api.removeSd); }} />
+                </section>
+              </Show>
               <For each={s().others ?? []}>{(other) => (
                 <section class="ai-node-card mw-box mw-fade-in">
                   <h3>{other.label}</h3>
@@ -341,42 +599,35 @@ export default function AiNodeView(props: { source: AiSource }) {
               )}</For>
             </div>
             <section class="ai-node-column">
-              <h3>Models</h3>
+              <div class="ai-node-heading">
+                <h3>Models</h3>
+                <Show when={onThisComputer()}>
+                  <button class="icon-button" title="Open the models folder, to add or move files by hand" aria-label="Open the models folder"
+                    onClick={() => void openModels()}><Icon name="code-folder" size={14} /></button>
+                </Show>
+              </div>
               <Show when={!s().llama && s().models.length}><p class="hint">Install llama.cpp to run them.</p></Show>
               <For each={s().downloads}>
                 {(d) => <Progress {...d} onStop={() => void act(() => api.dropDownload(d.id))} />}
               </For>
-              <For each={s().models} fallback={<Show when={!s().downloads.length}><p class="hint">None yet: pick one under Get models.</p></Show>}>
-                {(model) => (
-                  <div class="ai-node-model mw-box">
-                    <div class="ai-node-row">
-                      <strong>{model.id}</strong>
-                      <FitNote fit={model.fit} />
-                      <span class="ai-node-state ai-node-row-end">
-                        {model.state === "ready" ? "Running" : model.state === "loading" ? "Loading..." : model.state === "failed" ? "Failed" : "Stopped"}
-                      </span>
-                    </div>
-                    <span class="hint">
-                      {[gb(model.size), model.embeddings ? "embeddings" : null, model.mmproj ? "sees pictures" : null, model.license].filter(Boolean).join(", ")}
-                    </span>
-                    <div class="ai-node-row">
-                      <Show when={model.state === "stopped" || model.state === "failed"}
-                        fallback={<button class="mw-button mw-box" onClick={() => void act(() => api.stop(model.id))}>Stop</button>}>
-                        <button class="mw-button mw-box" disabled={!s().llama} onClick={() => void act(() => api.start(model.id))}>Start</button>
-                      </Show>
-                      <label class="ai-node-context">
-                        <span>Context</span>
-                        <input class="mw-input mw-box" type="number" min="512" step="1024" value={model.context} aria-label="Context length"
-                          onChange={(e) => void act(() => api.update(model.id, { context: Number(e.currentTarget.value) }))} />
-                      </label>
-                      <Switch label="Start with the AI Node" checked={model.autostart} onChange={(on) => void act(() => api.update(model.id, { autostart: on }))} />
-                      <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
-                    </div>
-                    <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
-                      question={`Remove ${model.id} and its ${gb(model.size)} of files from this AI Node?`}
-                      onConfirm={() => { setRemoving(null); void act(() => api.remove(model.id)); }} />
-                    <Show when={model.error}><p class="warning">{model.error}</p></Show>
-                  </div>
+              <Show when={!s().models.length && !(s().images ?? []).length && !s().downloads.length}>
+                <p class="hint">None yet: pick one under Get models.</p>
+              </Show>
+              <For each={textCategories}>
+                {(category) => (
+                  <Show when={s().models.filter(category.has).length}>
+                    <h4 class="ai-node-category">{category.label}</h4>
+                    <For each={s().models.filter(category.has)}>{textRow}</For>
+                  </Show>
+                )}
+              </For>
+              <For each={imageCategories}>
+                {(category) => (
+                  <Show when={(s().images ?? []).filter(category.has).length}>
+                    <h4 class="ai-node-category">{category.label}</h4>
+                    <Show when={!s().sdcpp}><p class="hint">Install stable-diffusion.cpp to run them.</p></Show>
+                    <For each={(s().images ?? []).filter(category.has)}>{(model) => imageRow(model)}</For>
+                  </Show>
                 )}
               </For>
             </section>
@@ -386,4 +637,15 @@ export default function AiNodeView(props: { source: AiSource }) {
       </Show>
     </div>
   );
+}
+
+// Whether two addresses name the same server on this computer (localhost, 127.0.0.1 and ::1 alike).
+function sameServer(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new URL(a), new URL(b)];
+    const local = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
+    return x.port === y.port && (x.hostname === y.hostname || (local(x.hostname) && local(y.hostname)));
+  } catch {
+    return false;
+  }
 }

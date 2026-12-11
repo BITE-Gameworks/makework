@@ -393,7 +393,10 @@ an animated GIF or APNG.
 
 **picture**:
 A project in a paint channel: a frame of a set size and resolution with layers to paint on. Its resolution is pixels
-per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art).
+per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art). Images become pictures
+by importing, dropping them on the list or pasting; an image pasted with a picture open asks whether to add it as a
+new layer (in the middle, no larger than the picture, with the move tool to place it) or make a new picture. Layers
+are reordered by dragging the handle at the right of each, or with the arrow keys on it.
 _Avoid_: canvas (the design and diagram board), image (any picture file), document
 
 **stroke**:
@@ -410,11 +413,30 @@ Smudge and blur are brushes that change the pixels already there instead of addi
 
 **selection**:
 An outline in a picture (a rectangle or drawn freehand) that painting stays inside. The move tool lifts what it holds,
-or the whole layer, to move, scale and turn; the pixels float until they are put down as one change.
+or the whole layer, to move, scale and turn; the pixels float until they are put down as one change. Copy (Ctrl+C)
+puts what is selected on the layer, the floating pixels or the whole layer on the clipboard as a PNG.
 
 **flattened picture**:
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
 it, so they need no layers or strokes.
+
+**image generation**:
+With image generation on (Settings > Application), the Generate panel (in the Image tab of the panels, beside the Paint tab, with Upscale; LoRAs are added from a searchable list with their
+pictures, and stacked with a weight each) of a paint project makes a new picture or
+changes the picture with an image model (`paint/GeneratePanel.tsx`, through `ChannelContext.ai`). It works on the
+mask, else the selection, else the whole picture: that part, with some room around it when changing, is made at the
+model's own size (512 for SD 1.x, 768 for SD 2, 1024 for SDXL and newer models, by area) and put back as a new layer, kept inside the
+mask with a soft edge. LoRAs of the model's family can be added with a weight, and their trigger words added to the
+prompt. Earlier results stay in the panel to add again. Upscale makes a copy of the picture 2 or 4 times larger, with
+an upscaler on an AI Node or plain resizing on this device (Lanczos, smooth, or nearest for pixel art), as a new
+picture next to it. Steps, CFG and Seed each have a button to go back to the model's values, or to a new seed each
+time. Count makes its pictures one after another, or together in one job (faster when the graphics card has room for
+them all).
+
+**mask**:
+Where image generation may change the picture, made with the Mask tool (shown while image generation is on) and
+tinted over the picture: painted, or found from clicks or a box by Segment Anything (`docs/ai.md`); clicking a point
+or Ctrl+Z takes it back. It stays on this device and is not part of the project.
 
 ### Bookmarks
 
@@ -431,9 +453,10 @@ when they read it, like files. The reader shows it, or the live page in the desk
 **list**:
 A named set of bookmarks; one bookmark can be in several. Tags say what a bookmark is about, lists what it is for.
 
-**bookmark tagger**:
-A bot that tags new bookmarks with a language model (llama.cpp or any OpenAI-compatible server) on the device that runs
-it. Its settings choose the channels, the model, how many tags, whether it may make new ones and extra instructions.
+**AI tags and summaries**:
+With language models on, a bookmark's Tag with AI picks up to three tags (the channel's own first, new ones when none
+fit) and Summarize writes a few sentences at the top of its note, from its saved copy when this device has it. Tag
+untagged in the header tags every bookmark without tags, one after another. They use the Fast role's model.
 
 ### Diagrams
 

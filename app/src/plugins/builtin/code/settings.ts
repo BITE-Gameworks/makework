@@ -1,5 +1,5 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { aiEnabled, aiModelNames, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
+import { aiOn, aiModelNames, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
 import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
 import InstalledServers from "./InstalledServers";
 import type { PluginSetting } from "../../types";
@@ -21,7 +21,7 @@ export const serverLanguages: Record<string, { label: string; command: string; l
 export const serverFor = (language: string) => Object.keys(serverLanguages).find((id) => serverLanguages[id].languages.includes(language));
 
 const lspOn = (value: (key: string) => unknown) => value("lsp") !== false;
-const aiOn = (value: (key: string) => unknown) => aiEnabled() && value("ai") === true;
+const suggestsCode = (value: (key: string) => unknown) => aiOn("text") && value("ai") === true;
 
 export const codeSettings: PluginSetting[] = [
   { type: "heading", key: "lsp.heading", label: "Language servers", desktop: true },
@@ -37,13 +37,13 @@ export const codeSettings: PluginSetting[] = [
     type: "text", key: `lsp.${id}`, label: `${server.label} server`, desktop: true, when: lspOn,
     placeholder: `${server.command} (found on PATH)`,
   })),
-  { type: "heading", key: "ai.heading", label: "AI suggestions", when: () => aiEnabled() },
+  { type: "heading", key: "ai.heading", label: "AI suggestions", when: () => aiOn("text") },
   {
-    type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiEnabled(),
+    type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
     hint: "Tab takes a suggestion. The open file is sent to the model.",
   },
   {
-    type: "suggest", key: "ai.model", label: "Model", when: aiOn, placeholder: "The Code role's model (Settings > AI)",
+    type: "suggest", key: "ai.model", label: "Model", when: suggestsCode, placeholder: "The Code role's model (Settings > AI)",
     suggest: () => aiModelNames(),
   },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },

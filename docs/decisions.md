@@ -650,3 +650,40 @@ own, found with keys only the account can make, and swap what the other is missi
 is kept on the user server and it needs no change. Rejected: the user server holding each message until every device
 confirmed it (it would have to know the account's devices, and messages would stay on it longer); both together (more
 to build for little gain while people mostly have their devices online at some point together).
+
+## 0065 Images through stable-diffusion.cpp's own server
+
+The AI Node makes images with stable-diffusion.cpp, running one `sd-server` for every image model and naming the
+model in each job, with the AI Node's own JSON route in front (`/v1/images/generations`). Like llama.cpp it is one
+program with no Python, and its server already has jobs with progress and stopping, recipes with each model family's
+defaults, LoRAs and masks. It makes no CUDA build for Linux, so Linux takes the Vulkan build, which ran well on an
+NVIDIA card. Rejected: one server per model as for text (it keeps one model loaded anyway, and switching is its own
+job); running `sd-cli` per image (loads the model every time); ComfyUI first (Python and a large install, kept for
+people who have it); sd-server's OpenAI route (uses its current model, so requests for two models would trip over
+each other).
+
+
+## 0066 Segment Anything with ONNX Runtime's WebAssembly, on the AI Node and on the device
+
+Masks from clicks and boxes in paint use Segment Anything 2.1 (tiny), like SwarmUI's editor. stable-diffusion.cpp
+has no Segment Anything (only YOLO boxes), so it runs on ONNX Runtime's web build, the same code (`core/segment.ts`)
+on an AI Node and in the app. The app's copy is downloaded only when asked for in Settings > AI, the graphics card's
+variant (fp16, WebGPU) when the browser has WebGPU, else the processor's (int8); the AI Node downloads its own the first
+time it's asked. Files come from pinned addresses (jsDelivr for ONNX Runtime, a fixed Hugging Face revision for the
+model) and are checked against SHA-256s in the code; the build leaves ONNX Runtime's 15 to 30 MB WebAssembly out
+(`vite.config.ts`). Rejected: `onnxruntime-node` on the AI Node (300 MB for every system, and a native module beside a
+one-file program); YOLO detectors (only `.pt` files exist, which need Python to convert, and boxes aren't what SwarmUI's
+tools do). On the AI Node, Node can't start ONNX Runtime's threads, so looking at a picture takes about eight seconds
+on one core; the masks after it take a tenth of a second.
+
+## 0067 Image models of several files: known companion files, shared
+
+FLUX.1, SD 3.5, Z-Image Turbo, MiniMax H3 Image and newer image models are a diffusion model plus text encoders and
+a VAE. stable-diffusion.cpp's recipes name the slots but not where the files come from, and Civitai lists these models
+in ComfyUI's packings, often without the other files. So the AI Node keeps a short list of families
+(`ainode/imageFamilies.ts`) with known files for the other slots, from open Hugging Face repos (not the makers' gated
+ones), checked against SHA-256s in the code, a few sizes each so the largest that fits on the card is taken. The
+diffusion model comes from Civitai or a Hugging Face GGUF repo whose `base_model` is the family's original. The other
+files are shared between models of a family and removed with the last one. Rejected: asking members to pick each
+file (they would need to know which text encoder goes with which model), and taking every recipe sd-server offers
+(each needs its own files found and checked; families are added one at a time).

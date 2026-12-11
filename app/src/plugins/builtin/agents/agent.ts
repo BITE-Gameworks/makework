@@ -133,6 +133,7 @@ function startLibrarian(context: BotContext): () => void {
 }
 
 export const agent: BotType = {
+  ai: "text",
   look: agentLook,
   randomName: robotName,
   label: "Agent",

@@ -5,13 +5,21 @@ import { forgetToken, getToken, setToken } from "../secrets";
 import { readJson, writeJson } from "../storage";
 import { workspaceApi } from "../workspaces";
 
-export type AiRole = "fast" | "smart" | "code" | "embed" | "vision";
-export const aiRoles: { id: AiRole; label: string; hint: string }[] = [
-  { id: "smart", label: "Smart", hint: "Agents and anything that needs the best answer." },
-  { id: "fast", label: "Fast", hint: "Short jobs like tags and summaries." },
-  { id: "code", label: "Code", hint: "Suggestions while typing code." },
-  { id: "vision", label: "Pictures", hint: "Looking at pictures, when the smart model can't." },
-  { id: "embed", label: "Embeddings", hint: "Meaning-based search (an embedding model)." },
+// Kinds of AI, each with its own switch under Use AI features: language models, and image generation.
+export type AiKind = "text" | "image";
+export const aiKinds: { id: AiKind; label: string; hint: string }[] = [
+  { id: "text", label: "Language models", hint: "Agentic bots, code suggestions, bookmark tags and summaries." },
+  { id: "image", label: "Image generation", hint: "Making and changing pictures in paint channels, and image bots." },
+];
+
+export type AiRole = "fast" | "smart" | "code" | "embed" | "vision" | "image";
+export const aiRoles: { id: AiRole; label: string; hint: string; kind: AiKind }[] = [
+  { id: "smart", label: "Smart", hint: "Agents and anything that needs the best answer.", kind: "text" },
+  { id: "fast", label: "Fast", hint: "Short jobs like tags and summaries.", kind: "text" },
+  { id: "code", label: "Code", hint: "Suggestions while typing code.", kind: "text" },
+  { id: "vision", label: "Pictures", hint: "Looking at pictures, when the smart model can't.", kind: "text" },
+  { id: "embed", label: "Embeddings", hint: "Meaning-based search (an embedding model).", kind: "text" },
+  { id: "image", label: "Images", hint: "Making pictures (an image model on an AI Node).", kind: "image" },
 ];
 
 // "openai" is any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI itself.
@@ -23,6 +31,8 @@ export type AiChoice = "own" | "workspace" | "both";
 
 interface DeviceAi {
   enabled: boolean;
+  // Kinds turned off under Use AI features; missing means on.
+  off?: Partial<Record<AiKind, boolean>>;
   sources: AiSource[];
   roles: Partial<Record<AiRole, string>>;
   workspaces: Record<string, AiChoice>;
@@ -37,6 +47,13 @@ const save = () => writeJson(storeKey, device);
 export const aiEnabled = () => device.enabled;
 export function setAiEnabled(on: boolean): void {
   setDevice("enabled", on);
+  save();
+}
+
+// Whether this kind of AI may be used and its features shown on this device.
+export const aiOn = (kind: AiKind) => device.enabled && !device.off?.[kind];
+export function setAiKindOn(kind: AiKind, on: boolean): void {
+  setDevice("off", (off) => ({ ...off, [kind]: !on }));
   save();
 }
 

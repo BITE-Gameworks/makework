@@ -12,10 +12,11 @@ import {
   Frame, Circle, Slash, Type, Spline, MousePointer2, Hand, Eye, EyeOff, Lock, LockOpen,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, TextAlignStart, TextAlignCenter, TextAlignEnd,
-  Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp,
+  Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp, VenetianMask, ImageUpscale,
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Fingerprint, Droplets,
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
+  CornerDownLeft,
 } from "lucide-static";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
@@ -61,6 +62,9 @@ export const lucide = {
   "paint-move": Move,
   "paint-smudge": Fingerprint,
   "paint-blur": Droplets,
+  "ai-generate": Sparkles,
+  "paint-mask": VenetianMask,
+  "ai-upscale": ImageUpscale,
   "code-file": FileCode,
   "code-folder": Folder,
   "docs-preview": Eye,
@@ -102,6 +106,7 @@ export const lucide = {
   shuffle: Shuffle,
   box: Box,
   info: Info,
+  enter: CornerDownLeft,
   "window-minimize": Minus,
   "window-maximize": Square,
   "window-restore": Copy,

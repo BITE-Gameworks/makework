@@ -5,10 +5,12 @@ import {
   llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures,
   type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
+import { ShownError } from "../../api/client";
+import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer } from "../imageGen";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
-import { aiChoice, aiEnabled, ownRoles, ownSources, sourceKey, workspaceAi, type AiRole, type AiSource } from "./settings";
+import { aiChoice, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, type AiKind, type AiRole, type AiSource } from "./settings";
 
 export * from "./settings";
 
@@ -30,8 +32,13 @@ function nodeEndpoints(workspaceId: string): Endpoint[] {
   }));
 }
 
-async function endpoints(workspaceId?: string): Promise<Endpoint[]> {
-  if (!aiEnabled()) throw new AiUnavailable("AI features are off on this device (Settings > Application).");
+const kindOff: Record<AiKind, string> = {
+  text: "Language models are off on this device (Settings > Application).",
+  image: "Image generation is off on this device (Settings > Application).",
+};
+
+async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<Endpoint[]> {
+  if (!aiOn(kind)) throw new AiUnavailable(kindOff[kind]);
   const own = async () => Promise.all(ownSources().map(async (source) => ({ source, scope: "own" as const, apiKey: await sourceKey(source.id) })));
   if (!workspaceId) return own();
   const choice = aiChoice(workspaceId);
@@ -43,7 +50,7 @@ async function endpoints(workspaceId?: string): Promise<Endpoint[]> {
 }
 
 async function roleModel(role: AiRole | undefined, workspaceId?: string): Promise<string> {
-  const wanted = role ? [role, ...(role === "embed" ? [] : ["smart" as const])] : ["smart" as const];
+  const wanted = role ? [role, ...(role === "embed" || role === "image" ? [] : ["smart" as const])] : ["smart" as const];
   const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
   const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};
   for (const r of wanted) {
@@ -204,3 +211,100 @@ export async function aiDescribe(target: AiTarget): Promise<string> {
   const where = endpoint.source.label || endpoint.source.url || "Claude";
   return `${model ? `\`${model}\`` : "the server's own model"} on ${where}${endpoint.scope === "workspace" ? " (the workspace's)" : ""}`;
 }
+
+// Image models (docs/ai.md, Image models): AI Nodes and nodes offer them; other servers list none.
+const imageLists = new Map<string, { at: number; models: Promise<(ImageModelInfo & { busy?: number })[]> }>();
+// Images this device has waiting at each source.
+const sentImages = new Map<string, number>();
+const endpointKey = (e: Endpoint) => (e.node ? nodeKey(e.node) : `${e.source.kind}|${e.source.url}|${e.apiKey ?? ""}`);
+
+function imageListOf(e: Endpoint): Promise<(ImageModelInfo & { busy?: number })[]> {
+  if (!e.node && e.source.kind === "anthropic") return Promise.resolve([]);
+  const key = endpointKey(e);
+  const cached = imageLists.get(key);
+  if (cached && Date.now() - cached.at < (e.node ? nodeListTtlMs : listTtlMs)) return cached.models;
+  const models = e.node ? e.node.link.aiModels(e.node.peer).then((reply: AiModelsReply) => reply.images ?? [])
+    : imageModels({ baseUrl: e.source.url, apiKey: e.apiKey ?? undefined });
+  models.catch(() => imageLists.delete(key));
+  imageLists.set(key, { at: Date.now(), models });
+  return models;
+}
+
+// The image models and LoRAs this member can use now, for pickers.
+export async function aiImageModels(workspaceId?: string): Promise<ImageModelInfo[]> {
+  const lists = await Promise.all((await endpoints(workspaceId, "image")).map((e) => imageListOf(e).catch(() => [])));
+  const seen = new Map<string, ImageModelInfo>();
+  for (const { busy: _, ...m } of lists.flat()) if (!seen.has(m.id)) seen.set(m.id, m);
+  return [...seen.values()];
+}
+
+// Gives an image model a new picture on each of this member's AI Nodes that has it (nodes don't pass this on).
+export async function aiSetImagePicture(workspaceId: string | undefined, model: string, picture: string): Promise<void> {
+  let set = false;
+  for (const e of await endpoints(workspaceId, "image")) {
+    if (e.node || !(await imageListOf(e).catch(() => [])).some((m) => m.id === model)) continue;
+    await setImagePicture({ baseUrl: e.source.url, apiKey: e.apiKey ?? undefined }, model, picture);
+    imageLists.delete(endpointKey(e));
+    set = true;
+  }
+  if (!set) throw new ShownError(`${model} is on no AI Node of yours: only their owner can change its picture.`);
+}
+
+// The source that offers every model in `wanted`, with the fewest images waiting; `run` asks it.
+async function atImageSource<T>(workspaceId: string | undefined, wanted: (list: ImageModelInfo[]) => boolean, model: string,
+  run: (endpoint: Endpoint) => Promise<T>, missing: string): Promise<T> {
+  const all = await endpoints(workspaceId, "image");
+  const lists = await Promise.all(all.map((e) => imageListOf(e).catch(() => [])));
+  const candidates = all.map((_, i) => (wanted(lists[i]) ? i : -1)).filter((i) => i >= 0);
+  if (!candidates.length) throw new AiUnavailable(missing);
+  const load = (i: number) => (lists[i].find((m) => m.id === model)?.busy ?? 0) + (sentImages.get(endpointKey(all[i])) ?? 0);
+  const endpoint = all[candidates.reduce((a, b) => (load(b) < load(a) ? b : a))];
+  const key = endpointKey(endpoint);
+  sentImages.set(key, (sentImages.get(key) ?? 0) + 1);
+  try {
+    return await run(endpoint);
+  } finally {
+    sentImages.set(key, (sentImages.get(key) ?? 1) - 1);
+  }
+}
+
+// Makes images with the picked checkpoint, else the Images role's, else the first one offered; at the source that
+// has it and every LoRA asked for, with the fewest images waiting. Gives PNG data URLs.
+export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "model">, signal?: AbortSignal): Promise<string[]> {
+  const loras = (request.loras ?? []).map((l) => l.model);
+  const picked = target.model?.trim() || await roleModel(target.role ?? "image", target.workspaceId)
+    || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "checkpoint")?.id;
+  if (!picked) throw new AiUnavailable("No image model is offered. Download one on an AI Node (Settings > AI).");
+  const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "checkpoint")
+    && loras.every((l) => list.some((m) => m.id === l && m.kind === "lora"));
+  return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
+    if (endpoint.node) return (await askNode(endpoint.node, { kind: "image", request: { ...request, model: picked } }, signal)).images ?? [];
+    return imageGenerate({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal);
+  }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`);
+}
+
+// An AI Node of this member's that offers Segment Anything (nodes don't pass it on), or null.
+export async function aiSegmentServer(workspaceId?: string): Promise<ImageServer | null> {
+  for (const e of await endpoints(workspaceId, "image")) {
+    if (e.node) continue;
+    if ((await imageListOf(e).catch(() => [])).some((m) => m.kind === "segmenter"))
+      return { baseUrl: e.source.url, apiKey: e.apiKey ?? undefined };
+  }
+  return null;
+}
+
+// Makes a picture (a data URL) larger with an upscaler, the first offered when none is named. Gives a PNG data URL.
+export async function aiUpscale(target: AiTarget, request: { image: string; model?: string }, signal?: AbortSignal): Promise<string> {
+  const picked = request.model?.trim() || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "upscaler")?.id;
+  if (!picked) throw new AiUnavailable("No upscaler is offered. Install stable-diffusion.cpp on an AI Node (Settings > AI).");
+  const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "upscaler");
+  return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
+    if (endpoint.node) {
+      const [image] = (await askNode(endpoint.node, { kind: "upscale", request: { image: request.image, model: picked } }, signal)).images ?? [];
+      if (!image) throw new Error("The upscaler gave no picture.");
+      return image;
+    }
+    return imageUpscale({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { image: request.image, model: picked }, signal);
+  }, `No AI source offers ${picked}.`);
+}
+

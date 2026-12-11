@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
 import type { LlamaInstall } from "./llama";
+import type { SdInstall } from "./sdcpp";
 
 // The port the app looks for an AI Node at on its own computer.
 export const defaultPort = 41434;
@@ -15,7 +16,7 @@ export interface InstalledModel {
   id: string;
   repo: string;
   quant: string;
-  // Paths inside <data>/models.
+  // Paths inside <data>/models/text.
   files: string[];
   mmproj: string | null;
   size: number;
@@ -26,6 +27,30 @@ export interface InstalledModel {
   license: string | null;
   // Started with the AI Node.
   autostart: boolean;
+}
+
+// An image model (docs/ai.md, Image models): a checkpoint, or a LoRA that goes with checkpoints of its family.
+export interface ImageModel {
+  // The name members ask for it by.
+  id: string;
+  kind: "checkpoint" | "lora";
+  name: string;
+  // As Civitai names it ("SDXL 1.0", "Pony"); decides the recipe and which LoRAs fit.
+  baseModel: string;
+  // The stable-diffusion.cpp recipe a checkpoint runs with.
+  recipe: string | null;
+  // Path inside <data>/models/image.
+  file: string;
+  // The other files its recipe takes (text encoders, VAE) by slot, paths inside <data>/models/image; shared between models.
+  parts?: Record<string, string>;
+  size: number;
+  trainedWords: string[];
+  adult: boolean;
+  commercialUse: string[];
+  source: { site: "civitai"; modelId: number; versionId: number } | { site: "huggingface"; repo: string; choice: string };
+  license?: string | null;
+  // A small picture of what it makes (a data URL): Civitai's, or one a member chose.
+  picture?: string;
 }
 
 // A device or node that may use this AI Node; only the token's hash is kept.
@@ -40,12 +65,15 @@ export interface AiNodeConfig {
   pairCode: string;
   devices: PairedDevice[];
   hfToken?: string;
+  civitaiKey?: string;
   // Graphics memory to plan models for, in bytes, instead of what's free when one starts.
   graphicsBudget?: number;
   // Running models unused this long stop, freeing their memory; a request starts them again. Missing: 15; 0: never.
   idleMinutes?: number;
   llama?: LlamaInstall;
+  sdcpp?: SdInstall;
   models: InstalledModel[];
+  images: ImageModel[];
 }
 
 export function aiDataDir(fromArgs?: string): string {
@@ -72,8 +100,13 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     pairCode: stored.pairCode || newPairCode(),
     devices: stored.devices ?? [],
     ...(stored.hfToken ? { hfToken: stored.hfToken } : {}),
+    ...(stored.civitaiKey ? { civitaiKey: stored.civitaiKey } : {}),
+    ...(stored.graphicsBudget ? { graphicsBudget: stored.graphicsBudget } : {}),
+    ...(stored.idleMinutes !== undefined ? { idleMinutes: stored.idleMinutes } : {}),
     ...(stored.llama ? { llama: stored.llama } : {}),
+    ...(stored.sdcpp ? { sdcpp: stored.sdcpp } : {}),
     models: stored.models ?? [],
+    images: stored.images ?? [],
   };
 }
 

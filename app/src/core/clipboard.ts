@@ -14,6 +14,18 @@ export async function writeClipboard(text: string): Promise<boolean> {
   }
 }
 
+// The same for a picture, as PNG.
+export async function writeClipboardImage(png: Blob): Promise<boolean> {
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("This browser can't copy pictures.");
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return true;
+  } catch (e) {
+    console.warn("Not copied:", e);
+    return false;
+  }
+}
+
 export async function copyText(text: string, done = "Copied"): Promise<void> {
   showToast((await writeClipboard(text)) ? done : "That couldn't be copied.");
 }

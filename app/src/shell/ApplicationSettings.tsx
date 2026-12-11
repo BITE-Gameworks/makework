@@ -1,8 +1,9 @@
-import { Show, createResource } from "solid-js";
+import { For, Show, createResource } from "solid-js";
 import { desktop, desktopError, type BackgroundSettings, type GpuChoice } from "../core/desktop";
 import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from "../core/power";
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
-import { aiEnabled, setAiEnabled } from "../core/ai";
+import { aiEnabled, aiKinds, aiOn, setAiEnabled, setAiKindOn } from "../core/ai";
+import Collapse from "../ui/Collapse";
 import { lowMemory, setLowMemory } from "../core/lowMemory";
 import Select from "../ui/Select";
 import { RestartToApply } from "./RestartToApply";
@@ -60,6 +61,21 @@ export default function ApplicationSettings() {
         Shows the AI settings here and in workspaces, and lets plugins and bots on this device use models. When off,
         nothing on this device sends anything to a model. Set for this device only.
       </p>
+      <Collapse open={aiEnabled()}>
+        <div class="settings-sub">
+          <For each={aiKinds}>
+            {(kind) => (
+              <>
+                <label class="settings-check">
+                  <input type="checkbox" checked={aiOn(kind.id)} onChange={(e) => setAiKindOn(kind.id, e.currentTarget.checked)} />
+                  {kind.label}
+                </label>
+                <p class="hint">{kind.hint}</p>
+              </>
+            )}
+          </For>
+        </div>
+      </Collapse>
       <Show when={desktop}>
         <DesktopSettings />
       </Show>

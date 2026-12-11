@@ -337,6 +337,18 @@
   }
 }
 
+/* A model working on the bookmark stays visible. */
+.bookmark-actions:has(.bookmark-asking) {
+  opacity: 1;
+}
+
+.bookmark-asking {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 calc(var(--mw-margin) / 2);
+}
+
 .bookmark-actions .icon-button.on {
   color: var(--mw-accent);
 }

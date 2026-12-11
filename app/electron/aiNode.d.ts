@@ -1,5 +1,6 @@
 // Types for electron/aiNode.js, which the main process runs as plain JavaScript.
 export const aiServiceType: string;
+export function aiModelsFolder(): Promise<string>;
 export function localAiNode(): Promise<{ url: string; name: string; token: string | null } | null>;
 export function findAiNodes(): Promise<{ url: string; name: string }[]>;
 export function isLocalAddress(address: string): boolean;

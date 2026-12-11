@@ -1,4 +1,5 @@
 // A paint channel: its projects and folders on the left, open projects as tabs, and the open one to paint on.
+import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import { For, Index, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { readJson, writeJson } from "../../../core/storage";
@@ -19,6 +20,7 @@ import { builtInBrushes, parseSettings, type Brush } from "./brushes";
 import { addFolder, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile } from "./data";
 import { importedSize, createBrushes, createFiles, createPalettes, type PaintFile } from "./model";
 import PaintEditor, { type EditorControls } from "./PaintEditor";
+import Dialog from "../../../ui/Dialog";
 import ProjectDialog, { type ProjectValues } from "./ProjectDialog";
 import { filesContent } from "./content";
 import { makeCanvas, uploadPng } from "./raster";
@@ -47,16 +49,25 @@ export default function PaintView(props: { context: ChannelContext }) {
   const byId = createMemo(() => new Map(files.value.map((f) => [f.id, f])));
   const openKey = `paint.open.${ctx.workspace.id}.${channelId}`;
   const [open, setOpen] = createSignal<number[]>(readJson(openKey, []));
-  const [active, setActive] = createSignal<number | null>(open()[0] ?? null);
+  const lastActive = readJson<number | null>(`${openKey}.active`, null);
+  const [active, setActive] = createSignal<number | null>(lastActive !== null && open().includes(lastActive) ? lastActive : open()[0] ?? null);
   createEffect(() => writeJson(openKey, open()));
+  createEffect(() => writeJson(`${openKey}.active`, active()));
+  // Projects opened as soon as they're made, before the list has them: they aren't deleted ones.
+  const arriving = new Set<number>();
   // Projects deleted by someone close.
   createEffect(() => {
     if (!files.loaded) return;
-    const live = open().filter((id) => byId().get(id)?.kind === "file");
+    for (const id of arriving) if (byId().has(id)) arriving.delete(id);
+    const live = open().filter((id) => arriving.has(id) || byId().get(id)?.kind === "file");
+    if (active() !== null && !live.includes(active()!)) {
+      const before = open().slice(0, open().indexOf(active()!)).filter((id) => live.includes(id));
+      setActive(before.at(-1) ?? live[0] ?? null);
+    }
     if (live.length !== open().length) setOpen(live);
-    if (active() !== null && !live.includes(active()!)) setActive(live[0] ?? null);
   });
   const openFile = (id: number) => {
+    if (!byId().has(id)) arriving.add(id);
     if (!open().includes(id)) setOpen([...open(), id]);
     setActive(id);
     panes.close();
@@ -133,6 +144,11 @@ export default function PaintView(props: { context: ChannelContext }) {
   };
 
   // Images become projects, one pixel of the image to one unit.
+  const pictureFrom = async (c: HTMLCanvasElement, name: string, parentId: number | null) => {
+    const hash = await uploadPng(c, `${name}.png`, filesContent(ctx.files));
+    const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, name), ...importedSize(c.width, c.height), background: "", hash });
+    openFile(id);
+  };
   const importImages = async (list: File[], parentId: number | null) => {
     for (const file of list) {
       try {
@@ -140,19 +156,47 @@ export default function PaintView(props: { context: ChannelContext }) {
         const bitmap = await createImageBitmap(file);
         const c = makeCanvas(bitmap.width, bitmap.height);
         c.getContext("2d")!.drawImage(bitmap, 0, 0);
-        const hash = await uploadPng(c, file.name, filesContent(ctx.files));
-        const { id } = await addProject(api, channelId, {
-          parentId, name: uniqueName(parentId, file.name.replace(/\.[^.]+$/, "") || "Image"),
-          ...importedSize(bitmap.width, bitmap.height), background: "", hash,
-        });
-        openFile(id);
+        await pictureFrom(c, file.name.replace(/\.[^.]+$/, "") || "Image", parentId);
       } catch (e) {
         fail(e);
       }
     }
   };
 
+  // A pasted image: with a picture open, the member picks a new layer or a new picture.
+  const [pasted, setPasted] = createSignal<HTMLCanvasElement | null>(null);
+  const pastedPicture = async (c: HTMLCanvasElement) => {
+    setPasted(null);
+    const f = activeFile();
+    await pictureFrom(c, "Pasted", f ? f.parentId : target());
+  };
+  const pastedLayer = async (c: HTMLCanvasElement) => {
+    setPasted(null);
+    await controls?.pasteLayer(c);
+  };
+  watchMiddleButton();
+  const paste = async (e: ClipboardEvent) => {
+    if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]") || !canEdit()) return;
+    if (pastedByMiddleClick()) return e.preventDefault();
+    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+    if (!file) return;
+    e.preventDefault();
+    const bitmap = await createImageBitmap(file);
+    const c = makeCanvas(bitmap.width, bitmap.height);
+    c.getContext("2d")!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    if (activeFile() && controls?.canEdit()) setPasted(c);
+    else await pastedPicture(c);
+  };
+
+  // Deleting the open picture opens the one above it in the list, else the one below.
   const remove = async (f: PaintFile) => {
+    if (active() === f.id) {
+      const pictures = rows().filter((r) => r.file.kind === "file").map((r) => r.file);
+      const i = pictures.findIndex((p) => p.id === f.id);
+      const next = pictures[i - 1] ?? pictures[i + 1];
+      if (next) openFile(next.id);
+    }
     await removeFile(api, f.id);
     ctx.history.push({ label: `Delete ${f.name}`, icon: "delete", undo: () => restoreFile(api, f.id), redo: () => removeFile(api, f.id) });
   };
@@ -239,8 +283,37 @@ export default function PaintView(props: { context: ChannelContext }) {
     if (list.length && canEdit()) void importImages(list, folder);
   };
 
+  // The open pictures' tabs and the open one's settings: under the editor's toolbar, or alone with none open.
+  const tabsRow = () => (
+    <div class="code-tabs-row">
+      <PaneButton panes={panes} pane="explorer" icon="folder" label="Pictures" />
+      <div class="code-tabs mw-scroll-fade">
+        <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
+          <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
+            onContextMenu={(e) => menu(e, file())}>
+            <Icon name="channel-paint" size={14} /><span>{file().name}</span>
+            <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
+          </button>}</Show>}</For>
+      </div>
+      <Show when={activeFile()}>
+        {(f) => (
+          <div class="code-run-buttons">
+            <button class="icon-button" classList={{ on: f().pixelArt }} title="Pixel art: hard pixels" aria-label="Pixel art" aria-pressed={f().pixelArt} disabled={!canEdit()}
+              onClick={() => void setFile(api, f().id, { pixel_art: !f().pixelArt }).catch(fail)}><Icon name="view-grid" /></button>
+            <button class="icon-button" classList={{ on: f().grid }} title="Pixel grid (when zoomed in)" aria-label="Pixel grid" aria-pressed={f().grid}
+              onClick={() => void setFile(api, f().id, { grid: !f().grid }).catch(fail)}><Icon name="paint-grid" /></button>
+            <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
+            <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
+          </div>
+        )}
+      </Show>
+      {/* With a picture open, undo and redo are in its toolbar. */}
+      <Show when={!activeFile()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
+    </div>
+  );
+
   return (
-    <div class="code-view paint-view">
+    <div class="code-view paint-view" onPaste={(e) => void paste(e).catch(fail)}>
       <aside class="code-explorer" classList={panes.classes("explorer", "left")} style={{ width: panelWidth("paint.explorer") ? `${panelWidth("paint.explorer")}px` : undefined }}
         onKeyDown={(e) => {
           if (!renameKeymap.is(e, "rename") || (e.target as HTMLElement).closest("input, textarea") || selected() === null || !canEdit()) return;
@@ -290,36 +363,12 @@ export default function PaintView(props: { context: ChannelContext }) {
         <ResizeHandle edge="right" label="Resize pictures" setWidth={(w) => setPanelWidth("paint.explorer", w)} save={() => savePanelWidth("paint.explorer")} />
       </aside>
       <main class="code-main">
-        <div class="code-tabs-row">
-          <PaneButton panes={panes} pane="explorer" icon="folder" label="Pictures" />
-          <div class="code-tabs mw-scroll-fade">
-            <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
-              <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
-                onContextMenu={(e) => menu(e, file())}>
-                <Icon name="channel-paint" size={14} /><span>{file().name}</span>
-                <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
-              </button>}</Show>}</For>
-          </div>
-          <Show when={activeFile()}>
-            {(f) => (
-              <div class="code-run-buttons">
-                <button class="icon-button" classList={{ on: f().pixelArt }} title="Pixel art: hard pixels" aria-label="Pixel art" aria-pressed={f().pixelArt} disabled={!canEdit()}
-                  onClick={() => void setFile(api, f().id, { pixel_art: !f().pixelArt }).catch(fail)}><Icon name="view-grid" /></button>
-                <button class="icon-button" classList={{ on: f().grid }} title="Pixel grid (when zoomed in)" aria-label="Pixel grid" aria-pressed={f().grid}
-                  onClick={() => void setFile(api, f().id, { grid: !f().grid }).catch(fail)}><Icon name="paint-grid" /></button>
-                <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
-                <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
-              </div>
-            )}
-          </Show>
-          {/* With a picture open, undo and redo are in its toolbar. */}
-          <Show when={!activeFile()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
-        </div>
+        <Show when={!activeFile()}>{tabsRow()}</Show>
         <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
             <PaintEditor ctx={ctx} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
-              onError={setError} controls={(c) => (controls = c)} />
+              onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} tabs={tabsRow()} />
           )}
         </Show>
       </main>
@@ -329,6 +378,14 @@ export default function PaintView(props: { context: ChannelContext }) {
       <Show when={resizing()}>
         {(f) => <ProjectDialog open={true} file={f()} onClose={() => setResizing(null)} onSave={(v) => void resize(f(), v).catch(fail)} />}
       </Show>
+      <Dialog open={!!pasted()} title="Paste the image" onClose={() => setPasted(null)}>
+        <p class="design-hint">{pasted() ? `${pasted()!.width} x ${pasted()!.height} pixels.` : ""} Add it to {activeFile()?.name ?? "this picture"} as a layer, or make a new picture of it?</p>
+        <div class="add-channel-row">
+          <button ref={(el) => requestAnimationFrame(() => el.focus())} class="mw-button primary mw-box" onClick={() => void pastedLayer(pasted()!).catch(fail)}>New layer</button>
+          <button class="mw-button mw-box" onClick={() => void pastedPicture(pasted()!).catch(fail)}>New picture</button>
+          <button class="mw-button mw-box" onClick={() => setPasted(null)}>Cancel</button>
+        </div>
+      </Dialog>
     </div>
   );
 }

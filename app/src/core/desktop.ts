@@ -298,6 +298,8 @@ export interface DesktopBridge {
   // (electron/aiNode.js).
   aiNode?: {
     local(): Promise<{ url: string; name: string; token: string | null } | null>;
+    // Opens the folder of the local AI Node's models in the file manager; an error message when it can't.
+    openModels(): Promise<string>;
     find(): Promise<{ url: string; name: string }[]>;
     // The AI Node this app runs itself (electron/aiNodeHost.js). `external`: one already ran, so it started none.
     host(on: boolean): Promise<AiNodeHostStatus>;

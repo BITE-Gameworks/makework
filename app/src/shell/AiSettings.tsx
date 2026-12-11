@@ -1,15 +1,24 @@
 // Settings > AI and Workspace settings > AI (docs/ai.md): where models come from and which model each role uses.
 // Shown only while "Use AI features" is on (Settings > Application).
+import { Icon } from "../theme/icons";
+import HelpButton from "../ui/HelpButton";
+import Collapse from "../ui/Collapse";
+import Disclosure from "../ui/Disclosure";
+import { Command } from "./NodesSettings";
+import "./WorkspaceSettings.css";
 import { For, Show, createResource, createSignal } from "solid-js";
 import {
-  aiChoice, aiModelNames, aiNodeOffers, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
+  aiChoice, aiImageModels, aiModelNames, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
   setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, workspaceAi,
   type AiChoice, type AiRole, type AiSource, type AiSourceKind, type WorkspaceAi,
 } from "../core/ai";
 import { llmModels } from "../core/llm";
+import { imageModels, type ImageModelInfo } from "../core/imageGen";
 import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
 import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
+import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
+import { ProgressBar } from "../ui/UploadList";
 import { Switch } from "../ui/Switch";
 import { desktop, type AiGraphicsChoice } from "../core/desktop";
 import { showOverlay } from "../core/ui";
@@ -28,42 +37,102 @@ const sourceKind = (source: AiSource) =>
   source.aiNode ? (onThisComputer(source.url) ? "AI Node on this computer" : "AI Node") : kindLabels[source.kind];
 const openAiUrl = "https://api.openai.com";
 
-async function checkSource(source: AiSource, key: string | null): Promise<string> {
-  const models = source.kind === "anthropic"
+interface CheckResult { groups: { label: string; models: string[] }[]; error?: string }
+
+async function checkSource(source: AiSource, key: string | null): Promise<CheckResult> {
+  const text = source.kind === "anthropic"
     ? (await claudeModels(key)).map((m) => m.id)
     : await llmModels({ baseUrl: source.url, apiKey: key ?? undefined });
-  return models.length ? `Offers ${models.slice(0, 8).join(", ")}${models.length > 8 ? ` and ${models.length - 8} more` : ""}.` : "Answers, but lists no models.";
+  const images = source.aiNode ? await imageModels({ baseUrl: source.url, apiKey: key ?? undefined }).catch((): ImageModelInfo[] => []) : [];
+  const ofKind = (kind: ImageModelInfo["kind"]) => images.filter((m) => m.kind === kind).map((m) => m.id);
+  return {
+    groups: [
+      { label: "Language models", models: text },
+      { label: "Image models", models: ofKind("checkpoint") },
+      { label: "LoRAs", models: ofKind("lora") },
+      { label: "Upscalers", models: ofKind("upscaler") },
+    ].filter((g) => g.models.length),
+  };
+}
+
+// What Check last found for each source, kept while the app runs.
+const [checks, setChecks] = createSignal<Record<string, CheckResult | "checking">>({});
+const checked = new Set<string>();
+
+function checkSummary(result: CheckResult): string {
+  if (result.error) return result.error;
+  if (!result.groups.length) return "Answers, but lists no models.";
+  return `Answers: ${result.groups.map((g) => `${g.models.length} ${g.models.length === 1 ? g.label.toLowerCase().replace(/s$/, "") : g.label.toLowerCase()}`).join(", ")}.`;
+}
+
+function CheckStatus(props: { result: CheckResult }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div class="ai-check">
+      <Show when={props.result.groups.length} fallback={<p class="hint ai-source-status" classList={{ warning: !!props.result.error }}>{checkSummary(props.result)}</p>}>
+        <Disclosure class="ai-check-toggle" open={open()} onToggle={() => setOpen(!open())}>{checkSummary(props.result)}</Disclosure>
+        <Collapse open={open()}>
+          <div class="ai-check-groups">
+            <For each={props.result.groups}>
+              {(group) => (
+                <div class="ai-check-group">
+                  <span class="hint">{group.label}</span>
+                  <ul class="ai-check-models">
+                    <For each={group.models}>{(model) => <li>{model}</li>}</For>
+                  </ul>
+                </div>
+              )}
+            </For>
+          </div>
+        </Collapse>
+      </Show>
+    </div>
+  );
 }
 
 function SourceCard(props: { source: AiSource; onChange: (source: AiSource) => void; onRemove: () => void; withKey: boolean; disabled?: boolean }) {
   const [hasKey, { refetch }] = createResource(() => (props.withKey ? props.source.id : null), async (id) => !!(await sourceKey(id)));
-  const [status, setStatus] = createSignal("");
+  const status = () => checks()[props.source.id];
   const check = async () => {
-    setStatus("Checking...");
+    const id = props.source.id;
+    checked.add(id);
+    setChecks((all) => ({ ...all, [id]: "checking" }));
+    let result: CheckResult;
     try {
-      setStatus(await checkSource(props.source, props.withKey ? await sourceKey(props.source.id) : null));
+      result = await checkSource(props.source, props.withKey ? await sourceKey(id) : null);
     } catch (e) {
-      setStatus(userMessage(e));
+      result = { groups: [], error: userMessage(e) };
     }
+    setChecks((all) => ({ ...all, [id]: result }));
   };
+  // Checked by itself once while the app runs, for AI Nodes and servers that need no key; services wait for Check.
+  if (!checked.has(props.source.id) && (props.source.aiNode || (props.source.kind === "openai" && props.source.url && props.source.url !== openAiUrl))) {
+    void check();
+  }
   return (
     <div class="ai-source mw-box">
       <div class="ai-source-head">
         <span class="ai-source-title">
           <input class="mw-input mw-box ai-source-name" type="text" placeholder={sourceKind(props.source)} aria-label="Name" value={props.source.label}
             disabled={props.disabled} onChange={(e) => props.onChange({ ...props.source, label: e.currentTarget.value.trim() })} />
-          <span class="hint">{props.source.aiNode ? `${sourceKind(props.source)}, ${props.source.url}` : sourceKind(props.source)}</span>
+          <span class="hint">{props.source.aiNode ? `${sourceKind(props.source)}, ${props.source.url}` : props.source.url || sourceKind(props.source)}</span>
         </span>
         <span class="ai-source-buttons">
-          <Show when={props.source.aiNode}>
-            <button class="mw-button mw-box" onClick={() => showOverlay({ kind: "aiNode", sourceId: props.source.id })}>Models and hardware</button>
-          </Show>
-          <button class="mw-button mw-box" onClick={() => void check()}>Check</button>
+          <button class="mw-button mw-box" disabled={status() === "checking"} onClick={() => void check()}>{status() === "checking" ? "Checking..." : "Check"}</button>
           <Show when={!props.disabled}>
             <button class="mw-button mw-box" onClick={props.onRemove}>Remove</button>
           </Show>
         </span>
       </div>
+      <Show when={props.source.aiNode}>
+        <button class="mw-button mw-box ai-node-open" onClick={() => showOverlay({ kind: "aiNode", sourceId: props.source.id })}>
+          <span class="ai-node-open-text">
+            <span>Models and hardware</span>
+            <span class="ai-node-open-hint">Get models, install llama.cpp and stable-diffusion.cpp, see what fits</span>
+          </span>
+          <Icon name="enter" size={22} />
+        </button>
+      </Show>
       <Show when={(props.source.kind === "openai" && !props.source.aiNode) || (props.withKey && !props.source.aiNode)}>
         <div class="ai-source-fields">
           <Show when={props.source.kind === "openai"}>
@@ -82,7 +151,7 @@ function SourceCard(props: { source: AiSource; onChange: (source: AiSource) => v
           </Show>
         </div>
       </Show>
-      <Show when={status()}><p class="hint ai-source-status">{status()}</p></Show>
+      <Show when={status() !== "checking" && status()}>{(result) => <CheckStatus result={result() as CheckResult} />}</Show>
     </div>
   );
 }
@@ -92,21 +161,36 @@ function HostAiNode() {
   const status = () => hostedAiNodeStatus();
   const note = () => {
     const s = status();
-    if (!hostsAiNode()) return "Downloads and runs models on this computer while the app runs. Best with a graphics card.";
+    if (!hostsAiNode()) return "";
     if (!s || s.starting) return "Starting...";
     if (s.external) return "An AI Node started separately already runs on this computer: the app uses that one.";
     if (s.error) return "";
-    return s.running ? "Running. Open its Models and hardware below to install llama.cpp and models." : "Stopped.";
+    return s.running ? "Running. Open Models and hardware below to install llama.cpp and get models." : "Stopped.";
   };
   return (
     <div class="ai-host mw-box">
-      <Switch label="Run AI on this computer" checked={hostsAiNode()} onChange={setHostsAiNode} />
-      <p class="hint">{note()}</p>
+      <div class="ai-host-row">
+        <Switch label="Run AI on this computer" checked={hostsAiNode()} onChange={setHostsAiNode} />
+        <HelpButton label="About running AI on this computer">
+          <p>
+            The desktop app runs an AI Node itself while it runs, hidden in the tray too: it downloads and runs models on
+            this computer, best with a graphics card. It uses the same models as an AI Node started by hand, and when
+            one already runs, the app uses that one instead.
+          </p>
+        </HelpButton>
+      </div>
+      <Show when={note()}><p class="hint">{note()}</p></Show>
       <Show when={hostsAiNode() && status()?.error}><p class="warning">{status()!.error}</p></Show>
       <AiGraphics />
     </div>
   );
 }
+
+const graphicsNotes: Record<AiGraphicsChoice, string> = {
+  auto: "None while the app runs AI on this computer, so models get its graphics memory; else as much as it needs.",
+  normal: "The app draws with the graphics card as usual.",
+  none: "The app draws without the graphics card, leaving about 300 MB more to models.",
+};
 
 // How much of the graphics card the app itself takes, so models get the rest (electron/background.js).
 function AiGraphics() {
@@ -125,13 +209,19 @@ function AiGraphics() {
             { value: "normal", label: "As much as it needs" },
             { value: "none", label: "None" },
           ]} />
+        <HelpButton label="About the app's graphics memory">
+          <p>
+            None draws the app without the graphics card, leaving its memory to models (about 300 MB on a 4K screen);
+            animations and video then take more processor time.
+          </p>
+          <p>
+            On Linux with Wayland the app then runs through XWayland: it can look softer with fractional scaling, and
+            darker on a screen in HDR mode.
+          </p>
+          <p>Automatic is None while the app runs AI on this computer, else as much as it needs.</p>
+        </HelpButton>
       </div>
-      <p class="hint">
-        None draws the app without the graphics card, leaving its memory to models (about 300 MB on a 4K screen);
-        animations and video then take more processor time. On Linux with Wayland the app then runs through XWayland:
-        it can look softer with fractional scaling, and darker on a screen in HDR mode. Automatic is None while the app
-        runs AI on this computer.
-      </p>
+      <p class="hint">{graphicsNotes[saved()!.aiGraphics!]}</p>
       <RestartToApply when={saved()!.aiGraphicsRestart} />
     </Show>
   );
@@ -145,6 +235,7 @@ function AddAiNode(props: { onAdded: () => void }) {
   const [address, setAddress] = createSignal("");
   const [code, setCode] = createSignal("");
   const [error, setError] = createSignal("");
+  const [pairing, setPairing] = createSignal(false);
   const added = (url: string) => ownSources().some((s) => s.aiNode && s.url === url);
   const pair = async (url: string) => {
     setError("");
@@ -178,11 +269,7 @@ function AddAiNode(props: { onAdded: () => void }) {
         )}
       </Show>
       <div class="ai-source-actions">
-        <input class="mw-input mw-box ai-node-address" type="text" placeholder="Address, like 192.168.1.20:41434" aria-label="AI Node address"
-          value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
-        <input class="mw-input mw-box ai-node-code" type="text" placeholder="Code" aria-label="Pairing code" autocomplete="off"
-          value={code()} onInput={(e) => setCode(e.currentTarget.value)} />
-        <button class="mw-button mw-box" disabled={!address().trim() || !code().trim()} onClick={() => void pair(address())}>Pair</button>
+        <button class="mw-button mw-box" aria-expanded={pairing()} onClick={() => setPairing(!pairing())}>Add an AI Node on another computer</button>
         <Show when={desktop?.aiNode}>
           <button class="mw-button mw-box" onClick={() => {
             void lookAgain();
@@ -190,13 +277,22 @@ function AddAiNode(props: { onAdded: () => void }) {
           }}>Find on the network</button>
         </Show>
       </div>
+      <Collapse open={pairing()}>
+        <div class="ai-source-actions">
+          <input class="mw-input mw-box ai-node-address" type="text" placeholder="Address, like 192.168.1.20:41434" aria-label="AI Node address"
+            value={address()} onInput={(e) => setAddress(e.currentTarget.value)} />
+          <input class="mw-input mw-box ai-node-code" type="text" placeholder="Code" aria-label="Pairing code" autocomplete="off"
+            value={code()} onInput={(e) => setCode(e.currentTarget.value)} />
+          <button class="mw-button mw-box" disabled={!address().trim() || !code().trim()} onClick={() => void pair(address())}>Pair</button>
+        </div>
+      </Collapse>
       <Show when={found()}>
         {(list) => (
           <For each={list().filter((n) => !added(n.url))} fallback={<p class="hint">No AI Node answered. It is found only when started with --lan.</p>}>
             {(node) => (
               <div class="ai-source-actions">
                 <span>{node.name} <span class="hint">{node.url}</span></span>
-                <button class="mw-button mw-box" onClick={() => setAddress(node.url)}>Pair with the code above</button>
+                <button class="mw-button mw-box" onClick={() => { setAddress(node.url); setPairing(true); }}>Pair with its code</button>
               </div>
             )}
           </For>
@@ -207,16 +303,56 @@ function AddAiNode(props: { onAdded: () => void }) {
   );
 }
 
-function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: string[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
+// How to run the separate AI Node on another computer, folded away like the node's setup.
+function AiNodeSetup() {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div>
+      <Disclosure class="node-help-toggle" open={open()} onToggle={() => setOpen(!open())}>How to run one on another computer?</Disclosure>
+      <Collapse open={open()}>
+        <ol class="node-steps">
+          <li>
+            <span>On the computer with the graphics card, start the separate AI Node download:</span>
+            <Command text="makework-ai start" />
+          </li>
+          <li>
+            <span>To reach it from other computers on the network, start it once with this instead (it remembers):</span>
+            <Command text="makework-ai start --lan" />
+          </li>
+          <li>
+            <span>Pair with the code it prints, under Add an AI Node on another computer. To see the code again:</span>
+            <Command text="makework-ai code" />
+          </li>
+        </ol>
+      </Collapse>
+    </div>
+  );
+}
+
+const checkpointNames = (workspaceId?: string) =>
+  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => m.id), (): string[] => []);
+
+function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: string[]; imageModels: string[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
   return (
     <div class="ai-roles">
-      <For each={aiRoles}>
+      <For each={aiRoles.filter((role) => aiOn(role.kind))}>
         {(role) => (
           <>
-            <span class="ai-role-label">{role.label}<span class="hint">{role.hint}</span></span>
+            <span class="ai-role-label">
+              {role.label}
+              <span class="hint">{role.hint}</span>
+              <Show when={role.id === "smart" && !props.roles.smart && !props.disabled}>
+                <span class="warning ai-role-missing">Agents and bots need one to work.</span>
+              </Show>
+            </span>
             <Show when={!props.disabled} fallback={<input class="mw-input mw-box" type="text" value={props.roles[role.id] ?? ""} aria-label={`${role.label} model`} disabled />}>
-              <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={props.models}
-                placeholder={role.id === "smart" || role.id === "embed" ? "None picked" : "Same as Smart"} onCommit={(model) => props.onChange(role.id, model)} />
+              <span class="ai-role-field">
+                <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={role.kind === "image" ? props.imageModels : props.models}
+                  placeholder={role.id === "smart" || role.id === "embed" ? "None picked" : role.kind === "image" ? "The first one offered" : "Same as Smart"} onCommit={(model) => props.onChange(role.id, model)} />
+                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && props.models[0]}>
+                  {(first) => <button class="mw-button mw-box" onClick={() => props.onChange("smart", first())}>Use {first()}</button>}
+                </Show>
+              </span>
             </Show>
           </>
         )}
@@ -225,8 +361,67 @@ function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: str
   );
 }
 
+// Segment Anything's runtime and model on this device, downloaded only when asked for.
+function SegmentOnDevice() {
+  const [plan] = createResource(() => localSegmentPlan());
+  // Whether an AI Node of this member's makes masks already, so the download here is only to make them faster.
+  const [onAiNode] = createResource(async () => !!(await (await import("../core/ai")).aiSegmentServer().catch(() => null)));
+  const [progress, setProgress] = createSignal<number | null>(null);
+  const [stop, setStop] = createSignal<AbortController | null>(null);
+  const [error, setError] = createSignal("");
+  const download = async () => {
+    const controller = new AbortController();
+    setStop(controller);
+    setError("");
+    setProgress(0);
+    try {
+      await downloadLocalSegment(setProgress, controller.signal);
+      showToast("Downloaded");
+    } catch (e) {
+      if (!controller.signal.aborted) setError(userMessage(e));
+    } finally {
+      setStop(null);
+      setProgress(null);
+    }
+  };
+  const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+  return (
+    <section>
+      <h3>Masks on this device</h3>
+      <p class="hint">
+        Segment Anything makes masks from clicks in paint. Without it here, an AI Node of yours does it (slower: looking at
+        a picture takes seconds there).
+      </p>
+      <Show when={localSegment()} fallback={
+        <Show when={progress() === null} fallback={
+          <div class="ai-source-actions">
+            <ProgressBar value={progress() ?? 0} label="Downloading Segment Anything" />
+            <button class="mw-button mw-box" onClick={() => stop()?.abort()}>Stop</button>
+          </div>
+        }>
+          <div class="ai-source-actions">
+            <Show when={onAiNode()}><span class="hint">Your AI Node makes masks now.</span></Show>
+            <button class="mw-button mw-box" disabled={!plan()} onClick={() => void download()}>
+              {onAiNode() ? "Download here too, for faster masks" : "Download"}{plan() ? ` (${mb(plan()!.size)}${plan()!.gpu ? ", for the graphics card" : ""})` : ""}
+            </button>
+          </div>
+        </Show>
+      }>
+        {(have) => (
+          <div class="ai-source-actions">
+            <span class="hint">Downloaded, runs on the {have().gpu ? "graphics card" : "processor"}.</span>
+            <button class="mw-button mw-box" onClick={() => void removeLocalSegment().then(() => showToast("Removed"))}>Remove</button>
+          </div>
+        )}
+      </Show>
+      <Show when={error()}><p class="warning">{error()}</p></Show>
+    </section>
+  );
+}
+
 export default function AiSettings() {
   const [models, { refetch }] = createResource(() => aiModelNames().catch((): string[] => []));
+  const [images] = createResource(() => checkpointNames());
   const add = (kind: AiSourceKind, url = "") => saveOwnSource({ id: newSourceId(), label: "", kind, url });
   const choices: { value: AiChoice; label: string }[] = [
     { value: "both", label: "The workspace's, then my own" },
@@ -243,47 +438,49 @@ export default function AiSettings() {
       <div class="ai-panels">
         <section class="ai-panel">
           <h3>AI Nodes</h3>
-          <p class="hint">
-            The MakeWork AI Node downloads and runs models on a computer with a graphics card. The desktop app can run one
-            itself; on another computer, start the separate download with <code>makework-ai start</code>{" "}
-            (<code>--lan</code> to reach it from other computers), then pair with the code it shows.
-          </p>
+          <p class="hint">The MakeWork AI Node downloads and runs models on a computer with a graphics card.</p>
           <Show when={desktop?.aiNode?.host}><HostAiNode /></Show>
           <For each={ownSources().filter((s) => s.aiNode)}>{sourceCard}</For>
           <AddAiNode onAdded={() => void refetch()} />
+          <AiNodeSetup />
         </section>
-        <section class="ai-panel">
-          <h3>Servers and services</h3>
-          <p class="hint">Other places this device takes models from. Keys stay on this device.</p>
-          <For each={ownSources().filter((s) => !s.aiNode)}>{sourceCard}</For>
-          <div class="ai-source-actions">
-            <button class="mw-button mw-box" onClick={() => add("openai")}>Add a server</button>
-            <button class="mw-button mw-box" onClick={() => add("openai", openAiUrl)}>Add OpenAI</button>
-            <button class="mw-button mw-box" onClick={() => add("anthropic")}>Add Claude</button>
-          </div>
-          <p class="hint">A server is anything OpenAI-compatible: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter.</p>
-        </section>
-        <section class="ai-panel">
-          <h3>Models for each role</h3>
-          <p class="hint">The model each kind of work uses when a plugin or bot has none of its own picked.</p>
-          <RoleFields roles={ownRoles()} models={models() ?? []} onChange={(role, model) => { setOwnRole(role, model); showToast("Saved"); }} />
-        </section>
-        <Show when={workspaceList().length}>
-          <section class="ai-panel">
-            <h3>In workspaces</h3>
-            <p class="hint">Which AI this device uses in each workspace, also for bots it runs there.</p>
-            <div class="ai-roles">
-              <For each={workspaceList()}>
-                {(w) => (
-                  <>
-                    <span class="ai-role-label">{w.info.name}</span>
-                    <Select<AiChoice> label={`AI in ${w.info.name}`} value={aiChoice(w.id)} options={choices} onChange={(choice) => setAiChoice(w.id, choice)} />
-                  </>
-                )}
-              </For>
+        <div class="ai-panel ai-column">
+          <section>
+            <h3>Servers and services</h3>
+            <p class="hint">Other places this device takes models from. Keys stay on this device.</p>
+            <For each={ownSources().filter((s) => !s.aiNode)}>{sourceCard}</For>
+            <div class="ai-source-actions">
+              <button class="mw-button mw-box" onClick={() => add("openai")}>Add a server</button>
+              <button class="mw-button mw-box" onClick={() => add("openai", openAiUrl)}>Add OpenAI</button>
+              <button class="mw-button mw-box" onClick={() => add("anthropic")}>Add Claude</button>
             </div>
+            <p class="hint">A server is anything OpenAI-compatible: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter.</p>
           </section>
-        </Show>
+          <Show when={aiOn("image")}><SegmentOnDevice /></Show>
+        </div>
+        <div class="ai-panel ai-column">
+          <section>
+            <h3>Models for each role</h3>
+            <p class="hint">The model each kind of work uses when a plugin or bot has none of its own picked.</p>
+            <RoleFields roles={ownRoles()} models={models() ?? []} imageModels={images() ?? []} onChange={(role, model) => { setOwnRole(role, model); showToast("Saved"); }} />
+          </section>
+          <Show when={workspaceList().length}>
+            <section>
+              <h3>In workspaces</h3>
+              <p class="hint">Which AI this device uses in each workspace, also for bots it runs there.</p>
+              <div class="ai-roles">
+                <For each={workspaceList()}>
+                  {(w) => (
+                    <>
+                      <span class="ai-role-label">{w.info.name}</span>
+                      <Select<AiChoice> label={`AI in ${w.info.name}`} value={aiChoice(w.id)} options={choices} onChange={(choice) => setAiChoice(w.id, choice)} />
+                    </>
+                  )}
+                </For>
+              </div>
+            </section>
+          </Show>
+        </div>
       </div>
     </div>
   );
@@ -293,6 +490,7 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
   const manage = () => can(props.workspaceId, "manage_ai");
   const [ai, { mutate }] = createResource(() => props.workspaceId, workspaceAi);
   const [models, { refetch }] = createResource(() => props.workspaceId, (id) => aiModelNames(id).catch((): string[] => []));
+  const [images] = createResource(() => props.workspaceId, (id) => checkpointNames(id));
   const [offers] = createResource(() => props.workspaceId, (id) => aiNodeOffers(id).catch(() => []));
   const settingsApi = () => workspaceApi(props.workspaceId).plugin("workspace");
   const [limit, setLimit] = createResource(() => props.workspaceId, async () =>
@@ -369,7 +567,7 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
             <section class="ai-panel">
               <h3>Models for each role</h3>
               <p class="hint">For members who use the workspace's AI and have no model of their own set for a role.</p>
-              <RoleFields roles={current().roles} models={models() ?? []} disabled={!manage()}
+              <RoleFields roles={current().roles} models={models() ?? []} imageModels={images() ?? []} disabled={!manage()}
                 onChange={(role, model) => void save({ ...current(), roles: { ...current().roles, [role]: model.trim() || undefined } })} />
             </section>
           </div>

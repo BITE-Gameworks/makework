@@ -1,7 +1,7 @@
 // AI Nodes for the desktop app (docs/ai.md, Being found): the one on this computer, read from its local.json without
 // pairing, and those that announce themselves on the network. Also requests to model servers on the local network,
 // which the page can't send itself: it is a secure origin, and Chromium blocks plain http to anything but localhost.
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isIP } from "node:net";
@@ -20,9 +20,18 @@ async function ping(url) {
   }
 }
 
+const dataDir = () => process.env.MAKEWORK_AI_DATA || join(homedir(), ".makework-ai");
+
+/** The folder of the AI Node's models on this computer (ainode/layout.ts), made when missing. */
+export async function aiModelsFolder() {
+  const folder = join(dataDir(), "models");
+  await mkdir(folder, { recursive: true });
+  return folder;
+}
+
 /** The AI Node on this computer, with a token for it, when it runs. */
 export async function localAiNode() {
-  const dir = process.env.MAKEWORK_AI_DATA || join(homedir(), ".makework-ai");
+  const dir = dataDir();
   const stored = await readFile(join(dir, "local.json"), "utf8").then((t) => JSON.parse(t), () => null);
   const port = Number(stored?.port) || defaultPort;
   const url = `http://localhost:${port}`;

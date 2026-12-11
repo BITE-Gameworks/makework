@@ -1246,6 +1246,10 @@ button:disabled {
   margin: 12px 0 4px;
 }
 
+.settings-sub {
+  padding-left: calc(var(--mw-margin) * 1.5);
+}
+
 .settings-field {
   display: flex;
   align-items: center;
@@ -2108,6 +2112,59 @@ button:disabled {
   margin: 0;
 }
 
+.ai-check-toggle {
+  color: var(--mw-text-muted);
+}
+
+.ai-check-groups {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.ai-check-group {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-check-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-check-models li {
+  padding: 1px 6px;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  font-size: 0.85em;
+}
+
+.ai-host-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-role-missing {
+  display: block;
+  font-size: 0.85em;
+}
+
+.ai-role-field {
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.ai-role-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .ai-host {
   margin: 0 0 calc(var(--mw-margin) / 2);
   padding: calc(var(--mw-margin) / 2);
@@ -2159,6 +2216,40 @@ button:disabled {
 .ai-panel {
   flex: 1 1 30em;
   min-width: 0;
+}
+
+.ai-column {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) * 1.5);
+}
+
+/* The way to an AI Node's own page: the main thing to do with one, so it stands out and says it leads somewhere. */
+.ai-node-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mw-margin);
+  width: 100%;
+  padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) * 0.75);
+  border-color: var(--mw-border);
+  text-align: left;
+}
+
+.ai-node-open:hover {
+  border-color: var(--mw-accent);
+}
+
+.ai-node-open-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 1.1em;
+}
+
+.ai-node-open-hint {
+  font-size: 0.8em;
+  opacity: 0.8;
 }
 
 .ai-panel h3,
@@ -2215,15 +2306,22 @@ button:disabled {
   margin-top: calc(var(--mw-margin) / 2);
 }
 
+/* Labels in one column and their inputs lined up in the next, whatever the labels' lengths. */
 .ai-node-accounts {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--mw-margin) / 4);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
   padding: calc(var(--mw-margin) / 2) 0 0 var(--mw-margin);
 }
 
+.ai-node-accounts .ai-node-field {
+  display: contents;
+}
+
 .ai-node-accounts p {
-  margin: 0;
+  grid-column: 2;
+  margin: 0 0 calc(var(--mw-margin) / 4);
 }
 
 /* A model to get: its name and details, with Download at the right whatever wraps. */
@@ -2231,6 +2329,21 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-node-thumb {
+  width: 3.5em;
+  height: 3.5em;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+}
+
+.ai-node-category {
+  margin: calc(var(--mw-margin) / 2) 0 0;
+  font-size: inherit;
+  color: var(--mw-text-muted);
 }
 
 .ai-node-pick-text {
@@ -2251,6 +2364,12 @@ button:disabled {
   gap: calc(var(--mw-margin) / 2);
   flex: 1 1 28em;
   min-width: 0;
+}
+
+.ai-node-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .ai-node-column h3 {
@@ -2301,6 +2420,15 @@ button:disabled {
   text-decoration: underline;
 }
 
+.ai-node-page {
+  display: inline-flex;
+  color: var(--mw-text-muted);
+}
+
+.ai-node-page:hover {
+  color: var(--mw-accent);
+}
+
 .ai-node-row-end {
   margin-left: auto;
 }
@@ -2341,6 +2469,40 @@ button:disabled {
   gap: calc(var(--mw-margin) / 4);
   padding: calc(var(--mw-margin) / 2) var(--mw-margin);
   border: 1px solid var(--mw-border);
+}
+
+.ai-node-best {
+  color: var(--mw-accent);
+  font-size: 0.9em;
+}
+
+/* A version's facts in fixed columns: rows line up whatever their text. */
+.ai-node-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) 8.5em 8em minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  flex: 1 1 32em;
+  min-width: 0;
+}
+
+.ai-node-facts > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-node-facts .ai-node-why {
+  grid-column: 2 / -1;
+  white-space: normal;
+}
+
+.ai-node-version-base {
+  flex: 0 1 10em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-node-quant {

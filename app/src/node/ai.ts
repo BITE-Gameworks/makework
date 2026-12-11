@@ -4,6 +4,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeBusy, claudeComplete, claudeModels } from "../core/ai/anthropic";
+import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer } from "../core/imageGen";
 import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, type LlmServer } from "../core/llm";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../p2p/nodeAi";
 import { readConfig, type NodeAiSource } from "./config";
@@ -12,12 +13,17 @@ const sourcesTtlMs = 10_000;
 const modelsTtlMs = 60_000;
 const saveEveryMs = 30_000;
 const charsPerToken = 4;
+// Images count against the same daily limit as text.
+export const tokensPerImage = 1000;
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
 export class NodeAi {
   private sources: { at: number; list: Promise<NodeAiSource[]> } | null = null;
   private readonly lists = new Map<string, { at: number; models: Promise<string[]> }>();
+  private readonly imageLists = new Map<string, { at: number; models: Promise<ImageModelInfo[]> }>();
+  // Image requests running or waiting at each source.
+  private readonly imagesAt = new Map<string, number>();
   private usage = new Map<string, number>();
   private readonly infos = new Map<string, Promise<{ vision: boolean; context: number | null }>>();
   private dirty = false;
@@ -66,6 +72,17 @@ export class NodeAi {
     return models;
   }
 
+  private imageModelsOf(source: NodeAiSource): Promise<ImageModelInfo[]> {
+    if (source.kind === "anthropic") return Promise.resolve([]);
+    const key = `${source.url}|${source.key ?? ""}`;
+    const cached = this.imageLists.get(key);
+    if (cached && Date.now() - cached.at < modelsTtlMs) return cached.models;
+    const models = imageModels({ baseUrl: source.url, apiKey: source.key });
+    models.catch(() => this.imageLists.delete(key));
+    this.imageLists.set(key, { at: Date.now(), models });
+    return models;
+  }
+
   private busy(source: NodeAiSource): number {
     return source.kind === "anthropic" ? claudeBusy() : llmBusy(server(source));
   }
@@ -95,7 +112,16 @@ export class NodeAi {
         if (!offered.has(id) || busy < offered.get(id)!.busy) offered.set(id, { busy, source });
       }
     }
-    return { models: await Promise.all([...offered].map(async ([id, { busy, source }]) => ({ id, busy, ...await this.info(source, id) }))) };
+    const images = new Map<string, ImageModelInfo & { busy: number }>();
+    for (const source of await this.listSources()) {
+      const busy = this.imagesAt.get(source.url) ?? 0;
+      for (const m of await this.imageModelsOf(source).catch((): ImageModelInfo[] => []))
+        if (m.kind !== "segmenter" && (!images.has(m.id) || busy < images.get(m.id)!.busy)) images.set(m.id, { ...m, busy });
+    }
+    return {
+      models: await Promise.all([...offered].map(async ([id, { busy, source }]) => ({ id, busy, ...await this.info(source, id) }))),
+      ...(images.size ? { images: [...images.values()] } : {}),
+    };
   }
 
   used(workspaceId: string, user: number): number {
@@ -113,6 +139,14 @@ export class NodeAi {
   async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest, signal?: AbortSignal): Promise<AiRunReply> {
     if (dailyTokens > 0 && this.used(workspaceId, user) >= dailyTokens)
       return { ok: false, error: `You have used today's ${dailyTokens} tokens of this workspace's node AI.` };
+    if (request.kind === "image") {
+      const r = request.request;
+      return this.atImageSource(workspaceId, user, [r.model, ...(r.loras ?? []).map((l) => l.model)], (s) => imageGenerate(s, r, signal), signal);
+    }
+    if (request.kind === "upscale") {
+      const r = request.request;
+      return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale(s, r, signal)], signal);
+    }
     const candidates: NodeAiSource[] = [];
     for (const source of await this.listSources())
       if ((await this.modelsOf(source).catch((): string[] => [])).includes(request.model)) candidates.push(source);
@@ -136,6 +170,32 @@ export class NodeAi {
       // The source's address stays on this node.
       const message = e instanceof Error ? e.message : String(e);
       return { ok: false, error: source.url ? message.split(source.url.replace(/\/+$/, "")).join(source.name) : message };
+    }
+  }
+
+  // Runs `call` at the source offering every model in `wanted` with the fewest images waiting; each picture counts as
+  // tokensPerImage.
+  private async atImageSource(workspaceId: string, user: number, wanted: string[], call: (server: ImageServer) => Promise<string[]>,
+    signal?: AbortSignal): Promise<AiRunReply> {
+    const candidates: NodeAiSource[] = [];
+    for (const source of await this.listSources()) {
+      const ids = new Set((await this.imageModelsOf(source).catch((): ImageModelInfo[] => [])).map((m) => m.id));
+      if (wanted.every((id) => ids.has(id))) candidates.push(source);
+    }
+    if (!candidates.length) return { ok: false, error: `This node doesn't offer ${wanted[0]}.` };
+    const waiting = (s: NodeAiSource) => this.imagesAt.get(s.url) ?? 0;
+    const source = candidates.reduce((a, b) => (waiting(b) < waiting(a) ? b : a));
+    this.imagesAt.set(source.url, waiting(source) + 1);
+    try {
+      const images = await call({ baseUrl: source.url, apiKey: source.key });
+      this.count(workspaceId, user, images.length * tokensPerImage);
+      return { ok: true, images };
+    } catch (e) {
+      if (signal?.aborted) return { ok: false, error: "Stopped." };
+      const message = e instanceof Error ? e.message : String(e);
+      return { ok: false, error: message.split(source.url.replace(/\/+$/, "")).join(source.name) };
+    } finally {
+      this.imagesAt.set(source.url, waiting(source) - 1);
     }
   }
 }

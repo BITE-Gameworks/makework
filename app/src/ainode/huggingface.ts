@@ -1,6 +1,7 @@
 // Hugging Face for the AI Node (docs/ai.md, Text models): searching GGUF models, the files a model can be downloaded
 // as, its sampling defaults, and downloads that resume. A token (kept on the AI Node) opens gated models.
-import { createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Readable } from "node:stream";
@@ -58,6 +59,40 @@ export async function searchModels(query: string, token?: string | null, author?
     id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated,
     pipeline: m.pipeline_tag ?? null, license: licenseOf(m.tags),
   }));
+}
+
+// A Hugging Face repo of image models, with the repos it names as its base model.
+export interface HfImageRepo { id: string; downloads: number; likes: number; gated: boolean; license: string | null; baseModels: string[]; tags: string[] }
+
+export async function searchImageRepos(options: { query?: string; baseModel?: string; limit?: number }, token?: string | null): Promise<HfImageRepo[]> {
+  const url = new URL("/api/models", hub);
+  if (options.baseModel) url.searchParams.set("filter", `base_model:quantized:${options.baseModel}`);
+  url.searchParams.set("pipeline_tag", "text-to-image");
+  url.searchParams.set("sort", "downloads");
+  url.searchParams.set("limit", String(options.limit ?? 20));
+  if (options.query?.trim()) url.searchParams.set("search", options.query.trim());
+  const list = await getJson(url.toString(), token) as any[];
+  return list.map((m) => ({
+    id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated, license: licenseOf(m.tags),
+    baseModels: (m.tags as string[] ?? []).filter((t) => /^base_model:[^:]+$/.test(t)).map((t) => t.slice("base_model:".length)),
+    tags: (m.tags as string[] ?? []).filter((t) => !t.includes(":")),
+  }));
+}
+
+// One repo of image models, as `searchImageRepos` gives them.
+export async function imageRepo(repo: string, token?: string | null): Promise<HfImageRepo> {
+  const m = await getJson(`${hub}/api/models/${repo}`, token);
+  return {
+    id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated, license: licenseOf(m.tags),
+    baseModels: (m.tags as string[] ?? []).filter((t) => /^base_model:[^:]+$/.test(t)).map((t) => t.slice("base_model:".length)),
+    tags: (m.tags as string[] ?? []).filter((t) => !t.includes(":")),
+  };
+}
+
+// A repo's files with their sizes.
+export async function repoFiles(repo: string, token?: string | null): Promise<{ path: string; size: number }[]> {
+  const tree = await getJson(`${hub}/api/models/${repo}/tree/main?recursive=true`, token) as any[];
+  return tree.filter((f) => f.type === "file").map((f) => ({ path: String(f.path), size: Number(f.lfs?.size ?? f.size) || 0 }));
 }
 
 const quantPattern = /[-_.]((?:I?Q\d[A-Z0-9_]*|BF16|FP?16|FP?32|(?:MX|NV)FP4[A-Z0-9_]*))(?:[-_.]|$)/i;
@@ -150,8 +185,15 @@ export async function samplingDefaults(repos: (string | null)[], token?: string 
 }
 
 // Downloads `url` to `target`, carrying on from a `.part` file left by an earlier try.
+export function sha256Of(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    createReadStream(path).on("data", (chunk) => hash.update(chunk)).on("end", () => resolve(hash.digest("hex"))).on("error", reject);
+  });
+}
+
 export async function download(url: string, target: string, onBytes: (done: number, total: number | null) => void,
-  signal: AbortSignal, token?: string | null): Promise<void> {
+  signal: AbortSignal, token?: string | null, refused = "Hugging Face refused: this model needs a token with access to it."): Promise<void> {
   const part = `${target}.part`;
   await mkdir(dirname(target), { recursive: true });
   const have = (await stat(part).catch(() => null))?.size ?? 0;
@@ -160,11 +202,12 @@ export async function download(url: string, target: string, onBytes: (done: numb
     await rename(part, target);
     return;
   }
-  if (response.status === 401 || response.status === 403) throw new Error("Hugging Face refused: this model needs a token with access to it.");
+  if (response.status === 401 || response.status === 403) throw new Error(refused);
   if (!response.ok || !response.body) throw new Error(`The download failed (${response.status}).`);
   const resumed = response.status === 206;
   const start = resumed ? have : 0;
-  const length = Number(response.headers.get("content-length")) || 0;
+  // A compressed answer's length is the compressed size: the bytes written are more.
+  const length = response.headers.get("content-encoding") ? 0 : Number(response.headers.get("content-length")) || 0;
   const total = length ? start + length : null;
   let done = start;
   onBytes(done, total);

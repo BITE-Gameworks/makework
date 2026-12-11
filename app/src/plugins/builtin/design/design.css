@@ -185,6 +185,22 @@
   text-transform: uppercase;
 }
 
+.design-field-button {
+  flex: none;
+  align-self: stretch;
+  width: auto;
+  height: auto;
+  padding: 0 4px;
+  border-left: var(--mw-border-width) solid var(--mw-border);
+  border-radius: 0 var(--mw-radius) var(--mw-radius) 0;
+  color: var(--mw-text-muted);
+}
+
+.design-field-button:disabled {
+  color: var(--mw-text-disabled);
+  opacity: 0.5;
+}
+
 .design-field-suffix {
   padding-right: 4px;
   color: var(--mw-text-disabled);

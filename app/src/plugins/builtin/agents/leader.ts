@@ -78,6 +78,7 @@ const leaderCommands: Record<string, BotCommand> = {
 };
 
 export const leader: BotType = {
+  ai: "text",
   look: leaderLook,
   randomName: superAiName,
   label: "Agent leader",

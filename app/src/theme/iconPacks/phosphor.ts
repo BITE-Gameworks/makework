@@ -189,6 +189,9 @@ import i_diagram_cloud from "@phosphor-icons/core/assets/light/cloud-light.svg?r
 import i_diagram_note from "@phosphor-icons/core/assets/light/note-light.svg?raw";
 import i_text_color from "@phosphor-icons/core/assets/light/text-a-underline-light.svg?raw";
 import i_cell_background from "@phosphor-icons/core/assets/light/paint-bucket-light.svg?raw";
+import i_ai_generate from "@phosphor-icons/core/assets/light/magic-wand-light.svg?raw";
+import i_paint_mask from "@phosphor-icons/core/assets/light/mask-happy-light.svg?raw";
+import i_ai_upscale from "@phosphor-icons/core/assets/light/arrows-out-light.svg?raw";
 
 const loaded: Record<string, string> = {
   "icons": i_icons,
@@ -361,6 +364,9 @@ const loaded: Record<string, string> = {
   "paint-move": i_paint_move,
   "paint-smudge": i_paint_smudge,
   "paint-blur": i_paint_blur,
+  "ai-generate": i_ai_generate,
+  "paint-mask": i_paint_mask,
+  "ai-upscale": i_ai_upscale,
   "design-clip": i_design_clip,
   "design-auto-width": i_normalize_width,
   "design-auto-height": i_normalize_height,

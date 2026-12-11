@@ -30,6 +30,7 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     onActiveLayer(id);
     edited();
     ctx.history.push({ label: "Add layer", icon: "paint-layers", undo: () => removeLayer(ctx.api, id), redo: () => removeLayer(ctx.api, id, false) });
+    return id;
   };
   const duplicate = async () => {
     const l = active();
@@ -53,6 +54,16 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const beyond = layers()[i + direction * 2];
     const z = beyond ? (other.z + beyond.z) / 2 : other.z + direction;
     change(l, { z }, direction > 0 ? "Move layer up" : "Move layer down");
+  };
+  // Puts `l` just above or below `target`, between it and its neighbour.
+  const moveNextTo = (l: Layer, target: Layer, where: "above" | "below") => {
+    if (l.id === target.id) return;
+    const rest = layers().filter((x) => x.id !== l.id);
+    const i = rest.indexOf(target);
+    const neighbour = rest[where === "above" ? i + 1 : i - 1];
+    const step = where === "above" ? 1 : -1;
+    const z = neighbour ? (target.z + neighbour.z) / 2 : target.z + step;
+    if (z !== l.z) change(l, { z }, "Move layer");
   };
   const mergeDown = async () => {
     const upper = active();
@@ -93,5 +104,5 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const next = list[list.indexOf(active()!) + direction];
     if (next) onActiveLayer(next.id);
   };
-  return { change, add, duplicate, remove, move, mergeDown, clear, select };
+  return { change, add, duplicate, remove, moveNextTo, move, mergeDown, clear, select };
 }

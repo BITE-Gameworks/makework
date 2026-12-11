@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import IconSearch from "../../../ui/IconSearch";
 import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
@@ -435,12 +436,10 @@ export default function DesignView(props: { context: ChannelContext }) {
       onCopy(e);
       ed.remove(ed.topSelected(), "Cut");
     };
-    // Linux pastes the selected text on a middle click, which pans here.
-    let middleAt = -Infinity;
-    const onMiddle = (e: PointerEvent) => e.button === 1 && (middleAt = performance.now());
+    watchMiddleButton();
     const onPaste = (e: ClipboardEvent) => {
       if (!here(e) || !ed.canEdit()) return;
-      if (performance.now() - middleAt < 500) return e.preventDefault();
+      if (pastedByMiddleClick()) return e.preventDefault();
       e.preventDefault();
       const at = canvas.toWorld(canvas.center());
       const files = [...(e.clipboardData?.files ?? [])];
@@ -454,11 +453,7 @@ export default function DesignView(props: { context: ChannelContext }) {
     window.addEventListener("copy", onCopy);
     window.addEventListener("cut", onCut);
     window.addEventListener("paste", onPaste);
-    window.addEventListener("pointerdown", onMiddle, true);
-    window.addEventListener("pointerup", onMiddle, true);
     onCleanup(() => {
-      window.removeEventListener("pointerdown", onMiddle, true);
-      window.removeEventListener("pointerup", onMiddle, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("copy", onCopy);
       window.removeEventListener("cut", onCut);

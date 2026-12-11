@@ -1,3 +1,4 @@
+import { devBuild } from "../core/devBuild";
 import type { Transport } from "./transport";
 import type {
   ApiErrorCode,
@@ -41,7 +42,12 @@ export class ShownError extends Error {
 export function userMessage(error: unknown): string {
   if (error instanceof ShownError) return error.message;
   // Serverless policy refusals (p2p/policy.ts) are written for users.
-  if (error instanceof ApiRequestError) return error.code === "access_denied" && error.message ? error.message : userMessages[error.code];
+  if (error instanceof ApiRequestError) {
+    const shown = error.code === "access_denied" && error.message ? error.message : userMessages[error.code];
+    return devBuild && error.message && error.message !== shown ? `${shown} (${error.code}: ${error.message})` : shown;
+  }
+  // A development run shows what went wrong, to fix it.
+  if (devBuild) return error instanceof Error ? `${error.name}: ${error.message}` : `Error: ${String(error)}`;
   return "That didn't work. Try again.";
 }
 

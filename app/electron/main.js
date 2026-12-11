@@ -26,7 +26,7 @@ import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windo
 import { applyGpuChoice, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
-import { findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
+import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
 import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { aiNodeScript, createAiNodeHost } from "./aiNodeHost.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
@@ -1428,6 +1428,7 @@ ipcMain.handle("ai-node:host", (_event, on) => {
 });
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
 ipcMain.handle("ai-node:local", () => localAiNode());
+ipcMain.handle("ai-node:open-models", async () => openPath(await aiModelsFolder()));
 ipcMain.handle("ai-node:find", () => findAiNodes());
 ipcMain.handle("local-fetch:send", (_event, id, address, init) => localFetch(String(id), String(address), init));
 ipcMain.handle("local-fetch:stop", (_event, id) => stopLocalFetch(String(id)));

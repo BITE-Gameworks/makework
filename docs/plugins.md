@@ -328,10 +328,11 @@ Bot types can declare `permissions` (`read:<plugin>`, `memory`, `presence`), `co
 `_permissions` in its settings, changeable in the Bots tab); `context.read`, `context.onEvent`, `context.memory` and
 `context.online` throw without them. Commands run after `@bot /name args`; a bare mention answers with the commands
 as buttons (a click posts the command as the clicking member). Memory is a key/value store per bot (64 KB, synced,
-shown and clearable in the Bots tab). The built-in Taskbot, Helpbot, Gitbot and Automoderator live in
-`app/src/plugins/builtin/bots/`.
+shown and clearable in the Bots tab). The built-in Taskbot, Helpbot, Gitbot, Media-bot, Image-bot and Automoderator
+live in `app/src/plugins/builtin/bots/`.
 
-`BotContext` exposes the bot record and JSON settings, the signed plugin API, channel/message lookup, `send`,
+`BotContext` exposes the bot record and JSON settings, the device's AI (`aiJson`, `aiImage`, `aiUpscale`,
+`aiImageModels`), `post` with attached `files`, the signed plugin API, channel/message lookup, `send`,
 `openChannel`, `openLink`, and `log` (kept on the running device). A bot handle is its type plus a per-type number, such as
 `@replybot#1`; the bot's chosen (or generated) nickname is displayed after it, with a MakeWork badge. `fuzz` is
 optional and is used by Tester-style bots to run a plugin's own deterministic checks. Bots should stop timers and

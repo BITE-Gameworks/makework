@@ -1,14 +1,20 @@
 // What the AI Node does (docs/ai.md, AI Node): its models from Hugging Face, downloads, llama.cpp and the servers it
 // runs. server.ts puts this on the network.
 import { unwatchFile, watchFile } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rename, rm, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { readAiConfig, writeAiConfig, type AiNodeConfig, type InstalledModel } from "./config";
+import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
+import { readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
 import { cacheBytes, detectHardware, fitOf, type Fit, type Hardware, memoryNeed } from "./hardware";
 import { samplingFor } from "./families";
-import { download, fileUrl, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchModels, type HfChoice, type HfModel } from "./huggingface";
+import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
+import { modelFolders, moveToModelFolders } from "./layout";
+import { familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
 import { foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
+import { installSd, jobRequest, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
+import { upscalers } from "./upscalers";
+import { AiNodeSegmenter } from "./segment";
 
 // Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
 const defaultIdleMinutes = 15;
@@ -44,6 +50,12 @@ export interface Status {
   downloads: (Progress & { id: string })[];
   models: ModelView[];
   hasHfToken: boolean;
+  sdcpp: { build: string; backend: string } | null;
+  sdInstall: Progress | null;
+  sdState: SdState | "stopped";
+  sdError: string | null;
+  images: ImageModel[];
+  hasCivitaiKey: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
 }
@@ -70,6 +82,85 @@ const summaryTtlMs = 6 * 60 * 60_000;
 // Where recommendations come from: llama.cpp's own conversions first, then the makers and the best-known converter.
 const publishers = ["ggml-org", "Qwen", "google", "mistralai", "unsloth"];
 const recommendedCount = 10;
+
+export type ImageSite = "civitai" | "huggingface";
+// An image model to download, from Civitai (its versions) or Hugging Face (its quantizations, the best here first),
+// with how each would run here.
+export interface ImageSummary {
+  site: ImageSite;
+  // Civitai's model number, or the repo.
+  id: string;
+  name: string;
+  kind: "checkpoint" | "lora";
+  creator: string | null;
+  downloads: number;
+  likes: number;
+  image: string | null;
+  page: string;
+  license: string | null;
+  // `best`: the one to take on this computer, of a Hugging Face repo's quantizations.
+  // `size`: its own file; `download`: with the text encoders and VAE it needs that aren't here yet; `memory`: the
+  // graphics memory to run it on the card whole (0 when unknown).
+  versions: { id: string; name: string; baseModel: string; family: string | null; size: number; download: number; memory: number; adult: boolean; unsupported: string | null; fit: Fit | null; best?: boolean }[];
+}
+const gib = 1024 ** 3;
+// Working memory beside the model while making a picture at the family's own size.
+const imageWork: Record<string, number> = {
+  sd1: 1 * gib, sd2: 1.5 * gib, sdxl: 2 * gib, flux1: 1.5 * gib, "sd35-large": 1.5 * gib, "sd35-medium": 1.5 * gib, "z-image-turbo": 1.2 * gib,
+  "minimax-h3-image": 1.5 * gib, "z-image": 1.2 * gib, "qwen-image": 2 * gib, "qwen-image-edit": 2.5 * gib, "qwen-image-21": 2 * gib,
+  "flux2-klein-4b": 1.2 * gib, "flux2-klein-9b": 1.5 * gib, chroma: 1.5 * gib,
+};
+// A model of several files reads the prompt with its text encoders first, then makes the picture with the model and
+// its VAE; stable-diffusion.cpp swaps them on the card, so the larger of the two has to fit.
+// With it: the graphics memory it needs to run on the card whole, and what downloading it brings, its own file and
+// the text encoders and VAE of its family not here yet (paths in `have`).
+export function imageNeeds(hardware: Hardware, kind: string, family: string, size: number, have = new Set<string>()): { fit: Fit; memory: number; download: number } {
+  if (kind === "lora") return { fit: fitOf(hardware, size, 0), memory: memoryNeed(size, 0), download: size };
+  const several = severalFiles.find((f) => f.family === family);
+  const parts = several ? partsFor(hardware, several) : [];
+  const sum = (folder: string) => parts.filter((p) => p.folder === folder).reduce((total, p) => total + p.file.size, 0);
+  const work = imageWork[family] ?? 2 * gib;
+  const picture = size + sum("vae");
+  const [file, cache] = sum("text_encoders") > picture + work ? [sum("text_encoders"), 0] : [picture, work];
+  const download = size + parts.filter((p) => !have.has(p.path)).reduce((total, p) => total + p.file.size, 0);
+  return { fit: fitOf(hardware, file, cache), memory: memoryNeed(file, cache), download };
+}
+export const imageFit = (hardware: Hardware, kind: string, family: string, size: number): Fit => imageNeeds(hardware, kind, family, size).fit;
+// A picture from the web as a data URL, or null when it can't be had.
+async function pictureOf(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const type = response.headers.get("content-type") ?? "";
+    if (!response.ok || !/^image\/(jpeg|png|webp)/.test(type)) return null;
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return bytes.length <= maxPicture ? `data:${type.split(";")[0]};base64,${bytes.toString("base64")}` : null;
+  } catch {
+    return null;
+  }
+}
+export const maxPicture = 200_000;
+
+const unloadable = "Its files are split in pieces or in a format stable-diffusion.cpp can't load (such as MLX, NF4 or int8).";
+const fromCivitai = (hardware: Hardware, m: CivitaiSummary, have: Set<string>): ImageSummary => ({
+  site: "civitai", id: String(m.id), name: m.name, kind: m.kind, creator: m.creator, downloads: m.downloads, likes: m.likes, image: m.image,
+  page: `https://civitai.com/models/${m.id}`, license: null,
+  versions: m.versions.map((v) => ({ ...v, id: String(v.id), ...(v.family ? imageNeeds(hardware, m.kind, v.family, v.size, have) : { fit: null, memory: 0, download: v.size }) })),
+});
+const fitRank: Record<Fit, number> = { gpu: 0, partly: 1, "too-large": 2 };
+// Quantizations in the order to offer them: those on the card with the most bits first, then the largest (full precision
+// after them); of the others
+// 4-bit ones first, then the rest, 2- and 3-bit ones last as they lose the most, each smallest first (the closest to
+// fitting).
+export const byBest = (a: { name: string; size: number; fit: Fit | null }, b: { name: string; size: number; fit: Fit | null }) => {
+  const full = (v: { name: string }) => Number(/^(F|BF)(16|32)$/.test(v.name));
+  const rank = fitRank[a.fit ?? "too-large"] - fitRank[b.fit ?? "too-large"];
+  if (rank) return rank;
+  const bits = (v: { name: string }) => Number(/^I?Q(\d)/.exec(v.name)?.[1] ?? 16);
+  if (a.fit === "gpu") return full(a) - full(b) || bits(b) - bits(a) || b.size - a.size;
+  const order = (v: { name: string }) => (bits(v) === 4 ? 0 : bits(v) < 4 ? 2 : 1);
+  return order(a) - order(b) || a.size - b.size;
+};
+const recommendedBases = [["SD 1.5"], ["SDXL 1.0", "Pony", "Illustrious"]];
 const partlyCount = 3;
 
 // The best quantization that fits on the graphics card (up to Q8_0: full precision is rarely worth its size), else
@@ -103,6 +194,16 @@ const familyOf = (repo: string) => repo.split("/").pop()!.toLowerCase().replace(
 const isEmbedding = (repo: string, pipeline: string | null) =>
   pipeline === "feature-extraction" || pipeline === "sentence-similarity" || /embed/i.test(repo);
 
+// "Detail Tweaker XL", "v1.0" -> "detail-tweaker-xl-v1.0"
+const exists = (path: string) => stat(path).then(() => true, () => false);
+
+export function imageId(name: string, version: string, taken: string[]): string {
+  const base = `${name}-${version}`.toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^-+|-+$/g, "") || "image";
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
 // "unsloth/Qwen3-8B-GGUF", "Q4_K_M" -> "qwen3-8b-q4_k_m"
 export function modelId(repo: string, quant: string, taken: string[]): string {
   const base = `${repo.split("/").pop()!.replace(/[-_.]?gguf$/i, "")}-${quant}`.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
@@ -117,18 +218,33 @@ export class AiNodeService {
   private readonly runs = new Map<string, LlamaRun>();
   private readonly downloads = new Map<string, Progress & { stop: AbortController }>();
   private install: (Progress & { stop: AbortController }) | null = null;
+  private sdInstall: (Progress & { stop: AbortController }) | null = null;
+  private readonly upscalerDownloads = new Map<string, Promise<void>>();
+  readonly segmenter: AiNodeSegmenter;
+  private sd: SdRun | null = null;
+  private sdUsed = 0;
   private found: string | null = null;
   private readonly infos = new Map<string, Promise<GgufInfo | null>>();
   private readonly pipelines = new Map<string, string | null>();
   private saving = Promise.resolve();
   private readonly fileLists = new Map<string, { at: number; choices: Promise<HfChoice[]> }>();
   private recommendations: { at: number; list: Promise<ModelSummary[]> } | null = null;
+  private imageRecommendations = new Map<boolean, { at: number; list: Promise<{ models: ImageSummary[]; loras: ImageSummary[] }> }>();
+  private hfImageRecommended: { at: number; list: Promise<ImageSummary[]> } | null = null;
+  // Text encoders and VAEs on their way, by path: models that share one wait for the same download.
+  private partDownloads = new Map<string, Promise<void>>();
   private readonly lastUsed = new Map<string, number>();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(readonly dir: string, readonly version: string) {}
+  private readonly folders: ReturnType<typeof modelFolders>;
+
+  constructor(readonly dir: string, readonly version: string) {
+    this.folders = modelFolders(dir);
+    this.segmenter = new AiNodeSegmenter(this.folders.segment, (job) => this.downloads.set("segment-anything", job), () => this.downloads.delete("segment-anything"));
+  }
 
   async open(): Promise<void> {
+    await moveToModelFolders(this.dir);
     this.config = await readAiConfig(this.dir);
     await writeAiConfig(this.dir, this.config);
     // `forget` and `code --new` change the file while the AI Node runs.
@@ -165,6 +281,8 @@ export class AiNodeService {
       if (run.state !== "ready") continue;
       if (Date.now() - (this.lastUsed.get(id) ?? 0) > minutes * 60_000) this.stop(id);
     }
+    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > minutes * 60_000) this.stopSd();
+    if (this.segmenter.loaded && Date.now() - this.segmenter.used > minutes * 60_000) this.segmenter.unload();
   }
 
   // The running server for `id`, started first when it's installed but stopped (stopped when idle, say).
@@ -194,6 +312,8 @@ export class AiNodeService {
 
   stopAll(): void {
     for (const id of [...this.runs.keys()]) this.stop(id);
+    this.stopSd();
+    this.segmenter.unload();
   }
 
   settings(): AiNodeConfig {
@@ -218,8 +338,10 @@ export class AiNodeService {
     unwatchFile(join(this.dir, "ai-node.json"));
     if (this.idleTimer) clearInterval(this.idleTimer);
     for (const run of this.runs.values()) run.stop();
+    this.sd?.stop();
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
+    this.sdInstall?.stop.abort();
   }
 
   private llamaServer(): string | null {
@@ -255,6 +377,12 @@ export class AiNodeService {
         };
       }),
       hasHfToken: !!this.config.hfToken,
+      sdcpp: this.config.sdcpp ? { build: this.config.sdcpp.build, backend: this.config.sdcpp.backend } : null,
+      sdInstall: this.sdInstall && { text: this.sdInstall.text, done: this.sdInstall.done, total: this.sdInstall.total, error: this.sdInstall.error },
+      sdState: this.sd?.state ?? "stopped",
+      sdError: this.sd?.error ?? null,
+      images: this.config.images,
+      hasCivitaiKey: !!this.config.civitaiKey,
       graphicsBudget: this.config.graphicsBudget ?? null,
       idleMinutes: this.config.idleMinutes ?? defaultIdleMinutes,
     };
@@ -296,6 +424,113 @@ export class AiNodeService {
       best: bestChoice(this.planned(), await this.filesOf(m.id).catch((): HfChoice[] => [])),
       embeddings: isEmbedding(m.id, m.pipeline),
     }));
+  }
+
+  // The ways to download a Hugging Face repo's image model, the best here first; with why it doesn't run here instead
+  // when it doesn't.
+  private async hfImageChoices(repo: HfImageRepo) {
+    const family = familyOfRepo(repo.id, repo.baseModels, repo.tags);
+    const several = family && "several" in family ? family.several : null;
+    const one = family && "one" in family ? family.one : null;
+    const files = family ? await repoFiles(repo.id, this.config.hfToken).catch((): { path: string; size: number }[] => []) : [];
+    const choices = several?.main === "diffusion_model" || one ? repoImageChoices(files, !!one) : [];
+    const helper = repo.tags.includes("controlnet") || /controlnet|ip-adapter|t2i-adapter/i.test(repo.id) ? "A ControlNet or adapter, not a model that makes pictures by itself."
+      : repo.tags.includes("lora") ? "A LoRA: LoRAs come from Civitai for now." : null;
+    const unsupported = helper ? helper
+      : !family ? `${repo.baseModels[0] ?? "Its base"} models don't run on the AI Node yet.`
+      : several?.main === "model" ? `${several.bases[0]} models come from Civitai.`
+      : choices.length ? null
+      : one && files.some((f) => /\/diffusion_pytorch_model[^/]*\.safetensors$/.test(f.path))
+        ? "Only in diffusers' folders; it needs a checkpoint in one file (often on Civitai)."
+        : unloadable;
+    return { family: several ?? one, main: several ? several.main : "model" as const, choices, unsupported };
+  }
+
+  // The text encoders and VAEs on this AI Node already, by path.
+  private async partsHere(): Promise<Set<string>> {
+    const paths = [...new Set(severalFiles.flatMap((f) => partsFor(this.planned(), f).map((p) => p.path)))];
+    const here = await Promise.all(paths.map((path) => exists(join(this.folders.image, path))));
+    return new Set(paths.filter((_, i) => here[i]));
+  }
+
+  private async fromHuggingFace(repo: HfImageRepo, have: Set<string>): Promise<ImageSummary> {
+    const hardware = this.planned();
+    const { family, choices, unsupported } = await this.hfImageChoices(repo);
+    const base = family?.bases[0] ?? repo.baseModels[0] ?? "";
+    const versions = unsupported || !family
+      ? [{ id: "", name: "", baseModel: base, family: null, size: 0, download: 0, memory: 0, adult: false, unsupported: unsupported ?? unloadable, fit: null }]
+      : choices.map((c) => ({ id: c.id, name: c.id, baseModel: base, family: family.family, size: c.size, adult: false, unsupported: null,
+        ...imageNeeds(hardware, "checkpoint", family.family, c.size, have) as { fit: Fit | null; memory: number; download: number } })).toSorted(byBest)
+        .map((v, i) => (i === 0 && choices.length > 1 && v.fit !== "too-large" ? { ...v, best: true } : v));
+    return {
+      site: "huggingface", id: repo.id, name: repo.id, kind: "checkpoint", creator: repo.id.split("/")[0] ?? null, downloads: repo.downloads,
+      likes: repo.likes, image: null, page: `https://huggingface.co/${repo.id}`, license: repo.license, versions,
+    };
+  }
+
+  async searchImages(query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[]): Promise<ImageSummary[]> {
+    const [civitai, huggingface] = await Promise.all([
+      sites.includes("civitai") ? searchCivitai({ query, kind, adult }, this.config.civitaiKey) : [],
+      sites.includes("huggingface") && kind !== "lora" ? searchImageRepos({ query }, this.config.hfToken) : [],
+    ]);
+    const parts = await this.partsHere();
+    const hf = await Promise.all(huggingface.map((r) => this.fromHuggingFace(r, parts)));
+    // Those that run here first, each site's in its own order.
+    const runs = (m: ImageSummary) => Number(m.versions.some((v) => !v.unsupported));
+    const have = await this.partsHere();
+    return [...civitai.map((m) => fromCivitai(this.planned(), m, have)), ...hf].toSorted((a, b) => runs(b) - runs(a));
+  }
+
+  // The most downloaded GGUFs of each family of several files on Hugging Face, those that run here.
+  private async recommendedFromHuggingFace(): Promise<ImageSummary[]> {
+    const origins = [...new Set(severalFiles.filter((f) => f.main === "diffusion_model").map((f) => f.origins[0]!))];
+    const found = await Promise.all(origins.map((baseModel) => searchImageRepos({ baseModel, limit: 1 }, this.config.hfToken).catch((): HfImageRepo[] => [])));
+    const have = await this.partsHere();
+    const summaries = await Promise.all(found.flat().map((r) => this.fromHuggingFace(r, have)));
+    return summaries.filter((m) => m.versions[0]?.fit && m.versions[0].fit !== "too-large")
+      .toSorted((a, b) => fitRank[a.versions[0]!.fit!] - fitRank[b.versions[0]!.fit!] || b.downloads - a.downloads);
+  }
+
+  // Popular checkpoints of each family that runs here, those that fit on the graphics card first, then popular LoRAs
+  // for them. Asked again every few hours.
+  async recommendedImages(adult: boolean, sites: ImageSite[]): Promise<ImageSummary[]> {
+    const [civitai, huggingface] = await Promise.all([
+      sites.includes("civitai") ? this.recommendedFromCivitai(adult) : { models: [], loras: [] },
+      sites.includes("huggingface") ? this.hfImageRecommendations() : [],
+    ]);
+    return [...civitai.models, ...huggingface, ...civitai.loras];
+  }
+
+  private hfImageRecommendations(): Promise<ImageSummary[]> {
+    const cached = this.hfImageRecommended;
+    if (cached && Date.now() - cached.at < summaryTtlMs) return cached.list;
+    const list = this.recommendedFromHuggingFace();
+    list.catch(() => (this.hfImageRecommended = null));
+    this.hfImageRecommended = { at: Date.now(), list };
+    return list;
+  }
+
+  private recommendedFromCivitai(adult: boolean): Promise<{ models: ImageSummary[]; loras: ImageSummary[] }> {
+    const cached = this.imageRecommendations.get(adult);
+    if (cached && Date.now() - cached.at < summaryTtlMs) return cached.list;
+    const list = (async () => {
+      const ask = (kind: "checkpoint" | "lora", baseModels: string[]) =>
+        searchCivitai({ kind, adult, baseModels, limit: 12 }, this.config.civitaiKey).catch((): CivitaiSummary[] => []);
+      const [checkpoints, loras] = await Promise.all([
+        Promise.all(recommendedBases.map((bases) => ask("checkpoint", bases))),
+        Promise.all(recommendedBases.map((bases) => ask("lora", bases))),
+      ]);
+      const hardware = this.planned();
+      const runs = (m: ImageSummary) => m.versions.some((v) => v.fit && v.fit !== "too-large");
+      const onCard = (m: ImageSummary) => m.versions.some((v) => v.fit === "gpu");
+      const have = await this.partsHere();
+      const fitting = checkpoints.flat().map((m) => fromCivitai(hardware, m, have)).filter(runs).toSorted((a, b) => Number(onCard(b)) - Number(onCard(a)));
+      const loraList = loras.flat().map((m) => fromCivitai(hardware, m, have)).filter((m) => m.versions.some((v) => v.fit));
+      return { models: fitting.slice(0, 10), loras: loraList.toSorted((a, b) => b.downloads - a.downloads).slice(0, 8) };
+    })();
+    list.catch(() => this.imageRecommendations.delete(adult));
+    this.imageRecommendations.set(adult, { at: Date.now(), list });
+    return list;
   }
 
   async search(query: string): Promise<ModelSummary[]> {
@@ -379,7 +614,7 @@ export class AiNodeService {
     const id = modelId(repo, quant, [...this.config.models.map((m) => m.id), ...this.downloads.keys()]);
     const job = { text: `${repo} ${quant}`, done: 0, total: choice.size as number | null, error: null as string | null, stop: new AbortController() };
     this.downloads.set(id, job);
-    const modelsDir = join(this.dir, "models");
+    const modelsDir = this.folders.text;
     const paths = [...choice.files, ...(choice.mmproj ? [choice.mmproj] : [])];
     void (async () => {
       let before = 0;
@@ -434,7 +669,7 @@ export class AiNodeService {
     current?.stop();
     // Layers go to the card by what's free now, not when the AI Node started.
     this.hardware = await detectHardware(this.dir);
-    const modelsDir = join(this.dir, "models");
+    const modelsDir = this.folders.text;
     const run = new LlamaRun(binary, {
       id, files: model.files.map((f) => join(modelsDir, f)), mmproj: model.mmproj ? join(modelsDir, model.mmproj) : null,
       context: model.context, embeddings: model.embeddings, sampling: samplingFor([model.sampling, model.info?.sampling], model.repo, model.info?.name), info: model.info, size: model.size,
@@ -465,7 +700,7 @@ export class AiNodeService {
     // Files another installed model still uses (a shared vision projector) stay.
     const used = new Set(this.config.models.flatMap((m) => [...m.files, ...(m.mmproj ? [m.mmproj] : [])]));
     for (const f of [...model.files, ...(model.mmproj ? [model.mmproj] : [])])
-      if (!used.has(f)) await rm(join(this.dir, "models", f), { force: true });
+      if (!used.has(f)) await rm(join(this.folders.text, f), { force: true });
   }
 
   // The server a request for `model` goes to.
@@ -476,5 +711,262 @@ export class AiNodeService {
 
   readyRuns(): LlamaRun[] {
     return [...this.runs.values()].filter((r) => r.state === "ready");
+  }
+
+  // Image models (docs/ai.md, Image models).
+
+  startSdInstall(): void {
+    if (this.sdInstall && !this.sdInstall.error) return;
+    const job = { text: "Looking for the newest stable-diffusion.cpp", done: 0, total: null as number | null, error: null as string | null, stop: new AbortController() };
+    this.sdInstall = job;
+    void installSd(this.dir, this.hardware, (text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal)
+      .then(async (sdcpp) => {
+        this.stopSd();
+        const old = this.config.sdcpp;
+        await this.change((c) => {
+          c.sdcpp = sdcpp;
+        });
+        if (old && `${old.build}-${old.backend}` !== `${sdcpp.build}-${sdcpp.backend}`)
+          await rm(join(this.dir, "sd.cpp", `${old.build}-${old.backend}`), { recursive: true, force: true });
+        if (this.sdInstall === job) this.sdInstall = null;
+      }, (e: Error) => {
+        job.error = e.message;
+      });
+  }
+
+  async removeSd(): Promise<void> {
+    const sdcpp = this.config.sdcpp;
+    if (!sdcpp) return;
+    this.stopSd();
+    await this.change((c) => {
+      delete c.sdcpp;
+    });
+    await rm(join(this.dir, "sd.cpp", `${sdcpp.build}-${sdcpp.backend}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+
+  stopSd(): void {
+    this.sd?.stop();
+    this.sd = null;
+  }
+
+  // The running sd-server, started first when it isn't.
+  private async ensureSd(): Promise<SdRun> {
+    const binary = this.config.sdcpp?.server;
+    if (!binary) throw new Error("Install stable-diffusion.cpp first.");
+    if (!this.sd || this.sd.state === "failed") {
+      this.sd?.stop();
+      this.sd = new SdRun(binary, this.folders.image, await freePort(), () => {});
+    }
+    const run = this.sd;
+    while (run.state === "loading") await new Promise((done) => setTimeout(done, 200));
+    if (run.state === "failed") throw new Error(run.error ?? "sd-server failed to start.");
+    return run;
+  }
+
+  setCivitaiKey(key: string): Promise<void> {
+    return this.change((c) => {
+      if (key.trim()) c.civitaiKey = key.trim();
+      else delete c.civitaiKey;
+    });
+  }
+
+  // Downloads a checkpoint or LoRA from Civitai and adds it, with the files a model of several files needs.
+  async startImageDownload(named: { versionId: number } | { modelId: number }): Promise<string> {
+    const versionId = "versionId" in named ? named.versionId : await newestVersionId(named.modelId, this.config.civitaiKey);
+    const version = await civitaiVersion(versionId, this.config.civitaiKey);
+    if (this.config.images.some((m) => m.source.site === "civitai" && m.source.versionId === versionId)) throw new Error(`${version.modelName} ${version.name} is here already.`);
+    if (!version.kind) throw new Error(`${version.modelName} is not a checkpoint or a LoRA.`);
+    const fullName = `${version.modelName} ${version.name}`;
+    const picture = version.image ? await pictureOf(version.image) : null;
+    const recipe = version.kind === "checkpoint" ? recipeOf(version.baseModel, fullName) : null;
+    if (version.kind === "checkpoint" ? !recipe : !imageFamily(version.baseModel))
+      throw new Error(`${version.baseModel} models don't run here yet.`);
+    if (!version.file) throw new Error(`${version.modelName} ${version.name} has no file stable-diffusion.cpp can load.`);
+    const file = version.file;
+    const several = version.kind === "checkpoint" ? severalFilesOf(version.baseModel, fullName) : null;
+    const folder = version.kind === "lora" ? "loras" : several?.main === "diffusion_model" ? "diffusion_models" : "checkpoints";
+    const name = `${version.modelName} ${version.name}`;
+    return this.downloadImage(imageId(version.modelName, version.name, this.takenIds()), name,
+      { url: downloadUrl(file, this.config.civitaiKey), path: `${folder}/${versionId}-${file.name.replace(/[^\w.-]+/g, "_")}`, size: file.size, sha256: file.sha256,
+        refused: "Civitai refused: this model needs a Civitai key." },
+      several,
+      (path, parts) => ({
+        id: "", kind: version.kind!, name, baseModel: version.baseModel, recipe, file: path, ...(parts ? { parts } : {}),
+        size: file.size, trainedWords: version.trainedWords, adult: version.adult, commercialUse: version.commercialUse,
+        source: { site: "civitai", modelId: version.modelId, versionId }, ...(picture ? { picture } : {}),
+      }));
+  }
+
+  // Downloads a quantization of a Hugging Face repo of image model GGUFs, with the files its family needs.
+  // Downloads a checkpoint or GGUF from a Hugging Face repo of image models, with the files its family needs.
+  async startHfImageDownload(repo: string, choiceId: string): Promise<string> {
+    if (this.config.images.some((m) => m.source.site === "huggingface" && m.source.repo === repo && m.source.choice === choiceId))
+      throw new Error(`${repo} ${choiceId} is here already.`);
+    const info = await imageRepo(repo, this.config.hfToken);
+    const { family, main, choices, unsupported } = await this.hfImageChoices(info);
+    if (!family || unsupported) throw new Error(unsupported ?? `${repo} doesn't run here yet.`);
+    const choice = choices.find((c) => c.id === choiceId);
+    if (!choice) throw new Error(`${repo} has no ${choiceId}.`);
+    // A repo can hold its family's variants side by side (Turbo, Base): the file's name says which.
+    const several = "parts" in family ? variantNamed(family, choice.path) : null;
+    const recipe = several?.recipe ?? family.recipe;
+    const name = `${repo.split("/").pop()!.replace(/-GGUF$/i, "")} ${choiceId.replace(/\.(safetensors|gguf)$/i, "")}`;
+    const folder = main === "diffusion_model" ? "diffusion_models" : "checkpoints";
+    return this.downloadImage(imageId(name, "", this.takenIds()), name,
+      { url: fileUrl(repo, choice.path), path: `${folder}/${repo.replace("/", "--")}/${choice.path.split("/").pop()}`, size: choice.size, sha256: null, token: this.config.hfToken },
+      several,
+      (file, parts) => ({
+        id: "", kind: "checkpoint", name, baseModel: (several ?? family).bases[0] ?? family.bases[0]!, recipe, file, ...(parts ? { parts } : {}), size: choice.size,
+        trainedWords: [], adult: false, commercialUse: [], license: info.license, source: { site: "huggingface", repo, choice: choiceId },
+      }));
+  }
+
+  private takenIds(): string[] {
+    return [...this.config.images.map((m) => m.id), ...this.downloads.keys()];
+  }
+
+  // Downloads a model's file and the parts of its family not here yet, shown as one download, then adds it.
+  private downloadImage(id: string, text: string,
+    main: { url: string; path: string; size: number; sha256: string | null; token?: string | null; refused?: string },
+    several: SeveralFiles | null, make: (path: string, parts: Record<string, string> | null) => ImageModel): string {
+    const parts = several ? partsFor(this.planned(), several) : [];
+    const job = { text, done: 0, total: main.size as number | null, error: null as string | null, stop: new AbortController() };
+    this.downloads.set(id, job);
+    void (async () => {
+      const missing = [];
+      for (const part of parts) if (!await exists(join(this.folders.image, part.path))) missing.push(part);
+      job.total = main.size + missing.reduce((sum, p) => sum + p.file.size, 0);
+      let before = 0;
+      const target = join(this.folders.image, main.path);
+      await download(main.url, target, (done) => (job.done = before + done), job.stop.signal, main.token, main.refused);
+      before = job.done;
+      if (main.sha256) {
+        job.text = `Checking ${text}`;
+        if (await sha256Of(target) !== main.sha256) {
+          await rm(target, { force: true });
+          throw new Error("The downloaded file is damaged. Try again.");
+        }
+      }
+      for (const part of missing) {
+        job.text = `${text}: ${part.file.file.split("/").pop()}`;
+        await this.fetchPart(part.path, part.file, (done) => (job.done = before + done), job.stop.signal);
+        before += part.file.size;
+      }
+      const model = { ...make(main.path, parts.length ? Object.fromEntries(parts.map((p) => [p.slot, p.path])) : null), id };
+      await this.change((c) => {
+        c.images.push(model);
+      });
+      this.downloads.delete(id);
+    })().catch((e: Error) => {
+      job.error = job.stop.signal.aborted ? "Stopped." : e.message;
+    });
+    return id;
+  }
+
+  // A text encoder or VAE, checked against its SHA-256; models that need the same one wait for one download.
+  private fetchPart(path: string, file: PartFile, onBytes: (done: number) => void, signal: AbortSignal): Promise<void> {
+    const running = this.partDownloads.get(path);
+    if (running) return running;
+    const target = join(this.folders.image, path);
+    const part = `${target}.download`;
+    const fetching = (async () => {
+      await download(fileUrl(file.repo, file.file), part, onBytes, signal, this.config.hfToken);
+      if (await sha256Of(part) !== file.sha256) {
+        await rm(part, { force: true });
+        throw new Error(`${file.file} is damaged. Try again.`);
+      }
+      await rename(part, target);
+    })().finally(() => this.partDownloads.delete(path));
+    this.partDownloads.set(path, fetching);
+    return fetching;
+  }
+
+  // A picture for an image model: a data URL of a small JPEG, PNG or WebP.
+  async setImagePicture(id: string, picture: string): Promise<void> {
+    if (!this.config.images.some((m) => m.id === id)) throw new Error(`There is no image model ${id}.`);
+    await this.change((c) => {
+      c.images = c.images.map((m) => (m.id === id ? { ...m, picture } : m));
+    });
+  }
+
+  async removeImage(id: string): Promise<void> {
+    const model = this.config.images.find((m) => m.id === id);
+    if (!model) throw new Error(`There is no image model ${id}.`);
+    await this.change((c) => {
+      c.images = c.images.filter((m) => m.id !== id);
+    });
+    await rm(join(this.folders.image, model.file), { force: true });
+    // Its text encoders and VAE go too, unless another model uses them.
+    const used = new Set(this.config.images.flatMap((m) => Object.values(m.parts ?? {})));
+    for (const path of Object.values(model.parts ?? {})) if (!used.has(path)) await rm(join(this.folders.image, path), { force: true });
+  }
+
+  // Makes images with a checkpoint and any LoRAs of its family; gives them as base64 PNGs.
+  async generate(modelId: string, loras: { model: string; weight: number }[], request: ImageRequest, signal: AbortSignal,
+    onProgress?: (progress: JobProgress) => void): Promise<string[]> {
+    const checkpoint = this.config.images.find((m) => m.id === modelId && m.kind === "checkpoint");
+    if (!checkpoint?.recipe) throw new Error(`There is no image model ${modelId} on this AI Node.`);
+    const family = imageFamily(checkpoint.baseModel);
+    const picked: SdLora[] = loras.map(({ model, weight }) => {
+      const lora = this.config.images.find((m) => m.id === model && m.kind === "lora");
+      if (!lora) throw new Error(`There is no LoRA ${model} on this AI Node.`);
+      if (imageFamily(lora.baseModel) !== family) throw new Error(`${lora.name} is made for ${lora.baseModel}, not ${checkpoint.baseModel}.`);
+      // sd-server names LoRAs by their path inside its loras folder.
+      return { path: lora.file.replace(/^loras\//, ""), weight };
+    });
+    const several = severalFilesByRecipe(checkpoint.recipe);
+    const files = { [several?.main ?? "model"]: checkpoint.file, ...checkpoint.parts };
+    const run = await this.ensureSd();
+    this.sdUsed = Date.now();
+    try {
+      return await run.generate(jobRequest(request, { recipe: checkpoint.recipe, files, edit: several?.edit }, picked), signal, onProgress);
+    } finally {
+      this.sdUsed = Date.now();
+    }
+  }
+
+  // An upscaler's file, downloaded the first time it's asked for (shown with the downloads).
+  private async upscalerFile(id: string, signal: AbortSignal): Promise<string> {
+    const upscaler = upscalers.find((u) => u.id === id);
+    if (!upscaler) throw new Error(`There is no upscaler ${id}.`);
+    const target = join(this.folders.image, "upscale_models", upscaler.file);
+    if (await stat(target).then(() => true, () => false)) return target;
+    let job = this.downloads.get(id);
+    if (!job || job.error) {
+      job = { text: upscaler.label, done: 0, total: upscaler.size, error: null, stop: new AbortController() };
+      this.downloads.set(id, job);
+      const mine = job;
+      const part = `${target}.download`;
+      const downloading = (async () => {
+        await download(upscaler.url, part, (done, total) => Object.assign(mine, { done, total }), mine.stop.signal);
+        if (await sha256Of(part) !== upscaler.sha256) {
+          await rm(part, { force: true });
+          throw new Error("The downloaded upscaler is damaged. Try again.");
+        }
+        await rename(part, target);
+        this.downloads.delete(id);
+      })().catch((e: Error) => {
+        mine.error = mine.stop.signal.aborted ? "Stopped." : e.message;
+        throw e;
+      });
+      downloading.catch(() => {});
+      this.upscalerDownloads.set(id, downloading);
+    }
+    await Promise.race([this.upscalerDownloads.get(id), new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("Stopped.")), { once: true }))]);
+    return target;
+  }
+
+  // Makes a picture (base64) four times as wide and high with an upscaler; gives it as a base64 PNG.
+  async upscale(id: string, image: string, signal: AbortSignal): Promise<string> {
+    const file = await this.upscalerFile(id, signal);
+    const run = await this.ensureSd();
+    this.sdUsed = Date.now();
+    try {
+      const [out] = await run.script(upscaleScript(file), { input: image }, signal);
+      if (!out) throw new Error("The upscaler gave no picture.");
+      return out;
+    } finally {
+      this.sdUsed = Date.now();
+    }
   }
 }

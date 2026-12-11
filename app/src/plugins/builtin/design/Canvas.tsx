@@ -1,6 +1,7 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, type JSX } from "solid-js";
 import { iconDragType } from "../../../ui/IconSearch";
 import { motionMs } from "../../../ui/presence";
+import { wheelPixels, wheelZoom } from "../../../ui/wheel";
 import type { ChannelContext } from "../../types";
 import { layers, type Editor, type Tool, type Viewport } from "./editor";
 import { removeNodes, restoreNodes } from "./data";
@@ -765,11 +766,9 @@ export default function Canvas(props: {
 
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    const pixels = (d: number) => (e.deltaMode === 1 ? d * 33 : d);
-    if (e.ctrlKey || e.metaKey) {
-      const step = Math.max(-0.5, Math.min(0.5, pixels(e.deltaY) * 0.01));
-      zoomAt(local(e), view().zoom * Math.exp(-step));
-    } else {
+    const pixels = (d: number) => wheelPixels(e, d);
+    if (e.ctrlKey || e.metaKey) zoomAt(local(e), view().zoom * wheelZoom(e));
+    else {
       const dx = e.shiftKey && !e.deltaX ? pixels(e.deltaY) : pixels(e.deltaX);
       const dy = e.shiftKey && !e.deltaX ? 0 : pixels(e.deltaY);
       ed.setView({ ...view(), x: view().x - dx, y: view().y - dy });

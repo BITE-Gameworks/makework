@@ -3,7 +3,7 @@
 // Its only way out is the message bridge, which pins every request to one plugin on one workspace.
 import { Show, createEffect, createResource, onCleanup, onMount } from "solid-js";
 import comfortaaUrl from "@fontsource-variable/comfortaa/files/comfortaa-latin-wght-normal.woff2?url";
-import { ApiRequestError, type ApiClient } from "../api/client";
+import { ApiRequestError, type ApiClient, userMessage } from "../api/client";
 import type { ApiRequest } from "../api/types";
 import { themeVariables } from "../theme/apply";
 import { theme } from "../theme/store";
@@ -100,7 +100,7 @@ export default function SandboxFrame(props: { html: string; api: ApiClient; plug
     } catch (e) {
       const error = e instanceof ApiRequestError
         ? { code: e.code, message: e.message }
-        : { code: "internal_error", message: "That didn't work. Try again." };
+        : { code: "internal_error", message: userMessage(e) };
       post({ type: "response", id, response: { ok: false, error } });
     }
   };

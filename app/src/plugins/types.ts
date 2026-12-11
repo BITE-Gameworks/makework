@@ -201,6 +201,24 @@ export interface ChannelContext {
   // The plugin's own settings (ClientPlugin.settings) on this device, reactive; the declared default when unset.
   setting(key: string): unknown;
   secret(key: string): Promise<string | null>;
+  // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
+  // Optional: older apps have none, so packages check for it.
+  ai?: ChannelAi;
+}
+
+// AI for a channel's view (docs/ai.md). `on` is reactive: a view shows its AI parts only while their kind is on.
+export interface ChannelAi {
+  on(kind: import("../core/ai").AiKind): boolean;
+  json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
+  imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
+  image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal): Promise<string[]>;
+  // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
+  upscale(request: { image: string; model?: string }, signal?: AbortSignal): Promise<string>;
+  // Segment Anything, on this device or an AI Node; null when neither has it.
+  segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
+  // Gives an image model or LoRA on this member's AI Nodes a new picture (a small data URL).
+  setPicture(model: string, picture: string): Promise<void>;
 }
 
 export type { History, HistoryEntry } from "../core/history";
@@ -649,6 +667,10 @@ export interface BotContext {
   // reply in the shape of `schema` from the model named, else the role's.
   readonly aiJson: <T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
     schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number }) => Promise<T>;
+  // Image generation (core/ai, like ChannelContext.ai): pictures as PNG data URLs.
+  readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal) => Promise<string[]>;
+  readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal) => Promise<string>;
+  readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
   readonly bot: { id: number; type: string; nickname: string; config: Record<string, unknown> };
   readonly api: PluginClient;
   readonly userId: number;
@@ -660,7 +682,10 @@ export interface BotContext {
   readonly send: (channelId: number, text: string, options?: { threadId?: number | null; buttons?: { label: string; command: string }[] }) => Promise<void>;
   // Posts as the bot itself (its own signed change) and returns the message id; `edit` changes such a message.
   // `action` makes it a small italic note about what the bot is doing; `steps` are the operations it performed (shown folded under the text); buttons with `input` open a text box.
-  readonly post: (channelId: number, text: string, options?: { threadId?: number | null; action?: boolean; steps?: string[]; buttons?: { label: string; command: string; input?: boolean }[] }) => Promise<number>;
+  // `files` are attached, kept in the workspace's content like a member's uploads.
+  readonly post: (channelId: number, text: string, options?: {
+    threadId?: number | null; action?: boolean; steps?: string[]; buttons?: { label: string; command: string; input?: boolean }[]; files?: File[];
+  }) => Promise<number>;
   // `buttons` replaces the buttons (an empty list removes them); left out keeps them.
   readonly edit: (messageId: number, text: string, buttons?: { label: string; command: string; input?: boolean }[]) => Promise<void>;
   // A client for one plugin whose changes are made as the bot. Needs write:<plugin>.
@@ -721,6 +746,8 @@ export interface BotLook { palettes: BotPalette[]; frame: BotFrame; eyes?: strin
 
 export interface BotType {
   label: string;
+  // The kind of AI its bots need: new ones are offered only while that kind is on (Settings > Application).
+  ai?: import("../core/ai").AiKind;
   // The faces of this type's bots, and how a bot of it is named when the admin gives no name.
   look?: BotLook;
   randomName?: (seed: number) => string;

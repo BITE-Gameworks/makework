@@ -1,11 +1,12 @@
 // One open project: its picture to paint on, the tool options above it, and the color, brush and layer panels.
 import { setImage } from "./data";
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
-import { userMessage } from "../../../api/client";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
+import { detailedMessage, ShownError, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
+import { wheelPixels, wheelZoom } from "../../../ui/wheel";
 import { Switch } from "../../../ui/Switch";
 import { createLive } from "../../live";
 import type { ChannelContext } from "../../types";
@@ -18,6 +19,7 @@ import { loadProject, pixelSize, type InstalledBrush, type Palette, type PaintFi
 import { paintHints, paintKeymap, withKey } from "./keys";
 import ShortcutsButton from "../../ShortcutsButton";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
+import { writeClipboardImage } from "../../../core/clipboard";
 import { filesContent } from "./content";
 import { layerOps } from "./layerOps";
 import { PaintPanels } from "./Panels";
@@ -28,11 +30,23 @@ import {
 } from "./selection";
 import Select from "../../../ui/Select";
 import { focusWhenShown } from "../../../ui/focus";
-import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, tools, useColor, type Tool } from "./tools";
+import { brushSlot, maskTool, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type Tool } from "./tools";
+import type { GenerationHooks } from "./GeneratePanel";
+import { objectMask, samSide } from "./generate";
+
+type Segmenter = NonNullable<Awaited<ReturnType<NonNullable<ChannelContext["ai"]>["segmenter"]>>>;
+const maskModes = [
+  { value: "paint" as const, label: "Paint" },
+  { value: "click" as const, label: "Click objects" },
+  { value: "box" as const, label: "Box around an object" },
+];
 
 export interface EditorControls {
   doc: PaintDoc;
   fit(): void;
+  // Adds the image as a new layer, in the middle and no larger than the picture, with the Move tool to place it.
+  pasteLayer(image: CanvasImageSource & { width: number; height: number }): Promise<void>;
+  canEdit(): boolean;
 }
 
 const maxBrush = 1000;
@@ -64,6 +78,10 @@ export default function PaintEditor(props: {
   palettes: Palette[];
   onError(message: string): void;
   controls?(c: EditorControls): void;
+  // Makes a project from pixels next to this one, and opens it.
+  onNewPicture(pixels: HTMLCanvasElement, name: string): Promise<void>;
+  // The open pictures' tabs, under the toolbar.
+  tabs?: JSX.Element;
 }) {
   const ctx = props.ctx;
   const api = ctx.api;
@@ -78,7 +96,8 @@ export default function PaintEditor(props: {
   const project = createLive(api, { layers: [], strokes: [] } as Awaited<ReturnType<typeof loadProject>>, () => props.file.id, () => loadProject(api, props.file.id));
   createEffect(() => {
     const value = project.value;
-    void doc.sync(props.file, [...value.layers], [...value.strokes]);
+    // Copied, so a change to a layer's visibility, opacity or blend redraws too.
+    void doc.sync(props.file, value.layers.map((l) => ({ ...l })), [...value.strokes]);
   });
   const layers = () => (version(), project.value.layers);
   const [activeLayer, setActiveLayer] = createSignal<number | null>(null);
@@ -117,7 +136,7 @@ export default function PaintEditor(props: {
   };
   onMount(() => {
     requestAnimationFrame(fit);
-    props.controls?.({ doc, fit });
+    props.controls?.({ doc, fit, pasteLayer: (image) => pasteLayer(image).catch(fail), canEdit: () => canEdit() && editable() !== false });
   });
   createEffect(on(() => [props.file.width, props.file.height], () => requestAnimationFrame(fit), { defer: true }));
   const zoomBy = (factor: number) => {
@@ -130,16 +149,193 @@ export default function PaintEditor(props: {
     setView((v) => zoomAt(v, { x: box.width / 2, y: box.height / 2 }, props.file.scale / devicePixelRatio));
   };
 
+  // Image generation's mask: painted here, kept on this device only, shown tinted over the picture.
+  const imagesOn = () => !!ctx.ai?.on("image");
+  const shownTools = () => (imagesOn() ? [...tools, maskTool] : tools);
+  let mask: HTMLCanvasElement | null = null;
+  let maskView!: HTMLCanvasElement;
+  const [hasMask, setHasMask] = createSignal(false);
+  const maskCanvas = () => {
+    if (!mask || mask.width !== doc.w || mask.height !== doc.h) mask = makeCanvas(doc.w, doc.h);
+    return mask;
+  };
+  const showMask = () => {
+    if (!maskView) return;
+    if (maskView.width !== doc.w || maskView.height !== doc.h) Object.assign(maskView, { width: doc.w, height: doc.h });
+    const c = maskView.getContext("2d")!;
+    c.clearRect(0, 0, doc.w, doc.h);
+    if (!mask || !hasMask()) return;
+    c.globalCompositeOperation = "source-over";
+    c.drawImage(mask, 0, 0);
+    c.globalCompositeOperation = "source-in";
+    const style = getComputedStyle(maskView);
+    c.fillStyle = style.getPropertyValue("--mw-accent").trim() || "red";
+    c.fillRect(0, 0, doc.w, doc.h);
+    c.globalCompositeOperation = "source-over";
+    const r = 5 / ratio();
+    for (const p of segmentSession?.points ?? []) {
+      c.beginPath();
+      c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      c.fillStyle = p.include ? "#ffffff" : "#000000";
+      c.fill();
+      c.lineWidth = r / 2.5;
+      c.strokeStyle = p.include ? "#000000" : "#ffffff";
+      c.stroke();
+    }
+  };
+
+  // Masks from clicks or a box (Segment Anything, through ctx.ai): the picture is looked at once per change to it, and
+  // each object found is added to the mask as it was before the object was started.
+  type SegmentPoint = Point & { include: boolean };
+  let segmentSession: { points: SegmentPoint[]; base: HTMLCanvasElement | null } | null = null;
+  let looked: { version: number; picture: string; segmenter: Segmenter } | null = null;
+  const [segmentBusy, setSegmentBusy] = createSignal<string | null>(null);
+  let segmentRun = 0;
+  const segmentMode = () => toolSettings.mask.mode ?? "paint";
+  const lookAtPicture = async () => {
+    if (looked && looked.version === version()) return looked;
+    const segmenter = await ctx.ai?.segmenter();
+    if (!segmenter) throw new ShownError("Masks from clicks need Segment Anything: download it in Settings > AI, or use an AI Node.");
+    setSegmentBusy("Looking at the picture...");
+    const square = makeCanvas(samSide, samSide);
+    const c = square.getContext("2d")!;
+    c.drawImage(generation.picture(), 0, 0, samSide, samSide);
+    const picture = await segmenter.look(c.getImageData(0, 0, samSide, samSide).data);
+    looked = { version: version(), picture, segmenter };
+    return looked;
+  };
+  const endSegment = () => {
+    segmentSession = null;
+    showMask();
+  };
+  const segment = async (prompt: { points: SegmentPoint[]; box?: { x0: number; y0: number; x1: number; y1: number } }) => {
+    const run = ++segmentRun;
+    try {
+      const at = await lookAtPicture();
+      setSegmentBusy("Finding the object...");
+      const sx = samSide / doc.w;
+      const sy = samSide / doc.h;
+      const likely = await at.segmenter.mask(at.picture, {
+        points: prompt.points.map((p) => ({ x: p.x * sx, y: p.y * sy, include: p.include })),
+        box: prompt.box ? { x0: prompt.box.x0 * sx, y0: prompt.box.y0 * sy, x1: prompt.box.x1 * sx, y1: prompt.box.y1 * sy } : null,
+      });
+      if (run !== segmentRun || !segmentSession) return;
+      const object = objectMask(likely, doc.w, doc.h);
+      const next = makeCanvas(doc.w, doc.h);
+      const n = next.getContext("2d")!;
+      if (segmentSession.base) n.drawImage(segmentSession.base, 0, 0);
+      n.drawImage(object, 0, 0);
+      mask = next;
+      setHasMask(true);
+      showMask();
+    } catch (e) {
+      if (run === segmentRun) props.onError(detailedMessage(e));
+    } finally {
+      if (run === segmentRun) setSegmentBusy(null);
+    }
+  };
+  const startSegment = () => {
+    if (segmentSession) return segmentSession;
+    let base: HTMLCanvasElement | null = null;
+    if (mask && hasMask()) {
+      base = makeCanvas(doc.w, doc.h);
+      base.getContext("2d")!.drawImage(mask, 0, 0);
+    }
+    segmentSession = { points: [], base };
+    return segmentSession;
+  };
+  // Takes back a point: the mask is found again from those left, or is as it was before the object was started.
+  const dropPoint = (index: number) => {
+    const session = segmentSession;
+    if (!session) return;
+    session.points.splice(index, 1);
+    if (session.points.length) return void segment({ points: session.points });
+    segmentRun++;
+    setSegmentBusy(null);
+    mask = session.base;
+    setHasMask(!!session.base);
+    showMask();
+  };
+  // Clicking on a point takes it back; elsewhere adds one.
+  const segmentClick = (at: Point, include: boolean) => {
+    const near = 8 / ratio();
+    const hit = segmentSession?.points.findIndex((p) => Math.hypot(p.x - at.x, p.y - at.y) <= near) ?? -1;
+    if (hit >= 0) return dropPoint(hit);
+    const session = startSegment();
+    session.points.push({ ...at, include });
+    showMask();
+    void segment({ points: session.points });
+  };
+  const segmentBox = (from: Point, to: Point) => {
+    endSegment();
+    const session = startSegment();
+    const box = { x0: Math.min(from.x, to.x), y0: Math.min(from.y, to.y), x1: Math.max(from.x, to.x), y1: Math.max(from.y, to.y) };
+    if (box.x1 - box.x0 < 2 || box.y1 - box.y0 < 2) return;
+    void segment({ points: session.points, box });
+  };
+  const paintMask = (from: Point, to: Point, erase: boolean) => {
+    const c = maskCanvas().getContext("2d")!;
+    c.globalCompositeOperation = erase ? "destination-out" : "source-over";
+    c.strokeStyle = "#ffffff";
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.lineWidth = toolSettings.mask.size;
+    c.beginPath();
+    c.moveTo(from.x, from.y);
+    c.lineTo(to.x + 0.01, to.y);
+    c.stroke();
+    if (!erase) setHasMask(true);
+    showMask();
+  };
+  const clearMask = () => {
+    segmentSession = null;
+    mask = null;
+    setHasMask(false);
+    showMask();
+  };
+  // The mask the model uses: the painted one, else the selection.
+  const generationMask = (): HTMLCanvasElement | null => {
+    if (hasMask() && mask) return mask;
+    const sel = selection();
+    if (!sel) return null;
+    const c = makeCanvas(doc.w, doc.h);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#ffffff";
+    g.fill(sel.path);
+    return c;
+  };
+  const generation: GenerationHooks = {
+    mask: generationMask,
+    picture: () => {
+      const c = makeCanvas(doc.w, doc.h);
+      doc.composite(c.getContext("2d")!, null, true);
+      return c;
+    },
+    place: async (pixels, name) => {
+      if (!canEdit()) return;
+      await ops.add(await doc.upload(pixels), name);
+    },
+    clearMask,
+    name: () => props.file.name,
+    newPicture: (pixels, name) => props.onNewPicture(pixels, name),
+  };
+
   const tool = () => toolSettings.tool;
   const setTool = (t: Tool) => {
     setToolSettings("tool", t);
     saveToolsSoon();
   };
+  createEffect(() => {
+    if (tool() === "mask" && !imagesOn()) setTool("brush");
+  });
+  createEffect(() => {
+    if (tool() !== "mask" || segmentMode() !== "click") untrack(endSegment);
+  });
   const slotOf = (t: Tool) => brushSlot(t === "eraser" ? "eraser" : "brush", props.file.pixelArt);
   const slot = () => slotOf(tool());
   const brushOf = (t: Tool) => props.brushes.find((b) => b.key === toolSettings[slotOf(t)].key) ?? props.brushes[0];
   const brush = () => brushOf(tool());
-  const brushLike = () => ["brush", "eraser", "smudge", "blur"].includes(tool());
+  const brushLike = () => ["brush", "eraser", "smudge", "blur", "mask"].includes(tool());
   // Tips load before they are needed, so the first dab isn't late.
   createEffect(() => void Promise.resolve(tipMask(brush())).catch(() => {}));
 
@@ -159,7 +355,9 @@ export default function PaintEditor(props: {
     | { kind: "move"; from: Point; start: Placement }
     | { kind: "scale"; from: Point; start: Placement }
     | { kind: "turn"; from: Point; start: Placement }
-    | { kind: "retouch"; stroke: RetouchStroke; layerId: number } | null = null;
+    | { kind: "retouch"; stroke: RetouchStroke; layerId: number }
+    | { kind: "mask"; last: Point; erase: boolean }
+    | { kind: "segment-box"; from: Point } | null = null;
   let buffer: HTMLCanvasElement | null = null;
   // Painting stays inside the selection: a buffer made while there is one is clipped to it.
   const freshBuffer = () => {
@@ -218,6 +416,9 @@ export default function PaintEditor(props: {
 
   // A pen or mouse button bound to an action (the pen's eraser end erases); the plain button uses the tool.
   const onPointerDown = async (e: PointerEvent) => {
+    // Clicks for Segment Anything: the right mouse button (or Alt) marks what to leave out.
+    if (tool() === "mask" && segmentMode() === "click" && !spaceDown() && e.pointerType !== "pen" && (e.button === 0 || e.button === 2))
+      return segmentClick(toPixel(e), e.button === 0 && !e.altKey);
     const action = paintKeymap.find(e);
     const erasing = action === "erase-stroke";
     if (action === "pan" || (e.button === 0 && (spaceDown() || tool() === "hand"))) {
@@ -236,6 +437,21 @@ export default function PaintEditor(props: {
       const from = toPixel(e);
       gesture = { kind: "select", from, lasso: t === "lasso" };
       setDraft([from]);
+      stage.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (t === "mask" && segmentMode() === "click") return segmentClick(toPixel(e), !e.altKey);
+    if (t === "mask" && segmentMode() === "box") {
+      const from = toPixel(e);
+      gesture = { kind: "segment-box", from };
+      setDraft(rectPoints(from, from, true));
+      stage.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (t === "mask") {
+      const from = toPixel(e);
+      gesture = { kind: "mask", last: from, erase: toolSettings.mask.erase !== (e.altKey || erasing) };
+      paintMask(from, from, gesture.erase);
       stage.setPointerCapture(e.pointerId);
       return;
     }
@@ -304,6 +520,12 @@ export default function PaintEditor(props: {
     } else if ((g.kind === "move" || g.kind === "scale" || g.kind === "turn") && f) {
       setFloating({ ...f, place: transformed(g, f, toPixel(e), e.shiftKey) });
       showFloating();
+    } else if (g.kind === "segment-box") {
+      setDraft(rectPoints(g.from, toPixel(e), true));
+    } else if (g.kind === "mask") {
+      const to = toPixel(e);
+      paintMask(g.last, to, g.erase);
+      g.last = to;
     } else if (g.kind === "retouch") {
       const samples = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
       for (const s of samples.length ? samples : [e]) g.stroke.add({ ...toPixel(s), pressure: pressureOf(s) });
@@ -336,6 +558,14 @@ export default function PaintEditor(props: {
       const points = draft() ?? [];
       setDraft(null);
       return setSelection(selectionOf(points, doc.w, doc.h));
+    }
+    if (g?.kind === "mask") return;
+    if (g?.kind === "segment-box") {
+      const points = draft() ?? [];
+      setDraft(null);
+      const xs = points.map((p) => p.x);
+      const ys = points.map((p) => p.y);
+      return segmentBox({ x: Math.min(...xs), y: Math.min(...ys) }, { x: Math.max(...xs), y: Math.max(...ys) });
     }
     if (g?.kind === "retouch") {
       preview = null;
@@ -525,14 +755,19 @@ export default function PaintEditor(props: {
     e.preventDefault();
     const box = stage.getBoundingClientRect();
     if (e.ctrlKey || e.metaKey) {
-      setView((v) => zoomAt(v, { x: e.clientX - box.left, y: e.clientY - box.top }, v.zoom * Math.exp(-e.deltaY * 0.01)));
-    } else setView((v) => ({ ...v, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX), y: v.y - (e.shiftKey ? 0 : e.deltaY) }));
+      setView((v) => zoomAt(v, { x: e.clientX - box.left, y: e.clientY - box.top }, v.zoom * wheelZoom(e)));
+    } else {
+      const dx = wheelPixels(e, e.shiftKey ? e.deltaY : e.deltaX), dy = e.shiftKey ? 0 : wheelPixels(e, e.deltaY);
+      setView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
+    }
   };
 
   // The size and opacity (strength for smudge and blur) of the brush-like tool in use.
   const retouching = () => tool() === "smudge" || tool() === "blur";
-  const sizeNow = () => (retouching() ? toolSettings[tool() as "smudge"].size : toolSettings[slot()].size);
-  const setSize = (v: number) => setToolSettings(retouching() ? tool() as "smudge" : slot(), "size", Math.min(maxBrush, Math.max(1, v)));
+  const sizeNow = () => (tool() === "mask" ? toolSettings.mask.size : retouching() ? toolSettings[tool() as "smudge"].size : toolSettings[slot()].size);
+  const setSize = (v: number) => (tool() === "mask"
+    ? setToolSettings("mask", "size", Math.min(maxBrush, Math.max(1, v)))
+    : setToolSettings(retouching() ? tool() as "smudge" : slot(), "size", Math.min(maxBrush, Math.max(1, v))));
   const amountNow = () => (retouching() ? toolSettings[tool() as "smudge"].strength : toolSettings[slot()].opacity);
   const setAmount = (v: number) => {
     const value = Math.min(1, Math.max(0.01, v));
@@ -574,11 +809,31 @@ export default function PaintEditor(props: {
     record("Clear", "delete", await doc.commit(l.id, target, sel.bounds, "erase", 1, false));
   };
 
-  const swapColors = () => {
-    const { color, secondary } = toolSettings;
-    setToolSettings({ color: secondary, secondary: color });
-    saveToolsSoon();
+  // What is selected on the layer (or the moved pixels, or the whole layer), to the clipboard as PNG.
+  const copy = async () => {
+    const f = floating();
+    const l = layer();
+    const pixels = f ? null : l && doc.pixels(l.id);
+    const source = f ? f.source : pixels && lift(l!.id, pixels, selection())?.source;
+    if (!source) return props.onError("There is nothing on this layer to copy.");
+    const png = await new Promise<Blob | null>((done) => source.toBlob(done, "image/png"));
+    if (!png || !await writeClipboardImage(png)) props.onError("The clipboard refused the picture. Click in the picture and try again.");
   };
+
+  const pasteLayer = async (image: CanvasImageSource & { width: number; height: number }) => {
+    const scale = Math.min(1, doc.w / image.width, doc.h / image.height);
+    const w = Math.max(1, Math.round(image.width * scale));
+    const h = Math.max(1, Math.round(image.height * scale));
+    const full = makeCanvas(doc.w, doc.h);
+    const c = full.getContext("2d")!;
+    c.imageSmoothingEnabled = !props.file.pixelArt;
+    c.drawImage(image, Math.round((doc.w - w) / 2), Math.round((doc.h - h) / 2), w, h);
+    await commitFloating();
+    await ops.add(await doc.upload(full), "Pasted");
+    setSelection(null);
+    setTool("move");
+  };
+
 
   const run = (action: string) => {
     const can = canEdit();
@@ -598,9 +853,17 @@ export default function PaintEditor(props: {
       case "merge-down": return can && void ops.mergeDown().catch(fail);
       case "rename": return can && activeLayer() !== null && setRenamingLayer(activeLayer());
       case "clear-layer": return can && void clear().catch(fail);
+      case "copy": return void copy().catch(fail);
       case "select-all": return setSelection(selectionOf(rectPoints({ x: 0, y: 0 }, { x: doc.w, y: doc.h }, true), doc.w, doc.h));
-      case "deselect": return floating() ? cancelFloating() : setSelection(null);
-      case "apply": return void commitFloating().catch(fail);
+      case "deselect":
+        if (segmentSession) {
+          segmentRun++;
+          mask = segmentSession.base;
+          setHasMask(!!mask);
+          return endSegment();
+        }
+        return floating() ? cancelFloating() : setSelection(null);
+      case "apply": return segmentSession ? endSegment() : void commitFloating().catch(fail);
       case "zoom-in": return zoomBy(1.25);
       case "zoom-out": return zoomBy(1 / 1.25);
       case "actual-size": return actualSize();
@@ -614,6 +877,7 @@ export default function PaintEditor(props: {
     if (undo) {
       e.preventDefault();
       if (floating()) return cancelFloating();
+      if (undo === "undo" && segmentSession?.points.length) return dropPoint(segmentSession.points.length - 1);
       return void (undo === "undo" ? ctx.history.undo() : ctx.history.redo()).catch(fail);
     }
     const action = renameKeymap.is(e, "rename") ? "rename" : paintKeymap.find(e);
@@ -649,7 +913,7 @@ export default function PaintEditor(props: {
     <div class="paint-editor" tabIndex={-1} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusOut={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && endAdjust()}>
       <div class="paint-options">
         <div class="view-tools mw-box" role="toolbar" aria-label="Tools">
-          <For each={tools}>
+          <For each={shownTools()}>
             {(t) => (
               <button class="icon-button" classList={{ on: tool() === t.id }} title={withKey(t.label, `tool-${t.id}`)} aria-label={t.label}
                 aria-pressed={tool() === t.id} onClick={() => setTool(t.id)}>
@@ -658,7 +922,8 @@ export default function PaintEditor(props: {
             )}
           </For>
         </div>
-        <ToolOptions pixelArt={props.file.pixelArt} floating={!!floating()} onApply={() => void commitFloating().catch(fail)} onCancel={cancelFloating} />
+        <ToolOptions pixelArt={props.file.pixelArt} floating={!!floating()} onApply={() => void commitFloating().catch(fail)} onCancel={cancelFloating}
+          hasMask={hasMask()} onClearMask={clearMask} segmentBusy={segmentBusy()} />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => props.onError(userMessage(e))} />
         </div>
@@ -667,71 +932,75 @@ export default function PaintEditor(props: {
         </div>
       </div>
       <div class="paint-body">
-        <div class="paint-stage" ref={stage} classList={{ panning: spaceDown() || tool() === "hand", [`tool-${tool()}`]: true }}
-          onPointerDown={(e) => void onPointerDown(e)} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-          onPointerLeave={() => { setCursor(null); ctx.cursors.move(null); }}
-          onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
-          <div class="paint-frame" classList={{ transparent: !props.file.background }}
-            style={{ transform: `translate(${view().x}px, ${view().y}px)`, width: `${props.file.width * view().zoom}px`, height: `${props.file.height * view().zoom}px` }}>
-            <canvas ref={display} class="paint-canvas" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} />
-            <Show when={showGrid()}>
-              <div class="paint-grid" style={{ "background-size": `${ratio()}px ${ratio()}px` }} />
+        <div class="paint-main">
+          {props.tabs}
+          <div class="paint-stage" ref={stage} classList={{ panning: spaceDown() || tool() === "hand", [`tool-${tool()}`]: true }}
+            onPointerDown={(e) => void onPointerDown(e)} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+            onPointerLeave={() => { setCursor(null); ctx.cursors.move(null); }}
+            onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
+            <div class="paint-frame" classList={{ transparent: !props.file.background }}
+              style={{ transform: `translate(${view().x}px, ${view().y}px)`, width: `${props.file.width * view().zoom}px`, height: `${props.file.height * view().zoom}px` }}>
+              <canvas ref={display} class="paint-canvas" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} />
+              <canvas ref={maskView} class="paint-mask-view" classList={{ shown: hasMask() && imagesOn(), pixelated: pixelated() }} width={size().w} height={size().h} />
+              <Show when={showGrid()}>
+                <div class="paint-grid" style={{ "background-size": `${ratio()}px ${ratio()}px` }} />
+              </Show>
+            </div>
+            <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
+            <svg class="paint-overlay" aria-hidden="true">
+              <Show when={outline()}>
+                {(points) => <>
+                  <polygon class="paint-marquee-under" points={points()} />
+                  <polygon class="paint-marquee" points={points()} />
+                </>}
+              </Show>
+              <Show when={floating()}>
+                {(f) => {
+                  const box = () => corners(f()).map(toScreen);
+                  const turn = () => turnHandle(f());
+                  const top = () => ({ x: (box()[0].x + box()[1].x) / 2, y: (box()[0].y + box()[1].y) / 2 });
+                  return <>
+                    <polygon class="paint-transform-box" points={box().map((p) => `${p.x},${p.y}`).join(" ")} />
+                    <line class="paint-transform-box" x1={top().x} y1={top().y} x2={turn().x} y2={turn().y} />
+                    <For each={box()}>{(p) => <rect class="paint-handle" x={p.x - 4} y={p.y - 4} width={8} height={8} />}</For>
+                    <circle class="paint-handle" cx={turn().x} cy={turn().y} r={5} />
+                  </>;
+                }}
+              </Show>
+            </svg>
+            <Show when={typing()}>
+              {(t) => (
+                <textarea class="paint-text-input" ref={focusWhenShown} value={t().text} aria-label="Text to paint"
+                  style={{
+                    left: `${toScreen(t().at).x}px`, top: `${toScreen(t().at).y}px`, color: toolSettings.color,
+                    "font-size": `${toolSettings.text.size * ratio()}px`, "font-family": toolSettings.text.font, "font-weight": toolSettings.text.bold ? "bold" : "normal",
+                  }}
+                  onInput={(e) => setTyping({ at: t().at, text: e.currentTarget.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") { e.preventDefault(); setTyping(null); }
+                    else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void commitText().catch(fail); }
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()} />
+              )}
+            </Show>
+            <Show when={adjusting()}>
+              {(a) => (
+                <div class="paint-adjust-label mw-box" style={{ left: `${a().from.x}px`, top: `${a().from.y}px` }}>
+                  {a().kind === "size" ? `${sizeNow()} px` : `${Math.round(amountNow() * 100)}%`}
+                </div>
+              )}
+            </Show>
+            <ZoomBar zoom={view().zoom} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)}
+              onActual={actualSize} onFit={fit} fitLabel="Fit the picture" keys={zoomKeys()} />
+            <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
+            <Show when={!canEdit()}>
+              <p class="design-readonly">You can look but not paint: you need the "Edit content" permission.</p>
             </Show>
           </div>
-          <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
-          <svg class="paint-overlay" aria-hidden="true">
-            <Show when={outline()}>
-              {(points) => <>
-                <polygon class="paint-marquee-under" points={points()} />
-                <polygon class="paint-marquee" points={points()} />
-              </>}
-            </Show>
-            <Show when={floating()}>
-              {(f) => {
-                const box = () => corners(f()).map(toScreen);
-                const turn = () => turnHandle(f());
-                const top = () => ({ x: (box()[0].x + box()[1].x) / 2, y: (box()[0].y + box()[1].y) / 2 });
-                return <>
-                  <polygon class="paint-transform-box" points={box().map((p) => `${p.x},${p.y}`).join(" ")} />
-                  <line class="paint-transform-box" x1={top().x} y1={top().y} x2={turn().x} y2={turn().y} />
-                  <For each={box()}>{(p) => <rect class="paint-handle" x={p.x - 4} y={p.y - 4} width={8} height={8} />}</For>
-                  <circle class="paint-handle" cx={turn().x} cy={turn().y} r={5} />
-                </>;
-              }}
-            </Show>
-          </svg>
-          <Show when={typing()}>
-            {(t) => (
-              <textarea class="paint-text-input" ref={focusWhenShown} value={t().text} aria-label="Text to paint"
-                style={{
-                  left: `${toScreen(t().at).x}px`, top: `${toScreen(t().at).y}px`, color: toolSettings.color,
-                  "font-size": `${toolSettings.text.size * ratio()}px`, "font-family": toolSettings.text.font, "font-weight": toolSettings.text.bold ? "bold" : "normal",
-                }}
-                onInput={(e) => setTyping({ at: t().at, text: e.currentTarget.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") { e.preventDefault(); setTyping(null); }
-                  else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void commitText().catch(fail); }
-                }}
-                onPointerDown={(e) => e.stopPropagation()} />
-            )}
-          </Show>
-          <Show when={adjusting()}>
-            {(a) => (
-              <div class="paint-adjust-label mw-box" style={{ left: `${a().from.x}px`, top: `${a().from.y}px` }}>
-                {a().kind === "size" ? `${sizeNow()} px` : `${Math.round(amountNow() * 100)}%`}
-              </div>
-            )}
-          </Show>
-          <ZoomBar zoom={view().zoom} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)}
-            onActual={actualSize} onFit={fit} fitLabel="Fit the picture" keys={zoomKeys()} />
-          <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
-          <Show when={!canEdit()}>
-            <p class="design-readonly">You can look but not paint: you need the "Edit content" permission.</p>
-          </Show>
         </div>
         <div class="design-side paint-side" ref={panes.ref("panels")} classList={panes.classes("panels", "right")} style={{ width: panelWidth("paint.panels") ? `${panelWidth("paint.panels")}px` : undefined }}>
           <PaintPanels ctx={ctx} file={props.file} doc={doc} ops={ops} layers={layers()} activeLayer={activeLayer()} onActiveLayer={setActiveLayer}
-            renamingLayer={renamingLayer()} onRenamingLayer={setRenamingLayer} version={version()}
+            renamingLayer={renamingLayer()} onRenamingLayer={setRenamingLayer} version={version()} generation={generation}
             brushes={props.brushes} installed={props.installed} palettes={props.palettes} canEdit={canEdit()} onError={props.onError} />
           <ResizeHandle edge="left" label="Resize panels" setWidth={(w) => setPanelWidth("paint.panels", w)} save={() => savePanelWidth("paint.panels")} />
         </div>
@@ -753,7 +1022,9 @@ function constrain(shape: ShapeKind, a: { x: number; y: number }, b: { x: number
   return { x: a.x + Math.sign(dx || 1) * side, y: a.y + Math.sign(dy || 1) * side };
 }
 
-function ToolOptions(props: { pixelArt: boolean; floating: boolean; onApply(): void; onCancel(): void }) {
+function ToolOptions(props: {
+  pixelArt: boolean; floating: boolean; onApply(): void; onCancel(): void; hasMask: boolean; onClearMask(): void; segmentBusy: string | null;
+}) {
   const tool = () => toolSettings.tool;
   const slot = () => brushSlot(tool() === "eraser" ? "eraser" : "brush", props.pixelArt);
   const set = (path: () => void) => {
@@ -803,6 +1074,30 @@ function ToolOptions(props: { pixelArt: boolean; floating: boolean; onApply(): v
           onCommit={(v) => set(() => setToolSettings(tool() as "smudge", "size", v))} />
         <NumberField label="Strength" title="How much each dab changes (%)" value={toolSettings[tool() as "smudge"].strength} min={0.01} max={1} scale={100} decimals={0}
           onCommit={(v) => set(() => setToolSettings(tool() as "smudge", "strength", v))} />
+      </Show>
+      <Show when={tool() === "mask"}>
+        <Select label="How to mask" value={toolSettings.mask.mode ?? "paint"} options={maskModes}
+          onChange={(mode) => set(() => setToolSettings("mask", "mode", mode))} />
+      </Show>
+      <Show when={tool() === "mask" && (toolSettings.mask.mode ?? "paint") !== "paint"}>
+        <button class="mw-button mw-box" disabled={!props.hasMask} onClick={() => props.onClearMask()}>Clear mask</button>
+        <Show when={props.segmentBusy} fallback={
+          <span class="paint-hint">
+            {toolSettings.mask.mode === "click"
+              ? "Click the object; right-click (or Alt) what to leave out; click a point or Ctrl + Z to take it back. Enter: the next object, Escape: undo this one."
+              : "Drag a box around the object."}
+          </span>
+        }>
+          <span class="mw-spinner" /><span class="paint-hint">{props.segmentBusy}</span>
+        </Show>
+      </Show>
+      <Show when={tool() === "mask" && (toolSettings.mask.mode ?? "paint") === "paint"}>
+        <NumberField label="Size" title="Mask brush size in pixels ([ and ], or hold F and move)" value={toolSettings.mask.size} min={1} max={1000} decimals={0} suffix="px"
+          onPreview={(v) => setToolSettings("mask", "size", v)} onCommit={(v) => set(() => setToolSettings("mask", "size", v))} />
+        <Switch label="Erase" title="Take parts away from the mask (or hold Alt)" checked={toolSettings.mask.erase}
+          onChange={(on) => set(() => setToolSettings("mask", "erase", on))} />
+        <button class="mw-button mw-box" disabled={!props.hasMask} onClick={() => props.onClearMask()}>Clear mask</button>
+        <span class="paint-hint">Paint where image generation may change the picture. Without a mask, the selection is used.</span>
       </Show>
       <Show when={tool() === "text"}>
         <NumberField label="Size" title="Text size in pixels" value={toolSettings.text.size} min={4} max={1000} decimals={0} suffix="px"

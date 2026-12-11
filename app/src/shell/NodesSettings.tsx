@@ -593,7 +593,7 @@ function AddNode(props: { workspaceId: string }) {
 }
 
 // A command to type, with a button that copies it.
-function Command(props: { text: string }) {
+export function Command(props: { text: string }) {
   const { copied, copy: copyText } = createCopied();
   const copy = () => copyText(props.text);
   return (

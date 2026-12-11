@@ -1,4 +1,4 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links and the tagging bot.
+// What the built-in plugin and its workspace package (package.ts) share: the view and links.
 import { decodeEmoji } from "../../../markdown/emoji";
 import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
@@ -7,7 +7,6 @@ import { loadLibrary } from "./data";
 import packageManifest from "./manifest.json";
 import { displayTitle, matcher } from "./model";
 import { bookmarksShare } from "./share";
-import { tagger } from "./tagger";
 
 const iconOf = (kind: string) => (kind === "note" ? "notes" : kind === "image" ? "image" : "channel-bookmarks");
 
@@ -23,7 +22,6 @@ export const bookmarksCore: ClientPlugin = {
     },
   },
   channelViews: { bookmarks: solidView(BookmarksView) },
-  bots: { "bookmark-tagger": tagger },
   share: { bookmarks: bookmarksShare },
   links: {
     bookmarks: {

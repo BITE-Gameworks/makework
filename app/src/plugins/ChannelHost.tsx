@@ -24,6 +24,7 @@ import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
 import { linkUrl, openLink, searchLinks } from "../core/links";
 import { mentionLookup } from "../messaging/mentions";
+import { channelAi } from "../core/ai/channel";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
 import { webPages } from "./webPages";
@@ -232,6 +233,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     asset: (path) => pluginAsset(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", path),
     setting: (key) => pluginSetting(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
     secret: (key) => pluginSecret(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
+    ai: channelAi(props.workspaceId),
     };
   };
 

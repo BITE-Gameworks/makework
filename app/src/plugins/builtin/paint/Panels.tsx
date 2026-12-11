@@ -1,15 +1,18 @@
 // The panels beside a project: colors and palettes, the brush, the layers and the background.
 import { For, Index, Show, createEffect, createSignal } from "solid-js";
-import { userMessage } from "../../../api/client";
+import { detailedMessage, userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
-import ColorPicker from "../../../ui/ColorPicker";
+import ColorPicker, { ColorPanel } from "../../../ui/ColorPicker";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
 import { Switch } from "../../../ui/Switch";
+import TabUnderline from "../../../ui/TabUnderline";
+import { readJson, writeJson } from "../../../core/storage";
 import { solidMount } from "../../solid";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import BrushBrowser from "./BrushBrowser";
+import { GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
 import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
@@ -17,7 +20,7 @@ import { type InstalledBrush, type Layer, type PaintFile, type Palette } from ".
 import { builtInPalettes, colorsOfPixels, parsePalette, toGpl } from "./palettes";
 import type { LayerOps } from "./layerOps";
 import { makeCanvas, type PaintDoc } from "./raster";
-import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, useColor } from "./tools";
+import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, swapColors, useColor } from "./tools";
 
 const brushPanel = "paint-brushes";
 
@@ -37,20 +40,50 @@ export function PaintPanels(props: {
   palettes: Palette[];
   canEdit: boolean;
   ops: LayerOps;
+  generation: GenerationHooks;
   onError(message: string): void;
 }) {
   const fail = (e: unknown) => props.onError(userMessage(e));
+  // Image generation runs on AI Nodes and nodes, whose own errors say what went wrong.
+  const failGenerating = (e: unknown) => props.onError(detailedMessage(e));
+  const ai = () => !!props.ctx.ai?.on("image");
   return (
-    <div class="design-side-column paint-panels mw-scroll-fade">
-      <ColorSection {...props} fail={fail} />
-      <BrushSection {...props} fail={fail} />
-      <LayersSection {...props} fail={fail} />
-      <BackgroundSection {...props} fail={fail} />
+    <div class="design-side-column paint-panels">
+      <nav class="settings-tabs design-tabs" aria-label="Panels">
+        <For each={panelTabs}>
+          {(t) => (
+            <button class="settings-tab" classList={{ active: tab() === t.id }} aria-current={tab() === t.id} onClick={() => chooseTab(t.id)}>{t.label}</button>
+          )}
+        </For>
+        <TabUnderline active={tab()} />
+      </nav>
+      {/* Both stay mounted, so a picture being made carries on while the other tab is shown. */}
+      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "image"}>
+        <Show when={ai()}>
+          <GenerateSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+        </Show>
+        <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+      </div>
+      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
+        <ColorSection {...props} fail={fail} />
+        <BrushSection {...props} fail={fail} />
+        <LayersSection {...props} fail={fail} />
+        <BackgroundSection {...props} fail={fail} />
+      </div>
     </div>
   );
 }
 
 type PanelProps = Parameters<typeof PaintPanels>[0] & { fail(e: unknown): void };
+
+type PanelTab = "paint" | "image";
+const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }];
+const tabKey = "paint.panelTab";
+const [tab, setTab] = createSignal<PanelTab>(readJson<string>(tabKey, "paint") === "paint" ? "paint" : "image");
+const chooseTab = (id: PanelTab) => {
+  setTab(id);
+  writeJson(tabKey, id);
+};
 
 function ColorSection(props: PanelProps) {
   const api = props.ctx.api;
@@ -96,10 +129,9 @@ function ColorSection(props: PanelProps) {
     <Section title="Color">
       <div class="paint-colors">
         <div class="paint-color-pair">
-          <ColorPicker class="paint-swatch primary mw-box" value={toolSettings.color} label="Color" style={{ "--swatch": toolSettings.color }}
-            onPick={useColor} />
-          <ColorPicker class="paint-swatch secondary mw-box" value={toolSettings.secondary} label="Second color (X swaps)" style={{ "--swatch": toolSettings.secondary }}
-            onPick={(c) => { setToolSettings("secondary", c); saveToolsSoon(); }} />
+          <span class="paint-swatch primary mw-box" title="Color" style={{ "--swatch": toolSettings.color }} />
+          <button class="paint-swatch secondary mw-box" title="Second color: click or X to swap" aria-label="Swap colors" style={{ "--swatch": toolSettings.secondary }}
+            onClick={swapColors} />
         </div>
         <Show when={toolSettings.recent.length}>
           <div class="paint-recent" aria-label="Recent colors">
@@ -107,6 +139,7 @@ function ColorSection(props: PanelProps) {
           </div>
         </Show>
       </div>
+      <ColorPanel class="paint-color-panel" value={toolSettings.color} onPick={useColor} />
       <div class="design-paint">
         <Select class="design-grow" label="Palette" value={shown()?.id ?? null} search={all().length > 8}
           options={all().map((p) => ({ value: p.id, label: p.name, detail: `${p.colors.length}` }))}
@@ -259,7 +292,10 @@ function LayersSection(props: PanelProps) {
   const renaming = () => props.renamingLayer;
   const setRenaming = (id: number | null) => props.onRenamingLayer(id);
 
-  const { change, add, duplicate, remove, move, mergeDown } = props.ops;
+  const { change, add, duplicate, remove, move, moveNextTo, mergeDown } = props.ops;
+  // Dragging a layer by its handle onto another puts it above or below that one.
+  const [dragging, setDragging] = createSignal<Layer | null>(null);
+  const [drop, setDrop] = createSignal<{ id: number; where: "above" | "below" } | null>(null);
   const blends = paintBlends.map((b) => ({ value: b, label: b[0].toUpperCase() + b.slice(1).replace("-", " ") }));
 
   return (
@@ -272,8 +308,25 @@ function LayersSection(props: PanelProps) {
       <div class="paint-layers" role="listbox" aria-label="Layers">
         <For each={topFirst()}>
           {(l) => (
-            <div class="paint-layer" classList={{ on: l.id === props.activeLayer, hidden: !l.visible }} role="option" aria-selected={l.id === props.activeLayer}
-              onClick={() => props.onActiveLayer(l.id)} onDblClick={() => props.canEdit && setRenaming(l.id)}>
+            <div class="paint-layer" role="option" aria-selected={l.id === props.activeLayer}
+              classList={{ on: l.id === props.activeLayer, hidden: !l.visible, "drop-above": drop()?.id === l.id && drop()!.where === "above",
+                "drop-below": drop()?.id === l.id && drop()!.where === "below" }}
+              onClick={() => props.onActiveLayer(l.id)} onDblClick={() => props.canEdit && setRenaming(l.id)}
+              onDragOver={(e) => {
+                const moving = dragging();
+                if (!moving || moving.id === l.id) return setDrop(null);
+                e.preventDefault();
+                const box = e.currentTarget.getBoundingClientRect();
+                setDrop({ id: l.id, where: e.clientY < box.top + box.height / 2 ? "above" : "below" });
+              }}
+              onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && drop()?.id === l.id && setDrop(null)}
+              onDrop={(e) => {
+                e.preventDefault();
+                const moving = dragging();
+                const at = drop();
+                setDrop(null);
+                if (moving && at) moveNextTo(moving, l, at.where);
+              }}>
               <button class="icon-button" title={l.visible ? "Hide" : "Show"} aria-label={l.visible ? "Hide" : "Show"} disabled={!props.canEdit}
                 onClick={(e) => { e.stopPropagation(); change(l, { visible: !l.visible }, l.visible ? "Hide layer" : "Show layer"); }}>
                 <Icon name={l.visible ? "visible" : "hidden"} size={14} />
@@ -289,6 +342,26 @@ function LayersSection(props: PanelProps) {
                 onClick={(e) => { e.stopPropagation(); change(l, { locked: !l.locked }, l.locked ? "Unlock layer" : "Lock layer"); }}>
                 <Icon name={l.locked ? "lock" : "unlock"} size={14} />
               </button>
+              <Show when={props.canEdit}>
+                <button class="icon-button paint-layer-grip" draggable={true} title="Drag to move the layer" aria-label="Move layer"
+                  onClick={(e) => e.stopPropagation()}
+                  onDragStart={(e) => {
+                    setDragging(l);
+                    e.dataTransfer!.effectAllowed = "move";
+                    e.dataTransfer!.setData("application/x-makework-paint-layer", String(l.id));
+                    const row = e.currentTarget.closest(".paint-layer") as HTMLElement | null;
+                    if (row) e.dataTransfer!.setDragImage(row, row.offsetWidth - 12, row.offsetHeight / 2);
+                  }}
+                  onDragEnd={() => { setDragging(null); setDrop(null); }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                    e.preventDefault();
+                    props.onActiveLayer(l.id);
+                    move(e.key === "ArrowUp" ? 1 : -1);
+                  }}>
+                  <Icon name="grip" size={12} />
+                </button>
+              </Show>
             </div>
           )}
         </For>

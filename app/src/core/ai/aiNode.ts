@@ -2,6 +2,7 @@
 // managing its models. The types mirror src/ainode/service.ts.
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { desktop, type AiNodeHostStatus } from "../desktop";
+import { ShownError } from "../../api/client";
 import { localFetch } from "../localFetch";
 import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
@@ -34,6 +35,38 @@ export interface AiNodeModel {
   error: string | null;
   fit: Fit | null;
 }
+// A checkpoint or LoRA for stable-diffusion.cpp, from Civitai.
+export interface AiNodeImageModel {
+  id: string;
+  kind: "checkpoint" | "lora";
+  name: string;
+  baseModel: string;
+  size: number;
+  trainedWords: string[];
+  adult: boolean;
+  source: { site: "civitai"; modelId: number; versionId: number } | { site: "huggingface"; repo: string; choice: string };
+  license?: string | null;
+}
+export type ImageSite = "civitai" | "huggingface";
+// An image model to download: from Civitai with its versions, or from Hugging Face with its quantizations (the best
+// here first), and how each would run on the AI Node.
+export interface ImageModelSummary {
+  site: ImageSite;
+  id: string;
+  name: string;
+  kind: "checkpoint" | "lora";
+  creator: string | null;
+  downloads: number;
+  likes: number;
+  image: string | null;
+  page: string;
+  license: string | null;
+  // `unsupported`: why a version doesn't run on the AI Node yet (no family, no fit).
+  // `best`: the one to take on the AI Node's computer, of a Hugging Face repo's quantizations.
+  // `size`: its own file; `download`: with the text encoders and VAE it needs that the AI Node doesn't have yet;
+  // `memory`: the graphics memory to run it on the card whole (0 when unknown).
+  versions: { id: string; name: string; baseModel: string; family: string | null; size: number; download: number; memory: number; adult: boolean; unsupported: string | null; fit: Fit | null; best?: boolean }[];
+}
 export interface AiNodeStatus {
   name: string;
   version: string;
@@ -45,6 +78,13 @@ export interface AiNodeStatus {
   hasHfToken: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
+  // Older AI Nodes leave out what's below, until "others".
+  sdcpp?: { build: string; backend: string } | null;
+  sdInstall?: AiNodeProgress | null;
+  sdState?: "loading" | "ready" | "failed" | "stopped";
+  sdError?: string | null;
+  images?: AiNodeImageModel[];
+  hasCivitaiKey?: boolean;
   // Ollama and LM Studio on the AI Node's computer, when they run: their models are offered as "<id>/<model>".
   others?: { id: string; label: string; url: string; models: string[] }[];
 }
@@ -65,10 +105,12 @@ async function call<T>(url: string, token: string | null, path: string, init: { 
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   }).catch(() => {
-    throw new Error(`Could not reach the AI Node at ${url}.`);
+    throw new ShownError(`Could not reach the AI Node at ${url}.`);
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.error?.message ?? `The AI Node answered ${response.status}.`);
+  // An AI Node older than the app doesn't know its newer calls.
+  if (response.status === 404 && data?.error?.message === "Not found.") throw new ShownError("This AI Node is older than the app: restart it to update.");
+  if (!response.ok) throw new ShownError(data?.error?.message ?? `The AI Node answered ${response.status}.`);
   return data as T;
 }
 
@@ -80,6 +122,15 @@ export function aiNodeApi(source: AiSource) {
     refreshHardware: () => go<AiNodeHardware>("/api/hardware", { method: "POST" }),
     installLlama: () => go("/api/llama/install", { method: "POST" }),
     setHfToken: (token: string) => go("/api/settings", { method: "POST", body: { hfToken: token } }),
+    setCivitaiKey: (key: string) => go("/api/settings", { method: "POST", body: { civitaiKey: key } }),
+    installSd: () => go("/api/sdcpp/install", { method: "POST" }),
+    removeSd: () => go("/api/sdcpp/remove", { method: "POST" }),
+    downloadImageModel: (model: ImageModelSummary, versionId: string) => go<{ id: string }>("/api/images", { method: "POST",
+      body: model.site === "civitai" ? { versionId: Number(versionId) } : { repo: model.id, choice: versionId } }),
+    searchImages: (query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[]) =>
+      go<ImageModelSummary[]>(`/api/images/search?q=${encodeURIComponent(query)}&sites=${sites.join(",")}${kind ? `&kind=${kind}` : ""}${adult ? "&adult=1" : ""}`),
+    recommendedImages: (adult: boolean, sites: ImageSite[]) => go<ImageModelSummary[]>(`/api/images/recommended?sites=${sites.join(",")}${adult ? "&adult=1" : ""}`),
+    removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
     stopAll: () => go("/api/models/stop-all", { method: "POST" }),

@@ -1,4 +1,5 @@
-import { createEffect, createSignal, type JSX } from "solid-js";
+import { Show, createEffect, createSignal, type JSX } from "solid-js";
+import { Icon } from "../../../theme/icons";
 import ColorPicker from "../../../ui/ColorPicker";
 import { toHex } from "./model";
 
@@ -18,6 +19,11 @@ export function NumberField(props: {
   decimals?: number;
   suffix?: string;
   scale?: number;    // shown value = value * scale (100 for percentages)
+  placeholder?: string;   // shown when the value is null, "Mixed" when left out
+  onClear?: () => void;   // emptying the field sets the value back to null
+  // A button joined to the field, such as one that sets its default back (disabled while the default is in use) or
+  // one that switches how the value is used (`pressed`).
+  button?: { label: string; icon: string; onClick: () => void; disabled?: boolean; pressed?: boolean };
 }) {
   const scale = () => props.scale ?? 1;
   const clamp = (v: number) => Math.min(props.max ?? Infinity, Math.max(props.min ?? -Infinity, v));
@@ -28,6 +34,10 @@ export function NumberField(props: {
 
   const commitText = () => {
     const parsed = Number(text().replace(/[^0-9.+\-eE]/g, ""));
+    if (text().trim() === "" && props.onClear) {
+      if (props.value !== null) props.onClear();
+      return setText(shown());
+    }
     if (text().trim() === "" || !Number.isFinite(parsed)) return setText(shown());
     const v = clamp(parsed / scale());
     if (v !== props.value) props.onCommit(v);
@@ -62,7 +72,7 @@ export function NumberField(props: {
   return (
     <label class="design-field" title={props.title}>
       <span class="design-field-label" onPointerDown={scrub}>{props.label}</span>
-      <input ref={input} class="design-field-input" value={text()} placeholder={props.value === null ? "Mixed" : ""}
+      <input ref={input} class="design-field-input" value={text()} placeholder={props.value === null ? props.placeholder ?? "Mixed" : ""}
         onInput={(e) => setText(e.currentTarget.value)}
         onChange={commitText}
         onKeyDown={(e) => {
@@ -75,6 +85,14 @@ export function NumberField(props: {
           }
         }} />
       {props.suffix && <span class="design-field-suffix">{props.suffix}</span>}
+      <Show when={props.button}>
+        {(button) => (
+          <button type="button" class="icon-button design-field-button" classList={{ on: !!button().pressed }} title={button().label} aria-label={button().label}
+            aria-pressed={button().pressed} disabled={button().disabled} onClick={(e) => { e.preventDefault(); button().onClick(); }}>
+            <Icon name={button().icon} size={12} />
+          </button>
+        )}
+      </Show>
     </label>
   );
 }

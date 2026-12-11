@@ -119,9 +119,13 @@ code, pre, kbd {
   font-family: var(--mw-font-code);
 }
 
-/* Code in running text: the code font is wider and taller than most UI fonts at one size, which crowds the words
-   around it and spaces its lines apart. */
+/* Code in running text, set in a small inset so it reads as a name to type: the code font is wider and taller than
+   most UI fonts at one size, which crowds the words around it and spaces its lines apart. */
 :is(p, li, span, label, td, dd, small, strong, em, a, h3, h4) > :is(code, kbd):not([class]) {
+  padding: 0.1em 0.35em;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  color: var(--mw-text);
   font-size: 0.88em;
   line-height: 1;
 }

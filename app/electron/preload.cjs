@@ -224,6 +224,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   aiNode: {
     local: () => ipcRenderer.invoke("ai-node:local"),
+    openModels: () => ipcRenderer.invoke("ai-node:open-models"),
     find: () => ipcRenderer.invoke("ai-node:find"),
     host: (on) => ipcRenderer.invoke("ai-node:host", !!on),
     hostStatus: () => ipcRenderer.invoke("ai-node:host-status"),
