@@ -80,6 +80,14 @@ on the user server while the other side is offline. Friends are mutual; messages
 recipient allows them. Only the main window runs them; a conversation popped out into a view window works through it
 (decision 0031).
 
+Messages are stored on each device, and the user server deletes a waiting message once one device picked it up. The
+account's own devices meet in a room of their own (`dm/devices.ts`, keys from the account's key paired with itself)
+while two of them are online: each sends the other its conversation list, a version of every stored message and the
+conversations it forgot, asks for the messages whose version differs, and pushes each message it stores or changes
+afterwards. Copies merge with a delete winning, then the newer edit, then reactions from either copy (a reaction
+taken back on one device while the other was offline comes back). A forgotten conversation is forgotten on the other
+devices too, unless a newer message came since.
+
 Messages can be scheduled (`messaging/scheduled.ts`, decision 0038). A scheduled private message is sealed at once and
 left on the user server with a `deliver_at` time (`POST /messages/scheduled`); the server holds it back from the
 recipient until then, and the sender can replace it or take it back (`/messages/scheduled/cancel`) before its time.

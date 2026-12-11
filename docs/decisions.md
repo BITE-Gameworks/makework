@@ -641,3 +641,12 @@ not in the log: the host could make the bot do anything anyway, and older apps n
 "members may use this" setting per MCP server and web (a setting per tool, and nothing for changes or reads); checking
 in every member's policy (the asker would have to be in the commit and trusted from the host, which proves nothing).
 
+
+## 0064 An account's devices sync private messages peer to peer
+
+Private messages lived only on the device that sent or picked them up: the user server deletes a waiting message once
+one device confirms it, so the account's other devices never saw it. Now the account's devices meet in a room of their
+own, found with keys only the account can make, and swap what the other is missing while two are online. Nothing new
+is kept on the user server and it needs no change. Rejected: the user server holding each message until every device
+confirmed it (it would have to know the account's devices, and messages would stay on it longer); both together (more
+to build for little gain while people mostly have their devices online at some point together).

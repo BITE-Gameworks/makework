@@ -274,7 +274,8 @@ state before it.
   a channel gets the others' state at once.
 - **Voice presence:** in memory and sent peer to peer (`p2p/voice.ts`); call media goes over the call room.
 - **Private messages** (`dm/`): a separate Trystero room per pair of accounts, sealed with keys from the two accounts'
-  ECDH, and left on the user server (`user-server/`) when the other side is offline.
+  ECDH, and left on the user server (`user-server/`) when the other side is offline. An account's devices sync their
+  history in a room of their own (`dm/devices.ts`).
 
 ## Limits and what comes next
 

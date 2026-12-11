@@ -3,7 +3,8 @@
 // app picks it up and confirms it, which deletes it there. Attached files never leave the sender's computer
 // until the recipient downloads them from it, while both are online.
 //
-// Conversations are kept per account on this device: the list in localStorage, the messages in IndexedDB.
+// Conversations are kept per account on this device: the list in localStorage, the messages in IndexedDB. The
+// account's devices bring each other up to date while two of them are online (dm/devices.ts).
 //
 // The main window runs all of this. A view window showing a conversation (decision 0031) opens no rooms and polls
 // nothing: it shows what this device stored and what the main window tells it, and asks the main window to act
@@ -31,6 +32,7 @@ import { playSound } from "../theme/sounds";
 import { applyRelations, changeFriend, mayMessage, relations, setAllowStrangers, takeRelations } from "./friends";
 import { pairKeys, seal, unseal, isSealed, type Attachment, type Change, type PairKeys, type Payload, type Sealed } from "./crypto";
 import { PairLink } from "./link";
+import { DeviceLink, type DeviceMessage, type DeviceSummary } from "./devices";
 import { askMain, windowLinkFor, type MainCalls, type MessageRef, type ToViews, type WindowLink } from "./windows";
 
 export type { Attachment };
@@ -82,6 +84,7 @@ const [blocked, setBlocked] = createSignal<string | null>(null);
 
 const keys = new Map<string, Promise<PairKeys>>();
 const links = new Map<string, PairLink>();
+let devices: DeviceLink<Conversation, DmMessage> | null = null;
 const connecting = new Map<string, Promise<PairLink>>();
 // Own attachments per conversation: what the other side may download from here.
 const shared = new Map<string, Set<string>>();
@@ -163,6 +166,7 @@ export function startMessages(): void {
     return;
   }
   me = { id: signed.id, signer: { id: signed.id, key: accountKey() }, agreementKey };
+  void openDevices(generation);
   const now = Date.now();
   state.conversations.filter((c) => now - c.lastAt < liveForMs).slice(0, maxLive).forEach((c) => void connect(c));
   void refreshProfiles();
@@ -179,6 +183,8 @@ export function stopMessages(reason?: string): void {
   window.removeEventListener("focus", onFocus);
   for (const link of links.values()) link.close();
   links.clear();
+  devices?.close();
+  devices = null;
   connecting.clear();
   me = null;
   setBlocked(reason ?? null);
@@ -305,6 +311,7 @@ async function applyChange(peer: string, from: string, at: number, change: Chang
   }
   await dbPut("messages", next, key);
   tellViews(next);
+  pushToDevices(next);
   if (state.messages[peer]) setState("messages", peer, (m) => m.id === change.of, reconcile(next));
   const c = conversation(peer);
   if (c && !("react" in change) && change.at >= c.lastAt) await refreshPreview(peer);
@@ -395,6 +402,7 @@ export async function deleteConversation(peer: string): Promise<void> {
   if (!me) return;
   closeConversationLink(peer);
   keys.delete(peer);
+  writeForgotten({ ...readForgotten(), [peer]: Date.now() });
   await dbDeleteRange("messages", prefixRange(`${me.id}:${peer}`));
   batch(() => {
     setState("conversations", (list) => list.filter((c) => c.id !== peer));
@@ -502,6 +510,139 @@ async function checkInbox(): Promise<void> {
   }
 }
 
+// The room of this account's own devices, which bring each other up to date (dm/devices.ts).
+async function openDevices(openedIn: number): Promise<void> {
+  const signed = me;
+  const { x, y } = account()?.publicKey ?? {};
+  if (!signed || !x || !y) return;
+  const own = await pairKeys(signed.agreementKey, signed.id, { id: signed.id, publicKey: { x, y } });
+  if (me !== signed || generation !== openedIn) return;
+  devices = new DeviceLink(own, { summary: deviceSummary, read: readForDevice, takeSummary: takeDeviceSummary, take: takeFromDevice });
+}
+
+function pushToDevices(message: DmMessage) {
+  if (devices && me) devices.push({ key: deviceKey(message), message: plain(message) });
+}
+
+async function deviceSummary(): Promise<DeviceSummary<Conversation>> {
+  const versions: Record<string, string> = {};
+  if (!me) return { conversations: [], versions, forgotten: {} };
+  for (const m of await dbGetRange<DmMessage>("messages", prefixRange(`${me.id}:`))) versions[deviceKey(m)] = versionOf(m);
+  return { conversations: plain(state.conversations), versions, forgotten: readForgotten() };
+}
+
+async function readForDevice(wanted: string[]): Promise<DeviceMessage<DmMessage>[]> {
+  const found: DeviceMessage<DmMessage>[] = [];
+  for (const key of wanted) {
+    if (!me) break;
+    const message = await dbGet<DmMessage>("messages", `${me.id}:${key}`);
+    if (message) found.push({ key, message });
+  }
+  return found;
+}
+
+// Conversations forgotten on another device are forgotten here too, unless a newer message came since; the other
+// device's conversations that are new here are added.
+async function takeDeviceSummary(summary: DeviceSummary<Conversation>): Promise<void> {
+  if (!me) return;
+  const forgotten = readForgotten();
+  for (const [peer, at] of Object.entries(summary.forgotten ?? {})) {
+    if (typeof at !== "number" || (forgotten[peer] ?? 0) >= at) continue;
+    const c = conversation(peer);
+    if (c && c.lastAt <= at) await deleteConversation(peer);
+    forgotten[peer] = at;
+  }
+  writeForgotten(forgotten);
+  const added = summary.conversations.filter((c) => isConversation(c) && c.id !== me?.id && !conversation(c.id) && (forgotten[c.id] ?? -1) < c.lastAt);
+  if (!added.length) return;
+  setState("conversations", (list) => [...list, ...added.map((c) => ({ ...c, unread: 0 }))].sort((a, b) => b.lastAt - a.lastAt));
+  saveList();
+}
+
+async function takeFromDevice(list: DeviceMessage<DmMessage>[]): Promise<void> {
+  const changed = new Set<string>();
+  for (const item of list) {
+    const m = item?.message;
+    if (!me || !isDmMessage(m) || m.peer === me.id || deviceKey(m) !== item.key) continue;
+    if ((readForgotten()[m.peer] ?? -1) >= m.at) continue;
+    if (!conversation(m.peer)) {
+      const found = await findAccount({ id: m.peer }).catch(() => null);
+      if (!found || conversation(m.peer)) continue;
+      addConversation(found);
+    }
+    const key = keyOf(m);
+    const stored = await dbGet<DmMessage>("messages", key);
+    const next = stored ? mergeCopies(stored, m) : copyFromDevice(m);
+    if (!next) continue;
+    await dbPut("messages", next, key);
+    tellViews(next);
+    if (next.mine) next.attachments.forEach((a) => sharedWith(next.peer).add(a.hash));
+    if (state.messages[next.peer]) {
+      if (stored) setState("messages", next.peer, (x) => x.id === next.id, reconcile(next));
+      else setState("messages", next.peer, produce((all) => {
+        if (all!.some((x) => x.id === next.id)) return;
+        all!.push(next);
+        all!.sort((a, b) => a.at - b.at);
+      }));
+    }
+    changed.add(next.peer);
+  }
+  for (const peer of changed) {
+    const newest = (await dbGetRange<DmMessage>("messages", prefixRange(`${me!.id}:${peer}`))).at(-1);
+    if (newest) updateConversation(peer, { lastAt: Math.max(conversation(peer)?.lastAt ?? 0, newest.at) });
+    await refreshPreview(peer);
+  }
+}
+
+// A message that came from another device and isn't here yet: one still being sent there waits like one left on
+// the user server.
+function copyFromDevice(m: DmMessage): DmMessage {
+  const status: MessageStatus = !m.mine ? "received" : m.status === "delivered" || m.status === "failed" ? m.status : "waiting";
+  return {
+    id: m.id, peer: m.peer, mine: m.mine, at: m.at, text: m.text, attachments: m.attachments, status,
+    ...(m.editedAt ? { editedAt: m.editedAt } : {}), ...(m.deleted ? { deleted: true } : {}), ...(m.reactions ? { reactions: m.reactions } : {}),
+  };
+}
+
+// Two devices' copies of one message: a delete wins, then the newer edit, and reactions on either. Null when this
+// copy already has everything.
+function mergeCopies(stored: DmMessage, other: DmMessage): DmMessage | null {
+  if (stored.deleted) return null;
+  if (other.deleted) return { ...stored, deleted: true, text: "", attachments: [], reactions: {} };
+  let next = stored;
+  if ((other.editedAt ?? 0) > (stored.editedAt ?? 0)) next = { ...next, text: other.text, editedAt: other.editedAt };
+  const reactions = { ...stored.reactions };
+  for (const [code, by] of Object.entries(other.reactions ?? {})) {
+    if (!Array.isArray(by)) continue;
+    const all = [...new Set([...(reactions[code] ?? []), ...by])];
+    if (all.length !== (reactions[code]?.length ?? 0)) reactions[code] = all;
+  }
+  if (reactionsText(reactions) !== reactionsText(stored.reactions)) next = { ...next, reactions };
+  if (stored.mine && stored.status !== "delivered" && other.status === "delivered") next = { ...next, status: "delivered", error: undefined };
+  return next === stored ? null : next;
+}
+
+const reactionsText = (reactions: DmMessage["reactions"]) =>
+  Object.entries(reactions ?? {}).filter(([, by]) => by.length).map(([code, by]) => `${code}=${[...by].sort().join(",")}`).sort().join(";");
+const versionOf = (m: DmMessage) => `${m.editedAt ?? 0}|${m.deleted ? 1 : 0}|${reactionsText(m.reactions)}`;
+// A message's key in this account's store, without the account: the same on every device of the account.
+const deviceKey = (m: MessageRef) => keyOf(m).slice(me!.id.length + 1);
+
+function isConversation(value: unknown): value is Conversation {
+  const c = value as Conversation;
+  return typeof c?.id === "string" && typeof c.username === "string" && typeof c.displayName === "string"
+    && typeof c.lastAt === "number" && typeof c.publicKey?.x === "string" && typeof c.publicKey?.y === "string";
+}
+
+function isDmMessage(value: unknown): value is DmMessage {
+  const m = value as DmMessage;
+  return typeof m?.id === "string" && typeof m.peer === "string" && typeof m.at === "number" && typeof m.mine === "boolean"
+    && typeof m.text === "string" && Array.isArray(m.attachments);
+}
+
+const readForgotten = () => (me ? readJson<Record<string, number>>(forgottenKey(me.id), {}) : {});
+const writeForgotten = (forgotten: Record<string, number>) => me && writeJson(forgottenKey(me.id), forgotten);
+
 // The room with this conversation's other side.
 function connect(c: Conversation): Promise<PairLink> {
   let link = connecting.get(c.id);
@@ -569,6 +710,11 @@ export function closeConversationLink(peer: string): void {
 }
 
 function addConversation(found: PublicAccount) {
+  const forgotten = readForgotten();
+  if (found.id in forgotten) {
+    delete forgotten[found.id];
+    writeForgotten(forgotten);
+  }
   setState("conversations", (list) => [
     { id: found.id, publicKey: found.publicKey, lastAt: Date.now(), lastText: "", unread: 0, ...profileOf(found) },
     ...list,
@@ -593,6 +739,7 @@ async function save(message: DmMessage) {
   const stored = { ...message, attachments: [...message.attachments] };
   await dbPut("messages", stored, keyOf(message));
   tellViews(stored);
+  pushToDevices(stored);
   if (!state.messages[message.peer]) return;
   setState("messages", message.peer, produce((list) => {
     if (!list || list.some((m) => m.id === message.id)) return;
@@ -634,6 +781,7 @@ function saveList() {
 }
 
 const listKey = (accountId: string) => `mw.conversations.${accountId}`;
+const forgottenKey = (accountId: string) => `mw.forgottenConversations.${accountId}`;
 const keyOf = (m: MessageRef) => `${me!.id}:${m.peer}:${String(m.at).padStart(15, "0")}:${m.id}`;
 const newId = () => base64url(crypto.getRandomValues(new Uint8Array(16)));
 const refOf = (m: MessageRef): MessageRef => ({ peer: m.peer, id: m.id, at: m.at });
