@@ -71,3 +71,10 @@ export function formatBytes(bytes: number): string {
   }
   return `${value < 9.95 && unit > 0 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
+
+// When a synced row was made: its created_at, else the time its id starts with (ids are milliseconds times 2048 plus
+// a random part), for rows written without one.
+export function rowTime(row: Readonly<Record<string, unknown>>): string {
+  if (row.created_at) return String(row.created_at);
+  return new Date(Math.floor(Number(row.id) / 2048)).toISOString();
+}
