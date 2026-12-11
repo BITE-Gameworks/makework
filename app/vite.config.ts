@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import type { Plugin } from "vite";
-import { weriftConsent } from "./vite.werift";
-import { builtinPackages } from "./vite.packages";
+import { weriftConsent } from "./vite.werift.ts";
+import { builtinPackages } from "./vite.packages.ts";
 
 // Plain .ts modules hold app state and start timers, listeners and subscriptions. Hot-swapping one leaves
 // the old copy running next to the new one, so changes to them reload the page instead.
