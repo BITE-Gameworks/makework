@@ -1302,10 +1302,8 @@ function History(props: { workspaceId: string }) {
       clearTimeout(timer);
     });
   }
-  const lines = createMemo(() => {
-    version();
-    return ledger ? workspaceHistory(props.workspaceId, ledger.log()) : [];
-  });
+  const [fullLog] = createResource(version, () => ledger?.fullLog() ?? []);
+  const lines = createMemo(() => workspaceHistory(props.workspaceId, fullLog.latest ?? []));
   const [person, setPerson] = createSignal<number | null>(null);
   const [kind, setKind] = createSignal<HistoryKind | null>(null);
   const [refusedOnly, setRefusedOnly] = createSignal(false);

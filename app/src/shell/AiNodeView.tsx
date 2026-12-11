@@ -264,7 +264,7 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
       <p class="hint">Empty: what's free when a model starts. Lower leaves room for other programs.</p>
       <div class="ai-node-field">
         <span>Stop models</span>
-        <Select label="Stop models" value={String(props.status.idleMinutes ?? 0)} options={idleChoices}
+        <Select label="Stop models" value={String(props.status.idleMinutes ?? 15)} options={idleChoices}
           onChange={(value) => void props.act(() => props.api.setMemory({ idleMinutes: Number(value) || null }))} />
       </div>
       <p class="hint">A stopped model starts again when asked for.</p>
@@ -332,6 +332,13 @@ export default function AiNodeView(props: { source: AiSource }) {
                   question="Remove llama.cpp from this AI Node? Running models stop; the models themselves stay."
                   onConfirm={() => { setRemovingLlama(false); void act(api.removeLlama); }} />
               </section>
+              <For each={s().others ?? []}>{(other) => (
+                <section class="ai-node-card mw-box mw-fade-in">
+                  <h3>{other.label}</h3>
+                  <p>Runs on this computer. Its models are offered as {other.id}/name.</p>
+                  <span class="hint">{other.models.length ? other.models.join(", ") : "No models in it yet."}</span>
+                </section>
+              )}</For>
             </div>
             <section class="ai-node-column">
               <h3>Models</h3>

@@ -86,7 +86,8 @@ function createContext(
   send: BotContext["send"],
   openLink: BotContext["openLink"] = () => false,
 ): BotContext {
-  return {
+  const context: BotContext = {
+    forMember: () => context,
     workspaceId: "w",
     aiJson: async () => { throw new Error("No AI here."); },
     bot: { id: 90, type: "reply", nickname: "Archibald", config },
@@ -123,6 +124,7 @@ function createContext(
     call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {}, onRemoved: () => {} },
     can: () => false,
   };
+  return context;
 }
 
 async function flush(): Promise<void> {

@@ -29,15 +29,15 @@ export const channelSkills: AgentSkill[] = [{
   name: "channels_create",
   description: `Creates a channel of a type (${Object.keys(channelTypeHints).join(", ")}) in a category. The category is made if it does not exist; empty means the first one.`,
   args: { name: "string", type: "string", category: "string" },
-  permissions: ["read:channels", "write:channels"],
+  permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
     const name = slug(String(args.name));
     const type = lower(args.type);
     if (!name) throw new Error("A channel needs a name.");
     if (!(type in channelTypeHints)) throw new Error(`There is no channel type '${args.type}'. Types: ${Object.keys(channelTypeHints).join(", ")}.`);
+    const existing = (await context.channels()).find((c) => c.name === name && c.type === type);
+    if (existing) return `#${name} already exists${existing.category ? ` in ${existing.category}` : ""}: use it.`;
     const category = await categoryFor(context, String(args.category));
-    const existing = (await context.channels()).some((c) => c.name === name && lower(c.category) === lower(category.name));
-    if (existing) return `#${name} already exists in ${category.name}.`;
     await context.write("channels").call("add-channel", { category_id: category.id, name, type });
     return `Created the ${type} channel #${name} in ${category.name}.`;
   },
@@ -45,7 +45,7 @@ export const channelSkills: AgentSkill[] = [{
   name: "channels_create_category",
   description: "Creates a category (a group of channels). Nothing happens if it exists.",
   args: { name: "string" },
-  permissions: ["read:channels", "write:channels"],
+  permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
     const name = String(args.name).trim();
     if (!name) throw new Error("A category needs a name.");
@@ -57,7 +57,7 @@ export const channelSkills: AgentSkill[] = [{
   name: "channels_rename",
   description: "Renames a channel.",
   args: { channel: "string", name: "string" },
-  permissions: ["read:channels", "write:channels"],
+  permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
     const from = slug(String(args.channel));
     const matches = (await context.channels()).filter((c) => c.name === from);

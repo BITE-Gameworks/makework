@@ -15,8 +15,10 @@ import "./WorkspaceSettings.css";
 import { botLog, runsHere } from "../core/bots";
 import { botTypes } from "../plugins/registry";
 import { botUsername, cleanBotUsername } from "../core/botName";
-import { botPermissionLabel, grantedPermissions } from "../core/botCommands";
+import { botPermissionLabel, declares, grantedPermissions } from "../core/botCommands";
 import { botConfig } from "../core/botConfig";
+import BotPermissions from "./BotPermissions";
+import { botPermissionGrants } from "../p2p/permissions";
 
 
 const channelsOf = (config: Record<string, unknown>, key: string): number[] => (Array.isArray(config[key]) ? (config[key] as unknown[]).map(Number) : []);
@@ -74,6 +76,20 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
   }));
   const [saved] = createResource(() => props.workspaceId, credentials);
   const credentialOptions = () => (saved() ?? []).map((row) => ({ value: String(row.id), label: String(row.name) }));
+  const [choices] = createResource(() => definition() && props.workspaceId,
+    () => definition()?.type.permissionChoices?.(props.workspaceId).catch(() => []) ?? []);
+  // Families ("mcp:*") show as their choices, and as any granted one that is no longer listed, so it can be taken back.
+  const permissionList = () => {
+    const declared = definition()?.type.permissions ?? [];
+    const listed = [
+      ...declared.filter((p) => !p.endsWith(":*")).map((permission) => ({ permission, label: botPermissionLabel(permission) })),
+      ...(choices() ?? []).filter((c) => declares(declared, c.permission)),
+    ];
+    const shown = new Set(listed.map((p) => p.permission));
+    const gone = grantedPermissions(config()).filter((p) => !shown.has(p) && declares(declared, p))
+      .map((permission) => ({ permission, label: `${botPermissionLabel(permission)} (no longer listed)` }));
+    return [...listed, ...gone];
+  };
   const save = () => props.run(async () => {
     await workspaceApi(props.workspaceId).plugin("bots").call("update", { id: props.row.id, config: JSON.stringify(config()) });
     await props.reload();
@@ -119,7 +135,14 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
       <Show when={definition()?.type.description}><p class="hint">{definition()!.type.description}</p></Show>
       <div class="bot-config">
         <For each={Object.entries(definition()?.type.settings ?? {})}>{([key, field]) =>
-          <Show when={key !== "channel"}><label class="account-field">
+          <>
+          <Show when={field.type === "bool"}>
+            <label class="bot-permission">
+              <input type="checkbox" checked={config()[key] === true} onChange={(e) => set(key, e.currentTarget.checked)} />
+              <span>{field.label}</span>
+            </label>
+          </Show>
+          <Show when={key !== "channel" && field.type !== "bool"}><label class="account-field">
             <span>{field.label}</span>
             <Show when={field.type === "channel"}>
               <Select label={field.label} options={[{ value: "", label: "Not set" }, ...channelOptions(field.channelType)]} value={String(config()[key] ?? "")}
@@ -146,7 +169,6 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               <span class="hint">{channelsOf(config(), key).length ? "Only the channels checked." : "Any channel the bot can see."}</span>
             </Show>
             <Show when={field.type !== "channel" && field.type !== "channels" && field.type !== "credential"}>
-            <Show when={field.type === "bool"} fallback={
               <Show when={field.type === "number"} fallback={
                 <Show when={field.suggest} fallback={
                   <input class="mw-input mw-box" type={field.secret ? "password" : "text"} placeholder={field.placeholder}
@@ -159,12 +181,9 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
                 <input class="mw-input mw-box" type="number" value={String(config()[key] ?? field.default ?? "")}
                   onInput={(e) => set(key, Number(e.currentTarget.value))} />
               </Show>
-            }>
-              <input type="checkbox" checked={config()[key] === true}
-                onChange={(e) => set(key, e.currentTarget.checked)} />
-            </Show>
             </Show>
           </label></Show>
+          </>
         }</For>
         <Show when={definition()?.type.settings?.channel}>
           <label class="account-field">
@@ -187,22 +206,10 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           }} />
         <span>Assignable: shows up when assigning tasks and issues</span>
       </label>
-      <Show when={(definition()?.type.permissions ?? []).length}>
-        <div class="bot-permissions">
-          <strong>Permissions</strong>
-          <For each={definition()!.type.permissions}>{(permission) =>
-            <label class="bot-permission">
-              <input type="checkbox" disabled={!can(props.workspaceId, "manage_bots")}
-                checked={grantedPermissions(config()).includes(permission)}
-                onChange={(e) => {
-                  const rest = grantedPermissions(config()).filter((p) => p !== permission);
-                  set("_permissions", e.currentTarget.checked ? [...rest, permission] : rest);
-                }} />
-              <span>{botPermissionLabel(permission)}</span>
-            </label>
-          }</For>
-          <span class="hint">Changes apply when you save the settings.</span>
-        </div>
+      <Show when={permissionList().length}>
+        <BotPermissions choices={permissionList()} granted={grantedPermissions(config())} disabled={!can(props.workspaceId, "manage_bots")}
+          lacking={(permission) => (botPermissionGrants[permission] ?? []).find((p) => !can(props.workspaceId, p)) ?? null}
+          onChange={(granted) => set("_permissions", granted)} />
       </Show>
       <Show when={grantedPermissions(config()).includes("memory")}>
         <BotMemory workspaceId={props.workspaceId} botId={Number(props.row.id)} />

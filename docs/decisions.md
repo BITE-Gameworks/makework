@@ -608,3 +608,36 @@ would only add a connection step; the token is kept only as a hash, and wrong co
 app on the same computer pairs without a code, from a file only its user can read. Rejected: the mesh pairing (a
 second way for every client to reach models, and nodes would need a mesh client for the AI Node); no pairing on the
 local network (anyone on a shared network could use the graphics card).
+
+## 0061 Agents use MCP servers the workspace lists, with a permission each
+
+Agents use MCP servers' tools as skills. The workspace keeps one list of servers, and a bot uses a server only with
+its permission `mcp:<name>`, so a member who manages bots decides which agent reaches which outside service, the same
+way as for channels. Keys are workspace credentials, so they are sealed to their holders and never synced in the clear.
+A local program is part of that list but runs only after the user of the computer that hosts the bot approved its
+command in a main-process dialog: otherwise a member who manages bots could run any command on another member's
+computer. Rejected: servers per bot (the same server set up again for every agent, keys included); local programs set
+up only on each device (members who manage bots could not see or grant them); MCP in core AI (tools are what agents
+do, not models).
+
+## 0062 Some bot permissions bring workspace permissions
+
+A bot's changes pass the same rules as a member's, so creating channels needed both its bot permission (Change
+channels and categories) and a role with Manage channels: the same thing set twice, in two places, and a bot that has
+the first and not the second fails without its card saying why. Now a bot permission can bring workspace permissions
+(`botPermissionGrants`): every member's app adds them to the bot's standing from its row in bots_bots, and only a
+member who holds them, or a leader that has them for its own helpers, may tick it. Older apps would refuse those
+bots' changes, so it is part of log version 14. Rejected: offering a role from the bot's card (still two concepts);
+dropping the bot permission for such actions (the setting would move to Roles, away from the bot).
+
+## 0063 A bot asked by a member works with only what both may do
+
+Bots act with their own permissions, so any member who could mention one could have it do what they can't: change
+channels, read channels hidden from them, or use the workspace's keys for the web and MCP servers. Now a task runs for
+the member who asked. Its changes must pass the workspace's rules as theirs too, checked by the host's ledger with the
+same policy, so every kind of change is covered without a list. Its reads are kept to their channels by the bot's API
+client, and outside tools need a new workspace permission, Use bots' outside tools. The check runs only on the host,
+not in the log: the host could make the bot do anything anyway, and older apps need nothing new. Rejected: a
+"members may use this" setting per MCP server and web (a setting per tool, and nothing for changes or reads); checking
+in every member's policy (the asker would have to be in the commit and trusted from the host, which proves nothing).
+

@@ -12,6 +12,8 @@ export interface GgufInfo {
   // Attention layers that keep the whole context; the others keep only `slidingWindow` tokens.
   fullLayers: number;
   slidingWindow: number | null;
+  // Sampling settings its maker put in it (general.sampling.*, from its generation_config.json when converted).
+  sampling?: { temperature?: number; topP?: number; topK?: number; minP?: number };
 }
 
 class NeedMore extends Error {}
@@ -106,6 +108,15 @@ function readMetadata(bytes: Uint8Array): Map<string, unknown> {
   return meta;
 }
 
+function embeddedSampling(meta: Map<string, unknown>): GgufInfo["sampling"] {
+  const keys = { temperature: "temp", topP: "top_p", topK: "top_k", minP: "min_p" } as const;
+  const found = Object.entries(keys).flatMap(([name, key]) => {
+    const value = meta.get(`general.sampling.${key}`);
+    return typeof value === "number" && Number.isFinite(value) ? [[name, value]] : [];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
+}
+
 function infoFrom(meta: Map<string, unknown>): GgufInfo {
   const arch = String(meta.get("general.architecture") ?? "");
   const num = (key: string) => {
@@ -135,6 +146,7 @@ function infoFrom(meta: Map<string, unknown>): GgufInfo {
     attentionLayers,
     fullLayers,
     slidingWindow,
+    sampling: embeddedSampling(meta),
   };
 }
 

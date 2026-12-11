@@ -45,6 +45,8 @@ export interface AiNodeStatus {
   hasHfToken: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
+  // Ollama and LM Studio on the AI Node's computer, when they run: their models are offered as "<id>/<model>".
+  others?: { id: string; label: string; url: string; models: string[] }[];
 }
 export interface HfModel { id: string; downloads: number; likes: number; gated: boolean; pipeline: string | null; license: string | null }
 // A model in a list, with the quantization that suits this AI Node's computer (an estimate until opened).

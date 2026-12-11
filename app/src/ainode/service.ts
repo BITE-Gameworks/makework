@@ -6,8 +6,12 @@ import { join, relative } from "node:path";
 import { readAiConfig, writeAiConfig, type AiNodeConfig, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
 import { cacheBytes, detectHardware, fitOf, type Fit, type Hardware, memoryNeed } from "./hardware";
+import { samplingFor } from "./families";
 import { download, fileUrl, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchModels, type HfChoice, type HfModel } from "./huggingface";
 import { foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
+
+// Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
+const defaultIdleMinutes = 15;
 
 export interface Progress { text: string; done: number; total: number | null; error: string | null }
 
@@ -155,7 +159,7 @@ export class AiNodeService {
   }
 
   private stopIdle(): void {
-    const minutes = this.config.idleMinutes;
+    const minutes = this.config.idleMinutes ?? defaultIdleMinutes;
     if (!minutes) return;
     for (const [id, run] of this.runs) {
       if (run.state !== "ready") continue;
@@ -183,8 +187,7 @@ export class AiNodeService {
         else delete c.graphicsBudget;
       }
       if (change.idleMinutes !== undefined) {
-        if (change.idleMinutes && change.idleMinutes > 0) c.idleMinutes = Math.round(change.idleMinutes);
-        else delete c.idleMinutes;
+        c.idleMinutes = change.idleMinutes && change.idleMinutes > 0 ? Math.round(change.idleMinutes) : 0;
       }
     });
   }
@@ -253,7 +256,7 @@ export class AiNodeService {
       }),
       hasHfToken: !!this.config.hfToken,
       graphicsBudget: this.config.graphicsBudget ?? null,
-      idleMinutes: this.config.idleMinutes ?? null,
+      idleMinutes: this.config.idleMinutes ?? defaultIdleMinutes,
     };
   }
 
@@ -434,7 +437,7 @@ export class AiNodeService {
     const modelsDir = join(this.dir, "models");
     const run = new LlamaRun(binary, {
       id, files: model.files.map((f) => join(modelsDir, f)), mmproj: model.mmproj ? join(modelsDir, model.mmproj) : null,
-      context: model.context, embeddings: model.embeddings, sampling: model.sampling, info: model.info, size: model.size,
+      context: model.context, embeddings: model.embeddings, sampling: samplingFor([model.sampling, model.info?.sampling], model.repo, model.info?.name), info: model.info, size: model.size,
     }, this.planned(), await freePort(), () => {});
     this.runs.set(id, run);
   }

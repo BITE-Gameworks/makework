@@ -6,7 +6,7 @@ import { defaultImageSide } from "./images";
 import type { LlmMessage, LlmReply } from "../core/llm";
 import { aiJson, aiSeesPictures, type AiTarget } from "../core/ai";
 import { channelTypeHints, isLookup } from "./skillKit";
-import { lockedAbilities, skillsFor } from "./skills";
+import { lockedAbilities, taskSkills } from "./skills";
 import { agentSource } from "./source";
 import { relevantNotes } from "./library";
 import { releaseAll } from "./locks";
@@ -14,18 +14,19 @@ import type { BotContext } from "../plugins/types";
 
 export const defaultMaxSteps = 12;
 
-type Step = { tool: string; args: Record<string, string | number> };
+type Step = { tool: string; args: Record<string, any> };
+type Usable = { name: string; description: string; args: Record<string, "string" | "number">; schema?: Record<string, unknown> };
 
 const failSkill = { name: "fail", description: "Ends your task because you can't do it with your tools. Say why, briefly.", args: { reason: "string" as const } };
 const replySkill = { name: "reply", description: "Answers the user and ends your turn. Use it for questions and when the work is done.", args: { text: "string" as const } };
 
-function schemaFor(skills: { name: string; args: Record<string, "string" | "number"> }[]) {
+function schemaFor(skills: Usable[]) {
   return {
     anyOf: skills.map((skill) => ({
       type: "object",
       properties: {
         tool: { const: skill.name },
-        args: {
+        args: skill.schema ?? {
           type: "object",
           properties: Object.fromEntries(Object.entries(skill.args).map(([key, type]) => [key, { type }])),
           required: Object.keys(skill.args),
@@ -66,6 +67,8 @@ export interface TaskOptions {
   tokenCap?: number;
   // Tool calls a task may take before it stops (the bot's setting, else the workspace default).
   maxSteps?: number;
+  // The member the task is for (who asked, or who asked the leader): the bot works with only what they may do.
+  forMember?: number;
 }
 
 export interface TaskResult { ok: boolean; text: string }
@@ -80,19 +83,21 @@ async function overview(context: BotContext): Promise<string> {
 }
 
 // Returns the final reply text (or why it stopped).
-export async function runTask(context: BotContext, options: TaskOptions): Promise<TaskResult> {
+export async function runTask(botContext: BotContext, options: TaskOptions): Promise<TaskResult> {
+  const context = options.forMember === undefined ? botContext : botContext.forMember(options.forMember);
   const sees = await aiSeesPictures(options.ai);
-  const skills = await skillsFor(context, sees);
+  const skills = await taskSkills(context, sees);
   const env = {
     ai: options.ai, imageSide: options.imageSide ?? defaultImageSide, channelId: options.channelId, threadId: options.threadId,
     askerId: options.askerId, seesPictures: sees,
   };
-  const usable: { name: string; description: string; args: Record<string, "string" | "number"> }[] = [...skills, replySkill, ...(options.role === "helper" ? [failSkill] : [])];
+  const usable: Usable[] = [...skills, replySkill, ...(options.role === "helper" ? [failSkill] : [])];
   const system = `${options.persona}\nYour name is ${context.bot.nickname}. You work in a team workspace with several people, `
     + `each chat message starts with the speaker's name.\nWorkspace channels: ${await overview(context)}\n`
     + `Write a channel as #name, a link to it is added for you. Choose the channel by what it holds: a text or other file goes in a files channel, `
     + `source code in a code channel, notes in docs. If you don't know where something is, search first. `
     + `Each turn you choose exactly one tool and its arguments. Only change things in the workspace when asked to. `
+    + `When no specific tool does what was asked, use the workspace's plugin API, which can do anything the app's screens do: api_plugins, then api_describe for a plugin's functions and tables, then api_call or api_read. `
     + `Do exactly what was asked. If none of your tools can do it, say so with reply and name what you can do instead; never do a different job that is merely close (for example arranging pictures when asked to change a design). `
     + `When you look at pictures, say what each one shows (not just how many there are). `
     + (options.role === "helper"
@@ -197,7 +202,7 @@ export async function runTask(context: BotContext, options: TaskOptions): Promis
         if (typeof result !== "string") for (const embed of result.embeds ?? []) if (!embeds.includes(embed)) embeds.push(embed);
         failures = 0;
         await context.log(`Result: ${text.replace(/\s+/g, " ")}`);
-        if (isLookup(skill.name)) lines.push(`Looked: ${skill.name.replaceAll("_", " ")} ${Object.values(value.args).join(" ").slice(0, 80)}`.trimEnd());
+        if (skill.lookup ?? isLookup(skill.name)) lines.push(`Looked: ${skill.name.replaceAll("_", " ")} ${Object.values(value.args).join(" ").slice(0, 80)}`.trimEnd());
         else {
           lines.push(text);
           changes++;
@@ -238,6 +243,6 @@ function forgetOldPictures(messages: LlmMessage[]) {
 async function lockedNote(context: BotContext): Promise<string> {
   const locked = await lockedAbilities(context);
   return locked.length
-    ? `Not allowed for you right now: ${locked.join("; ")}. If asked for one of these, say a member who manages bots can allow it in Workspace settings > Bots.\n`
+    ? `Not allowed for you right now: ${locked.join("; ")}. If asked for one of these, say so and who can allow it; never claim it is impossible.\n`
     : "";
 }

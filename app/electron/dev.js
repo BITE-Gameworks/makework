@@ -84,6 +84,18 @@ function start() {
   forward(child.stderr, process.stderr);
   child.on("exit", async (code) => {
     if (restarting) return;
+    // main.js asks to run through XWayland (graphics memory left to AI on Wayland, electron/background.js).
+    if (code === 75) {
+      args.push("--ozone-platform=x11");
+      start();
+      return;
+    }
+    // Restart asked from the app's settings.
+    if (code === 76) {
+      args.splice(0, args.length, ...args.filter((arg) => arg !== "--ozone-platform=x11"));
+      start();
+      return;
+    }
     await server.close();
     process.exit(code ?? 0);
   });

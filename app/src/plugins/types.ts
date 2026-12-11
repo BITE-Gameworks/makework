@@ -488,13 +488,20 @@ export interface AgentSkill {
   description: string;
   // Property name -> JSON schema type, all required.
   args: Record<string, "string" | "number">;
+  // A full JSON schema for the arguments instead (an MCP tool's); `args` then only names them for the prompt.
+  schema?: Record<string, unknown>;
+  // It only looks: its result is not echoed in the status note. By default told by its name (agents/skillKit.ts isLookup).
+  lookup?: boolean;
   // Bot permissions it needs, for example "read:docs" and "write:docs".
   permissions: string[];
+  // Workspace permissions the bot's own roles must hold for the change to pass the workspace's rules, as for any
+  // member ("manage_channels"). Without them the skill isn't offered, and the bot says who can give them.
+  roles?: string[];
   // The channel type this skill works in; it is only offered when the workspace has one.
   channelType?: string;
   // It shows the model pictures: only offered to models that see them.
   sees?: boolean;
-  run(context: BotContext, args: Record<string, string | number>, env: SkillEnv): Promise<SkillResult>;
+  run(context: BotContext, args: Record<string, any>, env: SkillEnv): Promise<SkillResult>;
 }
 
 export interface AgentItem {
@@ -574,8 +581,9 @@ export type PluginSetting = {
 //   presence       see who is online
 //   web            search the web and read public pages (desktop app only)
 //   voice          join a voice channel as a member of the call and send sound and picture there
+//   mcp:<name>     use the tools of the workspace's MCP server of that name
 // Reading and writing chat in the channels it can see, and sending messages, need no permission.
-export type BotPermission = `read:${string}` | `write:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
+export type BotPermission = `read:${string}` | `write:${string}` | `mcp:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
 
 export interface BotAttachment { name: string; mime: string; url: string; thumb: string | null }
 export interface BotMessage { id: number; channelId: number; threadId: number | null; authorId: number; body: string; createdAt: string; attachments?: BotAttachment[] }
@@ -683,8 +691,14 @@ export interface BotContext {
   readonly createBot: (type: string, nickname: string, config: Record<string, unknown>) => Promise<number>;
   // Renames one of the bots this bot created (name and member profile). Needs spawn.
   readonly renameBot: (botUserId: number, nickname: string) => Promise<void>;
-  // Whether the admin gave the bot this permission.
+  // Whether the admin gave the bot this permission (and, in a context for a member, whether they may use it).
   readonly granted: (permission: string) => boolean;
+  // Why a permission the bot has can't be used now, in a context for a member; null when nothing stops it.
+  readonly whyNot?: (permission: string) => string | null;
+  // The same bot working for a member who asked it something: it sees only the channels both see, every change
+  // must pass the workspace's rules as that member's too, and the web and MCP servers need their Use bots' outside
+  // tools. Jobs nobody asked for (indexing, moderation) use the bot's own context.
+  readonly forMember: (userId: number) => BotContext;
   // The secret a "credential" setting points to, when this device's account holds it (see core/credentials.ts).
   readonly secret: (setting: string) => Promise<string | null>;
   // Needs memory; throws without it.
@@ -729,7 +743,10 @@ export interface BotType {
   }>;
   // Settings a new bot of this type starts with.
   defaultConfig?: () => Record<string, unknown>;
+  // A permission ending in ":*" stands for every permission with that start ("mcp:*"); `permissionChoices` lists the
+  // ones there are, for the bot's card.
   permissions?: BotPermission[];
+  permissionChoices?: (workspaceId: string) => Promise<{ permission: string; label: string }[]>;
   // Typed after an @mention of the bot: "@bot /name args". A bare mention answers with these as buttons.
   commands?: Record<string, BotCommand>;
   // Free text after an @mention that is not a command. The reply is sent like a command's.

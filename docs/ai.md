@@ -20,9 +20,9 @@ Step 2 is built too: nodes that offer AI (below). So is step 3, the AI Node for 
 on Linux with CUDA: the app runs its own AI Node, installs llama.cpp, downloads models, and agents answer through it.
 Not tried: the Windows and macOS packs, Vulkan and Metal builds, and an AI Node on another computer over `--lan`.
 
-Not built from step 3: the table of our own for model families' settings, and Ollama or LM Studio through the AI Node
-(add them as sources directly instead). Publishing the packs (release workflow, download page) is still to do. Next
-is step 4, images, when it is asked for.
+Step 3 also has its table of model families' sampling settings and offers Ollama and LM Studio through the AI Node
+(both below). Publishing the packs (release workflow, download page) is still to do. Next is step 4, images, when it
+is asked for.
 
 ## Turning AI on
 
@@ -136,6 +136,15 @@ too) and while Use AI features is on. It uses the same data folder as the separa
 models; when one started by hand already runs, the app uses that one and starts none. Once it runs it is added as one
 of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
 
+**The app's graphics memory** (under it) leaves the card to models from the next start (`electron/background.js`).
+**None** draws without the graphics card; on an NVIDIA card under Wayland the app otherwise holds about 300 MiB at 4K,
+a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile budget flickered). On Wayland the
+frameless window never appears without the card, so the app starts again through XWayland (`--ozone-platform=x11`,
+`app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a screen in HDR mode (KWin treats
+XWayland windows differently), which the setting says. **Restart now** (`app:restart`, also under the Graphics choice)
+quits as usual and starts again (`dev.js`: exit code 76). **Automatic**, the default, is None while the app runs its own
+AI Node.
+
 To the app and to nodes it is an OpenAI-compatible server at its address, with a token as the key: everything
 else (spreading the work, roles, nodes passing it on) works as for any source. Its own routes under `/api/` manage
 it, with the same token.
@@ -176,7 +185,7 @@ hardware acceleration frees its share. Three controls manage it:
 - **Plan models for** a number of GB: fits, recommendations, the default context and the layers put on the card use
   that amount (less what running models take) instead of what's free when a model starts. Higher, for when other
   programs will be closed; lower, to leave the rest to them. Empty means what's free.
-- **Stop models** after 5 to 60 minutes unused, freeing their memory. `/v1/models` lists stopped models too, and a
+- **Stop models** after 5 to 60 minutes unused (15 by default, or never), freeing their memory. `/v1/models` lists stopped models too, and a
   request for one starts it and waits until it's loaded. Its `/props` answers with its context size before it runs.
 - **Stop all models**.
 
@@ -209,7 +218,12 @@ on from where it was. Models in parts and the vision projector (`mmproj`) come a
 the AI Node) opens gated models. Each model runs as its own `llama-server` on localhost with:
 
 - the chat template inside the GGUF (`--jinja`), the vision projector when there is one;
-- the sampling defaults of the model's `generation_config.json` (or its base model's);
+- sampling settings, each from the first that has it: the model's `generation_config.json` (or its base model's),
+  its GGUF header (`general.sampling.*`, which llama.cpp's converter fills from that file), then its family in our
+  own table (`ainode/families.ts`: Qwen3 to Qwen4, Gemma 3 and 4, DeepSeek V4, Mistral Small 4, from the makers'
+  Hugging Face cards, thinking mode where there is one), found by its repository or the name in its GGUF header.
+  Families whose cards give none (gpt-oss, Qwen3 Coder) get none from the table. Models already downloaded get the
+  table's settings the next time they start;
 - 32k or 16k context, the larger when it fits on the graphics card, never under 16k when the model takes that much
   (agents send their instructions and tools with every request, several thousand tokens: a smaller card puts fewer
   layers on it instead); changed per model;
@@ -220,6 +234,14 @@ the AI Node) opens gated models. Each model runs as its own `llama-server` on lo
 
 Models start from its page, with the AI Node when **Start with the AI Node** is on, or when a request asks for one. A request a client stops (it
 closes the connection) stops on the model's server too.
+
+### Other servers
+
+When Ollama (its port from `OLLAMA_HOST`, else 11434) or LM Studio (port 1234) runs on the AI Node's computer, the AI
+Node offers their models too, as `ollama/<model>` and `lmstudio/<model>` in `/v1/models` (`ainode/others.ts`, looked
+at again every 15 seconds). Requests for them go to that server with the model's own name, so paired devices and nodes
+reach them with the AI Node's token and nothing else to set up. Its page lists them, each with its models. They are
+run and set up in their own app: context size included (Ollama's default is small for agents).
 
 ### Image models
 

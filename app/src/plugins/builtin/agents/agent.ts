@@ -11,6 +11,8 @@ import { stepsDefaultKey, workspaceDefault } from "./settings";
 import { textOf, type LlmMessage } from "../../../core/llm";
 import { aiContextSize, aiDescribe, aiModelNames, type AiTarget } from "../../../core/ai";
 import type { BotContext, BotMessage, BotType } from "../../types";
+import { mcpPermission, workspaceMcpServers } from "../../../agents/mcp";
+import { workspaceApi } from "../../../core/workspaces";
 
 const historyLines = 12;
 const replyTokens = 400;
@@ -35,6 +37,13 @@ export const aiOf = (context: BotContext): AiTarget =>
   ({ workspaceId: context.workspaceId, model: String(context.bot.config.model ?? ""), role: "smart" });
 
 export const suggestModels = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) => aiModelNames(workspaceId);
+
+// One permission per MCP server the workspace lists (Workspace settings > Plugins).
+export async function mcpPermissionChoices(workspaceId: string) {
+  return (await workspaceMcpServers(workspaceApi(workspaceId).plugin("bots"))).map((server) => ({
+    permission: mcpPermission(server.name), label: `Use the tools of the MCP server ${server.name}`,
+  }));
+}
 
 type Usage = { requests: number; promptTokens: number; completionTokens: number; ms: number; lastTokens: number; lastSpeed: number | null };
 const usage = new Map<number, Usage>();
@@ -132,8 +141,9 @@ export const agent: BotType = {
     "memory",
     ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "paint", "browser"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
     "read:git", "write:git", "read:channels", "write:channels", "web",
-    "write:chat",
+    "write:chat", "mcp:*",
   ],
+  permissionChoices: mcpPermissionChoices,
   isBusy: isWorking,
   stop: stopJob,
   settings: {
@@ -242,6 +252,7 @@ export const agent: BotType = {
       askerId: message.authorId, request: plain(context, text), history, images: await attachedImages(context, message),
       imageSide: Number(context.bot.config.imageSize) || defaultImageSide, channelId: message.channelId, threadId: message.threadId,
       onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
+      forMember: message.authorId,
     });
     return null;
   },
@@ -254,6 +265,7 @@ export const agent: BotType = {
         request: task.instruction, history: [], channelId: task.channelId, threadId: task.threadId, role: "helper", leader: task.leader, parentJob: task.parent,
         imageSide: Number(context.bot.config.imageSize) || undefined,
         onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
+        forMember: task.parent?.asker,
       });
       return { ok: result.ok, report: result.text };
     });

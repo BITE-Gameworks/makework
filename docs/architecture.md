@@ -41,6 +41,16 @@ up to 12 members connect to each other; more than that form a grid of rooms (see
   at 256, 1,024 and 4,096 apart, then every 16,384th. Rows are replaced on change, never edited in place, so a
   checkpoint is a copy of each table's map. Late commits arriving within 20 ms replay once, and only rows the
   replayed commits touch are compared for change events.
+- **Old history stays on disk.** With a store that keeps its own copies (IndexedDB, a folder, the node's files),
+  commits before the newest checkpoint at least 4,096 commits back keep only their order, hash, signature, author
+  and action in memory; their ops are dropped once every local commit is stored. A late commit landing there, a
+  snapshot, a re-registered plugin or a peer missing old commits reads them back from the store (`hydrate`,
+  `inFull`); the history view, undo and snapshot archives use `fullLog()`. Repeated strings and keys are shared.
+  The full log was most of the page's memory (88 of 186 MB with three workspaces).
+- **Low memory** (Settings > Application, `core/lowMemory.ts`, `core/serverless.ts`): workspaces not on screen
+  close after 2 minutes to catch up (10 after they were last shown) unless this device is in their call or runs
+  their bots, and open again every 30 minutes to catch up; messages since they closed light up their channels
+  (`countMessagesSince` in `chat/mentions.ts`). Showing one opens it at once.
 - **Storage.** The app keeps commits in IndexedDB (or `.makework/commits/*.jsonl` in a workspace folder); the node keeps
   them in `servers/<id>/commits.jsonl`.
 - **Policy.** `p2p/policy.ts` has a rule per plugin table: roles and permissions (`p2p/permissions.ts`), channel

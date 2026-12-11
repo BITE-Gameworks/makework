@@ -617,7 +617,7 @@ describe("admission", () => {
     const m = await open(workspaceId, await signer());
     const copy = async (from: { ledger: Ledger }, to: { ledger: Ledger }) => {
       await from.ledger.flush();
-      await to.ledger.receive(from.ledger.missing(to.ledger.vector()));
+      await to.ledger.receive((await from.ledger.missing(to.ledger.vector())));
     };
     await copy(host, m);
     await m.api.plugin("members").call("set-profile", { display_name: name, color: "" });

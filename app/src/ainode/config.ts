@@ -42,7 +42,7 @@ export interface AiNodeConfig {
   hfToken?: string;
   // Graphics memory to plan models for, in bytes, instead of what's free when one starts.
   graphicsBudget?: number;
-  // Running models unused this long stop, freeing their memory; a request starts them again.
+  // Running models unused this long stop, freeing their memory; a request starts them again. Missing: 15; 0: never.
   idleMinutes?: number;
   llama?: LlamaInstall;
   models: InstalledModel[];

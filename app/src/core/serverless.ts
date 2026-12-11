@@ -1,8 +1,8 @@
 // The serverless workspaces this account is in, connected to the rest of the app like any other workspace. Their invite
 // codes are also kept in the account's vault on the user server (core/vault.ts), so the account's other computers
 // join them too; only the codes, the data comes from the members as usual.
-import { watchMessages } from "../plugins/builtin/chat/mentions";
-import { createSignal } from "solid-js";
+import { countMessagesSince, watchMessages } from "../plugins/builtin/chat/mentions";
+import { createEffect, createRoot, createSignal } from "solid-js";
 import type { HistoryNotice, Ledger } from "../p2p/ledger";
 import { userNumberOf } from "../p2p/log";
 import {
@@ -28,7 +28,9 @@ import { forgetNodes, loadNodes } from "./nodes";
 import { isPopout } from "./popout";
 import { forgetRoles, loadRoles } from "./roles";
 import { closeTabs, current, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
-import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, suspendWorkspace } from "./workspaces";
+import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, sleepWorkspace, suspendWorkspace } from "./workspaces";
+import { lowMemory } from "./lowMemory";
+import { runsBots } from "./bots";
 import { applyWorkspaceCommitAgain } from "./workspaceHistoryActions";
 import { showOverlay, workspacePage } from "./ui";
 
@@ -49,6 +51,7 @@ export function attach(server: OpenWorkspace) {
   historyNoticeStops.get(id)?.();
   historyNoticeStops.set(id, server.ledger.subscribeNotices((notices) => showHistoryNotices(id, notices)));
   open.set(id, server);
+  awakeUntil.set(id, Date.now() + catchUpMs);
   setVersion((v) => v + 1);
   server.onRemoved((why) => void removedFrom(id, why).catch((e) => console.warn(`Leaving ${id} after the removal failed:`, e)));
   server.onSecretChange(() => recordSecret(server.entry));
@@ -136,7 +139,61 @@ export async function startServerless(): Promise<string[]> {
   listSynced = syncServerList();
   void listSynced.finally(() => setListLoading(false));
   watchServerList();
+  if (!isPopout()) keepMemoryLow();
   return [...open.keys()];
+}
+
+// Low memory (core/lowMemory.ts): a workspace is closed once it has had `catchUpMs` to find its members and catch up,
+// or `leftMs` after it was last on screen, unless this device is in its call or runs its bots. Asleep ones open again
+// every `checkEveryMs` to catch up, which lights up channels with messages that came meanwhile; showing one opens it
+// at once. A closed workspace keeps its place, name and channels; its members see this device as offline.
+const catchUpMs = 2 * 60_000;
+const leftMs = 10 * 60_000;
+const checkEveryMs = 30 * 60_000;
+const awakeUntil = new Map<string, number>();
+const asleep = new Map<string, { entry: WorkspaceEntry; since: number; next: number }>();
+let keepingMemoryLow = false;
+
+function keepMemoryLow(): void {
+  if (keepingMemoryLow) return;
+  keepingMemoryLow = true;
+  const inUse = (id: string) => current()?.workspaceId === id || call()?.workspaceId === id || runsBots(id);
+  setInterval(() => {
+    const now = Date.now();
+    if (!lowMemory()) {
+      for (const id of [...asleep.keys()]) void wake(id);
+      return;
+    }
+    for (const id of [...open.keys()]) {
+      if (inUse(id)) awakeUntil.set(id, now + leftMs);
+      else if (now >= (awakeUntil.get(id) ?? 0)) void putToSleep(id);
+    }
+    for (const [id, { next }] of asleep) if (now >= next) void wake(id);
+  }, 30_000);
+  createRoot(() => createEffect(() => {
+    const id = current()?.workspaceId;
+    if (id && asleep.has(id)) void wake(id);
+  }));
+}
+
+async function putToSleep(id: string): Promise<void> {
+  const server = open.get(id);
+  if (!server) return;
+  asleep.set(id, { entry: server.entry, since: Date.now(), next: Date.now() + checkEveryMs });
+  awakeUntil.delete(id);
+  stopHistoryNotices(id);
+  open.delete(id);
+  sleepWorkspace(id);
+  setVersion((v) => v + 1);
+  await server.close().catch((e) => console.warn(`Workspace ${id} didn't close cleanly:`, e));
+}
+
+async function wake(id: string): Promise<void> {
+  const sleeping = asleep.get(id);
+  if (!sleeping) return;
+  asleep.delete(id);
+  countMessagesSince(id, sleeping.since);
+  if (!(await reopen(id, sleeping.entry))) asleep.set(id, { ...sleeping, next: Date.now() + 60_000 });
 }
 
 let listSynced: Promise<SavedServer[] | null> = Promise.resolve(null);

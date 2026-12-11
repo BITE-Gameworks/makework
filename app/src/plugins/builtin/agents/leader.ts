@@ -1,6 +1,6 @@
 import { dispatch } from "../../../agents/dispatch";
 import { aiComplete, aiContextSize, aiJson, aiSeesPictures } from "../../../core/ai";
-import { skillsFor } from "../../../agents/skills";
+import { taskSkills } from "../../../agents/skills";
 import { withLinks } from "../../../agents/links";
 import { runTask } from "../../../agents/loop";
 import { leaderLook, superAiName } from "../bots/identity";
@@ -9,6 +9,8 @@ import { beginJob, JobEnded, type Job } from "../../../agents/jobs";
 import { agent, attachedImages, defaultPersona, fit, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
 import { beginWork, endWork } from "../../../agents/work";
 import { botParent } from "../../../core/botConfig";
+import { grantedPermissions } from "../../../core/botCommands";
+import { mcpPermissionPrefix } from "../../../agents/mcp";
 
 const maxHelpers = 4;
 const maxTasks = 6;
@@ -81,6 +83,7 @@ export const leader: BotType = {
   label: "Agent leader",
   description: "Splits a request into tasks, shows the plan for approval, powers on helper agents to do them, then reviews their work and answers.",
   permissions: [...agent.permissions!, "spawn"],
+  permissionChoices: agent.permissionChoices,
   isBusy: agent.isBusy,
   stop: agent.stop,
   settings: {
@@ -90,7 +93,8 @@ export const leader: BotType = {
     approve: { label: "Ask before starting helpers", type: "bool", default: true },
   },
   commands: leaderCommands,
-  async mention(context, message, text) {
+  async mention(botContext, message, text) {
+    const context = botContext.forMember(message.authorId);
     const answer = plainAnswer(text);
     const pending = answer && waiting.get(waitKey(context.bot.id, message.channelId));
     if (answer && pending) return answerPlan(() => ({ kind: answer }))(context, { message, args: text, words: [], mentioned: [] }) as null | string | Promise<null | string>;
@@ -116,7 +120,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   const channels = (await context.channels()).slice(0, 40).map((c) => `#${c.name} (${c.type})`).join(", ");
   const onUsage = (reply: Parameters<typeof record>[1]) => { record(context.bot.id, reply); job.add(reply.promptTokens + reply.completionTokens); };
   const sees = await aiSeesPictures(ai);
-  const tools = (await skillsFor(context, sees)).map((s) => `${s.name}: ${s.description}`).join("\n");
+  const tools = (await taskSkills(context, sees)).map((s) => `${s.name}: ${s.description}`).join("\n");
   const wantsHelpers = /\b(sub-?agents?|helpers?|delegate|spin up|your team|assistants?)\b/i;
   const plan = async (request: string) => {
     const planned = await aiJson<Plan>(ai, [
@@ -144,7 +148,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   // Helpers are for work in several places: tasks in one channel are one person's job.
   const worthHelpers = () => tasks.length >= minimum() && (wantsHelpers.test(request) || new Set(tasks.map((t) => t.channel.trim().toLowerCase().replace(/^#/, ''))).size >= 2);
   const common = {
-    ai, persona: String(context.bot.config.persona || defaultPersona), asker, askerId: message.authorId,
+    ai, persona: String(context.bot.config.persona || defaultPersona), asker, askerId: message.authorId, forMember: message.authorId,
     channelId: message.channelId, threadId: message.threadId, onUsage: (reply: Parameters<typeof record>[1]) => record(context.bot.id, reply), job, maxSteps: await stepLimitOf(context),
   };
   const single = async () => {
@@ -192,7 +196,10 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   const helperIds = rows.map((row) => Number(row.user_id));
   beginWork(context.bot.id, message.authorId, [context.bot.id, ...helperIds]);
   // Helpers kept from earlier jobs take their model from the leader's helper settings (else its own) and its permissions (they are off, so this is safe).
-  const wantedPermissions = (agent.permissions ?? []).filter((p) => p !== "spawn" && context.granted(p));
+  const wantedPermissions = [
+    ...(agent.permissions ?? []).filter((p) => p !== "spawn" && context.granted(p)),
+    ...grantedPermissions(context.bot.config).filter((p) => p.startsWith(mcpPermissionPrefix) && context.granted(p)),
+  ];
   for (const [i, row] of rows.entries()) {
     if (String(row.nickname) !== assistantName(context.bot.nickname, i)) await context.renameBot(Number(row.user_id), assistantName(context.bot.nickname, i));
     let config: Record<string, unknown> = {};

@@ -50,6 +50,8 @@ export interface DesktopBridge {
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
   onUpdateProgress?(handler: (value: number) => void): () => void;
+  // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
+  restart?(): Promise<void>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
   takeLastCrash?(): Promise<{ reason: string; exitCode: number; version: string; at: string } | null>;
   // The app is about to quit (core/farewell.ts): the main window leaves its call and says bye, then answers
@@ -113,7 +115,7 @@ export interface DesktopBridge {
   // Closing to the tray, starting with the computer (installed builds only: `startupAvailable`) and the graphics card.
   background?: {
     get(): Promise<BackgroundSettings>;
-    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu">>): Promise<BackgroundSettings>;
+    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics">>): Promise<BackgroundSettings>;
   };
   // Whether the computer runs on battery, from the system's power source (core/power.ts). `noteBattery`: the page saw
   // a battery (below full charge), for the "auto" graphics choice. Undefined in older desktop builds.
@@ -308,6 +310,18 @@ export interface DesktopBridge {
       Promise<{ status: number; type: string; body: string }>;
     stop(id: string): Promise<void>;
   };
+  // MCP servers for agents (electron/mcp.js): programs this computer runs after its user approved the command, and
+  // requests to remote ones, which need no CORS headers from here.
+  mcp?: {
+    start(id: string, workspaceId: string, name: string, command: string, env: Record<string, string>): Promise<void>;
+    write(id: string, line: string): void;
+    stop(id: string): void;
+    onMessage(handler: (id: string, line: string) => void): () => void;
+    onExit(handler: (id: string, reason: string, stderr: string) => void): () => void;
+    fetch(id: string, address: string, init?: { method?: string; headers?: Record<string, string>; body?: string }):
+      Promise<{ status: number; type: string; session: string; body: string }>;
+    stopFetch(id: string): Promise<void>;
+  };
   // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
@@ -453,7 +467,13 @@ export interface BackgroundSettings {
   // (Chromium picks its card when it starts). Missing in older desktop builds.
   gpu?: GpuChoice;
   gpuRestart?: boolean;
+  // How much graphics memory the app leaves to AI on this computer (electron/background.js), and whether the choice
+  // as saved needs a restart. Missing in older desktop builds.
+  aiGraphics?: AiGraphicsChoice;
+  aiGraphicsRestart?: boolean;
 }
+
+export type AiGraphicsChoice = "auto" | "normal" | "none";
 
 // "auto": the integrated GPU on a computer with a battery (a laptop), else the system's choice.
 export type GpuChoice = "auto" | "integrated" | "discrete";

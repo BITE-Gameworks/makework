@@ -53,25 +53,51 @@ export function detailedMessage(error: unknown): string {
 
 type Args = Record<string, ApiValue>;
 
+// A bot working for a member sees only the channels that member sees: requests naming another channel are refused,
+// and rows of other channels are left out of answers.
+export type ChannelScreen = (channelId: number) => boolean;
+
+const hiddenChannelError = "The member who asked can't see that channel.";
+
+function namedChannels(request: Omit<ApiRequest, "requestId">): number[] {
+  return [request.args, request.where, request.values].flatMap((part) => (part && part.channel_id != null ? [Number(part.channel_id)] : []));
+}
+
+function screened(data: unknown, visible: ChannelScreen): unknown {
+  const keep = (row: unknown) => !(row && typeof row === "object" && "channel_id" in row && (row as { channel_id: unknown }).channel_id != null
+    && !visible(Number((row as { channel_id: unknown }).channel_id)));
+  if (Array.isArray(data)) return data.filter(keep).map((row) => screened(row, visible));
+  if (data && typeof data === "object")
+    return Object.fromEntries(Object.entries(data).map(([key, value]) =>
+      [key, Array.isArray(value) ? screened(value, visible) : value && typeof value === "object" && !keep(value) ? null : value]));
+  return data;
+}
+
 // The typed client for one workspace connection.
 export class ApiClient {
   private nextRequestId = 1;
   private describeCache: Promise<PluginInfo[]> | undefined;
 
-  constructor(private readonly transport: Transport, private readonly actingAs?: number) {}
+  constructor(private readonly transport: Transport, private readonly actingAs?: number,
+    private readonly forMember?: { id: number; visible: ChannelScreen }) {}
 
-  // The same connection, with every request made as a bot the signed-in member hosts.
-  forBot(botUserId: number): ApiClient {
-    return new ApiClient(this.transport, botUserId);
+  // The same connection, with every request made as a bot the signed-in member hosts. With `forMember`, for that
+  // member: its changes must pass the workspace's rules as theirs too, and it sees only their channels.
+  forBot(botUserId: number, forMember?: { id: number; visible: ChannelScreen }): ApiClient {
+    return new ApiClient(this.transport, botUserId, forMember);
   }
 
   async request<T>(request: Omit<ApiRequest, "requestId">): Promise<T> {
+    const screen = this.forMember?.visible;
+    if (screen && namedChannels(request).some((id) => !screen(id))) throw new ApiRequestError("access_denied", hiddenChannelError, null);
     const requestId = String(this.nextRequestId++);
-    const raw = await this.transport.send(JSON.stringify({ requestId, ...(this.actingAs ? { as: this.actingAs } : {}), ...request }));
+    const raw = await this.transport.send(JSON.stringify({
+      requestId, ...(this.actingAs ? { as: this.actingAs } : {}), ...(this.actingAs && this.forMember ? { for: this.forMember.id } : {}), ...request,
+    }));
     const response = JSON.parse(raw) as ApiResponse<T>;
     if (!response.ok)
       throw new ApiRequestError(response.error.code, response.error.message, response.requestId);
-    return response.data;
+    return screen ? screened(response.data, screen) as T : response.data;
   }
 
   // Cached after the first call; plugins can add functions at runtime, so pass refresh to reload.

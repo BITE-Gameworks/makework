@@ -43,7 +43,7 @@ function fieldsBetween(before: RowState | undefined, after: RowState | undefined
 
 export async function planWorkspaceUndo(ledger: Ledger, hash: string): Promise<UndoPlan> {
   await ledger.flush();
-  const log = ledger.log();
+  const log = await ledger.fullLog();
   const index = log.findIndex(({ commit }) => commit.hash === hash);
   if (index <= 0) throw new Error("That history entry can't be undone.");
   const { commit, rejected } = log[index];
@@ -133,7 +133,7 @@ export async function applyWorkspaceUndo(ledger: Ledger, plan: UndoPlan, overwri
 
 export async function applyWorkspaceCommitAgain(ledger: Ledger, hash: string): Promise<void> {
   await ledger.flush();
-  const entry = ledger.log().find(({ commit }) => commit.hash === hash);
+  const entry = (await ledger.fullLog()).find(({ commit }) => commit.hash === hash);
   if (!entry?.rejected || entry.commit.author !== ledger.author)
     throw new Error("That change isn't one of your refused history entries.");
   if (entry.commit.action === "workspace.snapshot") throw new Error("A history snapshot can't be applied again.");

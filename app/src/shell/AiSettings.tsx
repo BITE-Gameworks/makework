@@ -11,7 +11,7 @@ import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
 import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
 import { Switch } from "../ui/Switch";
-import { desktop } from "../core/desktop";
+import { desktop, type AiGraphicsChoice } from "../core/desktop";
 import { showOverlay } from "../core/ui";
 import { showToast } from "../core/notices";
 import { can } from "../core/roles";
@@ -20,6 +20,7 @@ import { dailyTokensKey } from "../system/workspace";
 import { userMessage } from "../api/client";
 import Combobox from "../ui/Combobox";
 import Select from "../ui/Select";
+import { RestartToApply } from "./RestartToApply";
 
 const kindLabels: Record<AiSourceKind, string> = { openai: "OpenAI-compatible server", anthropic: "Claude (Anthropic API)" };
 const onThisComputer = (url: string) => /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(url);
@@ -102,7 +103,37 @@ function HostAiNode() {
       <Switch label="Run AI on this computer" checked={hostsAiNode()} onChange={setHostsAiNode} />
       <p class="hint">{note()}</p>
       <Show when={hostsAiNode() && status()?.error}><p class="warning">{status()!.error}</p></Show>
+      <AiGraphics />
     </div>
+  );
+}
+
+// How much of the graphics card the app itself takes, so models get the rest (electron/background.js).
+function AiGraphics() {
+  const [saved, { mutate }] = createResource(() => desktop?.background?.get() ?? null);
+  const change = async (aiGraphics: AiGraphicsChoice) => {
+    const next = await desktop?.background?.set({ aiGraphics });
+    if (next) mutate(next);
+  };
+  return (
+    <Show when={saved()?.aiGraphics}>
+      <div class="settings-field">
+        <span>The app's graphics memory</span>
+        <Select<AiGraphicsChoice> label="The app's graphics memory" value={saved()!.aiGraphics} onChange={(choice) => void change(choice)}
+          options={[
+            { value: "auto", label: "Automatic" },
+            { value: "normal", label: "As much as it needs" },
+            { value: "none", label: "None" },
+          ]} />
+      </div>
+      <p class="hint">
+        None draws the app without the graphics card, leaving its memory to models (about 300 MB on a 4K screen);
+        animations and video then take more processor time. On Linux with Wayland the app then runs through XWayland:
+        it can look softer with fractional scaling, and darker on a screen in HDR mode. Automatic is None while the app
+        runs AI on this computer.
+      </p>
+      <RestartToApply when={saved()!.aiGraphicsRestart} />
+    </Show>
   );
 }
 

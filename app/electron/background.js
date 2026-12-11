@@ -12,9 +12,11 @@ import path from "node:path";
 import { installed } from "./installed.js";
 import { createQuitCheck } from "./quitCheck.js";
 
-// `hasBattery`: seen on battery or below full charge once (a laptop), for the "auto" graphics choice.
-const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false };
+// `hasBattery`: seen on battery or below full charge once (a laptop), for the "auto" graphics choice. `hostsAi`: the
+// app ran its own AI Node last time, for the "auto" graphics memory choice.
+const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false };
 const gpuChoices = new Set(["auto", "integrated", "discrete"]);
+const aiGraphicsChoices = new Set(["auto", "normal", "none"]);
 const settingsPath = () => path.join(app.getPath("userData"), "desktop-settings.json");
 // Given to the copy the system starts at login, which then stays in the tray.
 export const hiddenArg = "--hidden";
@@ -43,8 +45,19 @@ function loadSettings() {
     settings = { ...defaults };
   }
   if (!gpuChoices.has(settings.gpu)) settings.gpu = defaults.gpu;
+  if (!aiGraphicsChoices.has(settings.aiGraphics)) settings.aiGraphics = defaults.aiGraphics;
   settings.hasBattery = settings.hasBattery === true;
+  settings.hostsAi = settings.hostsAi === true;
 }
+
+// "none" draws without the graphics card, leaving its memory to models (about 300 MiB at 4K on an NVIDIA card under
+// Wayland, a fixed cost no Chromium switch lowered); animations and video cost CPU. "auto" is "none" while the app
+// runs its own AI Node. On Wayland a frameless window never appears without the card, so the app starts again
+// through XWayland (`needsXWayland`, main.js).
+const aiGraphicsFor = (s) => (s.aiGraphics === "auto" ? (s.hostsAi ? "none" : "normal") : s.aiGraphics);
+let aiGraphicsAtStart = "normal";
+let xwaylandNeeded = false;
+const onWayland = () => process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
 
 // The graphics card a choice draws with: "integrated" (the low-power one, on computers with two), "discrete", or
 // "system" (no switch: Chromium and the driver decide). "auto" takes the integrated one on a computer with a battery:
@@ -66,6 +79,25 @@ export function applyGpuChoice(commandLine) {
     if (gpuAtStart === "integrated") commandLine.appendSwitch("force_low_power_gpu");
     if (gpuAtStart === "discrete") commandLine.appendSwitch("force_high_performance_gpu");
   }
+  aiGraphicsAtStart = aiGraphicsFor(settings);
+  if (aiGraphicsAtStart !== "none") return;
+  if (onWayland() && commandLine.getSwitchValue("ozone-platform") !== "x11") {
+    xwaylandNeeded = true;
+    return;
+  }
+  app.disableHardwareAcceleration();
+}
+
+// The app must start again with --ozone-platform=x11: the platform is chosen before main.js runs.
+export function needsXWayland() {
+  return xwaylandNeeded;
+}
+
+// The app started or stopped its own AI Node: kept for the "auto" graphics memory choice at the next start.
+export function noteHostsAi(on) {
+  if (settings.hostsAi === on) return;
+  settings.hostsAi = on;
+  saveSettings();
 }
 
 // The computer has a battery: kept, so "auto" takes the integrated GPU from the next start on.
@@ -260,12 +292,16 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
 
   setUpPowerSource();
 
-  // `gpuRestart`: the graphics choice as saved now would draw on another card than this run does.
-  const current = () => ({ ...settings, startupAvailable: startupAvailable(), gpuRestart: gpuFor(settings) !== gpuAtStart });
+  // `gpuRestart`, `aiGraphicsRestart`: a choice as saved now would draw differently than this run does.
+  const current = () => ({
+    ...settings, startupAvailable: startupAvailable(), gpuRestart: gpuFor(settings) !== gpuAtStart,
+    aiGraphicsRestart: aiGraphicsFor(settings) !== aiGraphicsAtStart,
+  });
   ipcMain.handle("background:get", current);
   ipcMain.handle("background:set", async (_event, changes) => {
     if (typeof changes?.closeToTray === "boolean") settings.closeToTray = changes.closeToTray;
     if (gpuChoices.has(changes?.gpu)) settings.gpu = changes.gpu;
+    if (aiGraphicsChoices.has(changes?.aiGraphics)) settings.aiGraphics = changes.aiGraphics;
     if (typeof changes?.launchAtStartup === "boolean" && startupAvailable()) {
       await applyStartup(changes.launchAtStartup);
       settings.launchAtStartup = changes.launchAtStartup;

@@ -69,7 +69,8 @@ export interface BackendOptions {
   userId?: number;
   store?: (manifest: MockManifest, emit: (event: ServerEvent) => void) => PluginStore;
   // Runs one request's writes as a unit (one commit, events after it). `action` is "<plugin>.<function>".
-  transact?: <T>(run: () => T, action: string, as?: number) => T;
+  // `forMember`: the member who asked the bot `as`; changes must also pass the rules as theirs.
+  transact?: <T>(run: () => T, action: string, as?: number, forMember?: number) => T;
   services?: Services;
 }
 
@@ -168,6 +169,8 @@ export class MockBackend {
     const plugin = action === "describe" ? optionalString(raw, "plugin") : requiredString(raw, "plugin");
     const acting = raw.as === undefined || raw.as === null ? undefined : Number(raw.as);
     if (acting !== undefined && !Number.isSafeInteger(acting)) throw new InvalidRequest("'as' must be a user id.");
+    const forMember = acting === undefined || raw.for === undefined || raw.for === null ? undefined : Number(raw.for);
+    if (forMember !== undefined && !Number.isSafeInteger(forMember)) throw new InvalidRequest("'for' must be a user id.");
     const request = {
       plugin, action,
       table: optionalString(raw, "table"),
@@ -184,7 +187,7 @@ export class MockBackend {
     const fn = loaded.functions.get(action);
     if (!fn) throw new NoHandler(`Plugin '${plugin}' does not handle '${action}'.`);
     const args = convertArgs(fn, request.args);
-    return this.transact(() => fn.handler({ ...request, args }), `${plugin}.${action}`, acting);
+    return this.transact(() => fn.handler({ ...request, args }), `${plugin}.${action}`, acting, forMember);
   }
 
   private describe(plugin: string, table: string) {

@@ -5,6 +5,7 @@ import { userMessage } from "../../../api/client";
 import { can } from "../../../core/roles";
 import { addCategory, addChannel, workspaceApi, workspaces } from "../../../core/workspaces";
 import { stepsDefaultKey, workspaceDefault } from "./settings";
+import McpServerSettings from "./McpServerSettings";
 
 export default function WorkspaceAgentSettings(props: { workspaceId: string }) {
   const [error, setError] = createSignal("");
@@ -33,6 +34,7 @@ export default function WorkspaceAgentSettings(props: { workspaceId: string }) {
         <input class="mw-input mw-box" type="number" min="1" max="50" placeholder="12" disabled={!can(props.workspaceId, "manage_bots")}
           value={defaults()?.steps ?? ""} onChange={(e) => save(stepsDefaultKey, e.currentTarget.value)} />
       </label>
+      <McpServerSettings workspaceId={props.workspaceId} onError={setError} />
       <Show when={can(props.workspaceId, "manage_channels") && !hasScratchpad()}>
         <p class="hint">
           Agents with the memory permission keep working notes in a "{scratchpadCategory}" category, dimmed and marked for bots.

@@ -17,6 +17,7 @@ const hashPattern = /^[0-9a-f]{64}$/;
 export function fileCommits(dataDir: string): CommitStore & { forget(workspaceId: string): Promise<void> } {
   const file = (workspaceId: string) => join(dataDir, "servers", safe(workspaceId), "commits.jsonl");
   return {
+    copies: true,
     async load(workspaceId) {
       const text = await readFile(file(workspaceId), "utf8").catch(() => "");
       const commits: Commit[] = [];

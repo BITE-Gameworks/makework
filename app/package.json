@@ -115,6 +115,7 @@
       "electron/sharedBrowser.js",
       "electron/webLookup.js",
       "electron/aiNode.js",
+      "electron/mcp.js",
       "electron/aiNodeHost.js",
       "dist-ainode/makework-ai.mjs",
       "electron/mdns.js",

@@ -4,6 +4,7 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { newPairCode, newToken, tokenHash } from "./config";
+import { otherModels, otherTarget } from "./others";
 import type { AiNodeService } from "./service";
 
 const apiBodyMax = 64 * 1024;
@@ -67,10 +68,10 @@ function sameText(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-// Passes a request on to a model's llama-server, the answer streamed back as it comes.
-function forward(port: number, path: string, method: string, body: Buffer | null, response: ServerResponse, onClose: (stop: () => void) => void): void {
+// Passes a request on to a model's server on this computer, the answer streamed back as it comes.
+function forward(host: string, port: number, path: string, method: string, body: Buffer | null, response: ServerResponse, onClose: (stop: () => void) => void): void {
   const upstream = httpRequest({
-    host: "127.0.0.1", port, path, method,
+    host, port, path, method,
     headers: body ? { "Content-Type": "application/json", "Content-Length": body.length } : {},
   }, (answer) => {
     response.writeHead(answer.statusCode ?? 502, { ...cors, "Content-Type": answer.headers["content-type"] ?? "application/json" });
@@ -134,7 +135,8 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
         return fetch(`${run.url}/v1/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json(), () => null)
           .then((d: { data?: unknown[] } | null) => (d?.data ?? [{ id }]).slice(0, 1).map((m) => ({ ...m as object, id })));
       }));
-      return send(response, 200, { object: "list", data: lists.flat() });
+      const others = (await otherModels()).flatMap((o) => o.models.map((model) => ({ id: `${o.id}/${model}`, object: "model", owned_by: o.label })));
+      return send(response, 200, { object: "list", data: [...lists.flat(), ...others] });
     }
     if (path === "/props" && method === "GET") {
       const name = url.searchParams.get("model");
@@ -157,20 +159,28 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       } catch {
         throw new HttpError(400, "The request is not JSON.");
       }
+      const stopWhenGone = (stop: () => void) => response.on("close", () => {
+        if (!response.writableFinished) stop();
+      });
+      // The AI Node's own model names never hold a "/" (service.ts modelId).
+      const other = otherTarget(model);
+      if (other) {
+        const passed = Buffer.from(JSON.stringify({ ...JSON.parse(String(body)), model: other.model }));
+        forward(other.server.host, other.server.port, path, "POST", passed, response, stopWhenGone);
+        return;
+      }
       const runs = service.readyRuns();
       const run = model ? await service.ensure(model).catch((e: Error) => {
         throw new HttpError(503, e.message);
       }) : runs.length === 1 ? runs[0] : null;
       if (!run) throw new HttpError(404, model ? `There is no model ${model} on this AI Node.` : "Name a model.");
       service.used(run.settings.id);
-      forward(run.port, path, "POST", body, response, (stop) => response.on("close", () => {
-        if (!response.writableFinished) stop();
-      }));
+      forward("127.0.0.1", run.port, path, "POST", body, response, stopWhenGone);
       return;
     }
 
     // Managing the AI Node, from the app.
-    if (path === "/api/status" && method === "GET") return send(response, 200, service.status());
+    if (path === "/api/status" && method === "GET") return send(response, 200, { ...service.status(), others: await otherModels() });
     if (path === "/api/hardware" && method === "POST") return send(response, 200, await service.refreshHardware());
     if (path === "/api/models/stop-all" && method === "POST") {
       service.stopAll();

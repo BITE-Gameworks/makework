@@ -153,6 +153,16 @@ export function suspendWorkspace(id: string): void {
   if (workspaces.byId[id]) setWorkspaces("byId", id, { status: "loading", channels: [], allChannels: [] });
 }
 
+// A workspace closed to save memory (core/serverless.ts, low memory): it stays in the list with its name, channels
+// and unread markers, and shows as connecting until it is opened again (`addWorkspace`).
+export function sleepWorkspace(id: string): void {
+  stopBots(id);
+  clients.get(id)?.close();
+  clients.delete(id);
+  hasInfo.delete(id);
+  if (workspaces.byId[id]) setWorkspaces("byId", id, "status", "loading");
+}
+
 export function removeWorkspace(id: string): void {
   stopBots(id);
   clients.get(id)?.close();

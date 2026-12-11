@@ -3,7 +3,7 @@
 import type { ApiValue } from "../api/types";
 import type { PolicyContext, Policy } from "./ledger";
 import { epochsOf, mayRead, mayReadChannel } from "./chatKeys";
-import { channelPermissions, isMuteKind, kickedBy, permissionInfo, parsePermissions, roleTablesFrom, standing, type Permission, type RoleTables, type Row, type Standing } from "./permissions";
+import { botGrants, channelPermissions, isMuteKind, kickedBy, permissionInfo, parsePermissions, roleTablesFrom, standing, type Permission, type RoleTables, type Row, type Standing } from "./permissions";
 import { inviteOpen, inviteTokenKey, inviteUseText, inviteUseTextV2, inviteUses, validInviteTokenKey, verifyInviteProof } from "./invite";
 import { accountIdOf } from "../core/identity";
 import { pagePathRule, validPagePath } from "../system/nodes";
@@ -421,6 +421,17 @@ const givesToHelper = (c: PolicyContext, row: Row, roles: RoleTables): boolean =
   return botParent(helper) === c.author && roles.members.some((m) => m.user_id === c.author && m.role_id === row.role_id);
 };
 
+// A bot permission that brings workspace permissions (`botPermissionGrants`) may be ticked only by a member who holds
+// them, or for a helper whose leader has them already.
+const botGrantsAllowed = (c: PolicyContext, me: Standing): string | null => {
+  if (!c.after) return null;
+  const had = new Set(c.before ? botGrants(c.before) : []);
+  const parent = c.rows("bots", "bots_bots", { user_id: botParent(c.after) })[0];
+  const leaders = new Set(parent ? botGrants(parent) : []);
+  const missing = botGrants(c.after).find((p) => !had.has(p) && !me.permissions.has(p) && !leaders.has(p));
+  return missing ? `Only members with "${permissionInfo[missing].label}" can give a bot that.` : null;
+};
+
 const rules: Record<string, Rule> = {
   "channels/channels_workspace": (_c, me) => need(me, "manage_workspace"),
   "channels/channels_categories": (_c, me) => need(me, "manage_channels"),
@@ -624,7 +635,7 @@ const rules: Record<string, Rule> = {
       const changed = Object.keys(c.after ?? {}).filter((key) => c.before?.[key] !== c.after?.[key]);
       if (changed.every((key) => key === "host" || key === "lease_until" || key === "log")) return null;
     }
-    return need(me, "manage_bots");
+    return first(() => need(me, "manage_bots"), () => botGrantsAllowed(c, me));
   },
 
   // A bot's host and anyone managing bots may write its memory.

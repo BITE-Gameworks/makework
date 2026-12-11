@@ -3,7 +3,7 @@
 // device that runs the bot.
 import { createStore } from "solid-js/store";
 import type { ApiClient } from "../api/client";
-import type { Permission, Row } from "../p2p/permissions";
+import { permissionInfo, type Permission, type Row } from "../p2p/permissions";
 import { botTypeFor, onBotContributionsChange } from "../plugins/registry";
 import { workspaceLedger } from "./serverless";
 import { applyWorkspaceUndo, planWorkspaceUndo } from "./workspaceHistoryActions";
@@ -13,7 +13,7 @@ import { encodeEmoji } from "../markdown/emoji";
 import { openLink } from "./links";
 import { openChannel } from "./navigation";
 import { setBotRows, setBotsRunning } from "./botStatus";
-import { commandArgs, grantedPermissions, parseBotCommand } from "./botCommands";
+import { commandArgs, declares, grantedPermissions, parseBotCommand } from "./botCommands";
 import { member, memberList } from "./members";
 import { peerStatusOf, presenceOf, setBotPresence, type PresenceState } from "./presence";
 import { standingOf } from "./roles";
@@ -62,6 +62,11 @@ export function startBots(workspaceId: string, api: ApiClient): void {
   const link = botHostLink(workspaceId);
   if (link) workspace.cleanups.push(link.onChange(() => schedule(workspaceId)));
   schedule(workspaceId);
+}
+
+// Whether this device runs any of the workspace's bots right now.
+export function runsBots(workspaceId: string): boolean {
+  return (workspaces.get(workspaceId)?.running.size ?? 0) > 0;
 }
 
 export function stopBots(workspaceId: string): void {
@@ -168,8 +173,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
   const config = botConfig(row);
   const live = () => !entry.stopped;
   const botUser = Number(row.user_id);
-  const declared = new Set<string>(type.permissions ?? []);
-  const granted = new Set(grantedPermissions(config).filter((permission) => declared.has(permission)));
+  const declared = type.permissions ?? [];
+  const granted = new Set(grantedPermissions(config).filter((permission) => declares(declared, permission)));
   const need = (permission: string) => {
     if (!granted.has(permission)) throw new Error(`This bot was not given the permission '${permission}'.`);
   };
@@ -286,6 +291,43 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     onRemoved: (handler) => void removed.add(handler),
   };
 
+  const postWith = (client: ApiClient): BotContext["post"] => async (channelId, text, options) => {
+    if (!live()) return 0;
+    return (await client.plugin("chat").call<{ id: number }>("post-message", {
+      channel_id: channelId, body: encodeEmoji(text), thread_id: options?.threadId ?? null, action: options?.action === true,
+      buttons: options?.buttons?.length ? JSON.stringify(options.buttons) : null,
+      steps: options?.steps?.length ? options.steps.join("\n") : null,
+    })).id;
+  };
+  const editWith = (client: ApiClient): BotContext["edit"] => async (messageId, text, buttons) => {
+    if (live()) await client.plugin("chat").call("edit-message", { message_id: messageId, body: encodeEmoji(text), buttons: buttons === undefined ? null : JSON.stringify(buttons) });
+  };
+  const outsideTools = (permission: string) => permission === "web" || permission.startsWith("mcp:");
+
+  const forMember = (userId: number): BotContext => {
+    const theySee = (channelId: number) => canSeeChannel(workspaceId, channelId, userId);
+    const client = api.forBot(botUser, { id: userId, visible: theySee });
+    const whyNot = (permission: string) => granted.has(permission) && outsideTools(permission)
+      && !standingOf(workspaceId, userId).permissions.has("use_bot_tools")
+      ? `the member asking needs the "${permissionInfo.use_bot_tools.label}" permission` : null;
+    const visibleRow = (row: Record<string, unknown>) => typeof row.channel_id !== "number" || theySee(row.channel_id);
+    return {
+      ...context,
+      channel: async (channelId) => (theySee(channelId) ? context.channel(channelId) : null),
+      channels: async () => (await context.channels()).filter((c) => theySee(c.id)),
+      messages: async (channelId) => (theySee(channelId) ? context.messages(channelId) : []),
+      inChannel: (channelId) => theySee(channelId) && context.inChannel(channelId),
+      post: postWith(client),
+      edit: editWith(client),
+      write: (plugin) => { need(`write:${plugin}`); return client.plugin(plugin); },
+      read: async (plugin, table, where) => (await context.read(plugin, table, where)).filter(visibleRow),
+      granted: (permission) => granted.has(permission) && !whyNot(permission),
+      whyNot,
+      library: { ...library, entries: async () => (await library.entries()).filter((e) => e.channelId === null || theySee(e.channelId)) },
+      forMember,
+    };
+  };
+
   const context: BotContext = {
     workspaceId,
     aiJson: async (target, messages, schema, options) =>
@@ -315,17 +357,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     inChannel: (channelId) => (channelList.length === 0 || channelList.includes(channelId))
       && canInChannel(workspaceId, channelId, "send_messages", botUser),
     send,
-    post: async (channelId, text, options) => {
-      if (!live()) return 0;
-      return (await botApi.plugin("chat").call<{ id: number }>("post-message", {
-        channel_id: channelId, body: encodeEmoji(text), thread_id: options?.threadId ?? null, action: options?.action === true,
-        buttons: options?.buttons?.length ? JSON.stringify(options.buttons) : null,
-        steps: options?.steps?.length ? options.steps.join("\n") : null,
-      })).id;
-    },
-    edit: async (messageId, text, buttons) => {
-      if (live()) await botApi.plugin("chat").call("edit-message", { message_id: messageId, body: encodeEmoji(text), buttons: buttons === undefined ? null : JSON.stringify(buttons) });
-    },
+    post: postWith(botApi),
+    edit: editWith(botApi),
     write: (plugin) => { need(`write:${plugin}`); return botApi.plugin(plugin); },
     log: async (text: string) => { if (live()) log(workspaceId, id, text); },
     openChannel: (channelId: number) => { if (live()) openChannel(workspaceId, channelId); },
@@ -401,10 +434,10 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       const taken = new Set((await api.plugin("bots").read("bots_bots")).map((row) => Number(row.user_id)));
       let userId = Math.floor(Date.now() * 1000 + Math.random() * 1000);
       while (taken.has(userId)) userId++;
-      const allowed = new Set(kind.permissions ?? []);
+      const allowed = kind.permissions ?? [];
       const created = await api.plugin("bots").call<{ nickname: string; bot_number: number }>("create", {
         user_id: userId, type, nickname,
-        config: JSON.stringify({ ...extra, _permissions: [...granted].filter((p) => allowed.has(p as never) && p !== "spawn"), _parent: botUser }),
+        config: JSON.stringify({ ...extra, _permissions: [...granted].filter((p) => declares(allowed, p) && p !== "spawn"), _parent: botUser }),
       });
       await api.plugin("members").call("set-bot-profile", { user_id: userId, bot_type: type, nickname: created.nickname, bot_number: created.bot_number });
       // The helper gets the roles its leader holds (the policy allows exactly that), so it may do what the leader may.
@@ -418,6 +451,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     },
     memory: botMemory,
     library,
+    forMember,
     online: () => {
       need("presence");
       return memberList(workspaceId).map((m) => m.id)

@@ -1,5 +1,6 @@
 // What each permission allows and what a member has, from the `roles` tables. Shared by the policy every member
 // checks (policy.ts) and the UI (core/roles.ts), so both agree.
+import { botConfig } from "../core/botConfig";
 import type { ApiValue } from "../api/types";
 
 export const permissionInfo = {
@@ -21,6 +22,7 @@ export const permissionInfo = {
   view_history: { label: "View history", description: "See the workspace's history of changes." },
   manage_nodes: { label: "Manage nodes", description: "Authorize or ignore nodes, which keep the workspace's files and serve them to members, and see where members who share their location connect." },
   manage_ai: { label: "Manage AI", description: "Choose the AI the workspace shares with its members: model servers, which models its roles use and how much each member may use the nodes' AI." },
+  use_bot_tools: { label: "Use bots' outside tools", description: "Ask bots to search the web or use the workspace's MCP servers for them, with the workspace's keys." },
   use_ai: { label: "Use nodes' AI", description: "Use the models the workspace's nodes offer, with their keys and servers, up to the daily limit per member." },
   send_messages: { label: "Send messages", description: "Write in chat channels, react, vote and comment." },
   edit_content: { label: "Edit content", description: "Change tasks, files and designs." },
@@ -33,7 +35,7 @@ export const defaultPermissions: Permission[] = ["send_messages", "edit_content"
 // Before a workspace has an @everyone role it keeps the rules it started with: everything open but server settings,
 // roles, kicks and bans. Otherwise adding roles would refuse changes members had already made.
 const openPermissions = allPermissions.filter((p) => ![
-  "administrator", "manage_workspace", "manage_invites", "manage_history", "manage_plugins", "manage_bots", "store_credentials", "manage_roles", "kick_members", "ban_members", "mute_members", "manage_nodes", "manage_ai", "use_ai", "view_history",
+  "administrator", "manage_workspace", "manage_invites", "manage_history", "manage_plugins", "manage_bots", "store_credentials", "manage_roles", "kick_members", "ban_members", "mute_members", "manage_nodes", "manage_ai", "use_ai", "use_bot_tools", "view_history",
 ].includes(p));
 
 export function isPermission(name: string): name is Permission {
@@ -50,6 +52,20 @@ export interface RoleTables {
   mutes?: Row[];
   // Guests and when they joined (ms), from `guestsFrom`.
   guests?: Map<number, number>;
+  // The bots plugin's bots_bots rows: a bot gets the workspace permissions its bot permissions bring (`botGrants`).
+  bots?: Row[];
+}
+
+// Workspace permissions that come with a bot permission, so whoever manages a bot ticks one box, not also a role.
+// Only a member who holds them may tick it (p2p/policy.ts, bots_bots).
+export const botPermissionGrants: Record<string, Permission[]> = {
+  "write:channels": ["manage_channels"],
+};
+
+// The workspace permissions a bot row's ticked bot permissions bring.
+export function botGrants(row: Readonly<Record<string, unknown>> | undefined | null): Permission[] {
+  const granted = botConfig(row)._permissions;
+  return Array.isArray(granted) ? [...new Set(granted.flatMap((p) => botPermissionGrants[String(p)] ?? []))] : [];
 }
 
 type Rows = (plugin: string, table: string, where?: Record<string, ApiValue>) => Row[];
@@ -87,7 +103,7 @@ export const isMuteKind = (kind: unknown): kind is MuteKind => kind === "voice" 
 export function roleTablesFrom(rows: Rows): RoleTables {
   return withGuests({
     roles: rows("roles", "roles_roles"), members: rows("roles", "roles_members"),
-    bans: rows("roles", "roles_bans"), mutes: rows("roles", "roles_mutes"),
+    bans: rows("roles", "roles_bans"), mutes: rows("roles", "roles_mutes"), bots: rows("bots", "bots_bots"),
   }, guestsFrom(rows));
 }
 
@@ -124,6 +140,8 @@ export function standing(tables: RoleTables, userId: number, ownerId: number | n
   const guest = !!tables.guests?.has(userId) && tables.roles.some((r) => r.guest === true);
   const permissions = new Set<Permission>(guest ? [] : everyone ? parsePermissions(everyone.permissions) : openPermissions);
   for (const role of mine) parsePermissions(role.permissions).forEach((p) => permissions.add(p));
+  const bot = tables.bots?.find((b) => Number(b.user_id) === userId);
+  if (bot) botGrants(bot).forEach((p) => permissions.add(p));
   if (permissions.has("administrator")) allPermissions.forEach((p) => permissions.add(p));
   const mutes = (tables.mutes ?? []).filter((m) => m.user_id === userId);
   const muted = { voice: mutes.some((m) => m.kind === "voice"), chat: mutes.some((m) => m.kind === "chat") };

@@ -1059,3 +1059,15 @@
 .workspace-leave .workspace-member-actions {
   justify-content: flex-start;
 }
+
+.bot-permissions-body { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); padding-top: calc(var(--mw-margin) / 2); }
+.bot-permissions-tools { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--mw-margin) / 2); }
+.bot-permissions-filter { flex: 1 1 12em; min-width: 0; }
+.bot-permission-table { border-collapse: collapse; width: 100%; max-width: 32em; }
+.bot-permission-table th,
+.bot-permission-table td { padding: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2); text-align: left; }
+.bot-permission-table th:not(:first-child),
+.bot-permission-table td:not(:first-child) { width: 6em; }
+.bot-permission-table th { font-weight: normal; color: var(--mw-text-muted); border-bottom: var(--mw-border-width) solid var(--mw-border); }
+.bot-permission-table tbody tr + tr td { border-top: var(--mw-border-width) solid var(--mw-darker); }
+.bot-config > .bot-permission { grid-column: 1 / -1; }

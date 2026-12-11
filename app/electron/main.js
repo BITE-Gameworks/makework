@@ -23,11 +23,11 @@ import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, hideOnClose, isQuitting, setTrayIcon, setUpBackground, startedHidden } from "./background.js";
+import { applyGpuChoice, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
-import { loadKeptEngine } from "./adblock.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
+import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { aiNodeScript, createAiNodeHost } from "./aiNodeHost.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
@@ -106,6 +106,14 @@ if (!app.commandLine.hasSwitch("log-level")) app.commandLine.appendSwitch("log-l
 // Which graphics card to draw with on computers with two (Settings > Application > Graphics, electron/background.js),
 // set before the app is ready: Chromium picks it when it starts.
 applyGpuChoice(app.commandLine);
+// Leaving the graphics card to AI on Wayland: start again through XWayland. dev.js does that itself on this exit code.
+if (needsXWayland()) {
+  if (devUrl) app.exit(75);
+  else {
+    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args: [...process.argv.slice(1), "--ozone-platform=x11"] });
+    app.exit(0);
+  }
+}
 
 const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write"]);
 
@@ -649,6 +657,20 @@ ipcMain.handle("app:update", (event, version) => {
     throw e;
   });
   return updating;
+});
+// Quits as usual and starts again, deciding afresh whether to run through XWayland. Under dev.js, which restarts it
+// on exit code 76.
+ipcMain.handle("app:restart", () => {
+  if (devUrl) {
+    app.once("will-quit", (event) => {
+      event.preventDefault();
+      app.exit(76);
+    });
+  } else {
+    const args = process.argv.slice(1).filter((arg) => arg !== "--ozone-platform=x11");
+    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args });
+  }
+  app.quit();
 });
 ipcMain.handle("app:take-last-crash", () => {
   try {
@@ -1400,12 +1422,29 @@ const aiNodeHost = createAiNodeHost({
   },
 });
 app.on("will-quit", () => void aiNodeHost.stop());
-ipcMain.handle("ai-node:host", (_event, on) => (on ? aiNodeHost.start() : aiNodeHost.stop()));
+ipcMain.handle("ai-node:host", (_event, on) => {
+  noteHostsAi(!!on);
+  return on ? aiNodeHost.start() : aiNodeHost.stop();
+});
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
 ipcMain.handle("ai-node:local", () => localAiNode());
 ipcMain.handle("ai-node:find", () => findAiNodes());
 ipcMain.handle("local-fetch:send", (_event, id, address, init) => localFetch(String(id), String(address), init));
 ipcMain.handle("local-fetch:stop", (_event, id) => stopLocalFetch(String(id)));
+// MCP servers for agents (electron/mcp.js). A local one runs only after this computer's user approved its command.
+const mcpPrograms = createMcpPrograms({ spawn, send: (target, channel, ...args) => { if (!target.isDestroyed()) target.send(channel, ...args); } });
+app.on("will-quit", () => mcpPrograms.stopAll());
+ipcMain.handle("mcp:start", async (event, id, workspaceId, name, command, env) => {
+  await approvalFor(event).require(["mcp server", String(workspaceId), String(name), String(command), Object.keys(env ?? {}).sort()], {
+    message: `Start the MCP server ${name} for this workspace's agents?`, confirm: "Start",
+    detail: `${commandText(command)}\n\nIt runs on your computer as you, whenever an agent you host uses its tools. Start it only if you trust the members who manage bots in this workspace.`,
+  });
+  mcpPrograms.start(event.sender, String(id), String(command), Object.fromEntries(Object.entries(env ?? {}).map(([k, v]) => [String(k), String(v)])));
+});
+ipcMain.on("mcp:write", (_event, id, line) => { try { mcpPrograms.write(String(id), String(line)); } catch { /* the exit event tells the page */ } });
+ipcMain.on("mcp:stop", (_event, id) => mcpPrograms.stop(String(id)));
+ipcMain.handle("mcp:fetch", (_event, id, address, init) => mcpFetch((url, options) => net.fetch(url, options), String(id), String(address), init));
+ipcMain.handle("mcp:fetch-stop", (_event, id) => stopMcpFetch(String(id)));
 ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));
 ipcMain.handle("web:page", (_event, address) => webLookup.page(String(address)));
@@ -1986,7 +2025,6 @@ app.whenReady().then(async () => {
   locations = Object.assign(Object.create(null), await readRegistry(registryFile()));
   await loadPlacements();
   setUpSession();
-  void loadKeptEngine();
   setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath });
   createWindow();
   app.on("activate", () => {

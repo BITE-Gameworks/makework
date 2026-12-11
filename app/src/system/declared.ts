@@ -275,7 +275,7 @@ export function loadDeclared(ledger: Ledger, backend: { has(name: string): boole
       signatures.set(name, signaturesOf(manifest));
       if (!known) changed = true;
     }
-    if (changed) ledger.reregister();
+    if (changed) void ledger.reregister();
   };
   sync(true);
   return ledger.subscribe((event) => {

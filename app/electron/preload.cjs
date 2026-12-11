@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   latestVersion: () => ipcRenderer.invoke("app:latest-version"),
   canUpdate: () => ipcRenderer.invoke("app:can-update"),
   update: (version) => ipcRenderer.invoke("app:update", version),
+  restart: () => ipcRenderer.invoke("app:restart"),
   onUpdateProgress: (handler) => {
     const listener = (_event, value) => handler(value);
     ipcRenderer.on("app:update-progress", listener);
@@ -235,6 +236,23 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   localFetch: {
     send: (id, address, init) => ipcRenderer.invoke("local-fetch:send", id, address, init),
     stop: (id) => ipcRenderer.invoke("local-fetch:stop", id),
+  },
+  mcp: {
+    start: (id, workspaceId, name, command, env) => ipcRenderer.invoke("mcp:start", id, workspaceId, name, command, env),
+    write: (id, line) => ipcRenderer.send("mcp:write", id, line),
+    stop: (id) => ipcRenderer.send("mcp:stop", id),
+    onMessage: (handler) => {
+      const listener = (_event, id, line) => handler(id, line);
+      ipcRenderer.on("mcp:message", listener);
+      return () => ipcRenderer.off("mcp:message", listener);
+    },
+    onExit: (handler) => {
+      const listener = (_event, id, reason, stderr) => handler(id, reason, stderr);
+      ipcRenderer.on("mcp:exit", listener);
+      return () => ipcRenderer.off("mcp:exit", listener);
+    },
+    fetch: (id, address, init) => ipcRenderer.invoke("mcp:fetch", id, address, init),
+    stopFetch: (id) => ipcRenderer.invoke("mcp:fetch-stop", id),
   },
   web: {
     read: (address) => ipcRenderer.invoke("web:read", address),

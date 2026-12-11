@@ -41,7 +41,7 @@ type Member = Awaited<ReturnType<typeof member>>;
 // Everyone gets everything everyone else has.
 async function sync(...all: Member[]) {
   for (const from of all) await from.ledger.flush();
-  for (const from of all) for (const to of all) if (from !== to) await to.ledger.receive(from.ledger.missing(to.ledger.vector()));
+  for (const from of all) for (const to of all) if (from !== to) await to.ledger.receive((await from.ledger.missing(to.ledger.vector())));
 }
 
 async function server() {
@@ -434,7 +434,7 @@ describe("server policy", () => {
     const { id } = await say(c, open);
     await sync(a, b, c);
     expect(await a.api.plugin("chat").read("chat_messages", { id })).toMatchObject([{ author_id: 4242 }]);
-    expect(a.ledger.missing({}, true).some((commit) => commit.as === 4242)).toBe(true);
+    expect((await a.ledger.missing({}, true)).some((commit) => commit.as === 4242)).toBe(true);
   });
 });
 
@@ -453,6 +453,48 @@ describe("helper bots", () => {
     await asLeader.call("assign-role", { user_id: 4343, role_id: builders });
     await expect(asLeader.call("assign-role", { user_id: 4444, role_id: builders })).rejects.toThrow();
     await expect(asLeader.call("assign-role", { user_id: 4343, role_id: other })).rejects.toThrow();
+  });
+});
+
+describe("bot permissions that bring workspace permissions", () => {
+  it("lets a bot that may change channels manage them, given only by members who manage channels", async () => {
+    const { a, b, c, categoryId } = await server();
+    const roles = a.api.plugin("roles");
+    await roles.call("ensure-everyone");
+    const { id: botManagers } = await roles.call<{ id: number }>("create-role", { name: "Bot managers", permissions: "manage_bots" });
+    await roles.call("assign-role", { user_id: b.id, role_id: botManagers });
+    await a.api.plugin("bots").call("create", { user_id: 4242, type: "agent", nickname: "Grug", host: c.id });
+    await sync(a, b, c);
+    const [bot] = await b.api.plugin("bots").read("bots_bots", { user_id: 4242 });
+    const channelsConfig = JSON.stringify({ _permissions: ["read:channels", "write:channels"] });
+    await expect(b.api.plugin("bots").call("update", { id: bot.id, config: channelsConfig })).rejects.toThrow(/Manage channels/);
+    const asBot = () => c.api.forBot(4242).plugin("channels").call("add-channel", { category_id: categoryId, name: "made-by-bot", type: "chat" });
+    await expect(asBot()).rejects.toThrow(/Manage channels/);
+    await a.api.plugin("bots").call("update", { id: bot.id, config: channelsConfig });
+    await sync(a, b, c);
+    await asBot();
+  });
+});
+
+describe("bots working for a member", () => {
+  it("makes only the changes the member who asked may make, and shows only their channels", async () => {
+    const { a, b, c, categoryId } = await server();
+    const roles = a.api.plugin("roles");
+    await roles.call("ensure-everyone");
+    const { id: builders } = await roles.call<{ id: number }>("create-role", { name: "Builders", permissions: "manage_channels" });
+    await roles.call("assign-role", { user_id: 4242, role_id: builders });
+    await a.api.plugin("bots").call("create", { user_id: 4242, type: "agent", nickname: "Grug", host: c.id });
+    const { id: secret } = await addChannel(a, categoryId, "secret");
+    await sync(a, b, c);
+    const add = (name: string, forMember?: number) => c.api.forBot(4242, forMember === undefined ? undefined : { id: forMember, visible: (id) => id !== secret })
+      .plugin("channels").call("add-channel", { category_id: categoryId, name, type: "chat" });
+    await expect(add("for-b", b.id)).rejects.toThrow(/member who asked.*Manage channels/);
+    await add("for-a", a.id);
+    await add("on-its-own");
+    const forB = c.api.forBot(4242, { id: b.id, visible: (id) => id !== secret });
+    await expect(forB.plugin("chat").call("list-messages", { channel_id: secret })).rejects.toThrow(/can't see that channel/);
+    const channelsForB = await forB.plugin("chat").read("chat_messages");
+    expect(channelsForB.every((m) => m.channel_id !== secret)).toBe(true);
   });
 });
 

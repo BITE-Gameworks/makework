@@ -7,6 +7,7 @@ import { compareCommits, type Commit } from "./log";
 import type { CommitStore, StoredCheckpoint } from "./ledger";
 
 export const indexedCommits: CommitStore = {
+  copies: true,
   // Keyed by hash, so they come in no order; sorted, the ledger adds them without moving any.
   load: async (workspaceId) => (await dbGetRange<Commit>("commits", prefixRange(workspaceId))).sort(compareCommits),
   add: (workspaceId, commits) => dbPutMany("commits", commits.map((c) => [`${workspaceId}:${c.hash}`, c] as const)),
@@ -20,6 +21,7 @@ type Storage = Pick<NonNullable<DesktopBridge["storage"]>,
   "location" | "loadCommits" | "addCommits" | "compactCommits" | "loadCheckpoint" | "saveCheckpoint" | "deleteCheckpoint">;
 
 const folderCommits = (storage: Storage): CommitStore => ({
+  copies: true,
   // The folder's files come one plugin after another; sorted, the ledger adds them without moving any.
   load: async (workspaceId) => (await storage.loadCommits(workspaceId)).sort(compareCommits),
   add: (workspaceId, commits) => storage.addCommits(workspaceId, commits),

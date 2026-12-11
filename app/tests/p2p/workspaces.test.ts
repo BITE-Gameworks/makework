@@ -125,7 +125,7 @@ describe("joining with an invite", () => {
     expect(mine()).toBe(0);
     expect(mocks.notify).not.toHaveBeenCalled();
     // The rest of the history comes.
-    await joined.ledger.receive(host.missing(joined.ledger.vector()));
+    await joined.ledger.receive((await host.missing(joined.ledger.vector())));
     expect(await until(() => mine() === 1)).toBe(true);
     expect(mocks.notify).not.toHaveBeenCalled();
   }, 30_000);
