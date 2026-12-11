@@ -431,7 +431,8 @@ prompt. Earlier results stay in the panel to add again. Upscale makes a copy of 
 an upscaler on an AI Node or plain resizing on this device (Lanczos, smooth, or nearest for pixel art), as a new
 picture next to it. Steps, CFG and Seed each have a button to go back to the model's values, or to a new seed each
 time. Count makes its pictures one after another, or together in one job (faster when the graphics card has room for
-them all).
+them all). Remove background, below them, clears the background of the layer in use: by finding the subject with a cut-out
+model on this device, or by the backdrop's color (docs/ai.md, Cut-outs).
 
 **mask**:
 Where image generation may change the picture, made with the Mask tool (shown while image generation is on) and

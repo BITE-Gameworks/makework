@@ -1,6 +1,6 @@
 // A paint channel on disk: every picture as an image of how it looks (a PNG saved a little after painting stops, or
 // the image it was made from until then), in folders like the channel's. Images added to the folder become new pictures there.
-import { addProject, tables } from "./data";
+import { addFolder, addProject, tables } from "./data";
 import { mimeOfName, withExtension } from "../../../core/fileNames";
 import type { JsonRow } from "../../../system/data";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
@@ -31,7 +31,7 @@ function layout({ rows, name, kept, fileExtension }: DiskContext) {
 const key = (path: string[]) => path.join("/").toLowerCase();
 
 export const paintDisk: DiskLayout = {
-  about: "Every picture as a PNG of how it looks, in folders like the channel's (saved a few seconds after painting stops). Pictures are painted in the app: changes to these files aren't read back, but images added to the folder become new pictures there.",
+  about: "Every picture as a PNG of how it looks, in folders like the channel's (saved a few seconds after painting stops). Pictures are painted in the app: changes to these files aren't read back, but images added to the folder, or to new folders in it, become new pictures there. To make or change pictures with an image model, or remove a background, use the `makework` MCP server's paint_generate and paint_remove_background tools; design_add_picture and design_animate put a picture in a design and play it as frames.",
   entries(context) {
     const { files, paths } = layout(context);
     const result: DiskEntry[] = [];
@@ -57,11 +57,17 @@ export const paintDisk: DiskLayout = {
           context.problem(change, "Pictures are painted in the app; changes to their files on disk aren't read back. Add an image as a new file instead.");
           continue;
         }
-        const folder = change.path.slice(0, -1);
-        const parentId = folder.length ? folders.get(key(folder)) : null;
-        if (parentId === undefined) {
-          context.problem(change, "Put new images in the channel's folder or one of its picture folders.");
-          continue;
+        // A folder made on disk becomes a picture folder, with any folders above it.
+        let parentId: number | null = null;
+        for (let depth = 1; depth < change.path.length; depth++) {
+          const at = key(change.path.slice(0, depth));
+          const known = folders.get(at);
+          if (known !== undefined) parentId = known;
+          else {
+            if (pictures.has(at)) throw new Error("A picture has that folder's name.");
+            parentId = (await addFolder(api, context.channel.id, parentId, change.path[depth - 1])).id;
+            folders.set(at, parentId);
+          }
         }
         const info = await context.imageInfo(change.hash, mime);
         await addProject(api, context.channel.id, {

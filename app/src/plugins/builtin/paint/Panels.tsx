@@ -1,4 +1,5 @@
 // The panels beside a project: colors and palettes, the brush, the layers and the background.
+import { RemoveBackgroundSection } from "./RemoveBackground";
 import { For, Index, Show, createEffect, createSignal } from "solid-js";
 import { detailedMessage, userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
@@ -63,6 +64,7 @@ export function PaintPanels(props: {
           <GenerateSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         </Show>
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+        <RemoveBackgroundSection ctx={props.ctx} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
         <ColorSection {...props} fail={fail} />

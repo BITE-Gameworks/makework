@@ -10,7 +10,7 @@ import { cacheBytes, detectHardware, fitOf, type Fit, type Hardware, memoryNeed 
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
 import { modelFolders, moveToModelFolders } from "./layout";
-import { familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
+import { basesOfFamily, familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
 import { foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
 import { installSd, jobRequest, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
 import { upscalers } from "./upscalers";
@@ -468,17 +468,28 @@ export class AiNodeService {
     };
   }
 
-  async searchImages(query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[]): Promise<ImageSummary[]> {
+  // `forModel`: only what goes with that installed image model, its family's on Civitai (popular ones without a query).
+  async searchImages(query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[], forModel?: string): Promise<ImageSummary[]> {
+    const target = forModel ? this.config.images.find((m) => m.id === forModel) : undefined;
+    if (forModel && !target) throw new Error(`There is no image model ${forModel}.`);
+    const family = target ? (target.recipe && severalFilesByRecipe(target.recipe)?.family) || imageFamily(target.baseModel) : null;
+    if (target && !family) throw new Error(`${target.name} has no family LoRAs could be found for.`);
+    const baseModels = family ? basesOfFamily(family) : undefined;
     const [civitai, huggingface] = await Promise.all([
-      sites.includes("civitai") ? searchCivitai({ query, kind, adult }, this.config.civitaiKey) : [],
-      sites.includes("huggingface") && kind !== "lora" ? searchImageRepos({ query }, this.config.hfToken) : [],
+      sites.includes("civitai") ? searchCivitai({ query, kind, adult, baseModels }, this.config.civitaiKey) : [],
+      sites.includes("huggingface") && kind !== "lora" && !family ? searchImageRepos({ query }, this.config.hfToken) : [],
     ]);
     const parts = await this.partsHere();
     const hf = await Promise.all(huggingface.map((r) => this.fromHuggingFace(r, parts)));
     // Those that run here first, each site's in its own order.
     const runs = (m: ImageSummary) => Number(m.versions.some((v) => !v.unsupported));
     const have = await this.partsHere();
-    return [...civitai.map((m) => fromCivitai(this.planned(), m, have)), ...hf].toSorted((a, b) => runs(b) - runs(a));
+    const found = [...civitai.map((m) => fromCivitai(this.planned(), m, have)), ...hf];
+    // A Civitai model has versions for other bases too: only those for the family's bases stay.
+    const fitting = baseModels
+      ? found.map((m) => ({ ...m, versions: m.versions.filter((v) => baseModels.includes(v.baseModel)) })).filter((m) => m.versions.length)
+      : found;
+    return fitting.toSorted((a, b) => runs(b) - runs(a));
   }
 
   // The most downloaded GGUFs of each family of several files on Hugging Face, those that run here.

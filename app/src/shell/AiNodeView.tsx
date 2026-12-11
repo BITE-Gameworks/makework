@@ -197,6 +197,8 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
   const [kind, setKind] = createSignal<Kind>("all");
   const [picked, setOrigin] = createSignal<Origin>("any");
   const [adult, setAdult] = createSignal(false);
+  // LoRAs only for this installed image model ("" for any).
+  const [forModel, setForModel] = createSignal("");
   const [results, setResults] = createSignal<Found | null>(null);
   const [searching, setSearching] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -214,15 +216,19 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     (asked) => props.api.recommendedImages(asked.adult, asked.sites).catch(failed<ImageModelSummary>));
   const origins = () => (["any", "huggingface", "civitai"] as Origin[]).map((value) => ({ value, label: originLabels[value] }));
   const installed = () => new Set((props.status.images ?? []).map((m) => installedKey(m.source)));
+  const checkpoints = () => (props.status.images ?? []).filter((m) => m.kind === "checkpoint");
+  // The model picked, while LoRAs are asked for and it is still installed.
+  const loraFor = () => (kind() === "lora" && checkpoints().some((m) => m.id === forModel()) ? forModel() : "");
   const search = async () => {
     setError("");
-    if (!query().trim()) return setResults(null);
+    // LoRAs for a model are listed without a query too, the most downloaded first.
+    if (!query().trim() && !loraFor()) return setResults(null);
     setSearching(true);
     const k = kind();
     const { text, images } = asks();
     const [textFound, imagesFound] = await Promise.all([
       text && !imageKind(k) ? props.api.search(query()).catch(failed<ModelSummary>) : [],
-      images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), k === "checkpoint" || k === "lora" ? k : null, adult(), sites()).catch(failed<ImageModelSummary>) : [],
+      images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), k === "checkpoint" || k === "lora" ? k : null, adult(), sites(), loraFor() || undefined).catch(failed<ImageModelSummary>) : [],
     ]);
     setResults({ text: textFound, images: imagesFound });
     setSearching(false);
@@ -269,6 +275,12 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
           setKind(next);
           if (results()) void search();
         }} />
+        <Show when={kind() === "lora" && checkpoints().length}>
+          <Select<string> label="For which image model" value={loraFor()} onChange={(id) => {
+            setForModel(id);
+            if (results() || id) void search();
+          }} options={[{ value: "", label: "Any image model" }, ...checkpoints().map((m) => ({ value: m.id, label: `For ${m.name}`, detail: m.baseModel }))]} />
+        </Show>
         <Show when={withImages()}>
           <Select<Origin> label="Where from" value={origin()} options={origins()} onChange={pickOrigin} />
         </Show>

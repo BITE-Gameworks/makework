@@ -217,6 +217,14 @@ export interface ChannelAi {
   upscale(request: { image: string; model?: string }, signal?: AbortSignal): Promise<string>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
+  // The cut-out model on this device, which finds a picture's subject: `downloaded` is reactive; `plan` is null without
+  // WebGPU; `mask` takes a 1024 by 1024 RGBA picture and gives 0 to 255 a pixel.
+  cutout: {
+    downloaded(): boolean;
+    plan(): Promise<{ size: number } | null>;
+    download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
+    mask(rgba: Uint8ClampedArray): Promise<Uint8Array | null>;
+  };
   // Gives an image model or LoRA on this member's AI Nodes a new picture (a small data URL).
   setPicture(model: string, picture: string): Promise<void>;
 }
@@ -519,6 +527,8 @@ export interface AgentSkill {
   channelType?: string;
   // It shows the model pictures: only offered to models that see them.
   sees?: boolean;
+  // The kind of AI it uses on this device: only offered while that kind is on (Settings > AI).
+  ai?: import("../core/ai").AiKind;
   run(context: BotContext, args: Record<string, any>, env: SkillEnv): Promise<SkillResult>;
 }
 
@@ -763,6 +773,9 @@ export interface BotType {
     label: string; type: "text" | "number" | "bool" | "channel" | "channels" | "credential"; default?: string | number | boolean;
     // For channel settings: only channels of this type are offered ("voice").
     channelType?: string;
+    // For number settings: the field's own short name ("Steps"), its bounds and decimals. Empty sets it back to the
+    // default `placeholder` names.
+    short?: string; min?: number; max?: number; decimals?: number;
     placeholder?: string; secret?: boolean;
     // `models` lists the models the workspace's AI offers on this device, for a model setting (declared plugins'
     // packages can't import core/ai).

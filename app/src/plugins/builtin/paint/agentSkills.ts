@@ -8,6 +8,11 @@ import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { addLayer, addProject, setImage, tables } from "./data";
 import { importedSize, loadProject, pixelSize, toFile, type Layer, type PaintFile } from "./model";
 import type { PaintContent } from "./content";
+import { localCutout, cutoutMask } from "../../../core/ai/cutout";
+import { familySide, generationSize } from "../../../core/imageSizes";
+import { promptStyleOf } from "../../../core/promptStyles";
+import { withoutBackground, type BackgroundRemoval } from "./background";
+import { loadImage, placedResult, regionUrl } from "./generate";
 import { PaintDoc, drawShape, floodMask, makeCanvas, type Region } from "./raster";
 
 type Channel = { id: number; name: string };
@@ -41,6 +46,8 @@ async function pictureNamed(context: BotContext, channel: Channel, name: unknown
 // The picture's layers loaded, to paint on as the bot.
 async function open(context: BotContext, channel: Channel, picture: unknown) {
   const file = await pictureNamed(context, channel, picture);
+  // The bot's pointer on the picture, so members see it working there.
+  await context.cursor(channel.id, { x: file.width / 2, y: file.height / 2 });
   const api = context.write("paint");
   const doc = new PaintDoc(api, workspaceContent(context.workspaceId), file, () => {});
   const { layers, strokes } = await loadProject(api, file.id);
@@ -273,6 +280,118 @@ export const paintSkills: AgentSkill[] = [{
     const file = await pictureNamed(context, channel, args.picture);
     const url = linkUrl({ workspaceId: context.workspaceId, channelId: channel.id, target: { kind: "export", id: file.id } });
     return { text: `"${file.name}" from #${channel.name} is shown in the answer. That is all: reply now to finish.`, embeds: [`![${file.name.replace(/[[\]]/g, "")}](${url})`] };
+  },
+}];
+
+
+// A flat backdrop asked of the model when a picture should come out clear and no cut-out model is downloaded.
+const keyBackdrop = "#00ff00";
+
+async function cutOut(opened: Awaited<ReturnType<typeof open>>, layer: Layer, how: BackgroundRemoval) {
+  const pixels = opened.doc.pixels(layer.id);
+  if (!pixels) throw new Error(`The layer "${layer.name}" has no pixels yet.`);
+  const { canvas } = await withoutBackground(pixels, how, cutoutMask);
+  await opened.doc.replace(layer.id, canvas, { x: 0, y: 0 });
+}
+
+export const paintAiSkills: AgentSkill[] = [{
+  name: "paint_models",
+  description: "Lists the image models offered for paint_generate (with how each wants its prompt written: sentences or booru tags, "
+    + "its usual quality words and negative prompt, steps and CFG), the LoRAs (with their base model and trigger words) and upscalers.",
+  args: {},
+  permissions: ["read:paint"], channelType: "paint", ai: "image", lookup: true,
+  async run(context) {
+    const models = await context.aiImageModels();
+    const of = (kind: string) => models.filter((m) => m.kind === kind);
+    const checkpoints = of("checkpoint").map((m) => {
+      const style = promptStyleOf(m.family, m.baseModel, m.id);
+      return [
+        `- ${m.id} (${m.baseModel}${m.steps ? `, ${m.steps} steps, CFG ${m.cfg}` : ""}). Prompts: ${style.label}. ${style.how}`,
+        style.positive ? `  Usual start: ${style.positive}` : "",
+        style.negatives ? (style.negative ? `  Usual negative: ${style.negative}` : "") : "  It ignores the negative prompt.",
+      ].filter(Boolean).join("\n");
+    });
+    const loras = of("lora").map((m) => `- ${m.id} (for ${m.baseModel}${m.trainedWords.length ? `; trigger words: ${m.trainedWords.slice(0, 8).join(", ")}` : ""})`);
+    const upscalers = of("upscaler").map((m) => `- ${m.id}${m.name ? ` (${m.name})` : ""}`);
+    if (!checkpoints.length) return "No image model is offered: one has to be downloaded on an AI Node (Settings > AI).";
+    return [`Image models:\n${checkpoints.join("\n")}`, loras.length ? `LoRAs (only with a model of the same base):\n${loras.join("\n")}` : "",
+      upscalers.length ? `Upscalers:\n${upscalers.join("\n")}` : ""].filter(Boolean).join("\n\n");
+  },
+}, {
+  name: "paint_generate",
+  description: "Makes a picture with an image model (on an AI Node) and puts it on a layer of a paint picture, scaled to the picture: "
+    + "a new layer named `layer`, or that layer's pixels replaced when it exists. change 1 starts from the picture as it looks now "
+    + "(strength 0 to 1, how much changes; edit models like Qwen Edit follow the prompt as an instruction). transparent 1 removes "
+    + "the background after, for sprites and cut-outs. model is an image model's id (empty: the Images role's). For frames of one "
+    + "character, make one, then make the others with change 1 from it, so they stay alike. Write the prompt in the model's style (paint_models).",
+  args: { channel: "string", picture: "string", prompt: "string", negative: "string", layer: "string", change: "number",
+    strength: "number", transparent: "number", model: "string", seed: "number", steps: "number" },
+  permissions: ["read:paint", "write:paint"], channelType: "paint", ai: "image",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const prompt = String(args.prompt ?? "").trim();
+    if (!prompt) throw new Error("Say what the picture should show in prompt.");
+    const opened = await open(context, channel, args.picture);
+    const { w, h } = opened.doc;
+    const models = await context.aiImageModels().catch(() => []);
+    const wanted = String(args.model ?? "").trim();
+    const model = models.find((m) => m.kind === "checkpoint" && m.id === wanted);
+    if (wanted && !model) throw new Error(`No image model "${wanted}". Offered: ${models.filter((m) => m.kind === "checkpoint").map((m) => m.id).join(", ") || "none"}.`);
+    const family = (model ?? models.find((m) => m.kind === "checkpoint"))?.family ?? null;
+    const size = generationSize(w, h, familySide(family));
+    const transparent = Number(args.transparent) === 1;
+    // Without the cut-out model, a flat backdrop is asked for and taken out by its color.
+    const byColor = transparent && !localCutout();
+    const changing = Number(args.change) === 1;
+    let image: string | undefined;
+    if (changing) {
+      const now = makeCanvas(w, h);
+      opened.doc.composite(now.getContext("2d")!, null, true);
+      image = regionUrl(now, { x: 0, y: 0, w, h }, size, byColor ? keyBackdrop : "#ffffff");
+    }
+    const [url] = await context.aiImage({ model: model?.id }, {
+      prompt: byColor ? `${prompt}, isolated on a plain flat bright green (${keyBackdrop}) background, no shadow on the background` : prompt,
+      negativePrompt: String(args.negative ?? "").trim() || undefined,
+      width: size.width, height: size.height, count: 1,
+      seed: Number.isFinite(Number(args.seed)) && String(args.seed ?? "") !== "" ? Number(args.seed) : undefined,
+      steps: Number(args.steps) > 0 ? Math.round(Number(args.steps)) : undefined,
+      ...(image ? { image, strength: Math.min(1, Math.max(0.05, Number(args.strength) || 0.6)) } : {}),
+    });
+    if (!url) throw new Error("The image model gave no picture.");
+    const pixels = placedResult(await loadImage(url), { x: 0, y: 0, w, h }, { w, h }, null);
+    const name = String(args.layer ?? "").trim() || `Generated: ${prompt.slice(0, 40)}`;
+    const layer = await layerFor(opened, name);
+    await opened.doc.replace(layer.id, pixels, { x: 0, y: 0 });
+    if (transparent) await cutOut(opened, layer, byColor
+      ? { method: "color", color: keyBackdrop, tolerance: 18, softness: 14, fromEdges: true, edge: { grow: -1, feather: 0 } }
+      : { method: "auto" });
+    await saveImage(opened);
+    return `Made "${layer.name}" on "${opened.file.name}" in #${channel.name} (${size.width}x${size.height} from the model, scaled to ${w}x${h})`
+      + `${transparent ? `, background removed ${byColor ? "by its color" : "with the cut-out model"}` : ""}. Look at it with paint_look before going on.`;
+  },
+}, {
+  name: "paint_remove_background",
+  description: "Removes the background of a picture's layer. method auto finds the subject with the cut-out model (on this device, once "
+    + "downloaded in Settings > AI); color takes out a flat backdrop color (color like #00ff00, empty: the color along the edges; "
+    + "tolerance 0 to 100, about 12 by default). Empty method: auto when the model is downloaded, else color. edge moves the edge "
+    + "by pixels after (-1 or -2 cuts off a leftover rim of backdrop; positive takes back too much taken); feather fades it over pixels.",
+  args: { channel: "string", picture: "string", layer: "string", method: "string", color: "string", tolerance: "number", edge: "number", feather: "number" },
+  permissions: ["read:paint", "write:paint"], channelType: "paint",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const opened = await open(context, channel, args.picture);
+    const layer = await layerFor(opened, args.layer);
+    const wanted = String(args.method ?? "").trim().toLowerCase();
+    const method = wanted === "auto" || wanted === "color" ? wanted : localCutout() ? "auto" : "color";
+    if (method === "auto" && !localCutout()) throw new Error("The cut-out model isn't downloaded on this device (Settings > AI). Use method color.");
+    const tolerance = Number(args.tolerance);
+    const edge = { grow: Math.round(Number(args.edge) || 0), feather: Math.max(0, Math.round(Number(args.feather) || 0)) };
+    await cutOut(opened, layer, method === "auto" ? { method, edge } : {
+      method, color: hexColor.test(String(args.color ?? "").trim()) ? String(args.color).trim() : undefined,
+      tolerance: Number.isFinite(tolerance) && String(args.tolerance ?? "") !== "" ? tolerance : 12, softness: 10, fromEdges: true, edge,
+    });
+    await saveImage(opened);
+    return `Removed the background of "${layer.name}" on "${opened.file.name}" in #${channel.name} ${method === "auto" ? "with the cut-out model" : "by its color"}.`;
   },
 }];
 

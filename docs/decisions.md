@@ -687,3 +687,14 @@ diffusion model comes from Civitai or a Hugging Face GGUF repo whose `base_model
 files are shared between models of a family and removed with the last one. Rejected: asking members to pick each
 file (they would need to know which text encoder goes with which model), and taking every recipe sd-server offers
 (each needs its own files found and checked; families are added one at a time).
+
+## 0068 Removing backgrounds with BiRefNet on the device's graphics card, and by color
+
+Image models make pictures with a background, and sprites and cut-outs need it gone without clicking around the
+subject. Paint removes it two ways: BiRefNet lite (MIT, pinned Hugging Face revision, checked SHA-256s), which finds
+the subject with soft edges, on this device's graphics card through ONNX Runtime's WebGPU build; and a color key that
+needs no model, which agents pair with a prompt for a flat green backdrop. BiRefNet doesn't run on ONNX Runtime's
+WebAssembly build at its 1024 by 1024 input: it needs more than the 4 GB that build can address (measured:
+`bad_alloc` at 4 GB, with the arena and memory patterns off too), so a device without WebGPU, and the AI Node, have
+only the color key. Rejected: ISNet (AGPL) and RMBG (non-commercial licence); Segment Anything with the whole picture
+as its box (rough edges, no hair); `onnxruntime-node` on the AI Node (as in 0066).

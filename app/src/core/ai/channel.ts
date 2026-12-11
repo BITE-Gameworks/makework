@@ -2,6 +2,7 @@
 import type { ChannelAi } from "../../plugins/types";
 import { aiOn } from "./settings";
 import { segmenter } from "./segment";
+import { cutoutMask, cutoutPlan, downloadCutout, localCutout } from "./cutout";
 
 export function channelAi(workspaceId: string): ChannelAi {
   return {
@@ -12,6 +13,7 @@ export function channelAi(workspaceId: string): ChannelAi {
     image: async (target, request, signal) => (await import(".")).aiImage({ ...target, workspaceId }, request, signal),
     upscale: async (request, signal) => (await import(".")).aiUpscale({ workspaceId }, request, signal),
     segmenter: () => segmenter(workspaceId),
+    cutout: { downloaded: () => !!localCutout(), plan: cutoutPlan, download: downloadCutout, mask: cutoutMask },
     setPicture: async (model, picture) => (await import(".")).aiSetImagePicture(workspaceId, model, picture),
   };
 }

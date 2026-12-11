@@ -27,7 +27,7 @@ export async function localSegmentPlan(): Promise<LocalSegment & { size: number 
 
 const filesOf = (plan: LocalSegment): SamFile[] => samFiles(plan.variant, plan.gpu ? ortWasm.webgpu : ortWasm.cpu);
 
-async function fetchChecked(f: SamFile, onBytes: (n: number) => void, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+export async function fetchChecked(f: SamFile, onBytes: (n: number) => void, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
   const response = await localFetch(f.url, { signal });
   if (!response.ok || !response.body) throw new Error(`Could not download ${f.name} (${response.status}).`);
   const reader = response.body.getReader();

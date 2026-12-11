@@ -2,6 +2,7 @@ import { Show, createEffect, createSignal, type JSX } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import ColorPicker from "../../../ui/ColorPicker";
 import { toHex } from "./model";
+import "./fields.css";
 
 const format = (v: number, decimals: number) => String(Math.round(v * 10 ** decimals) / 10 ** decimals);
 

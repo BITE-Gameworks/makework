@@ -1,4 +1,5 @@
 import { Show, createEffect, on, onCleanup, onMount } from "solid-js";
+import { watchTextMenu } from "../ui/textSelection";
 import { current } from "../core/navigation";
 import { drawerOpen, narrow, overlay, setDrawerOpen, sidePanel } from "../core/ui";
 import ChannelBar from "./ChannelBar";
@@ -76,6 +77,7 @@ export default function Shell() {
     watchOwnProfile();
     watchSyncedPrefs();
     onCleanup(watchLongPress());
+    onCleanup(watchTextMenu());
   });
   onCleanup(() => document.removeEventListener("keydown", onShortcut));
 

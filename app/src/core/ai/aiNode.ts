@@ -127,8 +127,9 @@ export function aiNodeApi(source: AiSource) {
     removeSd: () => go("/api/sdcpp/remove", { method: "POST" }),
     downloadImageModel: (model: ImageModelSummary, versionId: string) => go<{ id: string }>("/api/images", { method: "POST",
       body: model.site === "civitai" ? { versionId: Number(versionId) } : { repo: model.id, choice: versionId } }),
-    searchImages: (query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[]) =>
-      go<ImageModelSummary[]>(`/api/images/search?q=${encodeURIComponent(query)}&sites=${sites.join(",")}${kind ? `&kind=${kind}` : ""}${adult ? "&adult=1" : ""}`),
+    // `forModel`: an installed image model's id, for only what goes with it.
+    searchImages: (query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[], forModel?: string) =>
+      go<ImageModelSummary[]>(`/api/images/search?q=${encodeURIComponent(query)}&sites=${sites.join(",")}${kind ? `&kind=${kind}` : ""}${adult ? "&adult=1" : ""}${forModel ? `&for=${encodeURIComponent(forModel)}` : ""}`),
     recommendedImages: (adult: boolean, sites: ImageSite[]) => go<ImageModelSummary[]>(`/api/images/recommended?sites=${sites.join(",")}${adult ? "&adult=1" : ""}`),
     removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
     // null: back to what's free, and to never stopping.

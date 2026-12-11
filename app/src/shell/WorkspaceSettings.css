@@ -305,20 +305,45 @@
   gap: calc(var(--mw-margin) / 3);
 }
 
+/* A bot's settings as a form: each name beside its control, hints under the control; stacked when narrow. */
 .bot-config {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  align-items: end;
+  grid-template-columns: minmax(8em, 16em) minmax(0, 1fr);
+  align-items: center;
   gap: calc(var(--mw-margin) / 2) var(--mw-margin);
   min-width: 0;
+  padding: calc(var(--mw-margin) / 2) 0;
+  border-top: var(--mw-border-width) solid var(--mw-border);
+  border-bottom: var(--mw-border-width) solid var(--mw-border);
+}
+
+.bot-config:empty {
+  display: none;
 }
 
 .bot-config .account-field {
-  min-width: 0;
+  display: contents;
 }
 
-.bot-config .account-field > * {
-  max-width: 100%;
+.bot-config .account-field > span:first-child {
+  align-self: center;
+}
+
+/* A list of channels is tall: its name stays at the top. */
+.bot-config .account-field:has(.bot-channels) > span:first-child {
+  align-self: start;
+  padding-top: 2px;
+}
+
+.bot-config .account-field > :not(:first-child) {
+  grid-column: 2;
+  min-width: 0;
+  max-width: 32rem;
+}
+
+.bot-config .account-field > .hint {
+  margin-top: calc(var(--mw-margin) / -3);
+  font-size: 0.9em;
 }
 
 .bot-config .mw-input,
@@ -326,6 +351,26 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.bot-config-switch {
+  grid-column: 1 / -1;
+}
+
+.bot-config .bot-channels {
+  padding: calc(var(--mw-margin) / 3) calc(var(--mw-margin) / 2);
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+}
+
+@media (max-width: 560px) {
+  .bot-config {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bot-config .account-field > :not(:first-child) {
+    grid-column: 1;
+  }
 }
 
 .bot-add {
@@ -945,21 +990,48 @@
 .bot-channels { display: flex; flex-direction: column; max-height: 160px; overflow-y: auto; gap: calc(var(--mw-margin) / 4); }
 
 .bot-credentials {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--mw-margin) / 3);
   margin-bottom: var(--mw-margin);
 }
 
+.bot-credentials-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) 0 0 var(--mw-margin);
+}
+
+/* A saved credential's name, then its buttons at the right; the new one's fields share the row. */
 .bot-credential {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--mw-margin) / 3);
+  max-width: 40rem;
 }
 
 .bot-credential > span {
+  flex: 1;
   min-width: 8rem;
+}
+
+.bot-credential > .mw-input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.bot-add-open {
+  justify-content: center;
+}
+
+.bot-save {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  margin-left: auto;
+}
+
+.bot-assignable {
+  padding-top: calc(var(--mw-margin) / 4);
 }
 
 .bot-list-item.child {

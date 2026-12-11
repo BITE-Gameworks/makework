@@ -12,6 +12,9 @@ import { familySide, generationSize } from "../../../core/imageSizes";
 import { resample, resamplers } from "./resample";
 import { loadImage, maskBounds, maskUrl, placedResult, regionUrl, workRegion } from "./generate";
 import { makeCanvas, type PaintDoc, type Region } from "./raster";
+import { promptStyleOf } from "../../../core/promptStyles";
+import { rememberPrompt } from "./promptHistory";
+import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
 
 export interface GenerationHooks {
   // Where the model may change the picture: the painted mask, else the selection; null for all of it.
@@ -23,6 +26,9 @@ export interface GenerationHooks {
   name(): string;
   // A new project next to this one, opened.
   newPicture(pixels: HTMLCanvasElement, name: string): Promise<void>;
+  // The layer being painted on, and replacing its pixels as one step to undo; null when it's locked or there is none.
+  layer(): { name: string; pixels: HTMLCanvasElement } | null;
+  replaceLayer(pixels: HTMLCanvasElement, label: string, icon: string): Promise<void>;
 }
 
 type Mode = "new" | "change";
@@ -77,6 +83,25 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
   const checkpoints = () => (models() ?? []).filter((m) => m.kind === "checkpoint");
   const chosen = () => checkpoints().find((m) => m.id === settings.model) ?? checkpoints()[0];
   const family = () => chosen()?.family ?? null;
+  const promptTarget: PromptTarget = {
+    get style() {
+      return promptStyleOf(family(), chosen()?.baseModel, chosen()?.id);
+    },
+    get model() {
+      return chosen()?.id ?? "the image model";
+    },
+    get prompt() {
+      return settings.prompt;
+    },
+    get negative() {
+      return settings.negative;
+    },
+    use: (prompt, negative) => {
+      set("prompt", prompt);
+      set("negative", negative);
+    },
+    fail: (e) => props.fail(e),
+  };
   const loraInfo = (id: string) => (models() ?? []).find((m) => m.id === id && m.kind === "lora");
   // The LoRAs to add, those of the model's family first, found by name, base model or trigger words.
   const [loraQuery, setLoraQuery] = createSignal("");
@@ -139,6 +164,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         } : {}),
       };
       const prompt = settings.prompt.trim();
+      rememberPrompt({ prompt, negative: settings.negative.trim(), model: model.id });
       const add = async (images: string[], first: boolean) => {
         const made = images.map((url) => ({ url, region, mask, prompt }));
         setResults((list) => [...made, ...list].slice(0, 12));
@@ -170,6 +196,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
       </button>
     }>
       <div class="paint-generate">
+        <PromptButtons ctx={props.ctx} target={promptTarget} />
         <textarea class="mw-input mw-box" rows={3} placeholder="What the picture shows" aria-label="Prompt" value={settings.prompt}
           ref={(el) => autoGrow(el, () => settings.prompt)} onInput={(e) => set("prompt", e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -189,6 +216,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
               set("steps", 0);
               set("cfg", 0);
             }} />
+          <PromptStyleHint target={promptTarget} />
         </Show>
         <For each={settings.loras}>
           {(lora, i) => {

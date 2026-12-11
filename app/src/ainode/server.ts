@@ -373,7 +373,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (path === "/api/images/search" && method === "GET") {
       const kind = url.searchParams.get("kind");
       return send(response, 200, await service.searchImages(url.searchParams.get("q") ?? "", kind === "checkpoint" || kind === "lora" ? kind : null,
-        url.searchParams.get("adult") === "1", sitesOf(url)));
+        url.searchParams.get("adult") === "1", sitesOf(url), url.searchParams.get("for") || undefined));
     }
     if (path === "/api/images/recommended" && method === "GET") return send(response, 200, await service.recommendedImages(url.searchParams.get("adult") === "1", sitesOf(url)));
     if (path === "/api/hf/search" && method === "GET") return send(response, 200, await service.search(url.searchParams.get("q") ?? ""));

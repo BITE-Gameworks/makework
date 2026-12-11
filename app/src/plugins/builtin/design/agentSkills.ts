@@ -3,6 +3,8 @@ import { claimOrBusy } from "../../../agents/locks";
 import { contentBlob, isLocal } from "../../../core/content";
 import { prepareUpload } from "../../../core/files";
 import { linkUrl } from "../../../core/linkText";
+import { tables as paintTables } from "../paint/data";
+import { pixelSize, toFile as paintFile } from "../paint/model";
 import { designPng } from "./agentRender";
 import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
@@ -12,7 +14,7 @@ import { exportsFolder, withSavedFiles, withoutFiles } from "./savedExports";
 import { copyProps, pickVariant, syncInstances, variantValues } from "./components";
 import { actionLabels, transitionLabels, triggerLabels } from "./prototype";
 import {
-  boundsOf, cornersOf, defaultProps, interaction, localTransform, solid, stroke, toNode,
+  boundsOf, cornersOf, defaultProps, newAnimation, interaction, localTransform, solid, stroke, toNode,
   type Action, type Change, type DesignNode, type Direction, type NodeKind, type Transition, type Trigger,
 } from "./model";
 import { fitPaths, smoothThrough, type Anchor } from "./vector";
@@ -55,6 +57,56 @@ export const designSkills: AgentSkill[] = [{
   },
 }];
 
+
+// Skills that bring other channels' pictures into a design and play them as frames.
+export const designPictureSkills: AgentSkill[] = [{
+  name: "design_add_picture",
+  description: "Adds a paint channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
+    + "left; width is its width in the design (empty: the picture's pixels, 8 times that for pixel art), its height follows. Use "
+    + "design_animate on it after to play a sprite sheet.",
+  args: { channel: "string", paint_channel: "string", picture: "string", name: "string", x: "number", y: "number", width: "number" },
+  permissions: ["read:design", "write:design", "read:paint"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const paint = await findChannel(context, String(args.paint_channel), "paint");
+    const files = (await context.read("paint", paintTables.files, { channel_id: paint.id })).filter((r) => r.deleted !== true && r.kind !== "folder").map((r) => paintFile(r as never));
+    const wanted = String(args.picture ?? "").trim().replace(/^#/, "").toLowerCase();
+    const file = files.find((f) => String(f.id) === wanted) ?? files.find((f) => f.name.toLowerCase() === wanted);
+    if (!file) throw new Error(`#${paint.name} has no picture "${args.picture}". Its pictures: ${files.map((f) => f.name).join(", ") || "none"}.`);
+    if (!file.image) throw new Error(`"${file.name}" isn't saved as an image yet: paint on it first.`);
+    const { w, h } = pixelSize(file);
+    const width = Number(args.width) > 0 ? Number(args.width) : w * (file.pixelArt ? 8 : 1);
+    const height = width * h / w;
+    const x = Number(args.x) || 0;
+    const y = Number(args.y) || 0;
+    const source = linkUrl({ workspaceId: context.workspaceId, channelId: paint.id, target: { kind: "export", id: file.id } });
+    const name = String(args.name ?? "").trim() || file.name;
+    await context.cursor(channel.id, { x: x + width / 2, y: y + height / 2 });
+    const [id] = await addNodes(context.write("design"), channel.id, [{
+      kind: "image", name: name.slice(0, 60), x, y, width, height, props: { ...defaultProps("image"), source }, url: file.image,
+    }]);
+    return `Added "${name}" (#${id}, ${Math.round(width)}x${Math.round(height)}) to #${channel.name}.`;
+  },
+}, {
+  name: "design_animate",
+  description: "Plays a layer as frames: an image cut into a grid of columns by rows (a sprite sheet, frames left to right, then down), "
+    + "or an atlas frame's layers in order. frames is how many play (0: all); fps their speed; playback loop, once or ping-pong. "
+    + "columns 0 stops animating. Export it as gif or apng with design_set_export.",
+  args: { channel: "string", layer: "string", columns: "number", rows: "number", frames: "number", fps: "number", playback: "string" },
+  permissions: ["read:design", "write:design"], channelType: "design",
+  async run(context, args) {
+    const stop = String(args.columns ?? "") !== "" && Number(args.columns) === 0;
+    const playback = (["loop", "once", "ping-pong"] as const).find((p) => p === lower(args.playback)) ?? "loop";
+    const whole = (v: unknown, fallback: number) => (Number(v) >= 1 ? Math.round(Number(v)) : fallback);
+    const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) => new Map([[n.id, {
+      props: { ...n.props, animation: stop ? null : {
+        ...newAnimation(), columns: whole(args.columns, 1), rows: whole(args.rows, 1), count: Math.max(0, Math.round(Number(args.frames) || 0)),
+        fps: Math.min(60, Math.max(0.5, Number(args.fps) || 12)), playback,
+      } },
+    }]]));
+    return stop ? `"${nodes[0].name}" in #${channel.name} no longer animates.` : `"${nodes[0].name}" in #${channel.name} plays as frames.`;
+  },
+}];
 
 // The layers the app shows: not deleted, and not inside a deleted frame or group.
 async function layers(context: BotContext, channelId: number): Promise<DesignNode[]> {
@@ -238,7 +290,7 @@ export const designDrawSkills: AgentSkill[] = [{
 }];
 
 // ---- groups and exports
-const exportFormats = ["png", "jpg", "webp", "svg", "pdf"];
+const exportFormats = ["png", "jpg", "webp", "svg", "pdf", "gif", "apng"];
 
 export const designGroupSkills: AgentSkill[] = [{
   name: "design_group",
@@ -269,7 +321,7 @@ export const designGroupSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_set_export",
-  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")}; scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
+  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")} (gif and apng play a layer's animation); scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
   args: { channel: "string", layer: "string", format: "string", scale: "number" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {

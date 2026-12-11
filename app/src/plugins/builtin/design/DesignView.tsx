@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { hasTextSelection } from "../../../ui/textSelection";
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import IconSearch from "../../../ui/IconSearch";
 import { fetchIcon } from "../../../ui/iconify";
@@ -425,7 +426,7 @@ export default function DesignView(props: { context: ChannelContext }) {
 
   onMount(() => {
     const onKeyUp = (e: KeyboardEvent) => designKeymap.releases(e, "pan") && setSpaceDown(false);
-    const here = (e: Event) => root.contains(document.activeElement) && !editingText(e);
+    const here = (e: Event) => root.contains(document.activeElement) && !editingText(e) && !hasTextSelection();
     const onCopy = (e: ClipboardEvent) => {
       if (!here(e) || ed.topSelected().length === 0) return;
       e.preventDefault();

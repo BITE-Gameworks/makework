@@ -1,4 +1,5 @@
 // One open project: its picture to paint on, the tool options above it, and the color, brush and layer panels.
+import { hasTextSelection } from "../../../ui/textSelection";
 import { setImage } from "./data";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
 import { detailedMessage, ShownError, userMessage } from "../../../api/client";
@@ -318,6 +319,16 @@ export default function PaintEditor(props: {
     clearMask,
     name: () => props.file.name,
     newPicture: (pixels, name) => props.onNewPicture(pixels, name),
+    layer: () => {
+      const l = layer();
+      const pixels = l && !l.locked ? doc.pixels(l.id) : null;
+      return l && pixels ? { name: l.name, pixels } : null;
+    },
+    replaceLayer: async (pixels, label, icon) => {
+      const l = layer();
+      if (!l || l.locked || !canEdit()) return;
+      record(label, icon, await doc.replace(l.id, pixels, { x: 0, y: 0 }));
+    },
   };
 
   const tool = () => toolSettings.tool;
@@ -881,7 +892,7 @@ export default function PaintEditor(props: {
       return void (undo === "undo" ? ctx.history.undo() : ctx.history.redo()).catch(fail);
     }
     const action = renameKeymap.is(e, "rename") ? "rename" : paintKeymap.find(e);
-    if (!action) return;
+    if (!action || (action === "copy" && hasTextSelection())) return;
     e.preventDefault();
     if (action === "pan") return setSpaceDown(true);
     if (e.repeat && (action === "scale-brush" || action === "fade-brush")) return;

@@ -280,6 +280,9 @@ export default function BrowserView(props: { context: ChannelContext }) {
   let mirror!: HTMLDivElement;
   let view: Webview | undefined;
   let ready = false;
+  // The page didn't load (an address that doesn't answer): Chromium shows an error page whose frame goes away, and asking
+  // it anything logs an error in the main process each time, so the timers leave it alone until the next load.
+  let failed = false;
   // Who acted last. Only that member's page is followed for navigation, scrolling and media.
   let driver: number | null = null;
   // When this member last took control; a signal, so the view switches between page and mirror at once.
@@ -305,7 +308,7 @@ export default function BrowserView(props: { context: ChannelContext }) {
     }
   };
   const run = async (code: string, gesture = false): Promise<unknown> => {
-    if (guestId() === null) return null;
+    if (failed || guestId() === null) return null;
     try {
       return await view!.executeJavaScript(code, gesture);
     } catch {
@@ -845,7 +848,15 @@ export default function BrowserView(props: { context: ChannelContext }) {
       setTitle((e as Event & { title: string }).title);
       if (driving()) scheduleSave();
     });
-    page.addEventListener("did-start-loading", () => setLoading(true));
+    page.addEventListener("did-start-loading", () => {
+      failed = false;
+      setLoading(true);
+    });
+    // -3 is a load stopped for another one, not a failure.
+    page.addEventListener("did-fail-load", (e) => {
+      const event = e as Event & { isMainFrame: boolean; errorCode: number };
+      if (event.isMainFrame && event.errorCode !== -3) failed = true;
+    });
     page.addEventListener("did-stop-loading", () => setLoading(false));
 
     const resize = new ResizeObserver(fit);

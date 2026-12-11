@@ -139,6 +139,9 @@ export function severalFilesOf(baseModel: string, name = ""): SeveralFiles | nul
   const named = ofBase.filter((f) => f.named?.test(name)).toSorted((a, b) => b.named!.source.length - a.named!.source.length);
   return named[0] ?? ofBase.find((f) => !f.named) ?? ofBase[0] ?? null;
 }
+// Every base model name Civitai gives models of a family.
+export const basesOfFamily = (family: string) => [...new Set([...oneFile, ...severalFiles].filter((f) => f.family === family).flatMap((f) => f.bases))];
+
 export const severalFilesByRecipe = (recipe: string) => severalFiles.find((f) => f.recipe === recipe) ?? null;
 
 export function partFile(hardware: Hardware, part: Part): PartFile {

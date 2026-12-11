@@ -1,10 +1,10 @@
 import type { ClientPlugin } from "../../types";
-import { paintIndex, paintSkills } from "./agentSkills";
+import { paintAiSkills, paintIndex, paintSkills } from "./agentSkills";
 import { paintCore } from "./plugin";
 
 export const paintPlugin: ClientPlugin = {
   ...paintCore,
-  agentSkills: { paint: paintSkills },
+  agentSkills: { paint: [...paintSkills, ...paintAiSkills] },
   agentIndex: { paint: paintIndex },
 };
 

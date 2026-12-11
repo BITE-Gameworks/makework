@@ -124,10 +124,10 @@ export const imagebot: BotType = {
   description: "Makes a picture from each message with an image model (no language model), and upscales pictures.",
   permissions: ["read:chat"],
   settings: {
-    channels: { label: "Every message is a prompt in these channels (elsewhere, @mention it)", type: "channels" },
+    channels: { label: "Every message is a prompt in these channels (elsewhere, @mention it)", type: "channels", channelType: "chat" },
     model: { label: "Image model", type: "text", placeholder: "The first one offered", suggest: imageModelNames("checkpoint") },
     negative: { label: "Leave out (negative prompt)", type: "text", placeholder: "blurry, low quality" },
-    steps: { label: "Steps (empty: the model's own)", type: "number" },
+    steps: { label: "Steps", type: "number", short: "Steps", min: 1, max: 150, decimals: 0, placeholder: "The model's own" },
     upscaler: { label: "Upscaler", type: "text", placeholder: "The first one offered", suggest: imageModelNames("upscaler") },
   },
   commands: {

@@ -9,6 +9,7 @@ import { webSkills } from "./skillsWeb";
 import { mcpSkills } from "./mcp";
 import { connectorApiTools } from "./connectorApi";
 import { agentSource } from "./source";
+import { aiOn } from "../core/ai/settings";
 import { channelTypeHints, scratchpadFor, type AgentSkill } from "./skillKit";
 
 export type { AgentSkill, SkillEnv, SkillResult } from "./skillKit";
@@ -24,7 +25,7 @@ export async function skillsFor(context: BotContext, sees: boolean): Promise<Age
   const types = new Set((await context.channels()).map((c) => c.type));
   if (await scratchpadFor(context)) for (const type of Object.keys(channelTypeHints)) types.add(type);
   const own = allSkills().filter((skill) =>
-    skill.permissions.every(context.granted) && holdsRoles(context, skill) && (!skill.channelType || types.has(skill.channelType)) && (sees || !skill.sees));
+    skill.permissions.every(context.granted) && holdsRoles(context, skill) && (!skill.channelType || types.has(skill.channelType)) && (sees || !skill.sees) && (!skill.ai || aiOn(skill.ai)));
   const byName = new Map(own.map((skill) => [skill.name, skill]));
   for (const skill of await mcpSkills(context)) if (!byName.has(skill.name)) byName.set(skill.name, skill);
   return [...byName.values()];

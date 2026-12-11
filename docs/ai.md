@@ -338,7 +338,9 @@ the model with its VAE has to fit, as stable-diffusion.cpp swaps them on the car
 `GET /api/images/recommended?adult=&sites=` gives the most downloaded SD 1.5 and SDXL (with Pony
 and Illustrious) checkpoints that run on this computer, those that fit on the graphics card first, then popular LoRAs
 for them; asked again every few hours. Each version shows its fit, its download (with the text encoders and VAE the AI Node doesn't
-have yet) and the graphics memory to run it on the card whole, in columns that line up. Versions that run here come first (`ainode/civitai.ts`, `summarize`), each with
+have yet) and the graphics memory to run it on the card whole, in columns that line up. Asking for LoRAs, a member can pick one of
+the AI Node's image models: the search (`for`, the model's id) then asks Civitai only for its family's base models
+(`basesOfFamily`) and keeps only those versions, and lists the most downloaded ones without a query. Versions that run here come first (`ainode/civitai.ts`, `summarize`), each with
 its fit: the file and the working memory of its family at its own size. Others are listed with why they don't run
 yet (a base model it has no recipe for, or no file it can load), and can't be
 downloaded. Each version is shown with its base
@@ -366,12 +368,50 @@ encoder, squashed to 1024 by 1024), then each change to the points or box asks f
 scaled up and cut at even odds). Each object is added to the mask as it was; Enter starts the next one, Escape takes
 the current one away.
 
-It runs on this device once downloaded in Settings > AI (Masks on this device, kept in the Cache API, in a worker:
+It runs on this device once downloaded in Settings > AI (Models on this device, kept in the Cache API, in a worker:
 `core/ai/segment.ts`), else on one of this member's AI Nodes, which downloads its files into `<data>/segment` the first
 time: `POST /v1/segment/encode` (`pixels`: 1024 by 1024 RGB, base64) answers an `id`, and `POST /v1/segment/decode`
 (`id`, `points: [{ x, y, include }]`, `box: { x0, y0, x1, y1 }`) answers the `mask` (base64 likelihoods, 0 to 255). It
 keeps four pictures and lets go of the model when idle. `/v1/images/models` lists it as `kind: "segmenter"`. Nodes
 don't pass it on: a mask is asked for at every click, too often for a peer.
+
+### Prompt styles
+
+Image models want prompts written differently: models trained on captions (FLUX, Z-Image, Qwen-Image, SD 3.5) want
+plain sentences, anime models (Pony, Illustrious, NoobAI, anime SD 1.5 merges) booru tags with their quality tags, and
+models distilled to run at CFG 1 ignore the negative prompt. `core/promptStyles.ts` picks a style for a checkpoint by
+its base model, then its family, then for SD 1.5 and SDXL its name; paint shows it under the model with a button that
+adds its usual quality words. **Write with AI** (while text AI is on) has the Fast role's model write both prompts from
+a member's description in that style (`promptWriterInstructions`). Prompts that made pictures are kept on the device,
+newest first, under **Earlier prompts**, to use again or delete (`paint/promptHistory.ts`). Agents get each model's
+style from `paint_models`, which also lists the LoRAs with their trigger words and the upscalers.
+
+### Cut-outs
+
+Paint's Remove background (Image tab, `paint/RemoveBackground.tsx`) clears the background of the layer in use, as one
+step to undo (`paint/background.ts`):
+
+- **Find the subject** (while image AI is on): BiRefNet lite (MIT, `core/cutout.ts`) gives the subject's mask with
+  soft edges, looking at the picture squashed to 1024 by 1024. It runs only on this device's graphics card, through
+  ONNX Runtime's WebGPU build (`core/ai/cutout.ts`, in a worker), downloaded from Settings > AI (Models on this device)
+  or from paint: 115 MB when the card computes in 16 bits, else 224 MB. At 1024 by 1024 it needs more than the 4 GB
+  ONNX Runtime's WebAssembly build can hold, so neither the processor nor an AI Node can run it (tried: `bad_alloc`).
+  It shares Segment Anything's copy of the WebGPU runtime when that is downloaded.
+- **By the backdrop's color** (always, no model; `paint/keyout.ts`): the most common color along the edges, or one
+  picked, with a tolerance and a softness. Pixels that mix subject and backdrop become partly clear with the
+  backdrop's share taken out of their color, so no fringe of it stays. By default only the backdrop reached from the
+  edges goes, so the same color inside the subject stays.
+- Either way, **Edge** then moves the edge by whole pixels (in, to cut off a leftover rim; out, to take back too much
+  taken, with the color of the subject next to it) and **Feather** fades it over some pixels, never making a clear
+  pixel show (`adjustEdge`). Agents give `edge` and `feather` too; generated pictures keyed out by color lose a
+  one-pixel rim by default.
+
+Agents have `paint_generate` (`transparent: 1` removes the background after: with the cut-out model when downloaded,
+else by asking the model for a flat green backdrop and keying it out) and `paint_remove_background`. Skills that use a
+kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
+a design image that keeps up with it) and `design_animate` (a sprite sheet played as frames, exported as GIF or APNG
+with `design_set_export`), an agent, or a coding agent through the workspace connector, can go from a prompt to an
+animated sprite.
 
 ## Order of work
 

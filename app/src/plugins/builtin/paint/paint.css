@@ -741,3 +741,92 @@
 .paint-layer.drop-below::before {
   bottom: -1px;
 }
+
+.paint-download {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-download > :first-child {
+  flex: 1;
+}
+
+.paint-prompt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-prompt-buttons .mw-button {
+  font-size: 0.9em;
+}
+
+.paint-prompt-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.paint-prompt-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(26em, 80vw);
+  max-height: 22em;
+  overflow-y: auto;
+}
+
+.paint-prompt-past {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.paint-prompt-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--mw-radius);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-prompt-use:hover {
+  background: var(--mw-darker);
+}
+
+.paint-prompt-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.paint-prompt-negative,
+.paint-prompt-meta {
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-prompt-writer {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  border: 1px solid var(--mw-border);
+}
+
+.paint-prompt-style {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}

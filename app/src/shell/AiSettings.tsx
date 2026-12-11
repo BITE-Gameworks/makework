@@ -18,6 +18,7 @@ import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
 import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
 import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
+import { cutoutPlan, downloadCutout, localCutout, removeCutout } from "../core/ai/cutout";
 import { ProgressBar } from "../ui/UploadList";
 import { Switch } from "../ui/Switch";
 import { desktop, type AiGraphicsChoice } from "../core/desktop";
@@ -361,11 +362,13 @@ function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: str
   );
 }
 
-// Segment Anything's runtime and model on this device, downloaded only when asked for.
-function SegmentOnDevice() {
-  const [plan] = createResource(() => localSegmentPlan());
-  // Whether an AI Node of this member's makes masks already, so the download here is only to make them faster.
-  const [onAiNode] = createResource(async () => !!(await (await import("../core/ai")).aiSegmentServer().catch(() => null)));
+// A model this device downloads to run itself, kept until removed.
+function DeviceModel(props: {
+  title: string; hint: string; downloaded: string | null; plan: { size: number; note?: string } | null | undefined; unavailable?: string;
+  // Said next to the download when another place already does the work.
+  elsewhere?: string;
+  download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>; remove(): Promise<void>;
+}) {
   const [progress, setProgress] = createSignal<number | null>(null);
   const [stop, setStop] = createSignal<AbortController | null>(null);
   const [error, setError] = createSignal("");
@@ -375,7 +378,7 @@ function SegmentOnDevice() {
     setError("");
     setProgress(0);
     try {
-      await downloadLocalSegment(setProgress, controller.signal);
+      await props.download(setProgress, controller.signal);
       showToast("Downloaded");
     } catch (e) {
       if (!controller.signal.aborted) setError(userMessage(e));
@@ -386,35 +389,57 @@ function SegmentOnDevice() {
   };
   const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
   return (
-    <section>
-      <h3>Masks on this device</h3>
-      <p class="hint">
-        Segment Anything makes masks from clicks in paint. Without it here, an AI Node of yours does it (slower: looking at
-        a picture takes seconds there).
-      </p>
-      <Show when={localSegment()} fallback={
+    <div class="ai-device-model">
+      <span class="ai-role-label">{props.title}<span class="hint">{props.hint}</span></span>
+      <Show when={props.downloaded} fallback={
         <Show when={progress() === null} fallback={
           <div class="ai-source-actions">
-            <ProgressBar value={progress() ?? 0} label="Downloading Segment Anything" />
+            <ProgressBar value={progress() ?? 0} label={`Downloading ${props.title}`} />
             <button class="mw-button mw-box" onClick={() => stop()?.abort()}>Stop</button>
           </div>
         }>
           <div class="ai-source-actions">
-            <Show when={onAiNode()}><span class="hint">Your AI Node makes masks now.</span></Show>
-            <button class="mw-button mw-box" disabled={!plan()} onClick={() => void download()}>
-              {onAiNode() ? "Download here too, for faster masks" : "Download"}{plan() ? ` (${mb(plan()!.size)}${plan()!.gpu ? ", for the graphics card" : ""})` : ""}
-            </button>
+            <Show when={props.elsewhere}><span class="hint">{props.elsewhere}</span></Show>
+            <Show when={props.plan !== null || !props.unavailable} fallback={<span class="hint">{props.unavailable}</span>}>
+              <button class="mw-button mw-box" disabled={!props.plan} onClick={() => void download()}>
+                <Icon name="download" size={15} />
+                {props.elsewhere ? "Download here too" : "Download"}{props.plan ? ` (${mb(props.plan.size)}${props.plan.note ? `, ${props.plan.note}` : ""})` : ""}
+              </button>
+            </Show>
           </div>
         </Show>
       }>
-        {(have) => (
+        {(where) => (
           <div class="ai-source-actions">
-            <span class="hint">Downloaded, runs on the {have().gpu ? "graphics card" : "processor"}.</span>
-            <button class="mw-button mw-box" onClick={() => void removeLocalSegment().then(() => showToast("Removed"))}>Remove</button>
+            <span class="hint">{where()}</span>
+            <button class="mw-button mw-box" onClick={() => void props.remove().then(() => showToast("Removed"))}>Remove</button>
           </div>
         )}
       </Show>
       <Show when={error()}><p class="warning">{error()}</p></Show>
+    </div>
+  );
+}
+
+// Models paint runs on this device, downloaded only when asked for.
+function ModelsOnDevice() {
+  const [segmentPlan] = createResource(() => localSegmentPlan());
+  // Whether an AI Node of this member's makes masks already, so the download here is only to make them faster.
+  const [onAiNode] = createResource(async () => !!(await (await import("../core/ai")).aiSegmentServer().catch(() => null)));
+  const [cutout] = createResource(() => cutoutPlan());
+  return (
+    <section>
+      <h3>Models on this device</h3>
+      <p class="hint">Paint runs these here once downloaded.</p>
+      <div class="ai-device-models">
+        <DeviceModel title="Masks from clicks" hint="Segment Anything. Without it here, an AI Node of yours makes them, slower."
+          downloaded={localSegment() ? `Downloaded, runs on the ${localSegment()!.gpu ? "graphics card" : "processor"}.` : null}
+          plan={segmentPlan() && { size: segmentPlan()!.size, note: segmentPlan()!.gpu ? "for the graphics card" : undefined }}
+          elsewhere={onAiNode() ? "Your AI Node makes masks now." : undefined} download={downloadLocalSegment} remove={removeLocalSegment} />
+        <DeviceModel title="Removing backgrounds" hint="BiRefNet finds a picture's subject. Removing a backdrop by its color needs no model."
+          downloaded={localCutout() ? "Downloaded, runs on the graphics card." : null}
+          plan={cutout()} unavailable="Needs a graphics card the app can use (WebGPU)." download={downloadCutout} remove={removeCutout} />
+      </div>
     </section>
   );
 }
@@ -456,7 +481,7 @@ export default function AiSettings() {
             </div>
             <p class="hint">A server is anything OpenAI-compatible: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter.</p>
           </section>
-          <Show when={aiOn("image")}><SegmentOnDevice /></Show>
+          <Show when={aiOn("image")}><ModelsOnDevice /></Show>
         </div>
         <div class="ai-panel ai-column">
           <section>

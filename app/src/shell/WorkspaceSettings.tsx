@@ -197,6 +197,7 @@ function Bots(props: { workspaceId: string }) {
   const [rows, setRows] = createSignal<Row[]>([]);
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const [nickname, setNickname] = createSignal("");
+  const [adding, setAdding] = createSignal(false);
   const offeredBotTypes = () => botTypes().filter((b) => !b.type.ai || aiOn(b.type.ai));
   const [type, setType] = createSignal(offeredBotTypes()[0]?.id ?? "");
   const wanted = () => botTypes().find((b) => b.id === type())?.type.permissions ?? [];
@@ -268,6 +269,7 @@ function Bots(props: { workspaceId: string }) {
     });
     setNickname("");
     setDeclined([]);
+    setAdding(false);
     await load();
   });
   return (
@@ -284,6 +286,10 @@ function Bots(props: { workspaceId: string }) {
       <div class="bot-layout">
         <aside class="bot-sidebar">
           <Show when={can(props.workspaceId, "manage_bots") && offeredBotTypes().length}>
+            <button class="mw-button mw-box bot-add-open" aria-expanded={adding()} onClick={() => setAdding(!adding())}>
+              <Icon name={adding() ? "close" : "add"} size={15} /> {adding() ? "Cancel" : "Add a bot"}
+            </button>
+            <Collapse open={adding()}>
             <div class="bot-add">
               <label class="account-field">
                 <span>Display name <span class="hint">(optional)</span></span>
@@ -308,6 +314,7 @@ function Bots(props: { workspaceId: string }) {
                 </div>
               </Show>
             </div>
+            </Collapse>
           </Show>
           <div class="bot-list">
             <For each={ordered()}>{({ row, child }) => {
@@ -346,6 +353,7 @@ function Credentials(props: { workspaceId: string }) {
   const [error, setError] = createSignal("");
   const [removing, setRemoving] = createSignal<Row | null>(null);
   const [replacing, setReplacing] = createSignal<number | null>(null);
+  const [open, setOpen] = createSignal(false);
   onCleanup(workspaceApi(props.workspaceId).plugin("bots").onEvent((event) => { if (event.table === "bots_credentials") void refetch(); }));
   const run = async (action: () => Promise<void>) => {
     setError("");
@@ -353,7 +361,9 @@ function Credentials(props: { workspaceId: string }) {
   };
   return (
     <div class="bot-credentials">
-      <h3>Credentials</h3>
+      <Disclosure open={open()} onToggle={() => setOpen(!open())}>Credentials{list()?.length ? ` (${list()!.length})` : ""}</Disclosure>
+      <Collapse open={open()}>
+      <div class="bot-credentials-body">
       <span class="hint">Secrets for bots, such as a model server's key. Only members who store credentials can read them.</span>
       <For each={list() ?? []}>{(row) =>
         <div class="bot-credential">
@@ -378,6 +388,8 @@ function Credentials(props: { workspaceId: string }) {
       <ConfirmPrompt open={removing() !== null} question={`Remove the credential '${String(removing()?.name ?? "")}'? Bots using it stop being able to sign in.`} confirmLabel="Remove"
         onCancel={() => setRemoving(null)}
         onConfirm={() => { const row = removing(); setRemoving(null); if (row) void run(() => removeCredential(props.workspaceId, Number(row.id))); }} />
+      </div>
+      </Collapse>
     </div>
   );
 }
