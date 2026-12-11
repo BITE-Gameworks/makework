@@ -386,7 +386,8 @@ export default function RepoView(props: {
       const picked = await choose();
       if (!picked) return;
       if (!(current.provider === "local" && !current.url) && !isCopyOf(current, picked.origin)) {
-        showToast(`That folder's origin is ${picked.origin || "not set"}, not this channel's repository.`);
+        const expected = current.provider === "local" ? current.url : `${current.host}/${current.path}`;
+        showToast(`That folder's origin is ${picked.origin || "not set"}, not this channel's repository (${expected || "unknown"}).`);
         return;
       }
       useFolder(picked.path);
