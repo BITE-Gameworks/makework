@@ -1,5 +1,7 @@
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
+import { readMesh, type Mesh } from "./mesh";
+import { readRig, type Rig } from "./rig";
 import type { Vector } from "./vector";
 
 export type NodeKind = "frame" | "group" | "rect" | "ellipse" | "line" | "text" | "image" | "svg" | "path";
@@ -175,6 +177,11 @@ export interface Props {
   animation: SpriteAnimation | null;
   // An image imported from another channel's export: its link, to bring the picture up to date.
   source: string | null;
+  rig: Rig | null;         // frames: the bones that layers inside them follow (rig.ts)
+  bone: string | null;     // the bone of the nearest rigged frame around this layer that it follows
+  mesh: Mesh | null;       // images: triangles that bend with that frame's bones (mesh.ts), instead of following one
+  rigKey: string | null;   // what a rig's animations and parameters call this layer; copies keep it
+  states: boolean;         // groups: its layers are states (mouth shapes, eyes), one shown at a time, switched by rig keys
 }
 
 // The unrotated box: top left in the parent's coordinates, turned around its center.
@@ -243,7 +250,7 @@ export function defaultProps(kind: NodeKind): Props {
     fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false, mask: false,
     text: "", textStyle: { ...defaultTextStyle }, sizing: "width", svg: "", tint: null, vector: null,
     main: false, instanceOf: null, master: null, overrides: [], variantSet: false, interactions: [], scroll: "none",
-    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null,
+    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null, rig: null, bone: null, mesh: null, rigKey: null, states: false,
   };
   switch (kind) {
     case "frame": return { ...base, fills: [solid("#ffffff")], clip: true };
@@ -282,6 +289,10 @@ function parseProps(kind: NodeKind, text: ApiValue): Props {
     props.interactions = (props.interactions ?? []).map((i) => ({ ...interaction(null), ...i }));
     if (props.atlas) props.atlas = { ...newAtlas([]), ...props.atlas };
     if (props.animation) props.animation = { ...newAnimation(), ...props.animation };
+    props.rig = readRig(props.rig);
+    if (typeof props.bone !== "string") props.bone = null;
+    props.mesh = readMesh(props.mesh);
+    props.states = props.states === true;
   } catch {
     // Unreadable props keep the defaults.
   }

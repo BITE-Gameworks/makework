@@ -1,7 +1,7 @@
 import { Index, Show, createSignal } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
-import { exportFormats, exportScales, type ExportFormat, type ExportSetting } from "./export";
+import { exportFormats, exportScales, isAnimated, type ExportFormat, type ExportSetting } from "./export";
 
 // The setting the add button makes: the next size up, in the last format.
 export function nextExport(list: ExportSetting[]): ExportSetting {
@@ -12,9 +12,9 @@ export function nextExport(list: ExportSetting[]): ExportSetting {
 
 // One row per file to make: size, format, name suffix and remove.
 // `formats`: the choices, the still image formats unless given. With `onSave`, each row can be saved as a file in the
-// channel (again, after changes) and that file deleted.
+// channel (again, after changes) and that file deleted. `animations`: what a GIF or APNG row can play (a design rig's).
 export function ExportRows(props: {
-  list: ExportSetting[]; disabled?: boolean; formats?: { value: ExportFormat; label: string }[];
+  list: ExportSetting[]; disabled?: boolean; formats?: { value: ExportFormat; label: string }[]; animations?: { value: string; label: string }[];
   onChange: (list: ExportSetting[], label: string) => void;
   onSave?: (index: number) => Promise<unknown>; onDeleteFile?: (index: number) => void;
 }) {
@@ -29,6 +29,12 @@ export function ExportRows(props: {
               options={exportScales.map((v) => ({ value: v, label: `${v}x` }))} onChange={(scale) => edit({ scale }, "Export size")} />
             <Select<ExportFormat> label="Format" value={x().format} disabled={props.disabled}
               options={props.formats ?? exportFormats} onChange={(format) => edit({ format }, "Export format")} />
+            <Show when={isAnimated(x().format) && props.animations?.length ? props.animations : undefined}>
+              {(animations) => (
+                <Select<string> label="Animation" value={x().animation ?? animations()[0].value} disabled={props.disabled}
+                  options={animations()} onChange={(animation) => edit({ animation }, "Export animation")} />
+              )}
+            </Show>
             <input class="canvas-export-suffix" aria-label="Name suffix" placeholder="Suffix" value={x().suffix}
               disabled={props.disabled} onChange={(e) => edit({ suffix: e.currentTarget.value.trim() }, "Export suffix")}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />

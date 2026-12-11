@@ -77,10 +77,12 @@ function grouped(lines: string[]): string[] {
 
 // Data from a newer version (a table this one doesn't know): not the member's mistake, so one plain explanation.
 const newerData = /^Unknown (table|plugin)/;
+// Another device made the same plugin update or registration first: what this one wanted is done, so nothing to say.
+const doneElsewhere = /^(A plugin update must use a newer version|That plugin (or channel type )?is already in this workspace)/;
 
 function showHistoryNotices(id: string, notices: HistoryNotice[]): void {
   const unknown = notices.filter((notice) => notice.kind === "rejected" && newerData.test(notice.reason ?? ""));
-  const rejected = notices.filter((notice) => notice.kind === "rejected" && !unknown.includes(notice));
+  const rejected = notices.filter((notice) => notice.kind === "rejected" && !unknown.includes(notice) && !doneElsewhere.test(notice.reason ?? ""));
   const name = workspaces.byId[id]?.info.name ?? "workspace";
   if (unknown.length) {
     const tables = [...new Set(unknown.map((notice) => /Unknown \w+ ([^.]+)/.exec(notice.reason ?? "")?.[1] ?? ""))].filter(Boolean);
@@ -505,6 +507,31 @@ export async function relocateServerless(id: string, folder: Folder): Promise<st
   if (!(await reopen(id, server.entry)))
     showNotice(`${name || "The workspace"} moved`, "Its data is in the new folder, but it didn't open again. Restart the app to open it.");
   return moved;
+}
+
+// Resolves once the workspace has caught up with the members it found (at once when it is alone), and no new changes
+// arrived for a moment, so what it reads is what the others have; false if it closes first.
+export async function whenCaughtUp(id: string, quietMs = 3000): Promise<boolean> {
+  for (;;) {
+    const server = open.get(id);
+    if (!server) return false;
+    if (server.sync.isCaughtUp()) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  const ledger = open.get(id)?.ledger;
+  if (!ledger) return false;
+  await new Promise<void>((resolve) => {
+    let timer = setTimeout(done, quietMs);
+    const stop = ledger.subscribe(() => {
+      clearTimeout(timer);
+      timer = setTimeout(done, quietMs);
+    });
+    function done() {
+      stop();
+      resolve();
+    }
+  });
+  return open.has(id);
 }
 
 export function isServerless(id: string): boolean {

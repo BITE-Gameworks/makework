@@ -138,6 +138,8 @@ import i_design_text from "@material-symbols/svg-400/sharp/title.svg?raw";
 import i_design_vector from "@material-symbols/svg-400/sharp/conversion_path.svg?raw";
 import i_design_pen from "@material-symbols/svg-400/sharp/ink_pen.svg?raw";
 import i_design_pencil from "@material-symbols/svg-400/sharp/stylus_pencil.svg?raw";
+import i_design_bone from "@material-symbols/svg-400/sharp/skeleton.svg?raw";
+import i_design_animate from "@material-symbols/svg-400/sharp/animation.svg?raw";
 import i_design_opacity from "@material-symbols/svg-400/sharp/opacity.svg?raw";
 import i_design_radius from "@material-symbols/svg-400/sharp/rounded_corner.svg?raw";
 import i_design_corners_each from "@material-symbols/svg-400/sharp/border_style.svg?raw";
@@ -348,6 +350,8 @@ export const icons: Record<string, string> = {
   "design-vector": i_design_vector,
   "design-pen": i_design_pen,
   "design-pencil": i_design_pencil,
+  "design-bone": i_design_bone,
+  "design-animate": i_design_animate,
   "design-opacity": i_design_opacity,
   "design-radius": i_design_radius,
   "design-corners-each": i_design_corners_each,

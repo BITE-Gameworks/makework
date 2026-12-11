@@ -8,6 +8,8 @@ const contextShare = 0.25;
 const leastContext = 32;
 // The edge of a mask fades over this many pixels, so changes blend in.
 export const featherPixels = 8;
+// The presence key saying which picture (its file id) a member or bot is generating or upscaling in.
+export const generatingKey = "generating";
 
 // Segment Anything looks at pictures squashed to this square and answers masks of maskSide.
 export const samSide = 1024;

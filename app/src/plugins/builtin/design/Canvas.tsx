@@ -6,6 +6,9 @@ import type { ChannelContext } from "../../types";
 import { layers, type Editor, type Tool, type Viewport } from "./editor";
 import { removeNodes, restoreNodes } from "./data";
 import { mirroredProps } from "./actions";
+import RigOverlay, { boneAt, createRigTool } from "./RigOverlay";
+import MeshView from "./MeshView";
+import type { RigView } from "./rigView";
 import { atlasLayout, spriteShift } from "./atlas";
 import { resizeInside } from "./constraints";
 import HostCursors from "../../HostCursors";
@@ -29,6 +32,7 @@ const dragPx = 3;
 type Snapshot = Map<number, DesignNode>;
 type Gesture =
   | { kind: "pan"; start: Point; from: Viewport }
+  | { kind: "rig" }
   | { kind: "move"; start: Point; screen: Point; from: Snapshot; bounds: Rect; targets: Rect[]; moved: boolean }
   | { kind: "resize"; handle: Handle; from: Snapshot; inner: Snapshot; worlds: Map<number, Rigid>; bounds: Rect; targets: Rect[]; free?: boolean }
   | { kind: "line-end"; id: number; from: Snapshot; fixed: Point; end: "start" | "end" }
@@ -66,6 +70,7 @@ export default function Canvas(props: {
   onIcon: (name: string, at: Point) => void;
   onFinishText: (id: number, text: string, isNew: boolean) => void;
   spaceDown: boolean;
+  rigView: RigView;
 }) {
   const ed = props.editor;
   const ctx = props.context;
@@ -86,6 +91,7 @@ export default function Canvas(props: {
   const [anchor, setAnchor] = createSignal<{ path: number; index: number } | null>(null);
   // The pen's path shown closed while a drag on its first point shapes the closing curve.
   const [closing, setClosing] = createSignal(false);
+  const rig = createRigTool(ed, props.rigView);
 
   const view = ed.view;
   // While the view pans or zooms, the page is its own compositor layer: the drawn layers move and scale as a picture
@@ -187,6 +193,7 @@ export default function Canvas(props: {
       setPanning(false);
       setDropTarget(null);
       setScribble(null);
+      if (g?.kind === "rig") rig.cancel();
       if (g && "from" in g && g.from instanceof Map) ed.clearPreview([...g.from.keys(), ...("inner" in g ? g.inner.keys() : [])]);
     },
   });
@@ -214,6 +221,8 @@ export default function Canvas(props: {
         kind: "anchor", id: n.id, part: part as AnchorPart, path: Number(path), index: Number(index), from: snapshot([n.id]),
         paths: scaledPaths(n.props.vector!, n.width, n.height), world: ed.world(n.id),
       };
+    } else if (rig.down(w, target, { alt: e.altKey, add: e.ctrlKey || e.metaKey })) {
+      gesture = { kind: "rig" };
     } else if (tool === "pen" && ed.canEdit()) {
       const current = pen();
       // On the first point: closes the path when released, dragging first shapes the closing curve.
@@ -302,7 +311,9 @@ export default function Canvas(props: {
     }
     const threshold = snapPx / view().zoom;
     const noSnap = e.altKey && g.kind === "move";
-    if (g.kind === "pan") {
+    if (g.kind === "rig") {
+      rig.move(w, e.shiftKey);
+    } else if (g.kind === "pan") {
       ed.setView({ ...g.from, x: g.from.x + p.x - g.start.x, y: g.from.y + p.y - g.start.y });
     } else if (g.kind === "move") {
       if (!g.moved && Math.hypot(p.x - g.screen.x, p.y - g.screen.y) < dragPx) return;
@@ -482,7 +493,9 @@ export default function Canvas(props: {
     const target = dropTarget();
     setDropTarget(null);
     if (!g) return;
-    if (g.kind === "move") {
+    if (g.kind === "rig") {
+      rig.up(toWorld(local(e)), e.shiftKey);
+    } else if (g.kind === "move") {
       if (!g.moved) {
         // A plain click on one of several selected layers selects just that one.
         const hit = pick(deepestAt(under(e)), e.ctrlKey || e.metaKey);
@@ -856,7 +869,7 @@ export default function Canvas(props: {
     <div ref={board} class="design-board" role="application" tabIndex={0} aria-label="Design canvas"
       classList={{
         panning: props.spaceDown || ed.tool() === "hand", grabbing: panning(), dropping: dropping(),
-        drawing: !!drawnKinds[ed.tool()] || ed.tool() === "pen" || ed.tool() === "pencil",
+        drawing: !!drawnKinds[ed.tool()] || ed.tool() === "pen" || ed.tool() === "pencil" || ed.tool() === "bone",
         taken: ed.tool() === "move" && ed.hovered() !== null && !ed.free(ed.hovered()!),
       }}
       style={{
@@ -896,6 +909,13 @@ export default function Canvas(props: {
       }}
       onContextMenu={(e) => {
         e.preventDefault();
+        const bone = boneAt(e.target);
+        if (bone) {
+          ed.select([bone.frame]);
+          if (ed.selected().includes(bone.frame)) ed.setBone({ frame: bone.frame, id: bone.id });
+          return props.onContextMenu(e, toWorld(local(e)));
+        }
+        ed.setBone(null);
         const label = (e.target as HTMLElement).closest<HTMLElement>("[data-label]");
         const hit = label ? Number(label.dataset.label) : pick(deepestAt(e.target), e.ctrlKey || e.metaKey);
         if (hit !== null && !ed.selected().includes(hit)) ed.select([hit]);
@@ -948,7 +968,8 @@ export default function Canvas(props: {
         <For each={ed.topSelected()}>
           {(id) => <Show when={ed.node(id)}><div class="design-outline" style={screenBox(id)} /></Show>}
         </For>
-        <Show when={ed.canEdit() && ed.editing() === null && !drawing() && ed.topSelected().length > 0}>
+        <RigOverlay editor={ed} tool={rig} view={props.rigView} toScreen={toScreen} />
+        <Show when={ed.canEdit() && ed.editing() === null && !drawing() && ed.topSelected().length > 0 && ed.bone() === null}>
           <Show when={single()?.kind === "line" ? single() : undefined} fallback={
             <SelectionHandles class="design-selection" style={single() ? screenBox(single()!.id) : rectBox(ed.selectionBounds()!)}
               rotate size={selectionSize()} />
@@ -1150,7 +1171,7 @@ export function NodeView(props: {
           </Show>
           <Show when={node().kind !== "text" && node().kind !== "line" && node().kind !== "group" && node().kind !== "path"}>
             <div class="design-fill" style={fillStyle(node(), ed.resolve, props.backdrop)}>
-              <Show when={node().kind === "image"}>
+              <Show when={node().kind === "image" && !node().props.mesh}>
                 <img class="design-image" classList={{ ghost: !src(), whole: !!node().props.source }} draggable={false} alt=""
                   src={src() ?? node().thumb ?? undefined} />
               </Show>
@@ -1158,6 +1179,9 @@ export function NodeView(props: {
                 <img class="design-image" draggable={false} alt="" src={`data:image/svg+xml,${encodeURIComponent(tintedSvg(node(), ed.resolve))}`} />
               </Show>
             </div>
+          </Show>
+          <Show when={node().kind === "image" && node().props.mesh}>
+            <MeshView editor={ed} node={node()} src={src()} />
           </Show>
           <Show when={node().kind === "path"}>
             <svg class="design-path" width={Math.max(1, node().width)} height={Math.max(1, node().height)} aria-hidden="true">

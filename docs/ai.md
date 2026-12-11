@@ -411,7 +411,23 @@ else by asking the model for a flat green backdrop and keying it out) and `paint
 kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
 a design image that keeps up with it) and `design_animate` (a sprite sheet played as frames, exported as GIF or APNG
 with `design_set_export`), an agent, or a coding agent through the workspace connector, can go from a prompt to an
-animated sprite.
+animated sprite. Rigs have `design_rig_add_bone`, `design_rig_attach` (layers on bones, or each on its nearest),
+`design_rig_pose`, `design_rig_bones` and `design_rig_remove_bone`, so generated parts can be put on bones and posed;
+`design_rig_animation`, `design_rig_key`, `design_rig_param` and `design_rig_param_key` animate them, and
+`design_rig_mesh` lets a picture bend with them. `design_rig_split` cuts a picture into parts by its islands or by
+polygons, `design_rig_cut` cuts one whole-character picture into a part per bone with Segment Anything
+(`BotContext.aiSegmenter`), optionally painting what the parts hid, and `design_rig_look` shows a rig posed at a moment with its bones drawn over it. So an agent can make a
+character from nothing: `paint_generate` with a transparent background, `design_add_picture` into a frame, bones,
+`design_rig_split` or `design_rig_cut` (or `design_rig_mesh`), then an animation it checks with `design_rig_look`.
+`design_rig_cut` takes the bones to use, can keep dark outlines with their parts, and previews a cut before making it;
+`design_look_picture` with `grid` shows a picture with numbered lines for reading off `design_rig_split` polygons, and
+`design_put_into` moves layers into a frame (swapping a rig's picture keeps its bones). `design_rig_states` makes a group's layers
+states (mouth shapes, eyes) that `design_rig_key` and `design_rig_param_key` switch with `state`. A design redraws pictures
+linked to a paint channel only while someone has it open, so `design_refresh_pictures` redraws them for an agent.
+Paint shows a bar over its canvas while another member or a bot generates in the same picture. Skill arguments are optional
+over the connector: an agent leaves out what it doesn't set. Cutting one
+picture into a part per bone uses Segment Anything (`ChannelAi.segmenter`), and an image model can paint what the
+parts had behind each other (`ChannelAi.image` with a mask).
 
 ## Order of work
 

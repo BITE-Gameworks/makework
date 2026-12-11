@@ -83,6 +83,8 @@ export class ContentLink implements ContentSync {
   private readonly room: SyncRoom | null;
   private readonly share = transferShare();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private mirroring = false;
+  private mirrorAgain = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
   // Content a holder answered "busy" for, until when it waits to be asked for again.
@@ -641,8 +643,27 @@ export class ContentLink implements ContentSync {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.prunePartials().catch((e) => console.warn("Partial downloads not pruned:", e));
+      // A long download keeps refresh busy; the folder is brought up to date meanwhile, so new files (exports) show.
+      if (this.refreshing) void this.mirrorNow().catch(reportFolderError);
       void this.refresh().catch(reportFolderError);
     }, 300);
+  }
+
+  // The readable folder written from what is here now, one pass at a time.
+  private async mirrorNow() {
+    if (this.mirroring) {
+      this.mirrorAgain = true;
+      return;
+    }
+    this.mirroring = true;
+    try {
+      do {
+        this.mirrorAgain = false;
+        await this.mirror(this.wanted());
+      } while (this.mirrorAgain && !this.closed);
+    } finally {
+      this.mirroring = false;
+    }
   }
 
   // Unfinished downloads of content nothing wants any more (its item was removed or its upload cancelled):
@@ -668,13 +689,13 @@ export class ContentLink implements ContentSync {
     try {
       do {
         this.refreshAgain = false;
-        await this.mirror(this.wanted());
+        await this.mirrorNow();
         let fetched = false;
         for (const hash of this.wanted()) {
           if (this.closed || this.refreshAgain) break;
           if (!(await hasContent(hash)) && !this.unavailable.has(hash) && !this.backingOff(hash)) fetched = (await this.fetch(hash)) || fetched;
         }
-        if (fetched) await this.mirror(this.wanted());
+        if (fetched) await this.mirrorNow();
       } while (this.refreshAgain && !this.closed);
     } finally {
       this.refreshing = false;
@@ -770,7 +791,7 @@ export class ContentLink implements ContentSync {
         if (await hasContent(hash)) this.busyUntil.delete(hash);
         else fetched = (await this.fetch(hash)) || fetched;
       }
-      if (fetched) await this.mirror(this.wanted());
+      if (fetched) await this.mirrorNow();
     } finally {
       this.refreshing = false;
       if (this.refreshAgain && !this.closed) void this.refresh().catch(reportFolderError);

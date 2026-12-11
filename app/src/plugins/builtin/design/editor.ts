@@ -20,7 +20,7 @@ import {
   type Change, type DesignNode, type Fields, type Point, type Rect, type Resolve, type Rigid,
 } from "./model";
 
-export type Tool = "move" | "hand" | "frame" | "rect" | "ellipse" | "line" | "text" | "pen" | "pencil";
+export type Tool = "move" | "hand" | "frame" | "rect" | "ellipse" | "line" | "text" | "pen" | "pencil" | "bone";
 export type PanelTab = "design" | "prototype";
 
 // A member's hold on a layer: since when (their clock) they have had it selected.
@@ -41,6 +41,8 @@ export function createEditor(ctx: ChannelContext) {
   const live = createNodes(api, channelId);
   // Changes shown here before the workspace has them: gestures in progress and saves on their way.
   const [draft, setDraft] = createStore<Record<number, Change>>({});
+  // A rig's pose being shown (pose.ts), over the saved and previewed values. Never saved.
+  const [pose, setPoseStore] = createStore<Record<number, Change>>({});
   const [selected, setSelected] = createSignal<number[]>([]);
   const [hovered, setHovered] = createSignal<number | null>(null);
   // Per layer, so a change notifies only the layers whose state changed.
@@ -116,13 +118,29 @@ export function createEditor(ctx: ChannelContext) {
 
   const serverById = createMemo(() => new Map(live.value.map((n) => [n.id, n])));
 
-  const node = (id: number | null | undefined): DesignNode | undefined => {
+  // The layer as saved, with previews: what changes start from.
+  const baseNode = (id: number | null | undefined): DesignNode | undefined => {
     if (id === null || id === undefined) return undefined;
     const n = serverById().get(id);
     if (!n) return undefined;
     const d = draft[id];
     return d ? { ...n, ...d } : n;
   };
+  // The layer as shown: posed when its rig shows a pose.
+  const node = (id: number | null | undefined): DesignNode | undefined => {
+    const n = baseNode(id);
+    const p = n ? pose[n.id] : undefined;
+    return p ? { ...n!, ...p } : n;
+  };
+  const baseWorld = (id: number | null): Rigid => {
+    const n = baseNode(id);
+    return n ? compose(baseWorld(n.parentId), localTransform(n)) : identity;
+  };
+  const setPose = (changes: Map<number, Change>) => setPoseStore(produce((d) => {
+    for (const id of Object.keys(d)) if (!changes.has(Number(id))) delete d[Number(id)];
+    for (const [id, change] of changes) d[id] = change;
+  }));
+  const posed = (id: number) => pose[id] !== undefined;
 
   // Children per parent (null for the page), bottom to top. Layers whose parent is gone are left out. A parent whose
   // children didn't change keeps its list, so the views of thousands of layers don't compare theirs again.
@@ -422,7 +440,9 @@ export function createEditor(ctx: ChannelContext) {
   // Saves changes and records them for undo; `old` defaults to what the workspace has.
   // `constrained`: false keeps what is inside resized frames where it is.
   const update = (changes: Map<number, Change>, label: string, icon = "rename", old?: Map<number, Change>, constrained = true) => {
-    const asked = new Map([...changes].filter(([id]) => serverById().has(id) && free(id)).map(([id, c]) => [id, clone(c)]));
+    // Layers moved by a pose being shown aren't saved where they show.
+    const asked = new Map([...changes].filter(([id]) => serverById().has(id) && free(id) && !(posed(id) && !serverById().get(id)!.props.rig))
+      .map(([id, c]) => [id, clone(c)]));
     if (asked.size === 0 || !canEdit()) return void clearPreview(changes.keys());
     const real = withOverrides(withAtlases(fitGroups(constrained ? withConstraints(asked) : asked)));
     const undoTo = new Map([...before(real), ...(old ? [...old].filter(([id]) => real.has(id)) : [])]);
@@ -590,6 +610,15 @@ export function createEditor(ctx: ChannelContext) {
     record("Delete palette", () => palettesApi("restore-palette", { id }), () => palettesApi("remove-palette", { id }));
   });
 
+  // The bone picked on a rigged frame (rig.ts), which is selected with it.
+  const [bone, setBone] = createSignal<{ frame: number; id: string } | null>(null);
+  // Counts up each time the picked bone's name should take the keyboard.
+  const [boneRename, setBoneRename] = createSignal(0);
+  createEffect(() => {
+    const b = bone();
+    if (b && !(selected().length === 1 && selected()[0] === b.frame && node(b.frame)?.props.rig?.bones.some((x) => x.id === b.id))) setBone(null);
+  });
+
   const select = (wanted: number[]) => batch(() => {
     const ids = wanted.filter(free);
     const times = since();
@@ -600,13 +629,13 @@ export function createEditor(ctx: ChannelContext) {
   });
 
   return {
-    live, node, children, tree, maskOf, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
+    live, node, baseNode, baseWorld, setPose, posed, children, tree, maskOf, isShown, ancestors, descendants, world, worldBounds, selectionBounds,
     selected, select, topSelected, isSelected, hovered, setHovered, isHovered, tool, setTool, editing, setEditing, error, setError,
     view, setView, canEdit, run, preview, clearPreview, update, add, remove, reparentChanges, frameAt, reorder,
     draft, serverById, viewSaved, save, api, history, fitGroups, syncSoon, workspaceId: ctx.workspace.id,
     image: imageOf(ctx.files), contentSrc: (url: string) => ctx.files?.src(url) ?? null, storeFile: (file: File) => ctx.files ? ctx.files.store(file) : Promise.reject(new Error("Files can't be stored here.")),
     instanceOf, isCopy, instanceLayers, mains, instancesOf, panelTab, setPanelTab, playing, setPlaying,
-    inkIn, renaming, setRenaming, holder, free, users: ctx.users,
+    inkIn, renaming, setRenaming, holder, free, users: ctx.users, ai: ctx.ai, bone, setBone, boneRename, renameBone: () => setBoneRename(boneRename() + 1),
     background, backgroundValue, previewBackground: setBackgroundDraft, setBackground,
     palettes, activePalette, choosePalette, resolve, colorValue, colorName, previewColor, setColor, addColor, removeColor,
     renameColor: (id: number, name: string, old: string) => renameThing("color", id, name, old),

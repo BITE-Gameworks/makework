@@ -1,9 +1,14 @@
 // Exporting layers as files. Every format starts from an SVG written from the layer data (not the screen), so
 // exports look the same at any zoom; PNG, JPG and WEBP draw that SVG onto a canvas, PDF holds a JPG of it.
-import { drawSvg, encodeAnimation, isAnimated, saveExports, svgFile, type AnimatedFormat } from "../canvas/export";
+import { drawSvg, encodeAnimation, extensionOf, isAnimated, saveExports, svgFile, type AnimatedFormat } from "../canvas/export";
 import { animationFrames, atlasData, atlasLayout, exportBox, playOrder, spriteShift } from "./atlas";
 import type { Editor } from "./editor";
-import { svgGradient, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve } from "./model";
+import { meshMarkup, meshPieces, meshPoints } from "./mesh";
+import {
+  compose, identity, localTransform, svgGradient, type Change, type DesignNode, type Effect, type ExportSetting, type Paint, type Resolve, type Rigid,
+} from "./model";
+import { playedAnimation, poseChanges } from "./pose";
+import type { RigAnimation } from "./rig";
 import { dashArray, effectFilter, fillInset, fontStyle, maskShape, outlinePath, tintedSvg } from "./render";
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -40,7 +45,23 @@ class SvgWriter {
   // Atlases being written, so atlases showing each other stop.
   private readonly atlases = new Set<number>();
 
-  constructor(private readonly ed: SvgSource, private readonly resolve: Resolve) {}
+  // `bend`: mesh images drawn as their rig poses them, else as the plain picture. `hrefs`: pictures as data URLs, shared
+  // by the frames of one animation so each is read once.
+  constructor(private readonly ed: SvgSource, private readonly resolve: Resolve, private readonly bend = true,
+    private readonly hrefs = new Map<string, Promise<string | null>>()) {}
+
+  private href(url: string): Promise<string | null> {
+    let href = this.hrefs.get(url);
+    if (!href) {
+      href = this.ed.image(url).then((blob) => (blob ? blobToDataUrl(blob) : null));
+      this.hrefs.set(url, href);
+    }
+    return href;
+  }
+
+  defsText() {
+    return this.defs.join("");
+  }
 
   private id(prefix: string) {
     return `${prefix}${++this.next}`;
@@ -132,9 +153,12 @@ class SvgWriter {
       clip = ` clip-path="url(#${cid})"`;
     }
     if (n.kind === "image" && n.url) {
-      const blob = await this.ed.image(n.url);
-      const href = blob ? await blobToDataUrl(blob) : n.thumb;
-      if (href) out.push(`<image href="${href}" width="${num(n.width)}" height="${num(n.height)}" preserveAspectRatio="xMidYMid slice"${clip}/>`);
+      const href = (await this.href(n.url)) ?? n.thumb;
+      const points = p.mesh && this.bend ? meshPoints({
+        node: (k) => (k === null ? undefined : this.ed.node(k)), world: (k) => (k === null ? identity : this.ed.world(k)),
+      }, id) : null;
+      if (href && points && p.mesh) out.push(meshMarkup(meshPieces(p.mesh, points, n.width, n.height), esc(href), n.width, n.height, this.id("mesh")));
+      else if (href) out.push(`<image href="${href}" width="${num(n.width)}" height="${num(n.height)}" preserveAspectRatio="xMidYMid slice"${clip}/>`);
     }
     if (n.kind === "svg" && p.svg)
       out.push(`<image href="data:image/svg+xml;base64,${utf8Base64(tintedSvg(n, this.ed.resolve))}" width="${num(n.width)}" height="${num(n.height)}"${clip}/>`);
@@ -201,7 +225,17 @@ class SvgWriter {
   }
 }
 
-export const exportSvg = (ed: SvgSource, id: number) => new SvgWriter(ed, ed.resolve).document(id);
+export const exportSvg = (ed: SvgSource, id: number, hrefs?: Map<string, Promise<string | null>>) =>
+  new SvgWriter(ed, ed.resolve, true, hrefs).document(id);
+
+// One layer alone in its own unturned box (w x h), as a part of a rig for another program to place and bend.
+export async function partSvg(ed: SvgSource, id: number): Promise<{ svg: string; width: number; height: number }> {
+  const n = ed.node(id)!;
+  const writer = new SvgWriter(ed, ed.resolve, false);
+  const body = await writer.node(id, "translate(0 0)");
+  const [width, height] = [Math.max(1, n.width), Math.max(1, n.height)];
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${num(width)}" height="${num(height)}" viewBox="0 0 ${num(width)} ${num(height)}"><defs>${writer.defsText()}</defs>${body}</svg>`, width, height };
+}
 
 export interface AnimationPixels {
   width: number;
@@ -235,11 +269,63 @@ export async function animationPixels(ed: SvgSource, id: number, scale: number):
   return { width, height, frames: order.map((i) => frames[i]), delay: 1000 / Math.max(0.1, a.fps), loop: a.playback !== "once" };
 }
 
+// The document with changes over its layers (a rig's pose).
+export function withChanges(base: SvgSource, changes: Map<number, Change>): SvgSource {
+  const node = (id: number) => {
+    const n = base.node(id);
+    const c = changes.get(id);
+    return n && c ? { ...n, ...c } : n;
+  };
+  const world = (id: number | null): Rigid => {
+    const n = id === null ? undefined : node(id);
+    return n ? compose(world(n.parentId), localTransform(n)) : identity;
+  };
+  return { ...base, node, world };
+}
+
+// A rigged frame playing one of its animations as pixels `scale` times its size, a frame every 1 / fps seconds.
+export async function rigAnimationPixels(ed: SvgSource, id: number, scale: number, animation?: string | null,
+  params: Record<string, number> = {}): Promise<AnimationPixels | null> {
+  const rig = ed.node(id)?.props.rig;
+  const a = rig?.animations?.find((x) => x.id === animation || x.name === animation) ?? playedAnimation(rig) ?? rig?.animations?.[0];
+  if (!rig || !a) return null;
+  const look = {
+    node: (k: number | null) => (k === null ? undefined : ed.node(k)), children: ed.children,
+    world: (k: number | null) => (k === null ? identity : ed.world(k)),
+  };
+  const canvases: HTMLCanvasElement[] = [];
+  const hrefs = new Map<string, Promise<string | null>>();
+  for (const time of rigFrameTimes(a)) {
+    const { svg } = await exportSvg(withChanges(ed, poseChanges(look, id, { animation: a.id, time, params })), id, hrefs);
+    canvases.push(await drawSvg(svg, scale));
+  }
+  const width = Math.max(...canvases.map((c) => c.width));
+  const height = Math.max(...canvases.map((c) => c.height));
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext("2d", { willReadFrequently: true })!;
+  const frames = canvases.map((c) => {
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(c, 0, 0);
+    return ctx.getImageData(0, 0, width, height).data;
+  });
+  return { width, height, frames, delay: 1000 / a.fps, loop: a.loop };
+}
+
+// The moments of a rig animation frames are drawn at: every 1 / fps seconds, the end too unless it loops.
+export function rigFrameTimes(a: RigAnimation): number[] {
+  const count = Math.max(1, Math.round(a.length * a.fps));
+  return Array.from({ length: a.loop ? count : count + 1 }, (_, i) => Math.min(a.length, i / a.fps));
+}
+
 async function animatedFile(ed: SvgSource, id: number, setting: ExportSetting & { format: AnimatedFormat }, name: string) {
-  const pixels = await animationPixels(ed, id, setting.scale);
+  const pixels = ed.node(id)?.props.rig?.animations?.length
+    ? await rigAnimationPixels(ed, id, setting.scale, setting.animation)
+    : await animationPixels(ed, id, setting.scale);
   if (!pixels) return null;
   const suffix = setting.suffix || (setting.scale !== 1 ? `@${setting.scale}x` : "");
-  return { name: `${name}${suffix}.${setting.format}`, blob: encodeAnimation(setting.format, pixels) };
+  return { name: `${name}${suffix}.${extensionOf(setting.format)}`, blob: await encodeAnimation(setting.format, pixels) };
 }
 
 export async function exportFile(ed: SvgSource, id: number, setting: ExportSetting): Promise<{ name: string; blob: Blob }> {

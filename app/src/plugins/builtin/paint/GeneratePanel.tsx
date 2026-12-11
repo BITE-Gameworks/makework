@@ -1,6 +1,6 @@
 // Image generation in a paint project (docs/ai.md), while that kind of AI is on: a new picture, or a change to the
 // picture inside the mask or selection. Each result can go in as a new layer above the one in use.
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
@@ -10,11 +10,23 @@ import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { resample, resamplers } from "./resample";
-import { loadImage, maskBounds, maskUrl, placedResult, regionUrl, workRegion } from "./generate";
+import { generatingKey, loadImage, maskBounds, maskUrl, placedResult, regionUrl, workRegion } from "./generate";
 import { makeCanvas, type PaintDoc, type Region } from "./raster";
 import { promptStyleOf } from "../../../core/promptStyles";
 import { rememberPrompt } from "./promptHistory";
 import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
+
+// Tells the others which picture is being generated or upscaled in, so their canvas shows it.
+function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null) {
+  let was = false;
+  createEffect(() => {
+    const id = file();
+    if (id === null && !was) return;
+    was = id !== null;
+    ctx.presence.set(id === null ? null : { [generatingKey]: id });
+  });
+  onCleanup(() => { if (was) ctx.presence.set(null); });
+}
 
 export interface GenerationHooks {
   // Where the model may change the picture: the painted mask, else the selection; null for all of it.
@@ -129,6 +141,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
     }
   };
   const [running, setRunning] = createSignal<AbortController | null>(null);
+  shareBusy(props.ctx, () => (running() ? props.doc.file.id : null));
   const [results, setResults] = createSignal<Result[]>([]);
 
   const addWords = (words: string) => set("prompt", settings.prompt.trim() ? `${settings.prompt.trim()}, ${words}` : words);
@@ -327,6 +340,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
   ];
   const upscaler = () => upscalerOptions().find((o) => o.value === settings.upscaler)?.value ?? upscalerOptions()[0]!.value;
   const [upscaling, setUpscaling] = createSignal<AbortController | null>(null);
+  shareBusy(props.ctx, () => (upscaling() ? props.doc.file.id : null));
   const upscale = async () => {
     const current = upscaling();
     if (current) return current.abort();

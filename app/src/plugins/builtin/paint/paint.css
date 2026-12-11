@@ -830,3 +830,38 @@
   align-items: flex-start;
   gap: 4px;
 }
+
+.paint-generating {
+  position: absolute;
+  top: var(--mw-margin);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+  padding: 6px 10px;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  color: var(--mw-text);
+  border: var(--mw-border-width) solid var(--mw-border);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.paint-generating-bar {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--mw-dark);
+}
+.paint-generating-bar > div {
+  width: 40%;
+  height: 100%;
+  background: var(--mw-accent);
+  animation: paint-generating 1.4s ease-in-out infinite;
+}
+@keyframes paint-generating {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}

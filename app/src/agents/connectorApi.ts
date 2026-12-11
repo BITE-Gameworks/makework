@@ -66,6 +66,7 @@ const condition = (value: unknown): Values => {
 async function callFunction(context: BotContext, plugin: string, name: string, given: Json): Promise<unknown> {
   const client = context.write(plugin);
   const table = String(given.table ?? "");
+  if (name === "read") return { rows: await client.read(table, condition(given.where)) };
   if (name === "insert") return { id: await client.insert(table, object(given.values, "values")) };
   if (name === "update") return { updated: await client.update(table, object(given.values, "values"), condition(given.where)) };
   if (name === "delete") return { deleted: await client.delete(table, condition(given.where)) };

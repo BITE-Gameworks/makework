@@ -105,6 +105,10 @@ export class WorkspaceSync {
   readonly peersWithData: Accessor<number>;
   private readonly setPeersWithData: (count: number) => void;
   readonly room: RoomGroup | null;
+  // Whether it has what its catch-up source had (true from then on, and when there is no source).
+  isCaughtUp(): boolean {
+    return this.settled;
+  }
   // Members reached directly or through another member (mesh.ts); null without the network.
   readonly mesh: Mesh | null;
   // Other tabs of this browser; null with `tabs: false`.

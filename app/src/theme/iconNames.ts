@@ -16,7 +16,7 @@ import {
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Fingerprint, Droplets,
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
-  CornerDownLeft,
+  CornerDownLeft, Bone, Clapperboard,
 } from "lucide-static";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
@@ -207,6 +207,8 @@ export const lucide = {
   "design-vector": Spline,
   "design-pen": PenTool,
   "design-pencil": PencilLine,
+  "design-bone": Bone,
+  "design-animate": Clapperboard,
   "design-opacity": Droplet,
   "design-radius": SquareRoundCorner,
   "design-corners-each": SquareDashed,

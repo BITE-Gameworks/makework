@@ -30,6 +30,10 @@ import LayersPanel from "./LayersPanel";
 import { removeNodes, restoreNodes, updateNodes } from "./data";
 import { boxAt, defaultProps, solid, type Point } from "./model";
 import PropertiesPanel from "./PropertiesPanel";
+import { boneMenu, deleteBone, rigFrameOf } from "./rigActions";
+import { createRigView } from "./rigView";
+import Timeline from "./Timeline";
+import { rigExportMenu } from "./rigExport";
 import { designHints, designKeymap, designTools as tools, keyLabel } from "./keys";
 import ShortcutsButton from "../../ShortcutsButton";
 import { panelWidth, savePanelWidth, setPanelWidth } from "./panels";
@@ -112,15 +116,32 @@ export default function DesignView(props: { context: ChannelContext }) {
       refreshing.delete(id);
     }
   };
-  // Imported exports are brought up to date once the design opens; one whose source is gone keeps its last picture.
+  // Imported exports are brought up to date when the design opens, then every minute while it shows and when the
+  // window comes back, so painting elsewhere (by a member or a bot) shows here; one whose source is gone keeps its
+  // last picture.
   let refreshed = false;
+  let checking = false;
+  const refreshAll = async () => {
+    if (checking || !ed.live.loaded || !ed.canEdit() || document.hidden) return;
+    checking = true;
+    try {
+      const sourced = ed.live.value.filter((n) => n.kind === "image" && n.props.source).map((n) => n.id);
+      for (const id of sourced) await refreshSource(id).catch(() => {});
+    } finally {
+      checking = false;
+    }
+  };
   createEffect(() => {
     if (refreshed || !ed.live.loaded || !ed.canEdit()) return;
     refreshed = true;
-    const sourced = ed.live.value.filter((n) => n.kind === "image" && n.props.source).map((n) => n.id);
-    void (async () => {
-      for (const id of sourced) await refreshSource(id).catch(() => {});
-    })();
+    void refreshAll();
+  });
+  const refreshTimer = setInterval(() => void refreshAll(), 60_000);
+  const onFocus = () => void refreshAll();
+  window.addEventListener("focus", onFocus);
+  onCleanup(() => {
+    clearInterval(refreshTimer);
+    window.removeEventListener("focus", onFocus);
   });
 
   // Pasted SVG markup becomes a vector layer at its own size; an icon (`fit`) at that size, its currentColor tinted
@@ -227,10 +248,26 @@ export default function DesignView(props: { context: ChannelContext }) {
       ?? ed.children(null).find((id) => ed.node(id)!.kind === "frame" && ed.node(id)!.props.visible);
     if (start === undefined) return flash("Add a frame to play.");
     ed.setEditing(null);
+    rigView.close();
     ed.setPlaying(start);
   };
 
+  const rigView = createRigView(ed);
+  // The rigged frame the selection is in, which the Animate button opens.
+  const selectedRig = () => {
+    const [first] = ed.topSelected();
+    return first === undefined ? null : rigFrameOf(ed, first);
+  };
+  const toggleAnimate = () => {
+    if (rigView.frame() !== null) return rigView.close();
+    const frame = selectedRig();
+    if (frame === null) return flash("Select a frame with bones (or a layer in it) to animate it.");
+    rigView.open(frame);
+  };
+
   const menu = (e: MouseEvent) => {
+    const bone = ed.bone();
+    if (bone) return ctx.openContextMenu(e, boneMenu(ed, bone.frame, bone.id));
     const has = ed.topSelected().length > 0;
     const many = ed.topSelected().length > 1;
     const can = ed.canEdit();
@@ -365,9 +402,19 @@ export default function DesignView(props: { context: ChannelContext }) {
     const editing = sel.length > 0 && can;
     switch (action) {
       case "pan": return setSpaceDown(true);
-      case "delete": return editing ? ed.remove(sel) : false;
+      case "delete": {
+        const split = rigView.split();
+        if (split) return void rigView.setSplit({ ...split, drawing: split.drawing.slice(0, -1) });
+        const bone = ed.bone();
+        if (bone && can) return deleteBone(ed, bone.frame, bone.id);
+        return editing ? ed.remove(sel) : false;
+      }
       case "escape":
-        if (ed.tool() !== "move") ed.setTool("move");
+        if (rigView.split()?.drawing.length) rigView.setSplit({ ...rigView.split()!, drawing: [] });
+        else if (rigView.split()) rigView.setSplit(null);
+        else if (rigView.meshEdit()) rigView.setMeshEdit(null);
+        else if (ed.bone()) ed.setBone(null);
+        else if (ed.tool() !== "move") ed.setTool("move");
         else if (sel.length === 1 && ed.node(sel[0])!.parentId !== null) ed.select([ed.node(sel[0])!.parentId!]);
         else ed.select([]);
         return false;
@@ -390,7 +437,9 @@ export default function DesignView(props: { context: ChannelContext }) {
       case "zoom-selection": return zoomToSelection();
       case "zoom-in": return canvas.zoomBy(1.25);
       case "zoom-out": return canvas.zoomBy(1 / 1.25);
-      case "rename": return sel.length === 1 && can ? ed.setRenaming(sel[0]) : false;
+      case "rename":
+        if (ed.bone() && can) return ed.renameBone();
+        return sel.length === 1 && can ? ed.setRenaming(sel[0]) : false;
       case "select-parent": {
         const n = sel.length === 1 ? ed.node(sel[0]) : null;
         if (!n) return false;
@@ -509,6 +558,10 @@ export default function DesignView(props: { context: ChannelContext }) {
           <HistoryControls history={ctx.history} onError={fail} />
         </div>
         <div class="view-tools mw-box">
+          <button class="icon-button" classList={{ on: rigView.frame() !== null }} title="Animate the rig (timeline and parameters)" aria-label="Animate"
+            aria-pressed={rigView.frame() !== null} disabled={rigView.frame() === null && selectedRig() === null} onClick={toggleAnimate}>
+            <Icon name="design-animate" />
+          </button>
           <button class="icon-button" classList={{ on: ed.playing() !== null }} title="Play (Ctrl+Alt+Enter)" aria-label="Play"
             aria-pressed={ed.playing() !== null} onClick={() => play()}>
             <Icon name="play" />
@@ -531,11 +584,12 @@ export default function DesignView(props: { context: ChannelContext }) {
       <Collapse open={!!ed.error()}><p class="view-error">{ed.error()}</p></Collapse>
       <div class="design-body">
         <div class="design-side" classList={panes.classes("layers", "left")} style={{ width: panelWidth("layers") ? `${panelWidth("layers")}px` : undefined }}>
-          <LayersPanel editor={ed} onContextMenu={(e) => { menuAt = null; menu(e); }} />
+          <LayersPanel editor={ed} onContextMenu={(e) => { menuAt = null; ed.setBone(null); menu(e); }} />
           <ResizeHandle edge="right" label="Resize layers" setWidth={(w) => setPanelWidth("layers", w)} save={() => savePanelWidth("layers")} />
         </div>
+        <div class="design-center">
         <div class="design-stage">
-          <Canvas editor={ed} context={ctx} spaceDown={spaceDown()} controls={(c) => (canvas = c)}
+          <Canvas editor={ed} context={ctx} spaceDown={spaceDown()} controls={(c) => (canvas = c)} rigView={rigView}
             onContextMenu={(e, at) => { menuAt = at; menu(e); }}
             onFiles={(files, at) => void addImages(files, at)}
             onIcon={(name, at) => void addIcon(name, at)}
@@ -551,6 +605,10 @@ export default function DesignView(props: { context: ChannelContext }) {
             <p class="design-readonly">You can look but not edit: you need the "Edit content" permission.</p>
           </Show>
         </div>
+        <Show when={rigView.frame() !== null}>
+          <Timeline editor={ed} view={rigView} openMenu={ctx.openContextMenu} exportMenu={() => rigExportMenu(ed, rigView)} />
+        </Show>
+        </div>
         <div class="design-side" ref={panes.ref("properties")} classList={panes.classes("properties", "right")} style={{ width: panelWidth("properties") ? `${panelWidth("properties")}px` : undefined }}>
           <div class="design-side-column">
             <nav class="settings-tabs design-tabs" aria-label="Panels">
@@ -564,7 +622,7 @@ export default function DesignView(props: { context: ChannelContext }) {
               </For>
               <TabUnderline active={ed.panelTab()} />
             </nav>
-            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} />}>
+            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} />}>
               <PrototypePanel editor={ed} onPlay={(frame) => play(frame)} />
             </Show>
           </div>

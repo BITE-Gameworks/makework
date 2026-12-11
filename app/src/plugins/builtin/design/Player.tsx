@@ -6,6 +6,7 @@ import type { Editor } from "./editor";
 import { interaction, type DesignNode, type Interaction } from "./model";
 import { easings, frameKeyframes, namePaths, reverse } from "./prototype";
 import { boxStyle, fillStyle, textStyle } from "./render";
+import { playRigs } from "./rigView";
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const instant = interaction(null);
@@ -30,6 +31,7 @@ export default function Player(props: { editor: Editor; start: number; onClose: 
   const [pointer, setPointer] = createSignal(false);
   const [hints, setHints] = createSignal(false);
   const play: PlayState = { swaps };
+  playRigs(ed, () => [current(), ...overlays().map((o) => o.frame)]);
   let root!: HTMLDivElement;
   let stage!: HTMLDivElement;
   let screen: HTMLDivElement | undefined;

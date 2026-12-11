@@ -493,7 +493,7 @@ export function setAnimation(ed: Editor, id: number, animation: SpriteAnimation 
   setProps(ed, label, (n) => ({
     animation: animation && { ...animation },
     ...(animation && !n.props.exports.some((e) => isAnimated(e.format))
-      ? { exports: [...n.props.exports, { scale: 1, format: "gif" as const, suffix: "" }] } : {}),
+      ? { exports: [...n.props.exports, { scale: 1, format: "awebp" as const, suffix: "" }] } : {}),
   }), "play", [id]);
 }
 

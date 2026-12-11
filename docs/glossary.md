@@ -389,6 +389,38 @@ _Avoid_: sprite sheet (that is any image of frames), texture page
 A layer played as frames (`props.animation`): an atlas's layers in order, or the layer cut into a grid. It exports as
 an animated GIF or APNG.
 
+**rig**:
+A frame with bones (`props.rig`): a tree where each bone turns with its parent. Layers inside it follow one bone
+each (`props.bone`) as cut-out parts, so posing a bone moves them (ADR 0069). The Bone tool adds bones and fits them
+to the picture without moving layers; the Move tool poses them.
+_Avoid_: skeleton (Godot's name for the node that holds bones), armature
+
+**bone**:
+One joint of a rig, from its head (where it turns) to its tail, where its child bones usually start.
+
+**rig animation**:
+Keys of a rig's bone values, layer looks and parameters over time, played from the Animate button and exported as
+a sprite sheet with JSON, an animated WebP, GIF or APNG, or a Godot scene (ADR 0070).
+_Avoid_: animation alone (that is a layer played as sprite frames), clip, action
+
+**state group**:
+A group in a rig whose layers are states, such as mouth shapes or open and closed eyes: one shows at a time, and
+animation and parameter keys switch which (`props.states`, ADR 0073).
+_Avoid_: swap, variant (that is a component's)
+
+**parameter**:
+A rig's slider whose keys are poses at some of its values (head turn, blink, mouth open); it adds what it changes
+from its default, and animations can key it.
+_Avoid_: blend shape, morph
+
+**mesh**:
+An image layer in a rig split into triangles whose corners follow nearby bones by weight, so the picture bends. Its
+corners can be moved over the picture, added and removed, and its weights painted bone by bone.
+
+**island**:
+A separate opaque area of a transparent picture; splitting a picture makes a layer of each, or of each shape drawn
+over it.
+
 ### Paint
 
 **picture**:

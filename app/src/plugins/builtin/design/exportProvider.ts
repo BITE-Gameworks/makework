@@ -66,8 +66,9 @@ export const designExports: ExportProvider = {
     const draw = async () => {
       try {
         const { source } = await snapshotOf(context.api, context.channel.id, imageOf(context.files));
-        const animated = source.node(Number(id))?.props.animation;
-        const { blob } = await exportFile(source, Number(id), { scale: 1, format: animated ? "apng" : "svg", suffix: "" });
+        const shown = source.node(Number(id));
+        const animated = shown?.props.animation || shown?.props.rig?.animations?.length;
+        const { blob } = await exportFile(source, Number(id), { scale: 1, format: animated ? "awebp" : "svg", suffix: "" });
         if (!current) return;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = URL.createObjectURL(blob);
@@ -90,7 +91,7 @@ export const designExports: ExportProvider = {
   },
 
   async file(id, format, context) {
-    if (!["png", "jpg", "webp", "svg", "pdf", "gif", "apng"].includes(format))
+    if (!["png", "jpg", "webp", "svg", "pdf", "awebp", "gif", "apng"].includes(format))
       throw new Error(`Unsupported design export format '${format}'.`);
     const { nodes, source } = await snapshotOf(context.api, context.channel.id, imageOf(context.files));
     const node = nodes.find((item) => item.id === Number(id));

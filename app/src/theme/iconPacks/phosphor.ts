@@ -134,6 +134,8 @@ import i_design_line from "@phosphor-icons/core/assets/light/line-segment-light.
 import i_design_text from "@phosphor-icons/core/assets/light/text-t-light.svg?raw";
 import i_design_vector from "@phosphor-icons/core/assets/light/bezier-curve-light.svg?raw";
 import i_design_pencil from "@phosphor-icons/core/assets/light/pencil-simple-line-light.svg?raw";
+import i_design_bone from "@phosphor-icons/core/assets/light/bone-light.svg?raw";
+import i_design_animate from "@phosphor-icons/core/assets/light/film-slate-light.svg?raw";
 import i_design_opacity from "@phosphor-icons/core/assets/light/drop-light.svg?raw";
 import i_design_radius from "@phosphor-icons/core/assets/light/bounding-box-light.svg?raw";
 import i_design_corners_each from "@phosphor-icons/core/assets/light/selection-light.svg?raw";
@@ -343,6 +345,8 @@ const loaded: Record<string, string> = {
   "design-vector": i_design_vector,
   "design-pen": i_channel_design,
   "design-pencil": i_design_pencil,
+  "design-bone": i_design_bone,
+  "design-animate": i_design_animate,
   "design-opacity": i_design_opacity,
   "design-radius": i_design_radius,
   "design-corners-each": i_design_corners_each,

@@ -33,7 +33,7 @@ import Select from "../../../ui/Select";
 import { focusWhenShown } from "../../../ui/focus";
 import { brushSlot, maskTool, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type Tool } from "./tools";
 import type { GenerationHooks } from "./GeneratePanel";
-import { objectMask, samSide } from "./generate";
+import { generatingKey, objectMask, samSide } from "./generate";
 
 type Segmenter = NonNullable<Awaited<ReturnType<NonNullable<ChannelContext["ai"]>["segmenter"]>>>;
 const maskModes = [
@@ -85,6 +85,10 @@ export default function PaintEditor(props: {
   tabs?: JSX.Element;
 }) {
   const ctx = props.ctx;
+  // Others (members and bots) generating or upscaling in this picture, by name.
+  const othersGenerating = () => ctx.presence.others()
+    .filter((p) => typeof p.state === "object" && p.state !== null && !Array.isArray(p.state) && p.state[generatingKey] === props.file.id)
+    .map((p) => ctx.users.get(p.userId)?.displayName ?? "Someone");
   const api = ctx.api;
   const canEdit = () => ctx.can("edit_content");
   const [version, setVersion] = createSignal(0);
@@ -957,7 +961,13 @@ export default function PaintEditor(props: {
                 <div class="paint-grid" style={{ "background-size": `${ratio()}px ${ratio()}px` }} />
               </Show>
             </div>
-            <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
+            <Show when={othersGenerating().length > 0}>
+              <div class="paint-generating" role="status">
+                <span>{othersGenerating().join(", ")} {othersGenerating().length === 1 ? "is" : "are"} generating</span>
+                <div class="paint-generating-bar"><div /></div>
+              </div>
+            </Show>
+                        <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
             <svg class="paint-overlay" aria-hidden="true">
               <Show when={outline()}>
                 {(points) => <>

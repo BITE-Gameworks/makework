@@ -681,6 +681,8 @@ export interface BotContext {
   readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal) => Promise<string[]>;
   readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal) => Promise<string>;
   readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
+  // Segment Anything, on this device or an AI Node; null when neither has it.
+  readonly aiSegmenter: () => Promise<import("../core/ai/segment").Segmenter | null>;
   readonly bot: { id: number; type: string; nickname: string; config: Record<string, unknown> };
   readonly api: PluginClient;
   readonly userId: number;

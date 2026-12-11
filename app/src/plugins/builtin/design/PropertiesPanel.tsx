@@ -17,6 +17,9 @@ import { exportLayers } from "./export";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
 import { animatedFormats, exportFormats } from "../canvas/export";
 import { AnimationSection, AtlasSection } from "./SpriteSections";
+import RigSection from "./RigSection";
+import { playedAnimation } from "./pose";
+import type { RigView } from "./rigView";
 
 const fonts = ["Inter", "Roboto", "Open Sans", "Lato", "Montserrat", "Poppins", "Arial", "Helvetica", "Georgia",
   "Times New Roman", "Courier New", "Verdana", "Trebuchet MS", "system-ui", "serif", "sans-serif", "monospace"];
@@ -35,7 +38,7 @@ const alignButtons: [Align, string][] = [
   ["top", "Align top"], ["v-center", "Align vertical centers"], ["bottom", "Align bottom"],
 ];
 
-export default function PropertiesPanel(props: { editor: Editor; place: Place }) {
+export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView }) {
   const ed = props.editor;
   const nodes = () => ed.topSelected().map((id) => ed.node(id)!).filter(Boolean);
   const first = () => nodes()[0];
@@ -157,6 +160,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
 
   return (
     <aside class="design-panel design-properties mw-scroll-fade" aria-label="Properties">
+      <Show when={!ed.bone()} fallback={<fieldset class="design-fieldset" disabled={!ed.canEdit()}><RigSection editor={ed} view={props.rigView} /></fieldset>}>
       <Show when={nodes().length > 0} fallback={<>
         <fieldset class="design-fieldset" disabled={!ed.canEdit()}>
           <PalettePanel editor={ed} />
@@ -244,6 +248,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
           </Section>
 
           <ComponentSection editor={ed} place={props.place} />
+          <RigSection editor={ed} view={props.rigView} />
 
           <Show when={nodes().every((n) => ed.node(n.parentId)?.kind === "frame" && !ed.node(n.parentId)!.props.variantSet)}>
             <Section title="Constraints">
@@ -468,11 +473,17 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
           <ExportRows list={exportList()} disabled={!ed.canEdit()} onChange={setExports}
             onSave={(i) => ed.run(() => saveExportFiles(ed, nodes().map((n) => n.id), i))}
             onDeleteFile={(i) => deleteExportFiles(ed, nodes().map((n) => n.id), i)}
-            formats={nodes().every((n) => n.props.animation) ? [...exportFormats, ...animatedFormats] : undefined} />
+            formats={nodes().every((n) => n.props.animation || n.props.rig?.animations?.length) ? [...exportFormats, ...animatedFormats] : undefined}
+            animations={nodes().length === 1 ? (() => {
+              const rig = nodes()[0].props.rig;
+              const first = playedAnimation(rig);
+              return (rig?.animations ?? []).map((a) => ({ value: a.id, label: a.name })).sort((a, b) => Number(b.value === first?.id) - Number(a.value === first?.id));
+            })() : undefined} />
           <ExportButton show={exportList().length > 0}
             label={nodes().length === 1 ? `Export ${first()!.name}` : `Export ${nodes().length} layers`}
             onExport={() => ed.run(() => exportLayers(ed, nodes().map((n) => n.id)))} />
         </Section>
+      </Show>
       </Show>
     </aside>
   );

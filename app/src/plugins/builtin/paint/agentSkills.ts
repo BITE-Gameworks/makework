@@ -5,7 +5,7 @@ import { contentBlob, ensureContent, refHash } from "../../../core/content";
 import { prepareUpload } from "../../../core/files";
 import { linkUrl } from "../../../core/links";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
-import { addLayer, addProject, setImage, tables } from "./data";
+import { addLayer, addProject, setFile, setImage, tables } from "./data";
 import { importedSize, loadProject, pixelSize, toFile, type Layer, type PaintFile } from "./model";
 import type { PaintContent } from "./content";
 import { localCutout, cutoutMask } from "../../../core/ai/cutout";
@@ -14,6 +14,7 @@ import { promptStyleOf } from "../../../core/promptStyles";
 import { withoutBackground, type BackgroundRemoval } from "./background";
 import { loadImage, placedResult, regionUrl } from "./generate";
 import { PaintDoc, drawShape, floodMask, makeCanvas, type Region } from "./raster";
+import { generatingKey } from "./generate";
 
 type Channel = { id: number; name: string };
 const hexColor = /^#[0-9a-f]{6}$/i;
@@ -349,6 +350,7 @@ export const paintAiSkills: AgentSkill[] = [{
       opened.doc.composite(now.getContext("2d")!, null, true);
       image = regionUrl(now, { x: 0, y: 0, w, h }, size, byColor ? keyBackdrop : "#ffffff");
     }
+    context.mark(channel.id, generatingKey, opened.file.id);
     const [url] = await context.aiImage({ model: model?.id }, {
       prompt: byColor ? `${prompt}, isolated on a plain flat bright green (${keyBackdrop}) background, no shadow on the background` : prompt,
       negativePrompt: String(args.negative ?? "").trim() || undefined,
@@ -356,7 +358,7 @@ export const paintAiSkills: AgentSkill[] = [{
       seed: Number.isFinite(Number(args.seed)) && String(args.seed ?? "") !== "" ? Number(args.seed) : undefined,
       steps: Number(args.steps) > 0 ? Math.round(Number(args.steps)) : undefined,
       ...(image ? { image, strength: Math.min(1, Math.max(0.05, Number(args.strength) || 0.6)) } : {}),
-    });
+    }).finally(() => context.mark(channel.id, generatingKey, null));
     if (!url) throw new Error("The image model gave no picture.");
     const pixels = placedResult(await loadImage(url), { x: 0, y: 0, w, h }, { w, h }, null);
     const name = String(args.layer ?? "").trim() || `Generated: ${prompt.slice(0, 40)}`;
@@ -390,8 +392,14 @@ export const paintAiSkills: AgentSkill[] = [{
       method, color: hexColor.test(String(args.color ?? "").trim()) ? String(args.color).trim() : undefined,
       tolerance: Number.isFinite(tolerance) && String(args.tolerance ?? "") !== "" ? tolerance : 12, softness: 10, fromEdges: true, edge,
     });
+    // A background color under the layers would still show, so it goes too.
+    const hadBackground = !!opened.file.background;
+    if (hadBackground) {
+      await setFile(opened.api, opened.file.id, { background: "" });
+      opened.doc.file = { ...opened.doc.file, background: "" };
+    }
     await saveImage(opened);
-    return `Removed the background of "${layer.name}" on "${opened.file.name}" in #${channel.name} ${method === "auto" ? "with the cut-out model" : "by its color"}.`;
+    return `Removed the background of "${layer.name}"${hadBackground ? " and the picture's background color" : ""} on "${opened.file.name}" in #${channel.name} ${method === "auto" ? "with the cut-out model" : "by its color"}.`;
   },
 }];
 

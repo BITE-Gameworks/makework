@@ -698,3 +698,62 @@ WebAssembly build at its 1024 by 1024 input: it needs more than the 4 GB that bu
 `bad_alloc` at 4 GB, with the arena and memory patterns off too), so a device without WebGPU, and the AI Node, have
 only the color key. Rejected: ISNet (AGPL) and RMBG (non-commercial licence); Segment Anything with the whole picture
 as its box (rough edges, no hair); `onnxruntime-node` on the AI Node (as in 0066).
+
+## 0069 2D rigs live in their frame's props, and layers keep the pose they show
+
+A design frame becomes a 2D character rig with a tree of bones in `props.rig` (each bone's head, turn and length
+relative to its parent), and a layer inside it follows one bone through `props.bone` (`design/rig.ts`). A layer's
+saved box is always where it is shown: turning a bone moves the layers on it by as much as the bone moved, in the same
+change, so drawing, exporting and older apps need nothing new, and one undo step takes back the bone and its layers.
+The Bone tool sets bones up without moving layers; the Move tool poses them. Rejected: bones as `design_nodes` rows
+of a new kind (apps without it read unknown kinds as rectangles, and older members would draw them); a stored rest
+pose with layers transformed while drawn (every place that reads a layer's box, from hit tests to exports, would have
+to apply it). Meshes that bend (a later stage) need a bind pose of their own, stored with their mesh.
+
+## 0070 Rig animations show as an unsaved pose; meshes bend from their own bind pose
+
+A rigged frame's animations and parameters are part of its rig (`props.rig.animations`, `props.rig.params`). While a
+rig is animated, the editor shows the pose at the moment and slider values picked over the saved layers
+(`setPose` in `design/editor.ts`, `design/rigView.ts`): nothing is saved while scrubbing or playing, the saved layers
+stay the setup pose, and posing a bone sets keys in the animation, or in the parameter being edited, instead.
+Parameters add their pose at their value less their pose at their default, so several add up, and an animation can
+key them. A mesh (`props.mesh`, `design/mesh.ts`) stores its corners, two bone weights each and the bones' places when
+it was made, so it bends by how far each bone moved from there; it is drawn as one clipped copy of the picture per
+triangle, the same on the canvas and in exports. The Godot scene uses the saved pose as Godot's rest pose and bakes
+animations at their frame rate, so easing and parameters look the same there. Rejected: saving poses while
+scrubbing (every member would see them and the history would fill); a WebGL view for meshes (exports and older apps
+draw from SVG, which would then differ).
+
+Meshes keep where each corner is on the picture (`uv`) apart from where it sits (`points`), and scale with their
+layer's box. Moving corners and painting weights first rebind the mesh to the setup pose shown (its corners where
+they show, the bones' places now), so it looks the same and the change starts from what is on screen. Keys and
+parameters name layers by `props.rigKey`, given when first keyed and kept by copies, so a copied rig keeps its keys.
+Keying an animation stores the pose less what parameters add at that moment, since they add on top again. Rejected:
+rebinding on every rig edit (a mesh would then never bend from its first shape); naming layers by id (copies get new
+ids).
+
+## 0071 Animated WebP is put together from the browser's still WebP frames
+
+Animated exports default to animated WebP: much smaller than GIF, with full color and real transparency. Browsers can
+encode a still WebP (canvas `toBlob`) but not an animated one, so each frame is encoded as a still and its image
+chunks are put into an animated WebP container (`canvas/animatedWebp.ts`): no encoder is shipped. GIF and APNG stay
+for programs that can't read animated WebP. Rejected: a WebAssembly libwebp (a large download for one feature);
+GIF as the default (256 colors and one-bit transparency look poor for painted art).
+
+## 0072 Coding agents' long calls answer as still running and can be waited on
+
+The connector gives a tool call 90 seconds. A call still running then is answered as running and keeps going; the
+same call again (same tool, same arguments) waits for that run and gets its result, instead of starting it twice. A
+plain repeat of a finished call runs again. The agent stays shown in the channels it worked in for 20 seconds after
+its last call. Rejected: a longer limit (the agent's own client gives up first); ending the call at the limit (work
+such as painting hidden areas was then done twice).
+
+## 0073 Rig states are a group whose layers show one at a time
+
+Parts that change shape rather than move (mouths, eyes, hands) are a group marked as holding states (`props.states`):
+one of its layers shows, as its saved visibility says. Animations key a `state` track on the group (its layer's
+number from the bottom, always stepped) and parameter keys hold `states`, the nearest key's state showing. The pose
+sets the layers' visibility, so the canvas, exports and play mode need nothing new; Godot gets every state as a node
+with visibility tracks. Rejected: hiding parts by scaling bones to nothing (a bone per state, and blends show both);
+opacity keys per layer (two keys per switch, and blending fades states through each other).
+
