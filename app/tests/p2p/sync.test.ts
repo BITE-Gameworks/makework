@@ -8,7 +8,7 @@ import { MockTransport } from "../../src/mock/transport";
 import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, type Signer, type SnapshotLoader, type StoredCheckpoint } from "../../src/p2p/ledger";
 import { WorkspaceSync, gridCell } from "../../src/p2p/sync";
-import { logVersion, wire } from "../../src/p2p/log";
+import { logVersion, userNumberOf, wire } from "../../src/p2p/log";
 import { workspacePolicy } from "../../src/p2p/policy";
 import { Network } from "./fakeNetwork";
 import { signedSnapshot } from "./signedSnapshot";
@@ -19,6 +19,16 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 async function signer(): Promise<Signer> {
   const identity = await createIdentity(false);
   return { author: identity.id, key: { x: identity.publicKey.x!, y: identity.publicKey.y! }, privateKey: identity.privateKey, replica: crypto.randomUUID() };
+}
+
+// The nth member of a 2 x 2 grid of member rooms, in the next cell each time. A cell comes from the member's random id,
+// and ids that happen to leave cells empty can cut members off from each other.
+async function gridSigner(n: number): Promise<Signer> {
+  for (;;) {
+    const who = await signer();
+    const { row, col } = gridCell(userNumberOf(who.author), 2);
+    if (row * 2 + col === n % 4) return who;
+  }
 }
 
 async function open(workspaceId: string, who: Signer, loadSnapshot?: SnapshotLoader) {
@@ -928,14 +938,14 @@ describe("hub topology", () => {
 
   it("without nodes, puts members in a grid of rooms: fewer connections, everyone still reached", async () => {
     const network = new Network();
-    const who = await signer();
+    const who = await gridSigner(0);
     const { workspaceId, genesis } = await Ledger.createGenesis(who);
     const a = await peer(network, "a", workspaceId, who, "member", false, undefined, 4);
     await a.ledger.adopt(genesis);
     await a.api.plugin("members").call("set-profile", { display_name: "a", color: "" });
     const ids = ["b", "c", "d", "e", "f", "g", "h", "i"];
     const others: (typeof a)[] = [];
-    for (const id of ids) others.push(await peer(network, id, workspaceId, await signer(), "member", false, undefined, 4));
+    for (const [i, id] of ids.entries()) others.push(await peer(network, id, workspaceId, await gridSigner(i + 1), "member", false, undefined, 4));
     // Joiners get the data from A (active in the member room), add their profiles, then move to the grid.
     for (const m of others) {
       expect(await until(() => m.ledger.owner !== null, 8_000)).toBe(true);
@@ -958,14 +968,15 @@ describe("hub topology", () => {
 
   it("falls back to the grid when the node goes, sized by the members seen through it", async () => {
     const network = new Network();
-    const who = await signer();
+    const who = await gridSigner(0);
     const { workspaceId, genesis } = await Ledger.createGenesis(who);
     const a = await peer(network, "a", workspaceId, who, "member", true, undefined, 4);
     await a.ledger.adopt(genesis);
     await a.api.plugin("members").call("set-profile", { display_name: "a", color: "" });
     const node = await peer(network, "n1", workspaceId, await signer(), "node", true, undefined, 4);
     const others: (typeof a)[] = [];
-    for (const id of ["b", "c", "d", "e", "f", "g", "h", "i"]) others.push(await peer(network, id, workspaceId, await signer(), "member", true, undefined, 4));
+    for (const [i, id] of ["b", "c", "d", "e", "f", "g", "h", "i"].entries())
+      others.push(await peer(network, id, workspaceId, await gridSigner(i + 1), "member", true, undefined, 4));
     for (const m of others) {
       expect(await until(() => m.ledger.owner !== null, 8_000)).toBe(true);
       await m.api.plugin("members").call("set-profile", { display_name: "x", color: "" });
