@@ -1,7 +1,7 @@
 {
   "id": "makework.paint",
   "name": "Paint",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "description": "Pictures to paint together: layers, textured brushes with pressure, palettes and pixel art.",
   "author": "MakeWork",
   "minApp": "1.0.0",
@@ -20,7 +20,7 @@
       "makework_paint_layers": {
         "columns": {
           "file_id": "integer", "name": "text", "z": "real", "visible": "bool", "opacity": "real", "blend": "text", "locked": "bool",
-          "alpha_lock": "bool", "hash": "text", "author_id": "user", "created_at": "text", "updated_at": "text", "deleted": "bool"
+          "alpha_lock": "bool", "hash": "text", "kind": "text", "parent_id": "integer", "clip": "bool", "object": "text", "raster": "bool", "author_id": "user", "created_at": "text", "updated_at": "text", "deleted": "bool"
         },
         "channel": true,
         "authored": "author_id"

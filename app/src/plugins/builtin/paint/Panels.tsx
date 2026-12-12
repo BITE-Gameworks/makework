@@ -1,6 +1,6 @@
 // The panels beside a project: colors and palettes, the brush, the layers and the background.
 import { RemoveBackgroundSection } from "./RemoveBackground";
-import { For, Index, Show, createEffect, createSignal } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { detailedMessage, userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
 import ColorPicker, { ColorPanel } from "../../../ui/ColorPicker";
@@ -12,18 +12,26 @@ import { readJson, writeJson } from "../../../core/storage";
 import { solidMount } from "../../solid";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
+import { AdjustSection, type AdjustHooks } from "./AdjustPanel";
 import BrushBrowser from "./BrushBrowser";
 import { GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
 import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
-import { type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
+import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
 import { builtInPalettes, colorsOfPixels, parsePalette, toGpl } from "./palettes";
 import type { LayerOps } from "./layerOps";
+import { maskOf, ownerOf } from "./layerTree";
+import { withKey } from "./keys";
 import { makeCanvas, type PaintDoc } from "./raster";
-import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, swapColors, useColor } from "./tools";
+import { VideoSection } from "./VideoPanel";
+import type { VideoStore } from "./videoSettings";
+import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, swapColors, useColor, type Tool } from "./tools";
+import { SymmetrySection, ToolSection, type ToolHooks } from "./ToolPanel";
 
 const brushPanel = "paint-brushes";
+// Groups closed in the layers panel, until the app is closed.
+const [closedGroups, setClosedGroups] = createSignal<readonly number[]>([]);
 
 export function PaintPanels(props: {
   ctx: ChannelContext;
@@ -42,6 +50,11 @@ export function PaintPanels(props: {
   canEdit: boolean;
   ops: LayerOps;
   generation: GenerationHooks;
+  adjust: AdjustHooks;
+  tool: ToolHooks;
+  video: VideoStore;
+  // What is selected as a picture, null when nothing is.
+  selectedArea(): HTMLCanvasElement | null;
   onError(message: string): void;
 }) {
   const fail = (e: unknown) => props.onError(userMessage(e));
@@ -58,17 +71,27 @@ export function PaintPanels(props: {
         </For>
         <TabUnderline active={tab()} />
       </nav>
-      {/* Both stay mounted, so a picture being made carries on while the other tab is shown. */}
+      {/* All stay mounted, so a picture being made carries on while another tab is shown. */}
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "image"}>
+        <Show when={masking()}><ToolSection hooks={props.tool} /></Show>
         <Show when={ai()}>
           <GenerateSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         </Show>
+        <AdjustSection adjust={props.adjust} canEdit={props.canEdit} shown={tab() === "image"} fail={fail}
+          canAdjust={props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         <RemoveBackgroundSection ctx={props.ctx} pixelArt={props.doc.file.pixelArt} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
       </div>
+      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "video"}>
+        <VideoSection ctx={props.ctx} doc={props.doc} layers={props.layers} version={props.version}
+          onActiveLayer={props.onActiveLayer} shown={tab() === "video"} video={props.video} fail={failGenerating} />
+      </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
-        <ColorSection {...props} fail={fail} />
-        <BrushSection {...props} fail={fail} />
+        <Show when={!masking()}><ToolSection hooks={props.tool} /></Show>
+        <Show when={toolSettings.symmetry.on}><SymmetrySection /></Show>
+        {/* Hidden rather than gone, so they keep what is open in them. */}
+        <div hidden={!paintsColor.includes(toolSettings.tool)}><ColorSection {...props} fail={fail} /></div>
+        <div hidden={toolSettings.tool !== "brush" && toolSettings.tool !== "eraser"}><BrushSection {...props} fail={fail} /></div>
         <LayersSection {...props} fail={fail} />
         <BackgroundSection {...props} fail={fail} />
       </div>
@@ -78,14 +101,20 @@ export function PaintPanels(props: {
 
 type PanelProps = Parameters<typeof PaintPanels>[0] & { fail(e: unknown): void };
 
-type PanelTab = "paint" | "image";
-const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }];
+type PanelTab = "paint" | "image" | "video";
+const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }, { id: "video", label: "Video" }];
 const tabKey = "paint.panelTab";
-const [tab, setTab] = createSignal<PanelTab>(readJson<string>(tabKey, "paint") === "paint" ? "paint" : "image");
+const [tab, setTab] = createSignal<PanelTab>(panelTabs.find((t) => t.id === readJson<string>(tabKey, "paint"))?.id ?? "paint");
 const chooseTab = (id: PanelTab) => {
   setTab(id);
   writeJson(tabKey, id);
 };
+
+// The tools that use the color; the others leave the color section out.
+const paintsColor: Tool[] = ["brush", "line", "rect", "ellipse", "fill", "gradient", "picker", "text"];
+const masking = () => toolSettings.tool === "mask";
+// The tab with the settings of a tool: the mask belongs to image generation.
+export const showToolTab = (t: Tool) => chooseTab(t === "mask" ? "image" : "paint");
 
 function ColorSection(props: PanelProps) {
   const api = props.ctx.api;
@@ -213,7 +242,7 @@ function BrushSection(props: PanelProps) {
     setOpen(true);
   };
   return (
-    <Section title={tool() === "eraser" ? "Eraser" : "Brush"} actions={
+    <Section title={tool() === "eraser" ? "Eraser tips" : "Brushes"} actions={
       <button class="icon-button" classList={{ on: ctx.isSidePanelOpen(brushPanel) }} title="Browse and install brushes" aria-label="Brushes"
         onClick={browse}><Icon name="paint-brush" /></button>
     }>
@@ -289,37 +318,52 @@ function BackgroundSection(props: PanelProps) {
 }
 
 function LayersSection(props: PanelProps) {
-  const topFirst = () => [...props.layers].reverse();
+  const byId = createMemo(() => new Map(props.layers.map((l) => [l.id, l])));
+  const groupsOf = (l: Layer): Layer[] => {
+    const group = l.parentId === null ? undefined : byId().get(l.parentId);
+    return group ? [group, ...groupsOf(group)] : [];
+  };
+  // Top first, each group above what is in it; masks show beside what they mask.
+  const topFirst = () => props.layers.filter((l) => l.kind !== "mask" && !groupsOf(l).some((g) => closedGroups().includes(g.id))).reverse();
   const active = () => props.layers.find((l) => l.id === props.activeLayer) ?? null;
   const renaming = () => props.renamingLayer;
   const setRenaming = (id: number | null) => props.onRenamingLayer(id);
 
-  const { change, add, duplicate, remove, move, moveNextTo, mergeDown } = props.ops;
+  const { change, add, duplicate, remove, move, moveNextTo, below, mergeDown, group, ungroup, addMask, applyMask, canRasterize, canRevert } = props.ops;
+  // The layer in use, or the one whose mask is.
+  const owner = () => ownerOf(props.layers, active());
+  const maskHere = () => owner() && maskOf(props.layers, owner()!.id);
   // Dragging a layer by its handle onto another puts it above or below that one.
   const [dragging, setDragging] = createSignal<Layer | null>(null);
-  const [drop, setDrop] = createSignal<{ id: number; where: "above" | "below" } | null>(null);
+  const [drop, setDrop] = createSignal<{ id: number; where: "above" | "below" | "inside" } | null>(null);
   const blends = paintBlends.map((b) => ({ value: b, label: b[0].toUpperCase() + b.slice(1).replace("-", " ") }));
 
   return (
     <Section title="Layers" actions={<>
       <button class="icon-button" title="Add layer" aria-label="Add layer" disabled={!props.canEdit} onClick={() => void add().catch(props.fail)}><Icon name="add" /></button>
+      <button class="icon-button" title={withKey(owner()?.kind === "group" ? "Ungroup" : "Group: puts the layer in a new group, to drag others into", "group")}
+        aria-label={owner()?.kind === "group" ? "Ungroup" : "Group"} classList={{ on: owner()?.kind === "group" }} disabled={!props.canEdit}
+        onClick={() => void (owner()?.kind === "group" ? ungroup() : group()).catch(props.fail)}><Icon name="folder" /></button>
       <button class="icon-button" title="Duplicate layer" aria-label="Duplicate layer" disabled={!props.canEdit || !active()} onClick={() => void duplicate().catch(props.fail)}><Icon name="copy" /></button>
-      <button class="icon-button" title="Merge down" aria-label="Merge down" disabled={!props.canEdit || props.layers.indexOf(active()!) < 1} onClick={() => void mergeDown().catch(props.fail)}><Icon name="sort-down" /></button>
-      <button class="icon-button" title="Delete layer" aria-label="Delete layer" disabled={!props.canEdit || !active()} onClick={() => void remove().catch(props.fail)}><Icon name="delete" /></button>
+      <button class="icon-button" title={withKey(owner()?.kind === "group" ? "Merge the group into one layer" : "Merge down", "merge-down")} aria-label="Merge down"
+        disabled={!props.canEdit || (owner()?.kind !== "group" && !below())} onClick={() => void mergeDown().catch(props.fail)}><Icon name="sort-down" /></button>
+      <button class="icon-button" title={active()?.kind === "mask" ? "Delete mask" : "Delete layer"} aria-label={active()?.kind === "mask" ? "Delete mask" : "Delete layer"} disabled={!props.canEdit || !active()} onClick={() => void remove().catch(props.fail)}><Icon name="delete" /></button>
     </>}>
       <div class="paint-layers" role="listbox" aria-label="Layers">
         <For each={topFirst()}>
           {(l) => (
-            <div class="paint-layer" role="option" aria-selected={l.id === props.activeLayer}
-              classList={{ on: l.id === props.activeLayer, hidden: !l.visible, "drop-above": drop()?.id === l.id && drop()!.where === "above",
-                "drop-below": drop()?.id === l.id && drop()!.where === "below" }}
+            <div class="paint-layer" role="option" aria-selected={l.id === owner()?.id}
+              style={{ "--depth": groupsOf(l).length }}
+              classList={{ on: l.id === owner()?.id, hidden: !l.visible, "drop-above": drop()?.id === l.id && drop()!.where === "above",
+                "drop-below": drop()?.id === l.id && drop()!.where === "below", "drop-inside": drop()?.id === l.id && drop()!.where === "inside" }}
               onClick={() => props.onActiveLayer(l.id)} onDblClick={() => props.canEdit && setRenaming(l.id)}
               onDragOver={(e) => {
                 const moving = dragging();
                 if (!moving || moving.id === l.id) return setDrop(null);
                 e.preventDefault();
                 const box = e.currentTarget.getBoundingClientRect();
-                setDrop({ id: l.id, where: e.clientY < box.top + box.height / 2 ? "above" : "below" });
+                const share = (e.clientY - box.top) / box.height;
+                setDrop({ id: l.id, where: l.kind === "group" && share > 0.25 && (share < 0.75 || !closedGroups().includes(l.id)) ? "inside" : share < 0.5 ? "above" : "below" });
               }}
               onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && drop()?.id === l.id && setDrop(null)}
               onDrop={(e) => {
@@ -333,7 +377,35 @@ function LayersSection(props: PanelProps) {
                 onClick={(e) => { e.stopPropagation(); change(l, { visible: !l.visible }, l.visible ? "Hide layer" : "Show layer"); }}>
                 <Icon name={l.visible ? "visible" : "hidden"} size={14} />
               </button>
-              <LayerThumb doc={props.doc} layer={l} version={props.version} />
+              <Show when={l.clip}><span class="paint-layer-clip" title="Clipped to the layer below"><Icon name="paint-clip" size={12} /></span></Show>
+              <Show when={l.kind === "group"} fallback={
+                <span class="paint-layer-picture" onDblClick={(e) => {
+                  if (!isObject(l) || !props.canEdit) return;
+                  e.stopPropagation();
+                  props.onActiveLayer(l.id);
+                  props.tool.object.edit();
+                }}><LayerThumb doc={props.doc} id={l.id} version={props.version} on={l.id === props.activeLayer} /></span>
+              }>
+                <button class="icon-button" title={closedGroups().includes(l.id) ? "Open group" : "Close group"} aria-label={closedGroups().includes(l.id) ? "Open group" : "Close group"}
+                  aria-expanded={!closedGroups().includes(l.id)} onClick={(e) => {
+                    e.stopPropagation();
+                    setClosedGroups((ids) => (ids.includes(l.id) ? ids.filter((id) => id !== l.id) : [...ids, l.id]));
+                  }}>
+                  <Icon name={closedGroups().includes(l.id) ? "collapsed" : "expanded"} size={14} />
+                </button>
+                <Icon name="folder" size={16} />
+              </Show>
+              <Show when={maskOf(props.layers, l.id)}>
+                {(m) => (
+                  <button class="paint-mask-button" title="Mask: click to paint on it" aria-label={`Mask of ${l.name}`} aria-pressed={m().id === props.activeLayer}
+                    onClick={(e) => { e.stopPropagation(); props.onActiveLayer(m().id); }}>
+                    <LayerThumb doc={props.doc} id={m().id} version={props.version} on={m().id === props.activeLayer} mask />
+                  </button>
+                )}
+              </Show>
+              <Show when={isObject(l)}>
+                <span class="paint-layer-clip" title="Editable: double-click its picture to change it"><Icon name={l.object.includes('"type":"text"') ? "design-text" : "design-rect"} size={12} /></span>
+              </Show>
               <Show when={renaming() === l.id} fallback={<span class="paint-layer-name">{l.name}</span>}>
                 <input class="design-field-input design-grow" value={l.name} aria-label="Layer name" ref={(el) => requestAnimationFrame(() => el.select())}
                   onBlur={(e) => { setRenaming(null); const v = e.currentTarget.value.trim(); if (v && v !== l.name) change(l, { name: v }, "Rename layer"); }}
@@ -368,13 +440,41 @@ function LayersSection(props: PanelProps) {
           )}
         </For>
       </div>
-      <Show when={active()}>
+      <Show when={canRasterize() || canRevert()}>
+        <div class="paint-tool-buttons">
+          <Show when={owner() && isObject(owner()!)}>
+            <button class="mw-button mw-box" disabled={!props.canEdit} onClick={() => props.tool.object.edit()}>Edit</button>
+          </Show>
+          <Show when={canRasterize()}>
+            <button class="mw-button mw-box" disabled={!props.canEdit || owner()?.locked} title={owner()?.kind === "group" ? "Make one layer of the group to paint on. Its layers are kept, to go back to." : "Make pixels of it to paint on. It can be made editable again."}
+              onClick={() => props.tool.object.rasterize()}>Rasterize</button>
+          </Show>
+          <Show when={canRevert()}>
+            <button class="mw-button mw-box" disabled={!props.canEdit || owner()?.locked} title={`Back to ${owner()?.wasGroup ? "the group's layers" : "the editable original"}. What was painted on it since is lost (undo brings it back).`}
+              onClick={() => props.tool.object.revert()}>{owner()?.wasGroup ? "Revert to group" : "Revert to editable"}</button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={active()?.kind === "mask"}><p class="paint-hint">Painting on the mask: the brush shows the layer, the eraser hides it.</p></Show>
+      <Show when={owner()}>
         {(l) => (
           <div class="design-paint paint-layer-options">
             <Select class="design-grow" label="Blend" value={l().blend} options={blends} disabled={!props.canEdit}
               onChange={(blend) => change(l(), { blend }, "Change blend")} />
             <NumberField label="%" title="Layer opacity (%)" value={l().opacity} min={0} max={1} scale={100} decimals={0}
               onCommit={(v) => change(l(), { opacity: v }, "Change opacity")} />
+            <button class="icon-button" classList={{ on: l().clip }} title={withKey("Clip to the layer below: shows only where that has paint", "clip")} aria-label="Clip to the layer below"
+              aria-pressed={l().clip} disabled={!props.canEdit} onClick={() => change(l(), { clip: !l().clip }, l().clip ? "Stop clipping" : "Clip to the layer below")}>
+              <Icon name="paint-clip" />
+            </button>
+            <button class="icon-button" classList={{ on: !!maskHere() }} title={maskHere() ? "Paint on the mask" : "Add a mask, from the selection if there is one"}
+              aria-label={maskHere() ? "Paint on the mask" : "Add a mask"} disabled={!props.canEdit} onClick={() => void addMask(props.selectedArea()).catch(props.fail)}>
+              <Icon name="paint-layer-mask" />
+            </button>
+            <Show when={l().kind === "layer" && !isObject(l()) && maskHere()}>
+              <button class="icon-button" title="Apply the mask: clears what it hides for good" aria-label="Apply the mask" disabled={!props.canEdit}
+                onClick={() => void applyMask().catch(props.fail)}><Icon name="check" /></button>
+            </Show>
             <button class="icon-button" classList={{ on: l().alphaLock }} title="Paint only where the layer already has paint" aria-label="Lock transparency"
               aria-pressed={l().alphaLock} disabled={!props.canEdit} onClick={() => change(l(), { alpha_lock: !l().alphaLock }, "Lock transparency")}>
               <Icon name="design-opacity" />
@@ -389,10 +489,10 @@ function LayersSection(props: PanelProps) {
 }
 
 // A small picture of a layer, redrawn when the picture changes.
-function LayerThumb(props: { doc: PaintDoc; layer: Layer; version: number }) {
+function LayerThumb(props: { doc: PaintDoc; id: number; version: number; on: boolean; mask?: boolean }) {
   let el!: HTMLCanvasElement;
   const draw = () => {
-    const pixels = props.doc.pixels(props.layer.id);
+    const pixels = props.doc.pixels(props.id);
     const c = el?.getContext("2d");
     if (!c) return;
     const k = Math.min(el.width / props.doc.w, el.height / props.doc.h);
@@ -406,5 +506,6 @@ function LayerThumb(props: { doc: PaintDoc; layer: Layer; version: number }) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(draw);
   });
-  return <canvas ref={el} class="paint-layer-thumb" width={40} height={30} />;
+  onCleanup(() => cancelAnimationFrame(frame));
+  return <canvas ref={el} class="paint-layer-thumb" classList={{ on: props.on, mask: props.mask }} width={40} height={30} />;
 }

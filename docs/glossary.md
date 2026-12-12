@@ -449,9 +449,53 @@ installed ones (from image files, GIMP or Photoshop brushes, or icons) belong to
 Smudge and blur are brushes that change the pixels already there instead of adding color.
 
 **selection**:
-An outline in a picture (a rectangle or drawn freehand) that painting stays inside. The move tool lifts what it holds,
+One or more outlines in a picture (a rectangle, drawn freehand, or the pixels of a color) that painting stays inside.
+It can be added to, taken from, grown, shrunk, turned inside out and feathered (its edge fades). The move tool lifts what it holds,
 or the whole layer, to move, scale and turn; the pixels float until they are put down as one change. Copy (Ctrl+C)
 puts what is selected on the layer, the floating pixels or the whole layer on the clipboard as a PNG.
+
+**layer group, mask, clipping (Paint)**:
+A group is a layer row that holds others (`parent_id`), drawn as one picture with its own opacity and blend. A mask is
+a layer row too, so every tool paints on it: it shows its layer or group where it has paint, in any color. A clipped
+layer shows only where the first layer below it that isn't clipped has paint. The order and drawing are in
+`paint/layerTree.ts` and `PaintDoc.composite`. These need Paint 1.1 in the workspace.
+
+**painting aids (Paint)**:
+Symmetry paints a brush stroke, eraser stroke or shape again mirrored or around a center; the lines have handles to drag
+them by. The tiled view repeats the
+picture around itself, and those strokes leaving one side come in on the other (`paint/symmetry.ts`). Onion skin shows
+the frames before and after the one in use, in red and blue, and hides the others. Steady pulls the brush along on a
+string, for smooth lines. All are kept on the device and change nothing for others.
+
+**tool section (Paint)**:
+The settings of the tool in use, at the top of the side panel (`paint/ToolPanel.tsx`; the mask's are in the Image tab).
+The sections under it that the tool has no use for, such as color, are left out.
+
+**text look (Paint)**:
+A ready-made set of text effects: fill, outline, bevel, depth (3D), shadow, glow and bend. Effect sizes are shares of the
+text's size (`paint/textArt.ts`). A bent text's underline follows the bend as one line, or one for each word; Join fills the
+gaps between letters so the outline goes around each word.
+
+**editable text and shapes, rasterize, revert (Paint)**:
+A text (or a shape drawn with Keep editable on) is a layer of its own that remembers what it was made from, in the layer
+row's `object`, beside its pixels, so every member and agent sees it without the font (`paint/objects.ts`). It can be
+typed in, restyled, moved, resized and turned without losing sharpness, but not painted on. Rasterize makes pixels of
+it to paint on, and of a whole group one layer; what it was made from is kept, and Revert goes back to that, losing
+what was painted since. These need Paint 1.2 in the workspace.
+
+**retouching (Paint)**:
+Brushes that change the pixels there: smudge, blur, clone and heal (Alt-click where to copy from; heal matches the
+colors to the surroundings when the stroke ends), sharpen, dodge and burn, which lighten and darken mostly the shadows,
+midtones or highlights (`paint/tone.ts`), and warp, which pushes, swells, pinches or twirls. Adjust colors (in
+the Image tab) changes hue and saturation, light, levels or maps the colors to a gradient, tried live on the layer in
+use or the selection in it before it is applied.
+
+**frame (Paint)**:
+A layer or group outside any group, with what is clipped to it, played as one step of an animation, in the Video tab of the panels (`paint/VideoPanel.tsx`, no AI).
+Layers play from the bottom up or the top down, and back again if asked; a layer can be in every frame (a background)
+or left out, and hidden layers are left out unless asked for. It exports as an MP4 or WebM video (encoded by the browser,
+written by `canvas/video.ts`; never transparent), an animated WebP, GIF or PNG, a sprite sheet, or a zip with a PNG per
+frame. The settings are kept on the device for each picture.
 
 **flattened picture**:
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read

@@ -1,6 +1,8 @@
 // Brushes: a tip (its alpha is the brush's shape and texture) stamped along the stroke as dabs. Built-in tips are
 // drawn here; installed ones are images (from a file, or an icon from the brush browser). Pixel brushes stamp whole
 // pixels with no smoothing, for pixel art.
+import { applied, placements, unchanged, type Matrix } from "./symmetry";
+
 export type TipKind = "round" | "chalk" | "charcoal" | "spray" | "bristle" | "pencil" | "flat" | "image" | "pixel-square" | "pixel-round";
 
 export interface BrushSettings {
@@ -213,7 +215,10 @@ export class StrokeRenderer {
   private readonly pixelCells: [number, number][];
   private readonly span: number;
 
-  constructor(private readonly ctx: CanvasRenderingContext2D, b: Brush, mask: HTMLCanvasElement | null, private readonly color: string, private readonly size: number) {
+  // `copies` paints the stroke again through each transform (symmetry), `wrap` brings what leaves the picture in on the
+  // other side (tiled pictures).
+  constructor(private readonly ctx: CanvasRenderingContext2D, b: Brush, mask: HTMLCanvasElement | null, private readonly color: string, private readonly size: number,
+    private readonly copies: Matrix[] = [unchanged], private readonly wrap: { w: number; h: number } | null = null) {
     this.s = b.settings;
     if (mask) {
       this.colored = canvas(mask.width, mask.height);
@@ -280,15 +285,18 @@ export class StrokeRenderer {
     const y = p.y + (this.rand() * 2 - 1) * off;
     const angle = (this.s.angle * Math.PI) / 180 + (this.s.followDirection ? direction : 0) + (this.rand() * 2 - 1) * Math.PI * this.s.angleJitter;
     const ctx = this.ctx;
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, this.s.flow * (this.s.pressureFlow ? p.pressure : 1)));
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.scale(1, Math.max(0.05, this.s.roundness));
-    ctx.drawImage(this.colored, -size / 2, -size / 2, size, size);
-    ctx.restore();
     const reach = size / 2 + 1;
-    this.grow(x - reach, y - reach, x + reach, y + reach);
+    for (const { matrix, box } of placements(this.copies, { x0: x - reach, y0: y - reach, x1: x + reach, y1: y + reach }, this.wrap)) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, this.s.flow * (this.s.pressureFlow ? p.pressure : 1)));
+      ctx.transform(...matrix);
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.scale(1, Math.max(0.05, this.s.roundness));
+      ctx.drawImage(this.colored, -size / 2, -size / 2, size, size);
+      ctx.restore();
+      this.grow(box.x0, box.y0, box.x1, box.y1);
+    }
   }
 
   // Whole pixels along the line between samples, with the corners of one-pixel lines left out ("pixel perfect").
@@ -315,9 +323,15 @@ export class StrokeRenderer {
   private stamp(cell: { x: number; y: number }, change: 1 | -1) {
     const ctx = this.ctx;
     const half = Math.floor(this.span / 2);
-    for (const [dx, dy] of this.pixelCells) {
-      const x = cell.x + dx - half;
-      const y = cell.y + dy - half;
+    for (const m of this.copies) for (const [dx, dy] of this.pixelCells) {
+      // Rounded a little up, so a pixel's middle that a turn puts just short of a whole number stays in its pixel.
+      const at = applied(m, { x: cell.x + dx - half + 0.5, y: cell.y + dy - half + 0.5 });
+      let x = Math.floor(at.x + 1e-6);
+      let y = Math.floor(at.y + 1e-6);
+      if (this.wrap) {
+        x = ((x % this.wrap.w) + this.wrap.w) % this.wrap.w;
+        y = ((y % this.wrap.h) + this.wrap.h) % this.wrap.h;
+      }
       const key = `${x},${y}`;
       const count = (this.painted.get(key) ?? 0) + change;
       this.painted.set(key, count);
@@ -325,8 +339,8 @@ export class StrokeRenderer {
         ctx.fillStyle = this.color;
         ctx.fillRect(x, y, 1, 1);
       } else if (change < 0 && count === 0) ctx.clearRect(x, y, 1, 1);
+      this.grow(x, y, x + 1, y + 1);
     }
-    this.grow(cell.x - half, cell.y - half, cell.x - half + this.span, cell.y - half + this.span);
   }
 
   private grow(x0: number, y0: number, x1: number, y1: number) {
@@ -371,4 +385,12 @@ export function lineCells(x0: number, y0: number, x1: number, y1: number): { x: 
     }
   }
   return cells;
+}
+
+// Where a steadied brush goes when the pointer moves: it is pulled along on a string of this length.
+export function pulled(brush: { x: number; y: number }, pointer: { x: number; y: number }, length: number): { x: number; y: number } {
+  const away = Math.hypot(pointer.x - brush.x, pointer.y - brush.y);
+  if (away <= length) return brush;
+  const k = (away - length) / away;
+  return { x: brush.x + (pointer.x - brush.x) * k, y: brush.y + (pointer.y - brush.y) * k };
 }

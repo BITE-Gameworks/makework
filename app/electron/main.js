@@ -116,7 +116,7 @@ if (needsXWayland()) {
   }
 }
 
-const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write"]);
+const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts"]);
 
 // Sandboxed server UI (iframes) gets nothing; the app's own window gets what voice and chat need.
 function allowed(permission, url, isMainFrame) {

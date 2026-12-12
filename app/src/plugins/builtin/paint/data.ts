@@ -163,7 +163,7 @@ export async function setImage(api: PluginClient, fileId: number, image: string)
 
 // Sets a picture's size and resolution with its layers' new pixels (the caller resamples or crops them), dropping
 // the strokes painted since their old base images.
-export async function resizeFile(api: PluginClient, fileId: number, size: { width: number; height: number; scale: number }, layers: { id: number; hash: string }[]) {
+export async function resizeFile(api: PluginClient, fileId: number, size: { width: number; height: number; scale: number }, layers: { id: number; hash: string; object?: string }[]) {
   const checked = checkSize(size.width, size.height, size.scale);
   const strokes = await api.read(tables.strokes, { file_id: fileId });
   for (let i = 0; i < strokes.length; i += dropBatch) {
@@ -172,28 +172,48 @@ export async function resizeFile(api: PluginClient, fileId: number, size: { widt
     await changes.send(api);
   }
   const changes = new Changes();
-  for (const { id, hash } of layers) changes.update(tables.layers, { hash, updated_at: now() }, { id });
+  for (const { id, hash, object } of layers) changes.update(tables.layers, { hash, ...(object ? { object } : {}), updated_at: now() }, { id });
   changes.update(tables.files, { ...checked, updated_at: now() }, { id: fileId });
   await changes.send(api);
 }
 
-export async function addLayer(api: PluginClient, fileId: number, name: string, z: number, hash?: string): Promise<{ id: number }> {
-  const file = await rowOf(api, tables.files, fileId, "picture");
-  return { id: await api.insert(tables.layers, layerValues(file.channel_id, fileId, name, z, hash?.startsWith("mwc:") ? hash : "") as Row) };
-}
+export type LayerValues = Partial<{
+  name: string; z: number; visible: boolean; opacity: number; blend: string; locked: boolean; alpha_lock: boolean; parent_id: number | null; clip: boolean;
+  object: string; raster: boolean;
+}>;
 
-export type LayerValues = Partial<{ name: string; z: number; visible: boolean; opacity: number; blend: string; locked: boolean; alpha_lock: boolean }>;
+// Groups, masks, clipping, editable text and shapes, and rasterizing need columns that workspaces with an older Paint don't have.
+const newerColumns = async <T>(values: object, write: () => Promise<T>): Promise<T> => {
+  try {
+    return await write();
+  } catch (e) {
+    if (["kind", "parent_id", "clip", "object", "raster"].some((c) => c in values) && /column/i.test((e as Error).message))
+      throw new ShownError("Layer groups, masks, clipping and editable text need a newer Paint in this workspace: update it from the bar above the picture.");
+    throw e;
+  }
+};
+
+export async function addLayer(api: PluginClient, fileId: number, name: string, z: number, hash?: string,
+  values: LayerValues & { kind?: "group" | "mask" } = {}): Promise<{ id: number }> {
+  const file = await rowOf(api, tables.files, fileId, "picture");
+  const row = { ...layerValues(file.channel_id, fileId, name, z, hash?.startsWith("mwc:") ? hash : ""), ...values } as Row;
+  return { id: await newerColumns(values, () => api.insert(tables.layers, row)) };
+}
 
 export async function setLayer(api: PluginClient, layerId: number, values: LayerValues) {
   const clean: Row = { ...values };
   if (values.blend !== undefined && !paintBlends.includes(values.blend)) throw new ShownError(`Blends: ${paintBlends.join(", ")}.`);
   if (values.opacity !== undefined) clean.opacity = Math.min(1, Math.max(0, values.opacity));
   if (values.name !== undefined) clean.name = values.name.slice(0, maxName) || "Layer";
-  await api.update(tables.layers, { ...clean, updated_at: now() }, { id: layerId });
+  await newerColumns(values, () => api.update(tables.layers, { ...clean, updated_at: now() }, { id: layerId }));
 }
 
-export const removeLayer = (api: PluginClient, layerId: number, deleted = true) =>
-  api.update(tables.layers, { deleted, updated_at: now() }, { id: layerId });
+// Deletes or brings back layers as one change (a group with everything in it).
+export async function removeLayers(api: PluginClient, layerIds: number[], deleted = true) {
+  const changes = new Changes();
+  for (const id of layerIds) changes.update(tables.layers, { deleted, updated_at: now() }, { id });
+  await changes.send(api);
+}
 
 // Paints a patch on a layer: its PNG (base64, or a content ref when big) over a rectangle, in a mode.
 export async function addStroke(api: PluginClient, at: { channelId: number; fileId: number; layerId: number }, r: { x: number; y: number; w: number; h: number }, mode: StrokeMode, data: string) {
@@ -203,12 +223,13 @@ export async function addStroke(api: PluginClient, at: { channelId: number; file
   });
 }
 
-// Sets a layer's base image to its pixels with these strokes painted in, and drops the strokes, as one change.
-export async function bakeLayer(api: PluginClient, layerId: number, hash: string, strokeIds: number[]) {
+// Sets a layer's base image to its pixels with these strokes painted in, and drops the strokes, as one change (with
+// what else changes about the layer).
+export async function bakeLayer(api: PluginClient, layerId: number, hash: string, strokeIds: number[], values: LayerValues = {}) {
   const changes = new Changes();
   for (const id of strokeIds.slice(0, dropBatch)) changes.delete(tables.strokes, { id, layer_id: layerId });
-  changes.update(tables.layers, { hash, updated_at: now() }, { id: layerId });
-  await changes.send(api);
+  changes.update(tables.layers, { hash, ...values, updated_at: now() }, { id: layerId });
+  await newerColumns(values, () => changes.send(api));
 }
 
 export const addBrush = async (api: PluginClient, channelId: number, b: { name: string; tip: string; settings: string; source: string }) => ({

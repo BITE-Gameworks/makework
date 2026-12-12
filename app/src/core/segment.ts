@@ -5,6 +5,8 @@
 import type * as Ort from "onnxruntime-web";
 
 export const samSide = 1024;
+// The side of the masks the app's segmenters give (core/ai/segment.ts, canvas/regions.ts).
+export const clickMaskSide = 256;
 export const samMaskSide = 256;
 
 export interface SamFile { name: string; url: string; sha256: string; size: number }

@@ -3,6 +3,7 @@ import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { createLive } from "../../live";
 import { listFiles, tables } from "./data";
+import { apart, inOrder } from "./layerTree";
 
 type Row = Record<string, ApiValue>;
 
@@ -25,6 +26,11 @@ export interface PaintFile {
 export interface Layer {
   id: number;
   fileId: number;
+  // A group holds the layers whose parentId it is; a mask shows the layer or group that is its parent where it is painted.
+  kind: "layer" | "group" | "mask";
+  parentId: number | null;
+  // Shows only where the layer below it (the first one not clipped itself) has paint.
+  clip: boolean;
   name: string;
   z: number;
   visible: boolean;
@@ -33,6 +39,12 @@ export interface Layer {
   locked: boolean;
   alphaLock: boolean;
   hash: string;
+  // The text or shape it was made from (objects.ts) as JSON, or "". Its pixels are a picture of that, until it is
+  // rasterized: then they can be painted on, and the object is kept to go back to.
+  object: string;
+  raster: boolean;
+  // A rasterized group: a layer with its own pixels, what was in it kept out of sight to go back to.
+  wasGroup: boolean;
 }
 
 export type StrokeMode = "over" | "erase" | "copy";
@@ -75,8 +87,10 @@ export const toFile = (r: Row): PaintFile => ({
 });
 
 export const toLayer = (r: Row): Layer => ({
-  id: Number(r.id), fileId: Number(r.file_id), name: String(r.name ?? "Layer"), z: num(r.z), visible: r.visible !== false,
+  id: Number(r.id), fileId: Number(r.file_id), kind: r.kind === "mask" || (r.kind === "group" && r.raster !== true) ? r.kind : "layer", parentId: id(r.parent_id), clip: r.clip === true,
+  name: String(r.name ?? "Layer"), z: num(r.z), visible: r.visible !== false,
   opacity: num(r.opacity, 1), blend: String(r.blend || "normal"), locked: r.locked === true, alphaLock: r.alpha_lock === true, hash: String(r.hash ?? ""),
+  object: String(r.object ?? ""), raster: r.raster === true, wasGroup: r.kind === "group" && r.raster === true,
 });
 
 export const toStroke = (r: Row): Stroke => ({
@@ -116,11 +130,16 @@ export const createPalettes = (api: PluginClient, channelId: number) =>
     (await api.read(tables.palettes, { channel_id: channelId })).filter((r) => r.deleted !== true)
       .map((r) => ({ id: Number(r.id), name: String(r.name ?? "Palette"), colors: parseColors(r.colors) })));
 
-// A project's layers (bottom first) and its strokes (in painting order).
-export async function loadProject(api: PluginClient, fileId: number): Promise<{ layers: Layer[]; strokes: Stroke[] }> {
+// Whether a layer is a text or shape that can still be edited, so nothing can be painted on it.
+export const isObject = (l: Pick<Layer, "object" | "raster">) => l.object !== "" && !l.raster;
+
+// A project's layers (as inOrder gives them, bottom first), those kept in rasterized groups, and its strokes (in
+// painting order).
+export async function loadProject(api: PluginClient, fileId: number): Promise<{ layers: Layer[]; stored: Layer[]; strokes: Stroke[] }> {
   const [layers, strokes] = await Promise.all([api.read(tables.layers, { file_id: fileId }), api.read(tables.strokes, { file_id: fileId })]);
+  const { shown, stored } = apart(layers.filter((r) => r.deleted !== true).map((r) => toLayer(r as Row)));
   return {
-    layers: layers.filter((r) => r.deleted !== true).map((r) => toLayer(r as Row)).sort((a, b) => a.z - b.z || a.id - b.id),
+    layers: inOrder(shown), stored,
     strokes: strokes.map((r) => toStroke(r as Row)).sort(strokeOrder),
   };
 }

@@ -9,6 +9,7 @@ export function channelAi(workspaceId: string): ChannelAi {
     on: aiOn,
     json: async (target, messages, schema, options) =>
       (await (await import(".")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
+    chatModels: async (role) => (await import(".")).aiChatModels(role, workspaceId),
     imageModels: async () => (await import(".")).aiImageModels(workspaceId),
     image: async (target, request, signal, onProgress) => (await import(".")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     upscale: async (request, signal, onProgress) => (await import(".")).aiUpscale({ workspaceId }, request, signal, onProgress),

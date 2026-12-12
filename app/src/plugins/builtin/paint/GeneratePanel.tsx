@@ -16,7 +16,7 @@ import { resample, resamplers } from "./resample";
 import { generatingKey, loadImage, maskBounds, maskUrl, placedResult, progressText, regionUrl, shareKey, sharedStep, workRegion } from "./generate";
 import { makeCanvas, type PaintDoc, type Region } from "./raster";
 import { promptStyleOf } from "../../../core/promptStyles";
-import { rememberPrompt } from "./promptHistory";
+import { earlierPrompts } from "./promptHistory";
 import { clearBackdrop, transparentPlan } from "./transparent";
 import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
 
@@ -185,7 +185,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         } : {}),
       };
       const prompt = settings.prompt.trim();
-      rememberPrompt({ prompt, negative: settings.negative.trim(), model: model.id });
+      earlierPrompts.add({ prompt, negative: settings.negative.trim(), model: model.id });
       const add = async (images: string[], first: boolean) => {
         const clean = clear ? await Promise.all(images.map(async (url) => {
           const image = await loadImage(url);

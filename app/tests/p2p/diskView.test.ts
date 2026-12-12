@@ -122,4 +122,15 @@ describe("diskView", () => {
     expect(textOf(entries, "channels/Art/Wiki/Guide.md")).toBe("See ![Star](_assets/star.svg)");
     expect(textOf(entries, "channels/Art/Wiki/_assets/star.svg")).toBe("<svg/>");
   });
+
+  it("keeps the link of an embed whose export is gone, and writes the rest", async () => {
+    const body = "See ![Star](makework://work/99/export/7)";
+    const entries = await diskEntries(source({
+      docs_pages: [{ id: 8, channel_id: 5, parent_id: null, title: "Guide", body, z: 1 }, { id: 9, channel_id: 5, parent_id: null, title: "Other", body: "Hi", z: 2 }],
+    }, [{ id: 5, name: "Wiki", type: "docs", categoryId: 1, position: 0 }], undefined, async () => {
+      throw new Error("That layer is not an export.");
+    }));
+    expect(textOf(entries, "channels/Art/Wiki/Guide.md")).toBe(body);
+    expect(textOf(entries, "channels/Art/Wiki/Other.md")).toBe("Hi");
+  });
 });

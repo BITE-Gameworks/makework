@@ -3,7 +3,7 @@
 // `npm install` there. WebRTC (werift) is bundled with a change of its own (vite.werift.ts).
 import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
-import { weriftConsent } from "./vite.werift";
+import { weriftConsent } from "./vite.werift.ts";
 
 // Members wait passively in a server's hub room until they hear an active peer (a node) announce itself
 // (p2p/sync.ts), and Trystero's Nostr strategy announces a settled room only once a minute: joiners waited up to a

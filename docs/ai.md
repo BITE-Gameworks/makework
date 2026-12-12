@@ -394,9 +394,11 @@ Image models want prompts written differently: models trained on captions (FLUX,
 plain sentences, anime models (Pony, Illustrious, NoobAI, anime SD 1.5 merges) booru tags with their quality tags, and
 models distilled to run at CFG 1 ignore the negative prompt. `core/promptStyles.ts` picks a style for a checkpoint by
 its base model, then its family, then for SD 1.5 and SDXL its name; paint shows it under the model with a button that
-adds its usual quality words. **Write with AI** (while text AI is on) has the Fast role's model write both prompts from
-a member's description in that style (`promptWriterInstructions`). Prompts that made pictures are kept on the device,
-newest first, under **Earlier prompts**, to use again or delete (`paint/promptHistory.ts`). Agents get each model's
+adds its usual quality words. **Write with AI** (while text AI is on) has a language model write both prompts from
+a member's description in that style (`promptWriterInstructions`): the one picked there, kept on the device, else the
+Fast role's. Prompts that made pictures are kept on the device,
+newest first, under **Earlier prompts** (the last 50), to use again, save or delete. **Save prompt** keeps the one
+written now under **Saved prompts** until it is deleted, also on the device (`paint/promptHistory.ts`). Agents get each model's
 style from `paint_models`, which also lists the LoRAs with their trigger words and the upscalers.
 
 ### Cut-outs

@@ -20,6 +20,7 @@
 
 .mw-color-picker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--mw-margin) / 2);
   min-width: 0;
 }

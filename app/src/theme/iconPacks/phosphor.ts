@@ -155,8 +155,21 @@ import i_paint_grid from "@phosphor-icons/core/assets/light/grid-four-light.svg?
 import i_paint_select from "@phosphor-icons/core/assets/light/selection-light.svg?raw";
 import i_paint_lasso from "@phosphor-icons/core/assets/light/lasso-light.svg?raw";
 import i_paint_move from "@phosphor-icons/core/assets/light/arrows-out-cardinal-light.svg?raw";
-import i_paint_smudge from "@phosphor-icons/core/assets/light/fingerprint-light.svg?raw";
 import i_paint_blur from "@phosphor-icons/core/assets/light/drop-half-light.svg?raw";
+import i_paint_sharpen from "@phosphor-icons/core/assets/light/triangle-light.svg?raw";
+import i_paint_dodge from "@phosphor-icons/core/assets/light/sun-light.svg?raw";
+import i_paint_burn from "@phosphor-icons/core/assets/light/moon-light.svg?raw";
+import i_paint_wand from "@phosphor-icons/core/assets/light/magic-wand-light.svg?raw";
+import i_paint_clone from "@phosphor-icons/core/assets/light/stamp-light.svg?raw";
+import i_paint_heal from "@phosphor-icons/core/assets/light/bandaids-light.svg?raw";
+import i_paint_warp from "@phosphor-icons/core/assets/light/spiral-light.svg?raw";
+import i_paint_gradient from "@phosphor-icons/core/assets/light/gradient-light.svg?raw";
+import i_paint_symmetry from "@phosphor-icons/core/assets/light/flip-horizontal-light.svg?raw";
+import i_paint_tiled from "@phosphor-icons/core/assets/light/grid-nine-light.svg?raw";
+import i_paint_onion from "@phosphor-icons/core/assets/light/stack-simple-light.svg?raw";
+import i_paint_clip from "@phosphor-icons/core/assets/light/arrow-elbow-left-down-light.svg?raw";
+import i_paint_layer_mask from "@phosphor-icons/core/assets/light/intersect-light.svg?raw";
+import i_paint_adjust from "@phosphor-icons/core/assets/light/sliders-horizontal-light.svg?raw";
 import i_design_clip from "@phosphor-icons/core/assets/light/crop-light.svg?raw";
 import i_design_palette from "@phosphor-icons/core/assets/light/palette-light.svg?raw";
 import i_design_gradient from "@phosphor-icons/core/assets/light/gradient-light.svg?raw";
@@ -191,7 +204,7 @@ import i_diagram_cloud from "@phosphor-icons/core/assets/light/cloud-light.svg?r
 import i_diagram_note from "@phosphor-icons/core/assets/light/note-light.svg?raw";
 import i_text_color from "@phosphor-icons/core/assets/light/text-a-underline-light.svg?raw";
 import i_cell_background from "@phosphor-icons/core/assets/light/paint-bucket-light.svg?raw";
-import i_ai_generate from "@phosphor-icons/core/assets/light/magic-wand-light.svg?raw";
+import i_ai_generate from "@phosphor-icons/core/assets/light/cpu-light.svg?raw";
 import i_paint_mask from "@phosphor-icons/core/assets/light/mask-happy-light.svg?raw";
 import i_ai_upscale from "@phosphor-icons/core/assets/light/arrows-out-light.svg?raw";
 
@@ -366,8 +379,22 @@ const loaded: Record<string, string> = {
   "paint-select": i_paint_select,
   "paint-lasso": i_paint_lasso,
   "paint-move": i_paint_move,
-  "paint-smudge": i_paint_smudge,
+  "paint-smudge": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v9.5a4 4 0 0 0 8 0V2"/><path d="M10.5 11a1.5 1.5 0 0 1 3 0"/><path d="M19 14c1.5 4-2 5-6 5s-5-1-10-1"/><path d="M14 22c-3 0-5-.5-8-.5"/></svg>',
   "paint-blur": i_paint_blur,
+  "paint-sharpen": i_paint_sharpen,
+  "paint-dodge": i_paint_dodge,
+  "paint-burn": i_paint_burn,
+  "paint-wand": i_paint_wand,
+  "paint-clone": i_paint_clone,
+  "paint-heal": i_paint_heal,
+  "paint-warp": i_paint_warp,
+  "paint-gradient": i_paint_gradient,
+  "paint-symmetry": i_paint_symmetry,
+  "paint-tiled": i_paint_tiled,
+  "paint-onion": i_paint_onion,
+  "paint-clip": i_paint_clip,
+  "paint-layer-mask": i_paint_layer_mask,
+  "paint-adjust": i_paint_adjust,
   "ai-generate": i_ai_generate,
   "paint-mask": i_paint_mask,
   "ai-upscale": i_ai_upscale,

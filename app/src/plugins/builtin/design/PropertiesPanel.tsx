@@ -8,12 +8,12 @@ import SelectionColors from "./SelectionColors";
 import GradientField, { PaintKind, firstStop } from "./GradientField";
 import { ComponentList, ComponentSection, type Place } from "./ComponentSection";
 import Select from "../../../ui/Select";
-import Combobox from "../../../ui/Combobox";
 import {
   cssGradient, effect, effectLabels, gradientOf, solid, stroke, type GradientKind, type Change, type DesignNode, type Effect, type EffectKind, type Paint, type Props, type Stroke,
   type ExportSetting, type StrokeAlign, type TextStyle, type HConstraint, type VConstraint,
 } from "./model";
 import { exportLayers } from "./export";
+import FontField from "../canvas/FontField";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
 import { animatedFormats, exportFormats } from "../canvas/export";
 import { AnimationSection, AtlasSection } from "./SpriteSections";
@@ -21,8 +21,6 @@ import RigSection from "./RigSection";
 import { playedAnimation } from "./pose";
 import type { RigView } from "./rigView";
 
-const fonts = ["Inter", "Roboto", "Open Sans", "Lato", "Montserrat", "Poppins", "Arial", "Helvetica", "Georgia",
-  "Times New Roman", "Courier New", "Verdana", "Trebuchet MS", "system-ui", "serif", "sans-serif", "monospace"];
 const weights = [[100, "Thin"], [200, "Extra light"], [300, "Light"], [400, "Regular"], [500, "Medium"],
   [600, "Semi bold"], [700, "Bold"], [800, "Extra bold"], [900, "Black"]] as const;
 const hConstraints: { value: HConstraint; label: string }[] = [
@@ -296,10 +294,10 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
                   if (text.trim()) setProps(ed, "Edit text", (n) => (n.kind === "text" ? { text } : null), "design-text");
                   else ed.clearPreview(nodes().map((n) => n.id));
                 }} />
-              <Combobox class="design-wide" label="Font" placeholder="Mixed" suggestions={fonts}
-                value={common((n) => (n.kind === "text" ? n.props.textStyle.family : null)) ?? ""}
-                itemStyle={(f) => ({ "font-family": `"${f}", sans-serif` })}
-                onCommit={(family) => family.trim() && setTextStyle("Change font of", { family: family.trim() })} />
+              <div class="design-wide">
+                <FontField placeholder="Mixed" value={common((n) => (n.kind === "text" ? n.props.textStyle.family : null)) ?? ""}
+                  onCommit={(family) => setTextStyle("Change font of", { family })} />
+              </div>
               <div class="design-grid">
                 <Select label="Weight" placeholder="Mixed" value={common((n) => (n.kind === "text" ? n.props.textStyle.weight : null))}
                   options={weights.map(([w, label]) => ({ value: w as number, label }))}

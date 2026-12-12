@@ -74,10 +74,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       setPluginTick((tick) => tick + 1);
   });
   onCleanup(stopPluginEvents);
-  const [workspacePlugin] = createResource(() => {
-    pluginTick();
-    return props.channel.type;
-  }, async (type): Promise<WorkspacePlugin | undefined> => {
+  // `tick` makes a changed registration load again; `latest` keeps the view up while it does.
+  const [registration] = createResource(() => ({ type: props.channel.type, tick: pluginTick() }), async ({ type }): Promise<WorkspacePlugin | undefined> => {
     try {
       const channels = api().plugin("channels");
       const [registrations, states] = await Promise.all([
@@ -101,6 +99,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       setWorkspaceLoaded(true);
     }
   });
+  const workspacePlugin = () => registration.latest;
   const workspacePluginInactive = () => !!workspacePlugin() && workspacePlugin()!.status !== "enabled";
   // A channel forgotten on this device gets a placeholder instead of its view; the view would fetch the
   // channel's content again as soon as it mounted (docs, ref sheets and design sync on mount).
@@ -267,8 +266,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
         <Match when={forgotten()}>
           <ForgottenChannel workspaceId={props.workspaceId} channel={props.channel} />
         </Match>
-        <Match when={workspacePlugin.error}>
-          <p class="channel-host-note warning">{userMessage(workspacePlugin.error)}</p>
+        <Match when={registration.error}>
+          <p class="channel-host-note warning">{userMessage(registration.error)}</p>
         </Match>
         <Match when={workspacePluginInactive()}>
           <div class="channel-plugin-banner">

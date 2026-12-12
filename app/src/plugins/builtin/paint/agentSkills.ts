@@ -7,7 +7,7 @@ import { linkUrl } from "../../../core/links";
 import { Changes } from "../../batch";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { addLayer, addProject, setFile, setImage, setLayer, tables } from "./data";
-import { importedSize, loadProject, pixelSize, toFile, type Layer, type PaintFile } from "./model";
+import { importedSize, isObject, loadProject, pixelSize, toFile, toLayer, type Layer, type PaintFile } from "./model";
 import type { PaintContent } from "./content";
 import { localCutout, cutoutMask } from "../../../core/ai/cutout";
 import type { ImageProgress } from "../../../core/imageGen";
@@ -15,6 +15,7 @@ import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
 import { withoutBackground, type BackgroundRemoval } from "./background";
 import { generatingKey, loadImage, placedResult, regionUrl, sharedStep, shareKey } from "./generate";
+import { apart, inOrder, siblingsIn } from "./layerTree";
 import { resample, resamplers } from "./resample";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
 import { PaintDoc, drawShape, floodMask, makeCanvas, type Region } from "./raster";
@@ -54,19 +55,22 @@ async function open(context: BotContext, channel: Channel, picture: unknown) {
   await context.cursor(channel.id, { x: file.width / 2, y: file.height / 2 });
   const api = context.write("paint");
   const doc = new PaintDoc(api, workspaceContent(context.workspaceId), file, () => {});
-  const { layers, strokes } = await loadProject(api, file.id);
-  await doc.sync(file, layers, strokes);
+  const { layers, stored, strokes } = await loadProject(api, file.id);
+  await doc.sync(file, layers, strokes, stored);
   return { file, doc, layers, api };
 }
 
+const paintable = (layers: Layer[]) => layers.filter((l) => l.kind === "layer" && !isObject(l));
+const topZ = (layers: Layer[]) => (siblingsIn(layers, null).at(-1)?.z ?? 0) + 1;
+
 async function layerFor(opened: Awaited<ReturnType<typeof open>>, name: unknown): Promise<Layer> {
   const wanted = String(name ?? "").trim().toLowerCase();
-  const found = wanted ? opened.layers.find((l) => l.name.toLowerCase() === wanted) : [...opened.layers].reverse().find((l) => l.visible && !l.locked);
+  const found = wanted ? paintable(opened.layers).find((l) => l.name.toLowerCase() === wanted) : paintable(opened.layers).reverse().find((l) => l.visible && !l.locked);
   if (found) {
     if (found.locked) throw new Error(`The layer "${found.name}" is locked.`);
     return found;
   }
-  const z = (opened.layers[opened.layers.length - 1]?.z ?? 0) + 1;
+  const z = topZ(opened.layers);
   const { id } = await addLayer(opened.api, opened.file.id, String(name ?? "").trim() || "Layer 1", z);
   const { layers, strokes } = await loadProject(opened.api, opened.file.id);
   await opened.doc.sync(opened.file, layers, strokes);
@@ -77,8 +81,8 @@ async function layerFor(opened: Awaited<ReturnType<typeof open>>, name: unknown)
 // A layer there already, by name; empty: the top one.
 function existingLayer(opened: Awaited<ReturnType<typeof open>>, name: unknown): Layer {
   const wanted = String(name ?? "").trim().toLowerCase();
-  const found = wanted ? opened.layers.find((l) => l.name.toLowerCase() === wanted) : opened.layers.at(-1);
-  if (!found) throw new Error(`"${opened.file.name}" has no layer "${name}". Its layers: ${opened.layers.map((l) => l.name).join(", ") || "none"}.`);
+  const found = wanted ? paintable(opened.layers).find((l) => l.name.toLowerCase() === wanted) : paintable(opened.layers).at(-1);
+  if (!found) throw new Error(`"${opened.file.name}" has no layer "${name}". Its layers: ${paintable(opened.layers).map((l) => l.name).join(", ") || "none"}.`);
   return found;
 }
 
@@ -191,7 +195,8 @@ export const paintSkills: AgentSkill[] = [{
     const layers = await context.read("paint", tables.layers, { channel_id: channel.id });
     return all.filter((f) => f.kind === "file").map((f) => {
       const { w, h } = pixelSize(f);
-      const names = layers.filter((l) => Number(l.file_id) === f.id && l.deleted !== true).sort((a, b) => Number(a.z) - Number(b.z)).map((l) => String(l.name));
+      const names = inOrder(apart(layers.filter((l) => Number(l.file_id) === f.id && l.deleted !== true).map((l) => toLayer(l as Parameters<typeof toLayer>[0]))).shown).filter((l) => l.kind !== "mask")
+        .map((l) => (l.kind === "group" ? `${l.name} (group of those before it)` : isObject(l) ? `${l.name} (editable ${l.object.includes('"type":"text"') ? "text" : "shape"}, not for painting on)` : l.name));
       return `"${path(f)}" ${w}x${h} pixels${f.pixelArt ? ", pixel art" : ""}${f.background ? `, background ${f.background}` : ", transparent"}; layers bottom to top: ${names.join(", ")}`;
     }).join("\n");
   },
@@ -332,7 +337,7 @@ export const paintSkills: AgentSkill[] = [{
       return `Copied "${layer.name}" to the new picture "${to}" in #${channel.name}.`;
     }
     const there = await open(context, channel, target.id);
-    const { id } = await addLayer(there.api, target.id, name, (there.layers.at(-1)?.z ?? 0) + 1);
+    const { id } = await addLayer(there.api, target.id, name, topZ(there.layers));
     const { layers, strokes } = await loadProject(there.api, target.id);
     await there.doc.sync(there.file, layers, strokes);
     await there.doc.replace(id, pixels, { x: 0, y: 0 });

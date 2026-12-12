@@ -217,6 +217,9 @@ export interface ChannelAi {
   on(kind: import("../core/ai").AiKind): boolean;
   json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
     schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
+  // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
+  // have none.
+  chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null }>;
   imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
   // `onProgress` hears how far it is, when the AI Node can tell.
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;

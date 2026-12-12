@@ -171,6 +171,12 @@ export async function aiModelNames(workspaceId?: string): Promise<string[]> {
   return [...new Set(lists.flat())];
 }
 
+// The chat models this member can use now, and the one a role goes to ("" when that is a server's own, null for none).
+export async function aiChatModels(role: AiRole, workspaceId?: string): Promise<{ models: string[]; usual: string | null }> {
+  const [models, usual] = await Promise.all([aiModelNames(workspaceId), resolve({ role, workspaceId }).then((r) => r.model, () => null)]);
+  return { models: models.filter((m) => !isEmbeddingModel(m)).sort((a, b) => a.localeCompare(b)), usual };
+}
+
 // The nodes reached now that offer this member models, with them, for Workspace settings > AI.
 export async function aiNodeOffers(workspaceId: string): Promise<{ name: string; models: string[] }[]> {
   return Promise.all(nodeEndpoints(workspaceId).map(async (e) => ({ name: e.source.label, models: await modelsOf(e) })));

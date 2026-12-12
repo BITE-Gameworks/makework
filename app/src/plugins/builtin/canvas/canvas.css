@@ -131,3 +131,15 @@
 .canvas-zoom:hover {
   color: var(--mw-text);
 }
+
+.canvas-font-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.canvas-font-field > .mw-combobox {
+  flex: 1;
+  min-width: 0;
+}

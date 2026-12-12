@@ -13,6 +13,7 @@ import { registerIconSet, type IconName } from "../theme/icons";
 import { isSignedPackage } from "./packageSignature";
 import { setPluginThemes } from "../theme/store";
 import { dataNameOf, declaredTypeOf, resolveDeclared, extendsDeclaredSchema, type DeclaredManifest } from "../system/declared";
+import { packagedBuiltIn } from "../system/packaged";
 import { plugins as serverPlugins } from "../p2p/plugins";
 import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, MentionSource, OverviewProvider, PluginManifest, ShareTarget, ViewerInfo } from "./types";
 import { setBotLookSource } from "../ui/botLook";
@@ -246,6 +247,10 @@ export async function updatePlugin(id: string, bytes: ArrayBuffer | Uint8Array, 
   const current = records().some((r) => r.origin === "installed" && r.plugin.manifest.id === id);
   if (!current) throw new Error(`'${id}' is not an installed plugin.`);
   const packageBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (builtInRecords.has(id)) {
+    if (!(await updateBuiltIn(packageBytes))) throw new Error(`'${id}' is built in: only a newer version signed by MakeWork can replace it.`);
+    return records().find((r) => r.plugin.manifest.id === id)!.plugin.manifest;
+  }
   const { plugin, sha256 } = await pluginFromPackage(packageBytes);
   if (plugin.manifest.id !== id)
     throw new Error(`This package is for '${plugin.manifest.id}', not '${id}'.`);
@@ -536,7 +541,9 @@ function checkedManifest(manifest: PluginManifest): PluginManifest {
   if (typeof manifest.version !== "string" || !manifest.version) fail("manifest.version is required");
   if (manifest.minApp !== undefined && typeof manifest.minApp !== "string") fail("manifest.minApp must be a version.");
   const dataName = dataNameOf(manifest);
-  if (serverPlugins.some((p) => p.manifest.name === dataName))
+  // Built-ins that workspaces keep as packages (system/packaged.ts) are packages of their own name.
+  const packaged = manifest.id === dataName && !!packagedBuiltIn(dataName);
+  if (!packaged && serverPlugins.some((p) => p.manifest.name === dataName))
     fail(`data name '${dataName}' is a built-in system plugin`);
   if (manifest.data !== undefined) {
     if (typeof manifest.data !== "object" || manifest.data === null || Array.isArray(manifest.data))

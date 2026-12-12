@@ -1,28 +1,94 @@
-// Selections and moving pixels. A selection is an outline in the picture's pixels: painting stays inside it, and the
-// move tool lifts what is inside (or the whole layer) to move, scale and turn before putting it down as one change.
+// Selections and moving pixels. A selection is one or more outlines in the picture's pixels: painting stays inside it,
+// and the move tool lifts what is inside (or the whole layer) to move, scale and turn before putting it down as one
+// change.
 import { clampRegion, makeCanvas, type Region } from "./raster";
+import { growMask, traceMask } from "./selectMask";
 
 type Point = { x: number; y: number };
 
 export interface Selection {
-  points: Point[];
+  // Holes go around the other way than what they are in.
+  loops: Point[][];
   path: Path2D;
   bounds: Region;
+  // How many pixels the edge fades over; `soft` is then how much of each pixel is selected.
+  feather: number;
+  soft: HTMLCanvasElement | null;
 }
 
-export function selectionOf(points: Point[], w: number, h: number): Selection | null {
-  if (points.length < 3) return null;
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const x0 = Math.floor(Math.min(...xs));
-  const y0 = Math.floor(Math.min(...ys));
-  const bounds = clampRegion({ x: x0, y: y0, w: Math.ceil(Math.max(...xs)) - x0, h: Math.ceil(Math.max(...ys)) - y0 }, w, h);
-  if (!bounds) return null;
+export function selectionOf(loops: Point[][], w: number, h: number, feather = 0): Selection | null {
+  const real = loops.filter((points) => points.length >= 3);
+  if (!real.length) return null;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   const path = new Path2D();
-  points.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
-  path.closePath();
-  return { points, path, bounds };
+  for (const points of real) {
+    points.forEach((p, i) => {
+      if (i) path.lineTo(p.x, p.y);
+      else path.moveTo(p.x, p.y);
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    });
+    path.closePath();
+  }
+  const room = Math.ceil(feather * 1.5);
+  const bounds = clampRegion({ x0, y0, x1, y1 }, w, h) && clampRegion({ x0: x0 - room, y0: y0 - room, x1: x1 + room, y1: y1 + room }, w, h);
+  if (!bounds) return null;
+  let soft: HTMLCanvasElement | null = null;
+  if (feather > 0) {
+    soft = makeCanvas(w, h);
+    const c = soft.getContext("2d")!;
+    c.filter = `blur(${feather / 2}px)`;
+    c.fillStyle = "#ffffff";
+    c.fill(path);
+  }
+  return { loops: real, path, bounds, feather, soft };
 }
+
+// Draws the selection as it is selected: solid, with soft edges when it has them.
+export function fillSelection(c: CanvasRenderingContext2D, s: Selection) {
+  if (s.soft) return c.drawImage(s.soft, 0, 0);
+  c.fillStyle = "#ffffff";
+  c.fill(s.path);
+}
+
+export function selectionCanvas(s: Selection, w: number, h: number): HTMLCanvasElement {
+  if (s.soft) return s.soft;
+  const out = makeCanvas(w, h);
+  fillSelection(out.getContext("2d")!, s);
+  return out;
+}
+
+// The outlines as an SVG path.
+export const loopsPath = (loops: Point[][]) => loops.map((points) => `M${points.map((p) => `${p.x},${p.y}`).join("L")}Z`).join("");
+
+function bytesOf(draw: (c: CanvasRenderingContext2D) => void, w: number, h: number): Uint8Array {
+  const canvas = makeCanvas(w, h);
+  const c = canvas.getContext("2d", { willReadFrequently: true })!;
+  c.fillStyle = "#ffffff";
+  draw(c);
+  const { data } = c.getImageData(0, 0, w, h);
+  return Uint8Array.from({ length: w * h }, (_, i) => (data[i * 4 + 3]! >= 128 ? 1 : 0));
+}
+
+const traced = (mask: Uint8Array, w: number, h: number, feather: number) => selectionOf(traceMask(mask, w, h), w, h, feather);
+export const selectionFromMask = traced;
+
+export type SelectMode = "new" | "add" | "take" | "both";
+// A selection changed by another: added to it, taken from it, or only where both are.
+export function joined(s: Selection | null, by: Selection | null, mode: SelectMode, w: number, h: number): Selection | null {
+  if (mode === "new" || (!s && mode !== "take")) return by;
+  if (!s || !by) return mode === "both" ? null : s;
+  return traced(bytesOf((c) => {
+    c.fill(s.path);
+    c.globalCompositeOperation = mode === "add" ? "source-over" : mode === "take" ? "destination-out" : "destination-in";
+    c.fill(by.path);
+  }, w, h), w, h, s.feather);
+}
+
+export const grown = (s: Selection, by: number, w: number, h: number) => traced(growMask(bytesOf((c) => c.fill(s.path), w, h), w, h, by), w, h, s.feather);
+export const inverted = (s: Selection, w: number, h: number) => traced(bytesOf((c) => c.fill(s.path), w, h).map((v) => 1 - v), w, h, s.feather);
 
 export const rectPoints = (a: Point, b: Point, pixel: boolean): Point[] => {
   const snap = (v: number, up: boolean) => (pixel ? (up ? Math.ceil(v) : Math.floor(v)) : v);
@@ -39,7 +105,7 @@ export function keepInside(canvas: HTMLCanvasElement, selection: Selection | nul
   const c = canvas.getContext("2d")!;
   c.save();
   c.globalCompositeOperation = "destination-in";
-  c.fill(selection.path);
+  fillSelection(c, selection);
   c.restore();
 }
 
@@ -59,7 +125,8 @@ export interface Floating {
   source: HTMLCanvasElement;
   origin: Region;
   rest: HTMLCanvasElement;
-  outline: Point[];
+  loops: Point[][];
+  feather: number;
   place: Placement;
 }
 
@@ -71,18 +138,22 @@ export function lift(layerId: number, layer: HTMLCanvasElement, selection: Selec
   const source = makeCanvas(origin.w, origin.h);
   const s = source.getContext("2d")!;
   s.translate(-origin.x, -origin.y);
-  if (selection) s.clip(selection.path);
+  if (selection && !selection.soft) s.clip(selection.path);
   s.drawImage(layer, 0, 0);
+  if (selection?.soft) {
+    s.globalCompositeOperation = "destination-in";
+    s.drawImage(selection.soft, 0, 0);
+  }
   const rest = makeCanvas(w, h);
   const r = rest.getContext("2d")!;
   r.drawImage(layer, 0, 0);
   r.globalCompositeOperation = "destination-out";
-  if (selection) r.fill(selection.path);
+  if (selection) fillSelection(r, selection);
   else r.fillRect(origin.x, origin.y, origin.w, origin.h);
-  const outline = selection?.points ?? [
+  const loops = selection?.loops ?? [[
     { x: origin.x, y: origin.y }, { x: origin.x + origin.w, y: origin.y }, { x: origin.x + origin.w, y: origin.y + origin.h }, { x: origin.x, y: origin.y + origin.h },
-  ];
-  return { layerId, source, origin, rest, outline, place: unmoved() };
+  ]];
+  return { layerId, source, origin, rest, loops, feather: selection?.feather ?? 0, place: unmoved() };
 }
 
 // Where a point of the lifted pixels lands: scaled and turned about their center, then moved.

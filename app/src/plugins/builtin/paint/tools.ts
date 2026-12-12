@@ -1,18 +1,33 @@
 // The paint tools and their settings, kept on this device for every paint channel.
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
+import type { SelectMode } from "./selection";
+import type { SymmetrySettings } from "./symmetry";
+import type { GradientKind } from "./gradient";
+import type { ShapeStyle } from "./objects";
+import { noEffects, type TextStyle } from "./textArt";
+import type { ToneRange } from "./tone";
+import type { WarpMode } from "./warp";
 
-export type Tool = "select" | "lasso" | "move" | "brush" | "eraser" | "smudge" | "blur" | "fill" | "picker" | "line" | "rect" | "ellipse" | "text" | "hand" | "mask";
+export type Tool = "select" | "lasso" | "wand" | "move" | "brush" | "eraser" | "clone" | "heal" | "smudge" | "blur" | "sharpen" | "dodge" | "burn" | "warp" | "fill" | "gradient" | "picker" | "line" | "rect" | "ellipse" | "text" | "hand" | "mask";
 
 export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
   { id: "select", label: "Select", icon: "paint-select", key: "M" },
   { id: "lasso", label: "Lasso select", icon: "paint-lasso", key: "Q" },
+  { id: "wand", label: "Select by color", icon: "paint-wand", key: "W" },
   { id: "move", label: "Move and transform", icon: "paint-move", key: "V" },
   { id: "brush", label: "Brush", icon: "paint-brush", key: "B" },
   { id: "eraser", label: "Eraser", icon: "paint-eraser", key: "E" },
+  { id: "clone", label: "Clone", icon: "paint-clone", key: "S" },
+  { id: "heal", label: "Heal", icon: "paint-heal", key: "Shift+S" },
   { id: "smudge", label: "Smudge", icon: "paint-smudge", key: "R" },
   { id: "blur", label: "Blur", icon: "paint-blur", key: "Shift+R" },
+  { id: "sharpen", label: "Sharpen", icon: "paint-sharpen", key: "Y" },
+  { id: "dodge", label: "Dodge (lighten)", icon: "paint-dodge", key: "Shift+D" },
+  { id: "burn", label: "Burn (darken)", icon: "paint-burn", key: "Shift+B" },
+  { id: "warp", label: "Warp", icon: "paint-warp", key: "Shift+W" },
   { id: "fill", label: "Fill", icon: "paint-bucket", key: "G" },
+  { id: "gradient", label: "Gradient", icon: "paint-gradient", key: "Shift+G" },
   { id: "picker", label: "Pick a color", icon: "paint-picker", key: "I" },
   { id: "line", label: "Line", icon: "design-line", key: "L" },
   { id: "rect", label: "Rectangle", icon: "design-rect", key: "U" },
@@ -24,8 +39,32 @@ export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
 // Painting where an image model may change the picture, shown while image generation is on.
 export const maskTool = { id: "mask" as const, label: "Mask for image generation", icon: "paint-mask", key: "Shift+M" };
 
+// The tools that change the pixels there with a round brush: each has a size and strength.
+export const retouchTools = ["smudge", "blur", "sharpen", "dodge", "burn", "clone", "heal", "warp"] as const;
+export type RetouchTool = (typeof retouchTools)[number];
+
 export interface ToolSettings {
   tool: Tool;
+  // How long a string the brush and eraser are pulled along by, in pixels of the screen.
+  steady: number;
+  // What a new selection does to the one there, and how far its edge fades.
+  select: { mode: SelectMode; feather: number };
+  wand: { tolerance: number; sampleAll: boolean; contiguous: boolean };
+  clone: { size: number; strength: number };
+  heal: { size: number; strength: number };
+  // Clone and heal copy from the whole picture, not just the layer.
+  cloneAll: boolean;
+  // Where they copy from keeps its distance to the brush between strokes, instead of starting again.
+  cloneFollows: boolean;
+  // around: how many pixels on each side are averaged.
+  picker: { around: number; sampleAll: boolean };
+  warp: { size: number; strength: number };
+  warpMode: WarpMode;
+  // clear: fades out instead of to the second color. dither: only the two colors, in pixel art.
+  gradient: { kind: GradientKind; clear: boolean; dither: boolean; opacity: number };
+  symmetry: SymmetrySettings;
+  // The picture repeats around itself, and strokes leaving one side come in on the other.
+  tiled: boolean;
   color: string;
   secondary: string;
   recent: string[];
@@ -33,32 +72,65 @@ export interface ToolSettings {
   eraser: { key: string; size: number; opacity: number };
   pixelBrush: { key: string; size: number; opacity: number };
   pixelEraser: { key: string; size: number; opacity: number };
-  shape: { width: number; fill: boolean; outline: boolean; opacity: number };
-  fill: { tolerance: number; sampleAll: boolean; contiguous: boolean; opacity: number };
+  // editable: kept as an object on a layer of its own (objects.ts) instead of painted.
+  shape: ShapeStyle & { editable: boolean };
+  // grow: how many pixels further than the area found, to reach under soft lines.
+  fill: { tolerance: number; sampleAll: boolean; contiguous: boolean; opacity: number; grow: number };
   smudge: { size: number; strength: number };
   blur: { size: number; strength: number };
-  text: { size: number; font: string; bold: boolean; opacity: number };
+  sharpen: { size: number; strength: number };
+  dodge: { size: number; strength: number };
+  burn: { size: number; strength: number };
+  // For both dodge and burn, and how wide the details are that sharpen brings out (tone.ts).
+  tone: { range: ToneRange; keepColor: boolean };
+  sharpenDetail: number;
+  text: TextStyle & { editable: boolean };
   // paint: a brush; click: Segment Anything finds the object under clicks; box: or inside a box.
   mask: { size: number; erase: boolean; mode: "paint" | "click" | "box" };
 }
 
 const storageKey = "paint.tools";
 const defaults: ToolSettings = {
+  steady: 0,
+  select: { mode: "new", feather: 0 },
+  wand: { tolerance: 24, sampleAll: false, contiguous: true },
+  clone: { size: 48, strength: 1 },
+  heal: { size: 48, strength: 1 },
+  cloneAll: false,
+  cloneFollows: false,
+  picker: { around: 0, sampleAll: true },
+  warp: { size: 120, strength: 0.5 },
+  warpMode: "push",
+  gradient: { kind: "linear", clear: false, dither: true, opacity: 1 },
+  symmetry: { on: false, mode: "across", count: 6, mirror: false, x: 0.5, y: 0.5 },
+  tiled: false,
   tool: "brush", color: "#1a1a1a", secondary: "#ffffff", recent: [],
   brush: { key: "builtin:round", size: 12, opacity: 1 },
   eraser: { key: "builtin:soft-round", size: 24, opacity: 1 },
   pixelBrush: { key: "builtin:pixel", size: 1, opacity: 1 },
   pixelEraser: { key: "builtin:pixel", size: 1, opacity: 1 },
-  shape: { width: 4, fill: false, outline: true, opacity: 1 },
-  fill: { tolerance: 24, sampleAll: false, contiguous: true, opacity: 1 },
+  shape: { width: 4, fill: false, outline: true, opacity: 1, corners: 0, twoColors: false, editable: false },
+  fill: { tolerance: 24, sampleAll: false, contiguous: true, opacity: 1, grow: 0 },
   smudge: { size: 24, strength: 0.6 },
   blur: { size: 24, strength: 0.5 },
-  text: { size: 32, font: "sans-serif", bold: false, opacity: 1 },
+  sharpen: { size: 48, strength: 0.4 },
+  dodge: { size: 48, strength: 0.3 },
+  burn: { size: 48, strength: 0.3 },
+  tone: { range: "midtones", keepColor: true },
+  sharpenDetail: 1.5,
+  text: {
+    size: 32, font: "sans-serif", bold: false, italic: false, underline: false, strike: false, lineWords: false, align: "left", lineHeight: 1.25, spacing: 0,
+    opacity: 1, editable: true, ...noEffects,
+  },
   mask: { size: 48, erase: false, mode: "paint" },
 };
 
 const saved = readJson<Partial<ToolSettings>>(storageKey, {});
-export const [toolSettings, setToolSettings] = createStore<ToolSettings>({ ...defaults, ...saved });
+export const [toolSettings, setToolSettings] = createStore<ToolSettings>(Object.fromEntries(Object.entries(defaults).map(([key, value]) => {
+  const kept = saved[key as keyof ToolSettings];
+  const group = typeof value === "object" && !Array.isArray(value);
+  return [key, group ? { ...value, ...(kept as object | undefined) } : kept ?? value];
+})) as unknown as ToolSettings);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 export function saveToolsSoon() {

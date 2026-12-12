@@ -1,6 +1,7 @@
 // Finding what belongs together in a picture without AI: every pixel goes to the seed it reaches most cheaply, where
 // crossing a change of color costs much more than distance. So a region follows an object's own colors up to its edge.
-import { clickMaskSide, type Segmenter } from "../../../core/ai/segment";
+import type { Segmenter } from "../../../core/ai/segment";
+import { clickMaskSide } from "../../../core/segment";
 
 // How much a full change of color costs, in pixels of plain distance.
 const colorWeight = 400;

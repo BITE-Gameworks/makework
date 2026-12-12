@@ -43,7 +43,8 @@ async function layout(context: DiskContext) {
       const [, alt, url] = embed;
       const ref = parseLink(url);
       if (ref?.target?.kind !== "export" || !exportFile) continue;
-      const file = await exportFile(url, "svg");
+      // An export that was removed or can't be drawn keeps its link, and the rest is still written.
+      const file = await exportFile(url, "svg").catch(() => null);
       if (!file) continue;
       const path = name([assetFolder], `export:${url}`, withExtension(file.name, ".svg"));
       const svg = await file.blob.text();

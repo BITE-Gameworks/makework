@@ -8,7 +8,7 @@ const node = {
   aiStop: vi.fn(async () => true),
 };
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
-import { aiComplete, aiModelNames, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+import { aiChatModels, aiComplete, aiModelNames, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -50,6 +50,15 @@ describe("core/ai", () => {
     setOwnRole("fast", "small");
     await aiComplete({ role: "fast" }, [{ role: "user", content: "x" }]);
     expect(asked).toEqual([{ url: "http://b", model: "big" }, { url: "http://a", model: "small" }]);
+  });
+
+  it("lists chat models for a picker, with the one the role uses", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
+    setOwnRole("smart", "big");
+    expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big" });
   });
 
   it("falls back to the role's model when the picked one is gone", async () => {
