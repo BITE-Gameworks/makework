@@ -1,0 +1,2 @@
+# The same line endings on every system: the build matches and signs file contents, also on Windows.
+* text=auto eol=lf
