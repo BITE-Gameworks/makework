@@ -20,12 +20,40 @@
 
 .mw-color-picker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.mw-color-picker-popup {
   width: 220px;
 }
 
+.mw-color-shapes {
+  display: flex;
+  gap: 2px;
+}
+
+.mw-color-shape {
+  flex: 1;
+  padding: 2px 0;
+  border: none;
+  border-radius: var(--mw-radius);
+  background: none;
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.mw-color-shape.on {
+  background: var(--mw-darker);
+  color: var(--mw-text);
+}
+
 .mw-color-area,
-.mw-color-hue {
+.mw-color-hue,
+.mw-color-wheel,
+.mw-color-value {
   position: relative;
   border-radius: var(--mw-radius);
   outline: none;
@@ -41,13 +69,36 @@
     linear-gradient(to right, #fff, hsl(var(--hue) 100% 50%)); /* lint-allow: and white */
 }
 
+/* Hue round from red at the top, white in the middle, darkened by the brightness below it. */
+.mw-color-wheel {
+  justify-self: center;
+  width: min(100%, 180px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle closest-side, rgb(0 0 0 / calc(1 - var(--value))), rgb(0 0 0 / calc(1 - var(--value)))), /* lint-allow: the picked color's own black */
+    radial-gradient(circle closest-side, #fff, transparent), /* lint-allow: and white */
+    conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); /* lint-allow: the hues themselves */
+}
+
+.mw-color-value {
+  height: 12px;
+  background: linear-gradient(to right, #000, var(--full)); /* lint-allow: the picked color's own black */
+}
+
+.mw-color-value .mw-color-thumb {
+  top: 50%;
+}
+
 .mw-color-hue {
   height: 12px;
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); /* lint-allow: the hues themselves */
 }
 
 .mw-color-area:focus-visible,
-.mw-color-hue:focus-visible {
+.mw-color-hue:focus-visible,
+.mw-color-wheel:focus-visible,
+.mw-color-value:focus-visible {
   box-shadow: 0 0 0 2px var(--mw-accent);
 }
 

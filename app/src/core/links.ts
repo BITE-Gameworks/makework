@@ -10,8 +10,8 @@ import { assignableMembers, member, memberList, myId } from "./members";
 import { openChannel, openInNewTab } from "./navigation";
 import { findCategory, findChannel, workspaceApi, workspaces, type Channel } from "./workspaces";
 import { channelFiles } from "../plugins/channelFiles";
-import { exportProviderFor, linkProviderFor } from "../plugins/registry";
-import type { LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
+import { exportProviderFor, linkProviderFor, mentionSourceFor } from "../plugins/registry";
+import type { ConnectableChannel, LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
 
 export type { SearchHit };
 import type { MenuEntry } from "../ui/contextMenu";
@@ -152,4 +152,24 @@ export async function searchLinks(workspaceId: string, query: string, limit = 12
   const found = objects.flat();
   const keep = Math.max(limit - found.length, Math.min(channels.length, 4));
   return [...channels.slice(0, keep), ...found].slice(0, limit);
+}
+
+// The channels whose type has things to mention (MentionSource), for connecting another channel to one.
+export function connectableChannels(workspaceId: string): ConnectableChannel[] {
+  return (workspaces.byId[workspaceId]?.channels ?? []).flatMap((c) => {
+    const source = mentionSourceFor(c.type);
+    return source ? [{ id: c.id, name: c.name, category: findCategory(workspaceId, c.categoryId)?.name ?? "", icon: channelType(c.type).icon, noun: source.noun }] : [];
+  });
+}
+
+export async function recentMentions(workspaceId: string, channelId: number, query: string, limit: number): Promise<SearchHit[]> {
+  const channel = findChannel(workspaceId, channelId);
+  const source = channel && mentionSourceFor(channel.type);
+  if (!source) return [];
+  const { api } = linkContext(workspaceId, channel);
+  const found = await source.recent(query, limit, { channelId, read: (table, where) => api.read(table, where) });
+  return found.map((r) => ({
+    ...r, icon: r.icon ?? channelType(channel.type).icon, where: channel.name,
+    url: linkUrl({ workspaceId, channelId, target: { kind: r.kind, id: r.id } }),
+  }));
 }

@@ -280,6 +280,9 @@ export default function BrowserView(props: { context: ChannelContext }) {
   let mirror!: HTMLDivElement;
   let view: Webview | undefined;
   let ready = false;
+  // The page didn't load (an address that doesn't answer): Chromium shows an error page whose frame goes away, and asking
+  // it anything logs an error in the main process each time, so the timers leave it alone until the next load.
+  let failed = false;
   // Who acted last. Only that member's page is followed for navigation, scrolling and media.
   let driver: number | null = null;
   // When this member last took control; a signal, so the view switches between page and mirror at once.
@@ -294,7 +297,24 @@ export default function BrowserView(props: { context: ChannelContext }) {
   const driving = () => syncMode() === "mirror" ? hosting() : driver !== null && driver === me();
   const canControl = () => canDrive() && hosting();
 
-  const run = (code: string, gesture = false) => (ready && view ? view.executeJavaScript(code, gesture).catch(() => null) : Promise.resolve(null));
+  // The page's id once it has loaded. A webview moved or taken out of the page throws until it loads again, even after
+  // dom-ready, so every call that needs it is guarded.
+  const guestId = (): number | null => {
+    if (!ready || !view) return null;
+    try {
+      return view.getWebContentsId();
+    } catch {
+      return null;
+    }
+  };
+  const run = async (code: string, gesture = false): Promise<unknown> => {
+    if (failed || guestId() === null) return null;
+    try {
+      return await view!.executeJavaScript(code, gesture);
+    } catch {
+      return null;
+    }
+  };
   // The page as shown here, for another channel to keep (ChannelContext.share); just its address when this view can't
   // read it (another member's mirrored page still loading).
   const sendPage = async () => {
@@ -398,7 +418,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
     share({ t: "res-need", id, url }, from);
   });
   const serveResource = async (userId: number, id: number, url: string) => {
-    const found = syncMode() === "mirror" && hosting() && ready && view ? await desktop?.browserFetch?.(view.getWebContentsId(), url) : null;
+    const guest = syncMode() === "mirror" && hosting() ? guestId() : null;
+    const found = guest === null ? null : await desktop?.browserFetch?.(guest, url);
     const data = found ? toBase64(found.body) : "";
     const total = Math.max(1, Math.ceil(data.length / domChunkSize));
     if (!found || total > maxResourceChunks) return share({ t: "res", id, index: 0, total: 1, status: 0, type: "", data: "" }, userId);
@@ -543,7 +564,7 @@ export default function BrowserView(props: { context: ChannelContext }) {
   };
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const checkVideo = async () => {
-    const id = ready && view ? view.getWebContentsId() : null;
+    const id = guestId();
     if (!recordingHere() || id === null || !ctx.active() || !ctx.presence.others().length) {
       if (videoShare) stopVideo();
       return;
@@ -662,7 +683,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
     if (keys.length) playKeys(keys);
   };
   const playKeys = (keys: (KeyInput | { type: "copy" })[]) => {
-    if (ready && view) void desktop?.browserKeys?.(view.getWebContentsId(), keys).catch(() => {});
+    const id = guestId();
+    if (id !== null) void desktop?.browserKeys?.(id, keys).catch(() => {});
   };
 
   // A hidden kept view follows the page but stays quiet: muted, its videos paused. Shown again, it catches up with
@@ -826,7 +848,15 @@ export default function BrowserView(props: { context: ChannelContext }) {
       setTitle((e as Event & { title: string }).title);
       if (driving()) scheduleSave();
     });
-    page.addEventListener("did-start-loading", () => setLoading(true));
+    page.addEventListener("did-start-loading", () => {
+      failed = false;
+      setLoading(true);
+    });
+    // -3 is a load stopped for another one, not a failure.
+    page.addEventListener("did-fail-load", (e) => {
+      const event = e as Event & { isMainFrame: boolean; errorCode: number };
+      if (event.isMainFrame && event.errorCode !== -3) failed = true;
+    });
     page.addEventListener("did-stop-loading", () => setLoading(false));
 
     const resize = new ResizeObserver(fit);

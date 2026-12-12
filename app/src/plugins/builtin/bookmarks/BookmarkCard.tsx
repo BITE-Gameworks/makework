@@ -12,6 +12,9 @@ export interface BookmarkActions {
   favorite(bookmark: Bookmark, on: boolean): void;
   archive(bookmark: Bookmark, on: boolean): void;
   menu(event: MouseEvent, bookmark: Bookmark): void;
+  // With a language model.
+  tag(bookmark: Bookmark): void;
+  summarize(bookmark: Bookmark): void;
 }
 
 export const dragType = "application/x-makework-bookmark";
@@ -45,10 +48,20 @@ function SiteLine(props: { context: ChannelContext; bookmark: Bookmark }) {
   );
 }
 
-function Actions(props: { bookmark: Bookmark; actions: BookmarkActions; canEdit: boolean }) {
+function Actions(props: { bookmark: Bookmark; actions: BookmarkActions; canEdit: boolean; canAsk: boolean; asking: boolean }) {
   const b = () => props.bookmark;
   return (
     <span class="bookmark-actions" role="presentation" onClick={(e) => e.stopPropagation()}>
+      <Show when={props.canAsk}>
+        <Show when={!props.asking} fallback={<span class="bookmark-asking" title="Asking the model"><span class="mw-spinner" /></span>}>
+          <button class="icon-button" title="Tag with AI" aria-label="Tag with AI" onClick={() => props.actions.tag(b())}>
+            <Icon name="tag" size={15} />
+          </button>
+          <button class="icon-button" title="Summarize into the note" aria-label="Summarize" onClick={() => props.actions.summarize(b())}>
+            <Icon name="notes" size={15} />
+          </button>
+        </Show>
+      </Show>
       <Show when={props.canEdit}>
         <button class="icon-button" classList={{ on: b().favorite }} title={b().favorite ? "Unstar" : "Star"} aria-label={b().favorite ? "Unstar" : "Star"}
           aria-pressed={b().favorite} onClick={() => props.actions.favorite(b(), !b().favorite)}>
@@ -71,7 +84,7 @@ function Actions(props: { bookmark: Bookmark; actions: BookmarkActions; canEdit:
 
 export function BookmarkCard(props: {
   context: ChannelContext; bookmark: Bookmark; tags: Map<number, Tag>; selected: boolean; layout: "cards" | "list";
-  canEdit: boolean; actions: BookmarkActions;
+  canEdit: boolean; canAsk: boolean; asking: boolean; actions: BookmarkActions;
 }) {
   const b = () => props.bookmark;
   const picture = () => pictureOf(props.context, b());
@@ -115,7 +128,7 @@ export function BookmarkCard(props: {
           <Show when={b().favorite}><span class="bookmark-starred"><Icon name="star" size={13} /></span></Show>
         </div>
       </div>
-      <Actions bookmark={b()} actions={props.actions} canEdit={props.canEdit} />
+      <Actions bookmark={b()} actions={props.actions} canEdit={props.canEdit} canAsk={props.canAsk} asking={props.asking} />
     </article>
   );
 }

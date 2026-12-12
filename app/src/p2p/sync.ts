@@ -105,6 +105,10 @@ export class WorkspaceSync {
   readonly peersWithData: Accessor<number>;
   private readonly setPeersWithData: (count: number) => void;
   readonly room: RoomGroup | null;
+  // Whether it has what its catch-up source had (true from then on, and when there is no source).
+  isCaughtUp(): boolean {
+    return this.settled;
+  }
   // Members reached directly or through another member (mesh.ts); null without the network.
   readonly mesh: Mesh | null;
   // Other tabs of this browser; null with `tabs: false`.
@@ -730,7 +734,9 @@ export class WorkspaceSync {
           for (const p of this.mesh?.directPeers() ?? []) if (p !== from) void this.sendRoom(this.helloTo(p, false), p);
       } else {
         if (message.reply) reply(this.hello(false));
-        for (const part of batches(this.ledger.missing(vector))) reply(part);
+        void this.ledger.missing(vector).then((missing) => {
+          for (const part of batches(missing)) reply(part);
+        });
       }
     } else if (Array.isArray(message.commits) && (from ? this.compatiblePeers.has(from) : this.tabsCompatible)) {
       // Kept with the call's events: a call that goes silent shows whether a catch-up came just before. Not live
@@ -768,7 +774,7 @@ export class WorkspaceSync {
   // its first turn. A batch that doesn't go out ends it: the member stopped taking data, and the next hello sends
   // the rest.
   private catchUp(peer: string, vector: Record<string, number>, fullHistory = false) {
-    this.scheduler.enqueue(this.prefix + peer, (run) => this.sendBatch(peer, this.ledger.missing(vector, fullHistory), 0, run));
+    this.scheduler.enqueue(this.prefix + peer, async (run) => this.sendBatch(peer, await this.ledger.missing(vector, fullHistory), 0, run));
   }
 
   private async loadSnapshot(ref: SnapshotRef) {

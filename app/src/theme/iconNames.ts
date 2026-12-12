@@ -8,14 +8,15 @@ import {
   MirrorRectangular, FlipHorizontal2, FlipVertical2, GripVertical, Bell, FolderPlus, FolderUp, FolderInput, RefreshCw, Images, LayoutGrid, LayoutList, Pencil, PencilLine, RotateCw, Scan, Trash2, Upload, UserRound, SquarePlus,
   Bold, Italic, Strikethrough, Code, List, ListOrdered, TextQuote, SquareCode, Link, Globe, MessageSquare, Tag, Columns3,
   ChartBar, Ellipsis, BringToFront, LayoutDashboard, Rows3, Columns3 as ColumnsIcon, MoveVertical, MoveHorizontal, ArrowUpDown, ArrowUp, ArrowDown, Scaling, Undo2, Redo2, History, Clock,
-  LogOut, Speaker, Volume2, VolumeX, FileCode, Shrink, Pin, PinOff, HardDrive, Play, Pause, Popcorn, SquareTerminal, CircleStop, CircleX, TriangleAlert,
+  LogOut, Triangle, Sun, Moon, Speaker, Volume2, VolumeX, FileCode, Shrink, Pin, PinOff, HardDrive, Play, Pause, Popcorn, SquareTerminal, CircleStop, CircleX, TriangleAlert,
   Frame, Circle, Slash, Type, Spline, MousePointer2, Hand, Eye, EyeOff, Lock, LockOpen,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, TextAlignStart, TextAlignCenter, TextAlignEnd,
-  Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp,
+  Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp, VenetianMask, ImageUpscale,
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
-  Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Fingerprint, Droplets,
+  Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Droplets,
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
+  CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal,
 } from "lucide-static";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
@@ -30,6 +31,13 @@ const autoHeight = lines(`<path d="M3 6h11"/><path d="M3 12h11"/><path d="M3 18h
 // The text channel mark from the design mockups: a bold hash turned to the left like a cog, with rounded ends.
 const textChannel = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><g transform="rotate(-22 12 12)"><path d="M8.2 5.5V18.5"/><path d="M15.8 5.5V18.5"/><path d="M5.5 8.2H18.5"/><path d="M5.5 15.8H18.5"/></g></svg>`;
 const fixedSize = lines(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 9h10"/><path d="M7 13h10"/><path d="M7 17h6"/>`);
+// A processor marked "AI", its lines thinner so the letters stay readable at 14 px.
+const aiChip = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 1.5V4M15 1.5V4M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/><path d="m7.5 15.5 2.75-7 2.75 7M8.4 13.4h3.7M16.2 8.5v7"/></svg>`;
+const gradient = lines(`<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18"/><path d="M12 3v3M12 9v2M12 14v2M12 19v2"/><path d="M17 7v.01M17 12v.01M17 17v.01"/>`);
+const smudge = lines(`<path d="M8 2v9.5a4 4 0 0 0 8 0V2"/><path d="M10.5 11a1.5 1.5 0 0 1 3 0"/><path d="M19 14c1.5 4-2 5-6 5s-5-1-10-1"/><path d="M14 22c-3 0-5-.5-8-.5"/>`);
+const layerMask = lines(`<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4.5" fill="currentColor"/>`);
+const symmetry = lines(`<path d="M12 3v2M12 8v2M12 14v2M12 19v2"/><path d="M8 6v12H3z"/><path d="M16 6v12h5z"/>`);
+const tiled = lines(`<rect x="8" y="8" width="8" height="8"/><path d="M8 3v1.5M16 3v1.5M8 19.5V21M16 19.5V21M3 8h1.5M3 16h1.5M19.5 8H21M19.5 16H21"/>`);
 const parallelogram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h15l-5 14H2z"/></svg>`;
 const diagramChannel = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="7" height="5" rx="1"/><rect x="14.5" y="16" width="7" height="5" rx="1"/><path d="M6 8v4h12v4M18 12h-5"/></svg>`;
 
@@ -59,8 +67,25 @@ export const lucide = {
   "paint-select": SquareDashed,
   "paint-lasso": LassoSelect,
   "paint-move": Move,
-  "paint-smudge": Fingerprint,
+  "paint-smudge": smudge,
   "paint-blur": Droplets,
+  "paint-sharpen": Triangle,
+  "paint-dodge": Sun,
+  "paint-burn": Moon,
+  "paint-wand": Wand,
+  "paint-clone": Stamp,
+  "paint-heal": Bandage,
+  "paint-warp": Shell,
+  "paint-gradient": gradient,
+  "paint-symmetry": symmetry,
+  "paint-tiled": tiled,
+  "paint-onion": Layers2,
+  "paint-clip": CornerLeftDown,
+  "paint-layer-mask": layerMask,
+  "paint-adjust": SlidersHorizontal,
+  "ai-generate": aiChip,
+  "paint-mask": VenetianMask,
+  "ai-upscale": ImageUpscale,
   "code-file": FileCode,
   "code-folder": Folder,
   "docs-preview": Eye,
@@ -102,6 +127,7 @@ export const lucide = {
   shuffle: Shuffle,
   box: Box,
   info: Info,
+  enter: CornerDownLeft,
   "window-minimize": Minus,
   "window-maximize": Square,
   "window-restore": Copy,
@@ -134,8 +160,9 @@ export const lucide = {
   "view-list": LayoutList,
   server: Server,
   flip: MirrorRectangular,
-  "flip-h": FlipHorizontal2,
-  "flip-v": FlipVertical2,
+  // Lucide names them by the line they mirror across.
+  "flip-h": FlipVertical2,
+  "flip-v": FlipHorizontal2,
   grip: GripVertical,
   notification: Bell,
   rotate: RotateCw,
@@ -202,6 +229,8 @@ export const lucide = {
   "design-vector": Spline,
   "design-pen": PenTool,
   "design-pencil": PencilLine,
+  "design-bone": Bone,
+  "design-animate": Clapperboard,
   "design-opacity": Droplet,
   "design-radius": SquareRoundCorner,
   "design-corners-each": SquareDashed,

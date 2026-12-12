@@ -1,10 +1,14 @@
-import { Show, createResource } from "solid-js";
+import { For, Show, createResource } from "solid-js";
 import { desktop, desktopError, type BackgroundSettings, type GpuChoice } from "../core/desktop";
 import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from "../core/power";
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
+import { aiEnabled, aiKinds, aiOn, setAiEnabled, setAiKindOn } from "../core/ai";
+import Collapse from "../ui/Collapse";
+import { lowMemory, setLowMemory } from "../core/lowMemory";
 import Select from "../ui/Select";
+import { RestartToApply } from "./RestartToApply";
 
-// Settings > Application: downloads, power saving, and on desktop what closing the window does, starting with the
+// Settings > Application: downloads, power saving, AI features, and on desktop what closing the window does, starting with the
 // computer and the graphics card.
 export default function ApplicationSettings() {
   return (
@@ -37,6 +41,41 @@ export default function ApplicationSettings() {
         and loading dots, blinking bots and the Nodes globe turning by itself; spinners tick instead of turning.
         Scrolling stays smoother on a laptop and the battery lasts longer. Set for this device only.
       </p>
+      <h3>Memory</h3>
+      <label class="settings-check">
+        <input type="checkbox" checked={lowMemory()} onChange={(e) => setLowMemory(e.currentTarget.checked)} />
+        Use less memory
+      </label>
+      <p class="hint">
+        Closes workspaces you aren't looking at once they have caught up, and opens them every 30 minutes to check for
+        new messages, which light up as usual (mentions notify then). Opening one takes a moment longer, and while a
+        workspace is closed its members see you as offline. Workspaces with your call or bots this device runs stay
+        open. Set for this device only.
+      </p>
+      <h3>AI</h3>
+      <label class="settings-check">
+        <input type="checkbox" checked={aiEnabled()} onChange={(e) => setAiEnabled(e.currentTarget.checked)} />
+        Use AI features (large language models, Stable Diffusion and the like)
+      </label>
+      <p class="hint">
+        Shows the AI settings here and in workspaces, and lets plugins and bots on this device use models. When off,
+        nothing on this device sends anything to a model. Set for this device only.
+      </p>
+      <Collapse open={aiEnabled()}>
+        <div class="settings-sub">
+          <For each={aiKinds}>
+            {(kind) => (
+              <>
+                <label class="settings-check">
+                  <input type="checkbox" checked={aiOn(kind.id)} onChange={(e) => setAiKindOn(kind.id, e.currentTarget.checked)} />
+                  {kind.label}
+                </label>
+                <p class="hint">{kind.hint}</p>
+              </>
+            )}
+          </For>
+        </div>
+      </Collapse>
       <Show when={desktop}>
         <DesktopSettings />
       </Show>
@@ -91,8 +130,8 @@ function DesktopSettings() {
                 For computers with two graphics cards. Automatic draws on the integrated one on a laptop, which uses less
                 power, and leaves the choice to the system elsewhere. Choose High performance when the window is on a
                 monitor plugged into the other card.
-                <Show when={s().gpuRestart}> Restart MakeWork to switch.</Show>
               </p>
+              <RestartToApply when={s().gpuRestart} />
             </Show>
           </>
         )}

@@ -23,6 +23,8 @@ export function startWeb(port: number, pageFor: (link: string) => InviteInfo | n
     response.writeHead(info ? 200 : 404, headers);
     response.end(request.method === "HEAD" ? undefined : info ? invitePage(info) : notFoundPage());
   });
+  // Everything else the node does works without its pages.
+  server.on("error", (e) => console.warn(`No invite pages: port ${port} can't be used (${e.message}). Pick another with --port.`));
   server.listen(port, () => console.info(`Invite pages on http://localhost:${port}/<link>`));
   return server;
 }

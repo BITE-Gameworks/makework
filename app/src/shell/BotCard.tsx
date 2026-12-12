@@ -1,5 +1,8 @@
 // One bot's settings, permissions, memory and log: in Workspace settings > Bots and in the bot's profile.
+import { Dynamic } from "solid-js/web";
+import { NumberField } from "../plugins/builtin/design/fields";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
+import { aiModelNames } from "../core/ai";
 import { userMessage } from "../api/client";
 import { credentialSecret, credentials } from "../core/credentials";
 import { member, myId } from "../core/members";
@@ -10,12 +13,15 @@ import Avatar from "../ui/Avatar";
 import Combobox from "../ui/Combobox";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import Select from "../ui/Select";
+import { Switch } from "../ui/Switch";
 import "./WorkspaceSettings.css";
 import { botLog, runsHere } from "../core/bots";
 import { botTypes } from "../plugins/registry";
 import { botUsername, cleanBotUsername } from "../core/botName";
-import { botPermissionLabel, grantedPermissions } from "../core/botCommands";
+import { botPermissionLabel, declares, grantedPermissions } from "../core/botCommands";
 import { botConfig } from "../core/botConfig";
+import BotPermissions from "./BotPermissions";
+import { botPermissionGrants } from "../p2p/permissions";
 
 
 const channelsOf = (config: Record<string, unknown>, key: string): number[] => (Array.isArray(config[key]) ? (config[key] as unknown[]).map(Number) : []);
@@ -73,11 +79,31 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
   }));
   const [saved] = createResource(() => props.workspaceId, credentials);
   const credentialOptions = () => (saved() ?? []).map((row) => ({ value: String(row.id), label: String(row.name) }));
+  const [choices] = createResource(() => definition() && props.workspaceId,
+    () => definition()?.type.permissionChoices?.(props.workspaceId).catch(() => []) ?? []);
+  // Families ("mcp:*") show as their choices, and as any granted one that is no longer listed, so it can be taken back.
+  const permissionList = () => {
+    const declared = definition()?.type.permissions ?? [];
+    const listed = [
+      ...declared.filter((p) => !p.endsWith(":*")).map((permission) => ({ permission, label: botPermissionLabel(permission) })),
+      ...(choices() ?? []).filter((c) => declares(declared, c.permission)),
+    ];
+    const shown = new Set(listed.map((p) => p.permission));
+    const gone = grantedPermissions(config()).filter((p) => !shown.has(p) && declares(declared, p))
+      .map((permission) => ({ permission, label: `${botPermissionLabel(permission)} (no longer listed)` }));
+    return [...listed, ...gone];
+  };
   const save = () => props.run(async () => {
     await workspaceApi(props.workspaceId).plugin("bots").call("update", { id: props.row.id, config: JSON.stringify(config()) });
     await props.reload();
   });
   const set = (key: string, value: unknown) => setConfig((old) => ({ ...old, [key]: value }));
+  // Settings changed here and not saved yet (a key set back to empty counts as unset).
+  const unsaved = () => {
+    const tidy = (c: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined).toSorted(([a], [b]) => a.localeCompare(b))));
+    return tidy(config()) !== tidy(botConfig(props.row));
+  };
+  const [removing, setRemoving] = createSignal(false);
   // The name and icon live in the bot's member profile (shown everywhere); the nickname is also kept on the bot.
   const profile = (changes: { nickname?: string; avatar?: string }) => props.run(async () => {
     const api = workspaceApi(props.workspaceId);
@@ -108,17 +134,19 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               await workspaceApi(props.workspaceId).plugin("bots").call("set-status", { id: props.row.id, status: props.row.status === "enabled" ? "disabled" : "enabled" });
               await props.reload();
             })}>{props.row.status === "enabled" ? "Disable" : "Enable"}</button>
-          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")}
-            onClick={() => void props.run(async () => {
-              await workspaceApi(props.workspaceId).plugin("bots").call("remove", { id: props.row.id });
-              await props.reload();
-            })}>Remove</button>
+          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => setRemoving(true)}>Remove</button>
         </div>
       </header>
       <Show when={definition()?.type.description}><p class="hint">{definition()!.type.description}</p></Show>
       <div class="bot-config">
         <For each={Object.entries(definition()?.type.settings ?? {})}>{([key, field]) =>
-          <Show when={key !== "channel"}><label class="account-field">
+          <>
+          <Show when={field.type === "bool"}>
+            <div class="bot-config-switch">
+              <Switch label={field.label} checked={config()[key] === true} onChange={(on) => set(key, on)} />
+            </div>
+          </Show>
+          <Show when={key !== "channel" && field.type !== "bool"}><Dynamic component={field.type === "number" ? "div" : "label"} class="account-field">
             <span>{field.label}</span>
             <Show when={field.type === "channel"}>
               <Select label={field.label} options={[{ value: "", label: "Not set" }, ...channelOptions(field.channelType)]} value={String(config()[key] ?? "")}
@@ -131,7 +159,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
             </Show>
             <Show when={field.type === "channels"}>
               <div class="bot-channels mw-scroll-fade">
-                <For each={channelOptions()}>{(option) =>
+                <For each={channelOptions(field.channelType)}>{(option) =>
                   <label class="bot-permission">
                     <input type="checkbox" checked={channelsOf(config(), key).includes(Number(option.value))}
                       onChange={(e) => {
@@ -145,25 +173,23 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               <span class="hint">{channelsOf(config(), key).length ? "Only the channels checked." : "Any channel the bot can see."}</span>
             </Show>
             <Show when={field.type !== "channel" && field.type !== "channels" && field.type !== "credential"}>
-            <Show when={field.type === "bool"} fallback={
               <Show when={field.type === "number"} fallback={
                 <Show when={field.suggest} fallback={
                   <input class="mw-input mw-box" type={field.secret ? "password" : "text"} placeholder={field.placeholder}
                     value={String(config()[key] ?? field.default ?? "")} onInput={(e) => set(key, e.currentTarget.value)} />
                 }>
                   <SuggestField label={field.label} placeholder={field.placeholder} value={String(config()[key] ?? "")}
-                    suggest={async () => field.suggest!(config(), await credentialSecret(props.workspaceId, Number(config().apiKey)).catch(() => null), workspaceApi(props.workspaceId).plugin("bots"))} server={`${String(config().server ?? "")}|${String(config().apiKey ?? "")}`} onCommit={(value) => set(key, value)} />
+                    suggest={async () => field.suggest!(config(), await credentialSecret(props.workspaceId, Number(config().apiKey)).catch(() => null), workspaceApi(props.workspaceId).plugin("bots"), props.workspaceId, () => aiModelNames(props.workspaceId))} server={`${String(config().server ?? "")}|${String(config().apiKey ?? "")}`} onCommit={(value) => set(key, value)} />
                 </Show>
               }>
-                <input class="mw-input mw-box" type="number" value={String(config()[key] ?? field.default ?? "")}
-                  onInput={(e) => set(key, Number(e.currentTarget.value))} />
+                <NumberField label={field.short ?? ""} title={field.label} min={field.min} max={field.max} decimals={field.decimals ?? 2}
+                  value={typeof (config()[key] ?? field.default) === "number" ? Number(config()[key] ?? field.default) : null}
+                  placeholder={field.placeholder ?? ""} onCommit={(v) => set(key, v)} onClear={field.placeholder ? () => set(key, undefined) : undefined}
+                  button={field.placeholder ? { label: `Back to ${field.placeholder.toLowerCase()}`, icon: "undo", onClick: () => set(key, undefined), disabled: config()[key] === undefined } : undefined} />
               </Show>
-            }>
-              <input type="checkbox" checked={config()[key] === true}
-                onChange={(e) => set(key, e.currentTarget.checked)} />
             </Show>
-            </Show>
-          </label></Show>
+          </Dynamic></Show>
+          </>
         }</For>
         <Show when={definition()?.type.settings?.channel}>
           <label class="account-field">
@@ -173,10 +199,9 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           </label>
         </Show>
       </div>
-      <label class="bot-permission bot-assignable">
-        <input type="checkbox" disabled={!can(props.workspaceId, "manage_bots")} checked={config()._assignable === true}
-          onChange={(e) => {
-            const on = e.currentTarget.checked;
+      <div class="bot-assignable">
+        <Switch label="Assignable: shows up when assigning tasks and issues" disabled={!can(props.workspaceId, "manage_bots")} checked={config()._assignable === true}
+          onChange={(on) => {
             set("_assignable", on);
             void props.run(async () => {
               const saved = { ...botConfig(props.row), _assignable: on };
@@ -184,24 +209,11 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               await props.reload();
             });
           }} />
-        <span>Assignable: shows up when assigning tasks and issues</span>
-      </label>
-      <Show when={(definition()?.type.permissions ?? []).length}>
-        <div class="bot-permissions">
-          <strong>Permissions</strong>
-          <For each={definition()!.type.permissions}>{(permission) =>
-            <label class="bot-permission">
-              <input type="checkbox" disabled={!can(props.workspaceId, "manage_bots")}
-                checked={grantedPermissions(config()).includes(permission)}
-                onChange={(e) => {
-                  const rest = grantedPermissions(config()).filter((p) => p !== permission);
-                  set("_permissions", e.currentTarget.checked ? [...rest, permission] : rest);
-                }} />
-              <span>{botPermissionLabel(permission)}</span>
-            </label>
-          }</For>
-          <span class="hint">Changes apply when you save the settings.</span>
-        </div>
+      </div>
+      <Show when={permissionList().length}>
+        <BotPermissions choices={permissionList()} granted={grantedPermissions(config())} disabled={!can(props.workspaceId, "manage_bots")}
+          lacking={(permission) => (botPermissionGrants[permission] ?? []).find((p) => !can(props.workspaceId, p)) ?? null}
+          onChange={(granted) => set("_permissions", granted)} />
       </Show>
       <Show when={grantedPermissions(config()).includes("memory")}>
         <BotMemory workspaceId={props.workspaceId} botId={Number(props.row.id)} />
@@ -215,8 +227,20 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
         <Show when={hostIsMe() && definition()?.type.isBusy?.(Number(props.row.user_id))}>
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => definition()?.type.stop?.(Number(props.row.user_id))}>Stop</button>
         </Show>
-        <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void save()}>Save settings</button>
+        <span class="bot-save">
+          <Show when={unsaved()}><span class="hint">Unsaved changes</span></Show>
+          <button class="mw-button mw-box" classList={{ primary: unsaved() }} disabled={!can(props.workspaceId, "manage_bots") || !unsaved()} onClick={() => void save()}>Save settings</button>
+        </span>
       </footer>
+      <ConfirmPrompt open={removing()} question={`Remove ${String(props.row.nickname)}? Its settings and memory go with it.`} confirmLabel="Remove"
+        onCancel={() => setRemoving(false)}
+        onConfirm={() => {
+          setRemoving(false);
+          void props.run(async () => {
+            await workspaceApi(props.workspaceId).plugin("bots").call("remove", { id: props.row.id });
+            await props.reload();
+          });
+        }} />
       <Show when={hostIsMe()}>
         <Show when={botLog(props.workspaceId, Number(props.row.id)).length} fallback={
           <p class="hint">{runsHere(props.workspaceId, Number(props.row.id)) ? "Running on this device." : "Not running on this device."}</p>

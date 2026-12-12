@@ -158,6 +158,25 @@ export default {
   },
   ```
 
+- **Connected channels:** a channel can be connected to another one and mention what is newest there, without either
+  plugin knowing the other. A task board is connected to the version control channel its work happens in this way. The
+  type that is connected to offers `mentions`:
+
+  ```js
+  mentions: {
+    example: {   // channel type
+      noun: "note",
+      // The newest `limit` that match `query`, as links (`links` resolves them). `read` reads the plugin's own tables.
+      async recent(query, limit, { channelId, read }) { return [{ kind: "note", id: 1, title: "Buy milk" }]; },
+      work: (channel) => `Write the notes in ${channel}.`,   // optional: tells agents how to work there
+    },
+  },
+  ```
+
+  A view finds such channels with `context.connectable.list()` and what is in one with
+  `context.connectable.recent(channelId, query, limit)`, and keeps the connection in a table of its own. Older apps
+  have no `connectable`, so packages check for it.
+
   `context` has `workspace` (`server` remains a deprecated alias), `channel`, `user`, `users` and `api` like a view's. When a link opens the channel, the view
   gets the object in `context.target()`.
 
@@ -328,10 +347,11 @@ Bot types can declare `permissions` (`read:<plugin>`, `memory`, `presence`), `co
 `_permissions` in its settings, changeable in the Bots tab); `context.read`, `context.onEvent`, `context.memory` and
 `context.online` throw without them. Commands run after `@bot /name args`; a bare mention answers with the commands
 as buttons (a click posts the command as the clicking member). Memory is a key/value store per bot (64 KB, synced,
-shown and clearable in the Bots tab). The built-in Taskbot, Helpbot, Gitbot and Automoderator live in
-`app/src/plugins/builtin/bots/`.
+shown and clearable in the Bots tab). The built-in Taskbot, Helpbot, Gitbot, Media-bot, Image-bot and Automoderator
+live in `app/src/plugins/builtin/bots/`.
 
-`BotContext` exposes the bot record and JSON settings, the signed plugin API, channel/message lookup, `send`,
+`BotContext` exposes the bot record and JSON settings, the device's AI (`aiJson`, `aiImage`, `aiUpscale`,
+`aiImageModels`), `post` with attached `files`, the signed plugin API, channel/message lookup, `send`,
 `openChannel`, `openLink`, and `log` (kept on the running device). A bot handle is its type plus a per-type number, such as
 `@replybot#1`; the bot's chosen (or generated) nickname is displayed after it, with a MakeWork badge. `fuzz` is
 optional and is used by Tester-style bots to run a plugin's own deterministic checks. Bots should stop timers and

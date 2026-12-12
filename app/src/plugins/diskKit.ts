@@ -1,6 +1,7 @@
 // Helpers for plugins' readable-folder layouts (DiskLayout), apart from the folder sync's state (p2p/diskView.ts),
 // so plugin packages can use them.
 import type { JsonRow } from "../system/data";
+import type { DiskChange } from "./types";
 
 // Rows that aren't deleted and whose parents (by `parent_id`, rows of the same list) aren't either. Big trees are
 // walked once: each row's answer is kept.
@@ -44,3 +45,14 @@ export async function sha256Text(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// Whether a changed file was changed from what the app would write now, so the difference is what was done on disk.
+export const changedOnlyOnDisk = async (change: DiskChange, current: string): Promise<boolean> =>
+  !change.base || change.base === `text:${await sha256Text(current)}`;
+
+export const changedInBoth = "It was changed in the app too, so this version wasn't taken in. Copy what you need from it, then "
+  + "delete it: the app writes the current one again.";
+
+// JSON with sorted keys, so the same value compares equal whatever order its keys were written in.
+export const stableJson = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);

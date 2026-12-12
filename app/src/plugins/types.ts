@@ -124,6 +124,12 @@ export interface ChannelContext {
   // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
   // keeps single line breaks.
   markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // Channels this one can be connected to, and what is newest in one (MentionSource). Optional: older apps have none,
+  // so packages check for it. list() is reactive.
+  connectable?: {
+    list(): ConnectableChannel[];
+    recent(channelId: number, query: string, limit: number): Promise<SearchHit[]>;
+  };
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
@@ -201,6 +207,36 @@ export interface ChannelContext {
   // The plugin's own settings (ClientPlugin.settings) on this device, reactive; the declared default when unset.
   setting(key: string): unknown;
   secret(key: string): Promise<string | null>;
+  // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
+  // Optional: older apps have none, so packages check for it.
+  ai?: ChannelAi;
+}
+
+// AI for a channel's view (docs/ai.md). `on` is reactive: a view shows its AI parts only while their kind is on.
+export interface ChannelAi {
+  on(kind: import("../core/ai").AiKind): boolean;
+  json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
+  // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
+  // have none.
+  chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null }>;
+  imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
+  // `onProgress` hears how far it is, when the AI Node can tell.
+  image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
+  // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
+  upscale(request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string>;
+  // Segment Anything, on this device or an AI Node; null when neither has it.
+  segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
+  // The cut-out model on this device, which finds a picture's subject: `downloaded` is reactive; `plan` is null without
+  // WebGPU; `mask` takes a 1024 by 1024 RGBA picture and gives 0 to 255 a pixel.
+  cutout: {
+    downloaded(): boolean;
+    plan(): Promise<{ size: number } | null>;
+    download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
+    mask(rgba: Uint8ClampedArray): Promise<Uint8Array | null>;
+  };
+  // Gives an image model or LoRA on this member's AI Nodes a new picture (a small data URL).
+  setPicture(model: string, picture: string): Promise<void>;
 }
 
 export type { History, HistoryEntry } from "../core/history";
@@ -245,6 +281,8 @@ export interface EditorHandle {
   markdown(): string;
   setMarkdown(markdown: string): void;
   insertText(text: string): void;
+  // Puts a link (a chip for one to a channel's object) at the caret. Optional: older apps have none.
+  insertLink?(url: string, title?: string): void;
   dispose(): void;
 }
 
@@ -301,6 +339,22 @@ export interface LinkProvider {
   resolve?(target: LinkTarget, context: LinkContext): Promise<LinkInfo | null>;
   search?(query: string, context: LinkContext): Promise<LinkResult[]>;
 }
+
+// Lets other channels connect to a channel type's channels and mention what is newest in them: a task board and the
+// repository its work happens in. Neither plugin knows the other.
+export interface MentionSource {
+  // What one of its things is called ("commit").
+  noun: string;
+  // The newest `limit` of the channel's things that match `query` (all without one), newest first.
+  recent(query: string, limit: number, from: { channelId: number; read: MentionRead }): Promise<LinkResult[]>;
+  // Tells an agent given work in a connected channel how to do it in this one; `channel` is the name skills take.
+  work?(channel: string): string;
+}
+// Reads one of the source plugin's own tables, as the member or the bot looking.
+export type MentionRead = (table: string, where?: Record<string, string | number | boolean | null>) => Promise<Record<string, unknown>[]>;
+
+// A channel that can be connected to (its type has a MentionSource).
+export interface ConnectableChannel { id: number; name: string; category: string; icon: string; noun: string }
 
 export interface ExportInfo {
   id: number | string;
@@ -419,7 +473,7 @@ export interface DiskContext {
 
 // A file in the channel's folder that someone changed on disk (path inside the folder). "moved": a file the app
 // wrote, found at another path with the same content (`from`). `base` is what the app last wrote at the path (a
-// content hash, or "text:" and the text's SHA-256); `hash` (and `text` for small .md/.json/.svg/.txt files), size
+// content hash, or "text:" and the text's SHA-256); `hash` (and `text` for small .md/.json/.json5/.csv/.svg/.txt files), size
 // and time are the file now.
 export interface DiskChange {
   kind: "added" | "changed" | "removed" | "moved";
@@ -443,9 +497,12 @@ export interface DiskApplyContext extends DiskContext {
   imageInfo(hash: string, mime: string): Promise<{ thumb: string | null; width: number | null; height: number | null }>;
   // A change that couldn't be made, shown to the user.
   problem(change: DiskChange, message: string): void;
+  // Asks whether what an edited file no longer lists is deleted for everyone. Until then, and if not, the app writes
+  // it into the file again.
+  confirmRemoval(removal: DiskRemoval): void;
 }
 
-// Deleting in the data what was deleted on disk; `what` names it for the question ("3 files").
+// Deleting in the data what was deleted on disk; `what` names it for the question ("3 files were").
 export interface DiskRemoval {
   what: string;
   remove(): Promise<void>;
@@ -466,13 +523,14 @@ export interface DiskLayout {
 // What an agent can do in a channel of some type: a typed function the model picks. The plugin that owns the channel type
 // contributes these (`ClientPlugin.agentSkills`), so a new plugin works with agents without agents knowing it.
 export interface SkillEnv {
-  server: import("../core/llm").LlmServer;
+  ai: import("../core/ai").AiTarget;
   imageSide: number;
   channelId?: number;
   threadId?: number | null;
   // The member the agent works for: who asked in chat, or who runs a connected coding agent.
   askerId?: number;
-  // The model sees pictures (known without asking its server, as for a connected coding agent).
+  // The model sees pictures, as the agent loop or the connector knows: skills don't ask, so declared plugins'
+  // packages need no app code for it. Unset means it doesn't.
   seesPictures?: boolean;
   // The job the skill runs for: a long skill stops when it is stopped. (A bot can run several jobs at once.)
   signal?: AbortSignal;
@@ -487,13 +545,22 @@ export interface AgentSkill {
   description: string;
   // Property name -> JSON schema type, all required.
   args: Record<string, "string" | "number">;
+  // A full JSON schema for the arguments instead (an MCP tool's); `args` then only names them for the prompt.
+  schema?: Record<string, unknown>;
+  // It only looks: its result is not echoed in the status note. By default told by its name (agents/skillKit.ts isLookup).
+  lookup?: boolean;
   // Bot permissions it needs, for example "read:docs" and "write:docs".
   permissions: string[];
+  // Workspace permissions the bot's own roles must hold for the change to pass the workspace's rules, as for any
+  // member ("manage_channels"). Without them the skill isn't offered, and the bot says who can give them.
+  roles?: string[];
   // The channel type this skill works in; it is only offered when the workspace has one.
   channelType?: string;
   // It shows the model pictures: only offered to models that see them.
   sees?: boolean;
-  run(context: BotContext, args: Record<string, string | number>, env: SkillEnv): Promise<SkillResult>;
+  // The kind of AI it uses on this device: only offered while that kind is on (Settings > AI).
+  ai?: import("../core/ai").AiKind;
+  run(context: BotContext, args: Record<string, any>, env: SkillEnv): Promise<SkillResult>;
 }
 
 export interface AgentItem {
@@ -530,6 +597,7 @@ export interface ClientPlugin {
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
+  mentions?: Record<string, MentionSource>;     // by channel type id
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;
@@ -573,8 +641,9 @@ export type PluginSetting = {
 //   presence       see who is online
 //   web            search the web and read public pages (desktop app only)
 //   voice          join a voice channel as a member of the call and send sound and picture there
+//   mcp:<name>     use the tools of the workspace's MCP server of that name
 // Reading and writing chat in the channels it can see, and sending messages, need no permission.
-export type BotPermission = `read:${string}` | `write:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
+export type BotPermission = `read:${string}` | `write:${string}` | `mcp:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
 
 export interface BotAttachment { name: string; mime: string; url: string; thumb: string | null }
 export interface BotMessage { id: number; channelId: number; threadId: number | null; authorId: number; body: string; createdAt: string; attachments?: BotAttachment[] }
@@ -636,6 +705,17 @@ export interface BotCall {
 
 export interface BotContext {
   readonly workspaceId: string;
+  // The device's AI for this workspace (core/ai), for bots in declared plugins' packages, which can't import it: a
+  // reply in the shape of `schema` from the model named, else the role's.
+  readonly aiJson: <T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number }) => Promise<T>;
+  // Image generation (core/ai, like ChannelContext.ai): pictures as PNG data URLs.
+  readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal,
+    onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string[]>;
+  readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string>;
+  readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
+  // Segment Anything, on this device or an AI Node; null when neither has it.
+  readonly aiSegmenter: () => Promise<import("../core/ai/segment").Segmenter | null>;
   readonly bot: { id: number; type: string; nickname: string; config: Record<string, unknown> };
   readonly api: PluginClient;
   readonly userId: number;
@@ -647,7 +727,10 @@ export interface BotContext {
   readonly send: (channelId: number, text: string, options?: { threadId?: number | null; buttons?: { label: string; command: string }[] }) => Promise<void>;
   // Posts as the bot itself (its own signed change) and returns the message id; `edit` changes such a message.
   // `action` makes it a small italic note about what the bot is doing; `steps` are the operations it performed (shown folded under the text); buttons with `input` open a text box.
-  readonly post: (channelId: number, text: string, options?: { threadId?: number | null; action?: boolean; steps?: string[]; buttons?: { label: string; command: string; input?: boolean }[] }) => Promise<number>;
+  // `files` are attached, kept in the workspace's content like a member's uploads.
+  readonly post: (channelId: number, text: string, options?: {
+    threadId?: number | null; action?: boolean; steps?: string[]; buttons?: { label: string; command: string; input?: boolean }[]; files?: File[];
+  }) => Promise<number>;
   // `buttons` replaces the buttons (an empty list removes them); left out keeps them.
   readonly edit: (messageId: number, text: string, buttons?: { label: string; command: string; input?: boolean }[]) => Promise<void>;
   // A client for one plugin whose changes are made as the bot. Needs write:<plugin>.
@@ -678,8 +761,14 @@ export interface BotContext {
   readonly createBot: (type: string, nickname: string, config: Record<string, unknown>) => Promise<number>;
   // Renames one of the bots this bot created (name and member profile). Needs spawn.
   readonly renameBot: (botUserId: number, nickname: string) => Promise<void>;
-  // Whether the admin gave the bot this permission.
+  // Whether the admin gave the bot this permission (and, in a context for a member, whether they may use it).
   readonly granted: (permission: string) => boolean;
+  // Why a permission the bot has can't be used now, in a context for a member; null when nothing stops it.
+  readonly whyNot?: (permission: string) => string | null;
+  // The same bot working for a member who asked it something: it sees only the channels both see, every change
+  // must pass the workspace's rules as that member's too, and the web and MCP servers need their Use bots' outside
+  // tools. Jobs nobody asked for (indexing, moderation) use the bot's own context.
+  readonly forMember: (userId: number) => BotContext;
   // The secret a "credential" setting points to, when this device's account holds it (see core/credentials.ts).
   readonly secret: (setting: string) => Promise<string | null>;
   // Needs memory; throws without it.
@@ -702,6 +791,8 @@ export interface BotLook { palettes: BotPalette[]; frame: BotFrame; eyes?: strin
 
 export interface BotType {
   label: string;
+  // The kind of AI its bots need: new ones are offered only while that kind is on (Settings > Application).
+  ai?: import("../core/ai").AiKind;
   // The faces of this type's bots, and how a bot of it is named when the admin gives no name.
   look?: BotLook;
   randomName?: (seed: number) => string;
@@ -717,11 +808,20 @@ export interface BotType {
     label: string; type: "text" | "number" | "bool" | "channel" | "channels" | "credential"; default?: string | number | boolean;
     // For channel settings: only channels of this type are offered ("voice").
     channelType?: string;
-    placeholder?: string; secret?: boolean; suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient) => Promise<string[]>;
+    // For number settings: the field's own short name ("Steps"), its bounds and decimals. Empty sets it back to the
+    // default `placeholder` names.
+    short?: string; min?: number; max?: number; decimals?: number;
+    placeholder?: string; secret?: boolean;
+    // `models` lists the models the workspace's AI offers on this device, for a model setting (declared plugins'
+    // packages can't import core/ai).
+    suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient, workspaceId: string, models: () => Promise<string[]>) => Promise<string[]>;
   }>;
   // Settings a new bot of this type starts with.
   defaultConfig?: () => Record<string, unknown>;
+  // A permission ending in ":*" stands for every permission with that start ("mcp:*"); `permissionChoices` lists the
+  // ones there are, for the bot's card.
   permissions?: BotPermission[];
+  permissionChoices?: (workspaceId: string) => Promise<{ permission: string; label: string }[]>;
   // Typed after an @mention of the bot: "@bot /name args". A bare mention answers with these as buttons.
   commands?: Record<string, BotCommand>;
   // Free text after an @mention that is not a command. The reply is sent like a command's.

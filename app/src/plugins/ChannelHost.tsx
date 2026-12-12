@@ -22,7 +22,9 @@ import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
-import { linkUrl, openLink, searchLinks } from "../core/links";
+import { connectableChannels, linkUrl, openLink, recentMentions, searchLinks } from "../core/links";
+import { mentionLookup } from "../messaging/mentions";
+import { channelAi } from "../core/ai/channel";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
 import { webPages } from "./webPages";
@@ -72,10 +74,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       setPluginTick((tick) => tick + 1);
   });
   onCleanup(stopPluginEvents);
-  const [workspacePlugin] = createResource(() => {
-    pluginTick();
-    return props.channel.type;
-  }, async (type): Promise<WorkspacePlugin | undefined> => {
+  // `tick` makes a changed registration load again; `latest` keeps the view up while it does.
+  const [registration] = createResource(() => ({ type: props.channel.type, tick: pluginTick() }), async ({ type }): Promise<WorkspacePlugin | undefined> => {
     try {
       const channels = api().plugin("channels");
       const [registrations, states] = await Promise.all([
@@ -99,6 +99,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       setWorkspaceLoaded(true);
     }
   });
+  const workspacePlugin = () => registration.latest;
   const workspacePluginInactive = () => !!workspacePlugin() && workspacePlugin()!.status !== "enabled";
   // A channel forgotten on this device gets a placeholder instead of its view; the view would fetch the
   // channel's content again as soon as it mounted (docs, ref sheets and design sync on mount).
@@ -179,6 +180,10 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     },
     linkTo: (target) => linkUrl({ workspaceId: props.workspaceId, channelId: props.channel.id, target }),
     searchLinks: (query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly),
+    connectable: {
+      list: () => connectableChannels(props.workspaceId),
+      recent: (channelId, query, limit) => recentMentions(props.workspaceId, channelId, query, limit),
+    },
     web: (element, options) => mountWeb(element, {
       workspaceId: props.workspaceId, channelId: props.channel.id,
       openSidePanel: (...a) => context().openSidePanel(...a), toggleSidePanel: (...a) => context().toggleSidePanel(...a),
@@ -186,7 +191,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     }, options),
     markdown: (element, options) => {
       const [source, setSource] = createSignal("");
-      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} />, element);
+      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} mentions={mentionLookup(context())} />, element);
       return { set: setSource, dispose };
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
@@ -231,6 +236,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     asset: (path) => pluginAsset(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", path),
     setting: (key) => pluginSetting(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
     secret: (key) => pluginSecret(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
+    ai: channelAi(props.workspaceId),
     };
   };
 
@@ -260,8 +266,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
         <Match when={forgotten()}>
           <ForgottenChannel workspaceId={props.workspaceId} channel={props.channel} />
         </Match>
-        <Match when={workspacePlugin.error}>
-          <p class="channel-host-note warning">{userMessage(workspacePlugin.error)}</p>
+        <Match when={registration.error}>
+          <p class="channel-host-note warning">{userMessage(registration.error)}</p>
         </Match>
         <Match when={workspacePluginInactive()}>
           <div class="channel-plugin-banner">

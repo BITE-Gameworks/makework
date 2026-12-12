@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
 import { build, normalizePath, type Plugin } from "vite";
 import solid from "vite-plugin-solid";
-import { packageKeys, signatureFile, signPackageFiles, verifyPackageSignature, type PackageSignature } from "./src/plugins/packageSignature";
+import { packageKeys, signatureFile, signPackageFiles, verifyPackageSignature, type PackageSignature } from "./src/plugins/packageSignature.ts";
 
 const prefix = "virtual:mwp/";
 const resolved = "\0mwp:";

@@ -89,8 +89,9 @@ function rebuild() {
 
 let loading = null;
 
-// The kept engine, loaded at app start so browser channels opened right away (kept views) are covered.
-export function loadKeptEngine() {
+// The kept engine, loaded when the first browser channel starts (about 17 MB, so not for people who use none); its
+// pages wait for it (`engineReady`), and loading takes a fraction of a second.
+function loadKeptEngine() {
   loading ??= loadKept();
   return loading;
 }

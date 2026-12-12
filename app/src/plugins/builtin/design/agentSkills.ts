@@ -1,8 +1,11 @@
 // Agent skills of design channels.
 import { claimOrBusy } from "../../../agents/locks";
 import { contentBlob, isLocal } from "../../../core/content";
+import { exportImage } from "../../../core/exportImage";
 import { prepareUpload } from "../../../core/files";
 import { linkUrl } from "../../../core/linkText";
+import { tables as paintTables } from "../paint/data";
+import { pixelSize, toFile as paintFile } from "../paint/model";
 import { designPng } from "./agentRender";
 import { findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
@@ -12,13 +15,12 @@ import { exportsFolder, withSavedFiles, withoutFiles } from "./savedExports";
 import { copyProps, pickVariant, syncInstances, variantValues } from "./components";
 import { actionLabels, transitionLabels, triggerLabels } from "./prototype";
 import {
-  boundsOf, cornersOf, defaultProps, interaction, localTransform, solid, stroke, toNode,
-  type Action, type Change, type DesignNode, type Direction, type NodeKind, type Transition, type Trigger,
+  boundsOf, cornersOf, defaultProps, newAnimation, interaction, localTransform, solid, stroke, toNode,
+  type Action, type Change, type DesignNode, type Direction, type NodeKind, type Paint, type Transition, type Trigger,
 } from "./model";
 import { fitPaths, smoothThrough, type Anchor } from "./vector";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { imageForModel } from "../../../agents/images";
-import { llmSeesPictures } from "../../../core/llm";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";
 
@@ -37,15 +39,15 @@ export const designSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_add",
-  description: "Adds a layer to a design: kind rect, ellipse or text. Color is like #ff8800. For text, name is the text shown.",
+  description: "Adds a layer to a design: kind rect, ellipse or text. Color is like #ff8800 or a name like red, #ff880080 for half see-through, "
+    + "none for no fill (a frame-like box that hides nothing); empty is light grey (black for text). For text, name is the text shown.",
   args: { channel: "string", kind: "string", name: "string", x: "number", y: "number", width: "number", height: "number", color: "string" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "design");
     const kind: NodeKind = ["rect", "ellipse", "text"].includes(lower(args.kind)) ? lower(args.kind) as NodeKind : "rect";
-    const color = /^#[0-9a-f]{6}$/i.test(String(args.color).trim()) ? String(args.color).trim() : kind === "text" ? "#000000" : "#d9d9d9";
     const props = defaultProps(kind);
-    props.fills = [solid(color)];
+    props.fills = String(args.color ?? "").trim() ? fillsOf(args.color) : [solid(kind === "text" ? "#000000" : "#d9d9d9")];
     if (kind === "text") props.text = String(args.name);
     await context.cursor(channel.id, { x: Number(args.x), y: Number(args.y) });
     await addNodes(context.write("design"), channel.id, [{
@@ -57,8 +59,67 @@ export const designSkills: AgentSkill[] = [{
 }];
 
 
+// Skills that bring other channels' pictures into a design and play them as frames.
+export const designPictureSkills: AgentSkill[] = [{
+  name: "design_add_picture",
+  description: "Adds a paint channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
+    + "left; width is its width in the design (empty: the picture's pixels, 8 times that for pixel art), its height follows. Use "
+    + "design_animate on it after to play a sprite sheet. A picture that lies over other layers needs a clear background: generate it "
+    + "with transparent 1.",
+  args: { channel: "string", paint_channel: "string", picture: "string", name: "string", x: "number", y: "number", width: "number" },
+  permissions: ["read:design", "write:design", "read:paint"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const paint = await findChannel(context, String(args.paint_channel), "paint");
+    const files = (await context.read("paint", paintTables.files, { channel_id: paint.id })).filter((r) => r.deleted !== true && r.kind !== "folder").map((r) => paintFile(r as never));
+    const wanted = String(args.picture ?? "").trim().replace(/^#/, "").toLowerCase();
+    const file = files.find((f) => String(f.id) === wanted) ?? files.find((f) => f.name.toLowerCase() === wanted);
+    if (!file) throw new Error(`#${paint.name} has no picture "${args.picture}". Its pictures: ${files.map((f) => f.name).join(", ") || "none"}.`);
+    if (!file.image) throw new Error(`"${file.name}" isn't saved as an image yet: paint on it first.`);
+    const { w, h } = pixelSize(file);
+    const width = Number(args.width) > 0 ? Number(args.width) : w * (file.pixelArt ? 8 : 1);
+    const height = width * h / w;
+    const x = Number(args.x) || 0;
+    const y = Number(args.y) || 0;
+    const source = linkUrl({ workspaceId: context.workspaceId, channelId: paint.id, target: { kind: "export", id: file.id } });
+    const name = String(args.name ?? "").trim() || file.name;
+    await context.cursor(channel.id, { x: x + width / 2, y: y + height / 2 });
+    // Drawn as the picture is now: its saved image can be behind changes made another way than in the editor.
+    const now = await redrawn(context, source, name).catch(() => null);
+    const [id] = await addNodes(context.write("design"), channel.id, [{
+      kind: "image", name: name.slice(0, 60), x, y, width, height, props: { ...defaultProps("image"), source }, url: now?.url ?? file.image, thumb: now?.thumb ?? null,
+    }]);
+    return `Added "${name}" (#${id}, ${Math.round(width)}x${Math.round(height)}) to #${channel.name}.`;
+  },
+}, {
+  name: "design_animate",
+  description: "Plays a layer as frames: an image cut into a grid of columns by rows (a sprite sheet, frames left to right, then down), "
+    + "or an atlas frame's layers in order. frames is how many play (0: all); fps their speed; playback loop, once or ping-pong. "
+    + "columns 0 stops animating. Export it as awebp (animated WebP, best), gif or apng with design_set_export.",
+  args: { channel: "string", layer: "string", columns: "number", rows: "number", frames: "number", fps: "number", playback: "string" },
+  permissions: ["read:design", "write:design"], channelType: "design",
+  async run(context, args) {
+    const stop = String(args.columns ?? "") !== "" && Number(args.columns) === 0;
+    const playback = (["loop", "once", "ping-pong"] as const).find((p) => p === lower(args.playback)) ?? "loop";
+    const whole = (v: unknown, fallback: number) => (Number(v) >= 1 ? Math.round(Number(v)) : fallback);
+    const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) => new Map([[n.id, {
+      props: { ...n.props, animation: stop ? null : {
+        ...newAnimation(), columns: whole(args.columns, 1), rows: whole(args.rows, 1), count: Math.max(0, Math.round(Number(args.frames) || 0)),
+        fps: Math.min(60, Math.max(0.5, Number(args.fps) || 12)), playback,
+      } },
+    }]]));
+    return stop ? `"${nodes[0].name}" in #${channel.name} no longer animates.` : `"${nodes[0].name}" in #${channel.name} plays as frames.`;
+  },
+}];
+
 // The layers the app shows: not deleted, and not inside a deleted frame or group.
-async function layers(context: BotContext, channelId: number): Promise<DesignNode[]> {
+// A linked picture drawn from its source as it is now, stored.
+async function redrawn(context: BotContext, source: string, name: string) {
+  const { blob } = await exportImage(source);
+  return prepareUpload(new File([blob], `${name}.png`, { type: "image/png" }), { workspaceId: context.workspaceId });
+}
+
+export async function layers(context: BotContext, channelId: number): Promise<DesignNode[]> {
   const nodes = (await context.read("design", "design_nodes", { channel_id: channelId })).filter((r) => r.deleted !== true).map((r) => toNode(r as never));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const shown = (n: DesignNode, depth = 0): boolean =>
@@ -67,7 +128,7 @@ async function layers(context: BotContext, channelId: number): Promise<DesignNod
 }
 
 // A layer by "#id" (as design_list shows it) or by its name.
-function layerNamed(all: DesignNode[], ref: unknown): DesignNode {
+export function layerNamed(all: DesignNode[], ref: unknown): DesignNode {
   const text = String(ref ?? "").trim();
   const byId = /^#?(\d+)$/.exec(text);
   const found = (byId && all.find((n) => n.id === Number(byId[1]))) || all.filter((n) => lower(n.name) === lower(text));
@@ -80,7 +141,7 @@ function layerNamed(all: DesignNode[], ref: unknown): DesignNode {
 }
 
 // Reads the layers, claims the ones to change, applies the changes and moves the cursor to the first one.
-async function change(context: BotContext, channelName: string, refs: unknown[], make: (nodes: DesignNode[], all: DesignNode[]) => Map<number, Change>) {
+export async function change(context: BotContext, channelName: string, refs: unknown[], make: (nodes: DesignNode[], all: DesignNode[]) => Map<number, Change>) {
   const channel = await findChannel(context, channelName, "design");
   const all = await layers(context, channel.id);
   const nodes = refs.map((ref) => layerNamed(all, ref));
@@ -108,6 +169,15 @@ const hex = (value: unknown) => {
   return text;
 };
 
+// A layer's fills from a color: none (or transparent) for no fill, #rrggbbaa for one partly see-through.
+function fillsOf(value: unknown): Paint[] {
+  const text = String(value ?? "").trim().toLowerCase();
+  if (/^(none|transparent|clear|-)$/.test(text)) return [];
+  const alpha = /^#([0-9a-f]{6})([0-9a-f]{2})$/.exec(text);
+  if (alpha) return Number.parseInt(alpha[2], 16) === 0 ? [] : [solid(`#${alpha[1]}`, Number.parseInt(alpha[2], 16) / 255)];
+  return [solid(hex(text))];
+}
+
 export const designChangeSkills: AgentSkill[] = [{
   name: "design_move",
   description: "Moves a layer so its top left corner is at x, y. The layer is a name or the #id from design_list.",
@@ -128,15 +198,16 @@ export const designChangeSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_set_color",
-  description: "Sets the fill color of a layer (text layers: the text color). Color is like #ff8800.",
+  description: "Sets the fill color of a layer (text layers: the text color). Color is like #ff8800 or a name, #ff880080 for half see-through, or none for no fill.",
   args: { channel: "string", layer: "string", color: "string" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {
-    const color = hex(args.color);
+    const fills = fillsOf(args.color);
     const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) => {
-      return new Map([[n.id, { props: { ...n.props, fills: [solid(color)] } }]]);
+      return new Map([[n.id, { props: { ...n.props, fills } }]]);
     });
-    return `Colored "${nodes[0].name}" in #${channel.name} ${color}.`;
+    return fills.length ? `Colored "${nodes[0].name}" in #${channel.name} ${fills[0].color}${fills[0].opacity < 1 ? ` at ${Math.round(fills[0].opacity * 100)}%` : ""}.`
+      : `Took the fill off "${nodes[0].name}" in #${channel.name}.`;
   },
 }, {
   name: "design_align",
@@ -239,7 +310,7 @@ export const designDrawSkills: AgentSkill[] = [{
 }];
 
 // ---- groups and exports
-const exportFormats = ["png", "jpg", "webp", "svg", "pdf"];
+const exportFormats = ["png", "jpg", "webp", "svg", "pdf", "awebp", "gif", "apng"];
 
 export const designGroupSkills: AgentSkill[] = [{
   name: "design_group",
@@ -270,17 +341,26 @@ export const designGroupSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_set_export",
-  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")}; scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
-  args: { channel: "string", layer: "string", format: "string", scale: "number" },
+  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")} (awebp (animated WebP: smallest and best, prefer it), gif and apng play a layer's animation, or for a rigged frame the rig animation named in animation, else the one play mode plays); scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
+  args: { channel: "string", layer: "string", format: "string", scale: "number", animation: "string" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {
     const format = exportFormats.includes(lower(args.format)) ? lower(args.format) : "png";
     const scale = Math.max(0.5, Math.min(4, Number(args.scale) || 1));
+    let played = "";
     const { channel, nodes } = await change(context, String(args.channel), [args.layer], ([n]) => {
-      const file = n.props.exports.find((e) => e.format === format && e.scale === scale && !e.suffix)?.file ?? null;
-      return new Map([[n.id, { props: { ...n.props, exports: [{ scale, format: format as never, suffix: "", file }] } }]]);
+      let animation: string | null = null;
+      if (String(args.animation ?? "").trim()) {
+        const wanted = lower(args.animation);
+        const a = n.props.rig?.animations?.find((x) => lower(x.name) === wanted || x.id === wanted);
+        if (!a) throw new Error(`"${n.name}" has no rig animation "${args.animation}". Its animations: ${(n.props.rig?.animations ?? []).map((x) => `"${x.name}"`).join(", ") || "none"}.`);
+        animation = a.id;
+        played = a.name;
+      }
+      const file = n.props.exports.find((e) => e.format === format && e.scale === scale && !e.suffix && (e.animation ?? null) === animation)?.file ?? null;
+      return new Map([[n.id, { props: { ...n.props, exports: [{ scale, format: format as never, suffix: "", file, ...(animation ? { animation } : {}) }] } }]]);
     });
-    return `"${nodes[0].name}" in #${channel.name} will export as ${format.toUpperCase()} at ${scale}x.`;
+    return `"${nodes[0].name}" in #${channel.name} will export as ${format.toUpperCase()} at ${scale}x${played ? `, playing "${played}"` : ""}.`;
   },
 }, {
   name: "design_show_in_chat",
@@ -452,6 +532,51 @@ export const designSceneSkills: AgentSkill[] = [{
   },
 }];
 
+// A picture as it shows in a w x h box, with lines every `step` box units numbered along the top and left.
+async function gridPicture(blob: Blob, width: number, height: number, step: number, maxSide = 1024): Promise<string> {
+  const bitmap = await createImageBitmap(blob);
+  const fit = Math.min(maxSide / Math.max(width, height), 4);
+  const margin = 28;
+  const out = new OffscreenCanvas(Math.round(width * fit) + margin, Math.round(height * fit) + margin);
+  const ctx = out.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, out.width, out.height);
+  // Checkers show what is see-through.
+  ctx.fillStyle = "#e8e8e8";
+  for (let y = 0; y < height * fit; y += 12) for (let x = (y / 12) % 2 ? 12 : 0; x < width * fit; x += 24) ctx.fillRect(margin + x, margin + y, 12, 12);
+  const scale = Math.max(width / bitmap.width, height / bitmap.height);
+  const [cropW, cropH] = [width / scale, height / scale];
+  ctx.drawImage(bitmap, (bitmap.width - cropW) / 2, (bitmap.height - cropH) / 2, cropW, cropH, margin, margin, width * fit, height * fit);
+  bitmap.close();
+  const every = Math.max(step, Math.max(width, height) / 60);
+  ctx.font = "11px sans-serif";
+  ctx.lineWidth = 1;
+  for (let v = 0; v <= width + 1e-6; v += every) {
+    const x = margin + v * fit;
+    ctx.strokeStyle = "rgba(224, 49, 49, 0.55)";
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, margin);
+    ctx.lineTo(x + 0.5, out.height);
+    ctx.stroke();
+    ctx.fillStyle = "#c92a2a";
+    ctx.fillText(String(Math.round(v)), x + 2, 12);
+  }
+  for (let v = 0; v <= height + 1e-6; v += every) {
+    const y = margin + v * fit;
+    ctx.strokeStyle = "rgba(28, 126, 214, 0.55)";
+    ctx.beginPath();
+    ctx.moveTo(margin, y + 0.5);
+    ctx.lineTo(out.width, y + 0.5);
+    ctx.stroke();
+    ctx.fillStyle = "#1864ab";
+    ctx.fillText(String(Math.round(v)), 1, y + 11);
+  }
+  const png = new Uint8Array(await (await out.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < png.length; i += 0x8000) binary += String.fromCharCode(...png.subarray(i, i + 0x8000));
+  return `data:image/png;base64,${btoa(binary)}`;
+}
+
 // ---- reference boards: pictures and notes.
 const layouts: Record<string, Arrangement> = { optimal: "optimal", grid: "grid", row: "horizontal", column: "vertical" };
 const pictures = (all: DesignNode[]) => all.filter((n) => n.kind === "image" && n.url).sort((a, b) => a.z - b.z);
@@ -493,15 +618,51 @@ export const designBoardSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_look_picture",
-  description: "Looks at one picture layer of a design (by its #id or name) and shows it to you.",
-  args: { channel: "string", layer: "string" },
+  description: "Looks at one picture layer of a design (by its #id or name) and shows it to you. grid (a number) draws lines that "
+    + "far apart, numbered in the picture's own box coordinates from its top left, to read off points for design_rig_split shapes.",
+  args: { channel: "string", layer: "string", grid: "number" },
   permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!env.seesPictures) throw new Error("The model can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const node = layerNamed(pictures(await layers(context, channel.id)), args.layer);
     await context.cursor(channel.id, { x: node.x + node.width / 2, y: node.y + node.height / 2 });
+    const step = Number(args.grid);
+    if (step > 0) {
+      const blob = isLocal(node.url!) ? await contentBlob(node.url!, "image/*") : await (await fetch(node.url!)).blob();
+      return { text: `Here is #${node.id} ${node.name} (${Math.round(node.width)}x${Math.round(node.height)}), with a grid every ${step}.`,
+        images: [await gridPicture(blob, node.width, node.height, step, env.imageSide)] };
+    }
     return { text: `Here is #${node.id} ${node.name}.`, images: [await imageForModel(node.url!, "", node.thumb, env.imageSide)] };
+  },
+}, {
+  name: "design_refresh_pictures",
+  description: "Redraws picture layers brought in from a paint channel (design_add_picture) from the paint picture as it is now, "
+    + "and says which changed. A design only redraws them by itself while someone has it open, so do this after painting, "
+    + "removing a background or changing strokes, before looking at or exporting the design. layer: one layer's name or #id "
+    + "(empty: every linked picture).",
+  args: { channel: "string", layer: "string" },
+  permissions: ["read:design", "write:design"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const all = pictures(await layers(context, channel.id));
+    const linked = (String(args.layer ?? "").trim() ? [layerNamed(all, args.layer)] : all).filter((n) => n.props.source);
+    if (!linked.length) return String(args.layer ?? "").trim() ? "That picture isn't linked to a paint picture, so there is nothing to redraw from." : "No picture here is linked to a paint picture.";
+    const changed: string[] = [];
+    const failed: string[] = [];
+    for (const n of linked) {
+      try {
+        const upload = await redrawn(context, n.props.source!, n.name);
+        if (upload.url === n.url) continue;
+        const height = upload.width && upload.height ? n.width * upload.height / upload.width : n.height;
+        await updateNodes(context.write("design"), new Map([[n.id, { url: upload.url, thumb: upload.thumb ?? null, height }]]));
+        changed.push(`"${n.name}"`);
+      } catch (e) {
+        failed.push(`"${n.name}" (${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    return [changed.length ? `Redrew ${changed.join(", ")}.` : "Every linked picture was already up to date.",
+      failed.length ? `Couldn't redraw ${failed.join(", ")}.` : ""].filter(Boolean).join(" ");
   },
 }, {
   name: "design_look_pictures",
@@ -509,7 +670,7 @@ export const designBoardSkills: AgentSkill[] = [{
   args: { channel: "string" },
   permissions: ["read:design"], channelType: "design", sees: true,
   async run(context, args, env) {
-    if (!(env.seesPictures ?? await llmSeesPictures(env.server))) throw new Error("The model on this server can't see pictures.");
+    if (!env.seesPictures) throw new Error("The model can't see pictures.");
     const channel = await findChannel(context, String(args.channel), "design");
     const shown = pictures(await layers(context, channel.id)).slice(0, 6);
     if (!shown.length) return `#${channel.name} has no pictures.`;

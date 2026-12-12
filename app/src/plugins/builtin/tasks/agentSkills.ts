@@ -1,10 +1,15 @@
 // Agent skills of tasks channels.
 import { decodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
+import { agentSource } from "../../../agents/source";
+import { linkUrl } from "../../../core/linkText";
 import { channelPath, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
-import { addTag, addTask, columnsOf, editTask, moveTask, tagTask } from "./data";
+import { addComment, addTag, addTask, columnsOf, connectedId, editTask, moveTask, tagTask } from "./data";
+
+// How many of the newest things tasks_comment looks through for its mention.
+const mentionDepth = 500;
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 // ---- tasks
@@ -30,9 +35,29 @@ const leftOut = (count: number) => (count ? `\n(${count} finished ${count === 1 
 const findTask = (tasks: Task[], title: string) => tasks.find((t) => lower(t.title) === lower(title)) ?? tasks.find((t) => lower(t.title).includes(lower(title)));
 const findColumn = (columns: Column[], name: string) => columns.find((c) => lower(c.name) === lower(name)) ?? columns.find((c) => lower(c.name).includes(lower(name)));
 
+// The channel a board is connected to, when its type offers things to mention; a workspace with an older Tasks plugin
+// has no connections.
+async function connectionOf(context: BotContext, boardId: number) {
+  const connected = connectedId(await context.read("tasks", "tasks_connections", { channel_id: boardId }).catch(() => []) as Parameters<typeof connectedId>[0]);
+  const channel = connected === null ? undefined : (await context.channels()).find((c) => c.id === connected);
+  const source = channel && agentSource().mentions(channel.type);
+  return channel && source ? { channel, source } : null;
+}
+
+// Where a board's work is done, for the end of what its skills answer.
+async function workNote(context: BotContext, boardId: number): Promise<string> {
+  const found = await connectionOf(context, boardId);
+  if (!found) return "";
+  const { channel, source } = found;
+  return `\n${source.work?.(channelPath(channel)) ?? `The work is done in the channel ${channelPath(channel)}.`} `
+    + `When done, say so on the task with tasks_comment, with the ${source.noun} in mention.`;
+}
+
+const connectedHint = "A board can be connected to the version control channel its work belongs in: the answer then says so, and the work is to be done there.";
+
 export const tasksSkills: AgentSkill[] = [{
   name: "tasks_list",
-  description: `Lists the columns of a task board with their tasks. ${finishedArg}`,
+  description: `Lists the columns of a task board with their tasks. ${connectedHint} ${finishedArg}`,
   args: { channel: "string", finished: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
   async run(context, args) {
@@ -43,7 +68,7 @@ export const tasksSkills: AgentSkill[] = [{
       const own = tasks.filter((t) => t.column === c.id);
       if (c.done && !finished) return `${c.name} (done): ${own.length} ${own.length === 1 ? "task" : "tasks"}, not listed`;
       return `${c.name}${c.done ? " (done)" : ""}:\n${own.map((t) => `- ${t.title}`).join("\n") || "- (none)"}`;
-    }).join("\n");
+    }).join("\n") + await workNote(context, channel.id);
   },
 }, {
   name: "tasks_add",
@@ -78,7 +103,7 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_assigned",
-  description: `Lists the tasks and issues assigned to you and to the member you work for, on every task board you can see, with their column or status, tags and notes. ${finishedArg}`,
+  description: `Lists the tasks and issues assigned to you and to the member you work for, on every task board you can see, with their column or status, tags and notes. ${connectedHint} ${finishedArg}`,
   args: { finished: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
   async run(context, args, env) {
@@ -103,6 +128,7 @@ export const tasksSkills: AgentSkill[] = [{
     };
     const isFinished = (r: Record<string, unknown>) =>
       r.kind === "issue" ? r.status === "resolved" : column.get(Number(r.column_id))?.done === true;
+    const notes = new Map(await Promise.all(boards.map(async (b) => [b.id, await workNote(context, b.id)] as const)));
     const listFor = (id: number, title: string) => {
       // Tasks from before multiple assignees name one person in assignee_id.
       const theirs = new Set(assignees.filter((a) => Number(a.user_id) === id).map((a) => Number(a.task_id)));
@@ -112,11 +138,42 @@ export const tasksSkills: AgentSkill[] = [{
       if (!assigned.length) return `Nothing ${skipped ? "unfinished " : ""}is assigned to ${title}.${skipped}`;
       return boards.map((b) => {
         const own = assigned.filter((r) => Number(r.channel_id) === b.id);
-        return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}` : "";
+        return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}${notes.get(b.id) ?? ""}` : "";
       }).filter(Boolean).join("\n\n") + skipped;
     };
     if (people.length === 1) return listFor(context.bot.id, "you");
     return people.map(({ id, title }) => `Assigned to ${title}:\n${listFor(id, title)}`).join("\n\n");
+  },
+}, {
+  name: "tasks_comment",
+  description: "Comments on a task or issue (found by its title). mention links something of the channel the board is connected to, such as the "
+    + "commit that did the work: the start of its sha or words of its message (empty for none).",
+  args: { channel: "string", task: "string", text: "string", mention: "string" },
+  permissions: ["read:tasks", "write:tasks"], channelType: "tasks",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "tasks");
+    const task = findTask((await board(context, channel.id)).tasks, String(args.task));
+    if (!task) throw new Error(`There is no task or issue '${args.task}' on #${channel.name}.`);
+    const text = String(args.text ?? "").trim();
+    const wanted = String(args.mention ?? "").trim();
+    let mention = "";
+    let note = "";
+    if (wanted) {
+      const found = await connectionOf(context, channel.id);
+      const hit = found && (await found.source.recent(wanted, mentionDepth, {
+        channelId: found.channel.id, read: (table, where) => context.read(found.channel.type, table, where),
+      }).catch(() => []))[0];
+      if (hit) mention = `[${hit.title.replace(/[[\]]/g, "")}](${linkUrl({ workspaceId: context.workspaceId, channelId: found.channel.id, target: { kind: hit.kind, id: hit.id } })})`;
+      else {
+        mention = `\`${wanted.replaceAll("`", "")}\``;
+        note = found ? ` No ${found.source.noun} like '${wanted}' is in #${found.channel.name} yet (it may not be pushed or imported), so it is named without a link.`
+          : ` #${channel.name} isn't connected to a channel, so '${wanted}' is named without a link.`;
+      }
+    }
+    const body = [text, mention].filter(Boolean).join(" ");
+    if (!body) throw new Error("A comment needs some text.");
+    await addComment(context.write("tasks"), task.id, body);
+    return `Commented on '${task.title}'.${note}`;
   },
 }, {
   name: "tasks_tag",

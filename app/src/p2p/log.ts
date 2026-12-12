@@ -60,7 +60,10 @@ export const genesisAction = "workspace.create";
 // update and every write to the new columns.
 // 13 (2026-12-09): docs, design, diagram, sheets and tasks may be registered as declared plugins with a package that adds tables and
 // columns to their built-in ones (system/packaged.ts); older apps would refuse those registrations.
-export const logVersion = 13;
+// 14 (2026-12-10): the workspace's own settings (workspace_settings, system/workspace.ts); older apps would refuse
+// the table. Also bots get the workspace permissions their bot permissions bring (botPermissionGrants in
+// p2p/permissions.ts); older apps would refuse those bots' changes.
+export const logVersion = 14;
 
 // Old signed commits keep their original names and hashes; map them only for replay.
 export function replayCommit(commit: Commit): Commit {

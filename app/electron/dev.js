@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electron from "electron";
-import { createServer } from "vite";
+import { build, createServer } from "vite";
 import { brandedElectron } from "./devExe.js";
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,6 +46,10 @@ if (process.platform === "linux") installDevDesktopEntry();
 // Windows: a copy of electron.exe with MakeWork's name and icon (Task Manager, taskbar; electron/devExe.js).
 const binary = process.platform === "win32" ? await brandedElectron(electron, appDir) : electron;
 
+// The nodes the app can run itself (electron/nodeHost.js) are bundles of their own: a second or so to build.
+await build({ configFile: path.join(appDir, "vite.ainode.config.ts"), logLevel: "warn" });
+await build({ configFile: path.join(appDir, "vite.node.config.ts"), mode: "app", logLevel: "warn" });
+
 // MAKEWORK_DEV_PORT runs a second copy next to one already on 1420 (automated checks).
 const port = Number(process.env.MAKEWORK_DEV_PORT) || undefined;
 const server = await createServer(port ? { server: { port } } : {});
@@ -81,6 +85,18 @@ function start() {
   forward(child.stderr, process.stderr);
   child.on("exit", async (code) => {
     if (restarting) return;
+    // main.js asks to run through XWayland (graphics memory left to AI on Wayland, electron/background.js).
+    if (code === 75) {
+      args.push("--ozone-platform=x11");
+      start();
+      return;
+    }
+    // Restart asked from the app's settings.
+    if (code === 76) {
+      args.splice(0, args.length, ...args.filter((arg) => arg !== "--ozone-platform=x11"));
+      start();
+      return;
+    }
     await server.close();
     process.exit(code ?? 0);
   });

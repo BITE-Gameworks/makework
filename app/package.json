@@ -1,13 +1,13 @@
 {
   "name": "makework",
-  "version": "1.1.2",
+  "version": "1.1.0",
   "description": "MakeWork client",
   "homepage": "https://github.com/BITE-Gameworks/makework",
   "type": "module",
   "scripts": {
     "dev:web": "vite",
     "dev:desktop": "node electron/dev.js",
-    "build:web": "tsc --noEmit -p tsconfig.build.json && vite build",
+    "build:web": "tsc --noEmit -p tsconfig.build.json && vite build && vite build --config vite.ainode.config.ts && npm run build:node-app",
     "build:browser": "tsc --noEmit -p tsconfig.build.json && vite build --mode browser",
     "build:desktop": "npm run build:web && electron-builder",
     "build:linux": "npm run build:web && electron-builder --linux AppImage deb rpm --x64 --publish never",
@@ -18,7 +18,11 @@
     "build:mac": "npm run build:web && electron-builder --mac dmg --publish never",
     "build:android": "node scripts/android.mjs",
     "build:node": "vite build --config vite.node.config.ts && node scripts/node-package.mjs",
+    "build:node-app": "vite build --config vite.node.config.ts --mode app",
     "node": "npm run build:node --silent && node dist-node/makework-node.mjs",
+    "build:ainode": "vite build --config vite.ainode.config.ts",
+    "ainode": "npm run build:ainode --silent && node dist-ainode/makework-ai.mjs",
+    "pack:ainode": "node scripts/pack-ainode.mjs",
     "pack:node": "node scripts/pack-node.mjs",
     "preview": "vite preview",
     "lint": "node scripts/lint.mjs",
@@ -83,6 +87,19 @@
       "enableNodeCliInspectArguments": false,
       "onlyLoadAppFromAsar": true
     },
+    "asarUnpack": [
+      "dist-ainode/**",
+      "dist-node-app/**"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/mediasoup/worker/out/Release",
+        "to": "call-worker",
+        "filter": [
+          "mediasoup-worker*"
+        ]
+      }
+    ],
     "directories": {
       "output": "release",
       "buildResources": "resources"
@@ -108,6 +125,14 @@
       "electron/shareAudio.js",
       "electron/sharedBrowser.js",
       "electron/webLookup.js",
+      "electron/aiNode.js",
+      "electron/mcp.js",
+      "electron/nodeHost.js",
+      "electron/nodeFolders.js",
+      "electron/dataFolder.js",
+      "dist-ainode/makework-ai.mjs",
+      "dist-node-app/**",
+      "electron/mdns.js",
       "electron/pageReader.js",
       "electron/mediaSource.js",
       "electron/videoTools.js",
@@ -244,6 +269,7 @@
     "fzstd": "^0.1.1",
     "mediasoup-client": "^3.24.5",
     "monaco-editor": "0.57.0",
+    "onnxruntime-web": "1.31.1",
     "paper": "^0.12.20",
     "rrweb": "^2.1.7",
     "topojson-client": "^3.1.0",

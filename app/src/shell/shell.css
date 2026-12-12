@@ -1246,6 +1246,10 @@ button:disabled {
   margin: 12px 0 4px;
 }
 
+.settings-sub {
+  padding-left: calc(var(--mw-margin) * 1.5);
+}
+
 .settings-field {
   display: flex;
   align-items: center;
@@ -2050,4 +2054,519 @@ button:disabled {
   display: grid;
   grid-template-columns: repeat(2, auto);
   gap: 4px calc(var(--mw-margin) * 2);
+}
+
+.ai-source {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  margin: 0 0 calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  border: 1px solid var(--mw-border);
+}
+
+.ai-source-head,
+.ai-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-source-actions {
+  margin: calc(var(--mw-margin) / 2) 0;
+}
+
+/* The name with its kind (and address) under it. */
+.ai-source-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.ai-source-name {
+  max-width: 20em;
+}
+
+.ai-node-address {
+  flex: 1 1 18em;
+}
+
+/* Check and Remove at the card's right end. */
+.ai-source-buttons {
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+  margin-left: auto;
+}
+
+/* Address and key side by side, stacked when narrow. */
+.ai-source-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-source-status {
+  margin: 0;
+}
+
+.ai-check-toggle {
+  color: var(--mw-text-muted);
+}
+
+.ai-check-groups {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.ai-check-group {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-check-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-check-models li {
+  padding: 1px 6px;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  font-size: 0.85em;
+}
+
+.ai-host-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-role-missing {
+  display: block;
+  font-size: 0.85em;
+}
+
+.ai-role-field {
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.ai-role-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-host {
+  margin: 0 0 calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  border: 1px solid var(--mw-border);
+}
+
+.ai-host .hint {
+  margin: calc(var(--mw-margin) / 4) 0 0;
+}
+
+.node-folder {
+  display: grid;
+  gap: calc(var(--mw-margin) / 4);
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.node-folder .hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A label and its control on one row, the controls lined up. */
+.ai-roles {
+  display: grid;
+  grid-template-columns: minmax(10em, max-content) minmax(12em, 22em);
+  gap: calc(var(--mw-margin) / 2) var(--mw-margin);
+  align-items: center;
+}
+
+.ai-role-label {
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-role-label .hint {
+  font-size: 0.85em;
+}
+
+@media (max-width: 760px) {
+  .ai-roles {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* As wide as the window allows, for sections side by side. */
+.settings-section.ai-settings,
+.settings-section.ai-node-view {
+  max-width: 120em;
+}
+
+/* Sections of the AI settings side by side when there's room. */
+.ai-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) * 1.5);
+  align-items: flex-start;
+}
+
+.ai-panel {
+  flex: 1 1 30em;
+  min-width: 0;
+}
+
+.ai-column {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) * 1.5);
+}
+
+/* The way to an AI Node's own page: the main thing to do with one, so it stands out and says it leads somewhere. */
+.ai-node-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mw-margin);
+  width: 100%;
+  padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) * 0.75);
+  border-color: var(--mw-border);
+  text-align: left;
+}
+
+.ai-node-open:hover {
+  border-color: var(--mw-accent);
+}
+
+.ai-node-open-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 1.1em;
+}
+
+.ai-node-open-hint {
+  font-size: 0.8em;
+  opacity: 0.8;
+}
+
+.ai-panel h3,
+.ai-node-view h3 {
+  margin: 0 0 calc(var(--mw-margin) / 2);
+}
+
+.ai-limit {
+  margin-top: var(--mw-margin);
+}
+
+.ai-node-view {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) * 1.5);
+}
+
+/* The computer and llama.cpp in a side column, then the models and models to get; stacked when narrow. */
+.ai-node-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) * 1.5);
+}
+
+.ai-node-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mw-margin);
+  flex: 1 1 20em;
+  max-width: 28em;
+  min-width: 0;
+}
+
+.ai-node-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin) var(--mw-margin);
+  border: 1px solid var(--mw-border);
+}
+
+.ai-node-card > div {
+  align-self: stretch;
+}
+
+.ai-node-card p,
+.ai-node-card h4 {
+  margin: 0;
+}
+
+.ai-node-card h4 {
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+/* Labels in one column and their inputs lined up in the next, whatever the labels' lengths. */
+/* Each account's name and field share its row, the field taking most of it; its hint spans the row under them. */
+.ai-node-search-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) 0 0 var(--mw-margin);
+}
+
+.ai-node-search-settings .ai-node-field {
+  display: contents;
+}
+
+.ai-node-search-settings .ai-node-field input {
+  width: 100%;
+  min-width: 0;
+}
+
+.ai-node-search-settings p,
+.ai-node-search-settings .mw-switch {
+  grid-column: 1 / -1;
+  margin: 0 0 calc(var(--mw-margin) / 4);
+}
+
+/* A model to get: its name and details, with Download at the right whatever wraps. */
+.ai-node-pick {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-node-thumb {
+  width: 3.5em;
+  height: 3.5em;
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+}
+
+.ai-node-category {
+  margin: calc(var(--mw-margin) / 2) 0 0;
+  font-size: inherit;
+  color: var(--mw-text-muted);
+}
+
+.ai-node-pick-text {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-node-back {
+  align-self: flex-start;
+}
+
+.ai-node-column {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  flex: 1 1 28em;
+  min-width: 0;
+}
+
+.ai-node-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ai-node-column h3 {
+  margin: 0;
+}
+
+/* Program names and their memory in two lined-up columns. */
+.ai-node-programs {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--mw-margin);
+  align-self: stretch;
+}
+
+.ai-node-programs span {
+  overflow-wrap: anywhere;
+}
+
+.ai-node-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-node-field input {
+  width: 11em;
+}
+
+.ai-node-search {
+  flex: 1;
+  min-width: 12em;
+}
+
+.ai-node-name {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ai-node-name:hover {
+  text-decoration: underline;
+}
+
+.ai-node-page {
+  display: inline-flex;
+  color: var(--mw-text-muted);
+}
+
+.ai-node-page:hover {
+  color: var(--mw-accent);
+}
+
+.ai-node-row-end {
+  margin-left: auto;
+}
+
+.ai-node-choices {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  padding-left: var(--mw-margin);
+}
+
+.ai-node-path {
+  font-family: var(--mw-font-code);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.ai-node-state {
+  min-width: 5em;
+}
+
+.ai-node-row,
+.ai-node-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-node-progress .mw-progress {
+  flex: 1;
+  min-width: 8em;
+}
+
+.ai-node-model {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  border: 1px solid var(--mw-border);
+}
+
+.ai-node-best {
+  color: var(--mw-accent);
+  font-size: 0.9em;
+}
+
+/* A version's facts in fixed columns: rows line up whatever their text. */
+.ai-node-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) 8.5em 8em minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.ai-node-version > .ai-node-facts {
+  flex: 1 1 32em;
+}
+
+.ai-node-facts > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-node-facts .ai-node-why {
+  grid-column: 2 / -1;
+  white-space: normal;
+}
+
+.ai-node-version-base {
+  flex: 0 1 10em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-node-quant {
+  min-width: 7em;
+  font-family: var(--mw-font-code);
+}
+
+.ai-node-context {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 4);
+}
+
+.ai-node-context input {
+  width: 7em;
+}
+
+.ai-node-code {
+  width: 7em;
+}
+
+.ai-fit {
+  font-size: 0.85em;
+}
+
+.ai-fit.gpu {
+  color: var(--mw-success);
+}
+
+.ai-fit.partly {
+  color: var(--mw-warning);
+}
+
+.ai-fit.too-large {
+  color: var(--mw-danger);
+}
+
+.ai-device-models {
+  display: grid;
+  gap: var(--mw-margin);
+}
+
+.ai-device-model {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
 }

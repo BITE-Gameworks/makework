@@ -60,6 +60,8 @@ export interface PolicyContext {
 }
 
 export interface CommitStore {
+  // `load` gives copies, not the objects `add` was given: the ledger may then drop old commits' ops from memory.
+  copies?: boolean;
   load(workspaceId: string): Promise<Commit[]>;
   add(workspaceId: string, commits: Commit[]): Promise<void>;
   compact?(workspaceId: string, hashes: string[]): Promise<void>;
@@ -88,7 +90,13 @@ interface Pending {
   snapshot?: { ref: SnapshotRef; state: StoredCheckpoint };
   // The bot these changes are made for (the commit's `as`).
   as?: number;
+  // The member who asked the bot for them: each change must pass the rules as theirs too. Checked only here, on the
+  // bot's host, which is trusted with the bot anyway; not part of the commit.
+  for?: number;
 }
+
+// The bot's own data (memory, index) is its own, whoever asked.
+const botsOwnPlugin = "bots";
 
 // The tables after applying the first `index` commits. Rows are replaced on every change, never changed in place,
 // so a copy of each table's map is enough.
@@ -118,6 +126,12 @@ function keepCheckpoint(index: number, newest: number): boolean {
   return age <= 2 * checkpointEvery || (index % 1024 === 0 && age <= 2 * 1024) || (index % 4096 === 0 && age <= 2 * 4096)
     || index % 16384 === 0;
 }
+
+// Commits older than the last this many keep only what ordering, sync and the history list need: their ops are
+// dropped and read back from the store when a replay or a peer needs them (`hydrate`, `inFull`). The full log took
+// most of the page's memory (88 of 186 MB for three workspaces).
+const recentCommits = 4096;
+const noOps = Object.freeze([]) as unknown as Op[];
 
 const copyTables = (tables: Tables): Tables => new Map([...tables].map(([key, rows]) => [key, new Map(rows)]));
 
@@ -198,6 +212,17 @@ export class Ledger {
   private readonly sentNotices = new Set<string>();
   private readonly sent = new Set<(commits: Commit[]) => void>();
   private readonly readyWaiters: (() => void)[] = [];
+  // Commits before `slimEnd` have no ops in memory; the checkpoint at `slimEnd` is kept so replays start there.
+  private readonly slim = new WeakSet<Commit>();
+  private slimEnd = 0;
+  private hydrating: Promise<void> | null = null;
+  // Work that may replay before `slimEnd` holds off slimming until it is applied.
+  private holds = 0;
+  // Local commits not in the store yet: nothing is slimmed until the store has every one in full.
+  private unsaved = 0;
+  // One copy of each repeated string and key: commits read from the store each had their own.
+  private readonly strings = new Map<string, string>();
+  private readonly keys = new Map<string, Commit["key"]>();
 
   constructor(
     readonly workspaceId: string,
@@ -205,6 +230,7 @@ export class Ledger {
     private readonly policy: Policy,
     private readonly store: CommitStore,
     private readonly snapshotLoader?: SnapshotLoader,
+    private readonly keepRecent = recentCommits,
   ) {}
 
   register(manifest: MockManifest): PluginStore {
@@ -259,7 +285,22 @@ export class Ledger {
 
   // Replays the whole log from the start. Used after tables a plugin registered late (a workspace's declared
   // plugins, loadDeclared) are known: commits to them were rejected at load and are re-checked and applied now.
-  reregister(): void {
+  async reregister(): Promise<void> {
+    if (this.slimEnd > 0) {
+      this.holds++;
+      try {
+        await this.hydrate();
+        this.replayAll();
+      } finally {
+        this.holds--;
+      }
+      this.slimOld();
+      return;
+    }
+    this.replayAll();
+  }
+
+  private replayAll(): void {
     checked = new WeakMap();
     this.replay(0);
   }
@@ -345,7 +386,7 @@ export class Ledger {
     this.applyWaiting();
     if (!Number.isSafeInteger(index) || index < 1 || index > this.commits.length)
       throw new RangeError("History position is outside the workspace log.");
-    const commits = this.commits.slice(0, index);
+    const commits = await this.inFull(this.commits.slice(0, index));
     const store: CommitStore = {
       load: async () => commits,
       add: async () => {},
@@ -387,6 +428,7 @@ export class Ledger {
       loaded.push(commit);
     }
     if (loaded.length === 0) return false;
+    await this.hydrate();
     this.applyWaiting();
     this.replay(Math.min(...loaded.map((commit) => this.commits.indexOf(commit)).filter((i) => i >= 0)), true);
     return true;
@@ -402,6 +444,7 @@ export class Ledger {
     this.applyWaiting();
     const snapshot = this.activeSnapshot;
     if (!snapshot?.ref.archiveContent) throw new Error("A verified snapshot archive is required before compaction.");
+    await this.hydrate();
     const remove = this.commits.slice(1, snapshot.index);
     if (!remove.length) return 0;
     const hashes = remove.map((commit) => commit.hash);
@@ -437,8 +480,12 @@ export class Ledger {
     return vector;
   }
 
-  // Signed commits the holder of `vector` is missing.
-  missing(vector: Record<string, number>, fullHistory = false): Commit[] {
+  // Signed commits the holder of `vector` is missing, in full.
+  missing(vector: Record<string, number>, fullHistory = false): Promise<Commit[]> {
+    return this.inFull(this.missingCommits(vector, fullHistory));
+  }
+
+  private missingCommits(vector: Record<string, number>, fullHistory: boolean): Commit[] {
     const genesis = this.commits.find((commit) => commit.server === "");
     const onlyGenesis = Object.entries(vector).every(([replica, seq]) =>
       replica === genesis?.replica ? seq <= genesis.seq : seq < 0);
@@ -496,7 +543,15 @@ export class Ledger {
         if (state) this.snapshotStates.set(commit.hash, state);
       }
       await this.store.add(this.workspaceId, fresh);
-      await this.integrate(fresh);
+      this.holds++;
+      try {
+        if (this.slimEnd > 0 && fresh.some((commit) => commit.snapshot || commit.action === "workspace.snapshot"
+          || compareCommits(commit, this.commits[this.slimEnd]) < 0)) await this.hydrate();
+        await this.integrate(fresh);
+      } finally {
+        this.holds--;
+      }
+      this.slimOld();
       return fresh;
     } finally {
       done();
@@ -528,10 +583,11 @@ export class Ledger {
 
   // Like `transact`, for a bot this device's account hosts: the commit says `as`, and every member checks it against
   // the bot's own roles and rows, not the host's.
-  transactAs<T>(as: number, action: string, run: () => T): T {
+  transactAs<T>(as: number, action: string, run: () => T, forMember?: number): T {
     if (this.pending) return run();
     return this.transact(action, () => {
       this.pending!.as = as;
+      if (forMember !== undefined) this.pending!.for = forMember;
       return run();
     });
   }
@@ -597,6 +653,7 @@ export class Ledger {
     let first = this.commits.length;
     for (const commit of commits) {
       if (this.hashes.has(commit.hash)) continue;
+      this.intern(commit);
       this.hashes.add(commit.hash);
       this.sigs.add(commit.sig);
       this.clock = Math.max(this.clock, commit.clock);
@@ -605,6 +662,7 @@ export class Ledger {
       let i = this.commits.length;
       while (i > 0 && compareCommits(this.commits[i - 1], commit) > 0) i--;
       this.commits.splice(i, 0, commit);
+      if (i < this.slimEnd) this.slimEnd++;
       first = Math.min(first, i);
     }
     return first;
@@ -647,11 +705,13 @@ export class Ledger {
     this.emit(changed);
     this.redoClashes();
     this.publishHistoryNotices(previousRejected, start);
+    this.slimOld();
   }
 
   // Replays the log from `start` (its place changed: a commit landed there), beginning at the closest checkpoint at
   // or before it. Only rows the replayed commits touch can differ, so only those are compared for the events.
   private replay(start = 0, notify = false, retryFullHistory = true) {
+    if (start < this.slimEnd) throw new Error("The workspace's older history isn't loaded for this replay.");
     const previousRejected = new Map(this.rejected);
     if (this.persistedCheckpointIndex !== null && start < this.persistedCheckpointIndex) {
       this.persistedCheckpointIndex = null;
@@ -721,6 +781,79 @@ export class Ledger {
     this.emit(from === 0 ? diff(before, this.tables) : diffRows(before, this.tables, touched));
     this.redoClashes();
     if (notify) this.publishHistoryNotices(previousRejected, start);
+    this.slimOld();
+  }
+
+  private intern(commit: Commit): void {
+    const one = (text: string) => {
+      const known = this.strings.get(text);
+      if (known !== undefined) return known;
+      this.strings.set(text, text);
+      return text;
+    };
+    commit.server = one(commit.server);
+    commit.author = one(commit.author);
+    commit.replica = one(commit.replica);
+    commit.action = one(commit.action);
+    const key = this.keys.get(commit.author);
+    if (key && key.x === commit.key.x && key.y === commit.key.y) commit.key = key;
+    else if (!key) this.keys.set(commit.author, commit.key);
+    this.internOps(commit.ops, one);
+  }
+
+  private internOps(ops: Op[], one = (text: string) => this.strings.get(text) ?? text): void {
+    for (const op of ops) {
+      op.ext = one(op.ext);
+      op.table = one(op.table);
+      op.kind = one(op.kind) as Op["kind"];
+    }
+  }
+
+  // Drops the ops of commits before the newest checkpoint at least `keepRecent` commits back; that checkpoint stays.
+  private slimOld(): void {
+    if (!this.store.copies || this.unsaved > 0 || this.holds > 0 || this.dirty !== null || this.pending) return;
+    const limit = this.applied - this.keepRecent;
+    const base = this.checkpoints.findLast((checkpoint) => checkpoint.index <= limit);
+    if (!base || base.index <= this.slimEnd) return;
+    for (let i = this.slimEnd; i < base.index; i++) {
+      const commit = this.commits[i];
+      if (commit.server === "" || commit.ops.length === 0) continue;
+      commit.ops = noOps;
+      this.slim.add(commit);
+    }
+    this.slimEnd = base.index;
+  }
+
+  // Puts the ops of slimmed commits back from the store, for a replay before `slimEnd`.
+  private hydrate(): Promise<void> {
+    if (this.slimEnd === 0) return Promise.resolve();
+    this.hydrating ??= (async () => {
+      const stored = new Map((await this.store.load(this.workspaceId)).map((commit) => [commit.hash, commit]));
+      for (const commit of this.commits) {
+        if (!this.slim.has(commit)) continue;
+        const full = stored.get(commit.hash);
+        if (!full) throw new Error(`Commit ${commit.hash.slice(0, 8)} is missing from this device's store.`);
+        this.internOps(full.ops);
+        commit.ops = full.ops;
+        this.slim.delete(commit);
+      }
+      this.slimEnd = 0;
+    })().finally(() => (this.hydrating = null));
+    return this.hydrating;
+  }
+
+  // The given commits with their ops: slimmed ones are read from the store (copies; the log stays slim).
+  async inFull(commits: Commit[]): Promise<Commit[]> {
+    if (!commits.some((commit) => this.slim.has(commit))) return commits;
+    const stored = new Map((await this.store.load(this.workspaceId)).map((commit) => [commit.hash, commit]));
+    return commits.map((commit) => (this.slim.has(commit) ? stored.get(commit.hash) ?? commit : commit));
+  }
+
+  // `log()` with every commit's ops, for the history view, undo and snapshot archives.
+  async fullLog(): Promise<{ commit: Commit; rejected: string | null }[]> {
+    const log = this.log();
+    const full = await this.inFull(log.map((entry) => entry.commit));
+    return log.map((entry, i) => ({ commit: full[i], rejected: entry.rejected }));
   }
 
   private publishHistoryNotices(previousRejected: Map<Commit, string>, start: number): void {
@@ -839,7 +972,7 @@ export class Ledger {
     }
     this.checkpoints.push({ index, tables: copyTables(this.tables), genesis: this.genesis });
     this.checkpoints.sort((a, b) => a.index - b.index);
-    this.checkpoints = this.checkpoints.filter((c) => keepCheckpoint(c.index, index));
+    this.checkpoints = this.checkpoints.filter((c) => keepCheckpoint(c.index, index) || (c.index === this.slimEnd && c.index > 0));
     if (force || index % persistCheckpointEvery === 0) this.scheduleCheckpointWrite();
   }
 
@@ -1151,15 +1284,20 @@ export class Ledger {
       if (!bot || bot.host !== actor || bot.enabled !== true || bot.status !== "enabled") return "Not a bot this member hosts.";
       actor = as;
     }
-    const reason = this.policy({
-      author: actor, owner: userNumberOf(this.genesis!.author), action, op,
+    const judge = (by: number) => this.policy({
+      author: by, owner: userNumberOf(this.genesis!.author), action, op,
       before: existing ? { id: op.id, ...existing.values } as JsonRow : null,
       after: after ? { id: op.id, ...after.values } as JsonRow : null,
       time: pending.time,
       rows: (ext, t, where = {}) => this.select(ext, t, where),
       creator: (ext, t, id) => this.tables.get(tableKey(ext, t))?.get(id)?.creator ?? null,
     });
+    const reason = judge(actor);
     if (reason) return reason;
+    if (as !== undefined && pending.for !== undefined && op.ext !== botsOwnPlugin) {
+      const asker = judge(pending.for);
+      if (asker) return `Not for the member who asked: ${asker}`;
+    }
 
     pending.undo.push({ key, id: op.id, previous: existing });
     if (after) rows.set(op.id, after);
@@ -1195,8 +1333,10 @@ export class Ledger {
     // In the log right away (already applied); the hash arrives once it is signed.
     const commit: Commit = { ...unsigned, sig: "", hash: "" };
     this.commits.push(commit);
+    this.unsaved++;
     this.applied = this.commits.length;
     this.checkpoint(this.applied);
+    this.slimOld();
     this.emit(pending.changed);
     this.signing = this.signing.then(async () => {
       const signed = await signCommit(unsigned, this.signer.privateKey);
@@ -1210,6 +1350,8 @@ export class Ledger {
         this.snapshotBaseVector = { ...pending.snapshot.ref.vector };
       }
       await this.store.add(this.workspaceId, [commit]);
+      this.unsaved--;
+      this.slimOld();
       this.sent.forEach((listener) => listener([commit]));
     }).catch((e) => console.error("Commit not saved:", e));
   }
@@ -1360,6 +1502,6 @@ export function createLedgerBackend(ledger: Ledger, local: string[] = [], servic
       ledger.subscribe((event) => event.plugin === manifest.name && emit(event));
       return ledger.register(manifest);
     },
-    transact: (run, action, as) => (as ? ledger.transactAs(as, action, run) : ledger.transact(action, run)),
+    transact: (run, action, as, forMember) => (as ? ledger.transactAs(as, action, run, forMember) : ledger.transact(action, run)),
   });
 }

@@ -88,7 +88,7 @@ export const memorySkills: AgentSkill[] = [{
   args: {},
   permissions: ["memory"],
   async run(context, _args, env) {
-    const { written, waiting } = await indexPass(context, env.server, 6, env.signal);
+    const { written, waiting } = await indexPass(context, env.ai, 6, env.signal);
     return `Indexed ${written} ${written === 1 ? "entry" : "entries"}${waiting ? `; ${waiting} more are waiting, run it again` : "; the index is up to date"}.`;
   },
 }];

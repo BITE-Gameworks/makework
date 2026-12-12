@@ -9,7 +9,8 @@ import HostMarkdown from "../../HostMarkdown";
 import { Icon } from "../../../theme/icons";
 import Avatar from "../../../ui/Avatar";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
-import type { ChannelContext, EditorHandle } from "../../types";
+import type { ChannelContext, EditorHandle, SearchHit } from "../../types";
+import { MentionPicker, mentionMarkdown, type Connection } from "./Connection";
 import type { Run } from "./actions";
 import {
   addComment, createComments, createHistory, editComment, removeComment, severityLabel, statusLabel,
@@ -20,12 +21,17 @@ type Entry = { key: string; at: string; event?: HistoryEntry & { text?: string }
 
 // A task's story, oldest first: when it was added, every change to it (who moved it, changed its status or
 // severity, assigned someone, changed a dependency...) and its comments, with the box to comment at the end.
-export function Activity(props: { context: ChannelContext; board: Board; task: Task; run: Run }) {
+export function Activity(props: { context: ChannelContext; board: Board; task: Task; run: Run; connection: Connection }) {
   const ctx = props.context;
   const taskId = () => props.task.id;
   const comments = createComments(ctx.api, taskId);
   const history = createHistory(ctx.api, taskId);
   let editor!: EditorHandle;
+  const [mentioning, setMentioning] = createSignal(false);
+  const mention = (hit: SearchHit) => {
+    if (editor.insertLink) editor.insertLink(hit.url, hit.title);
+    else editor.setMarkdown(`${editor.markdown()} ${mentionMarkdown(hit)}`.trim());
+  };
   const send = (md: string) => {
     if (!md.trim()) return;
     void props.run(async () => {
@@ -90,7 +96,17 @@ export function Activity(props: { context: ChannelContext; board: Board; task: T
         </For>
       </ol>
       <HostEditor context={ctx} placeholder="Comment, Enter to send" ref={(api) => (editor = api)} onSubmit={send} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
-        actions={() => <button type="button" class="icon-button accent" title="Send" aria-label="Send comment" onClick={() => send(editor.markdown())}><Icon name="send" /></button>} />
+        actions={() => <>
+          <Show when={props.connection.channel()}>
+            {(channel) => (
+              <button type="button" class="icon-button" title={`Mention a ${channel().noun}`} aria-label={`Mention a ${channel().noun}`} onClick={() => setMentioning(true)}>
+                <Icon name={channel().icon} />
+              </button>
+            )}
+          </Show>
+          <button type="button" class="icon-button accent" title="Send" aria-label="Send comment" onClick={() => send(editor.markdown())}><Icon name="send" /></button>
+        </>} />
+      <MentionPicker context={ctx} connection={props.connection} open={mentioning()} onPick={mention} onClose={() => setMentioning(false)} />
     </section>
   );
 }

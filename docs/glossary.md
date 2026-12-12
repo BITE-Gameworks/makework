@@ -11,6 +11,11 @@ The rough location (`{lat, lon, country}`) a member optionally shares with the N
 when the member opted in. A map answer always has a place field, but it is `null` when not shared.
 _Avoid_: location, position
 
+**connected channel**:
+The channel a task board's work happens in, such as a version control channel. Tasks mention its newest things
+(commits), and agents given the board's tasks do the work there.
+_Avoid_: linked channel, source
+
 **crowd**:
 The members and nodes the Nodes page globe draws around one place (or a few places too close to tell apart at
 the current zoom), each on a spot of its own, scattered but always a little apart.
@@ -252,7 +257,8 @@ _Avoid_: server emoji, sticker, emote
 
 **readable folder**:
 The folder on this device mirroring a workspace's channel files and uploads so members can browse them from
-their file manager. The mirror only ever changes files it wrote and nobody edited.
+their file manager. Edits of those files are taken back into the channels (decision 0077). The mirror only
+ever changes files it wrote and nobody edited.
 _Avoid_: mirror, disk view (implementation names)
 
 **account**:
@@ -389,11 +395,46 @@ _Avoid_: sprite sheet (that is any image of frames), texture page
 A layer played as frames (`props.animation`): an atlas's layers in order, or the layer cut into a grid. It exports as
 an animated GIF or APNG.
 
+**rig**:
+A frame with bones (`props.rig`): a tree where each bone turns with its parent. Layers inside it follow one bone
+each (`props.bone`) as cut-out parts, so posing a bone moves them (ADR 0069). The Bone tool adds bones and fits them
+to the picture without moving layers; the Move tool poses them.
+_Avoid_: skeleton (Godot's name for the node that holds bones), armature
+
+**bone**:
+One joint of a rig, from its head (where it turns) to its tail, where its child bones usually start.
+
+**rig animation**:
+Keys of a rig's bone values, layer looks and parameters over time, played from the Animate button and exported as
+a sprite sheet with JSON, an animated WebP, GIF or APNG, or a Godot scene (ADR 0070).
+_Avoid_: animation alone (that is a layer played as sprite frames), clip, action
+
+**state group**:
+A group in a rig whose layers are states, such as mouth shapes or open and closed eyes: one shows at a time, and
+animation and parameter keys switch which (`props.states`, ADR 0073).
+_Avoid_: swap, variant (that is a component's)
+
+**parameter**:
+A rig's slider whose keys are poses at some of its values (head turn, blink, mouth open); it adds what it changes
+from its default, and animations can key it.
+_Avoid_: blend shape, morph
+
+**mesh**:
+An image layer in a rig split into triangles whose corners follow nearby bones by weight, so the picture bends. Its
+corners can be moved over the picture, added and removed, and its weights painted bone by bone.
+
+**island**:
+A separate opaque area of a transparent picture; splitting a picture makes a layer of each, or of each shape drawn
+over it.
+
 ### Paint
 
 **picture**:
 A project in a paint channel: a frame of a set size and resolution with layers to paint on. Its resolution is pixels
-per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art).
+per unit of size, so a picture can be shown large and still be 32 pixels across (pixel art). Images become pictures
+by importing, dropping them on the list or pasting; an image pasted with a picture open asks whether to add it as a
+new layer (in the middle, no larger than the picture, with the move tool to place it) or make a new picture. Layers
+are reordered by dragging the handle at the right of each, or with the arrow keys on it.
 _Avoid_: canvas (the design and diagram board), image (any picture file), document
 
 **stroke**:
@@ -409,12 +450,76 @@ installed ones (from image files, GIMP or Photoshop brushes, or icons) belong to
 Smudge and blur are brushes that change the pixels already there instead of adding color.
 
 **selection**:
-An outline in a picture (a rectangle or drawn freehand) that painting stays inside. The move tool lifts what it holds,
-or the whole layer, to move, scale and turn; the pixels float until they are put down as one change.
+One or more outlines in a picture (a rectangle, drawn freehand, or the pixels of a color) that painting stays inside.
+It can be added to, taken from, grown, shrunk, turned inside out and feathered (its edge fades). The move tool lifts what it holds,
+or the whole layer, to move, scale and turn; the pixels float until they are put down as one change. Copy (Ctrl+C)
+puts what is selected on the layer, the floating pixels or the whole layer on the clipboard as a PNG.
+
+**layer group, mask, clipping (Paint)**:
+A group is a layer row that holds others (`parent_id`), drawn as one picture with its own opacity and blend. A mask is
+a layer row too, so every tool paints on it: it shows its layer or group where it has paint, in any color. A clipped
+layer shows only where the first layer below it that isn't clipped has paint. The order and drawing are in
+`paint/layerTree.ts` and `PaintDoc.composite`. These need Paint 1.1 in the workspace.
+
+**painting aids (Paint)**:
+Symmetry paints a brush stroke, eraser stroke or shape again mirrored or around a center; the lines have handles to drag
+them by. The tiled view repeats the
+picture around itself, and those strokes leaving one side come in on the other (`paint/symmetry.ts`). Onion skin shows
+the frames before and after the one in use, in red and blue, and hides the others. Steady pulls the brush along on a
+string, for smooth lines. All are kept on the device and change nothing for others.
+
+**tool section (Paint)**:
+The settings of the tool in use, at the top of the side panel (`paint/ToolPanel.tsx`; the mask's are in the Image tab).
+The sections under it that the tool has no use for, such as color, are left out.
+
+**text look (Paint)**:
+A ready-made set of text effects: fill, outline, bevel, depth (3D), shadow, glow and bend. Effect sizes are shares of the
+text's size (`paint/textArt.ts`). A bent text's underline follows the bend as one line, or one for each word; Join fills the
+gaps between letters so the outline goes around each word.
+
+**editable text and shapes, rasterize, revert (Paint)**:
+A text (or a shape drawn with Keep editable on) is a layer of its own that remembers what it was made from, in the layer
+row's `object`, beside its pixels, so every member and agent sees it without the font (`paint/objects.ts`). It can be
+typed in, restyled, moved, resized and turned without losing sharpness, but not painted on. Rasterize makes pixels of
+it to paint on, and of a whole group one layer; what it was made from is kept, and Revert goes back to that, losing
+what was painted since. These need Paint 1.2 in the workspace.
+
+**retouching (Paint)**:
+Brushes that change the pixels there: smudge, blur, clone and heal (Alt-click where to copy from; heal matches the
+colors to the surroundings when the stroke ends), sharpen, dodge and burn, which lighten and darken mostly the shadows,
+midtones or highlights (`paint/tone.ts`), and warp, which pushes, swells, pinches or twirls. Adjust colors (in
+the Image tab) changes hue and saturation, light, levels or maps the colors to a gradient, tried live on the layer in
+use or the selection in it before it is applied.
+
+**frame (Paint)**:
+A layer or group outside any group, with what is clipped to it, played as one step of an animation, in the Video tab of the panels (`paint/VideoPanel.tsx`, no AI).
+Layers play from the bottom up or the top down, and back again if asked; a layer can be in every frame (a background)
+or left out, and hidden layers are left out unless asked for. It exports as an MP4 or WebM video (encoded by the browser,
+written by `canvas/video.ts`; never transparent), an animated WebP, GIF or PNG, a sprite sheet, or a zip with a PNG per
+frame. The settings are kept on the device for each picture.
 
 **flattened picture**:
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
 it, so they need no layers or strokes.
+
+**image generation**:
+With image generation on (Settings > Application), the Generate panel (in the Image tab of the panels, beside the Paint tab, with Upscale; LoRAs are added from a searchable list with their
+pictures, and stacked with a weight each) of a paint project makes a new picture or
+changes the picture with an image model (`paint/GeneratePanel.tsx`, through `ChannelContext.ai`). It works on the
+mask, else the selection, else the whole picture: that part, with some room around it when changing, is made at the
+model's own size (512 for SD 1.x, 768 for SD 2, 1024 for SDXL and newer models, by area) and put back as a new layer, kept inside the
+mask with a soft edge. LoRAs of the model's family can be added with a weight, and their trigger words added to the
+prompt. Earlier results stay in the panel to add again. Upscale makes a copy of the picture 2 or 4 times larger, with
+an upscaler on an AI Node or plain resizing on this device (Lanczos, smooth, or nearest for pixel art), as a new
+picture next to it. Steps, CFG and Seed each have a button to go back to the model's values, or to a new seed each
+time. Count makes its pictures one after another, or together in one job (faster when the graphics card has room for
+them all). Remove background, below them, clears the background of the layer in use: by its shape, by the
+backdrop's color, or by finding the subject with a cut-out model on this device (docs/ai.md, Cut-outs).
+
+**mask**:
+Where image generation may change the picture, made with the Mask tool (shown while image generation is on) and
+tinted over the picture: painted, or found from clicks or a box by Segment Anything (`docs/ai.md`); clicking a point
+or Ctrl+Z takes it back. It stays on this device and is not part of the project.
 
 ### Bookmarks
 
@@ -431,9 +536,10 @@ when they read it, like files. The reader shows it, or the live page in the desk
 **list**:
 A named set of bookmarks; one bookmark can be in several. Tags say what a bookmark is about, lists what it is for.
 
-**bookmark tagger**:
-A bot that tags new bookmarks with a language model (llama.cpp or any OpenAI-compatible server) on the device that runs
-it. Its settings choose the channels, the model, how many tags, whether it may make new ones and extra instructions.
+**AI tags and summaries**:
+With language models on, a bookmark's Tag with AI picks up to three tags (the channel's own first, new ones when none
+fit) and Summarize writes a few sentences at the top of its note, from its saved copy when this device has it. Tag
+untagged in the header tags every bookmark without tags, one after another. They use the Fast role's model.
 
 ### Diagrams
 

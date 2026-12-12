@@ -12,6 +12,7 @@ export const designTools: { id: Tool; icon: string; label: string; key: string }
   { id: "pen", icon: "design-pen", label: "Pen", key: "P" },
   { id: "pencil", icon: "design-pencil", label: "Pencil", key: "Shift+P" },
   { id: "text", icon: "design-text", label: "Text", key: "T" },
+  { id: "bone", icon: "design-bone", label: "Bone", key: "B" },
 ];
 
 export const designKeymap = createKeymap("design", "Design", [
@@ -62,7 +63,12 @@ export const designHints: [string, string][] = [
   ["Double click a point", "Corner / smooth"], ["Wheel", "Pan (Shift: sideways)"], ["Ctrl + wheel", "Zoom"],
   ["Ctrl + click", "Select deep inside"], ["Double click", "Edit text, or select inside"], ["Right click > Edit text", "Edit text"],
   ["Shift while dragging", "Keep ratio, straight lines, 15 degree turns"], ["Alt while resizing", "From the center"],
-  ["Alt while moving", "No snapping"], ["Ctrl + C / X / V", "Copy, cut, paste"], ["Play: Left arrow / R / Esc", "Back / restart / stop"],
+  ["Alt while moving", "No snapping"],
+  ["Bone: drag on a frame", "Add a bone (on the picked one: a child)"], ["Bone: drag a bone", "Set it up; its layers stay"],
+  ["Move: drag a bone", "Pose it; its layers follow"], ["Drag a bone's head", "Move it"],
+  ["Right click a bone", "Subdivide, extend, connect, merge, mirror"], ["Animating: drag a bone", "Key it (or key the parameter being edited)"],
+  ["Animating: drag the timeline", "Scrub"], ["Animating: drag a key", "Move it in time"],
+  ["Splitting: click", "Add a corner; click the first to close the shape"], ["Mesh corners: Ctrl+click", "Add a corner"], ["Mesh corners: Alt+click", "Remove a corner"], ["Splitting: Delete", "Take the last corner away"], ["Ctrl + C / X / V", "Copy, cut, paste"], ["Play: Left arrow / R / Esc", "Back / restart / stop"],
 ];
 
 export const keyLabel = (id: string) => chordLabel(designKeymap.keysOf(id)[0] ?? "");

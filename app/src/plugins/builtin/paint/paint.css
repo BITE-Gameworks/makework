@@ -25,18 +25,6 @@
   border-bottom: var(--mw-border-width) solid var(--mw-darker);
 }
 
-.paint-tool-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  min-height: 32px;
-}
-
-.paint-tool-options .design-field {
-  width: 7em;
-}
-
 .paint-hint {
   color: var(--mw-text-muted);
   font-size: 0.9em;
@@ -46,6 +34,15 @@
   position: relative;
   display: flex;
   flex: 1;
+  min-height: 0;
+}
+
+/* The open pictures' tabs over the stage, beside the panels. */
+.paint-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -87,7 +84,8 @@
 }
 
 /* Transparent pictures show a checkerboard behind them. */
-.paint-frame.transparent {
+.paint-frame.transparent,
+.paint-video-preview {
   background-color: var(--mw-light);
   background-image:
     linear-gradient(45deg, var(--mw-dark) 25%, transparent 25%, transparent 75%, var(--mw-dark) 75%),
@@ -103,6 +101,25 @@
 }
 
 .paint-canvas.pixelated {
+  image-rendering: pixelated;
+}
+
+/* Image generation's mask, tinted over the picture. */
+.paint-mask-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--mw-duration) var(--mw-ease);
+}
+
+.paint-mask-view.shown {
+  opacity: 0.45;
+}
+
+.paint-mask-view.pixelated {
   image-rendering: pixelated;
 }
 
@@ -133,9 +150,11 @@
 }
 
 .paint-panels {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--mw-dark);
   font-size: 0.9em;
 }
@@ -291,6 +310,11 @@
   gap: 4px 8px;
 }
 
+.paint-field-grid.linkable {
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
 .paint-layers {
   display: flex;
   flex-direction: column;
@@ -298,6 +322,7 @@
 }
 
 .paint-layer {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -474,18 +499,659 @@
 }
 
 /* Text being typed, painted on the layer once done. */
+/* The picture shows the text as it is; the field over it adds the caret and the selection. */
 .paint-text-input {
   position: absolute;
-  min-width: 2em;
+  z-index: 5;
+  left: 0;
+  top: 0;
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
   margin: 0;
   padding: 0;
-  border: var(--mw-border-width) dashed var(--mw-accent);
+  border: none;
+  outline: none;
   background: transparent;
-  line-height: 1.25;
-  white-space: pre;
+  color: transparent;
+  transform-origin: 0 0;
+  overflow-wrap: break-word;
   resize: none;
   overflow: hidden;
-  field-sizing: content;
 }
 
 
+
+/* ---- image generation */
+
+.paint-generate {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-generate textarea {
+  resize: none;
+  width: 100%;
+}
+
+.paint-generate-lora {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  background: var(--mw-darker);
+}
+
+.paint-generate-lora.incompatible {
+  opacity: 0.6;
+}
+
+.paint-generate-lora-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-generate-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 4);
+  width: 100%;
+}
+
+.paint-generate-word {
+  padding: 0 calc(var(--mw-margin) / 2);
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: none;
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.paint-generate-numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-generate-run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-generate-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-generate-result {
+  padding: 0;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-darker);
+  cursor: pointer;
+  overflow: hidden;
+  aspect-ratio: 1;
+  animation: mw-fade-in var(--mw-duration) var(--mw-ease);
+}
+
+.paint-generate-result img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+@media (hover: hover) {
+  .paint-generate-word:hover {
+    color: var(--mw-text);
+  }
+
+  .paint-generate-result:hover {
+    border-color: var(--mw-accent);
+  }
+}
+
+.paint-generate-heading {
+  margin: calc(var(--mw-margin) / 2) 0 0;
+  font-size: 0.85em;
+  color: var(--mw-text-muted);
+}
+
+.paint-panel-tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.paint-panel-tab[hidden] {
+  display: none;
+}
+
+.paint-lora-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--mw-radius);
+  background: var(--mw-dark);
+  color: var(--mw-text-muted);
+}
+
+.paint-lora-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.paint-lora-browser > summary {
+  color: var(--mw-text-muted);
+  cursor: pointer;
+}
+
+.paint-lora-browser[open] {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-lora-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: calc(var(--mw-margin) / 2);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.paint-lora-card {
+  display: grid;
+  gap: 2px;
+  padding: calc(var(--mw-margin) / 4);
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-darker);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-lora-card:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.paint-lora-card .paint-lora-picture {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.paint-lora-card-name,
+.paint-lora-card-base {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-lora-card-base {
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+}
+
+.paint-color-pair .primary {
+  cursor: default;
+}
+
+.paint-color-panel {
+  margin-bottom: 8px;
+}
+
+.paint-layer-grip {
+  color: var(--mw-text-disabled);
+  cursor: grab;
+}
+
+.paint-layer.drop-above::before,
+.paint-layer.drop-below::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--mw-accent);
+  pointer-events: none;
+}
+
+.paint-layer.drop-above::before {
+  top: -1px;
+}
+
+.paint-layer.drop-below::before {
+  bottom: -1px;
+}
+
+.paint-download {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-download > :first-child {
+  flex: 1;
+}
+
+.paint-prompt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-prompt-buttons .mw-button {
+  font-size: 0.9em;
+}
+
+.paint-prompt-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.paint-prompt-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(26em, 80vw);
+  max-height: 22em;
+  overflow-y: auto;
+}
+
+.paint-prompt-past {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.paint-prompt-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--mw-radius);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-prompt-use:hover {
+  background: var(--mw-darker);
+}
+
+.paint-prompt-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.paint-prompt-negative,
+.paint-prompt-meta {
+  color: var(--mw-text-muted);
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-prompt-writer {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  border: 1px solid var(--mw-border);
+}
+
+.paint-prompt-style {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.paint-generating {
+  position: absolute;
+  top: var(--mw-margin);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+  padding: 6px 10px;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  color: var(--mw-text);
+  border: var(--mw-border-width) solid var(--mw-border);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.paint-generating-bar {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--mw-dark);
+}
+.paint-generating-bar > div {
+  width: 40%;
+  height: 100%;
+  background: var(--mw-accent);
+  animation: paint-generating 1.4s ease-in-out infinite;
+}
+@keyframes paint-generating {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
+.paint-video {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-video-preview {
+  display: flex;
+  justify-content: center;
+  border: var(--mw-border-width) solid var(--mw-border);
+}
+
+.paint-video-preview canvas {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+}
+
+.paint-video-preview canvas.pixelated {
+  image-rendering: pixelated;
+}
+
+.paint-video-controls {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-video-controls input {
+  flex: 1;
+  min-width: 0;
+}
+
+.paint-video-frames {
+  display: flex;
+  flex-direction: column;
+}
+
+.paint-video-frame {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--mw-radius);
+  color: var(--mw-text-muted);
+}
+
+.paint-video-frame.on {
+  background: color-mix(in srgb, var(--mw-accent) 22%, transparent);
+  color: var(--mw-text);
+}
+
+.paint-video-frame.out .paint-video-frame-name {
+  opacity: 0.45;
+}
+
+.paint-video-frame .icon-button.on {
+  color: var(--mw-accent);
+}
+
+.paint-video-frame-name {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.paint-video-number {
+  flex: none;
+  min-width: 1.8em;
+  font-variant-numeric: tabular-nums;
+}
+
+.paint-adjust-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-adjust-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.paint-adjust-row .design-field {
+  flex: none;
+  width: 9.5em;
+}
+
+.paint-tiles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.paint-onion-view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.paint-onion-view.pixelated {
+  image-rendering: pixelated;
+}
+
+.paint-symmetry-line,
+.paint-copy-spot {
+  fill: none;
+  stroke: var(--mw-accent);
+  stroke-width: 1px;
+}
+
+.paint-symmetry-line {
+  stroke-dasharray: 6 4;
+  opacity: 0.8;
+}
+
+.paint-layer {
+  margin-left: calc(var(--depth, 0) * 14px);
+}
+
+.paint-layer.drop-inside {
+  outline: var(--mw-border-width) solid var(--mw-accent);
+}
+
+.paint-layer-clip {
+  display: flex;
+  color: var(--mw-accent);
+}
+
+.paint-mask-button {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.paint-layer-thumb.on {
+  border-color: var(--mw-accent);
+}
+
+.paint-layer-thumb.mask {
+  background: var(--mw-darker);
+}
+
+.paint-symmetry-grab {
+  stroke: transparent;
+  stroke-width: 12px;
+  pointer-events: stroke;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.paint-symmetry-grab.upright {
+  cursor: ew-resize;
+}
+
+.paint-symmetry-handle {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+
+.paint-symmetry-handle.upright {
+  cursor: ew-resize;
+}
+
+.paint-symmetry-handle.level {
+  cursor: ns-resize;
+}
+
+.paint-symmetry-handle circle {
+  fill: var(--mw-dark);
+  stroke: var(--mw-accent);
+}
+
+.paint-symmetry-handle path {
+  fill: none;
+  stroke: var(--mw-accent);
+  stroke-width: 1.5px;
+}
+
+.paint-tool-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+}
+
+.paint-tool-buttons .mw-button {
+  justify-content: center;
+  padding-inline: 4px;
+}
+
+.paint-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.paint-tool-group {
+  padding-top: calc(var(--mw-margin) / 2);
+}
+
+.paint-tool-part {
+  margin-top: 4px;
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.paint-text-looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 4px;
+}
+
+.paint-text-look {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-light);
+  color: var(--mw-text-muted);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.paint-text-look:hover,
+.paint-text-look.on {
+  border-color: var(--mw-accent);
+  color: var(--mw-text);
+}
+
+.paint-text-look canvas {
+  width: 66px;
+  height: 33px;
+}
+
+.paint-object-box {
+  z-index: 6;
+}
+
+.paint-object-box .paint-handle {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.paint-object-grip {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+
+.paint-object-grip circle {
+  fill: var(--mw-dark);
+  stroke: var(--mw-accent);
+}
+
+.paint-object-grip path {
+  fill: none;
+  stroke: var(--mw-text);
+  stroke-width: 1.25px;
+}
+
+.paint-layer-picture {
+  display: flex;
+  flex: none;
+}
+
+.paint-tool-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: var(--mw-border-width) solid var(--mw-accent);
+  border-radius: var(--mw-radius);
+}

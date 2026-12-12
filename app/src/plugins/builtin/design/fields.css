@@ -1,0 +1,70 @@
+/* The number field (fields.tsx), wherever it is used: design, paint, bot settings. */
+
+.design-field {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: var(--mw-border-width) solid transparent;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+}
+
+.design-field:hover {
+  border-color: var(--mw-border);
+}
+
+.design-field:focus-within {
+  border-color: var(--mw-accent);
+}
+
+.design-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 22px;
+  padding: 0 4px;
+  color: var(--mw-text-disabled);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.design-field-input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px;
+  border: none;
+  border-radius: var(--mw-radius);
+  background: transparent;
+  color: var(--mw-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.design-field-input.hex {
+  flex: 1;
+  text-transform: uppercase;
+}
+
+.design-field-button {
+  flex: none;
+  align-self: stretch;
+  width: auto;
+  height: auto;
+  padding: 0 4px;
+  border-left: var(--mw-border-width) solid var(--mw-border);
+  border-radius: 0 var(--mw-radius) var(--mw-radius) 0;
+  color: var(--mw-text-muted);
+}
+
+.design-field-button:disabled {
+  color: var(--mw-text-disabled);
+  opacity: 0.5;
+}
+
+.design-field-suffix {
+  padding-right: 4px;
+  color: var(--mw-text-disabled);
+}

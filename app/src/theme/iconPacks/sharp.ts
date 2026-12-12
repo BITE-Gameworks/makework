@@ -138,6 +138,8 @@ import i_design_text from "@material-symbols/svg-400/sharp/title.svg?raw";
 import i_design_vector from "@material-symbols/svg-400/sharp/conversion_path.svg?raw";
 import i_design_pen from "@material-symbols/svg-400/sharp/ink_pen.svg?raw";
 import i_design_pencil from "@material-symbols/svg-400/sharp/stylus_pencil.svg?raw";
+import i_design_bone from "@material-symbols/svg-400/sharp/skeleton.svg?raw";
+import i_design_animate from "@material-symbols/svg-400/sharp/animation.svg?raw";
 import i_design_opacity from "@material-symbols/svg-400/sharp/opacity.svg?raw";
 import i_design_radius from "@material-symbols/svg-400/sharp/rounded_corner.svg?raw";
 import i_design_corners_each from "@material-symbols/svg-400/sharp/border_style.svg?raw";
@@ -157,8 +159,21 @@ import i_paint_grid from "@material-symbols/svg-400/sharp/grid_on.svg?raw";
 import i_paint_select from "@material-symbols/svg-400/sharp/select.svg?raw";
 import i_paint_lasso from "@material-symbols/svg-400/sharp/lasso_select.svg?raw";
 import i_paint_move from "@material-symbols/svg-400/sharp/open_with.svg?raw";
-import i_paint_smudge from "@material-symbols/svg-400/sharp/fingerprint.svg?raw";
 import i_paint_blur from "@material-symbols/svg-400/sharp/blur_on.svg?raw";
+import i_paint_sharpen from "@material-symbols/svg-400/sharp/change_history.svg?raw";
+import i_paint_dodge from "@material-symbols/svg-400/sharp/light_mode.svg?raw";
+import i_paint_burn from "@material-symbols/svg-400/sharp/dark_mode.svg?raw";
+import i_paint_wand from "@material-symbols/svg-400/sharp/wand_stars.svg?raw";
+import i_paint_clone from "@material-symbols/svg-400/sharp/approval.svg?raw";
+import i_paint_heal from "@material-symbols/svg-400/sharp/healing.svg?raw";
+import i_paint_warp from "@material-symbols/svg-400/sharp/cyclone.svg?raw";
+import i_paint_gradient from "@material-symbols/svg-400/sharp/gradient.svg?raw";
+import i_paint_symmetry from "@material-symbols/svg-400/sharp/flip.svg?raw";
+import i_paint_tiled from "@material-symbols/svg-400/sharp/grid_view.svg?raw";
+import i_paint_onion from "@material-symbols/svg-400/sharp/animation.svg?raw";
+import i_paint_clip from "@material-symbols/svg-400/sharp/subdirectory_arrow_left.svg?raw";
+import i_paint_layer_mask from "@material-symbols/svg-400/sharp/vignette.svg?raw";
+import i_paint_adjust from "@material-symbols/svg-400/sharp/tune.svg?raw";
 import i_design_clip from "@material-symbols/svg-400/sharp/crop.svg?raw";
 import i_design_auto_width from "@material-symbols/svg-400/sharp/width_full.svg?raw";
 import i_design_palette from "@material-symbols/svg-400/sharp/palette.svg?raw";
@@ -195,6 +210,9 @@ import i_diagram_cloud from "@material-symbols/svg-400/sharp/cloud.svg?raw";
 import i_diagram_note from "@material-symbols/svg-400/sharp/sticky_note_2.svg?raw";
 import i_text_color from "@material-symbols/svg-400/sharp/format_color_text.svg?raw";
 import i_cell_background from "@material-symbols/svg-400/sharp/format_color_fill.svg?raw";
+import i_ai_generate from "@material-symbols/svg-400/sharp/memory.svg?raw";
+import i_paint_mask from "@material-symbols/svg-400/sharp/domino_mask.svg?raw";
+import i_ai_upscale from "@material-symbols/svg-400/sharp/high_res.svg?raw";
 
 export const icons: Record<string, string> = {
   "icons": i_icons,
@@ -345,6 +363,8 @@ export const icons: Record<string, string> = {
   "design-vector": i_design_vector,
   "design-pen": i_design_pen,
   "design-pencil": i_design_pencil,
+  "design-bone": i_design_bone,
+  "design-animate": i_design_animate,
   "design-opacity": i_design_opacity,
   "design-radius": i_design_radius,
   "design-corners-each": i_design_corners_each,
@@ -364,8 +384,25 @@ export const icons: Record<string, string> = {
   "paint-select": i_paint_select,
   "paint-lasso": i_paint_lasso,
   "paint-move": i_paint_move,
-  "paint-smudge": i_paint_smudge,
+  "paint-smudge": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="butt" stroke-linejoin="miter"><path d="M8 2v9.5a4 4 0 0 0 8 0V2"/><path d="M10.5 11a1.5 1.5 0 0 1 3 0"/><path d="M19 14c1.5 4-2 5-6 5s-5-1-10-1"/><path d="M14 22c-3 0-5-.5-8-.5"/></svg>',
   "paint-blur": i_paint_blur,
+  "paint-sharpen": i_paint_sharpen,
+  "paint-dodge": i_paint_dodge,
+  "paint-burn": i_paint_burn,
+  "paint-wand": i_paint_wand,
+  "paint-clone": i_paint_clone,
+  "paint-heal": i_paint_heal,
+  "paint-warp": i_paint_warp,
+  "paint-gradient": i_paint_gradient,
+  "paint-symmetry": i_paint_symmetry,
+  "paint-tiled": i_paint_tiled,
+  "paint-onion": i_paint_onion,
+  "paint-clip": i_paint_clip,
+  "paint-layer-mask": i_paint_layer_mask,
+  "paint-adjust": i_paint_adjust,
+  "ai-generate": i_ai_generate,
+  "paint-mask": i_paint_mask,
+  "ai-upscale": i_ai_upscale,
   "design-clip": i_design_clip,
   "design-auto-width": i_design_auto_width,
   "design-auto-height": i_normalize_height,

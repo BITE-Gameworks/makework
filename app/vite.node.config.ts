@@ -3,7 +3,7 @@
 // `npm install` there. WebRTC (werift) is bundled with a change of its own (vite.werift.ts).
 import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
-import { weriftConsent } from "./vite.werift";
+import { weriftConsent } from "./vite.werift.ts";
 
 // Members wait passively in a server's hub room until they hear an active peer (a node) announce itself
 // (p2p/sync.ts), and Trystero's Nostr strategy announces a settled room only once a minute: joiners waited up to a
@@ -57,16 +57,18 @@ function nodePacing(): Plugin {
   };
 }
 
-export default defineConfig({
+// `--mode app` (npm run build:node-app): the copy the desktop app runs itself (electron/nodeHost.js), with its packages
+// bundled too. Its call worker comes with the app (MEDIASOUP_WORKER_BIN, build.extraResources in package.json).
+export default defineConfig(({ mode }) => ({
   publicDir: false,
   define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version) },
   plugins: [nodeAnnounces(), nodePacing(), weriftConsent({ mustApply: true })],
   build: {
     ssr: "src/node/main.ts",
-    outDir: "dist-node",
+    outDir: mode === "app" ? "dist-node-app" : "dist-node",
     emptyOutDir: true,
     target: "node22",
     rollupOptions: { output: { entryFileNames: "makework-node.mjs", format: "es" } },
   },
-  ssr: { noExternal: true, external: ["maxmind", "mediasoup"], target: "node" },
-});
+  ssr: { noExternal: true, external: mode === "app" ? [] : ["maxmind", "mediasoup"], target: "node" },
+}));

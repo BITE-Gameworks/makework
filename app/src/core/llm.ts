@@ -1,5 +1,6 @@
 // A client for a language model server: llama.cpp or any OpenAI-compatible one, reached over HTTP. Whoever uses it names
 // the server; requests to one server queue per device so a small GPU is never asked twice at once.
+import { localFetch } from "./localFetch";
 import { trimEnd } from "./text";
 
 export interface LlmServer { baseUrl: string; apiKey?: string; model?: string }
@@ -48,14 +49,28 @@ function slotCount(server: LlmServer): Promise<number> {
 
 // A finished request hands its slot straight to the next waiting one, so a new caller arriving in between can't
 // take it too and run one over the limit.
-async function slot<T>(server: LlmServer, work: () => Promise<T>): Promise<T> {
+// A request stopped while it waits leaves the queue.
+async function slot<T>(server: LlmServer, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const key = base(server);
   let queue = queues.get(key);
   if (!queue) queues.set(key, (queue = { active: 0, waiting: [] }));
   const q = queue;
   const limit = await slotCount(server);
-  if (q.active >= limit) await new Promise<void>((resolve) => q.waiting.push(resolve));
-  else q.active++;
+  signal?.throwIfAborted();
+  if (q.active >= limit) {
+    await new Promise<void>((resolve, reject) => {
+      const ready = () => {
+        signal?.removeEventListener("abort", stop);
+        resolve();
+      };
+      const stop = () => {
+        q.waiting.splice(q.waiting.indexOf(ready), 1);
+        reject(signal?.reason);
+      };
+      q.waiting.push(ready);
+      signal?.addEventListener("abort", stop, { once: true });
+    });
+  } else q.active++;
   try {
     return await work();
   } finally {
@@ -65,16 +80,36 @@ async function slot<T>(server: LlmServer, work: () => Promise<T>): Promise<T> {
   }
 }
 
+// Requests this device has running or waiting at a server, for picking the least busy one.
+export function llmBusy(server: LlmServer): number {
+  const queue = queues.get(base(server));
+  return queue ? queue.active + queue.waiting.length : 0;
+}
+
 async function request(server: LlmServer, path: string, init: RequestInit = {}, timeoutMs?: number): Promise<any> {
   const signal = init.signal ?? (timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined);
   let response: Response;
   try {
-    response = await fetch(`${base(server)}${path}`, { ...init, headers: headers(server), signal });
+    response = await localFetch(`${base(server)}${path}`, { method: init.method, body: init.body as string | undefined, headers: headers(server), signal });
   } catch (e) {
     throw new Error(`Could not reach the language model server at ${base(server)}.`, { cause: e });
   }
-  if (!response.ok) throw new Error(`The language model server answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  if (!response.ok) throw new Error(failure(response.status, await response.text()));
   return response.json();
+}
+
+// What a refusal means for the person: llama.cpp names a request longer than the model's context.
+function failure(status: number, body: string): string {
+  let error: { type?: string; n_prompt_tokens?: number; n_ctx?: number } | undefined;
+  try {
+    error = JSON.parse(body)?.error;
+  } catch {
+    // Not JSON: shown as it came.
+  }
+  if (error?.type === "exceed_context_size_error" && error.n_ctx)
+    return `The request (${error.n_prompt_tokens ?? "more"} tokens) is longer than the model's context (${error.n_ctx} tokens). `
+      + "Raise the model's context on its server (on an AI Node: Models and hardware, Context), or pick a model with more.";
+  return `The language model server answered ${status}: ${body.slice(0, 200)}`;
 }
 
 export async function llmComplete(server: LlmServer, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
@@ -95,7 +130,7 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
       tokensPerSecond: Number(data.timings?.predicted_per_second) || null,
       ms: Date.now() - started,
     };
-  });
+  }, options.signal);
 }
 
 export async function llmJson<T>(server: LlmServer, messages: LlmMessage[], schema: Record<string, unknown>,
@@ -127,13 +162,27 @@ export function llmSeesPictures(server: LlmServer): Promise<boolean> {
   return known;
 }
 
-// Context size per request slot, when the server says (llama.cpp's /props).
+// Context size per request slot, when the server says (llama.cpp's /props; a server with several models, like the AI
+// Node or llama.cpp's router, answers for the one named).
 export async function llmContextSize(server: LlmServer): Promise<number | null> {
   try {
-    const data = await request(server, "/props", {}, 8000);
+    const model = server.model?.trim();
+    const data = await request(server, `/props${model ? `?model=${encodeURIComponent(model)}` : ""}`, {}, 8000);
     const size = Number(data?.default_generation_settings?.n_ctx ?? data?.n_ctx);
     return size > 0 ? size : null;
   } catch {
     return null;
   }
+}
+
+// Vectors for texts, in order (an embedding model, llama.cpp with --embedding).
+export async function llmEmbed(server: LlmServer, inputs: string[], signal?: AbortSignal): Promise<number[][]> {
+  return slot(server, async () => {
+    const data = await request(server, "/v1/embeddings", {
+      method: "POST", signal, body: JSON.stringify({ input: inputs, ...(server.model?.trim() ? { model: server.model.trim() } : {}) }),
+    });
+    const rows: { embedding?: number[]; index?: number }[] = Array.isArray(data?.data) ? data.data : [];
+    if (rows.length !== inputs.length) throw new Error("The embedding server sent the wrong number of vectors.");
+    return rows.toSorted((a, b) => (a.index ?? 0) - (b.index ?? 0)).map((r) => r.embedding ?? []);
+  }, signal);
 }

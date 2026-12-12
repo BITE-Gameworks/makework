@@ -7,13 +7,20 @@ import { compareText } from "../../../core/text";
 import type { ApiValue } from "../../../api/types";
 import { desktop } from "../../../core/desktop";
 import { saveTextCopy, toCodeFile } from "./data";
+import { contentBlob } from "../../../core/content";
+
+// The most of a file code_read_file gives.
+const readLimit = 60_000;
 import { isApproved, runFolderEntries, toRunConfig, type RunConfig } from "./runs";
 
-type CodeFile = { id: number; parent_id: number | null; kind: string; name: string };
+type CodeFile = { id: number; parent_id: number | null; kind: string; name: string; hash: string | null };
 
 async function codeEntries(context: BotContext, channelId: number): Promise<CodeFile[]> {
   const rows = (await context.read("code", "code_files", { channel_id: channelId })).filter((row) => row.deleted !== true);
-  return rows.map((row) => ({ id: Number(row.id), parent_id: row.parent_id == null ? null : Number(row.parent_id), kind: String(row.kind), name: String(row.name) }));
+  return rows.map((row) => ({
+    id: Number(row.id), parent_id: row.parent_id == null ? null : Number(row.parent_id), kind: String(row.kind), name: String(row.name),
+    hash: row.hash ? String(row.hash) : null,
+  }));
 }
 
 const pathOf = (entries: CodeFile[], entry: CodeFile): string => {
@@ -31,7 +38,7 @@ async function findFile(context: BotContext, channelId: number, path: string): P
     let entry = entries.find((e) => e.kind === "folder" && e.parent_id === parent && e.name === folder);
     if (!entry) {
       const { id }: { id: number } = await code.call<{ id: number }>("add-folder", { channel_id: channelId, parent_id: parent, name: folder });
-      entry = { id, parent_id: parent, kind: "folder", name: folder };
+      entry = { id, parent_id: parent, kind: "folder", name: folder, hash: null };
       entries.push(entry);
     }
     parent = entry.id;
@@ -67,7 +74,11 @@ export const codeSkills: AgentSkill[] = [{
     const channel = await findChannel(context, String(args.channel), "code");
     const { file } = await findFile(context, channel.id, String(args.path));
     if (!file) throw new Error(`There is no file '${args.path}'.`);
-    return (await loadText(context, file.id)).text.toString().slice(0, 4000) || "(empty)";
+    // A file nobody edited here yet (one taken in from disk) has only its stored copy.
+    let text = (await loadText(context, file.id)).text.toString();
+    if (!text && file.hash) text = await (await contentBlob(file.hash, "text/plain")).text();
+    if (!text) return "(empty)";
+    return text.length > readLimit ? `${text.slice(0, readLimit)}\n(cut here: ${text.length} characters in all)` : text;
   },
 }, {
   name: "code_write_file",

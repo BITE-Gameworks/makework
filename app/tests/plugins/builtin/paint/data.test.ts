@@ -6,8 +6,9 @@ import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../
 import type { ClientPlugin } from "../../../../src/plugins/types";
 import manifest from "../../../../src/plugins/builtin/paint/manifest.json";
 import {
-  addFolder, addPalette, addProject, addStroke, bakeLayer, listFiles, moveFile, removeFile, resizeFile, restoreFile, setImage, tables,
+  addFolder, addLayer, addPalette, addProject, addStroke, bakeLayer, listFiles, moveFile, removeFile, removeLayers, resizeFile, restoreFile, setImage, setLayer, tables,
 } from "../../../../src/plugins/builtin/paint/data";
+import { loadProject } from "../../../../src/plugins/builtin/paint/model";
 
 // The tables as every member's app serves them: from the workspace's registration of the plugin, without its code.
 function setup() {
@@ -47,6 +48,36 @@ describe("paint data", () => {
     expect(await api.read(tables.strokes, { file_id: id })).toEqual([]);
     expect((await api.read(tables.layers, { id: layer_id }))[0].hash).toBe(`mwc:${"b".repeat(64)}`);
     expect((await api.read(tables.files, { id }))[0].scale).toBe(2);
+  });
+
+  it("keeps layers in groups with masks and clipping, and deletes and restores them together", async () => {
+    const api = setup();
+    const { id, layer_id } = await addProject(api, 1, project("Grouped"));
+    const { id: group } = await addLayer(api, id, "Group 1", 2, undefined, { kind: "group" });
+    const { id: mask } = await addLayer(api, id, "Mask", 0, undefined, { kind: "mask", parent_id: group });
+    await setLayer(api, layer_id, { parent_id: group, clip: true });
+    const { layers } = await loadProject(api, id);
+    expect(layers.map((l) => [l.id, l.kind, l.parentId, l.clip])).toEqual([[layer_id, "layer", group, true], [mask, "mask", group, false], [group, "group", null, false]]);
+    await removeLayers(api, [group, mask, layer_id]);
+    expect((await loadProject(api, id)).layers).toEqual([]);
+    await removeLayers(api, [group, mask, layer_id], false);
+    expect((await loadProject(api, id)).layers).toHaveLength(3);
+  });
+
+  it("shows a rasterized group as one layer, with what was in it kept to go back to", async () => {
+    const api = setup();
+    const { id, layer_id } = await addProject(api, 1, project("Scene"));
+    const { id: group } = await addLayer(api, id, "Parts", 2, "", { kind: "group" });
+    const { id: title } = await addLayer(api, id, "Title", 3, "", { parent_id: group, object: "{}" });
+    const { id: mask } = await addLayer(api, id, "Mask", 4, "", { kind: "mask", parent_id: group });
+    await bakeLayer(api, group, `mwc:${"e".repeat(64)}`, [], { raster: true });
+    const flat = await loadProject(api, id);
+    expect(flat.layers.map((l) => [l.id, l.kind, l.wasGroup])).toEqual([[layer_id, "layer", false], [mask, "mask", false], [group, "layer", true]]);
+    expect(flat.stored.map((l) => [l.id, l.object])).toEqual([[title, "{}"]]);
+    await bakeLayer(api, group, "", [], { raster: false });
+    const back = await loadProject(api, id);
+    expect(back.layers).toHaveLength(4);
+    expect(back.stored).toEqual([]);
   });
 
   it("keeps the picture flattened: from an imported image, then as saved", async () => {

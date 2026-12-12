@@ -50,6 +50,8 @@ export interface DesktopBridge {
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
   onUpdateProgress?(handler: (value: number) => void): () => void;
+  // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
+  restart?(): Promise<void>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
   takeLastCrash?(): Promise<{ reason: string; exitCode: number; version: string; at: string } | null>;
   // The app is about to quit (core/farewell.ts): the main window leaves its call and says bye, then answers
@@ -113,7 +115,7 @@ export interface DesktopBridge {
   // Closing to the tray, starting with the computer (installed builds only: `startupAvailable`) and the graphics card.
   background?: {
     get(): Promise<BackgroundSettings>;
-    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu">>): Promise<BackgroundSettings>;
+    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics">>): Promise<BackgroundSettings>;
   };
   // Whether the computer runs on battery, from the system's power source (core/power.ts). `noteBattery`: the page saw
   // a battery (below full charge), for the "auto" graphics choice. Undefined in older desktop builds.
@@ -292,6 +294,51 @@ export interface DesktopBridge {
     // connection each working copy's folder uses: its key, "" for none (plugins/builtin/git/connections.ts).
     useAccount(id: string | null, credentials?: Record<string, string>): Promise<void>;
   };
+  // The AI Node on this computer (with a token, no pairing needed) and those announced on the network
+  // (electron/aiNode.js).
+  aiNode?: {
+    local(): Promise<{ url: string; name: string; token: string | null } | null>;
+    // Opens the folder of the local AI Node's models in the file manager; an error message when it can't.
+    openModels(): Promise<string>;
+    find(): Promise<{ url: string; name: string }[]>;
+    // The AI Node this app runs itself (electron/nodeHost.js). `external`: one already ran, so it started none.
+    host(on: boolean): Promise<NodeHostStatus>;
+    hostStatus(): Promise<NodeHostStatus>;
+    onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
+  };
+  // The workspace node this app runs itself (electron/nodeHost.js). `wanted`: it is set to run.
+  node?: {
+    host(on: boolean): Promise<NodeHostStatus>;
+    hostStatus(): Promise<NodeHostStatus & { wanted: boolean }>;
+    onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
+  };
+  // Where the nodes this app runs keep their data (electron/nodeFolders.js).
+  nodeFolders?: {
+    // `here`: whether the drive it is on is connected. `drives`: others it could be on, with their free space in bytes.
+    get(kind: NodeKind): Promise<{ dir: string; chosen: boolean; here: boolean; drives: { path: string; name: string; free: number | null }[] }>;
+    // Moves the data to a drive of the list, to a folder picked in a dialog ("pick"), or back home ("usual"). Null: the
+    // dialog was closed. `found`: a node's data was there already, and is used.
+    move(kind: NodeKind, to: string): Promise<{ moved: boolean; found: boolean } | null>;
+    onProgress(handler: (progress: { kind: NodeKind; done: number; total: number }) => void): () => void;
+  };
+  // Requests to servers on the local network, which the page's secure origin can't send over plain http.
+  localFetch?: {
+    send(id: string, address: string, init?: { method?: string; headers?: Record<string, string>; body?: string }):
+      Promise<{ status: number; type: string; body: string }>;
+    stop(id: string): Promise<void>;
+  };
+  // MCP servers for agents (electron/mcp.js): programs this computer runs after its user approved the command, and
+  // requests to remote ones, which need no CORS headers from here.
+  mcp?: {
+    start(id: string, workspaceId: string, name: string, command: string, env: Record<string, string>): Promise<void>;
+    write(id: string, line: string): void;
+    stop(id: string): void;
+    onMessage(handler: (id: string, line: string) => void): () => void;
+    onExit(handler: (id: string, reason: string, stderr: string) => void): () => void;
+    fetch(id: string, address: string, init?: { method?: string; headers?: Record<string, string>; body?: string }):
+      Promise<{ status: number; type: string; session: string; body: string }>;
+    stopFetch(id: string): Promise<void>;
+  };
   // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
@@ -437,7 +484,13 @@ export interface BackgroundSettings {
   // (Chromium picks its card when it starts). Missing in older desktop builds.
   gpu?: GpuChoice;
   gpuRestart?: boolean;
+  // How much graphics memory the app leaves to AI on this computer (electron/background.js), and whether the choice
+  // as saved needs a restart. Missing in older desktop builds.
+  aiGraphics?: AiGraphicsChoice;
+  aiGraphicsRestart?: boolean;
 }
+
+export type AiGraphicsChoice = "auto" | "normal" | "none";
 
 // "auto": the integrated GPU on a computer with a battery (a laptop), else the system's choice.
 export type GpuChoice = "auto" | "integrated" | "discrete";
@@ -714,6 +767,9 @@ export type GitMergeResult =
   | { ok: true; merged: number; fastForward: boolean }
   | { ok: false; reason: "nothing" | "uncommitted" | "conflicts" | "unknown"; check: GitPushCheck }
   | { ok: false; reason: "failed"; message: string; check: GitPushCheck };
+
+export type NodeKind = import("../../electron/nodeFolders.js").NodeKind;
+export type NodeHostStatus = import("../../electron/nodeHost.js").NodeHostStatus;
 
 export const desktop: DesktopBridge | undefined =
   typeof window !== "undefined" ? (window as { makeworkDesktop?: DesktopBridge }).makeworkDesktop : undefined;

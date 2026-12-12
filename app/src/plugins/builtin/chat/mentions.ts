@@ -14,8 +14,14 @@ import { markUnread } from "../../../core/sidebar";
 import { playSound } from "../../../theme/sounds";
 import { getMessage, isMemberEvent, snippet, type ChatMessage } from "./data";
 
-// Synced servers insert old messages when they catch up; only recent ones ping.
+// Synced servers insert old messages when they catch up; only recent ones ping, and those since a workspace was put
+// to sleep (core/serverless.ts, low memory).
 const recentMs = 60_000;
+const asleepSince = new Map<string, number>();
+
+export function countMessagesSince(workspaceId: string, time: number): void {
+  asleepSince.set(workspaceId, time);
+}
 
 export function watchMessages(workspaceId: string, api: ApiClient): void {
   const chat = api.plugin("chat");
@@ -28,7 +34,8 @@ export function watchMessages(workspaceId: string, api: ApiClient): void {
     let replied = false;
     for (const id of event.ids) {
       const message = await getMessage(chat, id).catch(() => null);
-      if (!message || message.authorId === me || isMemberEvent(message) || Date.now() - Date.parse(message.createdAt) > recentMs) continue;
+      const from = Math.min(Date.now() - recentMs, asleepSince.get(workspaceId) ?? Infinity);
+      if (!message || message.authorId === me || isMemberEvent(message) || Date.parse(message.createdAt) < from) continue;
       if (isBlockedMember(message.authorId)) continue;
       const group = groupMention(workspaceId, message.body, message.authorId);
       const allowed = groupMentionsOn(workspaceId);

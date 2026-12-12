@@ -3,8 +3,10 @@
 import type { PluginClient } from "../../../api/client";
 import { lineCells } from "./brushes";
 import type { PaintContent } from "./content";
-import { addStroke, bakeLayer } from "./data";
+import { addStroke, bakeLayer, type LayerValues } from "./data";
+import { clipRuns, maskOf, siblingsIn } from "./layerTree";
 import { loadProject, pixelSize, strokeOrder, type Layer, type PaintFile, type Stroke, type StrokeMode } from "./model";
+import { parseObject, refitted } from "./objects";
 
 // Patches bigger than this go to content storage instead of the row.
 const inlineLimit = 200_000;
@@ -52,6 +54,9 @@ interface LayerState {
 
 export interface Region { x: number; y: number; w: number; h: number }
 
+// A preview's layer when it will get one of its own: it shows over the whole picture.
+export const newLayer = -1;
+
 // The stroke being painted, shown on its layer before it is committed.
 export interface Preview {
   layerId: number;
@@ -60,6 +65,20 @@ export interface Preview {
   mode: "over" | "erase" | "replace";
   opacity: number;
   alphaLock: boolean;
+  // Shows the change only where this has paint, as much as it has (a selection).
+  within?: HTMLCanvasElement | null;
+}
+
+const sized = (c: HTMLCanvasElement, w: number, h: number) => (c.width === w && c.height === h ? c : makeCanvas(w, h));
+function inside(source: HTMLCanvasElement, mask: HTMLCanvasElement, out: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = context(out);
+  ctx.save();
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(source, 0, 0);
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.drawImage(mask, 0, 0);
+  ctx.restore();
+  return out;
 }
 
 export const compositeOp = (blend: string): GlobalCompositeOperation => (blend === "normal" ? "source-over" : (blend as GlobalCompositeOperation));
@@ -71,7 +90,12 @@ export class PaintDoc {
   // Called after this device changed a layer's pixels.
   onEdit: (() => void) | null = null;
   private scratch = makeCanvas(1, 1);
+  private inner = makeCanvas(1, 1);
+  private temps: HTMLCanvasElement[] = [];
+  private usedTemps = 0;
   layers: Layer[] = [];
+  // Kept in rasterized groups: loaded, so going back and resizing work, but not drawn.
+  stored: Layer[] = [];
   w: number;
   h: number;
 
@@ -89,13 +113,13 @@ export class PaintDoc {
   }
 
   // Brings the layers up to date with the rows; runs one at a time.
-  sync(file: PaintFile, layers: Layer[], strokes: Stroke[]): Promise<void> {
-    const run = this.queue.then(() => this.apply(file, layers, strokes)).catch((e) => console.warn("Paint layers not loaded:", e));
+  sync(file: PaintFile, layers: Layer[], strokes: Stroke[], stored: Layer[] = []): Promise<void> {
+    const run = this.queue.then(() => this.apply(file, layers, strokes, stored)).catch((e) => console.warn("Paint layers not loaded:", e));
     this.queue = run;
     return run;
   }
 
-  private async apply(file: PaintFile, layers: Layer[], strokes: Stroke[]) {
+  private async apply(file: PaintFile, layers: Layer[], strokes: Stroke[], stored: Layer[]) {
     const size = pixelSize(file);
     const resized = size.w !== this.w || size.h !== this.h;
     this.file = file;
@@ -103,8 +127,11 @@ export class PaintDoc {
     this.h = size.h;
     if (resized) this.states.clear();
     this.layers = layers;
-    for (const id of [...this.states.keys()]) if (!layers.some((l) => l.id === id)) this.states.delete(id);
-    for (const layer of layers) {
+    this.stored = stored;
+    const all = [...layers, ...stored];
+    for (const id of [...this.states.keys()]) if (!all.some((l) => l.id === id)) this.states.delete(id);
+    for (const layer of all) {
+      if (layer.kind === "group") continue;
       const mine = strokes.filter((s) => s.layerId === layer.id);
       let state = this.states.get(layer.id);
       const appliedIds = new Set(state?.applied.map((s) => s.id));
@@ -131,8 +158,9 @@ export class PaintDoc {
     if (image) drawPatch(context(state.canvas), image, s.x, s.y, s.w, s.h, s.mode);
   }
 
-  // Draws the visible layers (and `preview`, the stroke being painted) into `ctx`, sized w x h.
-  composite(ctx: CanvasRenderingContext2D, preview?: Preview | null, withBackground = true) {
+  // Draws the visible layers (and `preview`, the stroke being painted) into `ctx`, sized w x h. `shows` picks the
+  // layers outside groups instead; what is clipped to one or in a group shows with it.
+  composite(ctx: CanvasRenderingContext2D, preview?: Preview | null, withBackground = true, shows: (layer: Layer) => boolean = (l) => l.visible) {
     ctx.save();
     ctx.globalCompositeOperation = "copy";
     ctx.globalAlpha = 1;
@@ -141,51 +169,156 @@ export class PaintDoc {
       ctx.fillRect(0, 0, this.w, this.h);
     } else ctx.clearRect(0, 0, this.w, this.h);
     ctx.restore();
-    for (const layer of this.layers) {
-      const state = this.states.get(layer.id);
-      if (!layer.visible || !state) continue;
-      let source: HTMLCanvasElement = state.canvas;
-      if (preview && preview.layerId === layer.id) {
-        source = this.withPreview(state.canvas, preview);
+    this.drawInside(ctx, null, preview ?? null, shows);
+    if (preview?.layerId !== newLayer) return;
+    ctx.save();
+    ctx.globalAlpha = preview.opacity;
+    ctx.drawImage(preview.buffer, 0, 0);
+    ctx.restore();
+  }
+
+  private drawInside(ctx: CanvasRenderingContext2D, parentId: number | null, preview: Preview | null, shows: (layer: Layer) => boolean) {
+    for (const { base, clipped } of clipRuns(siblingsIn(this.layers, parentId))) {
+      if (!shows(base)) continue;
+      const inUse = this.usedTemps;
+      const source = this.withClipped(base, clipped.filter((l) => l.visible), preview);
+      if (source) {
+        ctx.save();
+        ctx.globalAlpha = base.opacity;
+        ctx.globalCompositeOperation = compositeOp(base.blend);
+        ctx.drawImage(source, 0, 0);
+        ctx.restore();
       }
-      ctx.save();
-      ctx.globalAlpha = layer.opacity;
-      ctx.globalCompositeOperation = compositeOp(layer.blend);
-      ctx.drawImage(source, 0, 0);
-      ctx.restore();
+      this.usedTemps = inUse;
     }
   }
 
+  // A layer's own look, or a group's: masked, without its opacity and blend.
+  private look(l: Layer, preview: Preview | null, masked = true): HTMLCanvasElement | null {
+    const own = (id: number) => {
+      const pixels = this.states.get(id)?.canvas;
+      return pixels && preview?.layerId === id ? this.withPreview(pixels, preview) : pixels;
+    };
+    let source: HTMLCanvasElement | undefined;
+    if (l.kind === "group") {
+      const inside = this.temp();
+      this.drawInside(inside, l.id, preview, (x) => x.visible);
+      source = inside.canvas;
+    } else source = own(l.id);
+    const mask = masked ? maskOf(this.layers, l.id) : undefined;
+    const shown = mask?.visible ? own(mask.id) : undefined;
+    if (!source || !shown) return source ?? null;
+    const c = this.temp();
+    c.drawImage(source, 0, 0);
+    c.globalCompositeOperation = "destination-in";
+    c.drawImage(shown, 0, 0);
+    return c.canvas;
+  }
+
+  private withClipped(base: Layer, clipped: Layer[], preview: Preview | null): HTMLCanvasElement | null {
+    const source = this.look(base, preview);
+    if (!source || !clipped.length) return source;
+    const out = this.temp();
+    out.drawImage(source, 0, 0);
+    for (const l of clipped) {
+      const inUse = this.usedTemps;
+      let piece = this.look(l, preview);
+      if (!piece) continue;
+      out.globalAlpha = l.opacity;
+      out.globalCompositeOperation = "source-atop";
+      if (l.blend !== "normal") {
+        // Blends paint outside what is below too, so the piece is cut to it first.
+        const cut = this.temp();
+        cut.drawImage(piece, 0, 0);
+        cut.globalCompositeOperation = "destination-in";
+        cut.drawImage(source, 0, 0);
+        piece = cut.canvas;
+        out.globalCompositeOperation = compositeOp(l.blend);
+      }
+      out.drawImage(piece, 0, 0);
+      this.usedTemps = inUse;
+    }
+    return out.canvas;
+  }
+
+  // A layer with its mask (unless left out), or a whole group, as one picture.
+  flat(layerId: number, masked = true): HTMLCanvasElement | null {
+    const layer = this.layers.find((l) => l.id === layerId);
+    const inUse = this.usedTemps;
+    const source = layer && this.look(layer, null, masked);
+    this.usedTemps = inUse;
+    if (!source) return null;
+    const out = makeCanvas(this.w, this.h);
+    context(out).drawImage(source, 0, 0);
+    return out;
+  }
+
+  // Clear canvases the picture's size, kept between drawings: those from `usedTemps` on are free.
+  private temp(): CanvasRenderingContext2D {
+    const i = this.usedTemps++;
+    let c = this.temps[i];
+    if (!c || c.width !== this.w || c.height !== this.h) c = this.temps[i] = makeCanvas(this.w, this.h);
+    const ctx = c.getContext("2d")!;
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, this.w, this.h);
+    return ctx;
+  }
+
   private withPreview(layer: HTMLCanvasElement, p: Preview): HTMLCanvasElement {
-    if (p.mode === "replace") return p.buffer;
-    if (this.scratch.width !== this.w || this.scratch.height !== this.h) this.scratch = makeCanvas(this.w, this.h);
+    if (p.mode === "replace") return p.within ? this.mixed(layer, p.buffer, p.within) : p.buffer;
+    this.scratch = sized(this.scratch, this.w, this.h);
     const ctx = context(this.scratch);
     ctx.save();
     ctx.globalCompositeOperation = "copy";
     ctx.drawImage(layer, 0, 0);
     ctx.globalCompositeOperation = p.mode === "erase" ? "destination-out" : p.alphaLock ? "source-atop" : "source-over";
     ctx.globalAlpha = p.opacity;
-    ctx.drawImage(p.buffer, 0, 0);
+    ctx.drawImage(p.within ? inside(p.buffer, p.within, (this.inner = sized(this.inner, this.w, this.h))) : p.buffer, 0, 0);
+    ctx.restore();
+    return this.scratch;
+  }
+
+  // `changed` where the mask is, `layer` elsewhere, and in between where it is soft. Good until the next drawing.
+  mixed(layer: HTMLCanvasElement, changed: HTMLCanvasElement, mask: HTMLCanvasElement): HTMLCanvasElement {
+    this.scratch = sized(this.scratch, this.w, this.h);
+    const ctx = context(this.scratch);
+    ctx.save();
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(layer, 0, 0);
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.drawImage(mask, 0, 0);
+    // "lighter" adds the two parts up, so what both hold fully stays as it was.
+    ctx.globalCompositeOperation = "lighter";
+    ctx.drawImage(inside(changed, mask, (this.inner = sized(this.inner, this.w, this.h))), 0, 0);
     ctx.restore();
     return this.scratch;
   }
 
   // The color under a pixel: the visible picture, or one layer.
-  colorAt(x: number, y: number, layerId?: number): { color: string; alpha: number } | null {
+  // `around` averages the pixels that many away on each side too.
+  colorAt(x: number, y: number, layerId?: number, shows?: (layer: Layer) => boolean, around = 0): { color: string; alpha: number } | null {
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return null;
+    const side = around * 2 + 1;
     let data: Uint8ClampedArray;
     if (layerId !== undefined) {
       const c = this.pixels(layerId);
       if (!c) return null;
-      data = context(c).getImageData(x, y, 1, 1).data;
+      data = context(c).getImageData(x - around, y - around, side, side).data;
     } else {
-      const c = makeCanvas(1, 1);
+      const c = makeCanvas(side, side);
       const ctx = context(c);
-      ctx.translate(-x, -y);
-      this.composite(ctx as unknown as CanvasRenderingContext2D);
-      data = ctx.getImageData(0, 0, 1, 1).data;
+      ctx.translate(around - x, around - y);
+      this.composite(ctx, null, true, shows);
+      data = ctx.getImageData(0, 0, side, side).data;
     }
-    return { color: `#${[data[0], data[1], data[2]].map((v) => v.toString(16).padStart(2, "0")).join("")}`, alpha: data[3] / 255 };
+    const sum = [0, 0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      for (let k = 0; k < 3; k++) sum[k]! += data[i + k]! * data[i + 3]!;
+      sum[3]! += data[i + 3]!;
+    }
+    const alpha = sum[3]! / (side * side * 255);
+    return { color: `#${sum.slice(0, 3).map((v) => Math.round(sum[3] ? v / sum[3]! : 0).toString(16).padStart(2, "0")).join("")}`, alpha };
   }
 
   // Puts the stroke in `buffer` (its `dirty` part) on the layer and sends it. Returns undo and redo for it.
@@ -271,6 +404,26 @@ export class PaintDoc {
     await bakeLayer(this.api, layerId, hash, ids);
   }
 
+  // The content a layer's pixels are saved as, saving them first when something was painted since.
+  async savedPixels(layerId: number): Promise<string> {
+    const state = this.states.get(layerId);
+    if (!state) return "";
+    return state.applied.length ? this.upload(state.canvas) : state.base;
+  }
+
+  // Gives a layer all new pixels, shown at once, with what else changes about it. Returns what they are saved as.
+  async setPixels(layerId: number, pixels: HTMLCanvasElement, values: LayerValues = {}): Promise<string> {
+    const state = this.states.get(layerId);
+    if (state) state.canvas = pixels;
+    this.changed();
+    const hash = await this.upload(pixels);
+    const strokes = this.strokeIds(layerId);
+    if (state) Object.assign(state, { base: hash, applied: [] });
+    await bakeLayer(this.api, layerId, hash, strokes, values);
+    this.onEdit?.();
+    return hash;
+  }
+
   // A layer's pixels saved as a base image (a copy of a layer, merging layers).
   upload(c: HTMLCanvasElement) {
     return uploadPng(c, "layer.png", this.content);
@@ -280,7 +433,8 @@ export class PaintDoc {
   // canvas of the new size (cropped or extended).
   async resized(target: { w: number; h: number }, how: "resample" | "canvas", offset = { x: 0, y: 0 }) {
     await this.queue;
-    return Promise.all(this.layers.map(async (layer) => {
+    const scale = how === "resample" ? { x: target.w / this.w, y: target.h / this.h } : { x: 1, y: 1 };
+    return Promise.all([...this.layers, ...this.stored].filter((l) => l.kind !== "group").map(async (layer) => {
       const state = this.states.get(layer.id);
       const c = makeCanvas(target.w, target.h);
       const ctx = context(c);
@@ -288,9 +442,20 @@ export class PaintDoc {
         ctx.imageSmoothingEnabled = !this.file.pixelArt;
         ctx.imageSmoothingQuality = "high";
         if (how === "resample") ctx.drawImage(state.canvas, 0, 0, target.w, target.h);
-        else ctx.drawImage(state.canvas, offset.x, offset.y);
+        else {
+          // A mask shows what it masks in the new room around it.
+          if (layer.kind === "mask") {
+            ctx.fillRect(0, 0, target.w, target.h);
+            ctx.clearRect(offset.x, offset.y, state.canvas.width, state.canvas.height);
+          }
+          ctx.drawImage(state.canvas, offset.x, offset.y);
+        }
       }
-      return { id: layer.id, hash: await uploadPng(c, "layer.png", this.content) };
+      const object = parseObject(layer.object);
+      return {
+        id: layer.id, hash: await uploadPng(c, "layer.png", this.content),
+        ...(object ? { object: JSON.stringify(refitted(object, scale, how === "canvas" ? offset : { x: 0, y: 0 })) } : {}),
+      };
     }));
   }
 
@@ -359,7 +524,7 @@ export type ShapeKind = "line" | "rect" | "ellipse";
 
 // Draws a shape from `a` to `b` into a stroke buffer: filled and/or outlined, smooth, or in whole pixels.
 export function drawShape(ctx: CanvasRenderingContext2D, kind: ShapeKind, a: { x: number; y: number }, b: { x: number; y: number },
-  o: { color: string; fill: boolean; outline: boolean; width: number; pixel: boolean }): Region {
+  o: { color: string; fill: boolean; outline: boolean; width: number; pixel: boolean; corners?: number; outlineColor?: string }): Region {
   const x = Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   const w = Math.abs(b.x - a.x);
@@ -368,7 +533,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, kind: ShapeKind, a: { x
   const bounds = { x: x - pad, y: y - pad, w: w + pad * 2, h: h + pad * 2 };
   ctx.save();
   ctx.fillStyle = o.color;
-  ctx.strokeStyle = o.color;
+  ctx.strokeStyle = o.outlineColor ?? o.color;
   ctx.lineWidth = Math.max(1, o.width);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -383,7 +548,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, kind: ShapeKind, a: { x
     ctx.stroke();
   } else {
     const path = new Path2D();
-    if (kind === "rect") path.rect(x, y, w, h);
+    if (kind === "rect") path.roundRect(x, y, w, h, o.corners ?? 0);
     else path.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
     if (o.fill) ctx.fill(path);
     if (o.outline) {

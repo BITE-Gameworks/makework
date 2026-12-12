@@ -580,3 +580,215 @@ member with Manage plugins can upload a package, and one that replaced built-ins
 code on every device. Rejected: asking each member before every update. Rejected: copying each channel's
 rows into new declared tables (a migration of live data, and rows authored by others can't be inserted as them), and
 converting every built-in channel type (git and code depend on the desktop side, and the rest change rarely).
+
+## 0059 Core owns AI, and workspaces share it only through nodes
+
+AI was set up per plugin: the code plugin had its own provider, address and key, the agents plugin kept the
+workspace's server, and the bookmarks tagger read the agents plugin's setting, so one feature depended on another.
+Core now owns AI (`ai.md`): one provider that lists the models a member can use from all sources, set up in
+Settings > AI and Workspace settings > AI. Plugins pick a model by name (an agentic bot's, an image edit tool's) or
+ask for a role (`fast`, `smart`, `code`, `embed`, `vision`, `image`) mapped to a default model; core picks the source.
+Its workspace settings go in a core key and value table, one log version raise for all later core settings. This is the one
+exception to core and shell having no settings for what plugins use: AI is shared infrastructure like the account,
+and a setting per plugin would bring back the duplication. AI is off until a member turns on "Use AI features" on the
+device. A workspace never syncs an AI key, since the ledger reaches every member's device: a node holding the key
+passes requests on, and the ledger only records what it offers. Local models run in the AI Node, a separate
+download, because the computer with a graphics card is often not the one that stays on, and installing builds and
+models doesn't fit the hardened node service; it pairs its own way (0060). Rejected: AI settings per
+plugin (the current duplication); an AI plugin that others use (plugins don't depend on each other); keys in
+workspace settings (every member could read them); local models as a module of the node (above).
+
+## 0060 The AI Node pairs with a code for a token, over HTTP
+
+0059 planned for the AI Node to reuse the node's pairing (a signed room on the mesh). It pairs more simply: it shows
+a code, the app sends it over HTTP and gets a token, and the code changes. To the app and to nodes the AI Node is then
+an OpenAI-compatible server with a key, so the provider, spreading the work and nodes passing requests on need nothing
+new, and a node takes it with `makework-node ai add`. It is reached on the user's own computer or network, so the mesh
+would only add a connection step; the token is kept only as a hash, and wrong codes are limited to five a minute. The
+app on the same computer pairs without a code, from a file only its user can read. Rejected: the mesh pairing (a
+second way for every client to reach models, and nodes would need a mesh client for the AI Node); no pairing on the
+local network (anyone on a shared network could use the graphics card).
+
+## 0061 Agents use MCP servers the workspace lists, with a permission each
+
+Agents use MCP servers' tools as skills. The workspace keeps one list of servers, and a bot uses a server only with
+its permission `mcp:<name>`, so a member who manages bots decides which agent reaches which outside service, the same
+way as for channels. Keys are workspace credentials, so they are sealed to their holders and never synced in the clear.
+A local program is part of that list but runs only after the user of the computer that hosts the bot approved its
+command in a main-process dialog: otherwise a member who manages bots could run any command on another member's
+computer. Rejected: servers per bot (the same server set up again for every agent, keys included); local programs set
+up only on each device (members who manage bots could not see or grant them); MCP in core AI (tools are what agents
+do, not models).
+
+## 0062 Some bot permissions bring workspace permissions
+
+A bot's changes pass the same rules as a member's, so creating channels needed both its bot permission (Change
+channels and categories) and a role with Manage channels: the same thing set twice, in two places, and a bot that has
+the first and not the second fails without its card saying why. Now a bot permission can bring workspace permissions
+(`botPermissionGrants`): every member's app adds them to the bot's standing from its row in bots_bots, and only a
+member who holds them, or a leader that has them for its own helpers, may tick it. Older apps would refuse those
+bots' changes, so it is part of log version 14. Rejected: offering a role from the bot's card (still two concepts);
+dropping the bot permission for such actions (the setting would move to Roles, away from the bot).
+
+## 0063 A bot asked by a member works with only what both may do
+
+Bots act with their own permissions, so any member who could mention one could have it do what they can't: change
+channels, read channels hidden from them, or use the workspace's keys for the web and MCP servers. Now a task runs for
+the member who asked. Its changes must pass the workspace's rules as theirs too, checked by the host's ledger with the
+same policy, so every kind of change is covered without a list. Its reads are kept to their channels by the bot's API
+client, and outside tools need a new workspace permission, Use bots' outside tools. The check runs only on the host,
+not in the log: the host could make the bot do anything anyway, and older apps need nothing new. Rejected: a
+"members may use this" setting per MCP server and web (a setting per tool, and nothing for changes or reads); checking
+in every member's policy (the asker would have to be in the commit and trusted from the host, which proves nothing).
+
+
+## 0064 An account's devices sync private messages peer to peer
+
+Private messages lived only on the device that sent or picked them up: the user server deletes a waiting message once
+one device confirms it, so the account's other devices never saw it. Now the account's devices meet in a room of their
+own, found with keys only the account can make, and swap what the other is missing while two are online. Nothing new
+is kept on the user server and it needs no change. Rejected: the user server holding each message until every device
+confirmed it (it would have to know the account's devices, and messages would stay on it longer); both together (more
+to build for little gain while people mostly have their devices online at some point together).
+
+## 0065 Images through stable-diffusion.cpp's own server
+
+The AI Node makes images with stable-diffusion.cpp, running one `sd-server` for every image model and naming the
+model in each job, with the AI Node's own JSON route in front (`/v1/images/generations`). Like llama.cpp it is one
+program with no Python, and its server already has jobs with progress and stopping, recipes with each model family's
+defaults, LoRAs and masks. It makes no CUDA build for Linux, so Linux takes the Vulkan build, which ran well on an
+NVIDIA card. Rejected: one server per model as for text (it keeps one model loaded anyway, and switching is its own
+job); running `sd-cli` per image (loads the model every time); ComfyUI first (Python and a large install, kept for
+people who have it); sd-server's OpenAI route (uses its current model, so requests for two models would trip over
+each other).
+
+
+## 0066 Segment Anything with ONNX Runtime's WebAssembly, on the AI Node and on the device
+
+Masks from clicks and boxes in paint use Segment Anything 2.1 (tiny), like SwarmUI's editor. stable-diffusion.cpp
+has no Segment Anything (only YOLO boxes), so it runs on ONNX Runtime's web build, the same code (`core/segment.ts`)
+on an AI Node and in the app. The app's copy is downloaded only when asked for in Settings > AI, the graphics card's
+variant (fp16, WebGPU) when the browser has WebGPU, else the processor's (int8); the AI Node downloads its own the first
+time it's asked. Files come from pinned addresses (jsDelivr for ONNX Runtime, a fixed Hugging Face revision for the
+model) and are checked against SHA-256s in the code; the build leaves ONNX Runtime's 15 to 30 MB WebAssembly out
+(`vite.config.ts`). Rejected: `onnxruntime-node` on the AI Node (300 MB for every system, and a native module beside a
+one-file program); YOLO detectors (only `.pt` files exist, which need Python to convert, and boxes aren't what SwarmUI's
+tools do). On the AI Node, Node can't start ONNX Runtime's threads, so looking at a picture takes about eight seconds
+on one core; the masks after it take a tenth of a second.
+
+## 0067 Image models of several files: known companion files, shared
+
+FLUX.1, SD 3.5, Z-Image Turbo, MiniMax H3 Image and newer image models are a diffusion model plus text encoders and
+a VAE. stable-diffusion.cpp's recipes name the slots but not where the files come from, and Civitai lists these models
+in ComfyUI's packings, often without the other files. So the AI Node keeps a short list of families
+(`ainode/imageFamilies.ts`) with known files for the other slots, from open Hugging Face repos (not the makers' gated
+ones), checked against SHA-256s in the code, a few sizes each so the largest that fits on the card is taken. The
+diffusion model comes from Civitai or a Hugging Face GGUF repo whose `base_model` is the family's original. The other
+files are shared between models of a family and removed with the last one. Rejected: asking members to pick each
+file (they would need to know which text encoder goes with which model), and taking every recipe sd-server offers
+(each needs its own files found and checked; families are added one at a time).
+
+## 0068 Removing backgrounds with BiRefNet on the device's graphics card, and by color
+
+Image models make pictures with a background, and sprites and cut-outs need it gone without clicking around the
+subject. Paint removes it two ways: BiRefNet lite (MIT, pinned Hugging Face revision, checked SHA-256s), which finds
+the subject with soft edges, on this device's graphics card through ONNX Runtime's WebGPU build; and a color key that
+needs no model, which agents pair with a prompt for a flat green backdrop. BiRefNet doesn't run on ONNX Runtime's
+WebAssembly build at its 1024 by 1024 input: it needs more than the 4 GB that build can address (measured:
+`bad_alloc` at 4 GB, with the arena and memory patterns off too), so a device without WebGPU, and the AI Node, have
+only the color key. Rejected: ISNet (AGPL) and RMBG (non-commercial licence); Segment Anything with the whole picture
+as its box (rough edges, no hair); `onnxruntime-node` on the AI Node (as in 0066).
+
+## 0069 2D rigs live in their frame's props, and layers keep the pose they show
+
+A design frame becomes a 2D character rig with a tree of bones in `props.rig` (each bone's head, turn and length
+relative to its parent), and a layer inside it follows one bone through `props.bone` (`design/rig.ts`). A layer's
+saved box is always where it is shown: turning a bone moves the layers on it by as much as the bone moved, in the same
+change, so drawing, exporting and older apps need nothing new, and one undo step takes back the bone and its layers.
+The Bone tool sets bones up without moving layers; the Move tool poses them. Rejected: bones as `design_nodes` rows
+of a new kind (apps without it read unknown kinds as rectangles, and older members would draw them); a stored rest
+pose with layers transformed while drawn (every place that reads a layer's box, from hit tests to exports, would have
+to apply it). Meshes that bend (a later stage) need a bind pose of their own, stored with their mesh.
+
+## 0070 Rig animations show as an unsaved pose; meshes bend from their own bind pose
+
+A rigged frame's animations and parameters are part of its rig (`props.rig.animations`, `props.rig.params`). While a
+rig is animated, the editor shows the pose at the moment and slider values picked over the saved layers
+(`setPose` in `design/editor.ts`, `design/rigView.ts`): nothing is saved while scrubbing or playing, the saved layers
+stay the setup pose, and posing a bone sets keys in the animation, or in the parameter being edited, instead.
+Parameters add their pose at their value less their pose at their default, so several add up, and an animation can
+key them. A mesh (`props.mesh`, `design/mesh.ts`) stores its corners, two bone weights each and the bones' places when
+it was made, so it bends by how far each bone moved from there; it is drawn as one clipped copy of the picture per
+triangle, the same on the canvas and in exports. The Godot scene uses the saved pose as Godot's rest pose and bakes
+animations at their frame rate, so easing and parameters look the same there. Rejected: saving poses while
+scrubbing (every member would see them and the history would fill); a WebGL view for meshes (exports and older apps
+draw from SVG, which would then differ).
+
+Meshes keep where each corner is on the picture (`uv`) apart from where it sits (`points`), and scale with their
+layer's box. Moving corners and painting weights first rebind the mesh to the setup pose shown (its corners where
+they show, the bones' places now), so it looks the same and the change starts from what is on screen. Keys and
+parameters name layers by `props.rigKey`, given when first keyed and kept by copies, so a copied rig keeps its keys.
+Keying an animation stores the pose less what parameters add at that moment, since they add on top again. Rejected:
+rebinding on every rig edit (a mesh would then never bend from its first shape); naming layers by id (copies get new
+ids).
+
+## 0071 Animated WebP is put together from the browser's still WebP frames
+
+Animated exports default to animated WebP: much smaller than GIF, with full color and real transparency. Browsers can
+encode a still WebP (canvas `toBlob`) but not an animated one, so each frame is encoded as a still and its image
+chunks are put into an animated WebP container (`canvas/animatedWebp.ts`): no encoder is shipped. GIF and APNG stay
+for programs that can't read animated WebP. Rejected: a WebAssembly libwebp (a large download for one feature);
+GIF as the default (256 colors and one-bit transparency look poor for painted art).
+
+## 0072 Coding agents' long calls answer as still running and can be waited on
+
+The connector gives a tool call 90 seconds. A call still running then is answered as running and keeps going; the
+same call again (same tool, same arguments) waits for that run and gets its result, instead of starting it twice. A
+plain repeat of a finished call runs again. The agent stays shown in the channels it worked in for 20 seconds after
+its last call. Rejected: a longer limit (the agent's own client gives up first); ending the call at the limit (work
+such as painting hidden areas was then done twice).
+
+## 0073 Rig states are a group whose layers show one at a time
+
+Parts that change shape rather than move (mouths, eyes, hands) are a group marked as holding states (`props.states`):
+one of its layers shows, as its saved visibility says. Animations key a `state` track on the group (its layer's
+number from the bottom, always stepped) and parameter keys hold `states`, the nearest key's state showing. The pose
+sets the layers' visibility, so the canvas, exports and play mode need nothing new; Godot gets every state as a node
+with visibility tracks. Rejected: hiding parts by scaling bones to nothing (a bone per state, and blends show both);
+opacity keys per layer (two keys per switch, and blending fades states through each other).
+
+## 0074 Backgrounds are removed by shape without AI by default
+
+Connected areas of the backdrop's color are found from the picture's edges, and the subject's outline is kept as a
+distance field, which smooths, grows and shrinks cleanly (`paint/shape.ts`). It runs on every device at once, and
+generated pictures can be asked for on a backdrop that suits it. The cut-out model stays as a choice for photos with
+busy backgrounds, since it needs a large download and doesn't fit every graphics card. Rejected: the model as the
+default; keying by color alone (it leaves specks, and its edges can't be smoothed or moved by parts of a pixel).
+
+## 0075 The desktop app runs a workspace node itself, and nodes' data can be on another drive
+
+The app carries the node's program with its packages bundled and runs it like the AI Node, so a workspace gets a node
+without a download or a terminal. A node's folder on another drive is marked with a file, and only a readable marker
+counts as connected: a mount point left empty looks like a new folder, and a node started there would get a new key and
+lose its workspaces. Rejected: going on in the home folder while the drive is away (two nodes with one history); asking
+the system which drives are mounted (different on every system, and a hung network drive still counts as mounted).
+
+## 0076 A task board is connected to a channel, not to git
+
+Boards keep the id of a connected channel, and any channel type can offer things to mention from its channels
+(`mentions`). Git offers its imported commits. A mention is an ordinary link in a comment, so it works wherever links
+do. Agents read where a board's work is done in the answers of the task skills, in words the connected type gives.
+Rejected: task skills that know git's tables; a list of commits of its own on each task (links already do it).
+
+## 0077 Files changed in the readable folder are taken back by what differs
+
+Sheets (`.csv`), objects (`.json5`), diagrams (the page's `.json`) and pictures are read back like docs and designs.
+The app compares the file with what it would write now and changes only what differs, so formulas, styles and what
+the file doesn't show stay. Rows added to or taken out of a `.csv` in one place move the sheet's rows, and formulas
+with them. A file whose data changed in the app too isn't taken, and the notice says so: without the version both
+came from there is nothing to merge with. A picture then becomes one of its own, like a docs page. Things missing from a
+file are deleted only after someone confirms it, as for deleted files. An objects file with a mistake is refused as a
+whole, with the place of the mistake, because one taken by half couldn't be saved again after fixing it. An edited
+picture replaces the pixels of a single plain layer; over several it becomes a new layer and the others are hidden.
+Rejected: keeping the last written text of every file to merge with (a second copy of every channel); splitting an
+edited picture over its layers (a flattened picture doesn't say which layer a pixel belongs to).

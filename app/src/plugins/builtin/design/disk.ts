@@ -5,6 +5,7 @@
 import { mimeOfName, withExtension } from "../../../core/fileNames";
 import { decodeEmoji } from "../../../markdown/emoji";
 import type { JsonRow } from "../../../system/data";
+import { stableJson } from "../../diskKit";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
 import { addNodes, removeNodes, updateNodes } from "./data";
 import { exportsFolder, savedFiles } from "./savedExports";
@@ -171,10 +172,6 @@ function readLayer(node: DesignNode, layer: Record<string, unknown>, parentId: n
   const defaults = defaultProps(node.kind);
   const props = { ...defaults, svg: node.props.svg } as Props & Record<string, unknown>;
   for (const field of Object.keys(defaults)) if (field !== "svg" && layer[field] !== undefined) props[field] = layer[field];
-  if (stable(props) !== stable(node.props)) change.props = props;
+  if (stableJson(props) !== stableJson(node.props)) change.props = props;
   return change;
 }
-
-// JSON with sorted keys, so the same value compares equal whatever order its keys were written in.
-const stable = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) =>
-  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);

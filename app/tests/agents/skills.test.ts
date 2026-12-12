@@ -18,7 +18,7 @@ vi.mock("../../src/core/files", () => ({
   prepareUpload: async (file: File) => ({ file, url: `mwc:${(file.size % 16).toString(16).repeat(64)}`, existed: false }),
 }));
 
-const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
+const env = { ai: {}, imageSide: 512 };
 
 function setup() {
   const backend = new MockBackend({ userId: 7 });

@@ -1,0 +1,5 @@
+# The same line endings on every system: the build matches and signs file contents, also on Windows.
+* text=auto eol=lf
+# Windows's command prompt needs its own.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import type { Plugin } from "vite";
-import { weriftConsent } from "./vite.werift";
-import { builtinPackages } from "./vite.packages";
+import { weriftConsent } from "./vite.werift.ts";
+import { builtinPackages } from "./vite.packages.ts";
 
 // Plain .ts modules hold app state and start timers, listeners and subscriptions. Hot-swapping one leaves
 // the old copy running next to the new one, so changes to them reload the page instead.
@@ -47,12 +47,25 @@ function appContentSecurityPolicy(): Plugin {
   };
 }
 
+// ONNX Runtime names its WebAssembly beside itself, which would copy 15 to 30 MB files into the build. The app
+// downloads them when asked (core/ai/segment.ts) and hands ONNX Runtime the bytes, so the name is never fetched.
+function ortWasmByBytes(): Plugin {
+  return {
+    name: "makework-ort-wasm-by-bytes",
+    enforce: "pre",
+    transform: (code, id) => (id.includes("onnxruntime-web/dist/")
+      ? code.replaceAll(/new URL\("(ort-wasm-simd-threaded[a-z.]*\.wasm)",import\.meta\.url\)/g, 'new URL("$1","https://unused.invalid/")')
+      : null),
+  };
+}
+
 // https://vite.dev/config/
 const define = { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version) };
 
 export default defineConfig(() => ({
   plugins: [solid(), reloadStateModules(), appContentSecurityPolicy(), weriftConsent({ mustApply: false }), builtinPackages(define)],
   define,
+  worker: { format: "es" as const, plugins: () => [ortWasmByBytes()] },
   // y-monaco still names Monaco's pre-0.57 ESM path; Monaco 0.57's export map exposes the same module here.
   resolve: { alias: { "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api" } },
   // ffmpeg.wasm starts its worker from its own file; pre-bundled, that file isn't there in dev.

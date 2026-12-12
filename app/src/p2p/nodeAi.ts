@@ -1,0 +1,78 @@
+// AI that a workspace's nodes offer its members (docs/ai.md): the node holds the keys and servers, members ask it for a
+// model's answer over the mesh. The node's side is node/ai.ts; a member's is core/ai.
+import type { ImageGenRequest, ImageModelInfo, ImageProgress, ImageUpscaleRequest } from "../core/imageGen";
+import type { LlmMessage, LlmReply } from "../core/llm";
+
+export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop", progress: "ai-progress" } as const;
+
+// `busy`: requests the node has running or waiting for that model, for spreading the work. `vision` and `context`:
+// whether it takes pictures and its context size, when the node knows.
+// `images`: image models and LoRAs, from nodes that offer them.
+export type AiModelsReply = { models: { id: string; busy: number; vision?: boolean; context?: number | null }[]; images?: (ImageModelInfo & { busy: number })[] };
+// `id`: the asker's name for the request, for stopping it (`ai-stop`).
+export type AiRunRequest = { id?: string } & (
+  | { kind: "chat"; model: string; messages: LlmMessage[]; schema?: Record<string, unknown>; maxTokens?: number; temperature?: number }
+  | { kind: "embed"; model: string; texts: string[] }
+  | { kind: "image"; request: ImageGenRequest }
+  | { kind: "upscale"; request: ImageUpscaleRequest });
+export type AiStopRequest = { id: string };
+// How far the image request `id` is; null when the node doesn't know.
+export type AiProgressRequest = { id: string };
+export type AiProgressReply = ImageProgress | null;
+export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[] } | { ok: false; error: string };
+
+export const aiModelsTimeoutMs = 5_000;
+export const aiStopTimeoutMs = 5_000;
+// A long answer from a slow model can take minutes.
+export const aiRunTimeoutMs = 10 * 60_000;
+export const aiRequestMaxChars = 8 * 1024 * 1024;
+const maxMessages = 400;
+const maxTexts = 256;
+const maxImages = 8;
+const maxImageSide = 4096;
+
+// A request as it arrives from a peer, or why it can't be taken.
+export function checkAiRequest(request: unknown): AiRunRequest | string {
+  const r = request as (Partial<AiRunRequest> & { model?: unknown }) | null;
+  if (!r) return "Name a model.";
+  if (JSON.stringify(r).length > aiRequestMaxChars) return "The request is too large.";
+  if (r.id !== undefined && (typeof r.id !== "string" || r.id.length > 64)) return "The request's id is not valid.";
+  if (r.kind === "image") return checkImageRequest((r as { request?: unknown }).request) ?? (r as AiRunRequest);
+  if (r.kind === "upscale") {
+    const u = (r as { request?: Partial<ImageUpscaleRequest> }).request;
+    if (!u || typeof u.model !== "string" || !u.model.trim()) return "Name an upscaler.";
+    if (typeof u.image !== "string" || !u.image.startsWith("data:image/")) return "Give the picture to upscale.";
+    return r as AiRunRequest;
+  }
+  if (typeof r.model !== "string" || !r.model.trim()) return "Name a model.";
+  if (r.kind === "chat") {
+    const messages = (r as { messages?: unknown }).messages;
+    if (!Array.isArray(messages) || !messages.length || messages.length > maxMessages) return "The request has no messages, or too many.";
+    if (!messages.every((m) => m && ["system", "user", "assistant"].includes(m.role) && (typeof m.content === "string" || Array.isArray(m.content))))
+      return "A message is not valid.";
+    return r as AiRunRequest;
+  }
+  if (r.kind === "embed") {
+    const texts = (r as { texts?: unknown }).texts;
+    if (!Array.isArray(texts) || !texts.length || texts.length > maxTexts || !texts.every((t) => typeof t === "string")) return "The texts are not valid.";
+    return r as AiRunRequest;
+  }
+  return "Unknown kind of request.";
+}
+
+const side = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 64 && value <= maxImageSide;
+const optional = (value: unknown, type: "number" | "string") => value === undefined || value === null || typeof value === type;
+
+function checkImageRequest(request: unknown): string | null {
+  const r = request as Partial<ImageGenRequest> | null;
+  if (!r || typeof r.model !== "string" || !r.model.trim()) return "Name a model.";
+  if (typeof r.prompt !== "string" || !r.prompt.trim()) return "Say what the image shows.";
+  if (!side(r.width) || !side(r.height)) return "The size is not valid.";
+  if (r.count !== undefined && (!Number.isInteger(r.count) || r.count < 1 || r.count > maxImages)) return "Ask for 1 to 8 images.";
+  for (const key of ["seed", "steps", "cfgScale", "clipSkip", "strength"] as const) if (!optional(r[key], "number")) return `${key} is not a number.`;
+  for (const key of ["negativePrompt", "sampler", "image", "mask"] as const) if (!optional(r[key], "string")) return `${key} is not text.`;
+  if (r.loras !== undefined && (!Array.isArray(r.loras) || !r.loras.every((l) => l && typeof l.model === "string" && typeof l.weight === "number")))
+    return "The LoRAs are not valid.";
+  return null;
+}
+

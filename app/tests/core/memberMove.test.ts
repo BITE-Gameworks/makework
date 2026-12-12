@@ -28,7 +28,7 @@ type Member = Awaited<ReturnType<typeof member>>;
 
 async function sync(...all: Member[]) {
   for (const from of all) await from.ledger.flush();
-  for (const from of all) for (const to of all) if (from !== to) await to.ledger.receive(from.ledger.missing(to.ledger.vector()));
+  for (const from of all) for (const to of all) if (from !== to) await to.ledger.receive((await from.ledger.missing(to.ledger.vector())));
 }
 
 

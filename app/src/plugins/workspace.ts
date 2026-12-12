@@ -125,6 +125,9 @@ async function takeSignedBuiltIns(workspaceId: string): Promise<void> {
 
 async function updateBuiltIns(workspaceId: string): Promise<void> {
   try {
+    // A device that hasn't caught up would see old versions and update what another device already did.
+    const sync = await import("../core/serverless");
+    if (sync.isServerless(workspaceId) && !(await sync.whenCaughtUp(workspaceId))) return;
     const channels = workspaceApi(workspaceId).plugin("channels");
     const [rows, states, used] = await Promise.all([
       channels.read("channels_plugins"), channels.read("channels_plugin_state"), channels.read("channels_channels"),

@@ -12,15 +12,17 @@ const empty: RoleTables = { roles: [], members: [], bans: [], mutes: [] };
 export async function loadRoles(workspaceId: string, api: ApiClient, owner: () => number | null): Promise<void> {
   const ext = api.plugin("roles");
   const people = api.plugin("members");
+  const bots = api.plugin("bots");
   const load = async () => {
     try {
-      const [roles, members, bans, mutes, invites, joins, promotions] = await Promise.all([
+      const [roles, members, bans, mutes, invites, joins, promotions, botRows] = await Promise.all([
         ext.read("roles_roles"), ext.read("roles_members"), ext.read("roles_bans"), ext.read("roles_mutes"),
         people.read("members_invites"), people.read("members_invite_joins"), people.read("members_promotions"),
+        bots.read("bots_bots").catch(() => []),
       ]);
       const found: Record<string, Row[]> = { members_invites: invites, members_invite_joins: joins, members_promotions: promotions };
       const guests = guestsFrom((_, table) => found[table] ?? []);
-      const withThem = withGuests({ roles, members, bans, mutes }, guests);
+      const withThem = withGuests({ roles, members, bans, mutes, bots: botRows }, guests);
       setTables(workspaceId, reconcile({ ...withThem, guests: undefined, owner: owner() }, { key: "id" }));
       guestTimes.set(workspaceId, guests);
     } catch (e) {
@@ -31,6 +33,7 @@ export async function loadRoles(workspaceId: string, api: ApiClient, owner: () =
   };
   ext.onEvent(() => void load());
   people.onEvent((e) => ["members_invites", "members_invite_joins", "members_promotions"].includes(e.table) && void load());
+  bots.onEvent((e) => e.table === "bots_bots" && void load());
   await load();
 }
 

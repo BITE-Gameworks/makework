@@ -1,0 +1,484 @@
+# AI
+
+MakeWork has one AI provider in core that every plugin uses, AI settings for users and workspaces, nodes that share
+AI with a workspace, and the AI Node: a separate program that installs and runs local models on a computer with a
+graphics card. Decision 0059 has the reasons.
+
+## Where it stands
+
+Step 1 of the order of work below is built: the **Use AI features** setting, `core/ai/` with OpenAI-compatible and
+Claude sources, models and roles, Settings > AI, Workspace settings > AI (`workspace_settings`, log version 14), and
+the agents, bookmarks and code plugins on it (bookmarks' tags and summaries through `ChannelContext.ai`, as packages
+can't import app code; bots in packages use `BotContext.aiJson`). A bot's model is a model name in its settings; it runs with
+the AI of the device that hosts it. The code plugin's old server, provider and key become one of the device's
+sources the first time the app starts. The agents' old workspace server address (`bots_defaults.server`) and
+per-bot addresses are not carried over: add them as a source in Settings > AI or Workspace settings > AI.
+
+Step 2 is built too: nodes that offer AI (below). So is step 3, the AI Node for text: `npm run build:ainode`, then
+`npm run pack:ainode -- --os linux|darwin|win --arch x64|arm64` packs it with Node.js into `dist-ainode-pack/`
+(`resources/ainode/` has its launchers and README); `build:web` builds it too, for the desktop app. Tried end to end
+on Linux with CUDA: the app runs its own AI Node, installs llama.cpp, downloads models, and agents answer through it.
+The release workflow packs it for Linux, macOS and Windows (x64), starts each pack on its system and puts them in the
+release; the download page links them. Not tried: Metal builds, running models on Windows and macOS, and an AI Node on
+another computer over `--lan`.
+
+Step 3 also has its table of model families' sampling settings and offers Ollama and LM Studio through the AI Node
+(both below).
+
+Step 4 has begun: the AI Node installs stable-diffusion.cpp, downloads checkpoints and LoRAs from Civitai and makes
+images through `/v1/images/generations` (Image models, below). Tried on Linux with Vulkan on an NVIDIA card. The app
+asks for images through `aiImage` with the Images role, also from nodes (above), and Use AI features has a switch for
+each kind of AI. Paint projects make and change pictures with it (the Generate panel and the Mask tool,
+`docs/glossary.md`), and upscale them into new pictures. The AI Node's page installs stable-diffusion.cpp and finds
+image models on Civitai (Get models). Masks can come from clicks and boxes (Segment Anything, below). The Image-bot
+makes pictures from messages (below).
+
+## Turning AI on
+
+Settings > Application gets **Use AI features (large language models, Stable Diffusion and the like)**, off by
+default and set per device like the rest of that page. While it is off:
+
+- the AI category is not shown in Settings or in Workspace settings;
+- `core/ai` reports no AI, so plugins hide their AI parts (code suggestions, bookmark tags, agentic bot types) and
+  this device runs no AI work;
+- no AI Node is looked for and none is announced to this device.
+
+Under it, two more switches, both on by default, turn each kind of AI on and off (`aiOn(kind)` in `core/ai`):
+**Language models** (agentic bots, code suggestions, bookmark tags and summaries) and **Image generation** (paint
+channels and image bots). A kind that is off works as if AI were off for it: its features are hidden, its roles are
+not shown in Settings > AI, bot types that need it (`BotType.ai`) are not offered for new bots, and `core/ai` refuses
+its requests.
+
+Turning AI on changes nothing else: AI still needs a source (below) before anything uses it.
+
+## The provider (`core/ai/`)
+
+Plugins ask core for models, never for a server:
+
+```ts
+aiModelNames(workspaceId?)                         // text models this member can use now
+aiComplete(target, messages, options) / aiJson(...) // a chat answer
+aiEmbed(target, texts)
+aiImageModels(workspaceId?)                        // image checkpoints and LoRAs, with base model and family
+aiImage(target, { prompt, width, height, image?, mask?, strength?, loras?, ... }, signal?)  // PNG data URLs
+```
+
+Image models come from AI Nodes (`core/imageGen.ts` speaks their image routes) and from nodes that offer an AI Node's.
+`aiImage` sends the request to a source that has the checkpoint and every LoRA asked for, with the fewest images
+waiting. Without a picked model it takes the Images role's, else the first checkpoint offered.
+
+**Models** come from every source the member can use (their own and the workspace's), each with what it can do:
+kind, sees pictures, edits pictures, context size, which sources offer it and whether one has it loaded. A plugin
+lets people pick: an agentic bot chooses its model, the paint app's image edit has its own model picker, and so on.
+The plugin keeps that choice in its own settings, by model name only, never a source or address.
+
+**Roles** (`fast`, `smart`, `code`, `embed`, `vision` for language models, `image` for image generation) are defaults for when nobody picked: AI settings map
+each role to a model once, and a plugin that asks without a model gives a role. A picked model that no source offers
+any more falls back to the role, with a notice in the plugin. With no role's model set either, the first source that
+answers takes the request, with its first model that isn't for embeddings; sources that don't answer are passed over.
+
+**Adapters** speak to the sources:
+
+- OpenAI-compatible: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI (today's `core/llm.ts`).
+- Anthropic: Claude through the Messages API (moved out of the code plugin).
+- Image: the AI Node's image API (below).
+
+`core/llm.ts` becomes the OpenAI-compatible adapter. The code plugin's and bookmarks' settings for servers go away,
+and `bots_defaults.server` moves into the workspace's AI settings.
+
+## Settings
+
+**Settings > AI** (the user's own):
+
+- Sources: AI Nodes paired with this device, any OpenAI-compatible address, OpenAI, Anthropic. Keys stay on this
+  device in its secret store. An AI Node's card leads to its page with **Models and hardware**.
+- **Check** lists what a source offers, grouped (language models, and for an AI Node its image models, LoRAs and
+  upscalers), and the card keeps the result while the app runs. AI Nodes and servers that need no key are checked
+  once by themselves when the page opens.
+- Roles: which model each role uses when a plugin has no model picked. Without a Smart model agents and bots can't
+  work, so the field says so and offers the first model the sources list.
+- Per workspace: **My own**, **The workspace's**, or **The workspace's, then my own**.
+
+**Workspace settings > AI**:
+
+- Which nodes offer AI, and the models they offer.
+- Who may use the workspace's AI (a role permission) and limits per member.
+- The roles' default models for members who use the workspace's AI.
+
+**Workspaces never sync keys.** Everything in workspace settings reaches every member's device through the ledger,
+so a shared OpenAI or Anthropic key is held by a node, which passes members' requests on. The ledger only records
+that the node offers these models. Limits and usage are counted on that node.
+
+## Spreading the work
+
+A request names a model (picked, or through its role). When several sources offer it, the request goes to, in order:
+
+1. a source that has it loaded already (loading a large model takes far longer than waiting in a queue);
+2. the one with the shortest queue (sources report free slots and waiting requests);
+3. the one with the lowest round trip (the mesh already measures it).
+
+A source that fails is skipped for a while, as `core/llm.ts` does for slot counts now.
+
+## Nodes that offer AI
+
+A workspace node (`docs/nodes.md`) offers the models of the sources in its `node.json` (`makework-node ai add`): a cloud
+provider whose key it holds, or a server on its computer or network, such as llama.cpp now and an AI Node later. It
+offers them in every workspace it hosts. Members reach it over the mesh like any node service (`ai-models` and
+`ai-run` in `p2p/nodeAi.ts`, answered by `node/ai.ts`), which is also how the web app will get AI from an AI Node: a
+browser can't look for services on the network and is increasingly kept from calling `localhost`.
+
+- **Who may use it:** members whose role has **Use nodes' AI**. It is off for everyone until given, also in
+  workspaces without an @everyone role, since it spends the node owner's money or hardware. Others see no models on
+  the node. The node checks the asking peer's proven member (`sync.userOf`) and its standing in the ledger.
+- **Limits:** Workspace settings > AI sets tokens per member per day (`ai.dailyTokens`, UTC days). The node counts
+  each member's read and written tokens per workspace in `ai-usage.json` and refuses past the limit. An image counts
+  as 1,000 tokens.
+- **Images:** a node offers the image models of its sources that are AI Nodes (`images` in its `ai-models` answer,
+  `kind: "image"` requests in `ai-run`).
+- **Spreading the work:** a node's model list says how many requests wait for each model. A member's app adds the
+  ones it sent and picks the node with the fewest, next to its own and the workspace's servers.
+- **Nothing leaves the node but answers:** keys stay in `node.json`, and a source's address is replaced by its name in
+  errors sent to members.
+- **Stopping:** a request a member stops (`ai-stop`), or one from a member who disconnects, is stopped on the node
+  too, waiting or running, and counts no tokens.
+
+## AI Node
+
+A separate program from the MakeWork node: the computer with a graphics card is often not the one that stays on, and
+the AI Node downloads gigabytes, picks a build per graphics card and runs other programs, which the hardened node
+service doesn't. Code in `app/src/ainode/`; its data in `~/.makework-ai` (`--data`, or `MAKEWORK_AI_DATA`). Models are
+kept under `models/` there, next to `llama.cpp/` and `sd.cpp/`: language models in `models/text`, image models in
+`models/image`, Segment Anything in `models/segment` (`ainode/layout.ts`; folders of earlier versions are moved there
+when it starts). The AI Node's page opens that folder in the desktop app when the AI Node runs on this computer.
+
+| Command | Does |
+|---|---|
+| `start [--port 41434] [--lan \| --no-lan] [--name NAME]` | Runs it and prints the pairing code. Options are kept. |
+| `code [--new]` | Prints the pairing code. |
+| `token <name>` | Pairs a node or another program by hand and prints its token. |
+| `devices`, `forget <name>` | The paired devices; unpairing one stops its token at once. |
+| `hardware` | What it found to run models on. |
+
+**Run AI on this computer** (Settings > AI, desktop app) runs the same program inside the app instead: on the app's
+own Node.js (Electron as Node), from `dist-ainode/` beside the app's archive, while the app runs (hidden in the tray
+too) and while Use AI features is on. It uses the same data folder as the separate download, so both see the same
+models; when one started by hand already runs, the app uses that one and starts none. Once it runs it is added as one
+of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
+**Keep it on** below it puts the models on another drive, which may be disconnected (nodes.md, From the desktop app).
+
+**The app's graphics memory** (under it) leaves the card to models from the next start (`electron/background.js`). Its
+long explanation sits behind the "?" next to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show
+all the time); the line under it says only what the choice picked does.
+**None** draws without the graphics card; on an NVIDIA card under Wayland the app otherwise holds about 300 MiB at 4K,
+a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile budget flickered). On Wayland the
+frameless window never appears without the card, so the app starts again through XWayland (`--ozone-platform=x11`,
+`app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a screen in HDR mode (KWin treats
+XWayland windows differently), which the setting says. **Restart now** (`app:restart`, also under the Graphics choice)
+quits as usual and starts again (`dev.js`: exit code 76). **Automatic**, the default, is None while the app runs its own
+AI Node.
+
+To the app and to nodes it is an OpenAI-compatible server at its address, with a token as the key: everything
+else (spreading the work, roles, nodes passing it on) works as for any source. Its own routes under `/api/` manage
+it, with the same token.
+
+### Being found and pairing
+
+- **Same computer**: on start it writes `local.json` with its port and a token for this computer, readable only by
+  its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code.
+- **Same network**: with `--lan` it listens on every network and answers mDNS questions for `_makework-ai._tcp`.
+  **Find on the network** in Settings > AI lists those that answer. Without `--lan` it listens on localhost only.
+- **Pairing**: the app sends the code the AI Node shows and gets a token; the code then changes, so each works once.
+  In Settings > AI the address and code fields open from **Add an AI Node on another computer**; the steps to start
+  one sit folded under them.
+  After five wrong codes in a minute it takes none until the minute is over. The AI Node keeps only tokens' hashes.
+- **A workspace**: a node offers it to members like any source, with a token from `makework-ai token <name>`:
+  `makework-node ai add gpu-box --kind openai --url http://gpu-box:41434 --key-env TOKEN`. Members can't reach a
+  member's own AI Node: keys are never shared through a workspace (decision 0059).
+
+The desktop app's page is a secure origin, and Chromium blocks plain http from it to anything but localhost. Requests
+to servers on the local network (private, link-local and `.local` addresses) go through the desktop app instead
+(`core/localFetch.ts`, `electron/aiNode.js`); this also reaches llama.cpp servers on the network. The web app reaches
+only localhost.
+
+Pairing is simpler than the node's (a signed room on the mesh; decision 0060): the AI Node is reached over plain
+HTTP on a network the user is on, and a token fits every OpenAI-compatible client, nodes included.
+
+### Hardware
+
+At start and on **Check again** it reads the graphics cards (NVIDIA through `nvidia-smi`, AMD and Intel on Linux from
+the kernel, others on Windows from the system), RAM, CPU features and free disk. For each quantization of a model it
+shows **fits on the graphics card**, **runs partly on the CPU (slower)** or **too large**: the file plus the KV cache
+for the context, against the graphics memory free now (the desktop and running models take some) and then RAM. The
+model's layer count and attention sizes come from the GGUF file's header, read from Hugging Face with range requests
+(a few MB of a file of many GB), which also counts sliding-window layers (Gemma 3 and the like) correctly.
+
+**Graphics memory** on the AI Node's page lists the programs holding it (NVIDIA only, from `nvidia-smi -q -x`, a
+program's processes together): the desktop, browsers and the app itself take some, and turning off a program's
+hardware acceleration frees its share. Three controls manage it:
+
+- **Plan models for** a number of GB: fits, recommendations, the default context and the layers put on the card use
+  that amount (less what running models take) instead of what's free when a model starts. Higher, for when other
+  programs will be closed; lower, to leave the rest to them. Empty means what's free.
+- **Stop models** after 5 to 60 minutes unused (15 by default, or never), freeing their memory. `/v1/models` lists stopped models too, and a
+  request for one starts it and waits until it's loaded. Its `/props` answers with its context size before it runs.
+- **Stop all models**.
+
+### Text models
+
+Its own page (**Models and hardware** on its card in Settings > AI) has three columns, stacked when the window is
+narrow: the computer (with its graphics memory settings) and llama.cpp; its models; and models to get, picked by
+kind (chat, sees pictures, embeddings) and source (Hugging Face for now), with the sources' tokens under **Search settings**.
+
+**Install** on that page takes the newest stable llama.cpp version (its builds are numbered prereleases; a stable
+version names its build in `nightly-tag.txt`) in the build for the hardware: CUDA when the NVIDIA driver supports it
+(13.5 builds need a driver for 13.5; older drivers get 12.x), Vulkan for other graphics cards, Metal on Apple silicon,
+else the CPU build. CUDA builds come with the CUDA runtime's libraries, a second archive unpacked beside them. A
+`llama-server` on the PATH is used until one is installed. **Remove** deletes the installed one and stops running
+models; the models stay.
+
+**Recommended** models come from the most downloaded GGUF repos of llama.cpp's own conversions (ggml-org), the
+makers (Qwen, Google, Mistral) and unsloth, one per model however many conversions it has. Each gets the best
+quantization that fits on the graphics card (up to Q8_0; 1- and 2-bit ones and full precision never), else a 4-bit
+one that runs partly on the CPU. The list is the largest that fit on the card, three popular ones that run partly on
+the CPU and two embedding models, worked out again every few hours. Search results get the same pick and fit. Both
+size models from the file list alone, with the cache at an 8k context taken as 15% of the file, so they are estimates;
+opening a model reads its GGUF header for exact ones. Files beside a model that aren't one (importance matrices and
+speculative-decoding drafts such as `mtp-`, `eagle3-` or `dflash-`, which carry the model's name behind a prefix) are
+left out of its choices.
+
+From the app: search GGUF models on Hugging Face (speech and image models llama.cpp can't run are left out), open one
+to see its quantizations with size, context and fit, and download one with progress; a download that stops carries
+on from where it was. Models in parts and the vision projector (`mmproj`) come along. A Hugging Face token (kept on
+the AI Node) opens gated models. Each model runs as its own `llama-server` on localhost with:
+
+- the chat template inside the GGUF (`--jinja`), the vision projector when there is one;
+- sampling settings, each from the first that has it: the model's `generation_config.json` (or its base model's),
+  its GGUF header (`general.sampling.*`, which llama.cpp's converter fills from that file), then its family in our
+  own table (`ainode/families.ts`: Qwen3 to Qwen4, Gemma 3 and 4, DeepSeek V4, Mistral Small 4, from the makers'
+  Hugging Face cards, thinking mode where there is one), found by its repository or the name in its GGUF header.
+  Families whose cards give none (gpt-oss, Qwen3 Coder) get none from the table. Models already downloaded get the
+  table's settings the next time they start;
+- 32k or 16k context, the larger when it fits on the graphics card, never under 16k when the model takes that much
+  (agents send their instructions and tools with every request, several thousand tokens: a smaller card puts fewer
+  layers on it instead); changed per model;
+- the cache at 8 bits instead of 16, about half the memory (keys and values with CUDA and Metal, which have flash
+  attention; keys only elsewhere);
+- as many layers on the graphics card as fit;
+- embedding models (by their Hugging Face task, or "embed" in the name) with `--embeddings`.
+
+Models start from its page, with the AI Node when **Start with the AI Node** is on, or when a request asks for one. A request a client stops (it
+closes the connection) stops on the model's server too.
+
+### Other servers
+
+When Ollama (its port from `OLLAMA_HOST`, else 11434) or LM Studio (port 1234) runs on the AI Node's computer, the AI
+Node offers their models too, as `ollama/<model>` and `lmstudio/<model>` in `/v1/models` (`ainode/others.ts`, looked
+at again every 15 seconds). Requests for them go to that server with the model's own name, so paired devices and nodes
+reach them with the AI Node's token and nothing else to set up. Its page lists them, each with its models. They are
+run and set up in their own app: context size included (Ollama's default is small for agents).
+
+### Image models
+
+stable-diffusion.cpp (decision 0065): one program with no Python, like llama.cpp, and despite its name it runs more
+than Stable Diffusion (SD 1.x, 2.x, XL and 3.5, Flux, Qwen Image, Z-Image, the Wan video models and others). ComfyUI
+may come later for people who have it installed, through its API.
+
+**Install** (`ainode/sdcpp.ts`) takes its newest release in the build for the hardware: CUDA on Windows with an NVIDIA
+card (with the CUDA runtime's archive beside it), Metal on Apple silicon, Vulkan for other graphics cards (it makes no
+CUDA build for Linux; Vulkan on an NVIDIA card makes a 512 by 512 SD 1.5 image in about 10 seconds on an RTX 3070
+Ti), else the CPU build. Its releases are zip files: Linux's are unpacked in memory (GNU tar can't read zip), others
+with `tar`.
+
+One `sd-server` runs for every image model, started by the first request and stopped when unused like text models.
+It loads the model each job names (a recipe and its files, inside `<data>/models/image`) and keeps it until another is
+asked for. Its recipes bring each model family's defaults (size, sampler, steps, CFG).
+
+Image models are kept in `images` in `ai-node.json`: checkpoints in `models/image/checkpoints`, LoRAs in `models/image/loras`.
+They are downloaded from Civitai by model version (`POST /api/images` with `versionId`, or `link`: a Civitai link,
+whose model alone means its newest version), safetensors files only (pickled ones can run
+code when loaded), checked against Civitai's SHA-256. Each keeps its base model, trigger words, rating and license
+terms. SD 1.x, 2.x and SDXL (with Pony, Illustrious and NoobAI) run from one file. From Hugging Face they come as a
+checkpoint in one safetensors file at the top of a repo, or a GGUF (`POST /api/images` with `repo` and `choice`, the
+file or quantization); the family is the repo's own or its `base_model`'s (`ainode/imageFamilies.ts`, `oneFile`),
+else its `stable-diffusion-xl` tag. Repos only in diffusers' folders, ControlNets and LoRAs are listed as not running.
+
+Others take several files: a diffusion model with text encoders and a VAE, each in a slot of its stable-diffusion.cpp
+recipe (`ainode/imageFamilies.ts`): FLUX.1 dev and schnell, FLUX.2 Klein 4B and 9B, Chroma, SD 3.5 Large and Medium,
+Z-Image and Z-Image Turbo, Qwen-Image (with 2.1), Qwen Image Edit and MiniMax H3 Image. Civitai files some of these
+under one base (Qwen Image Edit under "Qwen"), so a family can also be told by the model's name (`named`). Edit models
+take the picture to change as a reference image (`ref_images`) and change it by the prompt, in place of starting from
+it with `strength`. The diffusion model comes from Civitai (a GGUF, or safetensors in 32, 16 or 8 bits: NF4, int8 and int4
+packings don't load) or from a Hugging Face repo of GGUFs that names the original as its base model (SD 3.5
+from Civitai only, its slot taking a whole checkpoint). The other files
+are known ones from Hugging Face, checked against SHA-256s in the code: the largest that fits on the graphics card of
+each slot's choices, downloaded with the first model that needs it into `models/image/text_encoders` or `models/image/vae`,
+shared by the models that use it and removed with the last. They count toward a model's fit. A model keeps them as
+`parts` (slot to path); a job sends them beside the model's own file.
+
+`POST /v1/images/generations` makes images, in OpenAI's shape with what image models need: `model`, `prompt`,
+`negative_prompt`, `n` (up to 8), `size` (`WIDTHxHEIGHT`), `seed`, `steps`, `cfg_scale`, `sampler`, `clip_skip`,
+`image` and `mask` (data URLs) with `strength` to change a picture, and `loras` (`[{ model, weight }]`, of the
+checkpoint's family). It answers `data: [{ b64_json }]`; a client that closes the connection stops the job.
+`GET /v1/images/models` lists the image models apart from `/v1/models`, so chat model pickers don't offer them, each
+checkpoint with the `steps` and `cfg_scale` its recipe takes when a request leaves them out (shown in the Generate
+panel until changed, and again when the model changes), and each model its `picture` when it has one: a small data
+URL, Civitai's first picture that isn't adult (downloaded with the model) or one a member set with
+`POST /v1/images/models/picture` (`model`, `picture`; the Generate panel sets a LoRA's from its newest result, through
+`aiSetImagePicture` on the member's own AI Nodes), with
+the upscalers (`kind: "upscaler"`) once stable-diffusion.cpp is installed.
+
+`POST /v1/images/upscale` (`image` as a data URL, `model` an upscaler) answers the picture four times as wide and high,
+through a DGL script (sd-server's own scripting) that runs the upscaler. The upscalers are Real-ESRGAN's x4 models for
+photos and for drawings (`ainode/upscalers.ts`), downloaded from their makers' releases the first time they are asked
+for and checked against a SHA-256 kept in the code. The app reaches them with `aiUpscale`, through nodes too; an
+upscaled picture counts as one image against a node's limit.
+
+`GET /v1/images/progress?id=` answers how far the image request sent with that `progress_id` is: `progress: { stage,
+share }` (sd-server's stage, and how much of it is done from 0 to 1, or null), null before and after. The app asks
+about every second while it waits (`onProgress` of `aiImage` and `aiUpscale`), and asks nodes over `ai-progress`; AI
+Nodes and nodes from before it don't answer, and the bar then shows only that something is running. Paint shows it
+in the panel, and shares it in presence in steps of 5% so others see it over their canvas, also when a bot generates.
+
+Get models on the AI Node's page has Where from: Any (both, the default), Hugging Face, or Civitai (image models once
+stable-diffusion.cpp is installed). Each result names its site and links to its page there. The image model list
+marks the version best for this computer: of a model of several files only the larger of its text encoders and of
+the model with its VAE has to fit, as stable-diffusion.cpp swaps them on the card.
+`GET /api/images/search?q=&kind=&adult=&sites=` searches (a Civitai link finds that model) and
+`GET /api/images/recommended?adult=&sites=` gives the most downloaded SD 1.5 and SDXL (with Pony
+and Illustrious) checkpoints that run on this computer, those that fit on the graphics card first, then popular LoRAs
+for them; asked again every few hours. Each version shows its fit, its download (with the text encoders and VAE the AI Node doesn't
+have yet) and the graphics memory to run it on the card whole, in columns that line up. Asking for LoRAs, a member can pick one of
+the AI Node's image models: the search (`for`, the model's id) then asks Civitai only for its family's base models
+(`basesOfFamily`) and keeps only those versions, and lists the most downloaded ones without a query. Versions that run here come first (`ainode/civitai.ts`, `summarize`), each with
+its fit: the file and the working memory of its family at its own size. Others are listed with why they don't run
+yet (a base model it has no recipe for, or no file it can load), and can't be
+downloaded. Each version is shown with its base
+model, which decides what goes together: the Generate panel offers only LoRAs of the checkpoint's family, each with
+its weight and trigger words, and the family brings its defaults (size, sampler, steps, CFG). Content Civitai marks
+as adult, and its pictures, are left out unless Adult content is on (under Search settings). A Civitai key (kept on the AI Node) is used for
+downloads that need one. The Models column lists what is downloaded by kind: chat and text, embeddings, image models,
+LoRAs.
+
+### Image-bot
+
+The Image-bot (built-in bots, `plugins/builtin/bots/imagebot.ts`) makes a picture from a message with an image model
+and no language model: every message in the channels set for it, else an @mention or `/draw`. `--wide`, `--tall` and
+`--seed 42` in a prompt pick the shape and seed; the size is the model's own area in that shape. Its reply has the
+picture attached (kept in the workspace's content like a member's upload: `BotContext.post` takes `files`) with Again
+(the same prompt, a new seed) and Upscale. `/upscale` makes the attached picture, or its last one in the channel, four
+times larger, and names what it used: Real-ESRGAN for photos or anime from an AI Node, or Lanczos, smooth, nearest or
+Scale2x on this device without AI (`/upscale lanczos`; with no AI upscaler, Lanczos is the first). Its settings pick
+the model, a negative prompt, steps and the upscaler; it goes through `aiImage` and
+`aiUpscale` (`BotContext`), so nodes' image models work too. One picture at a time per device.
+
+### Segment Anything
+
+Paint's Mask tool can find an object from clicks (the right button or Alt for what to leave out) or a box, with
+Segment Anything 2.1 tiny (`core/segment.ts`, decision 0066). The picture is looked at once each time it changes (the
+encoder, squashed to 1024 by 1024), then each change to the points or box asks for a mask (the decoder, 256 by 256,
+scaled up and cut at even odds). Each object is added to the mask as it was; Enter starts the next one, Escape takes
+the current one away.
+
+It runs on this device once downloaded in Settings > AI (Models on this device, kept in the Cache API, in a worker:
+`core/ai/segment.ts`), else on one of this member's AI Nodes, which downloads its files into `<data>/segment` the first
+time: `POST /v1/segment/encode` (`pixels`: 1024 by 1024 RGB, base64) answers an `id`, and `POST /v1/segment/decode`
+(`id`, `points: [{ x, y, include }]`, `box: { x0, y0, x1, y1 }`) answers the `mask` (base64 likelihoods, 0 to 255). It
+keeps four pictures and lets go of the model when idle. `/v1/images/models` lists it as `kind: "segmenter"`. Nodes
+don't pass it on: a mask is asked for at every click, too often for a peer.
+
+Without it, clicks and boxes still work (`regionSegmenter`, `canvas/regions.ts`): every pixel goes to the click it
+reaches most cheaply, where crossing a change of color costs far more than distance, so the mask follows the object's
+colors up to its edge. It suits flat art; photos want Segment Anything.
+
+### Prompt styles
+
+Image models want prompts written differently: models trained on captions (FLUX, Z-Image, Qwen-Image, SD 3.5) want
+plain sentences, anime models (Pony, Illustrious, NoobAI, anime SD 1.5 merges) booru tags with their quality tags, and
+models distilled to run at CFG 1 ignore the negative prompt. `core/promptStyles.ts` picks a style for a checkpoint by
+its base model, then its family, then for SD 1.5 and SDXL its name; paint shows it under the model with a button that
+adds its usual quality words. **Write with AI** (while text AI is on) has a language model write both prompts from
+a member's description in that style (`promptWriterInstructions`): the one picked there, kept on the device, else the
+Fast role's. Prompts that made pictures are kept on the device,
+newest first, under **Earlier prompts** (the last 50), to use again, save or delete. **Save prompt** keeps the one
+written now under **Saved prompts** until it is deleted, also on the device (`paint/promptHistory.ts`). Agents get each model's
+style from `paint_models`, which also lists the LoRAs with their trigger words and the upscalers.
+
+### Cut-outs
+
+Paint's Remove background (Image tab, `paint/RemoveBackground.tsx`) clears the background of the layer in use, as one
+step to undo (`paint/background.ts`):
+
+- **By its shape** (the default, no AI; `paint/shape.ts`, decision 0074): the backdrop's color is fitted along the
+  picture's edges as a curve, so a backdrop fading between shades counts as one; connected areas of it that reach the
+  edges go (**Also where it shows through** takes enclosed ones too), and specks with them. What is left becomes a
+  distance field, at most 1024 pixels a side, which **Smooth** blurs and **Grow** moves. Pixels at the edge take the
+  color just inside, so no backdrop color stays. Pixel art keeps hard edges and its colors.
+- **Find the subject** (while image AI is on): BiRefNet lite (MIT, `core/cutout.ts`) gives the subject's mask with
+  soft edges, looking at the picture squashed to 1024 by 1024. It runs only on this device's graphics card, through
+  ONNX Runtime's WebGPU build (`core/ai/cutout.ts`, in a worker), downloaded from Settings > AI (Models on this device)
+  or from paint: 115 MB when the card computes in 16 bits, else 224 MB. At 1024 by 1024 it needs more than the 4 GB
+  ONNX Runtime's WebAssembly build can hold, so neither the processor nor an AI Node can run it (tried: `bad_alloc`).
+  It shares Segment Anything's copy of the WebGPU runtime when that is downloaded. Known not to run on an 8 GB NVIDIA
+  card on Linux: its 16- and 32-way Splits need 17 storage buffers where the card's limit is 16, and past that (Splits
+  in two levels) it runs out of memory, with 16-bit shaders too. Agents use it only when they ask for it (`method: auto`).
+- **By the backdrop's color** (always, no model; `paint/keyout.ts`): the most common color along the edges, or one
+  picked, with a tolerance and a softness. Pixels that mix subject and backdrop become partly clear with the
+  backdrop's share taken out of their color, so no fringe of it stays. By default only the backdrop reached from the
+  edges goes, so the same color inside the subject stays. **Keep colors as they are** (`keep_colors`) only fades those
+  pixels, for a high tolerance that would tint the subject.
+- With each, **Grow** moves the edge by whole pixels (in, to cut off a leftover rim; out, to take back too much
+  taken, with the color of the subject next to it) and **Feather** fades it over some pixels, never making a clear
+  pixel show (`adjustEdge`). Agents give `edge` and `feather` too.
+
+Changing a setting right after a removal (not with the model) does it again from the layer as it was, so the outline
+can be tuned by eye.
+
+**Clear background** in the Generate panel, and `transparent: 1` of `paint_generate`, make pictures with a clear
+background (`paint/transparent.ts`). Qwen Image 2.1 makes transparent pictures itself when the prompt says so. Other
+models are asked for a flat backdrop in a strong color the prompt doesn't mention (green, magenta or blue; agents
+pick it with `backdrop`), which is then removed by shape.
+
+Agents have `paint_generate`, `paint_remove_background` and `paint_upscale` (Real-ESRGAN or the ways without AI).
+`paint_undo` takes
+back the agent's own last strokes on a layer, and `paint_copy_layer` copies a layer into another or a new picture. Skills that use a
+kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
+a design image that keeps up with it) and `design_animate` (a sprite sheet played as frames, exported as GIF or APNG
+with `design_set_export`), an agent, or a coding agent through the workspace connector, can go from a prompt to an
+animated sprite. Rigs have `design_rig_add_bone`, `design_rig_attach` (layers on bones, or each on its nearest),
+`design_rig_pose`, `design_rig_bones` and `design_rig_remove_bone`, so generated parts can be put on bones and posed;
+`design_rig_animation`, `design_rig_key`, `design_rig_param` and `design_rig_param_key` animate them, and
+`design_rig_mesh` lets a picture bend with them. `design_rig_split` cuts a picture into parts by its islands or by
+polygons, `design_rig_cut` cuts one whole-character picture into a part per bone, optionally covering what the parts hid, and `design_rig_look` shows a rig posed at a moment with its bones drawn over it. So an agent can make a
+character from nothing: `paint_generate` with a transparent background, `design_add_picture` into a frame, bones,
+`design_rig_split` or `design_rig_cut` (or `design_rig_mesh`), then an animation it checks with `design_rig_look`.
+`design_rig_cut` takes the bones to use, can keep dark outlines with their parts, and previews a cut before making it;
+`design_look_picture` with `grid` shows a picture with numbered lines for reading off `design_rig_split` polygons, and
+`design_put_into` moves layers into a frame (swapping a rig's picture keeps its bones). `design_rig_states` makes a group's layers
+states (mouth shapes, eyes) that `design_rig_key` and `design_rig_param_key` switch with `state`. A design redraws pictures
+linked to a paint channel only while someone has it open, so `design_refresh_pictures` redraws them for an agent.
+Paint shows a bar over its canvas while another member or a bot generates in the same picture. Skill arguments are optional
+over the connector: an agent leaves out what it doesn't set. Cutting one
+picture into a part per bone uses Segment Anything (`ChannelAi.segmenter`) when there is one, else it follows the
+picture's colors out from each bone (`regionsFrom`). What the parts had behind each other is covered by spreading
+each part's own colors, or painted by an image model (`ChannelAi.image` with a mask).
+
+## Order of work
+
+1. The **Use AI features** setting, `core/ai` with roles, the OpenAI-compatible and Anthropic adapters, Settings > AI
+   and Workspace settings > AI; the agents, code and bookmarks plugins moved onto it.
+2. Nodes that offer AI: passing requests on with a held key, limits, spreading the work.
+3. The AI Node for text: install and run llama.cpp, hardware check, Hugging Face browsing, pairing and discovery.
+4. Images: the image role, stable-diffusion.cpp (and ComfyUI), Civitai browsing, LoRA stacking.
+
+## Where the workspace's AI settings live
+
+A workspace's settings are rows in its signed log, which every member replays and checks. An app refuses a change to
+a table it doesn't know ("Unknown table" in `p2p/ledger.ts`), so if one member's app writes to a new table, members
+on older apps refuse that commit and their copies of the workspace drift apart. That is why the log version goes up
+when the log's shape changes in a way older apps refuse (a new built-in table, column or kind of change), and peers on
+different log versions don't sync. Most updates change no tables and raise nothing; settings kept on the device never
+do; declared plugins add tables through their packages without a raise (decisions 0048 and 0058).
+
+AI's workspace settings take one raise, to 14: a core table `workspace_settings` (`key`, `value`) whose policy rule
+checks a permission per key prefix (`ai.*` needs Manage AI). Later core settings are new keys in it, never another
+raise. What nodes offer is announced over the mesh as they start, not written to the log.

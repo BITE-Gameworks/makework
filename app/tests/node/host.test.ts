@@ -676,12 +676,12 @@ describe("node health and partial outage", () => {
       const backend = createLedgerBackend(ledger, localPlugins);
       for (const plugin of plugins) backend.load(plugin);
       await ledger.load();
-      await ledger.receive(o.ledger.missing(ledger.vector()));
+      await ledger.receive(await o.ledger.missing(ledger.vector()));
       const api = new ApiClient(new MockTransport(backend));
       await api.plugin("members").call("set-profile", { username: name, display_name: name, color: "" });
       await ledger.flush();
       if (members.length === 0 && lost > 0) missing = await attachMissing(api, ledger, lost);
-      await o.ledger.receive(ledger.missing(o.ledger.vector()));
+      await o.ledger.receive(await ledger.missing(o.ledger.vector()));
       members.push({ name, ledger });
     }
     const identity = await createIdentity(true);

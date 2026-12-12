@@ -3,7 +3,8 @@
 // (`npm run node -- <command>` during development). scripts/pack-node.mjs packs it for Linux with Node.js.
 import { watch } from "node:fs";
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { reachable, watchReachable } from "../../electron/dataFolder.js";
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -25,6 +26,7 @@ import { watchEventLoop } from "./health";
 import { openMediasoupWorker, sharedWorker } from "./sfu";
 import { startWeb } from "./web";
 import { trimEnd } from "../core/text";
+import { NodeAi } from "./ai";
 
 const usage = `MakeWork node
 
@@ -38,6 +40,13 @@ const usage = `MakeWork node
         Stops hosting a workspace and deletes this node's copy of its history.
   list
         The hosted workspaces and what the running node last reported about them.
+  ai list
+        The model sources this node offers members who have "Use nodes' AI" in its workspaces.
+  ai add <name> --kind openai|anthropic [--url URL] [--key KEY | --key-env VAR]
+        Offers a source's models: an OpenAI-compatible server (llama.cpp, Ollama, OpenAI...) or Claude. The key
+        stays on this node; --key-env reads it from an environment variable, out of the shell's history.
+  ai remove <name>
+        Stops offering a source.
 
   --data DIR    where the node keeps its data (default ~/.makework-node, or MAKEWORK_NODE_DATA)
   <workspace> is a workspace id or the start of one.
@@ -108,9 +117,45 @@ async function main() {
     }
     case "list":
       return list(dir);
+    case "ai":
+      return aiCommand(dir, args, flags);
     default:
       console.log(usage);
   }
+}
+
+async function aiCommand(dir: string, args: string[], flags: Flags) {
+  const [action, name] = args;
+  if (action === "list" || !action) {
+    const sources = (await readConfig(dir)).ai?.sources ?? [];
+    if (!sources.length) console.log("No model sources. Add one with `ai add`.");
+    for (const s of sources) console.log(`${s.name}  ${s.kind === "anthropic" ? "Claude" : s.url}${s.key ? "  (key set)" : ""}`);
+    return;
+  }
+  if (!name) throw new Error(`Name the source: ai ${action} <name>.`);
+  if (action === "remove") {
+    let found = false;
+    await updateConfig(dir, (config) => {
+      const sources = config.ai?.sources ?? [];
+      found = sources.some((s) => s.name === name);
+      config.ai = { sources: sources.filter((s) => s.name !== name) };
+    });
+    console.log(found ? `No longer offering ${name}.` : `No source named ${name}.`);
+    return;
+  }
+  if (action !== "add") throw new Error(`Unknown: ai ${action}. Use ai list, ai add or ai remove.`);
+  const kind = flags.kind === "anthropic" ? "anthropic" : flags.kind === "openai" || flags.kind === undefined ? "openai" : null;
+  if (!kind) throw new Error("--kind is openai or anthropic.");
+  const url = typeof flags.url === "string" ? trimEnd(flags.url.trim(), "/") : "";
+  if (kind === "openai" && !/^https?:\/\//i.test(url)) throw new Error("An OpenAI-compatible source needs --url http://... (llama.cpp: http://localhost:8080).");
+  const key = typeof flags.key === "string" ? flags.key : typeof flags["key-env"] === "string" ? process.env[flags["key-env"]] : undefined;
+  if (flags["key-env"] && !key) throw new Error(`The environment variable ${String(flags["key-env"])} is empty.`);
+  if (kind === "anthropic" && !key) throw new Error("Claude needs a key: --key or --key-env.");
+  await updateConfig(dir, (config) => {
+    const sources = (config.ai?.sources ?? []).filter((s) => s.name !== name);
+    config.ai = { sources: [...sources, { name, kind, url: kind === "anthropic" ? "" : url, ...(key ? { key } : {}) }] };
+  });
+  console.log(`Offering ${name}. Members with "Use nodes' AI" see its models within a minute.`);
 }
 
 async function list(dir: string) {
@@ -137,7 +182,7 @@ async function list(dir: string) {
 }
 
 type Status = {
-  at: number; started: number; address: string; place: Place | null;
+  pid?: number; at: number; started: number; address: string; place: Place | null;
   // Absent in status files written before it existed.
   sync?: { queued: number; active: number; limit: number };
   // The uploaders new files are being taken from (host.ts `lanes`), and those waiting for a place.
@@ -150,6 +195,7 @@ async function start(dir: string, flags: Flags) {
   // channel for each send waiting for it to drain. Sync sends one batch at a time per member (p2p/sync.ts), but a
   // member also gets presence, mesh lists and file chunks: room for bursts, while a real leak still warns.
   setMaxListeners(100);
+  if (!await reachable(dirname(resolve(dir)))) throw new Error(`The folder for the node's data isn't there: ${dirname(resolve(dir))}. Is its drive connected?`);
   const config0 = await updateConfig(dir, (config) => {
     if (typeof flags.port === "string") config.port = Number(flags.port) || config.port;
     if (typeof flags.url === "string") config.url = trimEnd(flags.url, "/");
@@ -171,6 +217,7 @@ async function start(dir: string, flags: Flags) {
   const content = fileContent(dir);
   const geo = new GeoIp(dir, config0.geoip === "off" ? "off" : "country");
   const started = Date.now();
+  const ai = new NodeAi(dir);
   let config = config0;
   console.info(`MakeWork node ${identity.id.slice(0, 8)}, data in ${dir}`);
   watchEventLoop();
@@ -210,6 +257,7 @@ async function start(dir: string, flags: Flags) {
       });
     },
     openSfu: () => sfuWorker.get(),
+    ai,
   };
 
   let reconciling: Promise<void> = Promise.resolve();
@@ -235,6 +283,7 @@ async function start(dir: string, flags: Flags) {
       }
     }
     if (config.pairSecret !== pairing.secret) pairing.start(config.pairSecret);
+    if (pairing.secret) process.send?.({ code: nodeCode({ id: identity.id, secret: pairing.secret }), workspaces: [...hosted.keys()] });
   }));
 
   // Members add this node to their workspaces from its code (p2p/pair.ts): it waits in its room, and `code --new`
@@ -279,10 +328,20 @@ async function start(dir: string, flags: Flags) {
   await reconcile();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  watch(dir, (_event, name) => {
+  const settings = watch(dir, (_event, name) => {
     if (name !== "node.json") return;
     clearTimeout(timer);
     timer = setTimeout(() => void reconcile(), 300);
+  });
+
+  // Taken away with its drive, the folder can't be watched any more; `stopWatching` below sees that too.
+  settings.on("error", () => {});
+  // Going on without its data would make the node a new one, with no workspaces.
+  const stopWatching = watchReachable(join(dir, "key.json"), {
+    onLost: () => {
+      console.error(`The node stops: its data folder ${dir} can't be reached. Connect its drive and start it again.`);
+      process.exit(1);
+    },
   });
 
   // A page per hosted workspace, at the path a member set on this node's row; two workspaces with one path: the first.
@@ -303,7 +362,7 @@ async function start(dir: string, flags: Flags) {
         name: s.name(), status: s.status(), members: s.memberCount(), online: s.sync.peers(), commits: s.ledger.log().length, ...(await s.counts()),
         page: s.page(), calls: s.callsStatus(),
       };
-    const status: Status = { at: Date.now(), started, address, place, sync: syncScheduler.stats(), uploads: fetches.stats(), servers };
+    const status: Status = { pid: process.pid, at: Date.now(), started, address, place, sync: syncScheduler.stats(), uploads: fetches.stats(), servers };
     await writeFile(join(dir, "status.json"), JSON.stringify(status, null, 2)).catch(() => {});
   };
   setInterval(() => void writeStatus(), 10_000);
@@ -315,12 +374,19 @@ async function start(dir: string, flags: Flags) {
 
   const stop = async () => {
     console.info("Stopping...");
+    stopWatching();
     for (const server of hosted.values()) await server.close().catch(() => {});
     sfuWorker.close();
+    await ai.close().catch(() => {});
     process.exit(0);
   };
   process.on("SIGINT", () => void stop());
   process.on("SIGTERM", () => void stop());
+  // Run by the desktop app (electron/nodeHost.js): it asks to stop, or goes away.
+  if (process.send) {
+    process.on("message", (message) => message === "stop" && void stop());
+    process.on("disconnect", () => void stop());
+  }
   // A failed send to one member must not stop every server hosted here.
   process.on("unhandledRejection", (e) => console.warn("Unhandled failure:", e));
   console.info(`Watching ${configFile(dir)} for workspaces to host.`);

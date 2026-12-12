@@ -1,0 +1,18 @@
+.mw-help {
+  position: relative;
+  display: inline-flex;
+  color: var(--mw-text-muted);
+}
+
+.mw-help-text {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+  max-width: 24em;
+  color: var(--mw-text-muted);
+  font-size: 0.9em;
+  line-height: 1.45;
+}
+
+.mw-help-text p {
+  margin: 0;
+}

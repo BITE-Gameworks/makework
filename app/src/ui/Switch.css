@@ -14,12 +14,15 @@
   border: none;
   border-radius: 1.5em;
   background: var(--mw-light);
+  /* Some themes' light color is close to the page's; the outline keeps an off switch visible. */
+  box-shadow: inset 0 0 0 1px var(--mw-text-disabled);
   cursor: pointer;
   transition: background var(--mw-duration) var(--mw-ease);
 }
 
 .mw-switch.on button {
   background: var(--mw-accent);
+  box-shadow: none;
 }
 
 .mw-switch.disabled button {
@@ -34,7 +37,7 @@
   width: 1.2em;
   height: 1.2em;
   border-radius: 50%;
-  background: var(--mw-dark);
+  background: var(--mw-text-muted);
   transform: translateX(0);
   transition: transform var(--mw-duration) var(--mw-ease);
 }

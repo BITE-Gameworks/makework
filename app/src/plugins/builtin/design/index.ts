@@ -1,10 +1,11 @@
 import type { ClientPlugin } from "../../types";
-import { designSkills, designBoardSkills, designChangeSkills, designComponentSkills, designDrawSkills, designGroupSkills, designSceneSkills, designIndex } from "./agentSkills";
+import { designRigSkills } from "./rigSkills";
+import { designSkills, designBoardSkills, designChangeSkills, designComponentSkills, designDrawSkills, designGroupSkills, designPictureSkills, designSceneSkills, designIndex } from "./agentSkills";
 import { designCore } from "./plugin";
 
 export const designPlugin: ClientPlugin = {
   ...designCore,
-  agentSkills: { design: [...designSkills, ...designChangeSkills, ...designDrawSkills, ...designGroupSkills, ...designSceneSkills, ...designComponentSkills, ...designBoardSkills] },
+  agentSkills: { design: [...designSkills, ...designChangeSkills, ...designDrawSkills, ...designGroupSkills, ...designSceneSkills, ...designComponentSkills, ...designBoardSkills, ...designPictureSkills, ...designRigSkills] },
   agentIndex: { design: designIndex },
 };
 

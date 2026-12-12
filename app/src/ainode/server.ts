@@ -1,0 +1,437 @@
+// The AI Node on the network (docs/ai.md, AI Node): an OpenAI-compatible server for its running models, which is
+// what the app and nodes use it as, and the routes the app manages it through. Everything but `/ping` and `/pair`
+// needs a paired device's token.
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { newPairCode, newToken, tokenHash } from "./config";
+import { otherModels, otherTarget } from "./others";
+import { civitaiLink, familyOf as imageFamily } from "./civitai";
+import type { ImageRequest, JobProgress } from "./sdcpp";
+import { upscalers } from "./upscalers";
+import { recipeDefaultsOf, severalFilesByRecipe } from "./imageFamilies";
+import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
+import { awayMessage, maxPicture, type AiNodeService, type ImageSite } from "./service";
+
+const apiBodyMax = 64 * 1024;
+// Chats carry pictures.
+const proxyBodyMax = 32 * 1024 * 1024;
+const pairTriesPerMinute = 5;
+const repoPattern = /^[\w.-]+\/[\w.-]+$/;
+const imageSites = ["civitai", "huggingface"] as const;
+const sitesOf = (url: URL): ImageSite[] => {
+  const asked = (url.searchParams.get("sites") ?? "civitai").split(",");
+  return imageSites.filter((site) => asked.includes(site));
+};
+
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  // Chrome asks before a public page reaches a private address.
+  "Access-Control-Allow-Private-Network": "true",
+  "Access-Control-Max-Age": "600",
+};
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+function readBody(request: IncomingMessage, max: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > max) {
+        reject(new HttpError(413, "The request is too large."));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => resolve(Buffer.concat(chunks)));
+    request.on("error", reject);
+  });
+}
+
+async function json(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const body = await readBody(request, apiBodyMax);
+  try {
+    const value = body.length ? JSON.parse(String(body)) : {};
+    if (!value || typeof value !== "object") throw new Error();
+    return value as Record<string, unknown>;
+  } catch {
+    throw new HttpError(400, "The request is not JSON.");
+  }
+}
+
+function sameText(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+const sizePattern = /^(\d{2,4})x(\d{2,4})$/;
+const maxImages = 8;
+const optionalNumber = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+const optionalText = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
+// How far each running image request is, by the asker's name for it.
+const imageProgress = new Map<string, JobProgress>();
+const progressFor = (body: Record<string, unknown>) => {
+  const id = body.progress_id;
+  return typeof id === "string" && id && id.length <= 64 ? (progress: JobProgress) => void imageProgress.set(id, progress) : undefined;
+};
+
+// An image request in the AI Node's JSON shape (OpenAI's images API, with the fields image models need).
+const coordinate = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -samSide && v <= 2 * samSide;
+
+export function samPromptOf(body: Record<string, unknown>): SamPrompt {
+  const points = Array.isArray(body.points) ? body.points.slice(0, 64) : [];
+  if (!points.every((p: { x?: unknown; y?: unknown }) => p && coordinate(p.x) && coordinate(p.y))) throw new HttpError(400, "A point is not valid.");
+  const box = body.box as { x0?: unknown; y0?: unknown; x1?: unknown; y1?: unknown } | null | undefined;
+  if (box && ![box.x0, box.y0, box.x1, box.y1].every(coordinate)) throw new HttpError(400, "The box is not valid.");
+  if (!points.length && !box) throw new HttpError(400, "Give points or a box.");
+  return {
+    points: points.map((p: { x: number; y: number; include?: unknown }) => ({ x: p.x, y: p.y, include: p.include !== false })),
+    box: box ? box as SamPrompt["box"] : null,
+  };
+}
+
+// A large JSON body, such as one holding pictures.
+async function jsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  try {
+    return JSON.parse(String(await readBody(request, proxyBodyMax))) as Record<string, unknown>;
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, "The request is not JSON.");
+  }
+}
+
+export function imageRequestOf(body: Record<string, unknown>): { model: string; loras: { model: string; weight: number }[]; request: ImageRequest } {
+  const prompt = String(body.prompt ?? "").trim();
+  if (!prompt) throw new HttpError(400, "Say what the image shows.");
+  const size = sizePattern.exec(String(body.size ?? "512x512"));
+  if (!size) throw new HttpError(400, "Give the size as WIDTHxHEIGHT.");
+  const loras = Array.isArray(body.loras) ? body.loras.map((l: { model?: unknown; weight?: unknown }) => ({
+    model: String(l?.model ?? ""), weight: optionalNumber(l?.weight) ?? 1,
+  })) : [];
+  return {
+    model: String(body.model ?? ""),
+    loras,
+    request: {
+      prompt,
+      negativePrompt: optionalText(body.negative_prompt),
+      width: Number(size[1]),
+      height: Number(size[2]),
+      count: Math.max(1, Math.min(maxImages, Math.round(optionalNumber(body.n) ?? 1))),
+      seed: optionalNumber(body.seed),
+      steps: optionalNumber(body.steps),
+      cfgScale: optionalNumber(body.cfg_scale),
+      sampler: optionalText(body.sampler),
+      clipSkip: optionalNumber(body.clip_skip),
+      image: optionalText(body.image),
+      mask: optionalText(body.mask),
+      strength: optionalNumber(body.strength),
+    },
+  };
+}
+
+// Passes a request on to a model's server on this computer, the answer streamed back as it comes.
+function forward(host: string, port: number, path: string, method: string, body: Buffer | null, response: ServerResponse, onClose: (stop: () => void) => void): void {
+  const upstream = httpRequest({
+    host, port, path, method,
+    headers: body ? { "Content-Type": "application/json", "Content-Length": body.length } : {},
+  }, (answer) => {
+    response.writeHead(answer.statusCode ?? 502, { ...cors, "Content-Type": answer.headers["content-type"] ?? "application/json" });
+    answer.pipe(response);
+  });
+  upstream.on("error", (e) => {
+    if (!response.headersSent) send(response, 502, { error: { message: `The model's server failed: ${e.message}` } });
+    else response.destroy();
+  });
+  // A client that goes away stops the work (llama-server stops generating when its connection closes).
+  onClose(() => upstream.destroy());
+  upstream.end(body ?? undefined);
+}
+
+export function startAiServer(service: AiNodeService, onPaired: (name: string) => void): Server {
+  let pairTries: number[] = [];
+
+  const authorized = (request: IncomingMessage) => {
+    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+    if (!token) return false;
+    const hash = tokenHash(token);
+    return service.settings().devices.some((d) => sameText(d.hash, hash));
+  };
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", "http://ai-node");
+    const path = url.pathname;
+    const method = request.method ?? "GET";
+    if (method === "OPTIONS") {
+      response.writeHead(204, cors).end();
+      return;
+    }
+    if (path === "/ping") return send(response, 200, { app: "makework-ai", name: service.settings().name, version: service.version });
+    if (path === "/pair" && method === "POST") {
+      const now = Date.now();
+      pairTries = pairTries.filter((t) => now - t < 60_000);
+      if (pairTries.length >= pairTriesPerMinute) throw new HttpError(429, "Too many tries. Wait a minute.");
+      const body = await json(request);
+      if (!sameText(String(body.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""), service.settings().pairCode)) {
+        pairTries.push(now);
+        throw new HttpError(403, "That code is not this AI Node's.");
+      }
+      const name = String(body.name ?? "").trim().slice(0, 80) || "A device";
+      const token = newToken();
+      await service.change((c) => {
+        c.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString() });
+        c.pairCode = newPairCode();
+      });
+      onPaired(name);
+      return send(response, 200, { token, name: service.settings().name });
+    }
+    if (!authorized(request)) throw new HttpError(401, "Pair with this AI Node first.");
+
+    if (service.away) throw new HttpError(503, awayMessage);
+
+    // OpenAI-compatible, for the app's sources.
+    if (path === "/health") return send(response, 200, { status: "ok" });
+    if (path === "/v1/models" && method === "GET") {
+      // Stopped models are listed too: a request starts them.
+      const lists = await Promise.all(service.settings().models.map(({ id }) => {
+        const run = service.ready(id);
+        if (!run) return [{ id, object: "model" }];
+        return fetch(`${run.url}/v1/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json(), () => null)
+          .then((d: { data?: unknown[] } | null) => (d?.data ?? [{ id }]).slice(0, 1).map((m) => ({ ...m as object, id })));
+      }));
+      const others = (await otherModels()).flatMap((o) => o.models.map((model) => ({ id: `${o.id}/${model}`, object: "model", owned_by: o.label })));
+      return send(response, 200, { object: "list", data: [...lists.flat(), ...others] });
+    }
+    if (path === "/props" && method === "GET") {
+      const name = url.searchParams.get("model");
+      const runs = service.readyRuns();
+      const run = name ? service.ready(name) : runs.length === 1 ? runs[0] : null;
+      // Each model has one slot of its own, so the app may send one request per running model at once.
+      if (!run) {
+        // A stopped model starts on its first request; its context is known from its settings already.
+        const stopped = name ? service.settings().models.find((m) => m.id === name) : null;
+        return send(response, 200, { total_slots: Math.max(1, runs.length), ...(stopped ? { default_generation_settings: { n_ctx: stopped.context } } : {}) });
+      }
+      const props = await fetch(`${run.url}/props`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json(), () => ({}));
+      return send(response, 200, { ...props, total_slots: Math.max(1, runs.length) });
+    }
+    if ((path === "/v1/chat/completions" || path === "/v1/embeddings") && method === "POST") {
+      const body = await readBody(request, proxyBodyMax);
+      let model = "";
+      try {
+        model = String(JSON.parse(String(body)).model ?? "");
+      } catch {
+        throw new HttpError(400, "The request is not JSON.");
+      }
+      const stopWhenGone = (stop: () => void) => response.on("close", () => {
+        if (!response.writableFinished) stop();
+      });
+      // The AI Node's own model names never hold a "/" (service.ts modelId).
+      const other = otherTarget(model);
+      if (other) {
+        const passed = Buffer.from(JSON.stringify({ ...JSON.parse(String(body)), model: other.model }));
+        forward(other.server.host, other.server.port, path, "POST", passed, response, stopWhenGone);
+        return;
+      }
+      const runs = service.readyRuns();
+      const run = model ? await service.ensure(model).catch((e: Error) => {
+        throw new HttpError(503, e.message);
+      }) : runs.length === 1 ? runs[0] : null;
+      if (!run) throw new HttpError(404, model ? `There is no model ${model} on this AI Node.` : "Name a model.");
+      service.used(run.settings.id);
+      forward("127.0.0.1", run.port, path, "POST", body, response, stopWhenGone);
+      return;
+    }
+
+    if (path === "/v1/images/models" && method === "GET") {
+      const { images, sdcpp } = service.settings();
+      return send(response, 200, { object: "list", data: [
+        ...images.map((m) => {
+          const defaults = recipeDefaultsOf(m.recipe);
+          return {
+            id: m.id, object: "model", kind: m.kind, base_model: m.baseModel, family: (m.recipe && severalFilesByRecipe(m.recipe)?.family) ?? imageFamily(m.baseModel),
+            trained_words: m.trainedWords, ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}), ...(m.picture ? { picture: m.picture } : {}),
+          };
+        }),
+        ...(sdcpp ? upscalers.map((u) => ({ id: u.id, object: "model", kind: "upscaler", name: u.label, scale: u.scale })) : []),
+        { id: "segment-anything", object: "model", kind: "segmenter", name: "Segment Anything 2.1 (tiny)" },
+      ] });
+    }
+    // Masks from clicks: the picture once (1024 by 1024 RGB, base64), then points and boxes on it.
+    if (path === "/v1/segment/encode" && method === "POST") {
+      const body = await jsonBody(request);
+      const rgb = typeof body.pixels === "string" ? Buffer.from(body.pixels, "base64") : null;
+      if (!rgb) throw new HttpError(400, "Give the picture as pixels.");
+      const id = await service.segmenter.encode(new Uint8Array(rgb)).catch((e: Error) => {
+        throw new HttpError(/Send the picture/.test(e.message) ? 400 : 503, e.message);
+      });
+      return send(response, 200, { id });
+    }
+    if (path === "/v1/segment/decode" && method === "POST") {
+      const body = await json(request);
+      const prompt = samPromptOf(body);
+      const mask = await service.segmenter.decode(String(body.id ?? ""), prompt);
+      if (!mask) throw new HttpError(404, "That picture is no longer kept: send it again.");
+      return send(response, 200, { mask: Buffer.from(mask).toString("base64"), side: samMaskSide });
+    }
+    if (path === "/v1/images/models/picture" && method === "POST") {
+      const body = await jsonBody(request);
+      const picture = typeof body.picture === "string" ? body.picture : "";
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(picture) || picture.length > maxPicture * 1.4)
+        throw new HttpError(400, "Give the picture as a small JPEG, PNG or WebP data URL.");
+      await service.setImagePicture(String(body.model ?? ""), picture).catch((e: Error) => {
+        throw new HttpError(404, e.message);
+      });
+      return send(response, 200, {});
+    }
+    // How far the request sent with this `progress_id` is; null before it starts and after it ends.
+    if (path === "/v1/images/progress" && method === "GET") {
+      const now = imageProgress.get(url.searchParams.get("id") ?? "");
+      return send(response, 200, { progress: now ? { stage: now.stage, share: now.done !== null && now.total ? Math.min(1, now.done / now.total) : null } : null });
+    }
+    if (path === "/v1/images/upscale" && method === "POST") {
+      const body = await jsonBody(request);
+      const image = typeof body.image === "string" ? body.image.replace(/^data:image\/[\w+.-]+;base64,/, "") : "";
+      if (!image) throw new HttpError(400, "Give the picture to upscale as image.");
+      const stop = new AbortController();
+      response.on("close", () => {
+        if (!response.writableFinished) stop.abort();
+      });
+      const out = await service.upscale(String(body.model ?? upscalers[0]!.id), image, stop.signal, progressFor(body)).catch((e: Error) => {
+        throw new HttpError(/no upscaler/.test(e.message) ? 404 : 503, e.message);
+      }).finally(() => imageProgress.delete(String(body.progress_id)));
+      return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: [{ b64_json: out }] });
+    }
+    if (path === "/v1/images/generations" && method === "POST") {
+      const body = await jsonBody(request);
+      const { model, loras, request: wanted } = imageRequestOf(body);
+      const stop = new AbortController();
+      response.on("close", () => {
+        if (!response.writableFinished) stop.abort();
+      });
+      const images = await service.generate(model, loras, wanted, stop.signal, progressFor(body)).catch((e: Error) => {
+        throw new HttpError(/no image model|no LoRA|made for/.test(e.message) ? 404 : 503, e.message);
+      }).finally(() => imageProgress.delete(String(body.progress_id)));
+      return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: images.map((b64_json) => ({ b64_json })) });
+    }
+
+    // Managing the AI Node, from the app.
+    if (path === "/api/status" && method === "GET") return send(response, 200, { ...service.status(), others: await otherModels() });
+    if (path === "/api/hardware" && method === "POST") return send(response, 200, await service.refreshHardware());
+    if (path === "/api/models/stop-all" && method === "POST") {
+      service.stopAll();
+      return send(response, 200, {});
+    }
+    if (path === "/api/llama/remove" && method === "POST") {
+      await service.removeLlama();
+      return send(response, 200, {});
+    }
+    if (path === "/api/sdcpp/install" && method === "POST") {
+      service.startSdInstall();
+      return send(response, 200, {});
+    }
+    if (path === "/api/sdcpp/remove" && method === "POST") {
+      await service.removeSd();
+      return send(response, 200, {});
+    }
+    if (path === "/api/images" && method === "POST") {
+      const body = await json(request);
+      if (typeof body.repo === "string" || typeof body.choice === "string") {
+        if (!repoPattern.test(String(body.repo)) || typeof body.choice !== "string" || !body.choice) throw new HttpError(400, "Name a repo and a file or quantization.");
+        return send(response, 200, { id: await service.startHfImageDownload(String(body.repo), body.choice) });
+      }
+      const named = typeof body.link === "string" ? civitaiLink(body.link) : { versionId: Number(body.versionId) };
+      if (!named) throw new HttpError(400, "Not a Civitai link.");
+      const number = "versionId" in named ? named.versionId : named.modelId;
+      if (!Number.isSafeInteger(number) || number <= 0) throw new HttpError(400, "Not a Civitai model version.");
+      return send(response, 200, { id: await service.startImageDownload(named) });
+    }
+    const image = /^\/api\/images\/([^/]+)$/.exec(path);
+    if (image && method === "DELETE") {
+      await service.removeImage(decodeURIComponent(image[1]));
+      return send(response, 200, {});
+    }
+    if (path === "/api/hf/recommended" && method === "GET") return send(response, 200, await service.recommended());
+    if (path === "/api/llama/install" && method === "POST") {
+      service.startInstall();
+      return send(response, 200, {});
+    }
+    if (path === "/api/settings" && method === "POST") {
+      const body = await json(request);
+      await service.change((c) => {
+        if (typeof body.hfToken === "string") {
+          if (body.hfToken.trim()) c.hfToken = body.hfToken.trim();
+          else delete c.hfToken;
+        }
+        if (typeof body.name === "string" && body.name.trim()) c.name = body.name.trim().slice(0, 80);
+      });
+      if (typeof body.civitaiKey === "string") await service.setCivitaiKey(body.civitaiKey);
+      const memory = (value: unknown) => (value === null ? null : typeof value === "number" && Number.isFinite(value) ? value : undefined);
+      await service.setMemory({ graphicsBudget: memory(body.graphicsBudget), idleMinutes: memory(body.idleMinutes) });
+      return send(response, 200, {});
+    }
+    // Image models to download: `sites` is civitai, huggingface or both, comma-separated.
+    if (path === "/api/images/search" && method === "GET") {
+      const kind = url.searchParams.get("kind");
+      return send(response, 200, await service.searchImages(url.searchParams.get("q") ?? "", kind === "checkpoint" || kind === "lora" ? kind : null,
+        url.searchParams.get("adult") === "1", sitesOf(url), url.searchParams.get("for") || undefined));
+    }
+    if (path === "/api/images/recommended" && method === "GET") return send(response, 200, await service.recommendedImages(url.searchParams.get("adult") === "1", sitesOf(url)));
+    if (path === "/api/hf/search" && method === "GET") return send(response, 200, await service.search(url.searchParams.get("q") ?? ""));
+    if (path === "/api/hf/choices" && method === "GET") {
+      const repo = url.searchParams.get("repo") ?? "";
+      if (!repoPattern.test(repo)) throw new HttpError(400, "Not a model name.");
+      return send(response, 200, await service.choices(repo));
+    }
+    if (path === "/api/models" && method === "POST") {
+      const body = await json(request);
+      const repo = String(body.repo ?? "");
+      if (!repoPattern.test(repo)) throw new HttpError(400, "Not a model name.");
+      return send(response, 200, { id: await service.startDownload(repo, String(body.quant ?? "")) });
+    }
+    const download = /^\/api\/downloads\/([^/]+)$/.exec(path);
+    if (download && method === "DELETE") {
+      service.dropDownload(decodeURIComponent(download[1]));
+      return send(response, 200, {});
+    }
+    const model = /^\/api\/models\/([^/]+)(?:\/(start|stop))?$/.exec(path);
+    if (model) {
+      const id = decodeURIComponent(model[1]);
+      if (model[2] === "start" && method === "POST") await service.start(id);
+      else if (model[2] === "stop" && method === "POST") service.stop(id);
+      else if (!model[2] && method === "DELETE") await service.remove(id);
+      else if (!model[2] && method === "POST") {
+        const body = await json(request);
+        await service.update(id, {
+          ...(typeof body.context === "number" ? { context: body.context } : {}),
+          ...(typeof body.autostart === "boolean" ? { autostart: body.autostart } : {}),
+        });
+      } else throw new HttpError(405, "Not allowed.");
+      return send(response, 200, {});
+    }
+    throw new HttpError(404, "Not found.");
+  }
+
+  const server = createServer((request, response) => {
+    handle(request, response).catch((e: unknown) => {
+      if (response.headersSent) return response.destroy();
+      const status = e instanceof HttpError ? e.status : 500;
+      send(response, status, { error: { message: e instanceof Error ? e.message : String(e) } });
+    });
+  });
+  return server;
+}

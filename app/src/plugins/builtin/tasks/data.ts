@@ -5,6 +5,7 @@
 // column, status, severity, title, notes, steps, assignee, tag, depends_on, blocks, kind). Tasks from before 0.3.0
 // name one person in assignee_id: it still counts, and moves into tasks_assignees when the task's assignees change.
 import { readJson, writeJson } from "../../../core/storage";
+import { rowTime } from "../../../core/time";
 import type { Accessor } from "solid-js";
 import { ShownError, type PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
@@ -17,6 +18,7 @@ import { createLive } from "../../live";
 export const tables = {
   columns: "tasks_columns", tasks: "tasks_tasks", tags: "tasks_tags", taskTags: "tasks_task_tags", assignees: "tasks_assignees",
   comments: "tasks_comments", reactions: "tasks_reactions", dependencies: "tasks_dependencies", history: "tasks_history",
+  connections: "tasks_connections",
 } as const;
 export const defaultColumns: [name: string, isDone: boolean][] = [["To do", false], ["Doing", false], ["Done", true]];
 // Done tasks a done column keeps on the board; older ones are archived. A column's keep_done overrides it, 0 keeps all.
@@ -112,8 +114,8 @@ export function toTask(row: RawTask): Task {
     steps: String(row.steps ?? ""),
     assigneeIds: (row.assignee_ids ?? []).map(Number),
     authorId: Number(row.author_id),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at || row.created_at),
+    createdAt: rowTime(row),
+    updatedAt: row.updated_at ? String(row.updated_at) : rowTime(row),
     doneAt: row.done_at ? String(row.done_at) : null,
     archivedAt: row.archived_at ? String(row.archived_at) : null,
     tagIds: (row.tag_ids ?? []).map(Number),
@@ -183,7 +185,7 @@ async function detailsOf(api: PluginClient, rows: Raw[]): Promise<Task[]> {
     const people = (assigneesOf.get(id) ?? []).map((a) => Number(a.user_id));
     if (row.assignee_id != null && !people.includes(Number(row.assignee_id))) people.unshift(Number(row.assignee_id));
     const said = commentsOf.get(id) ?? [];
-    const last = said.reduce<Raw | null>((found, c) => (!found || String(c.created_at) >= String(found.created_at) ? c : found), null);
+    const last = said.reduce<Raw | null>((found, c) => (!found || rowTime(c) >= rowTime(found) ? c : found), null);
     return toTask({
       ...row,
       assignee_ids: people,
@@ -191,7 +193,7 @@ async function detailsOf(api: PluginClient, rows: Raw[]): Promise<Task[]> {
       blocks: (dependentsOf.get(id) ?? []).map((d) => Number(d.task_id)).filter((t) => liveTasks.has(t)),
       tag_ids: (tagsOf.get(id) ?? []).map((t) => Number(t.tag_id)).filter((t) => liveTags.has(t)),
       comment_count: said.length,
-      last_comment: last ? { author_id: Number(last.author_id), body: String(last.body ?? ""), created_at: String(last.created_at) } : null,
+      last_comment: last ? { author_id: Number(last.author_id), body: String(last.body ?? ""), created_at: rowTime(last) } : null,
       reactions: [...codes].map(([code, users]) => ({ code, count: users.length, users })),
     } as unknown as RawTask);
   });
@@ -228,9 +230,35 @@ export function createBoard(api: PluginClient, channelId: number) {
 export function createComments(api: PluginClient, taskId: Accessor<number>) {
   return createLive<Comment[]>(api, [], taskId, async () => (await api.read(tables.comments, { task_id: taskId() })).filter(live)
     .sort((a, b) => Number(a.id) - Number(b.id))
-    .map((r) => ({ id: Number(r.id), authorId: Number(r.author_id), body: String(r.body ?? ""), createdAt: String(r.created_at),
+    .map((r) => ({ id: Number(r.id), authorId: Number(r.author_id), body: String(r.body ?? ""), createdAt: rowTime(r),
       editedAt: r.edited_at ? String(r.edited_at) : null })));
 }
+
+// The channel a board is connected to (the repository its work happens in), by the rows of tasks_connections; null
+// without one.
+export const connectedId = (rows: Raw[]): number | null => Number(rows.toSorted((a, b) => Number(b.id) - Number(a.id))[0]?.connected_id) || null;
+
+// Connections came with version 1.1.0 of the plugin: a workspace that still has an older one has no table for them.
+export function createConnection(api: PluginClient, channelId: number) {
+  return createLive<{ connected: number | null }>(api, { connected: null }, () => channelId, async () =>
+    ({ connected: connectedId(await api.read(tables.connections, { channel_id: channelId }).catch(() => [])) }));
+}
+
+export async function connectChannel(api: PluginClient, channelId: number, connected: number | null): Promise<void> {
+  const rows = await api.read(tables.connections, { channel_id: channelId }).catch(() => {
+    throw new ShownError("This workspace has an older Tasks plugin. It updates when someone who can manage plugins opens the workspace in the newest app.");
+  });
+  const changes = new Changes();
+  for (const row of rows) changes.delete(tables.connections, { id: Number(row.id) });
+  if (connected !== null) changes.insert(tables.connections, { channel_id: channelId, connected_id: connected });
+  await changes.send(api);
+}
+
+// How many of the newest things the mention picker looks through, on this device.
+const mentionCountKey = "mw.tasks.mentionCount";
+export const defaultMentionCount = 20;
+export const loadMentionCount = () => readJson<number>(mentionCountKey, defaultMentionCount);
+export const saveMentionCount = (count: number) => writeJson(mentionCountKey, count);
 
 export interface HistoryEntry {
   id: number;
@@ -245,7 +273,7 @@ export interface HistoryEntry {
 export async function listHistory(api: PluginClient, taskId: number): Promise<HistoryEntry[]> {
   return (await api.read(tables.history, { task_id: taskId })).sort((a, b) => Number(a.id) - Number(b.id))
     .map((r) => ({ id: Number(r.id), actorId: Number(r.actor_id), field: String(r.field), from: String(r.from_value ?? ""),
-      to: String(r.to_value ?? ""), at: String(r.created_at) }));
+      to: String(r.to_value ?? ""), at: rowTime(r) }));
 }
 
 export const createHistory = (api: PluginClient, taskId: Accessor<number>) =>

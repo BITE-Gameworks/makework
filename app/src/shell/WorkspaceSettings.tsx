@@ -1,5 +1,7 @@
 // A workspace's settings: overview, roles, members and bans, invite. Controls the signed-in user may not use are
 // disabled; every member's policy refuses those changes anyway.
+import { aiEnabled, aiOn } from "../core/ai";
+import { WorkspaceAiSettings } from "./AiSettings";
 import { showToast } from "../core/notices";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
@@ -64,8 +66,12 @@ export const workspaceSettingsSections = [
   { id: "bots", label: "Bots", keywords: "credentials agents" },
   { id: "invite", label: "Invite", keywords: "invites code link guest" },
   { id: "nodes", label: "Nodes", keywords: "storage copies" },
+  { id: "ai", label: "AI", keywords: "language models llm servers roles" },
   { id: "history", label: "History", keywords: "undo revert snapshot archive log" },
 ] as const;
+
+// The sections shown now: AI only while AI features are on.
+export const shownWorkspaceSettingsSections = () => workspaceSettingsSections.filter((s) => s.id !== "ai" || aiEnabled());
 
 // One server's settings sections, shown in the overlay page (shell/Overlays.tsx).
 export function WorkspaceSettingsContent(props: { workspaceId: string; section: string }) {
@@ -82,6 +88,7 @@ export function WorkspaceSettingsContent(props: { workspaceId: string; section: 
           <Match when={props.section === "bots"}><div class="mw-fade-in"><Bots workspaceId={id} /></div></Match>
           <Match when={props.section === "members"}><div class="mw-fade-in"><Members workspaceId={id} /></div></Match>
           <Match when={props.section === "invite"}><div class="mw-fade-in"><Invite workspaceId={id} /></div></Match>
+          <Match when={props.section === "ai" && aiEnabled()}><div class="mw-fade-in"><WorkspaceAiSettings workspaceId={id} /></div></Match>
           <Match when={props.section === "nodes"}><div class="mw-fade-in"><NodesSettings workspaceId={id} /></div></Match>
           <Match when={props.section === "history"}><div class="mw-fade-in"><History workspaceId={id} /></div></Match>
         </Switch>
@@ -190,7 +197,9 @@ function Bots(props: { workspaceId: string }) {
   const [rows, setRows] = createSignal<Row[]>([]);
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
   const [nickname, setNickname] = createSignal("");
-  const [type, setType] = createSignal(botTypes()[0]?.id ?? "");
+  const [adding, setAdding] = createSignal(false);
+  const offeredBotTypes = () => botTypes().filter((b) => !b.type.ai || aiOn(b.type.ai));
+  const [type, setType] = createSignal(offeredBotTypes()[0]?.id ?? "");
   const wanted = () => botTypes().find((b) => b.id === type())?.type.permissions ?? [];
   const [declined, setDeclined] = createSignal<string[]>([]);
   const load = async (): Promise<void> => {
@@ -260,13 +269,14 @@ function Bots(props: { workspaceId: string }) {
     });
     setNickname("");
     setDeclined([]);
+    setAdding(false);
     await load();
   });
   return (
     <section class="settings-section bot-settings">
       <h2>Bots</h2>
       <p class="hint">Bots run on a member's device. Only one device runs a bot at a time.</p>
-      <Show when={botTypes().length === 0}>
+      <Show when={offeredBotTypes().length === 0}>
         <p class="hint">
           Install a client plugin that contributes bot types, such as Bot examples, in Plugin settings.{" "}
           <button class="mw-button mw-box" onClick={() => openSettings("plugins")}>Open Plugin settings</button>
@@ -275,14 +285,18 @@ function Bots(props: { workspaceId: string }) {
       <Show when={can(props.workspaceId, "store_credentials")}><Credentials workspaceId={props.workspaceId} /></Show>
       <div class="bot-layout">
         <aside class="bot-sidebar">
-          <Show when={can(props.workspaceId, "manage_bots") && botTypes().length}>
+          <Show when={can(props.workspaceId, "manage_bots") && offeredBotTypes().length}>
+            <button class="mw-button mw-box bot-add-open" aria-expanded={adding()} onClick={() => setAdding(!adding())}>
+              <Icon name={adding() ? "close" : "add"} size={15} /> {adding() ? "Cancel" : "Add a bot"}
+            </button>
+            <Collapse open={adding()}>
             <div class="bot-add">
               <label class="account-field">
                 <span>Display name <span class="hint">(optional)</span></span>
                 <input class="mw-input mw-box" placeholder="A name that fits the type, if empty" value={nickname()} onInput={(e) => setNickname(e.currentTarget.value)} />
               </label>
               <div class="bot-add-row">
-                <Select label="Bot type" options={botTypes().map((b) => ({ value: b.id, label: b.type.label }))} value={type()}
+                <Select label="Bot type" options={offeredBotTypes().map((b) => ({ value: b.id, label: b.type.label }))} value={type()}
                   onChange={(value) => { setType(value); setDeclined([]); }} />
                 <button class="mw-button mw-box" onClick={() => void add()}>{wanted().length ? "Approve and add" : "Add bot"}</button>
               </div>
@@ -300,6 +314,7 @@ function Bots(props: { workspaceId: string }) {
                 </div>
               </Show>
             </div>
+            </Collapse>
           </Show>
           <div class="bot-list">
             <For each={ordered()}>{({ row, child }) => {
@@ -338,6 +353,7 @@ function Credentials(props: { workspaceId: string }) {
   const [error, setError] = createSignal("");
   const [removing, setRemoving] = createSignal<Row | null>(null);
   const [replacing, setReplacing] = createSignal<number | null>(null);
+  const [open, setOpen] = createSignal(false);
   onCleanup(workspaceApi(props.workspaceId).plugin("bots").onEvent((event) => { if (event.table === "bots_credentials") void refetch(); }));
   const run = async (action: () => Promise<void>) => {
     setError("");
@@ -345,7 +361,9 @@ function Credentials(props: { workspaceId: string }) {
   };
   return (
     <div class="bot-credentials">
-      <h3>Credentials</h3>
+      <Disclosure open={open()} onToggle={() => setOpen(!open())}>Credentials{list()?.length ? ` (${list()!.length})` : ""}</Disclosure>
+      <Collapse open={open()}>
+      <div class="bot-credentials-body">
       <span class="hint">Secrets for bots, such as a model server's key. Only members who store credentials can read them.</span>
       <For each={list() ?? []}>{(row) =>
         <div class="bot-credential">
@@ -370,6 +388,8 @@ function Credentials(props: { workspaceId: string }) {
       <ConfirmPrompt open={removing() !== null} question={`Remove the credential '${String(removing()?.name ?? "")}'? Bots using it stop being able to sign in.`} confirmLabel="Remove"
         onCancel={() => setRemoving(null)}
         onConfirm={() => { const row = removing(); setRemoving(null); if (row) void run(() => removeCredential(props.workspaceId, Number(row.id))); }} />
+      </div>
+      </Collapse>
     </div>
   );
 }
@@ -1295,10 +1315,8 @@ function History(props: { workspaceId: string }) {
       clearTimeout(timer);
     });
   }
-  const lines = createMemo(() => {
-    version();
-    return ledger ? workspaceHistory(props.workspaceId, ledger.log()) : [];
-  });
+  const [fullLog] = createResource(version, () => ledger?.fullLog() ?? []);
+  const lines = createMemo(() => workspaceHistory(props.workspaceId, fullLog.latest ?? []));
   const [person, setPerson] = createSignal<number | null>(null);
   const [kind, setKind] = createSignal<HistoryKind | null>(null);
   const [refusedOnly, setRefusedOnly] = createSignal(false);

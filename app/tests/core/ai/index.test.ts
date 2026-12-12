@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const node = {
+  onlineNodes: () => new Map([[7, "peer7"], [8, "peer8"]]),
+  nodeName: (user: number) => `node#${user}`,
+  aiModels: vi.fn(async (peer: string) => ({ models: [{ id: "claude", busy: peer === "peer7" ? 3 : 0 }] })),
+  aiRun: vi.fn(async (peer: string, _request: { id?: string }) => ({ ok: true, reply: { text: `from ${peer}`, promptTokens: 1, completionTokens: 1, tokensPerSecond: null, ms: 1 } })),
+  aiStop: vi.fn(async () => true),
+};
+vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
+import { aiChatModels, aiComplete, aiModelNames, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+
+const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
+const asked: { url: string; model: unknown }[] = [];
+
+function serve() {
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+    const base = Object.keys(servers).find((b) => url.startsWith(b));
+    if (!base) throw new TypeError("fetch failed");
+    if (url.endsWith("/v1/models")) return { ok: true, json: async () => ({ data: servers[base].map((id) => ({ id })) }) };
+    if (url.includes("/props")) return { ok: true, json: async () => ({ total_slots: 1 }) };
+    asked.push({ url: base, model: JSON.parse(init!.body!).model });
+    return { ok: true, json: async () => ({ choices: [{ message: { content: "hi" } }], usage: {} }) };
+  }));
+}
+
+describe("core/ai", () => {
+  afterEach(async () => {
+    await removeOwnSource("a");
+    await removeOwnSource("b");
+    await removeOwnSource("gone");
+    await removeOwnSource("ainode");
+    setOwnRole("smart", "");
+    setOwnRole("fast", "");
+    setAiEnabled(false);
+    asked.length = 0;
+  });
+
+  it("refuses while AI features are off", async () => {
+    await expect(aiComplete({}, [{ role: "user", content: "x" }])).rejects.toThrow(/off on this device/);
+  });
+
+  it("sends a picked model to the source that offers it, and a role to its model", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
+    expect((await aiModelNames()).toSorted()).toEqual(["big", "small"]);
+    await aiComplete({ model: "big" }, [{ role: "user", content: "x" }]);
+    setOwnRole("fast", "small");
+    await aiComplete({ role: "fast" }, [{ role: "user", content: "x" }]);
+    expect(asked).toEqual([{ url: "http://b", model: "big" }, { url: "http://a", model: "small" }]);
+  });
+
+  it("lists chat models for a picker, with the one the role uses", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
+    setOwnRole("smart", "big");
+    expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big" });
+  });
+
+  it("falls back to the role's model when the picked one is gone", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    setOwnRole("smart", "small");
+    await aiComplete({ model: "gone", role: "smart" }, [{ role: "user", content: "x" }]);
+    expect(asked).toEqual([{ url: "http://a", model: "small" }]);
+    setOwnRole("smart", "");
+    await expect(aiComplete({ model: "gone" }, [{ role: "user", content: "x" }])).rejects.toThrow(/No AI source offers gone/);
+  });
+
+  it("with nothing picked, takes the first source that answers and a model that isn't for embeddings", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "gone", label: "", kind: "openai", url: "http://nothing-here" });
+    saveOwnSource({ id: "ainode", label: "", kind: "openai", url: "http://local-node", aiNode: true });
+    await aiComplete({}, [{ role: "user", content: "x" }]);
+    expect(asked).toEqual([{ url: "http://local-node", model: "chat" }]);
+  });
+
+  it("asks the least busy node that offers the model, and only uses own sources when told to", async () => {
+    setAiEnabled(true);
+    expect((await aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }])).text).toBe("from peer8");
+    setAiChoice("w", "own");
+    await expect(aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }])).rejects.toThrow(/No AI is set up/);
+    setAiChoice("w", "both");
+  });
+
+  it("stops the request on the node when the asker stops it", async () => {
+    setAiEnabled(true);
+    node.aiRun.mockImplementationOnce(() => new Promise(() => {}));
+    const stop = new AbortController();
+    const asking = aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }], { signal: stop.signal });
+    await vi.waitFor(() => expect(node.aiRun).toHaveBeenLastCalledWith("peer8", expect.objectContaining({ id: expect.any(String) })));
+    stop.abort();
+    await expect(asking).rejects.toThrow();
+    expect(node.aiStop).toHaveBeenCalledWith("peer8", node.aiRun.mock.lastCall![1].id);
+  });
+});

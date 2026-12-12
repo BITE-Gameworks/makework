@@ -13,6 +13,7 @@ export interface ApiRequest {
   values?: Record<string, ApiValue>;
   args?: Record<string, ApiValue>;   // for plugin functions
   as?: number;   // act as this bot (serverless: a bot the signed-in member hosts)
+  for?: number;  // with `as`: the member who asked the bot; changes must be ones they may make too
 }
 
 export type ApiErrorCode =

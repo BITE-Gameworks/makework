@@ -58,7 +58,7 @@ async function server() {
 // Sends everything one side has that the other lacks, like the sync handshake.
 async function exchange(from: Ledger, to: Ledger) {
   await from.flush();
-  return to.receive(from.missing(to.vector()).map((c) => JSON.parse(JSON.stringify(c))));
+  return to.receive((await from.missing(to.vector())).map((c) => JSON.parse(JSON.stringify(c))));
 }
 
 describe("ledger", () => {
@@ -111,7 +111,7 @@ describe("ledger", () => {
     const { a, b } = await server();
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "original" });
     await a.ledger.flush();
-    const forged = a.ledger.missing({}).map((c) => JSON.parse(JSON.stringify(c)));
+    const forged = (await a.ledger.missing({})).map((c) => JSON.parse(JSON.stringify(c)));
     forged[1].ops[0].values.body = "forged";
     expect(await b.ledger.receive(forged)).toBe(1);
     expect(await b.api.plugin("chat").read("chat_messages")).toEqual([]);
@@ -129,9 +129,10 @@ describe("ledger", () => {
       return add(workspaceId, commits);
     };
     const b = await member(a.ledger.workspaceId, await signer(), store);
-    const copy = () => a.ledger.missing({}).map((c) => JSON.parse(JSON.stringify(c)));
+    const all = await a.ledger.missing({});
+    const copy = () => all.map((c) => JSON.parse(JSON.stringify(c)));
     const results = await Promise.all([b.ledger.accept(copy()), b.ledger.accept(copy()), b.ledger.accept(copy())]);
-    expect(results.flat().map((c) => c.hash).sort()).toEqual(a.ledger.missing({}).map((c) => c.hash).sort());
+    expect(results.flat().map((c) => c.hash).sort()).toEqual((await a.ledger.missing({})).map((c) => c.hash).sort());
     expect(await b.ledger.receive(copy())).toBe(0);
   });
 
@@ -139,7 +140,7 @@ describe("ledger", () => {
     const { a, b } = await server();
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "genuine" });
     await a.ledger.flush();
-    const genuine = a.ledger.missing({}).map((c) => JSON.parse(JSON.stringify(c)));
+    const genuine = (await a.ledger.missing({})).map((c) => JSON.parse(JSON.stringify(c)));
     const forged = structuredClone(genuine);
     forged[1].ops[0].values.body = "forged";
     expect(await b.ledger.receive(forged)).toBe(1);
@@ -157,7 +158,7 @@ describe("ledger", () => {
     await exchange(a.ledger, again.ledger);
     await again.api.plugin("chat").call("post-message", { channel_id: 1, body: "after rejoining" });
     await again.ledger.flush();
-    const mine = again.ledger.missing({}).filter((c) => c.replica === b.who.replica);
+    const mine = (await again.ledger.missing({})).filter((c) => c.replica === b.who.replica);
     expect(new Set(mine.map((c) => c.seq)).size).toBe(mine.length);
   });
 
@@ -294,7 +295,7 @@ describe("ledger", () => {
     await a.ledger.accept([snapshot], async () => state);
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "after snapshot" });
     await a.ledger.flush();
-    const all = a.ledger.missing({}, true);
+    const all = (await a.ledger.missing({}, true));
     const store = memoryCommits();
     const sizes: number[] = [];
     const add = store.add;
@@ -315,7 +316,7 @@ describe("ledger", () => {
     const state = await a.ledger.snapshotState();
     const snapshot = await signedSnapshot(a.ledger, a.who, state);
     const full = await member(workspaceId, await signer());
-    await full.ledger.accept([...a.ledger.missing({}), snapshot], async () => state);
+    await full.ledger.accept([...(await a.ledger.missing({})), snapshot], async () => state);
     expect(full.ledger.log().at(-1)?.rejected).toBeNull();
     expect(await full.api.plugin("chat").read("chat_messages")).toMatchObject([{ body: "before snapshot" }]);
 
@@ -323,12 +324,12 @@ describe("ledger", () => {
     const messages = altered.tables.find(([key]) => key === "chat/chat_messages")![1];
     messages[0][1].values.body = "fabricated";
     const forgedData = await member(workspaceId, await signer());
-    await forgedData.ledger.accept([...a.ledger.missing({}), snapshot], async () => altered);
+    await forgedData.ledger.accept([...(await a.ledger.missing({})), snapshot], async () => altered);
     expect(forgedData.ledger.log().at(-1)?.rejected).toMatch(/don't match the signed history/);
     expect(await forgedData.api.plugin("chat").read("chat_messages")).toMatchObject([{ body: "before snapshot" }]);
 
     const bootstrap = await member(workspaceId, await signer());
-    const genesis = a.ledger.missing({})[0];
+    const genesis = (await a.ledger.missing({}))[0];
     await bootstrap.ledger.accept([genesis, snapshot], async () => state);
     expect(await bootstrap.api.plugin("chat").read("chat_messages")).toMatchObject([{ body: "before snapshot" }]);
     expect(bootstrap.ledger.snapshotForBootstrap()?.commit.hash).toBe(snapshot.hash);
@@ -345,12 +346,12 @@ describe("ledger", () => {
     await a.ledger.flush();
 
     const bootstrap = await member(workspaceId, await signer());
-    const sent = a.ledger.missing({});
+    const sent = (await a.ledger.missing({}));
     expect(sent.length).toBeLessThan(a.ledger.log().length);
     await bootstrap.ledger.accept(sent, async () => state);
     expect((await bootstrap.api.plugin("chat").read("chat_messages")).map((m) => m.body)).toEqual(["before snapshot", "after snapshot"]);
     // Before: its own replica's commit after the cutoff wasn't counted, so `a` sent it again at every hello.
-    expect(a.ledger.missing(bootstrap.ledger.vector())).toEqual([]);
+    expect((await a.ledger.missing(bootstrap.ledger.vector()))).toEqual([]);
   });
 
   it("registers declared data tables from a snapshot before bootstrapping them", async () => {
@@ -383,7 +384,7 @@ describe("ledger", () => {
     const backend = createLedgerBackend(bootstrapLedger);
     for (const plugin of [channels, members, chat, tasks, artboard]) backend.load(plugin);
     await bootstrapLedger.load();
-    await bootstrapLedger.accept([a.ledger.missing({})[0], snapshot]);
+    await bootstrapLedger.accept([(await a.ledger.missing({}))[0], snapshot]);
     const stopBootstrap = loadDeclared(bootstrapLedger, backend);
     const api = new ApiClient(new MockTransport(backend));
 
@@ -433,7 +434,7 @@ describe("ledger", () => {
     }, a.who.privateKey);
     const full = await member(workspaceId, await signer());
 
-    await full.ledger.accept([...a.ledger.missing({}), late, snapshot], async () => state);
+    await full.ledger.accept([...(await a.ledger.missing({})), late, snapshot], async () => state);
 
     const entries = full.ledger.log();
     expect(entries.find(({ commit }) => commit.hash === late.hash)?.rejected)
@@ -472,7 +473,7 @@ describe("ledger", () => {
     const unauthorized = await signer();
     const snapshot = await signedSnapshot(a.ledger, unauthorized, state);
     const bootstrap = await member(a.ledger.workspaceId, await signer());
-    await bootstrap.ledger.accept([a.ledger.missing({})[0], snapshot], async () => state);
+    await bootstrap.ledger.accept([(await a.ledger.missing({}))[0], snapshot], async () => state);
     expect(bootstrap.ledger.log().at(-1)?.rejected).toMatch(/Manage history/);
     expect(await bootstrap.api.plugin("chat").read("chat_messages")).toEqual([]);
   });
@@ -550,7 +551,7 @@ describe("ledger", () => {
 
     // A third member who gets the commits in another order agrees too.
     const c = await member(a.ledger.workspaceId, await signer());
-    const all = a.ledger.missing({}).map((x) => JSON.parse(JSON.stringify(x)));
+    const all = (await a.ledger.missing({})).map((x) => JSON.parse(JSON.stringify(x)));
     for (const commit of all.reverse()) await c.ledger.receive([commit]);
     expect(await read(c)).toEqual(await read(a));
   });
@@ -575,7 +576,7 @@ describe("ledger", () => {
     expect((await api.plugin("chat").read("chat_messages")).map((m) => m.body)).toEqual(["kept"]);
     await api.plugin("chat").call("post-message", { channel_id: 1, body: "next" });
     await again.flush();
-    expect(new Set(again.missing({}).map((c) => `${c.replica}:${c.seq}`)).size).toBe(again.missing({}).length);
+    expect(new Set((await again.missing({})).map((c) => `${c.replica}:${c.seq}`)).size).toBe((await again.missing({})).length);
   });
 });
 
@@ -629,7 +630,7 @@ describe("ledger replays", () => {
     }
     for (const x of people) for (const y of people) if (x !== y) await exchange(x.ledger, y.ledger);
     await a.ledger.flush();
-    const all = [...a.ledger.missing({}), ...forged].map((x) => JSON.parse(JSON.stringify(x)));
+    const all = [...(await a.ledger.missing({})), ...forged].map((x) => JSON.parse(JSON.stringify(x)));
     return { workspaceId: a.ledger.workspaceId, all, random };
   }
 
@@ -746,5 +747,53 @@ describe("row ids two members drew at once", () => {
       vi.restoreAllMocks();
     }
     expect(bodies(b.ledger)).toEqual(["first", "from a", "from b"]);
+  });
+});
+
+describe("old history kept slim", () => {
+  // Like IndexedDB: `load` gives copies.
+  function copyingCommits(): CommitStore {
+    const inner = memoryCommits();
+    return { ...inner, copies: true, load: async (id) => structuredClone(await inner.load(id)), add: (id, commits) => inner.add(id, structuredClone(commits)) };
+  }
+
+  async function slimMember(workspaceId: string, who: Signer, store: CommitStore) {
+    const ledger = new Ledger(workspaceId, who, workspacePolicy, store, undefined, 64);
+    const backend = createLedgerBackend(ledger);
+    for (const plugin of [channels, members, chat, tasks, artboard]) backend.load(plugin);
+    await ledger.load();
+    return { ledger, api: new ApiClient(new MockTransport(backend)) };
+  }
+
+  const profiles = (ledger: Ledger) => ledger.select("members", "members_members", {}).map((row) => [row.id, row.display_name]);
+
+  it("drops old commits' ops, reads them back for a late commit, a peer and the history", async () => {
+    const owner = await signer();
+    const { workspaceId, genesis } = await Ledger.createGenesis(owner);
+    const store = copyingCommits();
+    const a = await slimMember(workspaceId, owner, store);
+    await a.ledger.adopt(genesis);
+    await a.api.plugin("members").call("set-profile", { display_name: "A0", color: "" });
+    await a.ledger.flush();
+    // The owner's other device, offline while the first writes on: its commit sorts far back.
+    const other = await slimMember(workspaceId, { ...owner, replica: crypto.randomUUID() }, copyingCommits());
+    await other.ledger.receive(await a.ledger.missing(other.ledger.vector()));
+    const late = await member(workspaceId, await signer());
+    for (let i = 1; i <= 600; i++) await a.api.plugin("members").call("set-profile", { display_name: `A${i}`, color: "" });
+    await a.ledger.flush();
+    await other.api.plugin("members").call("set-profile", { display_name: "from the other device", color: "" });
+    await other.ledger.flush();
+    expect(a.ledger.log().filter(({ commit }) => commit.ops.length === 0).length).toBeGreaterThan(300);
+
+    expect(await a.ledger.receive(await other.ledger.missing(a.ledger.vector()))).toBe(1);
+    const fresh = await slimMember(workspaceId, owner, copyingCommits());
+    await fresh.ledger.receive(await a.ledger.missing(fresh.ledger.vector()));
+    expect(profiles(a.ledger)).toEqual(profiles(fresh.ledger));
+    expect(a.ledger.log().every(({ rejected }) => rejected === null)).toBe(true);
+
+    await late.ledger.receive((await a.ledger.missing(late.ledger.vector())).map((c) => JSON.parse(JSON.stringify(c))));
+    expect(late.ledger.log().length).toBe(a.ledger.log().length);
+    expect((await a.ledger.fullLog()).slice(1).every(({ commit }) => commit.ops.length > 0)).toBe(true);
+    expect((await a.ledger.stateAt(3)).index).toBe(3);
   });
 });

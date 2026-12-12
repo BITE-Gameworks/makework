@@ -12,8 +12,10 @@ export default function TabUnderline(props: { active: unknown }) {
     const row = line.parentElement!.getBoundingClientRect();
     const at = tab?.getBoundingClientRect();
     if (at && (at.left < row.left || at.right > row.right)) tab!.scrollIntoView({ inline: "nearest", block: "nearest" });
+    // Screen sizes include transforms (a page scaling in as it opens); the line is placed in the row's own units.
+    const scale = row.width / (line.parentElement!.offsetWidth || row.width || 1) || 1;
     // A row that scrolls sideways (settings tabs in a narrow window) moves the line with its tabs.
-    setBox(at ? { x: at.left - row.left + line.parentElement!.scrollLeft, width: at.width } : null);
+    setBox(at ? { x: (at.left - row.left) / scale + line.parentElement!.scrollLeft, width: at.width / scale } : null);
   };
   createEffect(on(() => props.active, () => requestAnimationFrame(place)));
   onMount(() => {

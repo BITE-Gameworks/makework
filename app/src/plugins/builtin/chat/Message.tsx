@@ -15,9 +15,9 @@ import {
   deleteMessage, editMessage, isMemberEvent, pinMessage, postMessage, react, snippet, vote, type Attachment, type ChatMessage, type Poll,
 } from "./data";
 import { mentions } from "./mentions";
-import { groupMentionsMe, roleBySlug, rolesOf } from "../../../core/roles";
+import { groupMentionsMe } from "../../../core/roles";
 import { copyLink } from "../../../core/links";
-import { type MentionLookup } from "../../../markdown/Markdown";
+import { mentionLookup } from "../../../messaging/mentions";
 import SharedCard from "../../../messaging/MessageCard";
 import { TransferProgress } from "../../../ui/UploadList";
 import { handleOf } from "../../../core/userServer";
@@ -196,22 +196,6 @@ function Steps(props: { steps: string[] }) {
       </Collapse>
     </div>
   );
-}
-
-// Shows @username as the member's display name; your own name stands out.
-// @username shows the member's name; @everyone, @here and @role_name show as group mentions.
-export function mentionLookup(ctx: ChannelContext): MentionLookup {
-  return (username) => {
-    if (typeof username === "number")
-      return { name: ctx.users.get(username).displayName, me: username === ctx.users.me(), openMenu: (e) => ctx.openUserMenu(e, username) };
-    const user = ctx.users.list().find((u) => u.username.toLowerCase() === username);
-    if (user) return { name: user.displayName, me: user.id === ctx.users.me(), openMenu: (e) => ctx.openUserMenu(e, user.id) };
-    if (username === "everyone" || username === "here") return { name: username, me: false, group: true };
-    const role = roleBySlug(ctx.workspace.id, username);
-    if (!role) return undefined;
-    const me = ctx.users.me();
-    return { name: String(role.name), me: me !== null && rolesOf(ctx.workspace.id, me).some((r) => r.id === role.id), group: true, color: String(role.color || "") };
-  };
 }
 
 // Answers as bars filled by their share of the votes; clicking one votes or takes the vote back.

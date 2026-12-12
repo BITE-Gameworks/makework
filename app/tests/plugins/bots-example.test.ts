@@ -86,8 +86,14 @@ function createContext(
   send: BotContext["send"],
   openLink: BotContext["openLink"] = () => false,
 ): BotContext {
-  return {
+  const context: BotContext = {
+    forMember: () => context,
     workspaceId: "w",
+    aiJson: async () => { throw new Error("No AI here."); },
+    aiImage: async () => { throw new Error("No AI here."); },
+    aiUpscale: async () => { throw new Error("No AI here."); },
+    aiImageModels: async () => [],
+    aiSegmenter: async () => null,
     bot: { id: 90, type: "reply", nickname: "Archibald", config },
     api: new ApiClient(new MockTransport(new MockBackend())).plugin("bots"),
     describe: async () => [],
@@ -122,6 +128,7 @@ function createContext(
     call: { channelOf: () => null, current: () => null, join: async () => {}, leave: () => {}, onRemoved: () => {} },
     can: () => false,
   };
+  return context;
 }
 
 async function flush(): Promise<void> {

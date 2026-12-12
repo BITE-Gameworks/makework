@@ -1,14 +1,12 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { localServerUrl } from "../../../core/llm";
-import { pluginSecret, pluginSetting } from "../../settings";
-import { aiModels } from "./ai";
+import { aiOn, aiModelNames, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
+import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
 import InstalledServers from "./InstalledServers";
 import type { PluginSetting } from "../../types";
 
 const pluginId = "makework.code";
 export const codeSetting = (key: string) => pluginSetting(pluginId, key);
 export const codeSecret = (key: string) => pluginSecret(pluginId, key);
-export const defaultClaudeModel = "claude-opus-5-5";
 
 // Language servers by id (electron/codeTools.js `languageServers`) with the Monaco languages they serve.
 export const serverLanguages: Record<string, { label: string; command: string; languages: string[] }> = {
@@ -23,8 +21,7 @@ export const serverLanguages: Record<string, { label: string; command: string; l
 export const serverFor = (language: string) => Object.keys(serverLanguages).find((id) => serverLanguages[id].languages.includes(language));
 
 const lspOn = (value: (key: string) => unknown) => value("lsp") !== false;
-const aiOn = (value: (key: string) => unknown) => value("ai") === true;
-const provider = (value: (key: string) => unknown) => (value("ai.provider") as string | undefined) ?? "openai";
+const suggestsCode = (value: (key: string) => unknown) => aiOn("text") && value("ai") === true;
 
 export const codeSettings: PluginSetting[] = [
   { type: "heading", key: "lsp.heading", label: "Language servers", desktop: true },
@@ -40,25 +37,34 @@ export const codeSettings: PluginSetting[] = [
     type: "text", key: `lsp.${id}`, label: `${server.label} server`, desktop: true, when: lspOn,
     placeholder: `${server.command} (found on PATH)`,
   })),
-  { type: "heading", key: "ai.heading", label: "AI suggestions" },
-  { type: "toggle", key: "ai", label: "Suggest code while typing", default: false, hint: "Tab takes a suggestion. The open file is sent to the model." },
+  { type: "heading", key: "ai.heading", label: "AI suggestions", when: () => aiOn("text") },
   {
-    type: "select", key: "ai.provider", label: "Model from", default: "openai", when: aiOn,
-    options: [{ value: "openai", label: "An OpenAI-compatible server (llama.cpp, ...)" }, { value: "anthropic", label: "Claude (Anthropic API)" }],
+    type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
+    hint: "Tab takes a suggestion. The open file is sent to the model.",
   },
   {
-    type: "text", key: "ai.url", label: "Server address", when: (value) => aiOn(value) && provider(value) === "openai",
-    placeholder: localServerUrl,
-  },
-  {
-    type: "secret", key: "ai.key", label: "API key", when: aiOn,
-    hint: "Needed for Claude; optional for other servers.",
-  },
-  {
-    type: "suggest", key: "ai.model", label: "Model", when: aiOn, dependsOn: ["ai.provider", "ai.url"],
-    placeholder: "The server's default", hint: `With Claude, empty uses ${defaultClaudeModel}.`,
-    suggest: (value) => aiModels(provider(value) === "anthropic" ? "anthropic" : "openai", String(value("ai.url") ?? "")),
+    type: "suggest", key: "ai.model", label: "Model", when: suggestsCode, placeholder: "The Code role's model (Settings > AI)",
+    suggest: () => aiModelNames(),
   },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },
 ];
+
+// Before core/ai, this plugin had its own server or Claude key: it becomes one of this device's AI sources.
+async function moveOldAiSettings(): Promise<void> {
+  const provider = codeSetting("ai.provider");
+  const url = String(codeSetting("ai.url") ?? "").trim();
+  const key = await codeSecret("ai.key");
+  if (provider === undefined && !url && !key) return;
+  const anthropic = provider === "anthropic";
+  if (anthropic || url || key) {
+    const id = newSourceId();
+    saveOwnSource({ id, label: anthropic ? "Claude" : "Code suggestions", kind: anthropic ? "anthropic" : "openai", url: anthropic ? "" : url || "http://localhost:8080" });
+    if (key) await setSourceKey(id, key);
+  }
+  if (codeSetting("ai") === true) setAiEnabled(true);
+  setPluginSetting(pluginId, "ai.provider", undefined);
+  setPluginSetting(pluginId, "ai.url", undefined);
+  await setPluginSecret(pluginId, "ai.key", null);
+}
+void moveOldAiSettings().catch((e) => console.warn("Moving the code plugin's AI settings failed", e));

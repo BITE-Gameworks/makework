@@ -23,6 +23,7 @@ import {
   detailWidth, lastLayout, rememberLayout, saveDetailWidth, saveSideWidth, setDetailWidth, setSideWidth, sideWidth, type Layout,
 } from "./panels";
 import Reader from "./Reader";
+import { summarizedNote, tagBookmark } from "./ai";
 import "../views.css";
 import "./bookmarks.css";
 
@@ -102,6 +103,53 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const run = (action: Promise<unknown>): Promise<void> => action.then(() => { setError(""); }, (e) => { setError(userMessage(e)); });
   const edit = (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>) =>
     run(apply().then(() => ctx.history.push({ label, undo: revert, redo: apply })));
+
+  // ---- tags and summaries from a language model, while that kind of AI is on
+
+  const canAsk = () => canEdit() && !!ctx.ai?.on("text");
+  // Bookmarks a model is working on now.
+  const [asking, setAsking] = createSignal<number[]>([]);
+  const untagged = createMemo(() => data().items.filter((b) => !b.archived && !b.tagIds.length));
+  const [tagging, setTagging] = createSignal<{ done: number; total: number; stop: AbortController } | null>(null);
+  const tagNames = () => data().tags.map((t) => t.name);
+  const ask = (b: Bookmark, work: () => Promise<unknown>) => {
+    if (asking().includes(b.id)) return;
+    setAsking((ids) => [...ids, b.id]);
+    void run(work()).finally(() => setAsking((ids) => ids.filter((id) => id !== b.id)));
+  };
+  const tagWithAi = (b: Bookmark) => ask(b, () => tagBookmark(ctx, b, tagNames()));
+  const summarize = (b: Bookmark) => ask(b, async () => {
+    const before = b.note;
+    const note = await summarizedNote(ctx, b);
+    await edit(`summarize ${displayTitle(b)}`, () => editBookmark(api, b.id, { note }), () => editBookmark(api, b.id, { note: before }));
+  });
+  // Tags every bookmark without tags, one after another; pressing again stops.
+  const tagAllUntagged = () => {
+    const current = tagging();
+    if (current) {
+      current.stop.abort();
+      return;
+    }
+    const waiting = untagged().map((b) => b.id);
+    const job = { done: 0, total: waiting.length, stop: new AbortController() };
+    setTagging(job);
+    const existing = tagNames();
+    void run((async () => {
+      for (const id of waiting) {
+        if (job.stop.signal.aborted) break;
+        const b = byId().get(id);
+        if (b && !b.tagIds.length) {
+          setAsking((ids) => [...ids, id]);
+          try {
+            await tagBookmark(ctx, b, existing);
+          } finally {
+            setAsking((ids) => ids.filter((x) => x !== id));
+          }
+        }
+        setTagging({ ...job, done: ++job.done });
+      }
+    })()).finally(() => setTagging(null));
+  };
 
   // ---- page previews, read by this device when it can (desktop)
 
@@ -248,6 +296,11 @@ export default function BookmarksView(props: { context: ChannelContext }) {
       entries.push({ label: "Read", icon: "reader", action: () => read(b) });
     }
     entries.push({ label: "Details", icon: "info", action: () => select(b) });
+    if (canAsk()) {
+      entries.push("separator");
+      entries.push({ label: "Tag with AI", icon: "tag", action: () => tagWithAi(b), disabled: asking().includes(b.id) });
+      entries.push({ label: "Summarize", icon: "notes", action: () => summarize(b), disabled: asking().includes(b.id) });
+    }
     if (canEdit()) {
       entries.push("separator");
       entries.push({ label: b.favorite ? "Unstar" : "Star", icon: "star", action: () => void favorite(b, !b.favorite) });
@@ -285,7 +338,10 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     if (b.kind === "link" || b.saved) read(b);
     else if (b.kind === "image" && b.file) ctx.files?.open({ url: b.file.url, name: b.file.name, mime: b.file.mime, size: 0 });
   };
-  const cardActions: BookmarkActions = { select, open: openBookmark, visit, favorite: (b, on) => void favorite(b, on), archive: (b, on) => void archive(b, on), menu: bookmarkMenu };
+  const cardActions: BookmarkActions = {
+    select, open: openBookmark, visit, favorite: (b, on) => void favorite(b, on), archive: (b, on) => void archive(b, on), menu: bookmarkMenu,
+    tag: tagWithAi, summarize,
+  };
   const panelActions: PanelActions = {
     edit(b, changes: BookmarkEdit) {
       const before: BookmarkEdit = {};
@@ -400,6 +456,15 @@ export default function BookmarksView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
+        <Show when={canAsk() && (untagged().length || tagging())}>
+          <div class="view-tools mw-box">
+            <button class="mw-button" classList={{ on: !!tagging() }} aria-pressed={!!tagging()}
+              title={tagging() ? "Stop tagging" : "Tag every bookmark without tags with a language model"} onClick={tagAllUntagged}>
+              <Icon name="tag" size={15} />
+              {tagging() ? `Tagging ${Math.min(tagging()!.done + 1, tagging()!.total)} of ${tagging()!.total}` : `Tag untagged (${untagged().length})`}
+            </button>
+          </div>
+        </Show>
         <div class="view-tools mw-box">
           <Select label="View" value={layout()} options={layoutOptions} onChange={setLayout} />
         </div>
@@ -500,7 +565,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
                   <For each={shown.shown()}>
                     {(b) => (
                       <BookmarkCard context={ctx} bookmark={b} tags={tagsById()} selected={selectedId() === b.id} layout={layout()}
-                        canEdit={canEdit()} actions={cardActions} />
+                        canEdit={canEdit()} canAsk={canAsk()} asking={asking().includes(b.id)} actions={cardActions} />
                     )}
                   </For>
                 </div>
@@ -509,7 +574,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
                     <Show when={query().trim() || section().kind !== "all"} fallback={
                       <>
                         <p>Keep links, notes and pictures here: paste a link above, or drop pages and pictures in.</p>
-                        <p class="bookmarks-hint">Tags and lists sort them; a "Bookmark tagger" bot (Workspace settings, Bots) can tag new ones by itself.</p>
+                        <p class="bookmarks-hint">Tags and lists sort them; with language models on (Settings, Application), Tag untagged tags them for you.</p>
                       </>
                     }>
                       <p class="bookmarks-hint">{query().trim() ? "Nothing matches." : "Nothing here yet."}</p>

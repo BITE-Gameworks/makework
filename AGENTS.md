@@ -22,7 +22,9 @@ Other people and agents may be working in the same checkout at the same time. Ei
 
 ## Before and after a change
 
-- Run in `app/`: `npm run typecheck`, `npm run lint`, and `npm test` (or the tests for the area). For builds, CSP and
+- Run in `app/`: `npm run typecheck`, `npm run lint`, and the tests covering what you changed
+  (`npx vitest run tests/<area>`, only the affected files or folders). Don't run the full suite (`npm test`) except
+  right before pushing. For builds, CSP and
   packaging changes also `npm run build:web`. Commands and setup: `docs/development.md`.
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
 - Commit messages say what changed and why. Don't add generated files, local settings or build output.
@@ -55,7 +57,9 @@ Other people and agents may be working in the same checkout at the same time. Ei
 - Plugins take the acting user from `r.userId`, never a constant.
 - New features a plugin could provide are built as built-in plugins through the registry. A plugin's options belong to
   it (`ClientPlugin.settings`, `workspaceSettings`); shell and core never read a plugin's settings, and plugins don't
-  read each other's. Shared needs go in shared code with no settings of its own (`core/llm.ts`).
+  read each other's. Shared needs go in shared code with no settings of its own. AI is the exception (decision 0059):
+  plugins use models only through `core/ai`, never a server of their own. Declared plugins' packages can't import it:
+  their bots use `BotContext.aiJson`, and a model setting's `suggest` gets `models`.
 - No spaghetti between features: one plugin or feature never imports another's code, reads its tables or checks for
   it by name. When two need to work together (a browser channel sending a page to bookmarks), they meet through a
   generic contract any plugin can provide or use (`ShareTarget`, `LinkProvider`, `ExportProvider`). If none fits, say

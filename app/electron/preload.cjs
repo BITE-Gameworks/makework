@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   latestVersion: () => ipcRenderer.invoke("app:latest-version"),
   canUpdate: () => ipcRenderer.invoke("app:can-update"),
   update: (version) => ipcRenderer.invoke("app:update", version),
+  restart: () => ipcRenderer.invoke("app:restart"),
   onUpdateProgress: (handler) => {
     const listener = (_event, value) => handler(value);
     ipcRenderer.on("app:update-progress", listener);
@@ -220,6 +221,58 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     discard: (folder, options) => ipcRenderer.invoke("git:discard", folder, options),
     applyPatch: (folder, patch, reverse) => ipcRenderer.invoke("git:apply-patch", folder, patch, reverse),
     useAccount: (id, credentials) => ipcRenderer.invoke("git:account", id, credentials),
+  },
+  aiNode: {
+    local: () => ipcRenderer.invoke("ai-node:local"),
+    openModels: () => ipcRenderer.invoke("ai-node:open-models"),
+    find: () => ipcRenderer.invoke("ai-node:find"),
+    host: (on) => ipcRenderer.invoke("ai-node:host", !!on),
+    hostStatus: () => ipcRenderer.invoke("ai-node:host-status"),
+    onHostStatus: (handler) => {
+      const listener = (_event, status) => handler(status);
+      ipcRenderer.on("ai-node:host-status", listener);
+      return () => ipcRenderer.off("ai-node:host-status", listener);
+    },
+  },
+  // The workspace node this app runs itself, and where both kinds of node keep their data.
+  node: {
+    host: (on) => ipcRenderer.invoke("node:host", !!on),
+    hostStatus: () => ipcRenderer.invoke("node:host-status"),
+    onHostStatus: (handler) => {
+      const listener = (_event, status) => handler(status);
+      ipcRenderer.on("node:host-status", listener);
+      return () => ipcRenderer.off("node:host-status", listener);
+    },
+  },
+  nodeFolders: {
+    get: (kind) => ipcRenderer.invoke("node-folders:get", kind),
+    move: (kind, to) => ipcRenderer.invoke("node-folders:move", kind, to),
+    onProgress: (handler) => {
+      const listener = (_event, progress) => handler(progress);
+      ipcRenderer.on("node-folders:progress", listener);
+      return () => ipcRenderer.off("node-folders:progress", listener);
+    },
+  },
+  localFetch: {
+    send: (id, address, init) => ipcRenderer.invoke("local-fetch:send", id, address, init),
+    stop: (id) => ipcRenderer.invoke("local-fetch:stop", id),
+  },
+  mcp: {
+    start: (id, workspaceId, name, command, env) => ipcRenderer.invoke("mcp:start", id, workspaceId, name, command, env),
+    write: (id, line) => ipcRenderer.send("mcp:write", id, line),
+    stop: (id) => ipcRenderer.send("mcp:stop", id),
+    onMessage: (handler) => {
+      const listener = (_event, id, line) => handler(id, line);
+      ipcRenderer.on("mcp:message", listener);
+      return () => ipcRenderer.off("mcp:message", listener);
+    },
+    onExit: (handler) => {
+      const listener = (_event, id, reason, stderr) => handler(id, reason, stderr);
+      ipcRenderer.on("mcp:exit", listener);
+      return () => ipcRenderer.off("mcp:exit", listener);
+    },
+    fetch: (id, address, init) => ipcRenderer.invoke("mcp:fetch", id, address, init),
+    stopFetch: (id) => ipcRenderer.invoke("mcp:fetch-stop", id),
   },
   web: {
     read: (address) => ipcRenderer.invoke("web:read", address),

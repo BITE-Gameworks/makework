@@ -22,7 +22,7 @@ const map = {
   undo: "anticlockwise-rotation", redo: "clockwise-rotation", history: "hourglass", play: "play-button",
   "design-move": "arrow-cursor", "design-hand": "hand", "design-rect": "square", "design-ellipse": "circle",
   "design-frame": "wood-frame", "design-effects": "sparkles", "design-palette": "palette", "design-opacity": "droplets",
-  lock: "padlock", unlock: "padlock-open", visible: "eyeball", hidden: "sight-disabled", fullscreen: "expand",
+  lock: "padlock", unlock: "padlock-open", "ai-generate": "fairy-wand", "paint-wand": "orb-wand", "paint-clone": "stamper", "paint-heal": "sticking-plaster", "paint-warp": "whirlwind", "paint-onion": "ghost", "paint-dodge": "sun", "paint-burn": "moon", visible: "eyeball", hidden: "sight-disabled", fullscreen: "expand",
 };
 
 const size = (icon) => [icon.width ?? set.width ?? 512, icon.height ?? set.height ?? 512];

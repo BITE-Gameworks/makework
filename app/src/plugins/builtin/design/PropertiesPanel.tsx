@@ -8,18 +8,19 @@ import SelectionColors from "./SelectionColors";
 import GradientField, { PaintKind, firstStop } from "./GradientField";
 import { ComponentList, ComponentSection, type Place } from "./ComponentSection";
 import Select from "../../../ui/Select";
-import Combobox from "../../../ui/Combobox";
 import {
   cssGradient, effect, effectLabels, gradientOf, solid, stroke, type GradientKind, type Change, type DesignNode, type Effect, type EffectKind, type Paint, type Props, type Stroke,
   type ExportSetting, type StrokeAlign, type TextStyle, type HConstraint, type VConstraint,
 } from "./model";
 import { exportLayers } from "./export";
+import FontField from "../canvas/FontField";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
 import { animatedFormats, exportFormats } from "../canvas/export";
 import { AnimationSection, AtlasSection } from "./SpriteSections";
+import RigSection from "./RigSection";
+import { playedAnimation } from "./pose";
+import type { RigView } from "./rigView";
 
-const fonts = ["Inter", "Roboto", "Open Sans", "Lato", "Montserrat", "Poppins", "Arial", "Helvetica", "Georgia",
-  "Times New Roman", "Courier New", "Verdana", "Trebuchet MS", "system-ui", "serif", "sans-serif", "monospace"];
 const weights = [[100, "Thin"], [200, "Extra light"], [300, "Light"], [400, "Regular"], [500, "Medium"],
   [600, "Semi bold"], [700, "Bold"], [800, "Extra bold"], [900, "Black"]] as const;
 const hConstraints: { value: HConstraint; label: string }[] = [
@@ -35,7 +36,7 @@ const alignButtons: [Align, string][] = [
   ["top", "Align top"], ["v-center", "Align vertical centers"], ["bottom", "Align bottom"],
 ];
 
-export default function PropertiesPanel(props: { editor: Editor; place: Place }) {
+export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView }) {
   const ed = props.editor;
   const nodes = () => ed.topSelected().map((id) => ed.node(id)!).filter(Boolean);
   const first = () => nodes()[0];
@@ -157,6 +158,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
 
   return (
     <aside class="design-panel design-properties mw-scroll-fade" aria-label="Properties">
+      <Show when={!ed.bone()} fallback={<fieldset class="design-fieldset" disabled={!ed.canEdit()}><RigSection editor={ed} view={props.rigView} /></fieldset>}>
       <Show when={nodes().length > 0} fallback={<>
         <fieldset class="design-fieldset" disabled={!ed.canEdit()}>
           <PalettePanel editor={ed} />
@@ -244,6 +246,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
           </Section>
 
           <ComponentSection editor={ed} place={props.place} />
+          <RigSection editor={ed} view={props.rigView} />
 
           <Show when={nodes().every((n) => ed.node(n.parentId)?.kind === "frame" && !ed.node(n.parentId)!.props.variantSet)}>
             <Section title="Constraints">
@@ -291,10 +294,10 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
                   if (text.trim()) setProps(ed, "Edit text", (n) => (n.kind === "text" ? { text } : null), "design-text");
                   else ed.clearPreview(nodes().map((n) => n.id));
                 }} />
-              <Combobox class="design-wide" label="Font" placeholder="Mixed" suggestions={fonts}
-                value={common((n) => (n.kind === "text" ? n.props.textStyle.family : null)) ?? ""}
-                itemStyle={(f) => ({ "font-family": `"${f}", sans-serif` })}
-                onCommit={(family) => family.trim() && setTextStyle("Change font of", { family: family.trim() })} />
+              <div class="design-wide">
+                <FontField placeholder="Mixed" value={common((n) => (n.kind === "text" ? n.props.textStyle.family : null)) ?? ""}
+                  onCommit={(family) => setTextStyle("Change font of", { family })} />
+              </div>
               <div class="design-grid">
                 <Select label="Weight" placeholder="Mixed" value={common((n) => (n.kind === "text" ? n.props.textStyle.weight : null))}
                   options={weights.map(([w, label]) => ({ value: w as number, label }))}
@@ -468,11 +471,17 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place })
           <ExportRows list={exportList()} disabled={!ed.canEdit()} onChange={setExports}
             onSave={(i) => ed.run(() => saveExportFiles(ed, nodes().map((n) => n.id), i))}
             onDeleteFile={(i) => deleteExportFiles(ed, nodes().map((n) => n.id), i)}
-            formats={nodes().every((n) => n.props.animation) ? [...exportFormats, ...animatedFormats] : undefined} />
+            formats={nodes().every((n) => n.props.animation || n.props.rig?.animations?.length) ? [...exportFormats, ...animatedFormats] : undefined}
+            animations={nodes().length === 1 ? (() => {
+              const rig = nodes()[0].props.rig;
+              const first = playedAnimation(rig);
+              return (rig?.animations ?? []).map((a) => ({ value: a.id, label: a.name })).sort((a, b) => Number(b.value === first?.id) - Number(a.value === first?.id));
+            })() : undefined} />
           <ExportButton show={exportList().length > 0}
             label={nodes().length === 1 ? `Export ${first()!.name}` : `Export ${nodes().length} layers`}
             onExport={() => ed.run(() => exportLayers(ed, nodes().map((n) => n.id)))} />
         </Section>
+      </Show>
       </Show>
     </aside>
   );

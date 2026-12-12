@@ -21,8 +21,8 @@ describe("matchEntries", () => {
   });
 });
 
-vi.mock("../../src/core/llm", () => ({
-  llmJson: vi.fn(async () => ({ value: { summary: " About the launch. ", tags: ["Launch"] }, reply: {} })),
+vi.mock("../../src/core/ai", () => ({
+  aiJson: vi.fn(async () => ({ value: { summary: " About the launch. ", tags: ["Launch"] }, reply: {} })),
 }));
 
 describe("indexPass", () => {
@@ -38,10 +38,10 @@ describe("indexPass", () => {
       member: () => ({ displayName: "x" }),
       library: { entries: async () => stored, save: async (e: LibraryEntry) => { saved.push(e); stored = [...stored, e]; }, remove: async (r: string) => { removed.push(r); } },
     };
-    const first = await indexPass(context, { baseUrl: "" }, 5);
+    const first = await indexPass(context, {}, 5);
     expect(first.written).toBe(1);
     expect(saved[0]).toMatchObject({ ref: "page:1", channelId: 5, summary: "About the launch.", tags: ["launch"] });
     expect(removed).toEqual(["page:99"]);
-    expect((await indexPass(context, { baseUrl: "" }, 5)).written).toBe(0);
+    expect((await indexPass(context, {}, 5)).written).toBe(0);
   });
 });

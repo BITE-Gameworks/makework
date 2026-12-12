@@ -10,7 +10,7 @@ import { installAgentSource } from "./source";
 
 installAgentSource();
 
-const env = { server: { baseUrl: "http://localhost" }, imageSide: 512 };
+const env = { ai: {}, imageSide: 512 };
 
 describe("design change skills", () => {
   it("moves, colors and aligns layers by name and refuses a layer another bot holds", async () => {

@@ -60,7 +60,6 @@ const schemaOf = (skill: AgentSkill) => ({
   inputSchema: {
     type: "object",
     properties: Object.fromEntries(Object.entries(skill.args).map(([name, type]) => [name, { type }])),
-    required: Object.keys(skill.args),
   },
 });
 
@@ -82,14 +81,53 @@ const apiSchemaOf = (tool: (typeof connectorApiTools)[number]) => ({
   inputSchema: tool.inputSchema,
 });
 
-// Each call is a task of its own: what it claimed and the bot's marks in channel views go when it ends.
+// The bot stays shown where it worked (its cursor and icon) this long after a call, so members see it at work between
+// calls; a new call keeps it there longer.
+const lingerMs = 20_000;
+const lingering = new Map<number, ReturnType<typeof setTimeout>>();
+
+// A call still running this long is answered as running (the connector gives up at two minutes); the same call again
+// waits for that one instead of starting another, and gets its result.
+const waitMs = 90_000;
+type ToolAnswer = Awaited<ReturnType<typeof runTool>>;
+// Calls running, and those answered as running whose result is still owed to the next same call.
+const jobs = new Map<string, { answer: Promise<ToolAnswer>; done: boolean; owed: boolean }>();
+
+const stillRunning = (name: string) => ({ content: [{ type: "text", text:
+  `${name} is still working (it can take minutes, such as painting with an image model). Call ${name} again with the same `
+  + "arguments to wait for it and get its result; it won't run twice." }] });
+
+// Each call is a task of its own: what it claimed goes when it ends, and the bot leaves channel views after a while.
 async function callTool(context: BotContext, payload: unknown) {
-  try {
-    return await runTool(context, payload);
-  } finally {
-    releaseAll(context);
-    context.leave();
+  clearTimeout(lingering.get(context.bot.id));
+  const { name } = (payload ?? {}) as { name?: unknown };
+  const key = `${context.bot.id}:${JSON.stringify(payload ?? null)}`;
+  let job = jobs.get(key);
+  if (!job || (job.done && !job.owed)) {
+    const started = { answer: runTool(context, payload), done: false, owed: false };
+    job = started;
+    jobs.set(key, started);
+    void started.answer.finally(() => {
+      started.done = true;
+      // An answer nobody came back for goes after a while.
+      setTimeout(() => jobs.get(key) === started && jobs.delete(key), 600_000);
+      releaseAll(context);
+      lingering.set(context.bot.id, setTimeout(() => {
+        lingering.delete(context.bot.id);
+        context.leave();
+      }, lingerMs));
+    });
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  const answer = await Promise.race([job.answer, late]);
+  clearTimeout(timer);
+  if (answer === null) {
+    job.owed = true;
+    return stillRunning(String(name));
+  }
+  if (jobs.get(key) === job) jobs.delete(key);
+  return answer;
 }
 
 async function runTool(context: BotContext, payload: unknown) {
@@ -108,12 +146,12 @@ async function runTool(context: BotContext, payload: unknown) {
   }
   const args: Record<string, string | number> = {};
   for (const [key, type] of Object.entries(skill.args)) {
+    // Left out is empty: skills say what they still need.
     const value = given?.[key];
-    if (value === undefined || value === null) return { content: [{ type: "text", text: `${key} is missing.` }], isError: true };
-    args[key] = type === "number" ? Number(value) : String(value);
+    args[key] = value === undefined || value === null || value === "" ? "" : type === "number" ? Number(value) : String(value);
   }
   try {
-    const result = await skill.run(context, args, { server: { baseUrl: "" }, imageSide: connectorImageSide, seesPictures: true, askerId: context.userId });
+    const result = await skill.run(context, args, { ai: { workspaceId: context.workspaceId }, imageSide: connectorImageSide, seesPictures: true, askerId: context.userId });
     return { content: contentOf(result) };
   } catch (e) {
     return { content: [{ type: "text", text: (e as Error)?.message ?? String(e) }], isError: true };

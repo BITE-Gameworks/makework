@@ -13,7 +13,7 @@ export interface WorkspaceArchive {
 
 export async function createWorkspaceSnapshot(ledger: Ledger): Promise<Commit> {
   const state = await ledger.snapshotState();
-  const log = ledger.log().map(({ commit }) => commit);
+  const log = (await ledger.fullLog()).map(({ commit }) => commit);
   const anchor = log.at(-1);
   if (!anchor || anchor.hash !== state.hash) throw new Error("The snapshot cutoff is no longer the latest signed commit.");
   const previous = ledger.snapshotForBootstrap();

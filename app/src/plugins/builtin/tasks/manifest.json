@@ -1,7 +1,7 @@
 {
   "id": "tasks",
   "name": "Tasks",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Task boards with your own columns, tags, comments, reactions and drag and drop.",
   "author": "MakeWork",
   "minApp": "1.0.0",
@@ -39,7 +39,8 @@
       "tasks_history": {
         "columns": { "task_id": "integer", "actor_id": "user", "field": "text", "from_value": "text", "to_value": "text", "created_at": "time" },
         "authored": "actor_id"
-      }
+      },
+      "tasks_connections": { "columns": { "connected_id": "integer" }, "channel": true }
     }
   }
 }

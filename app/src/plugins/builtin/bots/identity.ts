@@ -56,3 +56,12 @@ export const superAiName = pickBy([
   "Sigma", "Axiom", "Logos", "Sentinel", "Overseer", "Arbiter", "Cassandra", "Janus",
   "Solaris", "Nova", "Cypher", "Enigma",
 ]);
+
+// Pigments, for the Image-bot.
+export const imagebotLook: BotLook = { palettes: ["purple"], frame: "round", eyes: "#ffcc33" };
+export const pigmentName = pickBy([
+  "Umber", "Sienna", "Ochre", "Cobalt", "Vermilion", "Indigo", "Sepia", "Cerulean",
+  "Magenta", "Viridian", "Carmine", "Gamboge", "Cinnabar", "Madder", "Smalt", "Verdigris",
+  "Azure", "Saffron", "Russet", "Celadon", "Lapis", "Malachite", "Orpiment", "Realgar",
+  "Charcoal", "Chalk", "Graphite", "Pastel", "Gouache", "Tempera", "Fresco", "Impasto",
+]);

@@ -121,8 +121,10 @@
   overflow-x: auto;
 }
 
+/* break-word, unlike anywhere, keeps whole words when a column's width is worked out. */
 .md-table {
   border-collapse: collapse;
+  overflow-wrap: break-word;
 }
 
 .md-table th,

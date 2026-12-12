@@ -3,9 +3,10 @@
 import { zipSync } from "fflate";
 import { saveBlob } from "../../../ui/saveBlob";
 import { encodeApng, encodeGif, type AnimationFrames } from "./animatedImage";
+import { encodeWebp } from "./animatedWebp";
 
 export type ExportFormat = "png" | "jpg" | "webp" | "svg" | "pdf" | AnimatedFormat;
-export type AnimatedFormat = "gif" | "apng";
+export type AnimatedFormat = "awebp" | "gif" | "apng";
 
 // A file stored in the workspace's content: its mwc: ref, file name and size in bytes.
 export interface StoredFile {
@@ -26,6 +27,7 @@ export interface ExportSetting {
   format: ExportFormat;
   suffix: string;
   file?: SavedExport | null;
+  animation?: string | null;   // a design rig's animation that GIF and APNG play; the one play mode plays when left out
 }
 
 export const exportFormats: { value: ExportFormat; label: string }[] = [
@@ -33,9 +35,11 @@ export const exportFormats: { value: ExportFormat; label: string }[] = [
   { value: "svg", label: "SVG" }, { value: "pdf", label: "PDF" },
 ];
 export const animatedFormats: { value: AnimatedFormat; label: string }[] = [
-  { value: "gif", label: "GIF" }, { value: "apng", label: "APNG" },
+  { value: "awebp", label: "Animated WEBP" }, { value: "gif", label: "GIF" }, { value: "apng", label: "APNG" },
 ];
-export const isAnimated = (format: ExportFormat): format is AnimatedFormat => format === "gif" || format === "apng";
+export const isAnimated = (format: ExportFormat): format is AnimatedFormat => format === "awebp" || format === "gif" || format === "apng";
+// A format's file extension: animated WebP is a .webp.
+export const extensionOf = (format: ExportFormat) => (format === "awebp" ? "webp" : format);
 export const exportScales = [0.5, 0.75, 1, 1.5, 2, 3, 4];
 
 const num = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -69,8 +73,8 @@ export async function rasterSvg(svg: string, scale: number, type: "image/png" | 
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't draw the export."))), type, 0.92));
 }
 
-export const encodeAnimation = (format: AnimatedFormat, frames: AnimationFrames) =>
-  format === "gif" ? encodeGif(frames) : encodeApng(frames);
+export const encodeAnimation = async (format: AnimatedFormat, frames: AnimationFrames): Promise<Blob> =>
+  format === "awebp" ? await encodeWebp(frames) : format === "gif" ? encodeGif(frames) : encodeApng(frames);
 
 // A one-page PDF showing a JPG, sized to the layer (1 px = 0.75 pt, so it prints at its size on screen).
 async function pdf(jpg: Blob, pixelsWide: number, pixelsHigh: number, width: number, height: number): Promise<Blob> {
@@ -110,12 +114,12 @@ async function pdf(jpg: Blob, pixelsWide: number, pixelsHigh: number, width: num
 // `width` and `height`: the SVG's size in px at scale 1.
 export async function svgFile(svg: string, width: number, height: number, baseName: string, setting: ExportSetting): Promise<{ name: string; blob: Blob }> {
   const suffix = setting.suffix || (setting.scale !== 1 && setting.format !== "svg" ? `@${setting.scale}x` : "");
-  const name = `${baseName}${suffix}.${setting.format}`;
+  const name = `${baseName}${suffix}.${extensionOf(setting.format)}`;
   if (setting.format === "svg") return { name, blob: new Blob([svg], { type: "image/svg+xml" }) };
   if (isAnimated(setting.format)) {
     const canvas = await drawSvg(svg, setting.scale);
     const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
-    return { name, blob: encodeAnimation(setting.format, { width: canvas.width, height: canvas.height, frames: [pixels], delay: 100, loop: true }) };
+    return { name, blob: await encodeAnimation(setting.format, { width: canvas.width, height: canvas.height, frames: [pixels], delay: 100, loop: true }) };
   }
   if (setting.format === "pdf") {
     const jpg = await rasterSvg(svg, setting.scale, "image/jpeg");
@@ -127,14 +131,14 @@ export async function svgFile(svg: string, width: number, height: number, baseNa
 
 const safe = (name: string) => name.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "_").trim() || "Export";
 
-// One file is saved as it is, several go into `<zipName>.zip`.
+// One file is saved as it is, several go into `<zipName>.zip`, where a name with slashes goes into folders.
 export async function saveExports(files: { name: string; blob: Blob }[], zipName: string): Promise<void> {
   if (files.length === 0) return;
   if (files.length === 1) return saveBlob(files[0].blob, safe(files[0].name));
   const used = new Set<string>();
   const entries: Record<string, Uint8Array> = {};
   for (const f of files) {
-    let name = safe(f.name);
+    let name = f.name.split("/").map(safe).join("/");
     const dot = name.lastIndexOf(".");
     for (let i = 2; used.has(name); i++) name = `${f.name.slice(0, dot)} (${i})${f.name.slice(dot)}`;
     used.add(name);
