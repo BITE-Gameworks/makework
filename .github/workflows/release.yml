@@ -3,6 +3,7 @@
 # version 1.2.3 and puts the files in a draft GitHub release; started by hand (Actions > release > Run workflow) it only
 # keeps them as the run's artifacts. The node goes along as makework-node-linux-x64.tar.gz and -linux-arm64.tar.gz
 # (with Node.js and its call worker inside, decision 0043) and makework-node.tar.gz (npm install, for other systems), the
+# AI Node as makework-ai-<system>-<processor>.tar.gz (.zip for Windows), the
 # user server and TURN server as makework-user-server.tar.gz and makework-turn-server.tar.gz. The desktop packages aren't code signed
 # (macOS gets an ad-hoc signature, which Apple Silicon needs); the APK is signed with the release key.
 # Built-in plugin packages are signed with MAKEWORK_PACKAGE_KEY (decision 0058); package-signatures.json goes along so the
@@ -236,6 +237,66 @@ jobs:
             app/dist-node-pack/makework-node-linux-${{ matrix.arch }}.tar.gz
             app/makework-node.tar.gz
 
+  # The AI Node with Node.js inside, for a computer without the app (docs/ai.md). It is only a script and Node.js's own
+  # builds, so one runner packs it for every system; `ai-node-runs` then starts each one where it belongs.
+  ai-node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+      - run: npm ci --ignore-scripts
+      - run: npm run build:ainode
+      - name: Pack
+        run: |
+          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win-x64; do
+            npm run pack:ainode -- --os "${target%-*}" --arch "${target#*-}"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ai-node
+          if-no-files-found: error
+          path: app/dist-ainode-pack/makework-ai-*
+
+  ai-node-runs:
+    needs: ai-node
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            file: makework-ai-linux-x64.tar.gz
+          - runner: ubuntu-24.04-arm
+            file: makework-ai-linux-arm64.tar.gz
+          - runner: macos-15-intel
+            file: makework-ai-darwin-x64.tar.gz
+          - runner: macos-15
+            file: makework-ai-darwin-arm64.tar.gz
+          - runner: windows-latest
+            file: makework-ai-win-x64.zip
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ai-node
+      - name: Starts and answers
+        run: |
+          case "${{ matrix.file }}" in
+            *.zip) unzip -q "${{ matrix.file }}"; run=makework-ai/makework-ai.cmd ;;
+            *) tar -xzf "${{ matrix.file }}"; run=makework-ai/makework-ai ;;
+          esac
+          "./$run" hardware --data data
+          "./$run" start --no-lan --data data &
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:41434/ping
+
   servers:
     runs-on: ubuntu-24.04
     steps:
@@ -256,7 +317,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, mac, android, node, servers]
+    needs: [linux, windows, mac, android, node, ai-node, ai-node-runs, servers]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

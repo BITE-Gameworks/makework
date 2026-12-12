@@ -1,12 +1,12 @@
 # MakeWork AI Node
 
 Runs AI models on this computer, best one with a graphics card, for MakeWork: it installs llama.cpp in the build for
-the graphics card, downloads models from Hugging Face and runs them with their own settings. This folder has
+the graphics card, downloads models from Hugging Face and Civitai and runs them with their own settings. This folder has
 everything it runs on (Node.js included).
 
 ## Start
 
-- Linux and macOS: `./makework-ai start`
+- Linux and macOS: in a terminal in this folder, `./makework-ai start`
 - Windows: open `makework-ai.cmd`, or run `makework-ai start` in this folder
 
 It prints a pairing code. Then in MakeWork, turn on Settings > Application > Use AI features, and in Settings > AI:

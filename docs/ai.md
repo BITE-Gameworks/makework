@@ -18,10 +18,12 @@ Step 2 is built too: nodes that offer AI (below). So is step 3, the AI Node for 
 `npm run pack:ainode -- --os linux|darwin|win --arch x64|arm64` packs it with Node.js into `dist-ainode-pack/`
 (`resources/ainode/` has its launchers and README); `build:web` builds it too, for the desktop app. Tried end to end
 on Linux with CUDA: the app runs its own AI Node, installs llama.cpp, downloads models, and agents answer through it.
-Not tried: the Windows and macOS packs, Vulkan and Metal builds, and an AI Node on another computer over `--lan`.
+The release workflow packs it for Linux, macOS and Windows (x64), starts each pack on its system and puts them in the
+release; the download page links them. Not tried: Metal builds, running models on Windows and macOS, and an AI Node on
+another computer over `--lan`.
 
 Step 3 also has its table of model families' sampling settings and offers Ollama and LM Studio through the AI Node
-(both below). Publishing the packs (release workflow, download page) is still to do.
+(both below).
 
 Step 4 has begun: the AI Node installs stable-diffusion.cpp, downloads checkpoints and LoRAs from Civitai and makes
 images through `/v1/images/generations` (Image models, below). Tried on Linux with Vulkan on an NVIDIA card. The app
