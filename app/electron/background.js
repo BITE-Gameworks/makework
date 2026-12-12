@@ -82,6 +82,11 @@ export function applyGpuChoice(commandLine) {
   aiGraphicsAtStart = aiGraphicsFor(settings);
   if (aiGraphicsAtStart !== "none") return;
   if (onWayland() && commandLine.getSwitchValue("ozone-platform") !== "x11") {
+    // No XWayland to start again through: keep the card rather than not start at all.
+    if (!process.env.DISPLAY) {
+      aiGraphicsAtStart = "normal";
+      return;
+    }
     xwaylandNeeded = true;
     return;
   }

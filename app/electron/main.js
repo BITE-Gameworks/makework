@@ -18,6 +18,7 @@ import {
 import { startShareAudio, stopShareAudio } from "./shareAudio.js";
 import { build as buildRelease, checkPlan, detectBuild, uploadAsset } from "./release.js";
 import * as appUpdate from "./update.js";
+import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
@@ -110,10 +111,7 @@ applyGpuChoice(app.commandLine);
 // Leaving the graphics card to AI on Wayland: start again through XWayland. dev.js does that itself on this exit code.
 if (needsXWayland()) {
   if (devUrl) app.exit(75);
-  else {
-    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args: [...process.argv.slice(1), "--ozone-platform=x11"] });
-    app.exit(0);
-  }
+  else restartNow(app, [...process.argv.slice(1), "--ozone-platform=x11"]);
 }
 
 const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts"]);
@@ -651,7 +649,7 @@ ipcMain.handle("app:update", (event, version) => {
     });
     const next = await appUpdate.install(kind, file);
     if (next.onQuit) app.once("will-quit", next.onQuit);
-    if (next.relaunch) app.relaunch(next.execPath ? { execPath: next.execPath, args: process.argv.slice(1) } : undefined);
+    if (next.relaunch) relaunch(app, process.argv.slice(1));
     app.quit();
   })().catch((e) => {
     updating = null;
@@ -669,7 +667,7 @@ ipcMain.handle("app:restart", () => {
     });
   } else {
     const args = process.argv.slice(1).filter((arg) => arg !== "--ozone-platform=x11");
-    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args });
+    relaunch(app, args);
   }
   app.quit();
 });
