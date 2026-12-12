@@ -292,7 +292,7 @@ jobs:
       - name: Starts and answers
         run: |
           case "${{ matrix.file }}" in
-            *.zip) unzip -q "${{ matrix.file }}"; run=makework-ai/makework-ai.cmd ;;
+            *.zip) 7z x -bd "${{ matrix.file }}"; run=makework-ai/makework-ai.cmd ;;
             *) tar -xzf "${{ matrix.file }}"; run=makework-ai/makework-ai ;;
           esac
           "./$run" hardware --data data
