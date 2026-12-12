@@ -2,7 +2,7 @@
 import { hasTextSelection } from "../../../ui/textSelection";
 import { setImage } from "./data";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
-import { detailedMessage, ShownError, userMessage } from "../../../api/client";
+import { detailedMessage, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
@@ -33,7 +33,9 @@ import Select from "../../../ui/Select";
 import { focusWhenShown } from "../../../ui/focus";
 import { brushSlot, maskTool, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type Tool } from "./tools";
 import type { GenerationHooks } from "./GeneratePanel";
-import { generatingKey, objectMask, samSide } from "./generate";
+import { generatingKey, objectMask, samSide, shareKey } from "./generate";
+import { regionSegmenter } from "../canvas/regions";
+import { ProgressBar } from "../../../ui/UploadList";
 
 type Segmenter = NonNullable<Awaited<ReturnType<NonNullable<ChannelContext["ai"]>["segmenter"]>>>;
 const maskModes = [
@@ -88,7 +90,10 @@ export default function PaintEditor(props: {
   // Others (members and bots) generating or upscaling in this picture, by name.
   const othersGenerating = () => ctx.presence.others()
     .filter((p) => typeof p.state === "object" && p.state !== null && !Array.isArray(p.state) && p.state[generatingKey] === props.file.id)
-    .map((p) => ctx.users.get(p.userId)?.displayName ?? "Someone");
+    .map((p) => {
+      const share = (p.state as Record<string, unknown>)[shareKey];
+      return { name: ctx.users.get(p.userId)?.displayName ?? "Someone", share: typeof share === "number" ? share : null };
+    });
   const api = ctx.api;
   const canEdit = () => ctx.can("edit_content");
   const [version, setVersion] = createSignal(0);
@@ -199,8 +204,8 @@ export default function PaintEditor(props: {
   const segmentMode = () => toolSettings.mask.mode ?? "paint";
   const lookAtPicture = async () => {
     if (looked && looked.version === version()) return looked;
-    const segmenter = await ctx.ai?.segmenter();
-    if (!segmenter) throw new ShownError("Masks from clicks need Segment Anything: download it in Settings > AI, or use an AI Node.");
+    // Without Segment Anything, by following the picture's colors.
+    const segmenter = (await ctx.ai?.segmenter()) ?? regionSegmenter();
     setSegmentBusy("Looking at the picture...");
     const square = makeCanvas(samSide, samSide);
     const c = square.getContext("2d")!;
@@ -963,11 +968,13 @@ export default function PaintEditor(props: {
             </div>
             <Show when={othersGenerating().length > 0}>
               <div class="paint-generating" role="status">
-                <span>{othersGenerating().join(", ")} {othersGenerating().length === 1 ? "is" : "are"} generating</span>
-                <div class="paint-generating-bar"><div /></div>
+                <span>{othersGenerating().map((o) => o.name).join(", ")} {othersGenerating().length === 1 ? "is" : "are"} generating</span>
+                <Show when={othersGenerating().find((o) => o.share !== null)} fallback={<div class="paint-generating-bar"><div /></div>}>
+                  {(o) => <ProgressBar value={o().share!} label={`${o().name} is generating`} />}
+                </Show>
               </div>
             </Show>
-                        <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
+            <Show when={brushOutline()}>{(style) => <div class="paint-brush-outline" classList={{ square: brush().settings.tip === "pixel-square" }} style={style()} />}</Show>
             <svg class="paint-overlay" aria-hidden="true">
               <Show when={outline()}>
                 {(points) => <>

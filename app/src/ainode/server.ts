@@ -6,11 +6,11 @@ import { timingSafeEqual } from "node:crypto";
 import { newPairCode, newToken, tokenHash } from "./config";
 import { otherModels, otherTarget } from "./others";
 import { civitaiLink, familyOf as imageFamily } from "./civitai";
-import type { ImageRequest } from "./sdcpp";
+import type { ImageRequest, JobProgress } from "./sdcpp";
 import { upscalers } from "./upscalers";
 import { recipeDefaultsOf, severalFilesByRecipe } from "./imageFamilies";
 import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
-import { maxPicture, type AiNodeService, type ImageSite } from "./service";
+import { awayMessage, maxPicture, type AiNodeService, type ImageSite } from "./service";
 
 const apiBodyMax = 64 * 1024;
 // Chats carry pictures.
@@ -82,6 +82,13 @@ const sizePattern = /^(\d{2,4})x(\d{2,4})$/;
 const maxImages = 8;
 const optionalNumber = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 const optionalText = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+
+// How far each running image request is, by the asker's name for it.
+const imageProgress = new Map<string, JobProgress>();
+const progressFor = (body: Record<string, unknown>) => {
+  const id = body.progress_id;
+  return typeof id === "string" && id && id.length <= 64 ? (progress: JobProgress) => void imageProgress.set(id, progress) : undefined;
+};
 
 // An image request in the AI Node's JSON shape (OpenAI's images API, with the fields image models need).
 const coordinate = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -samSide && v <= 2 * samSide;
@@ -194,6 +201,8 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     }
     if (!authorized(request)) throw new HttpError(401, "Pair with this AI Node first.");
 
+    if (service.away) throw new HttpError(503, awayMessage);
+
     // OpenAI-compatible, for the app's sources.
     if (path === "/health") return send(response, 200, { status: "ok" });
     if (path === "/v1/models" && method === "GET") {
@@ -289,6 +298,11 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       });
       return send(response, 200, {});
     }
+    // How far the request sent with this `progress_id` is; null before it starts and after it ends.
+    if (path === "/v1/images/progress" && method === "GET") {
+      const now = imageProgress.get(url.searchParams.get("id") ?? "");
+      return send(response, 200, { progress: now ? { stage: now.stage, share: now.done !== null && now.total ? Math.min(1, now.done / now.total) : null } : null });
+    }
     if (path === "/v1/images/upscale" && method === "POST") {
       const body = await jsonBody(request);
       const image = typeof body.image === "string" ? body.image.replace(/^data:image\/[\w+.-]+;base64,/, "") : "";
@@ -297,20 +311,21 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       response.on("close", () => {
         if (!response.writableFinished) stop.abort();
       });
-      const out = await service.upscale(String(body.model ?? upscalers[0]!.id), image, stop.signal).catch((e: Error) => {
+      const out = await service.upscale(String(body.model ?? upscalers[0]!.id), image, stop.signal, progressFor(body)).catch((e: Error) => {
         throw new HttpError(/no upscaler/.test(e.message) ? 404 : 503, e.message);
-      });
+      }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: [{ b64_json: out }] });
     }
     if (path === "/v1/images/generations" && method === "POST") {
-      const { model, loras, request: wanted } = imageRequestOf(await jsonBody(request));
+      const body = await jsonBody(request);
+      const { model, loras, request: wanted } = imageRequestOf(body);
       const stop = new AbortController();
       response.on("close", () => {
         if (!response.writableFinished) stop.abort();
       });
-      const images = await service.generate(model, loras, wanted, stop.signal).catch((e: Error) => {
+      const images = await service.generate(model, loras, wanted, stop.signal, progressFor(body)).catch((e: Error) => {
         throw new HttpError(/no image model|no LoRA|made for/.test(e.message) ? 404 : 503, e.message);
-      });
+      }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: images.map((b64_json) => ({ b64_json })) });
     }
 

@@ -2,6 +2,7 @@
 # Installs the MakeWork node from this folder as a systemd service that runs in the background and starts with the
 # computer, or updates the one installed before. Its data stays across updates.
 #   sudo ./install.sh [--url https://mw.example.com] [--rtc-ports 40000-40100] [other start options] [--yes]
+#   sudo ./install.sh --data-dir /mnt/disk/makework-node   keeps its data there
 #   sudo ./install.sh --uninstall [--purge]
 set -euo pipefail
 
@@ -38,6 +39,10 @@ Installs the MakeWork node as the systemd service $unit_name, or updates it.
         --port 8080                    its web server
         --address IP                   its public address (found through STUN otherwise)
       Without options, the saved ones stay. --yes asks nothing.
+
+  sudo ./install.sh --data-dir /mnt/disk/makework-node
+      Keeps the node's data in that folder, on another drive say, moving what it has. It runs only while that drive
+      is connected. Remembered for updates.
 
   sudo ./install.sh --uninstall [--purge]
       Removes the service and the program. Its data stays in $data unless --purge.
@@ -104,6 +109,7 @@ yes=false
 uninstall=false
 purge=false
 given=()
+new_data=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -111,7 +117,9 @@ while [ $# -gt 0 ]; do
     --keep-open) ;;
     --uninstall) uninstall=true ;;
     --purge) purge=true ;;
-    --data|--data=*) die "The installed node keeps its data in $data." ;;
+    --data-dir) [ $# -gt 1 ] || die "--data-dir takes a folder."; new_data="$2"; shift ;;
+    --data-dir=*) new_data="${1#*=}" ;;
+    --data|--data=*) die "Use --data-dir for the folder the installed node keeps its data in." ;;
     --*=*) given+=("$1") ;;
     --*)
       if [ $# -gt 1 ] && [[ "$2" != --* ]]; then given+=("$1" "$2"); shift; else given+=("$1"); fi
@@ -131,6 +139,22 @@ ask() {
   printf '%s' "$answer"
 }
 
+# Where the installed node keeps its data, from its unit.
+if [ -f "$unit" ] && grep -qF "$marker" "$unit"; then
+  installed_data="$(sed -n 's/^Environment=MAKEWORK_NODE_DATA=//p' "$unit")"
+  if [ -n "$installed_data" ]; then data="$installed_data"; fi
+fi
+if [ -n "$new_data" ]; then
+  case "$new_data" in
+    /*) ;;
+    *) die "--data-dir takes a whole path, starting with /." ;;
+  esac
+  case "$new_data" in *[\"\\\$\`%[:space:]]*) die "The data folder's path can't contain quotes, backslashes, \$, \`, % or spaces." ;; esac
+  case "$new_data" in /home/*|/root/*|/run/user/*) die "The service can't use folders in a home. Pick one outside /home." ;; esac
+  new_data="${new_data%/}"
+  [ -d "$(dirname "$new_data")" ] || die "$(dirname "$new_data") isn't there. Is the drive connected?"
+fi
+
 ours() { [ -f "$unit" ] && grep -qF "$marker" "$unit"; }
 
 uninstall_node() {
@@ -145,7 +169,7 @@ uninstall_node() {
     say "The node, its service and its data are removed."
   else
     say "The node and its service are removed. Its data (key, workspaces, files) stays in $data:"
-    say "installing again brings the same node back; --uninstall --purge deletes it."
+    say "installing again (with --data-dir $data) brings the same node back; delete that folder to remove it."
   fi
 }
 
@@ -215,6 +239,19 @@ adopt_earlier_data() {
   say "Moved $old to $data (the old folder is now $old.moved)."
 }
 
+# Moves the installed node's data to the folder asked for, on this or another drive.
+move_data() {
+  if [ -z "$new_data" ] || [ "$new_data" = "$data" ]; then return 0; fi
+  if [ -f "$data/key.json" ]; then
+    [ ! -e "$new_data/key.json" ] || die "$new_data has a node's data already, and so does $data. Move one away first."
+    say "Moving the node's data to $new_data..."
+    mkdir -p "$new_data"
+    cp -a "$data/." "$new_data/"
+    rm -rf "$data"
+  fi
+  data="$new_data"
+}
+
 install_program() {
   if [ "$(readlink -f "$here")" = "$(readlink -f "$prefix")" ]; then return; fi
   rm -rf "$prefix.new"
@@ -253,6 +290,8 @@ $marker
 Description=MakeWork node
 Wants=network-online.target
 After=network-online.target
+# Waits for the data's drive, and stops with it.
+RequiresMountsFor=$data
 
 [Service]
 User=$service_user
@@ -353,17 +392,21 @@ firewall_hint() {
 }
 
 if $uninstall; then uninstall_node; exit 0; fi
+if [ -n "${installed_data:-}" ] && [ ! -e "$data/key.json" ]; then
+  die "The node's data isn't in $data. Is its drive connected? Without it this would become a new node."
+fi
 if $purge; then die "--purge goes with --uninstall."; fi
 
 check_system
 updating=false
 if ours; then updating=true; fi
 ensure_user
+if systemctl is-active --quiet "$unit_name"; then systemctl stop "$unit_name"; fi
+move_data
 mkdir -p "$data"
 adopt_earlier_data
 chown -R "$service_user:$service_user" "$data"
 chmod 700 "$data"
-if systemctl is-active --quiet "$unit_name"; then systemctl stop "$unit_name"; fi
 install_program
 write_wrapper
 write_options

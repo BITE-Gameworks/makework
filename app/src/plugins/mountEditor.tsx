@@ -18,6 +18,7 @@ export function mountEditor(element: HTMLElement, workspaceId: string, options: 
     markdown: () => api?.markdown() ?? "",
     setMarkdown: (markdown) => api?.setMarkdown(markdown),
     insertText: (text) => api?.insertText(text),
+    insertLink: (url, title) => api?.insertLink(url, title),
     dispose,
   };
 }

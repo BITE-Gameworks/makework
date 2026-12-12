@@ -158,6 +158,25 @@ export default {
   },
   ```
 
+- **Connected channels:** a channel can be connected to another one and mention what is newest there, without either
+  plugin knowing the other. A task board is connected to the version control channel its work happens in this way. The
+  type that is connected to offers `mentions`:
+
+  ```js
+  mentions: {
+    example: {   // channel type
+      noun: "note",
+      // The newest `limit` that match `query`, as links (`links` resolves them). `read` reads the plugin's own tables.
+      async recent(query, limit, { channelId, read }) { return [{ kind: "note", id: 1, title: "Buy milk" }]; },
+      work: (channel) => `Write the notes in ${channel}.`,   // optional: tells agents how to work there
+    },
+  },
+  ```
+
+  A view finds such channels with `context.connectable.list()` and what is in one with
+  `context.connectable.recent(channelId, query, limit)`, and keeps the connection in a table of its own. Older apps
+  have no `connectable`, so packages check for it.
+
   `context` has `workspace` (`server` remains a deprecated alias), `channel`, `user`, `users` and `api` like a view's. When a link opens the channel, the view
   gets the object in `context.target()`.
 

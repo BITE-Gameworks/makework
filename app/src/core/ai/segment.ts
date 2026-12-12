@@ -75,6 +75,9 @@ export async function removeLocalSegment(): Promise<void> {
 
 // Masks for one picture at a time: `look` at it (1024 by 1024 RGBA), then `mask` points and boxes on it, as 256 by 256
 // likelihoods (0..255).
+// The side of the masks a segmenter gives; it looks at pictures of 1024 by 1024.
+export const clickMaskSide = 256;
+
 export interface Segmenter {
   where: "device" | "ai-node";
   look(rgba: Uint8ClampedArray): Promise<string>;

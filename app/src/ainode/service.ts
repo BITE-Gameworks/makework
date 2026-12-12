@@ -2,19 +2,21 @@
 // runs. server.ts puts this on the network.
 import { unwatchFile, watchFile } from "node:fs";
 import { rename, rm, stat } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
-import { readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
+import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
 import { cacheBytes, detectHardware, fitOf, type Fit, type Hardware, memoryNeed } from "./hardware";
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
 import { modelFolders, moveToModelFolders } from "./layout";
 import { basesOfFamily, familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
-import { foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
+import { findFile, foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
 import { installSd, jobRequest, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
 import { upscalers } from "./upscalers";
 import { AiNodeSegmenter } from "./segment";
+
+export const awayMessage = "The drive with this AI Node's models isn't connected.";
 
 // Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
 const defaultIdleMinutes = 15;
@@ -246,10 +248,17 @@ export class AiNodeService {
   async open(): Promise<void> {
     await moveToModelFolders(this.dir);
     this.config = await readAiConfig(this.dir);
+    // The programs are kept by their whole path, which changes when the data folder moves to another drive.
+    for (const [installed, folder] of [[this.config.llama, "llama.cpp"], [this.config.sdcpp, "sd.cpp"]] as const) {
+      if (!installed || await exists(installed.server)) continue;
+      const found = await findFile(join(this.dir, folder, `${installed.build}-${installed.backend}`), basename(installed.server)).catch(() => null);
+      if (found) installed.server = found;
+    }
     await writeAiConfig(this.dir, this.config);
     // `forget` and `code --new` change the file while the AI Node runs.
     watchFile(join(this.dir, "ai-node.json"), { interval: 2000 }, () => {
-      void readAiConfig(this.dir).then((stored) => {
+      // A missing file would read as one with no devices.
+      void exists(configFile(this.dir)).then((there) => (there && !this.away ? readAiConfig(this.dir) : Promise.reject(new Error("away")))).then((stored) => {
         this.config.devices = stored.devices;
         this.config.pairCode = stored.pairCode;
       }, () => {});
@@ -275,6 +284,7 @@ export class AiNodeService {
   }
 
   private stopIdle(): void {
+    if (this.away) return;
     const minutes = this.config.idleMinutes ?? defaultIdleMinutes;
     if (!minutes) return;
     for (const [id, run] of this.runs) {
@@ -324,6 +334,7 @@ export class AiNodeService {
   // One at a time, so two changes don't write over each other.
   change(edit: (config: AiNodeConfig) => void): Promise<void> {
     const next = this.saving.then(async () => {
+      if (this.away) throw new Error(awayMessage);
       const stored = await readAiConfig(this.dir);
       this.config.devices = stored.devices;
       this.config.pairCode = stored.pairCode;
@@ -332,6 +343,17 @@ export class AiNodeService {
     });
     this.saving = next.catch(() => {});
     return next;
+  }
+
+  // Whether the drive with this AI Node's data is disconnected: nothing runs or is written until it is back.
+  away = false;
+  setAway(away: boolean): void {
+    this.away = away;
+    if (!away) return;
+    for (const d of this.downloads.values()) d.stop.abort();
+    this.install?.stop.abort();
+    this.sdInstall?.stop.abort();
+    this.stopAll();
   }
 
   close(): void {
@@ -357,7 +379,7 @@ export class AiNodeService {
   }
 
   status(): Status {
-    this.refreshSoon();
+    if (!this.away) this.refreshSoon();
     const llama = this.config.llama ?? (this.found ? { build: null, backend: null, server: this.found } : null);
     return {
       name: this.config.name,
@@ -968,12 +990,12 @@ export class AiNodeService {
   }
 
   // Makes a picture (base64) four times as wide and high with an upscaler; gives it as a base64 PNG.
-  async upscale(id: string, image: string, signal: AbortSignal): Promise<string> {
+  async upscale(id: string, image: string, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string> {
     const file = await this.upscalerFile(id, signal);
     const run = await this.ensureSd();
     this.sdUsed = Date.now();
     try {
-      const [out] = await run.script(upscaleScript(file), { input: image }, signal);
+      const [out] = await run.script(upscaleScript(file), { input: image }, signal, onProgress);
       if (!out) throw new Error("The upscaler gave no picture.");
       return out;
     } finally {

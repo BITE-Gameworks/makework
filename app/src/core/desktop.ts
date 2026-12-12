@@ -301,10 +301,25 @@ export interface DesktopBridge {
     // Opens the folder of the local AI Node's models in the file manager; an error message when it can't.
     openModels(): Promise<string>;
     find(): Promise<{ url: string; name: string }[]>;
-    // The AI Node this app runs itself (electron/aiNodeHost.js). `external`: one already ran, so it started none.
-    host(on: boolean): Promise<AiNodeHostStatus>;
-    hostStatus(): Promise<AiNodeHostStatus>;
-    onHostStatus(handler: (status: AiNodeHostStatus) => void): () => void;
+    // The AI Node this app runs itself (electron/nodeHost.js). `external`: one already ran, so it started none.
+    host(on: boolean): Promise<NodeHostStatus>;
+    hostStatus(): Promise<NodeHostStatus>;
+    onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
+  };
+  // The workspace node this app runs itself (electron/nodeHost.js). `wanted`: it is set to run.
+  node?: {
+    host(on: boolean): Promise<NodeHostStatus>;
+    hostStatus(): Promise<NodeHostStatus & { wanted: boolean }>;
+    onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
+  };
+  // Where the nodes this app runs keep their data (electron/nodeFolders.js).
+  nodeFolders?: {
+    // `here`: whether the drive it is on is connected. `drives`: others it could be on, with their free space in bytes.
+    get(kind: NodeKind): Promise<{ dir: string; chosen: boolean; here: boolean; drives: { path: string; name: string; free: number | null }[] }>;
+    // Moves the data to a drive of the list, to a folder picked in a dialog ("pick"), or back home ("usual"). Null: the
+    // dialog was closed. `found`: a node's data was there already, and is used.
+    move(kind: NodeKind, to: string): Promise<{ moved: boolean; found: boolean } | null>;
+    onProgress(handler: (progress: { kind: NodeKind; done: number; total: number }) => void): () => void;
   };
   // Requests to servers on the local network, which the page's secure origin can't send over plain http.
   localFetch?: {
@@ -753,7 +768,8 @@ export type GitMergeResult =
   | { ok: false; reason: "nothing" | "uncommitted" | "conflicts" | "unknown"; check: GitPushCheck }
   | { ok: false; reason: "failed"; message: string; check: GitPushCheck };
 
-export interface AiNodeHostStatus { running: boolean; starting: boolean; error: string | null; external: boolean; log: string[] }
+export type NodeKind = import("../../electron/nodeFolders.js").NodeKind;
+export type NodeHostStatus = import("../../electron/nodeHost.js").NodeHostStatus;
 
 export const desktop: DesktopBridge | undefined =
   typeof window !== "undefined" ? (window as { makeworkDesktop?: DesktopBridge }).makeworkDesktop : undefined;

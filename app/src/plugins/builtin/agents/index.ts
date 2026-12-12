@@ -1,5 +1,5 @@
 import { useAgentSource } from "../../../agents/source";
-import { agentIndexerFor, agentSkills } from "../../registry";
+import { agentIndexerFor, agentSkills, mentionSourceFor } from "../../registry";
 import type { ClientPlugin } from "../../types";
 import { agent } from "./agent";
 import { leader } from "./leader";
@@ -10,7 +10,7 @@ import WorkspaceAgentSettings from "./WorkspaceAgentSettings";
 import { appVersion } from "../../../core/version";
 
 // Agents ask the plugin registry for the skills and indexers channel plugins contribute.
-useAgentSource({ skills: agentSkills, indexer: agentIndexerFor });
+useAgentSource({ skills: agentSkills, indexer: agentIndexerFor, mentions: mentionSourceFor });
 
 export const agentsPlugin: ClientPlugin = {
   manifest: {

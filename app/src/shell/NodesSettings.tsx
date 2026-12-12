@@ -20,6 +20,10 @@ import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import Popover from "../ui/Popover";
+import HelpButton from "../ui/HelpButton";
+import { Switch as Toggle } from "../ui/Switch";
+import { desktop, type NodeHostStatus } from "../core/desktop";
+import NodeFolder, { driveAway } from "./NodeFolder";
 import { createProgressive } from "../ui/progressive";
 import { userMessage } from "../api/client";
 import NodesGlobe, { type CrowdCardProps, type GlobeLine, type GlobePoint } from "./NodesGlobe";
@@ -499,6 +503,64 @@ const callPort = 40000;
 const linkPorts = `${callPort + 1}-${callPort + 100}`;
 const webPort = 8080;
 
+// The node this desktop app runs itself (electron/nodeHost.js): turned on here, it starts and is added to this workspace.
+function HostNode(props: { workspaceId: string; add: (code: string) => Promise<void>; busy: boolean }) {
+  const node = desktop!.node!;
+  const [status, setStatus] = createSignal<NodeHostStatus | null>(null);
+  const [on, setOn] = createSignal(false);
+  // Turned on just now: added here as soon as it says its code.
+  const [joining, setJoining] = createSignal(false);
+  onCleanup(node.onHostStatus(setStatus));
+  onMount(() => void node.hostStatus().then((s) => {
+    setStatus(s);
+    setOn(s.wanted);
+  }, () => {}));
+  const code = () => (typeof status()?.info?.code === "string" ? status()!.info!.code as string : "");
+  const here = () => Array.isArray(status()?.info?.workspaces) && (status()!.info!.workspaces as string[]).includes(props.workspaceId);
+  const turn = (next: boolean) => {
+    setOn(next);
+    setJoining(next);
+    void node.host(next).then(setStatus, () => setOn(!next));
+  };
+  createEffect(() => {
+    if (!joining() || !status()?.running || !code()) return;
+    setJoining(false);
+    if (!here()) void untrack(() => props.add(code()));
+  });
+  const note = () => {
+    const s = status();
+    if (!on() || !s || s.error || s.unreachable) return "";
+    if (s.external) return "A node started separately runs on this computer already: add it with its code.";
+    if (s.starting) return "Starting...";
+    return s.running ? (here() ? "Running, and keeps this workspace." : "Running.") : "";
+  };
+  return (
+    <div class="ai-host mw-box">
+      <div class="ai-host-row">
+        <Toggle label="Run a node on this computer" checked={on()} onChange={turn} />
+        <HelpButton label="About running a node on this computer">
+          <p>
+            The app sets a node up by itself and runs it while the app runs, hidden in the tray too, so this computer keeps
+            the workspace's files and serves them. Turn on Start with the computer in Settings to have it there after a
+            restart. For a computer that is always on, the separate download runs without the app.
+          </p>
+          <p>
+            Files and syncing need no open port. To carry calls for members outside your network, forward port {callPort} (UDP
+            and TCP) to this computer.
+          </p>
+        </HelpButton>
+        <Show when={on() && status()?.running && code() && !here()}>
+          <button class="mw-button mw-box mw-fade-in" disabled={props.busy} onClick={() => void props.add(code())}>Add it to this workspace</button>
+        </Show>
+      </div>
+      <Show when={note()}><p class="hint">{note()}</p></Show>
+      <Show when={on() && status()?.unreachable}><p class="warning">{driveAway}</p></Show>
+      <Show when={on() && status()?.error}><p class="warning">{status()!.error}</p></Show>
+      <NodeFolder kind="node" disabled={status()?.external} />
+    </div>
+  );
+}
+
 // A node is added from the code it prints (p2p/pair.ts): it is authorized at once and gets this workspace, with no
 // invite. Its invite page shows the newest invite created with "Show on the nodes' invite pages".
 function AddNode(props: { workspaceId: string }) {
@@ -510,12 +572,12 @@ function AddNode(props: { workspaceId: string }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [added, setAdded] = createSignal(false);
-  const add = async () => {
+  const add = async (code: string) => {
     setError("");
     setAdded(false);
     setBusy(true);
     try {
-      await addNode(props.workspaceId, code(), page().trim(), setStep);
+      await addNode(props.workspaceId, code, page().trim(), setStep);
       setAdded(true);
       setCode("");
       setPage("");
@@ -530,13 +592,14 @@ function AddNode(props: { workspaceId: string }) {
     <div class="node-add">
       <h3>Add a node</h3>
       <Show when={manage()} fallback={<p class="hint">Adding a node needs Manage nodes.</p>}>
+        <Show when={desktop?.node && desktop.nodeFolders}><HostNode workspaceId={props.workspaceId} add={add} busy={busy()} /></Show>
         <p class="hint">Paste the code the node printed when it started. It is added at once and needs no invite.</p>
         <div class="node-add-form">
           <input class="mw-input mw-box" placeholder="mwn1.…" aria-label="Node code" value={code()} disabled={busy()}
-            onInput={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && code().trim() && !busy() && void add()} />
+            onInput={(e) => setCode(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && code().trim() && !busy() && void add(code())} />
           <input class="mw-input mw-box" placeholder="Invite page path (optional)" aria-label="Invite page path" value={page()} disabled={busy()}
             maxLength={64} onInput={(e) => setPage(e.currentTarget.value)} />
-          <button class="mw-button primary mw-box" disabled={busy() || !code().trim()} onClick={() => void add()}>Add node</button>
+          <button class="mw-button primary mw-box" disabled={busy() || !code().trim()} onClick={() => void add(code())}>Add node</button>
         </div>
         <Collapse open={busy() || !!error() || added()}>
           <Switch>

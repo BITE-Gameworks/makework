@@ -22,7 +22,7 @@ export default function RigSection(props: { editor: Editor; view: RigView }) {
   const ed = props.editor;
   const [cells, setCells] = createSignal(12);
   const [busy, setBusy] = createSignal<string | null>(null);
-  const [fill, setFill] = createSignal(false);
+  const [fill, setFill] = createSignal<"none" | "colors" | "ai">("none");
   const [outlines, setOutlines] = createSignal(true);
   const [fillPrompt, setFillPrompt] = createSignal("");
   const run = (action: () => Promise<unknown>) => ed.run(async () => {
@@ -191,8 +191,8 @@ export default function RigSection(props: { editor: Editor; view: RigView }) {
                     </Show>
                     <div class="design-button-row">
                       <button class="mw-button mw-box" disabled={busy() !== null}
-                        title="Cut the picture into one layer for each bone over it, with Segment Anything, and put each on its bone"
-                        onClick={() => void run(() => cutIntoParts(ed, n().id, setBusy, fill() ? { prompt: fillPrompt().trim() || n().name } : null, { outlines: outlines() }))}>
+                        title="Cut the picture into one layer for each bone over it (by Segment Anything, or else by following its colors), and put each on its bone"
+                        onClick={() => void run(() => cutIntoParts(ed, n().id, setBusy, fill() === "ai" ? { prompt: fillPrompt().trim() || n().name } : fill() === "colors" ? "colors" : null, { outlines: outlines() }))}>
                         {busy() ?? "Cut into parts by bone"}
                       </button>
                     </div>
@@ -200,11 +200,15 @@ export default function RigSection(props: { editor: Editor; view: RigView }) {
                       <input type="checkbox" checked={outlines()} onChange={(e) => setOutlines(e.currentTarget.checked)} />
                       Keep outlines with their parts
                     </label>
-                    <label class="design-check" title="An image model paints what each part has behind the parts over it, so no gap shows when they turn">
-                      <input type="checkbox" checked={fill()} onChange={(e) => setFill(e.currentTarget.checked)} />
-                      Fill hidden areas with AI
-                    </label>
-                    <Show when={fill()}>
+                    <div class="design-select-row" title="What goes where a part was behind others, so no gap shows when they turn">
+                      <span class="design-field-label">Hidden</span>
+                      <Select<"none" | "colors" | "ai"> class="design-grow" label="Hidden areas" value={fill()} onChange={setFill} options={[
+                        { value: "none", label: "Leave empty" },
+                        { value: "colors", label: "Spread the part's colors" },
+                        ...(ed.ai?.on("image") ? [{ value: "ai" as const, label: "Paint what is behind", detail: "AI" }] : []),
+                      ]} />
+                    </div>
+                    <Show when={fill() === "ai"}>
                       <input class="mw-input mw-box" placeholder={`What it shows (${n().name})`} aria-label="What the picture shows"
                         value={fillPrompt()} onInput={(e) => setFillPrompt(e.currentTarget.value)} />
                     </Show>

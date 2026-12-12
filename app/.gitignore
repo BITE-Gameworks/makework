@@ -3,6 +3,7 @@ dist
 release
 .env.local
 dist-node
+dist-node-app
 dist-ainode
 dist-ainode-pack
 dist-servers

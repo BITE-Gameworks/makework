@@ -20,19 +20,20 @@ async function ping(url) {
   }
 }
 
-const dataDir = () => process.env.MAKEWORK_AI_DATA || join(homedir(), ".makework-ai");
+// Where one started by hand keeps its data unless told otherwise.
+const usualDir = () => process.env.MAKEWORK_AI_DATA || join(homedir(), ".makework-ai");
 
-/** The folder of the AI Node's models on this computer (ainode/layout.ts), made when missing. */
-export async function aiModelsFolder() {
-  const folder = join(dataDir(), "models");
+/** The folder of the AI Node's models on this computer (ainode/layout.ts) in its data folder `dir`, made when missing. */
+export async function aiModelsFolder(dir) {
+  const folder = join(dir, "models");
   await mkdir(folder, { recursive: true });
   return folder;
 }
 
-/** The AI Node on this computer, with a token for it, when it runs. */
-export async function localAiNode() {
-  const dir = dataDir();
-  const stored = await readFile(join(dir, "local.json"), "utf8").then((t) => JSON.parse(t), () => null);
+/** The AI Node on this computer, with a token for it, when it runs. `dir`: its data folder, if picked in the app. */
+export async function localAiNode(dir) {
+  const read = (from) => readFile(join(from, "local.json"), "utf8").then((t) => JSON.parse(t), () => null);
+  const stored = (dir && await read(dir)) ?? await read(usualDir());
   const port = Number(stored?.port) || defaultPort;
   const url = `http://localhost:${port}`;
   const info = await ping(url);

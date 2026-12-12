@@ -43,7 +43,8 @@ import {
   type SfuJoin, type SfuNotify, type SfuReply, type SfuRequest,
 } from "../p2p/sfuProtocol";
 import { requestAction } from "../p2p/requests";
-import { checkAiRequest, type AiModelsReply, type AiRunReply } from "../p2p/nodeAi";
+import type { ImageProgress } from "../core/imageGen";
+import { checkAiRequest, type AiModelsReply, type AiProgressReply, type AiRunReply } from "../p2p/nodeAi";
 import { dailyTokensKey } from "../system/workspace";
 import type { NodeAi } from "./ai";
 import { WorkspaceSync } from "../p2p/sync";
@@ -170,6 +171,7 @@ export class HostedServer {
   private readonly cleanups: (() => void)[] = [];
   // AI requests members sent this node, by peer and the member's id for them, to stop them.
   private readonly aiRunning = new Map<string, AbortController>();
+  private readonly aiProgress = new Map<string, ImageProgress>();
   private readonly nodes: NodeLink;
   private readonly sendHave:((data: Have, peer?: string) => void) | null = null;
   private readonly pieceGet:{ request(data: PieceGet, options: { target: string; timeoutMs: number }): Promise<Uint8Array | null> } | null = null;
@@ -632,11 +634,13 @@ export class HostedServer {
         running.get(key)?.abort();
         running.set(key, stop);
         try {
-          return await ai.run(this.entry.id, id, limit(), checked, stop.signal);
+          return await ai.run(this.entry.id, id, limit(), checked, stop.signal, (progress) => void this.aiProgress.set(key, progress));
         } finally {
+          this.aiProgress.delete(key);
           if (running.get(key) === stop) running.delete(key);
         }
       },
+      progress: (request: unknown, peer: string): AiProgressReply => this.aiProgress.get(`${peer}|${String((request as { id?: unknown } | null)?.id)}`) ?? null,
       stop: (request: unknown, peer: string): boolean => {
         const id = (request as { id?: unknown } | null)?.id;
         const key = `${peer}|${String(id)}`;

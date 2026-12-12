@@ -151,3 +151,37 @@ describe("channel setup skills", () => {
     await expect(run("channels_create", { name: "x", type: "bogus", category: "" })).rejects.toThrow("no channel type");
   });
 });
+
+describe("a board connected to a repository", () => {
+  const commit = { id: 12, repo_id: 3, sha: "abcdef1234", author_name: "Bo", authored_at: "2030-01-01", message: "Make the jump snappier" };
+  function connected() {
+    const base = setup();
+    const own = base.context.read;
+    const tablesOf: Record<string, Record<string, unknown>[]> = {
+      tasks_connections: [{ id: 1, channel_id: 4, connected_id: 9 }], git_repos: [{ id: 3, channel_id: 9, sub_path: "" }], git_commits: [commit],
+    };
+    const context = {
+      ...base.context, channels: async () => [...channelList, { id: 9, name: "game", type: "git" }],
+      read: async (plugin: string, table: string, where?: Record<string, never>) => tablesOf[table] ?? own(plugin, table, where),
+    } as unknown as BotContext;
+    return { api: base.api, run: (name: string, args: Record<string, string | number>) => allSkills().find((s) => s.name === name)!.run(context, args, env) };
+  }
+
+  it("tells agents to do the work there", async () => {
+    const { api, run } = connected();
+    await run("tasks_add", { channel: "board", title: "Fix the jump", notes: "", column: "" });
+    const [jump] = await api.plugin("tasks").read("tasks_tasks");
+    await assignTask(api.plugin("tasks"), Number(jump.id), 1, true);
+    expect(await run("tasks_list", { channel: "board", finished: "no" })).toMatch(/version control channel game: ask git_local_folder/);
+    expect(await run("tasks_assigned", { finished: "no" })).toMatch(/version control channel game.*tasks_comment, with the commit in mention/);
+  });
+
+  it("mentions a commit in a comment, or names it when it isn't imported", async () => {
+    const { api, run } = connected();
+    await run("tasks_add", { channel: "board", title: "Fix the jump", notes: "", column: "" });
+    expect(await run("tasks_comment", { channel: "board", task: "jump", text: "Done.", mention: "abcdef1" })).toBe("Commented on 'Fix the jump'.");
+    expect(await run("tasks_comment", { channel: "board", task: "jump", text: "Also", mention: "fff0000" })).toMatch(/No commit like 'fff0000' is in #game yet/);
+    const bodies = (await api.plugin("tasks").read("tasks_comments")).map((c) => c.body);
+    expect(bodies).toEqual(["Done. [abcdef1 Make the jump snappier](makework://w/9/commit/12)", "Also `fff0000`"]);
+  });
+});

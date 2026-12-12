@@ -124,6 +124,12 @@ export interface ChannelContext {
   // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
   // keeps single line breaks.
   markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // Channels this one can be connected to, and what is newest in one (MentionSource). Optional: older apps have none,
+  // so packages check for it. list() is reactive.
+  connectable?: {
+    list(): ConnectableChannel[];
+    recent(channelId: number, query: string, limit: number): Promise<SearchHit[]>;
+  };
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
@@ -212,9 +218,10 @@ export interface ChannelAi {
   json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
     schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
   imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
-  image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal): Promise<string[]>;
+  // `onProgress` hears how far it is, when the AI Node can tell.
+  image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
   // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
-  upscale(request: { image: string; model?: string }, signal?: AbortSignal): Promise<string>;
+  upscale(request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
   // The cut-out model on this device, which finds a picture's subject: `downloaded` is reactive; `plan` is null without
@@ -271,6 +278,8 @@ export interface EditorHandle {
   markdown(): string;
   setMarkdown(markdown: string): void;
   insertText(text: string): void;
+  // Puts a link (a chip for one to a channel's object) at the caret. Optional: older apps have none.
+  insertLink?(url: string, title?: string): void;
   dispose(): void;
 }
 
@@ -327,6 +336,22 @@ export interface LinkProvider {
   resolve?(target: LinkTarget, context: LinkContext): Promise<LinkInfo | null>;
   search?(query: string, context: LinkContext): Promise<LinkResult[]>;
 }
+
+// Lets other channels connect to a channel type's channels and mention what is newest in them: a task board and the
+// repository its work happens in. Neither plugin knows the other.
+export interface MentionSource {
+  // What one of its things is called ("commit").
+  noun: string;
+  // The newest `limit` of the channel's things that match `query` (all without one), newest first.
+  recent(query: string, limit: number, from: { channelId: number; read: MentionRead }): Promise<LinkResult[]>;
+  // Tells an agent given work in a connected channel how to do it in this one; `channel` is the name skills take.
+  work?(channel: string): string;
+}
+// Reads one of the source plugin's own tables, as the member or the bot looking.
+export type MentionRead = (table: string, where?: Record<string, string | number | boolean | null>) => Promise<Record<string, unknown>[]>;
+
+// A channel that can be connected to (its type has a MentionSource).
+export interface ConnectableChannel { id: number; name: string; category: string; icon: string; noun: string }
 
 export interface ExportInfo {
   id: number | string;
@@ -566,6 +591,7 @@ export interface ClientPlugin {
   links?: Record<string, LinkProvider>;         // by channel type id
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
+  mentions?: Record<string, MentionSource>;     // by channel type id
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;
@@ -678,8 +704,9 @@ export interface BotContext {
   readonly aiJson: <T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
     schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number }) => Promise<T>;
   // Image generation (core/ai, like ChannelContext.ai): pictures as PNG data URLs.
-  readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal) => Promise<string[]>;
-  readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal) => Promise<string>;
+  readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal,
+    onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string[]>;
+  readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string>;
   readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   readonly aiSegmenter: () => Promise<import("../core/ai/segment").Segmenter | null>;

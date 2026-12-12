@@ -64,7 +64,7 @@ export function PaintPanels(props: {
           <GenerateSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         </Show>
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
-        <RemoveBackgroundSection ctx={props.ctx} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+        <RemoveBackgroundSection ctx={props.ctx} pixelArt={props.doc.file.pixelArt} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
         <ColorSection {...props} fail={fail} />

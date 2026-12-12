@@ -5,6 +5,7 @@ import type { ImageGenRequest, ImageModelInfo } from "../../../core/imageGen";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import type { NewNode } from "./data";
 import type { Editor } from "./editor";
+import { regionsFrom } from "../canvas/regions";
 import { makeMesh, type Mesh } from "./mesh";
 import { findIslands, solidAlpha } from "./islands";
 import { apply, between, boxAt, compose, defaultProps, type Change, type DesignNode, type Point, type Rigid } from "./model";
@@ -64,12 +65,15 @@ export function unmeshLayer(ed: Editor, id: number) {
   ed.update(new Map([[id, { props: { ...n.props, mesh: null, bone: n.props.mesh.bones[0] ?? null } }]]), "Remove mesh", "design-bone");
 }
 
-// What cutting by bone works with: Segment Anything, and for filling hidden areas an image model.
+// What cutting by bone works with: Segment Anything when there is one, and for filling hidden areas an image model.
 export interface CutAi {
   segmenter: Segmenter | null;
   imageModels: () => Promise<ImageModelInfo[]>;
   image: (target: { model?: string }, request: Omit<ImageGenRequest, "model">) => Promise<string[]>;
 }
+
+// What goes where a part was covered by others: nothing, its own colors spread over it, or what an image model paints.
+export type CutFill = { prompt: string } | "colors" | null;
 
 // Which bones a cut uses (their ids; empty: every bone over the picture), and whether dark outlines go with the
 // smaller part next to them (an arm's outline with the arm, not the body it lies on).
@@ -81,13 +85,12 @@ export interface CutOptions {
 // Each mask cell's bone (an index into rig.bones, -1 for empty), with the picture it was read from.
 async function cutLabels(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, segmenter: Segmenter | null, options: CutOptions,
   onStatus: (text: string) => void) {
-  if (!segmenter) throw new ShownError("Cutting into parts needs Segment Anything: download it in Settings > AI, or use an AI Node.");
   onStatus("Looking at the picture...");
   const canvas = await pictureFrom(blob, n, 2048);
   const square = new OffscreenCanvas(samSide, samSide);
   const sctx = square.getContext("2d")!;
   sctx.drawImage(canvas, 0, 0, samSide, samSide);
-  const look = await segmenter.look(sctx.getImageData(0, 0, samSide, samSide).data);
+  const look = segmenter ? await segmenter.look(sctx.getImageData(0, 0, samSide, samSide).data) : "";
 
   // Each bone's middle, in the picture's box and in mask cells.
   const worlds = boneWorlds(rig);
@@ -104,8 +107,10 @@ async function cutLabels(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, se
   const inside = middles.map((m, i) => m.x >= 0 && m.y >= 0 && m.x <= n.width && m.y <= n.height && (!chosen || chosen.has(rig.bones[i].id)));
   if (!inside.some(Boolean)) throw new ShownError("None of the bones used is over the picture: place them on it first.");
   const masks: (Uint8Array | null)[] = [];
+  // Without Segment Anything each part is what its bone reaches by following the picture's colors.
+  const followed = segmenter ? null : followBones(canvas, segments.map(([a, b], i) => (inside[i] ? [a, b] : null)), n);
   for (let i = 0; i < rig.bones.length; i++) {
-    if (!inside[i]) {
+    if (!segmenter || !inside[i]) {
       masks.push(null);
       continue;
     }
@@ -129,7 +134,7 @@ async function cutLabels(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, se
     for (let cx = 0; cx < maskSide; cx++) {
       if (!cellOpaque(cx, cy)) continue;
       const i = cy * maskSide + cx;
-      let best = -1;
+      let best = followed ? followed[i]! : -1;
       let likely = 96;
       masks.forEach((m, b) => {
         if (m && m[i] > likely) {
@@ -153,6 +158,26 @@ async function cutLabels(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, se
     }
   if (options.outlines) keepOutlines(labels, pixels, canvas.width, canvas.height);
   return { canvas, pixels, labels };
+}
+
+// Each mask cell's bone, found from the cells under the bones (in the picture's box; null: not used).
+function followBones(canvas: OffscreenCanvas, bones: (readonly [Point, Point] | null)[], n: DesignNode): Int16Array {
+  const small = new OffscreenCanvas(maskSide, maskSide);
+  const ctx = small.getContext("2d")!;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(canvas, 0, 0, maskSide, maskSide);
+  const seeds = new Int16Array(maskSide * maskSide).fill(-1);
+  bones.forEach((bone, label) => {
+    if (!bone) return;
+    const [a, b] = bone;
+    // The joints are shared with the next bone, so only the middle of each counts as surely its own.
+    for (let t = 0.2; t <= 0.8; t += 0.004) {
+      const cx = Math.floor(((a.x + (b.x - a.x) * t) / n.width) * maskSide);
+      const cy = Math.floor(((a.y + (b.y - a.y) * t) / n.height) * maskSide);
+      if (cx >= 0 && cy >= 0 && cx < maskSide && cy < maskSide) seeds[cy * maskSide + cx] = label;
+    }
+  });
+  return regionsFrom(ctx.getImageData(0, 0, maskSide, maskSide).data, maskSide, maskSide, seeds, true).labels;
 }
 
 // Dark outline cells go to the smallest part among the parts around them, since an outline usually rings the part
@@ -237,10 +262,10 @@ export async function cutPreview(blob: Blob, n: DesignNode, rig: Rig, toLayer: R
 // turn. `toLayer` takes the frame's coordinates into the picture's box. With `fill`, an image model paints what each
 // part has behind the parts over it (where the arm covered the body), so nothing is missing when they turn;
 // `fill.prompt` says what the picture shows. Works off the page too.
-export async function cutPicture(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, ai: CutAi, fill: { prompt: string } | null,
+export async function cutPicture(blob: Blob, n: DesignNode, rig: Rig, toLayer: Rigid, ai: CutAi, fill: CutFill,
   onStatus: (text: string) => void, options: CutOptions = {}): Promise<(SplitPart & { bone: string })[]> {
-  const model = fill ? (await ai.imageModels().catch(() => [])).find((m) => m.kind === "checkpoint") : undefined;
-  if (fill && !model) throw new ShownError("Filling hidden areas needs an image model: download one on an AI Node (Settings, AI).");
+  const model = fill && fill !== "colors" ? (await ai.imageModels().catch(() => [])).find((m) => m.kind === "checkpoint") : undefined;
+  if (fill && fill !== "colors" && !model) throw new ShownError("Filling hidden areas needs an image model: download one on an AI Node (Settings, AI).");
   const { canvas, pixels, labels } = await cutLabels(blob, n, rig, toLayer, ai.segmenter, options, onStatus);
   const grow = Math.max(2, Math.round(maskSide * 0.012));
   const reach = Math.round(maskSide * 0.06);
@@ -285,7 +310,8 @@ export async function cutPicture(blob: Blob, n: DesignNode, rig: Rig, toLayer: R
         image.data.set(pixels.subarray(from, from + 4), to);
       }
     octx.putImageData(image, 0, 0);
-    if (fill && model && hiddenCount) {
+    if (fill === "colors" && hiddenCount) spreadColors(out, canvas, [x0, y0], hidden);
+    else if (fill && fill !== "colors" && model && hiddenCount) {
       onStatus(`Painting behind ${rig.bones[b].name}...`);
       await paintHidden(ai, out, canvas, [x0, y0], hidden, model, `${fill.prompt}, ${rig.bones[b].name}`);
     }
@@ -300,7 +326,7 @@ export async function cutPicture(blob: Blob, n: DesignNode, rig: Rig, toLayer: R
 }
 
 // Cuts a picture layer into a layer per bone (cutPicture), each on its bone, and hides it.
-export async function cutIntoParts(ed: Editor, id: number, onStatus: (text: string | null) => void, fill: { prompt: string } | null = null,
+export async function cutIntoParts(ed: Editor, id: number, onStatus: (text: string | null) => void, fill: CutFill = null,
   options: CutOptions = {}) {
   const n = ed.baseNode(id);
   const frame = n ? rigFrameOf(ed, id) : null;
@@ -341,6 +367,49 @@ const dataUrl = async (canvas: OffscreenCanvas) => {
   });
 };
 
+// The hidden cells of a part as a mask its size, white where it was covered.
+function hiddenMask(w: number, h: number, source: OffscreenCanvas, at: [number, number], hidden: Uint8Array): OffscreenCanvas {
+  const mask = new OffscreenCanvas(w, h);
+  const ctx = mask.getContext("2d")!;
+  const cells = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const cell = Math.floor(((y + at[1]) / source.height) * maskSide) * maskSide + Math.floor(((x + at[0]) / source.width) * maskSide);
+      if (hidden[cell]) cells.data.set([255, 255, 255, 255], (y * w + x) * 4);
+    }
+  ctx.putImageData(cells, 0, 0);
+  return mask;
+}
+
+// Covers a part's hidden cells with its own colors from around them: smaller and smaller copies of the part, drawn under
+// each other, so near colors win and far ones fill what is left.
+function spreadColors(out: OffscreenCanvas, source: OffscreenCanvas, at: [number, number], hidden: Uint8Array) {
+  const [w, h] = [out.width, out.height];
+  const mask = hiddenMask(w, h, source, at, hidden);
+  const octx = out.getContext("2d")!;
+  octx.globalCompositeOperation = "destination-out";
+  octx.drawImage(mask, 0, 0);
+  const spread = new OffscreenCanvas(w, h);
+  const sctx = spread.getContext("2d")!;
+  sctx.imageSmoothingQuality = "high";
+  sctx.globalCompositeOperation = "destination-over";
+  for (let by = 2; by <= Math.max(w, h) * 2; by *= 2) {
+    const small = new OffscreenCanvas(Math.max(1, Math.ceil(w / by)), Math.max(1, Math.ceil(h / by)));
+    const c = small.getContext("2d")!;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(out, 0, 0, small.width, small.height);
+    // Drawn over itself, so thinly covered places count nearly in full.
+    for (let k = 0; k < 3; k++) sctx.drawImage(small, 0, 0, w, h);
+  }
+  sctx.globalCompositeOperation = "destination-in";
+  sctx.drawImage(mask, 0, 0);
+  // Only where the picture has something, so the part doesn't grow past it.
+  sctx.drawImage(source, at[0], at[1], w, h, 0, 0, w, h);
+  octx.globalCompositeOperation = "destination-over";
+  octx.drawImage(spread, 0, 0);
+  octx.globalCompositeOperation = "source-over";
+}
+
 // Paints `out` (a part cut from `source` at `at`) where `hidden` (mask cells over the whole source) says other parts
 // covered it, with an image model looking at the picture around it.
 async function paintHidden(ai: CutAi, out: OffscreenCanvas, source: OffscreenCanvas, at: [number, number], hidden: Uint8Array,
@@ -352,16 +421,7 @@ async function paintHidden(ai: CutAi, out: OffscreenCanvas, source: OffscreenCan
   ictx.fillStyle = "#ffffff";
   ictx.fillRect(0, 0, size.width, size.height);
   ictx.drawImage(source, at[0], at[1], w, h, 0, 0, size.width, size.height);
-  // The hidden cells as a mask the part's size: white where the model paints.
-  const mask = new OffscreenCanvas(w, h);
-  const mctx = mask.getContext("2d")!;
-  const cells = mctx.createImageData(w, h);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const cell = Math.floor(((y + at[1]) / source.height) * maskSide) * maskSide + Math.floor(((x + at[0]) / source.width) * maskSide);
-      if (hidden[cell]) cells.data.set([255, 255, 255, 255], (y * w + x) * 4);
-    }
-  mctx.putImageData(cells, 0, 0);
+  const mask = hiddenMask(w, h, source, at, hidden);
   const sent = new OffscreenCanvas(size.width, size.height);
   const sctx = sent.getContext("2d")!;
   sctx.fillStyle = "#000000";

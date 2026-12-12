@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lastOwn } from "../../../../src/plugins/builtin/paint/agentSkills";
 import { adjustEdge, applyMask, edgeColor, keyOut, type Pixels } from "../../../../src/plugins/builtin/paint/keyout";
 
 // A green backdrop with a red square in the middle, and green inside the square at (4, 4).
@@ -38,6 +39,24 @@ describe("removing a backdrop by its color", () => {
     expect(data[3]).toBeGreaterThan(0);
     expect(data[3]).toBeLessThan(255);
     expect(data[1]).toBeLessThan(155);
+  });
+});
+
+describe("keeping colors", () => {
+  it("only fades a mixed pixel", () => {
+    const data = new Uint8ClampedArray([100, 155, 0, 255]);
+    keyOut({ data, width: 1, height: 1 }, { color: [0, 255, 0], tolerance: 0, softness: 100, fromEdges: false, keepColors: true });
+    expect([...data.slice(0, 3)]).toEqual([100, 155, 0]);
+    expect(data[3]).toBeLessThan(255);
+  });
+});
+
+describe("taking back an agent's strokes", () => {
+  it("takes its newest ones, and none from under someone else's", () => {
+    const strokes = [{ id: 1, authorId: 5 }, { id: 2, authorId: 9 }, { id: 3, authorId: 5 }, { id: 4, authorId: 5 }];
+    expect(lastOwn(strokes, 5, 1).map((s) => s.id)).toEqual([4]);
+    expect(lastOwn(strokes, 5, 9).map((s) => s.id)).toEqual([4, 3]);
+    expect(lastOwn(strokes, 9, 1)).toEqual([]);
   });
 });
 

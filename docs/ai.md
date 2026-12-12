@@ -162,6 +162,7 @@ own Node.js (Electron as Node), from `dist-ainode/` beside the app's archive, wh
 too) and while Use AI features is on. It uses the same data folder as the separate download, so both see the same
 models; when one started by hand already runs, the app uses that one and starts none. Once it runs it is added as one
 of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
+**Keep it on** below it puts the models on another drive, which may be disconnected (nodes.md, From the desktop app).
 
 **The app's graphics memory** (under it) leaves the card to models from the next start (`electron/background.js`). Its
 long explanation sits behind the "?" next to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show
@@ -330,6 +331,12 @@ photos and for drawings (`ainode/upscalers.ts`), downloaded from their makers' r
 for and checked against a SHA-256 kept in the code. The app reaches them with `aiUpscale`, through nodes too; an
 upscaled picture counts as one image against a node's limit.
 
+`GET /v1/images/progress?id=` answers how far the image request sent with that `progress_id` is: `progress: { stage,
+share }` (sd-server's stage, and how much of it is done from 0 to 1, or null), null before and after. The app asks
+about every second while it waits (`onProgress` of `aiImage` and `aiUpscale`), and asks nodes over `ai-progress`; AI
+Nodes and nodes from before it don't answer, and the bar then shows only that something is running. Paint shows it
+in the panel, and shares it in presence in steps of 5% so others see it over their canvas, also when a bot generates.
+
 Get models on the AI Node's page has Where from: Any (both, the default), Hugging Face, or Civitai (image models once
 stable-diffusion.cpp is installed). Each result names its site and links to its page there. The image model list
 marks the version best for this computer: of a model of several files only the larger of its text encoders and of
@@ -357,7 +364,9 @@ and no language model: every message in the channels set for it, else an @mentio
 `--seed 42` in a prompt pick the shape and seed; the size is the model's own area in that shape. Its reply has the
 picture attached (kept in the workspace's content like a member's upload: `BotContext.post` takes `files`) with Again
 (the same prompt, a new seed) and Upscale. `/upscale` makes the attached picture, or its last one in the channel, four
-times larger. Its settings pick the model, a negative prompt, steps and the upscaler; it goes through `aiImage` and
+times larger, and names what it used: Real-ESRGAN for photos or anime from an AI Node, or Lanczos, smooth, nearest or
+Scale2x on this device without AI (`/upscale lanczos`; with no AI upscaler, Lanczos is the first). Its settings pick
+the model, a negative prompt, steps and the upscaler; it goes through `aiImage` and
 `aiUpscale` (`BotContext`), so nodes' image models work too. One picture at a time per device.
 
 ### Segment Anything
@@ -375,6 +384,10 @@ time: `POST /v1/segment/encode` (`pixels`: 1024 by 1024 RGB, base64) answers an 
 keeps four pictures and lets go of the model when idle. `/v1/images/models` lists it as `kind: "segmenter"`. Nodes
 don't pass it on: a mask is asked for at every click, too often for a peer.
 
+Without it, clicks and boxes still work (`regionSegmenter`, `canvas/regions.ts`): every pixel goes to the click it
+reaches most cheaply, where crossing a change of color costs far more than distance, so the mask follows the object's
+colors up to its edge. It suits flat art; photos want Segment Anything.
+
 ### Prompt styles
 
 Image models want prompts written differently: models trained on captions (FLUX, Z-Image, Qwen-Image, SD 3.5) want
@@ -391,23 +404,39 @@ style from `paint_models`, which also lists the LoRAs with their trigger words a
 Paint's Remove background (Image tab, `paint/RemoveBackground.tsx`) clears the background of the layer in use, as one
 step to undo (`paint/background.ts`):
 
+- **By its shape** (the default, no AI; `paint/shape.ts`, decision 0074): the backdrop's color is fitted along the
+  picture's edges as a curve, so a backdrop fading between shades counts as one; connected areas of it that reach the
+  edges go (**Also where it shows through** takes enclosed ones too), and specks with them. What is left becomes a
+  distance field, at most 1024 pixels a side, which **Smooth** blurs and **Grow** moves. Pixels at the edge take the
+  color just inside, so no backdrop color stays. Pixel art keeps hard edges and its colors.
 - **Find the subject** (while image AI is on): BiRefNet lite (MIT, `core/cutout.ts`) gives the subject's mask with
   soft edges, looking at the picture squashed to 1024 by 1024. It runs only on this device's graphics card, through
   ONNX Runtime's WebGPU build (`core/ai/cutout.ts`, in a worker), downloaded from Settings > AI (Models on this device)
   or from paint: 115 MB when the card computes in 16 bits, else 224 MB. At 1024 by 1024 it needs more than the 4 GB
   ONNX Runtime's WebAssembly build can hold, so neither the processor nor an AI Node can run it (tried: `bad_alloc`).
-  It shares Segment Anything's copy of the WebGPU runtime when that is downloaded.
+  It shares Segment Anything's copy of the WebGPU runtime when that is downloaded. Known not to run on an 8 GB NVIDIA
+  card on Linux: its 16- and 32-way Splits need 17 storage buffers where the card's limit is 16, and past that (Splits
+  in two levels) it runs out of memory, with 16-bit shaders too. Agents use it only when they ask for it (`method: auto`).
 - **By the backdrop's color** (always, no model; `paint/keyout.ts`): the most common color along the edges, or one
   picked, with a tolerance and a softness. Pixels that mix subject and backdrop become partly clear with the
   backdrop's share taken out of their color, so no fringe of it stays. By default only the backdrop reached from the
-  edges goes, so the same color inside the subject stays.
-- Either way, **Edge** then moves the edge by whole pixels (in, to cut off a leftover rim; out, to take back too much
+  edges goes, so the same color inside the subject stays. **Keep colors as they are** (`keep_colors`) only fades those
+  pixels, for a high tolerance that would tint the subject.
+- With each, **Grow** moves the edge by whole pixels (in, to cut off a leftover rim; out, to take back too much
   taken, with the color of the subject next to it) and **Feather** fades it over some pixels, never making a clear
-  pixel show (`adjustEdge`). Agents give `edge` and `feather` too; generated pictures keyed out by color lose a
-  one-pixel rim by default.
+  pixel show (`adjustEdge`). Agents give `edge` and `feather` too.
 
-Agents have `paint_generate` (`transparent: 1` removes the background after: with the cut-out model when downloaded,
-else by asking the model for a flat green backdrop and keying it out) and `paint_remove_background`. Skills that use a
+Changing a setting right after a removal (not with the model) does it again from the layer as it was, so the outline
+can be tuned by eye.
+
+**Clear background** in the Generate panel, and `transparent: 1` of `paint_generate`, make pictures with a clear
+background (`paint/transparent.ts`). Qwen Image 2.1 makes transparent pictures itself when the prompt says so. Other
+models are asked for a flat backdrop in a strong color the prompt doesn't mention (green, magenta or blue; agents
+pick it with `backdrop`), which is then removed by shape.
+
+Agents have `paint_generate`, `paint_remove_background` and `paint_upscale` (Real-ESRGAN or the ways without AI).
+`paint_undo` takes
+back the agent's own last strokes on a layer, and `paint_copy_layer` copies a layer into another or a new picture. Skills that use a
 kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
 a design image that keeps up with it) and `design_animate` (a sprite sheet played as frames, exported as GIF or APNG
 with `design_set_export`), an agent, or a coding agent through the workspace connector, can go from a prompt to an
@@ -415,8 +444,7 @@ animated sprite. Rigs have `design_rig_add_bone`, `design_rig_attach` (layers on
 `design_rig_pose`, `design_rig_bones` and `design_rig_remove_bone`, so generated parts can be put on bones and posed;
 `design_rig_animation`, `design_rig_key`, `design_rig_param` and `design_rig_param_key` animate them, and
 `design_rig_mesh` lets a picture bend with them. `design_rig_split` cuts a picture into parts by its islands or by
-polygons, `design_rig_cut` cuts one whole-character picture into a part per bone with Segment Anything
-(`BotContext.aiSegmenter`), optionally painting what the parts hid, and `design_rig_look` shows a rig posed at a moment with its bones drawn over it. So an agent can make a
+polygons, `design_rig_cut` cuts one whole-character picture into a part per bone, optionally covering what the parts hid, and `design_rig_look` shows a rig posed at a moment with its bones drawn over it. So an agent can make a
 character from nothing: `paint_generate` with a transparent background, `design_add_picture` into a frame, bones,
 `design_rig_split` or `design_rig_cut` (or `design_rig_mesh`), then an animation it checks with `design_rig_look`.
 `design_rig_cut` takes the bones to use, can keep dark outlines with their parts, and previews a cut before making it;
@@ -426,8 +454,9 @@ states (mouth shapes, eyes) that `design_rig_key` and `design_rig_param_key` swi
 linked to a paint channel only while someone has it open, so `design_refresh_pictures` redraws them for an agent.
 Paint shows a bar over its canvas while another member or a bot generates in the same picture. Skill arguments are optional
 over the connector: an agent leaves out what it doesn't set. Cutting one
-picture into a part per bone uses Segment Anything (`ChannelAi.segmenter`), and an image model can paint what the
-parts had behind each other (`ChannelAi.image` with a mask).
+picture into a part per bone uses Segment Anything (`ChannelAi.segmenter`) when there is one, else it follows the
+picture's colors out from each bone (`regionsFrom`). What the parts had behind each other is covered by spreading
+each part's own colors, or painted by an image model (`ChannelAi.image` with a mask).
 
 ## Order of work
 

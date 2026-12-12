@@ -1,17 +1,31 @@
-// Resizing pictures without AI: Lanczos (sharp, for photos and paintings), the browser's smoothing, or nearest
-// neighbour (pixel art keeps its hard edges).
+// Resizing pictures without AI: Lanczos (sharp, for photos and paintings), the browser's smoothing, nearest neighbour
+// (pixel art keeps its hard edges), or Scale2x (pixel art with its staircases rounded, no new colors).
 import { makeCanvas } from "./raster";
 
-export type Resampler = "lanczos" | "smooth" | "nearest";
+export type Resampler = "lanczos" | "smooth" | "nearest" | "scale2x";
 export const resamplers: { value: Resampler; label: string }[] = [
   { value: "lanczos", label: "Lanczos (sharp)" },
   { value: "smooth", label: "Smooth" },
   { value: "nearest", label: "Nearest (pixel art)" },
+  { value: "scale2x", label: "Scale2x (pixel art, rounder)" },
 ];
 
 export function resample(source: HTMLCanvasElement, w: number, h: number, how: Resampler): HTMLCanvasElement {
   const out = makeCanvas(w, h);
   const c = out.getContext("2d")!;
+  if (how === "scale2x") {
+    let image = source.getContext("2d")!.getImageData(0, 0, source.width, source.height);
+    while (image.width < w || image.height < h) {
+      const next = new ImageData(image.width * 2, image.height * 2);
+      scale2x(image.data, image.width, image.height, next.data);
+      image = next;
+    }
+    const large = makeCanvas(image.width, image.height);
+    large.getContext("2d")!.putImageData(image, 0, 0);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(large, 0, 0, w, h);
+    return out;
+  }
   if (how !== "lanczos") {
     c.imageSmoothingEnabled = how === "smooth";
     c.imageSmoothingQuality = "high";
@@ -23,6 +37,27 @@ export function resample(source: HTMLCanvasElement, w: number, h: number, how: R
   lanczos(from.data, source.width, source.height, to.data, w, h);
   c.putImageData(to, 0, 0);
   return out;
+}
+
+// Each pixel becomes four, a corner taking the color of its two neighbours where they agree (Scale2x, also EPX).
+export function scale2x(src: Uint8ClampedArray, w: number, h: number, dst: Uint8ClampedArray): void {
+  const from = new Uint32Array(src.buffer, src.byteOffset, w * h);
+  const to = new Uint32Array(dst.buffer, dst.byteOffset, w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const at = from[i]!;
+      const up = y > 0 ? from[i - w]! : at;
+      const down = y < h - 1 ? from[i + w]! : at;
+      const left = x > 0 ? from[i - 1]! : at;
+      const right = x < w - 1 ? from[i + 1]! : at;
+      const o = (y * 2 * w + x) * 2;
+      const edge = up !== down && left !== right;
+      to[o] = edge && left === up ? left : at;
+      to[o + 1] = edge && up === right ? right : at;
+      to[o + w * 2] = edge && left === down ? left : at;
+      to[o + w * 2 + 1] = edge && down === right ? right : at;
+    }
 }
 
 const lobes = 3;

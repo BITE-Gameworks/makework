@@ -28,7 +28,8 @@ import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowser
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
 import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
-import { aiNodeScript, createAiNodeHost } from "./aiNodeHost.js";
+import { createNodeHost, nodeScript } from "./nodeHost.js";
+import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
@@ -1415,20 +1416,112 @@ const readPage = async (url, init) =>
 const webLookup = createLookup({ fetch: readPage, searchFetch: (url, init) => net.fetch(url, init) });
 // AI Nodes and model servers on the local network (electron/aiNode.js).
 // The AI Node the app runs itself (Settings > AI > Run AI on this computer).
-const aiNodeHost = createAiNodeHost({
-  script: aiNodeScript(path.join(here, "..")),
-  onChange: (status) => {
-    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send("ai-node:host-status", status);
-  },
+const sendToAll = (channel, ...args) => {
+  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(channel, ...args);
+};
+const nodeFolders = createNodeFolders(path.join(app.getPath("userData"), "node-folders.json"));
+const nodeFolder = (kind) => async () => ({ dir: (await nodeFolders.get(kind)).dir, here: await nodeFolders.here(kind) });
+const ownAiNode = async () => localAiNode((await nodeFolders.get("ai")).dir);
+const aiNodeHost = createNodeHost({
+  script: nodeScript(path.join(here, ".."), "dist-ainode", "makework-ai.mjs"), ready: /Pairing code:/,
+  missing: "This build of the app has no AI Node (run `npm run build:ainode`).",
+  elsewhere: async () => !!await ownAiNode(), folder: nodeFolder("ai"),
+  onChange: (status) => sendToAll("ai-node:host-status", status),
 });
-app.on("will-quit", () => void aiNodeHost.stop());
+// The workspace node the app runs itself (Workspace settings > Nodes > Run a node on this computer), from the app's
+// start while that is on (docs/nodes.md, From the desktop app).
+const nodeStatusWithinMs = 30_000;
+const callWorker = path.join(installed ? path.join(process.resourcesPath, "call-worker") : path.join(here, "..", "node_modules", "mediasoup", "worker", "out", "Release"),
+  process.platform === "win32" ? "mediasoup-worker.exe" : "mediasoup-worker");
+const workspaceNode = createNodeHost({
+  script: nodeScript(path.join(here, ".."), "dist-node-app", "makework-node.mjs"), ready: /Node code/,
+  missing: "This build of the app has no node (run `npm run build:node-app`).",
+  folder: nodeFolder("node"), env: { MEDIASOUP_WORKER_BIN: callWorker },
+  // A running node writes its status every 10 s.
+  elsewhere: async () => {
+    const status = await fs.readFile(path.join((await nodeFolders.get("node")).dir, "status.json"), "utf8").then((t) => JSON.parse(t), () => null);
+    return Date.now() - Number(status?.at ?? 0) < nodeStatusWithinMs && !!status.pid && processRuns(status.pid);
+  },
+  // A few ports to open for calls instead of mediasoup's 50,000, unless it has its own.
+  args: async (dir) => {
+    const saved = await fs.readFile(path.join(dir, "node.json"), "utf8").then((t) => JSON.parse(t), () => ({}));
+    return saved.rtcMinPort ? [] : ["--rtc-ports", "40000-40100"];
+  },
+  onChange: (status) => sendToAll("node:host-status", status),
+});
+function processRuns(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e?.code === "EPERM";
+  }
+}
+void app.whenReady().then(async () => {
+  if (await nodeFolders.noted("runNode")) void workspaceNode.start();
+});
+ipcMain.handle("node:host", async (_event, on) => {
+  await nodeFolders.note("runNode", !!on);
+  return on ? workspaceNode.start() : workspaceNode.stop();
+});
+ipcMain.handle("node:host-status", async () => ({ ...workspaceNode.status(), wanted: !!await nodeFolders.noted("runNode") }));
+
+// Which drive each kind of node keeps its data on. The page names drives from the list or asks for the dialog; it
+// never gives a path of its own.
+const hostOfKind = (kind) => {
+  if (!Object.hasOwn(nodeKinds, kind)) throw new Error("No such kind of node.");
+  return kind === "ai" ? aiNodeHost : workspaceNode;
+};
+let movingNode = false;
+ipcMain.handle("node-folders:get", async (_event, kind) => {
+  hostOfKind(kind);
+  const { dir, chosen } = await nodeFolders.get(kind);
+  return { dir, chosen, here: await nodeFolders.here(kind), drives: await listDrives() };
+});
+ipcMain.handle("node-folders:move", async (event, kind, to) => {
+  const host = hostOfKind(kind);
+  if (movingNode) throw new Error("A node's data is being moved already.");
+  let parent = null;
+  if (to === "pick") {
+    const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: "Choose where to keep the node's data", properties: ["openDirectory", "createDirectory"],
+    });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    parent = path.resolve(picked.filePaths[0]);
+  } else if (to !== "usual") {
+    if (!(await listDrives()).some((d) => d.path === to)) throw new Error("That drive isn't connected.");
+    parent = to;
+  }
+  if (host.status().external) throw new Error("This node was started separately. Stop it first, then move its data.");
+  movingNode = true;
+  const running = host.wanted();
+  try {
+    await host.stop();
+    let sent = 0;
+    return await nodeFolders.moveTo(kind, parent, (done, total) => {
+      if (done !== total && Date.now() - sent < 200) return;
+      sent = Date.now();
+      sendToAll("node-folders:progress", { kind, done, total });
+    });
+  } finally {
+    movingNode = false;
+    if (running) void host.start();
+  }
+});
+app.on("will-quit", () => {
+  void aiNodeHost.stop();
+  void workspaceNode.stop();
+});
 ipcMain.handle("ai-node:host", (_event, on) => {
   noteHostsAi(!!on);
   return on ? aiNodeHost.start() : aiNodeHost.stop();
 });
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
-ipcMain.handle("ai-node:local", () => localAiNode());
-ipcMain.handle("ai-node:open-models", async () => openPath(await aiModelsFolder()));
+ipcMain.handle("ai-node:local", () => ownAiNode());
+ipcMain.handle("ai-node:open-models", async () => {
+  if (!await nodeFolders.here("ai")) return "The drive with the models isn't connected.";
+  return openPath(await aiModelsFolder((await nodeFolders.get("ai")).dir));
+});
 ipcMain.handle("ai-node:find", () => findAiNodes());
 ipcMain.handle("local-fetch:send", (_event, id, address, init) => localFetch(String(id), String(address), init));
 ipcMain.handle("local-fetch:stop", (_event, id) => stopLocalFetch(String(id)));

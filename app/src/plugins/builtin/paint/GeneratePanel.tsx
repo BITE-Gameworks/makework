@@ -6,24 +6,28 @@ import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import { autoGrow } from "../../../ui/autoGrow";
 import Select from "../../../ui/Select";
+import { Switch } from "../../../ui/Switch";
+import { ProgressBar } from "../../../ui/UploadList";
+import type { ImageProgress } from "../../../core/imageGen";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { resample, resamplers } from "./resample";
-import { generatingKey, loadImage, maskBounds, maskUrl, placedResult, regionUrl, workRegion } from "./generate";
+import { generatingKey, loadImage, maskBounds, maskUrl, placedResult, progressText, regionUrl, shareKey, sharedStep, workRegion } from "./generate";
 import { makeCanvas, type PaintDoc, type Region } from "./raster";
 import { promptStyleOf } from "../../../core/promptStyles";
 import { rememberPrompt } from "./promptHistory";
+import { clearBackdrop, transparentPlan } from "./transparent";
 import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
 
-// Tells the others which picture is being generated or upscaled in, so their canvas shows it.
-function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null) {
+// Tells the others which picture is being generated or upscaled in, and how far it is, so their canvas shows it.
+function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null, share: () => number | null) {
   let was = false;
   createEffect(() => {
     const id = file();
     if (id === null && !was) return;
     was = id !== null;
-    ctx.presence.set(id === null ? null : { [generatingKey]: id });
+    ctx.presence.set(id === null ? null : { [generatingKey]: id, ...(share() === null ? {} : { [shareKey]: share()! }) });
   });
   onCleanup(() => { if (was) ctx.presence.set(null); });
 }
@@ -58,12 +62,14 @@ interface GenerateSettings {
   count: number;
   // All in one job (faster when they fit on the graphics card), else one job after another.
   batch: boolean;
+  // A clear background, for new pictures (transparent.ts).
+  transparent: boolean;
   upscaler: string;
   upscale: number;
 }
 
 const storageKey = "paint.generate";
-const defaults: GenerateSettings = { prompt: "", negative: "", model: "", loras: [], mode: "new", strength: 0.6, steps: 0, cfg: 0, seed: null, count: 1, batch: false, upscaler: "", upscale: 2 };
+const defaults: GenerateSettings = { prompt: "", negative: "", model: "", loras: [], mode: "new", strength: 0.6, steps: 0, cfg: 0, seed: null, count: 1, batch: false, transparent: false, upscaler: "", upscale: 2 };
 const [settings, setSettings] = createStore<GenerateSettings>({ ...defaults, ...readJson<Partial<GenerateSettings>>(storageKey, {}) });
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const saveSoon = () => {
@@ -141,7 +147,8 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
     }
   };
   const [running, setRunning] = createSignal<AbortController | null>(null);
-  shareBusy(props.ctx, () => (running() ? props.doc.file.id : null));
+  const [progress, setProgress] = createSignal<ImageProgress | null>(null);
+  shareBusy(props.ctx, () => (running() ? props.doc.file.id : null), () => sharedStep(progress()));
   const [results, setResults] = createSignal<Result[]>([]);
 
   const addWords = (words: string) => set("prompt", settings.prompt.trim() ? `${settings.prompt.trim()}, ${words}` : words);
@@ -161,9 +168,10 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
     const size = generationSize(region.w, region.h, familySide(family()));
     const stop = new AbortController();
     setRunning(stop);
+    const clear = settings.transparent && !changing;
     try {
       const request = {
-        prompt: settings.prompt.trim(),
+        prompt: clear ? transparentPlan(settings.prompt.trim(), family()).prompt : settings.prompt.trim(),
         negativePrompt: settings.negative.trim() || undefined,
         width: size.width,
         height: size.height,
@@ -179,7 +187,13 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
       const prompt = settings.prompt.trim();
       rememberPrompt({ prompt, negative: settings.negative.trim(), model: model.id });
       const add = async (images: string[], first: boolean) => {
-        const made = images.map((url) => ({ url, region, mask, prompt }));
+        const clean = clear ? await Promise.all(images.map(async (url) => {
+          const image = await loadImage(url);
+          const canvas = makeCanvas(image.width, image.height);
+          canvas.getContext("2d")!.drawImage(image, 0, 0);
+          return (await clearBackdrop(canvas, false)).toDataURL("image/png");
+        })) : images;
+        const made = clean.map((url) => ({ url, region, mask, prompt }));
         setResults((list) => [...made, ...list].slice(0, 12));
         if (first && made[0]) await place(made[0]);
       };
@@ -187,12 +201,13 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
       const jobs = settings.batch ? 1 : settings.count;
       for (let i = 0; i < jobs && !stop.signal.aborted; i++) {
         const seed = settings.seed === null ? undefined : settings.seed + i;
-        await add(await ai().image({ model: model.id }, { ...request, count: settings.batch ? settings.count : 1, seed }, stop.signal), i === 0);
+        await add(await ai().image({ model: model.id }, { ...request, count: settings.batch ? settings.count : 1, seed }, stop.signal, setProgress), i === 0);
       }
     } catch (e) {
       if (!stop.signal.aborted) props.fail(e);
     } finally {
       setRunning(null);
+      setProgress(null);
     }
   };
 
@@ -304,11 +319,17 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
               ? { label: "Made together, faster when the graphics card has room for them all: click to make them one after another", icon: "view-grid", pressed: true, onClick: () => set("batch", false) }
               : { label: "Made one after another: click to make them together, faster when the graphics card has room for them all", icon: "view-list", onClick: () => set("batch", true) }} />
         </div>
+        <Show when={settings.mode === "new"}>
+          <Switch label="Clear background" checked={settings.transparent} onChange={(on) => set("transparent", on)} />
+        </Show>
         <button class="mw-button primary mw-box paint-generate-run" classList={{ on: !!running() }} disabled={!props.canEdit || !checkpoints().length}
           title={running() ? "Stop" : "Generate (Ctrl+Enter in the prompt)"} onClick={() => void generate()}>
           <Show when={running()} fallback={<Icon name="ai-generate" size={15} />}><span class="mw-spinner" /></Show>
-          {running() ? "Stop" : settings.mode === "change" ? "Change" : "Generate"}
+          {running() ? `Stop${progressText(progress())}` : settings.mode === "change" ? "Change" : "Generate"}
         </button>
+        <Show when={running() && progress()}>
+          {(p) => <ProgressBar value={p().share ?? 0} label={`Generating: ${p().stage}`} />}
+        </Show>
         <Show when={results().length}>
           <div class="paint-generate-results">
             <For each={results()}>
@@ -333,14 +354,15 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
   const ai = () => props.ctx.ai!;
   const [models] = createResource(aiOn, () => ai().imageModels().catch(() => []));
   const upscalerList = () => (aiOn() ? models() ?? [] : []).filter((m) => m.kind === "upscaler");
-  // AI upscalers first when there are any, then plain resizing.
+  // AI upscalers first when there are any, then resizing without AI.
   const upscalerOptions = () => [
     ...upscalerList().map((m) => ({ value: m.id, label: m.name ?? m.id, detail: "AI" })),
     ...resamplers.map((r) => ({ value: r.value as string, label: r.label })),
   ];
   const upscaler = () => upscalerOptions().find((o) => o.value === settings.upscaler)?.value ?? upscalerOptions()[0]!.value;
   const [upscaling, setUpscaling] = createSignal<AbortController | null>(null);
-  shareBusy(props.ctx, () => (upscaling() ? props.doc.file.id : null));
+  const [progress, setProgress] = createSignal<ImageProgress | null>(null);
+  shareBusy(props.ctx, () => (upscaling() ? props.doc.file.id : null), () => sharedStep(progress()));
   const upscale = async () => {
     const current = upscaling();
     if (current) return current.abort();
@@ -359,7 +381,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
         await new Promise(requestAnimationFrame);
         out = resample(props.generation.picture(), doc.w * scale, doc.h * scale, plain.value);
       } else {
-        const url = await ai().upscale({ image: props.generation.picture().toDataURL("image/png"), model: how }, stop.signal);
+        const url = await ai().upscale({ image: props.generation.picture().toDataURL("image/png"), model: how }, stop.signal, setProgress);
         const image = await loadImage(url);
         out = makeCanvas(doc.w * scale, doc.h * scale);
         const c = out.getContext("2d")!;
@@ -372,6 +394,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
       if (!stop.signal.aborted) props.fail(e);
     } finally {
       setUpscaling(null);
+      setProgress(null);
     }
   };
   return (
@@ -382,7 +405,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
         <button class="mw-button mw-box paint-generate-run" disabled={!props.canEdit} onClick={() => void upscale()}
           title={upscaling() ? "Stop" : "Makes a larger copy of the picture as a new picture"}>
           <Show when={upscaling()} fallback={<Icon name="ai-upscale" size={15} />}><span class="mw-spinner" /></Show>
-          {upscaling() ? "Stop" : "Upscale into a new picture"}
+          {upscaling() ? `Stop${progressText(progress())}` : "Upscale into a new picture"}
         </button>
       </div>
     </Section>

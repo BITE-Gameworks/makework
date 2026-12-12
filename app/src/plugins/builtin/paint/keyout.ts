@@ -11,6 +11,8 @@ export interface KeyOptions {
   softness: number;
   // Only the backdrop reached from the edges goes, so the same color inside the subject stays.
   fromEdges: boolean;
+  // Pixels only fade, with their colors as they were: the backdrop's share isn't taken out of them.
+  keepColors?: boolean;
 }
 
 export const hexOf = ([r, g, b]: Rgb) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
@@ -47,7 +49,7 @@ export function edgeColor({ data, width, height }: Pixels): Rgb {
 }
 
 // Distance between colors, 0 to about 100, weighted for how eyes see them.
-function distance(data: Uint8ClampedArray, i: number, [r, g, b]: Rgb): number {
+export function colorDistance(data: Uint8ClampedArray, i: number, [r, g, b]: Rgb): number {
   const dr = data[i]! - r;
   const dg = data[i + 1]! - g;
   const db = data[i + 2]! - b;
@@ -65,7 +67,7 @@ export function keyOut(pixels: Pixels, options: KeyOptions): void {
   // How much of each pixel is backdrop: 1 is all of it.
   const share = new Float32Array(area);
   for (let p = 0; p < area; p++) {
-    const d = distance(data, p * 4, options.color);
+    const d = colorDistance(data, p * 4, options.color);
     share[p] = d <= low ? 1 : d >= high ? 0 : (high - d) / (high - low);
   }
   if (options.fromEdges) {
@@ -107,9 +109,11 @@ export function keyOut(pixels: Pixels, options: KeyOptions): void {
       data[i + 3] = 0;
       continue;
     }
-    data[i] = (data[i]! - s * kr) / keep;
-    data[i + 1] = (data[i + 1]! - s * kg) / keep;
-    data[i + 2] = (data[i + 2]! - s * kb) / keep;
+    if (!options.keepColors) {
+      data[i] = (data[i]! - s * kr) / keep;
+      data[i + 1] = (data[i + 1]! - s * kg) / keep;
+      data[i + 2] = (data[i + 2]! - s * kb) / keep;
+    }
     data[i + 3] = data[i + 3]! * keep;
   }
 }

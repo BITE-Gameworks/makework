@@ -43,7 +43,7 @@ export function assetsFor(names: string[], build: string, backend: string): stri
   return names.includes(runtime) ? [main, runtime] : [main];
 }
 
-async function findFile(dir: string, name: string): Promise<string | null> {
+export async function findFile(dir: string, name: string): Promise<string | null> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isFile() && entry.name === name) return path;

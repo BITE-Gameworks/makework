@@ -3,10 +3,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { aiServiceType } from "../../electron/aiNode.js";
 import { announce } from "../../electron/mdns.js";
-import { aiDataDir, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
+import { watchReachable } from "../../electron/dataFolder.js";
+import { aiDataDir, configFile, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
 import { detectHardware, graphicsMemory } from "./hardware";
 import { startAiServer } from "./server";
-import { AiNodeService } from "./service";
+import { AiNodeService, awayMessage } from "./service";
 
 const localDevice = "This computer";
 
@@ -80,8 +81,22 @@ async function start(dir: string, flags: Flags): Promise<void> {
     console.info(`MakeWork AI Node "${config.name}" on port ${config.port}${config.lan ? ", reached from the network" : ", this computer only (--lan to share it)"}.`);
     console.info(`Pairing code: ${config.pairCode}`);
   });
+  // On a drive that goes away, it keeps answering (with that) and goes on when the drive is back.
+  const stopWatching = watchReachable(configFile(dir), {
+    onLost: () => {
+      console.warn(awayMessage);
+      service.setAway(true);
+      process.send?.({ unreachable: true });
+    },
+    onBack: () => {
+      console.info("The drive is connected again.");
+      service.setAway(false);
+      process.send?.({ unreachable: false });
+    },
+  });
   const announced = config.lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
   const stop = () => {
+    stopWatching();
     announced?.stop();
     service.close();
     server.close();
@@ -89,7 +104,7 @@ async function start(dir: string, flags: Flags): Promise<void> {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  // Run by the desktop app (electron/aiNodeHost.js): it asks to stop, or goes away.
+  // Run by the desktop app (electron/nodeHost.js): it asks to stop, or goes away.
   if (process.send) {
     process.on("message", (message) => message === "stop" && stop());
     process.on("disconnect", stop);

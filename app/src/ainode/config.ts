@@ -80,7 +80,7 @@ export function aiDataDir(fromArgs?: string): string {
   return fromArgs ?? process.env.MAKEWORK_AI_DATA ?? join(homedir(), ".makework-ai");
 }
 
-const file = (dir: string) => join(dir, "ai-node.json");
+export const configFile = (dir: string) => join(dir, "ai-node.json");
 
 // Eight letters and digits that can't be mixed up when typed.
 export function newPairCode(): string {
@@ -92,7 +92,7 @@ export const newToken = () => randomBytes(32).toString("base64url");
 export const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
-  const stored: Partial<AiNodeConfig> = await readFile(file(dir), "utf8").then((t) => JSON.parse(t) as Partial<AiNodeConfig>, () => ({}));
+  const stored: Partial<AiNodeConfig> = await readFile(configFile(dir), "utf8").then((t) => JSON.parse(t) as Partial<AiNodeConfig>, () => ({}));
   return {
     name: stored.name || hostname(),
     port: stored.port || defaultPort,
@@ -112,8 +112,8 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
 
 export async function writeAiConfig(dir: string, config: AiNodeConfig): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  await writeFile(`${file(dir)}.tmp`, JSON.stringify(config, null, 2), { mode: 0o600 });
-  await rename(`${file(dir)}.tmp`, file(dir));
+  await writeFile(`${configFile(dir)}.tmp`, JSON.stringify(config, null, 2), { mode: 0o600 });
+  await rename(`${configFile(dir)}.tmp`, configFile(dir));
 }
 
 // Where the app on this computer finds the AI Node and a token for it, without pairing (only this computer's user can

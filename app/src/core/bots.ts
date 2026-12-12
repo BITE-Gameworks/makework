@@ -342,8 +342,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     workspaceId,
     aiJson: async (target, messages, schema, options) =>
       (await (await import("./ai")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
-    aiImage: async (target, request, signal) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal),
-    aiUpscale: async (request, signal) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal),
+    aiImage: async (target, request, signal, onProgress) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
+    aiUpscale: async (request, signal, onProgress) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal, onProgress),
     aiImageModels: async () => (await import("./ai")).aiImageModels(workspaceId),
     aiSegmenter: async () => (await import("./ai/segment")).segmenter(workspaceId),
     call: botCall,

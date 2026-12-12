@@ -6,7 +6,7 @@ import {
   type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
-import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer } from "../imageGen";
+import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
@@ -67,6 +67,7 @@ const listCache = new Map<string, { at: number; models: Promise<Listed> }>();
 const listTtlMs = 60_000;
 // Nodes say how busy they are when asked, so their lists are asked again sooner.
 const nodeListTtlMs = 15_000;
+const nodeProgressMs = 1000;
 // Requests this device has waiting at each node.
 const sentToNode = new Map<string, number>();
 
@@ -129,7 +130,17 @@ async function resolve(target: AiTarget): Promise<Resolved> {
 }
 
 // Stopping the signal stops the request on the node too.
-async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSignal): Promise<AiRunReply & { ok: true }> {
+// Asks a node how far an image request is until `done` is aborted or it doesn't answer.
+async function followNode(node: NodeRef, id: string, onProgress: OnImageProgress, done: AbortSignal): Promise<void> {
+  while (!done.aborted) {
+    await new Promise((r) => setTimeout(r, nodeProgressMs));
+    if (done.aborted) return;
+    const progress = await node.link.aiProgress(node.peer, id);
+    if (progress && !done.aborted) onProgress(progress);
+  }
+}
+
+async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<AiRunReply & { ok: true }> {
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   let onAbort = () => {};
@@ -141,11 +152,14 @@ async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSigna
   });
   signal?.addEventListener("abort", onAbort, { once: true });
   sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? 0) + 1);
+  const done = new AbortController();
+  if (onProgress) void followNode(node, id, onProgress, done.signal).catch(() => {});
   try {
     const reply = await Promise.race([node.link.aiRun(node.peer, { ...request, id }), stopped]);
     if (!reply?.ok) throw new Error(`${node.link.nodeName(node.user)}: ${reply?.error ?? "no answer"}`);
     return reply;
   } finally {
+    done.abort();
     signal?.removeEventListener("abort", onAbort);
     sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? 1) - 1);
   }
@@ -270,7 +284,7 @@ async function atImageSource<T>(workspaceId: string | undefined, wanted: (list: 
 
 // Makes images with the picked checkpoint, else the Images role's, else the first one offered; at the source that
 // has it and every LoRA asked for, with the fewest images waiting. Gives PNG data URLs.
-export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "model">, signal?: AbortSignal): Promise<string[]> {
+export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
   const loras = (request.loras ?? []).map((l) => l.model);
   const picked = target.model?.trim() || await roleModel(target.role ?? "image", target.workspaceId)
     || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "checkpoint")?.id;
@@ -278,8 +292,8 @@ export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "
   const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "checkpoint")
     && loras.every((l) => list.some((m) => m.id === l && m.kind === "lora"));
   return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
-    if (endpoint.node) return (await askNode(endpoint.node, { kind: "image", request: { ...request, model: picked } }, signal)).images ?? [];
-    return imageGenerate({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal);
+    if (endpoint.node) return (await askNode(endpoint.node, { kind: "image", request: { ...request, model: picked } }, signal, onProgress)).images ?? [];
+    return imageGenerate({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal, onProgress);
   }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`);
 }
 
@@ -294,17 +308,17 @@ export async function aiSegmentServer(workspaceId?: string): Promise<ImageServer
 }
 
 // Makes a picture (a data URL) larger with an upscaler, the first offered when none is named. Gives a PNG data URL.
-export async function aiUpscale(target: AiTarget, request: { image: string; model?: string }, signal?: AbortSignal): Promise<string> {
+export async function aiUpscale(target: AiTarget, request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string> {
   const picked = request.model?.trim() || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "upscaler")?.id;
   if (!picked) throw new AiUnavailable("No upscaler is offered. Install stable-diffusion.cpp on an AI Node (Settings > AI).");
   const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "upscaler");
   return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
     if (endpoint.node) {
-      const [image] = (await askNode(endpoint.node, { kind: "upscale", request: { image: request.image, model: picked } }, signal)).images ?? [];
+      const [image] = (await askNode(endpoint.node, { kind: "upscale", request: { image: request.image, model: picked } }, signal, onProgress)).images ?? [];
       if (!image) throw new Error("The upscaler gave no picture.");
       return image;
     }
-    return imageUpscale({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { image: request.image, model: picked }, signal);
+    return imageUpscale({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { image: request.image, model: picked }, signal, onProgress);
   }, `No AI source offers ${picked}.`);
 }
 

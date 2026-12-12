@@ -17,10 +17,11 @@ import HostReactions from "../../HostReactions";
 import { solidMount } from "../../solid";
 import type { ChannelContext, EditorHandle, MenuEntry } from "../../types";
 import {
-  archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadMode, openDependencies, reactToTask, saveAutoAssign,
+  addComment, archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadMode, openDependencies, reactToTask, saveAutoAssign,
   savedFilter, saveFilter, saveMode, severities, tagColors, unfinishedDependencies, type Board, type Column, type Tag, type Task,
 } from "./data";
 import { Activity } from "./Activity";
+import { ConnectionButton, MentionPicker, boardConnection, mentionMarkdown, type Connection } from "./Connection";
 import AddForm, { type AddKind } from "./AddForm";
 import { AssigneesProperty, DependenciesProperty, TagsProperty } from "./Properties";
 import IssueList, { severityColor } from "./IssueList";
@@ -79,6 +80,10 @@ export default function TasksView(props: { context: ChannelContext }) {
       return false;
     }
   };
+
+  const connection = boardConnection(ctx, run);
+  // The task a mention picked from its menu is added to, as a comment.
+  const [mentioning, setMentioning] = createSignal<number | null>(null);
 
   // Positive ids must be on the task, negative ids (an excluded tag) must not be.
   const [query, setQuery] = createSignal("");
@@ -173,7 +178,7 @@ export default function TasksView(props: { context: ChannelContext }) {
     setOpenTask(id);
     ctx.openSidePanel(findTask(id)?.kind === "issue" ? "Issue" : "Task", solidMount(() => {
       onCleanup(() => openTask() === id && setOpenTask(null));
-      return <TaskEditor context={ctx} board={board.value} task={() => findTask(id)} run={run} actions={actions} onOpen={(other) => showTask(other)} />;
+      return <TaskEditor context={ctx} board={board.value} task={() => findTask(id)} run={run} actions={actions} connection={connection} onOpen={(other) => showTask(other)} />;
     }), `task:${id}`);
   };
   const findTask = (id: number) => board.value.tasks.find((t) => t.id === id) ?? board.value.issues.find((t) => t.id === id);
@@ -237,6 +242,7 @@ export default function TasksView(props: { context: ChannelContext }) {
     { label: "Open", icon: task.kind === "issue" ? "info" : "channel-tasks", action: () => showTask(task.id) },
     { label: "Copy link", icon: "link", action: () => copyLink(ctx.linkTo({ kind: "task", id: task.id })) },
     { label: task.kind === "issue" ? "Convert to task" : "Convert to issue", icon: "forward", action: () => void actions.convert(task) },
+    ...(connection.channel() ? [{ label: `Mention ${connection.channel()!.noun}...`, icon: connection.channel()!.icon, action: () => setMentioning(task.id) }] : []),
     { label: "Copy title", icon: "copy", action: () => void copyText(task.title) },
     ...(task.kind === "issue" && task.status === "resolved" ? [{ label: "Archive", icon: "archive", action: () => void actions.archive(task) }] : []),
     "separator",
@@ -348,11 +354,17 @@ export default function TasksView(props: { context: ChannelContext }) {
             <Icon name="archive" size={14} /> {mode() === "tasks" ? board.value.archived : board.value.archivedIssues} archived
           </button>
         </Show>
+        <ConnectionButton context={ctx} connection={connection} />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
       </header>
       <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <MentionPicker context={ctx} connection={connection} open={mentioning() !== null} onClose={() => setMentioning(null)}
+        onPick={(hit) => {
+          const id = mentioning();
+          if (id !== null) void run(() => addComment(ctx.api, id, mentionMarkdown(hit)));
+        }} />
       <Show when={board.loaded} fallback={<Skeleton kind="board" header={false} />}>
         <Show when={mode() === "tasks"} fallback={
           <IssueList context={ctx} board={board.value} shown={shown} openTask={openTask()} viewersOf={viewersOf} actions={actions} run={run}
@@ -698,7 +710,7 @@ function NameInput(props: { value: string; label: string; onDone: (value: string
 }
 
 function TaskEditor(props: {
-  context: ChannelContext; board: Board; task: () => Task | undefined; run: Run; actions: TaskActions; onOpen: (id: number) => void;
+  context: ChannelContext; board: Board; task: () => Task | undefined; run: Run; actions: TaskActions; connection: Connection; onOpen: (id: number) => void;
 }) {
   const ctx = props.context;
   const [confirming, setConfirming] = createSignal(false);
@@ -788,7 +800,7 @@ function TaskEditor(props: {
             Added by {ctx.users.get(task().authorId).displayName} {relativeTime(task().createdAt)}
             <Show when={task().doneAt}>, {task().kind === "issue" ? "resolved" : "done"} {relativeTime(task().doneAt)}</Show>
           </p>
-          <Activity context={ctx} board={props.board} task={task()} run={props.run} />
+          <Activity context={ctx} board={props.board} task={task()} run={props.run} connection={props.connection} />
           <div>
             <button class="mw-button mw-box task-editor-delete" classList={{ confirming: confirming() }}
               aria-expanded={confirming()} onClick={() => setConfirming(!confirming())}>

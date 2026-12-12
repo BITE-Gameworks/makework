@@ -1,7 +1,7 @@
 // Talking to an AI Node (src/ainode/, docs/ai.md): pairing with it, which makes it one of this device's sources, and
 // managing its models. The types mirror src/ainode/service.ts.
 import { createEffect, createRoot, createSignal } from "solid-js";
-import { desktop, type AiNodeHostStatus } from "../desktop";
+import { desktop, type NodeHostStatus } from "../desktop";
 import { ShownError } from "../../api/client";
 import { localFetch } from "../localFetch";
 import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
@@ -179,12 +179,12 @@ export async function findAiNodes(): Promise<{ url: string; name: string }[]> {
   return (await desktop?.aiNode?.find().catch(() => [])) ?? [];
 }
 
-const [hostStatus, setHostStatus] = createSignal<AiNodeHostStatus | null>(null);
+const [hostStatus, setHostStatus] = createSignal<NodeHostStatus | null>(null);
 // The state of the AI Node this desktop app runs itself, for Settings > AI.
 export { hostStatus as hostedAiNodeStatus };
 
 // Once it runs (or one started by hand already did), it becomes one of this device's sources.
-async function connectWhenUp(status: AiNodeHostStatus): Promise<void> {
+async function connectWhenUp(status: NodeHostStatus): Promise<void> {
   if (!status.running && !status.external) return;
   const found = await localAiNode();
   if (found?.token && !ownSources().some((s) => s.aiNode && s.url === found.url)) connectLocalAiNode(found);

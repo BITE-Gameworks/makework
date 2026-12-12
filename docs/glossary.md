@@ -11,6 +11,11 @@ The rough location (`{lat, lon, country}`) a member optionally shares with the N
 when the member opted in. A map answer always has a place field, but it is `null` when not shared.
 _Avoid_: location, position
 
+**connected channel**:
+The channel a task board's work happens in, such as a version control channel. Tasks mention its newest things
+(commits), and agents given the board's tasks do the work there.
+_Avoid_: linked channel, source
+
 **crowd**:
 The members and nodes the Nodes page globe draws around one place (or a few places too close to tell apart at
 the current zoom), each on a spot of its own, scattered but always a little apart.
@@ -463,8 +468,8 @@ prompt. Earlier results stay in the panel to add again. Upscale makes a copy of 
 an upscaler on an AI Node or plain resizing on this device (Lanczos, smooth, or nearest for pixel art), as a new
 picture next to it. Steps, CFG and Seed each have a button to go back to the model's values, or to a new seed each
 time. Count makes its pictures one after another, or together in one job (faster when the graphics card has room for
-them all). Remove background, below them, clears the background of the layer in use: by finding the subject with a cut-out
-model on this device, or by the backdrop's color (docs/ai.md, Cut-outs).
+them all). Remove background, below them, clears the background of the layer in use: by its shape, by the
+backdrop's color, or by finding the subject with a cut-out model on this device (docs/ai.md, Cut-outs).
 
 **mask**:
 Where image generation may change the picture, made with the Mask tool (shown while image generation is on) and

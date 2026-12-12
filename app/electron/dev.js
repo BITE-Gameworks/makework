@@ -46,8 +46,9 @@ if (process.platform === "linux") installDevDesktopEntry();
 // Windows: a copy of electron.exe with MakeWork's name and icon (Task Manager, taskbar; electron/devExe.js).
 const binary = process.platform === "win32" ? await brandedElectron(electron, appDir) : electron;
 
-// The AI Node the app can run itself (electron/aiNodeHost.js) is a bundle of its own: a second or so to build.
+// The nodes the app can run itself (electron/nodeHost.js) are bundles of their own: a second or so to build.
 await build({ configFile: path.join(appDir, "vite.ainode.config.ts"), logLevel: "warn" });
+await build({ configFile: path.join(appDir, "vite.node.config.ts"), mode: "app", logLevel: "warn" });
 
 // MAKEWORK_DEV_PORT runs a second copy next to one already on 1420 (automated checks).
 const port = Number(process.env.MAKEWORK_DEV_PORT) || undefined;

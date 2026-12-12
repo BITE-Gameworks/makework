@@ -219,9 +219,9 @@ export class SdRun {
   }
 
   // Runs a DGL script with base64 inputs and gives the images it returns, as base64.
-  async script(source: string, inputs: Record<string, string>, signal: AbortSignal): Promise<string[]> {
+  async script(source: string, inputs: Record<string, string>, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string[]> {
     const body = { source, inputs: Object.fromEntries(Object.entries(inputs).map(([name, value]) => [name, { type: "bytes", value }])) };
-    const result = await this.run("dgl/jobs", body, signal);
+    const result = await this.run("dgl/jobs", body, signal, onProgress);
     return (result?.media ?? []).filter((m) => m.mime_type.startsWith("image/") && m.b64_json).map((m) => m.b64_json!);
   }
 

@@ -15,7 +15,7 @@ import { groupOfNode, memberGroups, nodeGroups } from "./nodeGroups";
 import { defaultStorage, stripeLimit, type Storage, bitsFromBase64, striped, pieceCount, dataHolders, slotOf, hasBit } from "./pieces";
 import { defaultCopies, holders } from "./placement";
 import type { WorkspaceSync } from "./sync";
-import { aiChannels, aiModelsTimeoutMs, aiRunTimeoutMs, aiStopTimeoutMs, type AiModelsReply, type AiRunReply, type AiRunRequest, type AiStopRequest } from "./nodeAi";
+import { aiChannels, aiModelsTimeoutMs, aiRunTimeoutMs, aiStopTimeoutMs, type AiModelsReply, type AiProgressReply, type AiProgressRequest, type AiRunReply, type AiRunRequest, type AiStopRequest } from "./nodeAi";
 
 // Nodes are pinged often and one that doesn't answer for `deadAfterMs` stops counting as reached: WebRTC notices a
 // killed peer only after about 30 s, and members waited that long before falling back (NODES-REPORT.md A7).
@@ -180,6 +180,7 @@ export class NodeLink {
   private readonly aiModelsAsk: RequestAction<null, AiModelsReply> | null = null;
   private readonly aiRunAsk: RequestAction<AiRunRequest, AiRunReply> | null = null;
   private readonly aiStopAsk: RequestAction<AiStopRequest, boolean> | null = null;
+  private readonly aiProgressAsk: RequestAction<AiProgressRequest, AiProgressReply> | null = null;
   // The hashes each node answered about, so a file it hasn't is "unknown", not "missing".
   private readonly known = new Map<string, Set<string>>();
   // Files shown with their hosting: when each was last asked about, and those waiting for the next ask.
@@ -199,6 +200,7 @@ export class NodeLink {
       answerAi?: {
         models(peer: string): Promise<AiModelsReply>;
         run(request: unknown, peer: string): Promise<AiRunReply>;
+        progress(request: unknown, peer: string): AiProgressReply;
         stop(request: unknown, peer: string): boolean;
       };
     } = {},
@@ -226,6 +228,7 @@ export class NodeLink {
       this.aiModelsAsk = requestAction<null, AiModelsReply>(sync.room, aiChannels.models, ai ? (_, { peerId }) => ai.models(peerId) : undefined);
       this.aiRunAsk = requestAction<AiRunRequest, AiRunReply>(sync.room, aiChannels.run, ai ? (request, { peerId }) => ai.run(request, peerId) : undefined);
       this.aiStopAsk = requestAction<AiStopRequest, boolean>(sync.room, aiChannels.stop, ai ? (request, { peerId }) => ai.stop(request, peerId) : undefined);
+      this.aiProgressAsk = requestAction<AiProgressRequest, AiProgressReply>(sync.room, aiChannels.progress, ai ? (request, { peerId }) => ai.progress(request, peerId) : undefined);
     }
     this.cleanups.push(mesh.onPeers(() => {}, (peer) => {
       this.waiting.delete(peer);
@@ -282,6 +285,13 @@ export class NodeLink {
   async aiStop(peer: string, id: string): Promise<boolean> {
     if (!this.aiStopAsk) return false;
     return (await this.aiStopAsk.request({ id }, { target: peer, timeoutMs: aiStopTimeoutMs }).catch(() => false)) === true;
+  }
+
+  // How far the node is with the image request `id`; rejects when it doesn't answer (nodes from before progress).
+  async aiProgress(peer: string, id: string): Promise<AiProgressReply> {
+    if (!this.aiProgressAsk) return null;
+    const reply = await this.aiProgressAsk.request({ id }, { target: peer, timeoutMs: aiStopTimeoutMs });
+    return reply && typeof reply.stage === "string" ? { stage: reply.stage, share: typeof reply.share === "number" ? reply.share : null } : null;
   }
 
   // The name of a node in the workspace's list (node#3), by user id.

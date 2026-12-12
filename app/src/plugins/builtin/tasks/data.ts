@@ -18,6 +18,7 @@ import { createLive } from "../../live";
 export const tables = {
   columns: "tasks_columns", tasks: "tasks_tasks", tags: "tasks_tags", taskTags: "tasks_task_tags", assignees: "tasks_assignees",
   comments: "tasks_comments", reactions: "tasks_reactions", dependencies: "tasks_dependencies", history: "tasks_history",
+  connections: "tasks_connections",
 } as const;
 export const defaultColumns: [name: string, isDone: boolean][] = [["To do", false], ["Doing", false], ["Done", true]];
 // Done tasks a done column keeps on the board; older ones are archived. A column's keep_done overrides it, 0 keeps all.
@@ -232,6 +233,32 @@ export function createComments(api: PluginClient, taskId: Accessor<number>) {
     .map((r) => ({ id: Number(r.id), authorId: Number(r.author_id), body: String(r.body ?? ""), createdAt: rowTime(r),
       editedAt: r.edited_at ? String(r.edited_at) : null })));
 }
+
+// The channel a board is connected to (the repository its work happens in), by the rows of tasks_connections; null
+// without one.
+export const connectedId = (rows: Raw[]): number | null => Number(rows.toSorted((a, b) => Number(b.id) - Number(a.id))[0]?.connected_id) || null;
+
+// Connections came with version 1.1.0 of the plugin: a workspace that still has an older one has no table for them.
+export function createConnection(api: PluginClient, channelId: number) {
+  return createLive<{ connected: number | null }>(api, { connected: null }, () => channelId, async () =>
+    ({ connected: connectedId(await api.read(tables.connections, { channel_id: channelId }).catch(() => [])) }));
+}
+
+export async function connectChannel(api: PluginClient, channelId: number, connected: number | null): Promise<void> {
+  const rows = await api.read(tables.connections, { channel_id: channelId }).catch(() => {
+    throw new ShownError("This workspace has an older Tasks plugin. It updates when someone who can manage plugins opens the workspace in the newest app.");
+  });
+  const changes = new Changes();
+  for (const row of rows) changes.delete(tables.connections, { id: Number(row.id) });
+  if (connected !== null) changes.insert(tables.connections, { channel_id: channelId, connected_id: connected });
+  await changes.send(api);
+}
+
+// How many of the newest things the mention picker looks through, on this device.
+const mentionCountKey = "mw.tasks.mentionCount";
+export const defaultMentionCount = 20;
+export const loadMentionCount = () => readJson<number>(mentionCountKey, defaultMentionCount);
+export const saveMentionCount = (count: number) => writeJson(mentionCountKey, count);
 
 export interface HistoryEntry {
   id: number;

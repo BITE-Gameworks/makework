@@ -1,6 +1,7 @@
 // Making and changing pictures with an image model (docs/ai.md, through ChannelContext.ai): which part of the picture
 // to work on, at what size the model works best, and how its answer goes back in. Like SwarmUI, a mask or selection
 // makes the model look at that part only (with some room around it), at the model's own size.
+import type { ImageProgress } from "../../../core/imageGen";
 import { makeCanvas, type Region } from "./raster";
 
 // Room around a masked part, as a share of its size, so the model sees what surrounds it.
@@ -10,6 +11,11 @@ const leastContext = 32;
 export const featherPixels = 8;
 // The presence key saying which picture (its file id) a member or bot is generating or upscaling in.
 export const generatingKey = "generating";
+// And how much of it is done (0 to 1), when known.
+export const shareKey = "generatingShare";
+// Shared in steps of 5%, so it isn't sent for every step.
+export const sharedStep = (p: ImageProgress | null) => (p?.share == null ? null : Math.round(p.share * 20) / 20);
+export const progressText = (p: ImageProgress | null) => (p?.share == null ? "" : ` (${Math.round(p.share * 100)}%)`);
 
 // Segment Anything looks at pictures squashed to this square and answers masks of maskSide.
 export const samSide = 1024;

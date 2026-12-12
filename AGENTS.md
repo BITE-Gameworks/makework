@@ -22,7 +22,9 @@ Other people and agents may be working in the same checkout at the same time. Ei
 
 ## Before and after a change
 
-- Run in `app/`: `npm run typecheck`, `npm run lint`, and `npm test` (or the tests for the area). For builds, CSP and
+- Run in `app/`: `npm run typecheck`, `npm run lint`, and the tests covering what you changed
+  (`npx vitest run tests/<area>`, only the affected files or folders). Don't run the full suite (`npm test`) except
+  right before pushing. For builds, CSP and
   packaging changes also `npm run build:web`. Commands and setup: `docs/development.md`.
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
 - Commit messages say what changed and why. Don't add generated files, local settings or build output.

@@ -31,6 +31,11 @@ no open port; without the call ports, calls stay between members.
 
 Unpack a newer download and run `sudo ./install.sh` in it. The saved options and the data stay.
 
+## Keep the data on another drive
+
+`sudo ./install.sh --data-dir /mnt/disk/makework-node` keeps the node's data in that folder and moves what it has
+there. The node runs only while that drive is connected. Updates remember it.
+
 ## Uninstall
 
 `sudo ./install.sh --uninstall` removes the service and the program and keeps the data; add `--purge` to delete it too.

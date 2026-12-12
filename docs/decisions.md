@@ -757,3 +757,25 @@ sets the layers' visibility, so the canvas, exports and play mode need nothing n
 with visibility tracks. Rejected: hiding parts by scaling bones to nothing (a bone per state, and blends show both);
 opacity keys per layer (two keys per switch, and blending fades states through each other).
 
+## 0074 Backgrounds are removed by shape without AI by default
+
+Connected areas of the backdrop's color are found from the picture's edges, and the subject's outline is kept as a
+distance field, which smooths, grows and shrinks cleanly (`paint/shape.ts`). It runs on every device at once, and
+generated pictures can be asked for on a backdrop that suits it. The cut-out model stays as a choice for photos with
+busy backgrounds, since it needs a large download and doesn't fit every graphics card. Rejected: the model as the
+default; keying by color alone (it leaves specks, and its edges can't be smoothed or moved by parts of a pixel).
+
+## 0075 The desktop app runs a workspace node itself, and nodes' data can be on another drive
+
+The app carries the node's program with its packages bundled and runs it like the AI Node, so a workspace gets a node
+without a download or a terminal. A node's folder on another drive is marked with a file, and only a readable marker
+counts as connected: a mount point left empty looks like a new folder, and a node started there would get a new key and
+lose its workspaces. Rejected: going on in the home folder while the drive is away (two nodes with one history); asking
+the system which drives are mounted (different on every system, and a hung network drive still counts as mounted).
+
+## 0076 A task board is connected to a channel, not to git
+
+Boards keep the id of a connected channel, and any channel type can offer things to mention from its channels
+(`mentions`). Git offers its imported commits. A mention is an ordinary link in a comment, so it works wherever links
+do. Agents read where a board's work is done in the answers of the task skills, in words the connected type gives.
+Rejected: task skills that know git's tables; a list of commits of its own on each task (links already do it).

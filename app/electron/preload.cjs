@@ -234,6 +234,25 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       return () => ipcRenderer.off("ai-node:host-status", listener);
     },
   },
+  // The workspace node this app runs itself, and where both kinds of node keep their data.
+  node: {
+    host: (on) => ipcRenderer.invoke("node:host", !!on),
+    hostStatus: () => ipcRenderer.invoke("node:host-status"),
+    onHostStatus: (handler) => {
+      const listener = (_event, status) => handler(status);
+      ipcRenderer.on("node:host-status", listener);
+      return () => ipcRenderer.off("node:host-status", listener);
+    },
+  },
+  nodeFolders: {
+    get: (kind) => ipcRenderer.invoke("node-folders:get", kind),
+    move: (kind, to) => ipcRenderer.invoke("node-folders:move", kind, to),
+    onProgress: (handler) => {
+      const listener = (_event, progress) => handler(progress);
+      ipcRenderer.on("node-folders:progress", listener);
+      return () => ipcRenderer.off("node-folders:progress", listener);
+    },
+  },
   localFetch: {
     send: (id, address, init) => ipcRenderer.invoke("local-fetch:send", id, address, init),
     stop: (id) => ipcRenderer.invoke("local-fetch:stop", id),

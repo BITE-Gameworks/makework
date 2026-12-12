@@ -46,6 +46,29 @@ removes the service and the program and keeps the data; `--uninstall --purge` de
 log is `journalctl -u makework-node`. `./makework-node start` in the unpacked folder runs the node in the terminal
 instead, with its data in `~/.makework-node`.
 
+`--data-dir /mnt/disk/makework-node` keeps the data in that folder, on another drive say (not in a home, which the
+service can't reach), and moves what the node has there. It is remembered for updates. The service waits for that
+drive (`RequiresMountsFor`) and stops with it, and an update without the drive is refused, so the node never starts
+over as a new one.
+
+### From the desktop app
+
+**Run a node on this computer** (Workspace settings > Nodes > Add a node) needs no download: the app runs the same
+program on its own Node.js (Electron as Node, `electron/nodeHost.js`), from `dist-node-app/` beside its archive, and
+adds it to the workspace with the code it prints. It runs while the app runs, hidden in the tray too, and again at the
+app's next start. Its data is the same `~/.makework-node` a node run by hand uses; when one runs there already, the app
+starts none. Calls use ports 40000 to 40100, and their worker comes with the app (`call-worker/` in its resources);
+without a worker that runs, calls stay between members.
+
+**Keep it on** there, and for the AI Node in Settings > AI, picks the drive the node's data is on: the home folder, a
+connected drive (with its free space), or a picked folder. Changing it stops the node, moves the data and starts it
+again; a node's data that is at the new place already is used as it is, and the old one stays. The app remembers the
+choice in `node-folders.json` in its own data, and marks the folder with `.makework-node-folder`
+(`electron/nodeFolders.js`). While the marker can't be read, the drive counts as not connected: the settings say so,
+nothing is written to the empty mount point, and the node starts when the drive is back. A workspace node whose drive
+goes away stops. An AI Node keeps running, stops its models and downloads and answers that its drive isn't connected
+(503), so other sources take over.
+
 **Other systems** (macOS, Windows): `makework-node.tar.gz` needs Node.js 22 or newer and npm, and fetches its packages
 and the call worker when installed:
 
@@ -174,7 +197,7 @@ of whole ports (1 to 65535, one port allowed);
 a range saved by an older version that isn't one stops the node at start with a note.
 
 `--data DIR` (or `MAKEWORK_NODE_DATA`) picks the data folder, default `~/.makework-node` (`/var/lib/makework-node`
-when installed with `install.sh`). `<workspace>` is a workspace id
+when installed with `install.sh`, or its `--data-dir`). `<workspace>` is a workspace id
 or the start of one. Adding the node and `unhost` edit `node.json`; a running node picks the change up.
 
 ## Data folder

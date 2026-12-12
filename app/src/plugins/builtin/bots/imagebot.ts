@@ -2,6 +2,8 @@
 // every message is a prompt; anywhere else, an @mention is. It can also upscale pictures.
 import { contentBlob } from "../../../core/content";
 import { aiImageModels } from "../../../core/ai";
+import type { ImageModelInfo } from "../../../core/imageGen";
+import { resample, resamplers, type Resampler } from "../paint/resample";
 import { familySide } from "../../../core/imageSizes";
 import type { BotAttachment, BotContext, BotMessage, BotType } from "../../types";
 import { imagebotLook, pigmentName } from "./identity";
@@ -100,21 +102,51 @@ async function make(context: BotContext, message: BotMessage, text: string, agai
   });
 }
 
-async function upscale(context: BotContext, message: BotMessage): Promise<string | null> {
+interface Upscaler { id: string; label: string; plain?: Resampler }
+
+// The upscalers there are: the AI Nodes' (Real-ESRGAN) first, then resizing on this device without AI.
+async function upscalersOf(models: Promise<ImageModelInfo[]>): Promise<Upscaler[]> {
+  const ai = (await models.catch(() => [])).filter((m) => m.kind === "upscaler").map((m) => ({ id: m.id, label: m.name ?? m.id }));
+  return [...ai, ...resamplers.map((r) => ({ id: r.value, label: `${r.label}, no AI`, plain: r.value }))];
+}
+
+// The one called `name` (its id, its label, or part of that); the first when empty, undefined when there is none.
+async function upscalerNamed(context: BotContext, name: string): Promise<Upscaler | undefined> {
+  const all = await upscalersOf(context.aiImageModels());
+  const wanted = name.trim().toLowerCase();
+  return wanted ? all.find((u) => u.id === wanted || u.label.toLowerCase() === wanted) ?? all.find((u) => u.label.toLowerCase().includes(wanted)) : all[0];
+}
+
+const largestSide = 8192;
+
+async function resized(url: string, how: Resampler): Promise<string> {
+  const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+  if (Math.max(bitmap.width, bitmap.height) * 4 > largestSide) throw new Error(`that would be larger than ${largestSide} pixels on a side.`);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return resample(canvas, canvas.width * 4, canvas.height * 4, how).toDataURL("image/png");
+}
+
+async function upscale(context: BotContext, message: BotMessage, asked: string): Promise<string | null> {
   const attached: BotAttachment | undefined = (message.attachments ?? []).find((a) => a.mime.startsWith("image/"));
   const made = last.get(lastKey(context, message.channelId));
   if (!attached && !made) return "Attach a picture to `/upscale`, or ask me for one first.";
+  const picked = await upscalerNamed(context, asked || String(context.bot.config.upscaler || ""));
+  if (!picked) return `I have no upscaler "${asked || context.bot.config.upscaler}". There are: ${(await upscalersOf(context.aiImageModels())).map((u) => u.label).join(", ")}.`;
   await inTurn(context, message, async () => {
     const image = attached ? await dataUrlOf(await contentBlob(attached.url, attached.mime)) : made!.image;
-    const larger = await context.aiUpscale({ image, model: String(context.bot.config.upscaler || "") || undefined });
+    const larger = picked.plain ? await resized(image, picked.plain) : await context.aiUpscale({ image, model: picked.id });
     const name = attached ? attached.name.replace(/\.[^.]+$/, "") : slug(made!.prompt);
-    await context.post(message.channelId, "Four times larger:", { threadId: message.threadId, files: [await fileOf(larger, `${name}-x4.png`)] });
+    await context.post(message.channelId, `Four times larger, with ${picked.label}:`, { threadId: message.threadId, files: [await fileOf(larger, `${name}-x4.png`)] });
   });
   return null;
 }
 
-const imageModelNames = (kind: "checkpoint" | "upscaler") => (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) =>
-  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === kind).map((m) => m.id), (): string[] => []);
+const checkpointNames = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) =>
+  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => m.id), (): string[] => []);
 
 export const imagebot: BotType = {
   look: imagebotLook,
@@ -125,10 +157,13 @@ export const imagebot: BotType = {
   permissions: ["read:chat"],
   settings: {
     channels: { label: "Every message is a prompt in these channels (elsewhere, @mention it)", type: "channels", channelType: "chat" },
-    model: { label: "Image model", type: "text", placeholder: "The first one offered", suggest: imageModelNames("checkpoint") },
+    model: { label: "Image model", type: "text", placeholder: "The first one offered", suggest: checkpointNames },
     negative: { label: "Leave out (negative prompt)", type: "text", placeholder: "blurry, low quality" },
     steps: { label: "Steps", type: "number", short: "Steps", min: 1, max: 150, decimals: 0, placeholder: "The model's own" },
-    upscaler: { label: "Upscaler", type: "text", placeholder: "The first one offered", suggest: imageModelNames("upscaler") },
+    upscaler: {
+      label: "Upscaler", type: "text", placeholder: "The first one: Real-ESRGAN with an AI Node, else Lanczos",
+      suggest: async (_config, _secret, _bots, workspaceId) => (await upscalersOf(aiImageModels(workspaceId))).map((u) => u.label),
+    },
   },
   commands: {
     draw: {
@@ -148,8 +183,9 @@ export const imagebot: BotType = {
       },
     },
     upscale: {
-      usage: "/upscale (with a picture attached)", help: "Makes the attached picture, or my last one here, four times larger.",
-      run: (context, call) => upscale(context, call.message),
+      usage: "/upscale [upscaler] (with a picture attached)",
+      help: "Makes the attached picture, or my last one here, four times larger. Name an upscaler to pick one: photos, anime, lanczos, nearest, scale2x.",
+      run: (context, call) => upscale(context, call.message, call.args.trim()),
     },
   },
   async mention(context, message, text) {

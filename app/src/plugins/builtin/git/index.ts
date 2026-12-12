@@ -4,6 +4,7 @@ import { gitSkills, localGitSkills } from "./agentSkills";
 import ConnectionSettings from "./ConnectionSettings";
 import GitView from "./GitView";
 import { startBackgroundWatch } from "./watch";
+import { commitLinks, commitMentions } from "./mentions";
 import { gitOverview } from "./overview";
 import { appVersion } from "../../../core/version";
 
@@ -27,6 +28,8 @@ export const gitPlugin: ClientPlugin = {
   agentSkills: { git: [...gitSkills, ...localGitSkills] },
   channelViews: { git: solidView(GitView) },
   overview: { git: gitOverview },
+  links: { git: commitLinks },
+  mentions: { git: commitMentions },
   settings: [{
     type: "custom", key: "connections", label: "Host connections", render: ConnectionSettings,
     hint: "Your tokens for GitHub and GitLab on this computer. Each version control channel uses one, picked from its More menu.",

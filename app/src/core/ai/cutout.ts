@@ -104,5 +104,16 @@ export async function cutoutMask(rgba: Uint8ClampedArray): Promise<Uint8Array | 
   const variant = local();
   if (!variant) return null;
   if (rgba.length !== cutoutSide * cutoutSide * 4) throw new Error(`Send the picture as ${cutoutSide} by ${cutoutSide} RGBA.`);
-  return (await ask(await loadWorker(variant), { type: "mask", rgba }))!;
+  try {
+    return (await ask(await loadWorker(variant), { type: "mask", rgba }))!;
+  } catch (e) {
+    // The runtime can't be used again after a failed run, and it would keep the card's memory.
+    worker?.terminate();
+    worker = null;
+    loading = null;
+    for (const reply of waiting.values()) reply({ id: 0, ok: false, error: "The cut-out model stopped." });
+    waiting.clear();
+    console.warn("Cut-out model failed:", e);
+    throw new ShownError("The cut-out model can't run on this graphics card (it needs a lot of its memory). Remove the background by its color instead.");
+  }
 }

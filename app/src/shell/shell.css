@@ -2175,6 +2175,17 @@ button:disabled {
   margin: calc(var(--mw-margin) / 4) 0 0;
 }
 
+.node-folder {
+  display: grid;
+  gap: calc(var(--mw-margin) / 4);
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.node-folder .hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A label and its control on one row, the controls lined up. */
 .ai-roles {
   display: grid;

@@ -4,7 +4,7 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeBusy, claudeComplete, claudeModels } from "../core/ai/anthropic";
-import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer } from "../core/imageGen";
+import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../core/imageGen";
 import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, type LlmServer } from "../core/llm";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../p2p/nodeAi";
 import { readConfig, type NodeAiSource } from "./config";
@@ -136,16 +136,16 @@ export class NodeAi {
 
   // `dailyTokens`: the workspace's limit per member (0: none). A stopped request counts no tokens: its source didn't say
   // how many it used.
-  async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest, signal?: AbortSignal): Promise<AiRunReply> {
+  async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<AiRunReply> {
     if (dailyTokens > 0 && this.used(workspaceId, user) >= dailyTokens)
       return { ok: false, error: `You have used today's ${dailyTokens} tokens of this workspace's node AI.` };
     if (request.kind === "image") {
       const r = request.request;
-      return this.atImageSource(workspaceId, user, [r.model, ...(r.loras ?? []).map((l) => l.model)], (s) => imageGenerate(s, r, signal), signal);
+      return this.atImageSource(workspaceId, user, [r.model, ...(r.loras ?? []).map((l) => l.model)], (s) => imageGenerate(s, r, signal, onProgress), signal);
     }
     if (request.kind === "upscale") {
       const r = request.request;
-      return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale(s, r, signal)], signal);
+      return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale(s, r, signal, onProgress)], signal);
     }
     const candidates: NodeAiSource[] = [];
     for (const source of await this.listSources())

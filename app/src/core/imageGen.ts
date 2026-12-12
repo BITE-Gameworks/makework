@@ -43,6 +43,11 @@ export interface ImageGenRequest {
   loras?: ImageLora[];
 }
 
+// How far a request is: what it is doing ("sampling"), and how much of that is done (0 to 1) when it can be counted.
+export interface ImageProgress { stage: string; share: number | null }
+export type OnImageProgress = (progress: ImageProgress) => void;
+const progressMs = 700;
+
 const base = (server: ImageServer) => trimEnd(server.baseUrl.trim(), "/");
 const headers = (server: ImageServer): Record<string, string> => ({
   "Content-Type": "application/json", ...(server.apiKey ? { Authorization: `Bearer ${server.apiKey}` } : {}),
@@ -70,13 +75,32 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
 
 export interface ImageUpscaleRequest { model: string; image: string }
 
-async function post(server: ImageServer, path: string, body: unknown, signal?: AbortSignal): Promise<string[]> {
+// Asks how far the request named `id` is until `done` is aborted. An AI Node from before progress doesn't know the
+// route, which ends it.
+async function followProgress(server: ImageServer, id: string, onProgress: OnImageProgress, done: AbortSignal): Promise<void> {
+  while (!done.aborted) {
+    await new Promise((r) => setTimeout(r, progressMs));
+    if (done.aborted) return;
+    const response = await localFetch(`${base(server)}/v1/images/progress?id=${id}`, { headers: headers(server), signal: done });
+    if (!response.ok) return;
+    const { progress } = await response.json() as { progress?: Partial<ImageProgress> | null };
+    if (progress && !done.aborted) onProgress({ stage: String(progress.stage ?? ""), share: typeof progress.share === "number" ? progress.share : null });
+  }
+}
+
+async function post(server: ImageServer, path: string, request: object, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
   let response: Response;
+  const id = crypto.randomUUID();
+  const body = onProgress ? { ...request, progress_id: id } : request;
+  const done = new AbortController();
+  if (onProgress) void followProgress(server, id, onProgress, done.signal).catch(() => {});
   try {
     response = await localFetch(`${base(server)}${path}`, { method: "POST", body: JSON.stringify(body), headers: headers(server), signal });
   } catch (e) {
     if (signal?.aborted) throw e;
     throw new Error(`Could not reach the image server at ${base(server)}.`, { cause: e });
+  } finally {
+    done.abort();
   }
   const data = await response.json().catch(() => null) as { data?: { b64_json?: string }[]; error?: { message?: string } } | null;
   if (!response.ok) throw new Error(data?.error?.message ?? `The image server answered ${response.status}.`);
@@ -84,21 +108,21 @@ async function post(server: ImageServer, path: string, body: unknown, signal?: A
 }
 
 // The picture made larger by an upscaler, as a PNG data URL.
-export async function imageUpscale(server: ImageServer, request: ImageUpscaleRequest, signal?: AbortSignal): Promise<string> {
-  const [image] = await post(server, "/v1/images/upscale", request, signal);
+export async function imageUpscale(server: ImageServer, request: ImageUpscaleRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string> {
+  const [image] = await post(server, "/v1/images/upscale", request, signal, onProgress);
   if (!image) throw new Error("The upscaler gave no picture.");
   return image;
 }
 
 // The images as PNG data URLs.
-export async function imageGenerate(server: ImageServer, request: ImageGenRequest, signal?: AbortSignal): Promise<string[]> {
+export async function imageGenerate(server: ImageServer, request: ImageGenRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
   const body = {
     model: request.model, prompt: request.prompt, negative_prompt: request.negativePrompt, n: request.count ?? 1,
     size: `${Math.round(request.width)}x${Math.round(request.height)}`, seed: request.seed, steps: request.steps,
     cfg_scale: request.cfgScale, sampler: request.sampler, clip_skip: request.clipSkip, image: request.image, mask: request.mask,
     strength: request.strength, loras: request.loras,
   };
-  return post(server, "/v1/images/generations", body, signal);
+  return post(server, "/v1/images/generations", body, signal, onProgress);
 }
 
 // Gives an image model on an AI Node a new picture (a small data URL).

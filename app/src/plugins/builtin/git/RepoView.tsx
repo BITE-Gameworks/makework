@@ -87,6 +87,8 @@ export default function RepoView(props: {
   // The channel's repositories, the main one first; empty before one is connected.
   repos: Repo[];
   onShow: (sub: string) => void;
+  // The commit a followed link is to (a new object each time).
+  commit?: { sha: string } | null;
 }) {
   const ctx = props.context;
   const workspaceId = ctx.workspace.id;
@@ -279,7 +281,7 @@ export default function RepoView(props: {
   };
   const [tab, setTab] = createSignal<Tab>("history");
   // A commit to open in History (from blame in the Files tab).
-  const [showCommit, setShowCommit] = createSignal<string | null>(null);
+  const [showCommit, setShowCommit] = createSignal<string | null>(null, { equals: false });
   const [pushing, setPushing] = createSignal(false);
   // A merge whose conflicts are being resolved; `fromPush`: the push panel goes back up once it's made.
   const [resolving, setResolving] = createSignal<{ target: GitResolveTarget; fromPush: boolean } | null>(null);
@@ -292,6 +294,13 @@ export default function RepoView(props: {
     void explainRefusal(m).then((better) => wc.message() === m && wc.setMessage(better), () => wc.message() === m && wc.setMessage({ ...m, explained: true }));
   }));
   const [shared, setShared] = createSignal(false);
+  // The channel's imported history has it; this computer's graph may not.
+  createEffect(on(() => props.commit, (commit) => {
+    if (!commit) return;
+    setShared(true);
+    setTab("history");
+    setShowCommit(commit.sha);
+  }));
   // A sign-in the remote asked for (or the menu started): its host, and what to run again once signed in. `add`: goes
   // straight to signing in rather than offering saved connections first (the menu's "Sign in to GitHub", or none of
   // them works).

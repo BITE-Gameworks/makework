@@ -1,9 +1,9 @@
 // AI that a workspace's nodes offer its members (docs/ai.md): the node holds the keys and servers, members ask it for a
 // model's answer over the mesh. The node's side is node/ai.ts; a member's is core/ai.
-import type { ImageGenRequest, ImageModelInfo, ImageUpscaleRequest } from "../core/imageGen";
+import type { ImageGenRequest, ImageModelInfo, ImageProgress, ImageUpscaleRequest } from "../core/imageGen";
 import type { LlmMessage, LlmReply } from "../core/llm";
 
-export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop" } as const;
+export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop", progress: "ai-progress" } as const;
 
 // `busy`: requests the node has running or waiting for that model, for spreading the work. `vision` and `context`:
 // whether it takes pictures and its context size, when the node knows.
@@ -16,6 +16,9 @@ export type AiRunRequest = { id?: string } & (
   | { kind: "image"; request: ImageGenRequest }
   | { kind: "upscale"; request: ImageUpscaleRequest });
 export type AiStopRequest = { id: string };
+// How far the image request `id` is; null when the node doesn't know.
+export type AiProgressRequest = { id: string };
+export type AiProgressReply = ImageProgress | null;
 export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[] } | { ok: false; error: string };
 
 export const aiModelsTimeoutMs = 5_000;

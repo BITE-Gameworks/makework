@@ -64,7 +64,8 @@ export const designPictureSkills: AgentSkill[] = [{
   name: "design_add_picture",
   description: "Adds a paint channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
     + "left; width is its width in the design (empty: the picture's pixels, 8 times that for pixel art), its height follows. Use "
-    + "design_animate on it after to play a sprite sheet.",
+    + "design_animate on it after to play a sprite sheet. A picture that lies over other layers needs a clear background: generate it "
+    + "with transparent 1.",
   args: { channel: "string", paint_channel: "string", picture: "string", name: "string", x: "number", y: "number", width: "number" },
   permissions: ["read:design", "write:design", "read:paint"], channelType: "design",
   async run(context, args) {
@@ -83,8 +84,10 @@ export const designPictureSkills: AgentSkill[] = [{
     const source = linkUrl({ workspaceId: context.workspaceId, channelId: paint.id, target: { kind: "export", id: file.id } });
     const name = String(args.name ?? "").trim() || file.name;
     await context.cursor(channel.id, { x: x + width / 2, y: y + height / 2 });
+    // Drawn as the picture is now: its saved image can be behind changes made another way than in the editor.
+    const now = await redrawn(context, source, name).catch(() => null);
     const [id] = await addNodes(context.write("design"), channel.id, [{
-      kind: "image", name: name.slice(0, 60), x, y, width, height, props: { ...defaultProps("image"), source }, url: file.image,
+      kind: "image", name: name.slice(0, 60), x, y, width, height, props: { ...defaultProps("image"), source }, url: now?.url ?? file.image, thumb: now?.thumb ?? null,
     }]);
     return `Added "${name}" (#${id}, ${Math.round(width)}x${Math.round(height)}) to #${channel.name}.`;
   },
@@ -110,6 +113,12 @@ export const designPictureSkills: AgentSkill[] = [{
 }];
 
 // The layers the app shows: not deleted, and not inside a deleted frame or group.
+// A linked picture drawn from its source as it is now, stored.
+async function redrawn(context: BotContext, source: string, name: string) {
+  const { blob } = await exportImage(source);
+  return prepareUpload(new File([blob], `${name}.png`, { type: "image/png" }), { workspaceId: context.workspaceId });
+}
+
 export async function layers(context: BotContext, channelId: number): Promise<DesignNode[]> {
   const nodes = (await context.read("design", "design_nodes", { channel_id: channelId })).filter((r) => r.deleted !== true).map((r) => toNode(r as never));
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -643,8 +652,7 @@ export const designBoardSkills: AgentSkill[] = [{
     const failed: string[] = [];
     for (const n of linked) {
       try {
-        const { blob } = await exportImage(n.props.source!);
-        const upload = await prepareUpload(new File([blob], `${n.name}.png`, { type: "image/png" }), { workspaceId: context.workspaceId });
+        const upload = await redrawn(context, n.props.source!, n.name);
         if (upload.url === n.url) continue;
         const height = upload.width && upload.height ? n.width * upload.height / upload.width : n.height;
         await updateNodes(context.write("design"), new Map([[n.id, { url: upload.url, thumb: upload.thumb ?? null, height }]]));

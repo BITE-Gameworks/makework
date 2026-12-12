@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../../../src/api/client";
 import { MockTransport } from "../../../../src/mock/transport";
 import { MockBackend } from "../../../../src/system/backend";
+import { declaredPlugin } from "../../../../src/system/declared";
 import { tasks } from "../../../../src/system/tasks";
 import {
-  addComment, addIssue, addTag, addTask, assignTask, editComment, getTask, removeColumn, removeComment, removeTag, restoreTag, tagTask, convertTask, editTask, listArchived, listHistory, loadBoard, moveTask, reactToTask, removeTask,
+  addComment, connectChannel, connectedId, addIssue, addTag, addTask, assignTask, editComment, getTask, removeColumn, removeComment, removeTag, restoreTag, tagTask, convertTask, editTask, listArchived, listHistory, loadBoard, moveTask, reactToTask, removeTask,
   restoreTask, setDependency, setKeepDone, setSeverity, setStatus, tables, unarchiveTask,
 } from "../../../../src/plugins/builtin/tasks/data";
 
@@ -214,5 +215,32 @@ describe("boards", () => {
     expect(backend.data("tasks").select("tasks_tasks", { id: old })[0].assignee_id).toBeNull();
     await assignTask(api, old, 5, false);
     expect(await assignees(old)).toEqual([6]);
+  });
+});
+
+describe("a board's connected channel", () => {
+  it("is the newest connection, or none", () => {
+    expect(connectedId([])).toBeNull();
+    expect(connectedId([{ id: 4, connected_id: 9 }, { id: 2, connected_id: 7 }])).toBe(9);
+  });
+
+  it("can't be set where the workspace's plugin has no table for it yet", async () => {
+    const { api } = setup();
+    await expect(connectChannel(api, 1, 9)).rejects.toThrow(/older Tasks plugin/);
+  });
+
+  it("replaces the one before, and goes when disconnected", async () => {
+    const backend = new MockBackend();
+    backend.load(declaredPlugin({ name: "tasks", version: "1.1.0", description: "", tables: [
+      { name: "tasks_connections", parent: null, columns: { channel_id: "bigint", connected_id: "bigint" } },
+    ] }));
+    const api = new ApiClient(new MockTransport(backend)).plugin("tasks");
+    const now = async () => connectedId(await api.read(tables.connections, { channel_id: 1 }));
+    await connectChannel(api, 1, 9);
+    await connectChannel(api, 1, 8);
+    expect(await now()).toBe(8);
+    expect(await api.read(tables.connections)).toHaveLength(1);
+    await connectChannel(api, 1, null);
+    expect(await now()).toBeNull();
   });
 });

@@ -1,8 +1,9 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startAiServer } from "../../src/ainode/server";
 import type { AiNodeConfig } from "../../src/ainode/config";
+import type { JobProgress } from "../../src/ainode/sdcpp";
 import type { AiNodeService } from "../../src/ainode/service";
 
 const listen = (server: Server) => new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
@@ -33,6 +34,30 @@ describe("AI Node server", () => {
     servers.push(server);
     return { url: await listen(server), config, paired };
   }
+
+  it("tells how far an image request is while it runs", async () => {
+    let finish!: () => void;
+    const service = {
+      version: "1", settings: () => ({ name: "Box", pairCode: "ABCD2345", devices: [] }), change: async (edit: (c: AiNodeConfig) => void) => edit(service.settings() as never),
+      generate: (_m: string, _l: unknown, _r: unknown, _s: AbortSignal, onProgress?: (p: JobProgress) => void) => {
+        onProgress?.({ stage: "sampling", done: 5, total: 20 });
+        return new Promise<string[]>((resolve) => (finish = () => resolve(["AAAA"])));
+      },
+    };
+    const config = service.settings() as unknown as AiNodeConfig;
+    service.settings = () => config as never;
+    const server = startAiServer(service as unknown as AiNodeService, () => {});
+    servers.push(server);
+    const url = await listen(server);
+    const { token } = await (await post(`${url}/pair`, { code: "ABCD2345", name: "Laptop" })).json();
+    const progress = async () => (await (await fetch(`${url}/v1/images/progress?id=job`, { headers: { Authorization: `Bearer ${token}` } })).json()).progress;
+    expect(await progress()).toBeNull();
+    const made = post(`${url}/v1/images/generations`, { model: "sdxl", prompt: "a fox", progress_id: "job" }, token);
+    await vi.waitFor(async () => expect(await progress()).toEqual({ stage: "sampling", share: 0.25 }));
+    finish();
+    expect((await made).status).toBe(200);
+    expect(await progress()).toBeNull();
+  });
 
   const post = (url: string, body: unknown, token?: string) =>
     fetch(url, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) });

@@ -10,7 +10,8 @@ import { addNodes } from "./data";
 import { exportSvg, withChanges } from "./export";
 import { snapshotOf } from "./exportProvider";
 import { newAnimation, newParam, poseChanges, poseRig, shownState, stateChanges, withKey, withParamKey, withParamStates } from "./pose";
-import { cutPicture, cutPreview, meshFor, splitNodes, splitPicture } from "./rigParts";
+import { aiOn } from "../../../core/ai/settings";
+import { cutPicture, cutPreview, meshFor, splitNodes, splitPicture, type CutFill } from "./rigParts";
 import {
   addBone, boneWorlds, inverse, newRigKey, emptyRig, followBones, followersOf, nearestBone, removeBone, tailOf, withBone, type Bone, type Rig,
 } from "./rig";
@@ -442,7 +443,8 @@ designRigSkills.push({
     + "of a transparent picture, like a character sheet with limbs laid out apart) when shapes is empty, or by polygons drawn over it "
     + "(shapes: \"x,y x,y x,y; x,y ...\" in the picture's own box coordinates from its top left, later shapes over earlier ones; what "
     + "no shape covers becomes one more part). Inside a rigged frame each part goes on its nearest bone, so add the bones first. "
-    + "Use design_look_picture to see the picture before drawing shapes.",
+    + "Use design_look_picture to see the picture before drawing shapes. Generate a character to rig with transparent 1, its parts "
+    + "laid out apart, so islands finds them.",
   args: { channel: "string", layer: "string", shapes: "string" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {
@@ -473,16 +475,17 @@ designRigSkills.push({
   },
 }, {
   name: "design_rig_cut",
-  description: "Cuts one picture of a whole character inside a rigged frame into a part for each bone over it, with Segment Anything "
-    + "(each bone's middle shows it which part is which), each part a layer on its bone, overlapping a little at the joints; the "
-    + "picture is hidden. Place the bones over the picture first (design_rig_add_bone, check with design_rig_look). fill yes has an "
-    + "image model paint what parts had behind each other (the body under an arm), so nothing is missing when they turn; prompt says "
-    + "what the picture shows. bones: names separated by commas to use only those (empty: every bone over the picture). outlines "
+  description: "Cuts one picture of a whole character inside a rigged frame into a part for each bone over it (with Segment "
+    + "Anything when there is one, else by following the picture's colors out from each bone, so lay bones along the limbs), each part a layer on its bone, overlapping a little at the joints; the "
+    + "picture is hidden. Place the bones over the picture first (design_rig_add_bone, check with design_rig_look). fill "
+    + "covers what parts had behind each other (the body under an arm), so nothing is missing when they turn: colors spreads each "
+    + "part's own colors there (quick, no AI, right for flat art), ai has an image model paint it, with prompt saying what the picture "
+    + "shows; yes is ai when there is a model, else colors. bones: names separated by commas to use only those (empty: every bone over the picture). outlines "
     + "yes keeps dark outlines with the smaller part they ring (an arm's outline with the arm). preview yes only shows you how it "
     + "would cut, each part colored and named, without changing anything: check it first, move bones or change bones/outlines, then "
     + "cut. For a picture with limbs already apart, design_rig_split is quicker; for exact cuts, polygons with design_rig_split.",
   args: { channel: "string", layer: "string", bones: "string", outlines: "string", preview: "string", fill: "string", prompt: "string" },
-  permissions: ["read:design", "write:design"], channelType: "design", ai: "image",
+  permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args, env) {
     const channel = await findChannel(context, String(args.channel), "design");
     const all = await layers(context, channel.id);
@@ -494,8 +497,14 @@ designRigSkills.push({
     if (!frame) throw new Error(`"${n.name}" is not inside a frame with bones.`);
     const rig = rigOf(frame);
     const blob = isLocal(n.url) ? await contentBlob(n.url, "image/*") : await (await fetch(n.url)).blob();
-    const ai = { segmenter: await context.aiSegmenter(), imageModels: context.aiImageModels, image: context.aiImage };
-    const fill = yes(args.fill) ? { prompt: String(args.prompt ?? "").trim() || n.name } : null;
+    const on = aiOn("image");
+    const ai = { segmenter: on ? await context.aiSegmenter().catch(() => null) : null, imageModels: context.aiImageModels, image: context.aiImage };
+    const how = lower(args.fill);
+    const painted = { prompt: String(args.prompt ?? "").trim() || n.name };
+    let fill: CutFill = null;
+    if (how === "colors") fill = "colors";
+    else if (how === "ai") fill = painted;
+    else if (yes(args.fill)) fill = on && (await context.aiImageModels().catch(() => [])).some((m) => m.kind === "checkpoint") ? painted : "colors";
     const options = {
       bones: String(args.bones ?? "").split(",").map((x) => x.trim()).filter(Boolean).map((name) => boneNamed(rig, name).id),
       outlines: yes(args.outlines),
@@ -518,7 +527,7 @@ designRigSkills.push({
     const ids = await addNodes(context.write("design"), channel.id, nodes);
     await change(context, String(args.channel), [n.id], ([x]) => new Map([[x.id, { props: { ...x.props, visible: false } }]]));
     const bones = new Map(rig.bones.map((b) => [b.id, b.name]));
-    return `Cut "${n.name}" into ${ids.length} parts in #${channel.name}${fill ? ", hidden areas painted" : ""}: ${nodes.map((x, i) =>
+    return `Cut "${n.name}" into ${ids.length} parts in #${channel.name}${fill === "colors" ? ", hidden areas covered with each part's colors" : fill ? ", hidden areas painted" : ""}: ${nodes.map((x, i) =>
       `#${ids[i]} "${x.name}" on ${bones.get(x.props?.bone ?? "") ?? "no bone"}`).join(", ")}. The picture is hidden; look with design_rig_look.`;
   },
 }, {

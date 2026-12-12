@@ -3,7 +3,8 @@
 // (`npm run node -- <command>` during development). scripts/pack-node.mjs packs it for Linux with Node.js.
 import { watch } from "node:fs";
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { reachable, watchReachable } from "../../electron/dataFolder.js";
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -181,7 +182,7 @@ async function list(dir: string) {
 }
 
 type Status = {
-  at: number; started: number; address: string; place: Place | null;
+  pid?: number; at: number; started: number; address: string; place: Place | null;
   // Absent in status files written before it existed.
   sync?: { queued: number; active: number; limit: number };
   // The uploaders new files are being taken from (host.ts `lanes`), and those waiting for a place.
@@ -194,6 +195,7 @@ async function start(dir: string, flags: Flags) {
   // channel for each send waiting for it to drain. Sync sends one batch at a time per member (p2p/sync.ts), but a
   // member also gets presence, mesh lists and file chunks: room for bursts, while a real leak still warns.
   setMaxListeners(100);
+  if (!await reachable(dirname(resolve(dir)))) throw new Error(`The folder for the node's data isn't there: ${dirname(resolve(dir))}. Is its drive connected?`);
   const config0 = await updateConfig(dir, (config) => {
     if (typeof flags.port === "string") config.port = Number(flags.port) || config.port;
     if (typeof flags.url === "string") config.url = trimEnd(flags.url, "/");
@@ -281,6 +283,7 @@ async function start(dir: string, flags: Flags) {
       }
     }
     if (config.pairSecret !== pairing.secret) pairing.start(config.pairSecret);
+    if (pairing.secret) process.send?.({ code: nodeCode({ id: identity.id, secret: pairing.secret }), workspaces: [...hosted.keys()] });
   }));
 
   // Members add this node to their workspaces from its code (p2p/pair.ts): it waits in its room, and `code --new`
@@ -325,10 +328,20 @@ async function start(dir: string, flags: Flags) {
   await reconcile();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
-  watch(dir, (_event, name) => {
+  const settings = watch(dir, (_event, name) => {
     if (name !== "node.json") return;
     clearTimeout(timer);
     timer = setTimeout(() => void reconcile(), 300);
+  });
+
+  // Taken away with its drive, the folder can't be watched any more; `stopWatching` below sees that too.
+  settings.on("error", () => {});
+  // Going on without its data would make the node a new one, with no workspaces.
+  const stopWatching = watchReachable(join(dir, "key.json"), {
+    onLost: () => {
+      console.error(`The node stops: its data folder ${dir} can't be reached. Connect its drive and start it again.`);
+      process.exit(1);
+    },
   });
 
   // A page per hosted workspace, at the path a member set on this node's row; two workspaces with one path: the first.
@@ -349,7 +362,7 @@ async function start(dir: string, flags: Flags) {
         name: s.name(), status: s.status(), members: s.memberCount(), online: s.sync.peers(), commits: s.ledger.log().length, ...(await s.counts()),
         page: s.page(), calls: s.callsStatus(),
       };
-    const status: Status = { at: Date.now(), started, address, place, sync: syncScheduler.stats(), uploads: fetches.stats(), servers };
+    const status: Status = { pid: process.pid, at: Date.now(), started, address, place, sync: syncScheduler.stats(), uploads: fetches.stats(), servers };
     await writeFile(join(dir, "status.json"), JSON.stringify(status, null, 2)).catch(() => {});
   };
   setInterval(() => void writeStatus(), 10_000);
@@ -361,6 +374,7 @@ async function start(dir: string, flags: Flags) {
 
   const stop = async () => {
     console.info("Stopping...");
+    stopWatching();
     for (const server of hosted.values()) await server.close().catch(() => {});
     sfuWorker.close();
     await ai.close().catch(() => {});
@@ -368,6 +382,11 @@ async function start(dir: string, flags: Flags) {
   };
   process.on("SIGINT", () => void stop());
   process.on("SIGTERM", () => void stop());
+  // Run by the desktop app (electron/nodeHost.js): it asks to stop, or goes away.
+  if (process.send) {
+    process.on("message", (message) => message === "stop" && void stop());
+    process.on("disconnect", () => void stop());
+  }
   // A failed send to one member must not stop every server hosted here.
   process.on("unhandledRejection", (e) => console.warn("Unhandled failure:", e));
   console.info(`Watching ${configFile(dir)} for workspaces to host.`);

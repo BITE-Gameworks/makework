@@ -17,6 +17,7 @@ import { imageModels, type ImageModelInfo } from "../core/imageGen";
 import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
 import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
+import NodeFolder, { driveAway } from "./NodeFolder";
 import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
 import { cutoutPlan, downloadCutout, localCutout, removeCutout } from "../core/ai/cutout";
 import { ProgressBar } from "../ui/UploadList";
@@ -165,7 +166,7 @@ function HostAiNode() {
     if (!hostsAiNode()) return "";
     if (!s || s.starting) return "Starting...";
     if (s.external) return "An AI Node started separately already runs on this computer: the app uses that one.";
-    if (s.error) return "";
+    if (s.error || s.unreachable) return "";
     return s.running ? "Running. Open Models and hardware below to install llama.cpp and get models." : "Stopped.";
   };
   return (
@@ -182,6 +183,8 @@ function HostAiNode() {
       </div>
       <Show when={note()}><p class="hint">{note()}</p></Show>
       <Show when={hostsAiNode() && status()?.error}><p class="warning">{status()!.error}</p></Show>
+      <Show when={hostsAiNode() && status()?.unreachable}><p class="warning">{driveAway}</p></Show>
+      <NodeFolder kind="ai" disabled={status()?.external} />
       <AiGraphics />
     </div>
   );
