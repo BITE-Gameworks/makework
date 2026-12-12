@@ -93,6 +93,11 @@ export class FolderSync {
         return imageInfo(blob ? blob.slice(0, blob.size, mime) : new Blob());
       },
       problem: (change, message) => problems.push(`${change.path.at(-1)} in #${view.channel.name}: ${message}`),
+      confirmRemoval: (removal) => showNotice(`Deleted in the folder of #${view.channel.name}`,
+        `${removal.what} taken out of a file on disk. Delete for everyone in the workspace too, or keep?`, [
+          { label: "Delete for everyone", run: () => void removal.remove().then(() => this.after(), (e) => showNotice("Not deleted", (e as Error).message)) },
+          { label: "Keep", run: () => {} },
+        ]),
     };
   }
 

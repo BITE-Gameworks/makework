@@ -1,4 +1,4 @@
-// Changes made on disk, applied by the files and docs disk layouts through the real plugins.
+// Changes made on disk, applied by the disk layouts through the real plugins.
 import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
@@ -7,11 +7,25 @@ import { codeDisk } from "../../src/plugins/builtin/code/disk";
 import { docsDisk } from "../../src/plugins/builtin/docs/disk";
 import { addPage, updatePage } from "../../src/plugins/builtin/docs/data";
 import { filesDisk } from "../../src/plugins/builtin/files/disk";
-import type { DiskApplyContext, DiskChange, DiskLayout } from "../../src/plugins/types";
+import type { DiskApplyContext, DiskChange, DiskLayout, DiskRemoval } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
 import { code } from "../../src/system/code";
 import { docs } from "../../src/system/docs";
+import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../src/system/declared";
 import { files } from "../../src/system/files";
+import type { ClientPlugin } from "../../src/plugins/types";
+import { addEdges, addPage as addDiagramPage, addShapes } from "../../src/plugins/builtin/diagram/data";
+import { diagramDisk } from "../../src/plugins/builtin/diagram/disk";
+import { addField, addObject, addType, setLinks, setValues } from "../../src/plugins/builtin/objects/data";
+import { objectsDisk } from "../../src/plugins/builtin/objects/disk";
+import objectsManifest from "../../src/plugins/builtin/objects/manifest.json";
+import { addLayer, addProject, addStroke } from "../../src/plugins/builtin/paint/data";
+import { paintDisk } from "../../src/plugins/builtin/paint/disk";
+import paintManifest from "../../src/plugins/builtin/paint/manifest.json";
+import { addSheet, setCells } from "../../src/plugins/builtin/sheets/data";
+import { sheetsDisk } from "../../src/plugins/builtin/sheets/disk";
+import { diagram } from "../../src/system/diagram";
+import { sheets } from "../../src/system/sheets";
 
 vi.mock("../../src/core/files", async (original) => ({
   ...(await original<typeof import("../../src/core/files")>()),
@@ -25,15 +39,20 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
   backend.load(files);
   backend.load(docs);
   backend.load(code);
+  backend.load(sheets);
+  backend.load(diagram);
+  for (const manifest of [objectsManifest, paintManifest])
+    backend.load(declaredPlugin(declaredManifestFromRow({ manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) })!));
   const client = new ApiClient(new MockTransport(backend, 0));
   const adopted: { path: string; moveTo?: string; text?: boolean }[] = [];
   const problems: string[] = [];
+  const removals: DiskRemoval[] = [];
   // Whether adopting works: it doesn't when the file changed on disk after it was reported.
   const state = { adoptOk: true };
   const view = async () => {
     const [found] = diskChannels({
       categories: [], channels: [{ id: 1, name: "chan", type, categoryId: 0, position: 0 }], layoutFor: () => layout,
-      rows: (plugin, table) => backend.data(plugin).select(table), kept: () => true, fileExtension: () => "",
+      rows: (plugin, table) => backend.data(plugin).select(table), kept: () => true, fileExtension: () => (type === "paint" ? ".png" : ""),
       exportFile,
     });
     await found.layout.entries(found.context);
@@ -47,6 +66,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
       },
       imageInfo: async () => ({ thumb: null, width: null, height: null }),
       problem: (_change, message) => problems.push(message),
+      confirmRemoval: (removal) => removals.push(removal),
     };
     return { layout: found.layout, context };
   };
@@ -55,7 +75,13 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
     await layout.apply!(changes, context);
   };
   const rows = (plugin: string, table: string) => livingRows(backend.data(plugin).select(table));
-  return { client, view, apply, rows, adopted, problems, state };
+  // A file the app wrote, changed on disk.
+  const edit = async (path: string[], change: (text: string) => string) => {
+    const { layout, context } = await view();
+    const written = (await layout.entries(context)).find((e) => e.path.join("/") === path.join("/")) as { text: string };
+    await apply([{ kind: "changed", path, base: `text:${await sha256Text(written.text)}`, text: change(written.text), size: 1, mtimeMs: 1 }]);
+  };
+  return { edit, client, view, apply, rows, adopted, problems, removals, state };
 }
 
 describe("files changed on disk", () => {
@@ -174,5 +200,134 @@ describe("docs changed on disk", () => {
     }], context);
     const [page] = await api.read("docs_pages", { id });
     expect(page.body).toBe(`![A better star](${url})`);
+  });
+});
+
+describe("sheets changed on disk", () => {
+  const cells = (t: ReturnType<typeof setup>) => Object.fromEntries(t.rows("sheets", "sheets_cells").map((c) => [`${c.row}:${c.col}`, c.value]));
+
+  it("changes the cells that differ, keeps formulas, and moves them along with added rows", async () => {
+    const t = setup("sheets", sheetsDisk);
+    const api = t.client.plugin("sheets");
+    const { id } = await addSheet(api, 1, "Costs");
+    await setCells(api, id, [
+      { row: 0, col: 0, value: "Wood" }, { row: 0, col: 1, value: "2" }, { row: 1, col: 0, value: "Iron, raw" }, { row: 1, col: 1, value: "3" },
+      { row: 2, col: 0, value: "Sum" }, { row: 2, col: 1, value: "=SUM(B1:B2)" },
+    ]);
+    await t.edit(["Costs.csv"], (text) => text.replace("Wood,2", "Wood,2.50"));
+    expect(cells(t)).toMatchObject({ "0:1": "2.50", "2:1": "=SUM(B1:B2)" });
+
+    await t.edit(["Costs.csv"], (text) => text.replace('"Iron, raw",3', 'Stone,4\r\n"Iron, raw",3'));
+    expect(cells(t)).toMatchObject({ "1:0": "Stone", "1:1": "4", "2:0": "Iron, raw", "3:1": "=SUM(B1:B3)" });
+
+    await t.edit(["Costs.csv"], (text) => text.replace("Stone,4\r\n", ""));
+    expect(cells(t)).toMatchObject({ "1:0": "Iron, raw", "2:1": "=SUM(B1:B2)" });
+    expect(t.problems).toEqual([]);
+  });
+
+  it("makes sheets of new files, with semicolons too, and leaves a sheet changed in the app alone", async () => {
+    const t = setup("sheets", sheetsDisk);
+    await t.apply([{ kind: "added", path: ["Loot.csv"], text: "\uFEFFName;Gold\nGem;=2*5\n", size: 1, mtimeMs: 1 }]);
+    expect(t.rows("sheets", "sheets_sheets").map((s) => s.name)).toEqual(["Loot"]);
+    expect(cells(t)).toEqual({ "0:0": "Name", "0:1": "Gold", "1:0": "Gem", "1:1": "=2*5" });
+
+    await t.apply([{ kind: "changed", path: ["Loot.csv"], base: `text:${h(1)}`, text: "Other,1", size: 1, mtimeMs: 2 }]);
+    expect(cells(t)["0:0"]).toBe("Name");
+    expect(t.problems).toHaveLength(1);
+  });
+});
+
+describe("objects changed on disk", () => {
+  it("takes changed values and links, adds new keys, asks before deleting, and refuses a file with a mistake whole", async () => {
+    const t = setup("objects", objectsDisk);
+    const api = t.client.plugin("objects");
+    const type = (await addType(api, 1, "Item")).id;
+    const damage = (await addField(api, type, "damage", "number")).id;
+    const needs = (await addField(api, type, "needs", "links")).id;
+    const sword = (await addObject(api, type, "Iron sword")).id;
+    const ore = (await addObject(api, type, "Ore")).id;
+    await setValues(api, sword, { [damage]: 5 });
+    await setLinks(api, sword, needs, [ore]);
+
+    await t.edit(["Item.json5"], (text) => text.replace("damage: 5", "damage: 7, // stronger")
+      .replace('needs: ["ore"]', "needs: ['ore', 'gem']").replace(/\n {4}ore: /, "\n    gem: { name: 'Gem', damage: 1 },$&"));
+    expect(t.problems).toEqual([]);
+    const gem = t.rows("objects", "makework_objects_objects").find((o) => o.key === "gem")!;
+    expect(gem.name).toBe("Gem");
+    expect(t.rows("objects", "makework_objects_values").find((v) => v.object_id === sword)?.value).toBe("7");
+    expect(t.rows("objects", "makework_objects_links").map((l) => l.target_id)).toEqual([ore, gem.id]);
+
+    await t.edit(["Item.json5"], (text) => text.replace("damage: 7", "damage: 'lots'").replace("Gem", "Ruby"));
+    expect(t.problems).toEqual(["iron_sword: damage must be a number."]);
+    expect(t.rows("objects", "makework_objects_objects").find((o) => o.key === "gem")?.name).toBe("Gem");
+
+    await t.edit(["Item.json5"], (text) => text.replace(/\n {4}gem: \{[^}]*\},/, ""));
+    expect(t.rows("objects", "makework_objects_objects")).toHaveLength(3);
+    expect(t.removals[0].what).toBe('The object "gem" was');
+    await t.removals[0].remove();
+    expect(t.rows("objects", "makework_objects_objects").map((o) => o.key).sort()).toEqual(["iron_sword", "ore"]);
+  });
+});
+
+describe("diagrams changed on disk", () => {
+  it("writes the page's shapes, takes changes and new parts with ids of their own, and asks before deleting", async () => {
+    const t = setup("diagram", diagramDisk);
+    const api = t.client.plugin("diagram");
+    const { id: page } = await addDiagramPage(api, 1, "Flow");
+    const [a, b] = await addShapes(api, page, [
+      { kind: "rect", x: 0, y: 0, w: 100, h: 50, text: "Start" }, { kind: "rect", x: 200, y: 0, w: 100, h: 50, text: "End" },
+    ]);
+    await addEdges(api, page, [{ from_id: a, from_port: "e", to_id: b, to_port: "w" }]);
+    const path = [".diagram", `page-${page}.json`];
+    await t.edit(path, (text) => {
+      const data = JSON.parse(text);
+      expect(data.shapes).toHaveLength(2);
+      data.shapes[0].text = "Begin";
+      data.shapes.push({ id: "inner", parentId: "box", kind: "ellipse", x: 10, y: 110, w: 40, h: 40, text: "New" },
+        { id: "box", kind: "container", x: 0, y: 100, w: 200, h: 100 });
+      data.edges.push({ fromId: "inner", toId: b, label: "then" });
+      return JSON.stringify(data);
+    });
+    expect(t.problems).toEqual([]);
+    const shapes = t.rows("diagram", "diagram_shapes");
+    const box = shapes.find((s) => s.kind === "container")!;
+    const inner = shapes.find((s) => s.text === "New")!;
+    expect(shapes.find((s) => s.id === a)?.text).toBe("Begin");
+    expect(inner.parent_id).toBe(box.id);
+    expect(t.rows("diagram", "diagram_edges").find((e) => e.label === "then")).toMatchObject({ from_id: inner.id, to_id: b });
+
+    await t.edit(path, (text) => {
+      const data = JSON.parse(text);
+      data.edges = data.edges.slice(1);
+      return JSON.stringify(data);
+    });
+    expect(t.removals[0].what).toBe('1 connector of the page "Flow" was');
+    await t.removals[0].remove();
+    expect(t.rows("diagram", "diagram_edges").filter((e) => e.deleted !== true)).toHaveLength(1);
+  });
+});
+
+describe("pictures changed on disk", () => {
+  it("replaces a single layer, goes over several, and keeps both when the picture was painted in the app too", async () => {
+    const t = setup("paint", paintDisk);
+    const api = t.client.plugin("paint");
+    const { id, layer_id } = await addProject(api, 1, { parentId: null, name: "Hero", width: 512, height: 512, scale: 1, background: "", pixelArt: false, hash: `mwc:${h(1)}` });
+    const layers = () => t.rows("paint", "makework_paint_layers").map((l) => ({ name: l.name, hash: l.hash, visible: l.visible }));
+    const apply = (hash: string, base: string) => t.apply([{ kind: "changed", path: ["Hero.png"], hash, base, size: 1, mtimeMs: 1 }]);
+
+    await apply(h(2), h(1));
+    expect(layers()).toEqual([{ name: "Layer 1", hash: `mwc:${h(2)}`, visible: true }]);
+
+    await addLayer(api, id, "Hat", 2, `mwc:${h(8)}`);
+    await apply(h(3), h(2));
+    expect(layers()).toEqual([
+      { name: "Layer 1", hash: `mwc:${h(2)}`, visible: false }, { name: "Hat", hash: `mwc:${h(8)}`, visible: false },
+      { name: "From disk", hash: `mwc:${h(3)}`, visible: true },
+    ]);
+
+    await addStroke(api, { channelId: 1, fileId: id, layerId: layer_id }, { x: 0, y: 0, w: 1, h: 1 }, "over", "x");
+    await apply(h(4), h(3));
+    expect(t.rows("paint", "makework_paint_files").map((f) => f.name)).toEqual(["Hero", "Hero (conflict)"]);
+    expect(t.problems).toEqual([]);
   });
 });

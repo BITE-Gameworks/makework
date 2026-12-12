@@ -779,3 +779,16 @@ Boards keep the id of a connected channel, and any channel type can offer things
 (`mentions`). Git offers its imported commits. A mention is an ordinary link in a comment, so it works wherever links
 do. Agents read where a board's work is done in the answers of the task skills, in words the connected type gives.
 Rejected: task skills that know git's tables; a list of commits of its own on each task (links already do it).
+
+## 0077 Files changed in the readable folder are taken back by what differs
+
+Sheets (`.csv`), objects (`.json5`), diagrams (the page's `.json`) and pictures are read back like docs and designs.
+The app compares the file with what it would write now and changes only what differs, so formulas, styles and what
+the file doesn't show stay. Rows added to or taken out of a `.csv` in one place move the sheet's rows, and formulas
+with them. A file whose data changed in the app too isn't taken, and the notice says so: without the version both
+came from there is nothing to merge with. A picture then becomes one of its own, like a docs page. Things missing from a
+file are deleted only after someone confirms it, as for deleted files. An objects file with a mistake is refused as a
+whole, with the place of the mistake, because one taken by half couldn't be saved again after fixing it. An edited
+picture replaces the pixels of a single plain layer; over several it becomes a new layer and the others are hidden.
+Rejected: keeping the last written text of every file to merge with (a second copy of every channel); splitting an
+edited picture over its layers (a flattened picture doesn't say which layer a pixel belongs to).

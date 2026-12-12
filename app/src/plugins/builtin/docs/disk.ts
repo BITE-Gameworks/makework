@@ -4,7 +4,7 @@
 import { decodeEmoji } from "../../../markdown/emoji";
 import { suffixedName, withExtension } from "../../../core/fileNames";
 import { parseLink } from "../../../core/linkText";
-import { livingRows, sha256Text, treePaths } from "../../diskKit";
+import { changedOnlyOnDisk, livingRows, treePaths } from "../../diskKit";
 import type { JsonRow } from "../../../system/data";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
 import { openPageText } from "./collab";
@@ -122,8 +122,7 @@ export const docsDisk: DiskLayout = {
           }
           if (titleOf(change.path) !== titleOf(change.from!)) await updatePage(api, null, page.id, { title: titleOf(change.path) });
         } else if (next !== fromDisk(texts.get(page.id)!)) {
-          const unchangedInApp = !change.base || change.base === `text:${await sha256Text(texts.get(page.id)!)}`;
-          if (unchangedInApp) await setText(page, next);
+          if (await changedOnlyOnDisk(change, texts.get(page.id)!)) await setText(page, next);
           else {
             // Edited in the app too since it was written here: the disk version becomes a page of its own.
             const title = suffixedName(decodeEmoji(String(page.title || "Untitled")), "conflict");

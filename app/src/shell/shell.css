@@ -2319,7 +2319,7 @@ button:disabled {
 
 /* Labels in one column and their inputs lined up in the next, whatever the labels' lengths. */
 /* Each account's name and field share its row, the field taking most of it; its hint spans the row under them. */
-.ai-node-accounts {
+.ai-node-search-settings {
   display: grid;
   grid-template-columns: minmax(0, 35fr) minmax(0, 65fr);
   align-items: center;
@@ -2327,16 +2327,17 @@ button:disabled {
   padding: calc(var(--mw-margin) / 2) 0 0 var(--mw-margin);
 }
 
-.ai-node-accounts .ai-node-field {
+.ai-node-search-settings .ai-node-field {
   display: contents;
 }
 
-.ai-node-accounts .ai-node-field input {
+.ai-node-search-settings .ai-node-field input {
   width: 100%;
   min-width: 0;
 }
 
-.ai-node-accounts p {
+.ai-node-search-settings p,
+.ai-node-search-settings .mw-switch {
   grid-column: 1 / -1;
   margin: 0 0 calc(var(--mw-margin) / 4);
 }

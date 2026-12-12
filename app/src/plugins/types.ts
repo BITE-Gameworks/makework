@@ -473,7 +473,7 @@ export interface DiskContext {
 
 // A file in the channel's folder that someone changed on disk (path inside the folder). "moved": a file the app
 // wrote, found at another path with the same content (`from`). `base` is what the app last wrote at the path (a
-// content hash, or "text:" and the text's SHA-256); `hash` (and `text` for small .md/.json/.svg/.txt files), size
+// content hash, or "text:" and the text's SHA-256); `hash` (and `text` for small .md/.json/.json5/.csv/.svg/.txt files), size
 // and time are the file now.
 export interface DiskChange {
   kind: "added" | "changed" | "removed" | "moved";
@@ -497,9 +497,12 @@ export interface DiskApplyContext extends DiskContext {
   imageInfo(hash: string, mime: string): Promise<{ thumb: string | null; width: number | null; height: number | null }>;
   // A change that couldn't be made, shown to the user.
   problem(change: DiskChange, message: string): void;
+  // Asks whether what an edited file no longer lists is deleted for everyone. Until then, and if not, the app writes
+  // it into the file again.
+  confirmRemoval(removal: DiskRemoval): void;
 }
 
-// Deleting in the data what was deleted on disk; `what` names it for the question ("3 files").
+// Deleting in the data what was deleted on disk; `what` names it for the question ("3 files were").
 export interface DiskRemoval {
   what: string;
   remove(): Promise<void>;

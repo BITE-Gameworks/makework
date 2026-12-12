@@ -20,7 +20,7 @@ const maxText = 100_000;
 // An image's preview kept with a file value (core/files.ts makes them about 240 px).
 const maxThumb = 60_000;
 const maxLinks = 1000;
-const validKey = /^[A-Za-z0-9_.-]{1,80}$/;
+export const validKey = /^[A-Za-z0-9_.-]{1,80}$/;
 // Every object has a name of its own, so no field may take it (exports put it beside the fields).
 const reservedField = "name";
 

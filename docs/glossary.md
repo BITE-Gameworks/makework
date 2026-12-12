@@ -257,7 +257,8 @@ _Avoid_: server emoji, sticker, emote
 
 **readable folder**:
 The folder on this device mirroring a workspace's channel files and uploads so members can browse them from
-their file manager. The mirror only ever changes files it wrote and nobody edited.
+their file manager. Edits of those files are taken back into the channels (decision 0077). The mirror only
+ever changes files it wrote and nobody edited.
 _Avoid_: mirror, disk view (implementation names)
 
 **account**:

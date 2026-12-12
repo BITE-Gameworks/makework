@@ -16,7 +16,7 @@ export const checkHash = (hash) => {
 
 // Files people leave behind while editing or downloading, never taken as new files.
 const scratchName = /^(~\$|\.~|\.goutputstream)|(~|\.swp|\.swx|\.tmp|\.part|\.crdownload|\.kate-swp)$/i;
-const textExtension = /\.(md|json|svg|txt)$/i;
+const textExtension = /\.(md|json|json5|csv|svg|txt)$/i;
 const maxText = 4 * 1024 * 1024;
 
 async function hashFile(file) {

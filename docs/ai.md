@@ -225,7 +225,7 @@ hardware acceleration frees its share. Three controls manage it:
 
 Its own page (**Models and hardware** on its card in Settings > AI) has three columns, stacked when the window is
 narrow: the computer (with its graphics memory settings) and llama.cpp; its models; and models to get, picked by
-kind (chat, sees pictures, embeddings) and source (Hugging Face for now), with the sources' tokens under **Accounts**.
+kind (chat, sees pictures, embeddings) and source (Hugging Face for now), with the sources' tokens under **Search settings**.
 
 **Install** on that page takes the newest stable llama.cpp version (its builds are numbered prereleases; a stable
 version names its build in `nightly-tag.txt`) in the build for the hardware: CUDA when the NVIDIA driver supports it
@@ -353,7 +353,7 @@ yet (a base model it has no recipe for, or no file it can load), and can't be
 downloaded. Each version is shown with its base
 model, which decides what goes together: the Generate panel offers only LoRAs of the checkpoint's family, each with
 its weight and trigger words, and the family brings its defaults (size, sampler, steps, CFG). Content Civitai marks
-as adult, and its pictures, are left out unless Adult content is on. A Civitai key (kept on the AI Node) is used for
+as adult, and its pictures, are left out unless Adult content is on (under Search settings). A Civitai key (kept on the AI Node) is used for
 downloads that need one. The Models column lists what is downloaded by kind: chat and text, embeddings, image models,
 LoRAs.
 

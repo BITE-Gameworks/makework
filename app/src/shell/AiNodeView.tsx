@@ -147,16 +147,19 @@ const sees = (m: ModelSummary) => m.pipeline === "image-text-to-text" || m.pipel
 const ofKind = (kind: Kind) => (m: ModelSummary) =>
   kind === "all" || (!imageKind(kind) && (kind === "embeddings" ? m.embeddings : kind === "vision" ? sees(m) : !m.embeddings));
 
-// Tokens for the places models come from, kept on the AI Node.
-function Accounts(props: { status: AiNodeStatus; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
+// What is seldom changed: tokens for the places models come from, kept on the AI Node, and what Civitai may list.
+function SearchSettings(props: {
+  status: AiNodeStatus; api: Api; act: (work: () => Promise<unknown>) => Promise<void>;
+  fromCivitai: boolean; adult: boolean; onAdult: (on: boolean) => void;
+}) {
   const [open, setOpen] = createSignal(false);
   const [token, setToken] = createSignal("");
   const [civitaiKey, setCivitaiKey] = createSignal("");
   return (
     <div>
-      <Disclosure open={open()} onToggle={() => setOpen(!open())}>Accounts</Disclosure>
+      <Disclosure open={open()} onToggle={() => setOpen(!open())}>Search settings</Disclosure>
       <Collapse open={open()}>
-        <div class="ai-node-accounts">
+        <div class="ai-node-search-settings">
           <label class="ai-node-field">
             <span>Hugging Face token</span>
             <input class="mw-input mw-box" type="password" autocomplete="off" aria-label="Hugging Face token" value={token()}
@@ -182,6 +185,9 @@ function Accounts(props: { status: AiNodeStatus; api: Api; act: (work: () => Pro
                 })} />
             </label>
             <p class="hint">Some image models download only with a key.</p>
+          </Show>
+          <Show when={props.fromCivitai}>
+            <Switch label="Adult content" checked={props.adult} onChange={props.onAdult} />
           </Show>
         </div>
       </Collapse>
@@ -284,14 +290,12 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
         <Show when={withImages()}>
           <Select<Origin> label="Where from" value={origin()} options={origins()} onChange={pickOrigin} />
         </Show>
-        <Show when={sites().includes("civitai") && withImages()}>
-          <Switch label="Adult content" checked={adult()} onChange={(on) => {
-            setAdult(on);
-            if (results()) void search();
-          }} />
-        </Show>
       </div>
-      <Accounts status={props.status} api={props.api} act={props.act} />
+      <SearchSettings status={props.status} api={props.api} act={props.act}
+        fromCivitai={sites().includes("civitai") && withImages()} adult={adult()} onAdult={(on) => {
+          setAdult(on);
+          if (results()) void search();
+        }} />
       <Show when={error()}><p class="warning">{error()}</p></Show>
       <Show when={results()} fallback={
         <>

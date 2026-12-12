@@ -393,20 +393,20 @@ export async function setCells(api: PluginClient, sheetId: number, changes: Cell
   await commits.send(api);
 }
 
-// Inserts one row or column at `at`, or deletes `count` from there: cells and sizes past it move, and formulas in the
+// Inserts `count` rows or columns at `at`, or deletes them from there: cells and sizes past it move, and formulas in the
 // workbook follow.
 async function shift(api: PluginClient, sheetId: number, axis: "row" | "col", at: number, count: number, deleting: boolean) {
   const sheet = await sheetRow(api, sheetId);
   const extent = axis === "row" ? "rows" : "cols";
   integer(at, "at");
-  if (deleting) integer(count, "count", 1);
+  integer(count, "count", 1);
   const limit = sheet[extent] == null ? null : Number(sheet[extent]);
   if (limit !== null && (deleting ? at >= limit || at + count > limit : at > limit)) throw new ShownError(`That ${axis} is outside the sheet's size limit.`);
-  if (!deleting && limit !== null && limit >= maxCoordinate) throw new ShownError(`The ${extent} limit is ${maxCoordinate}.`);
+  if (!deleting && limit !== null && limit + count > maxCoordinate) throw new ShownError(`The ${extent} limit is ${maxCoordinate}.`);
   const sheets = await api.read(tables.sheets, { channel_id: Number(sheet.channel_id) });
   const cellsOf = new Map(await Promise.all(sheets.map(async (s) => [Number(s.id), await api.read(tables.cells, { sheet_id: Number(s.id) })] as const)));
   const cells = cellsOf.get(sheetId) ?? [];
-  if (!deleting && cells.some((cell) => Number(cell[axis]) >= maxCoordinate)) throw new ShownError(`Inserting there would exceed the ${axis} coordinate limit.`);
+  if (!deleting && cells.some((cell) => Number(cell[axis]) + count > maxCoordinate)) throw new ShownError(`Inserting there would exceed the ${axis} coordinate limit.`);
 
   const commits = new Commits();
   const names = new Map(sheets.map((s) => [String(s.name).toLowerCase(), Number(s.id)]));
@@ -447,7 +447,7 @@ async function shift(api: PluginClient, sheetId: number, axis: "row" | "col", at
   await commits.send(api);
 }
 
-export const insertRows = (api: PluginClient, sheetId: number, at: number) => shift(api, sheetId, "row", at, 1, false);
+export const insertRows = (api: PluginClient, sheetId: number, at: number, count = 1) => shift(api, sheetId, "row", at, count, false);
 export const deleteRows = (api: PluginClient, sheetId: number, at: number, count = 1) => shift(api, sheetId, "row", at, count, true);
 export const insertCols = (api: PluginClient, sheetId: number, at: number) => shift(api, sheetId, "col", at, 1, false);
 export const deleteCols = (api: PluginClient, sheetId: number, at: number, count = 1) => shift(api, sheetId, "col", at, count, true);
