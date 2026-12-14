@@ -34,11 +34,11 @@ describe("updating the installed app", () => {
 
   it("downloads a release file and checks it against its digest", async () => {
     const bytes = new TextEncoder().encode("new version");
-    const seen: number[] = [];
+    const seen: { done: number; total: number }[] = [];
     const file = await download({ version: "1.2.3", name: "x.AppImage", fetch: releaseFetch("x.AppImage", bytes), onProgress: (v) => seen.push(v) });
     folders.push(path.dirname(file));
     expect(readFileSync(file, "utf8")).toBe("new version");
-    expect(seen.at(-1)).toBe(1);
+    expect(seen.at(-1)).toEqual({ done: bytes.length, total: bytes.length });
     await expect(download({ version: "1.2.3", name: "x.AppImage", fetch: releaseFetch("x.AppImage", bytes, "0".repeat(64)) })).rejects.toThrow("doesn't match");
   });
 

@@ -46,10 +46,10 @@ export interface DesktopBridge {
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
   // Whether this copy can install an update itself (electron/update.js); `update` downloads the version the download
-  // page offers, installs it and restarts. `onUpdateProgress` gets 0..1 while it downloads.
+  // page offers, installs it and restarts. `onUpdateProgress` gets the bytes downloaded so far.
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
-  onUpdateProgress?(handler: (value: number) => void): () => void;
+  onUpdateProgress?(handler: (progress: { done: number; total: number }) => void): () => void;
   // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
   restart?(): Promise<void>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).

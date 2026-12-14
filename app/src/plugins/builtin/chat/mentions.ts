@@ -10,6 +10,7 @@ import { member, myId } from "../../../core/members";
 import { groupMention } from "../../../core/roles";
 import { groupMentionsOn, isLooking, notify } from "../../../core/notifier";
 import { findChannel, workspaces } from "../../../core/workspaces";
+import { noteMentioned } from "../../../core/workspacePriority";
 import { markUnread } from "../../../core/sidebar";
 import { playSound } from "../../../theme/sounds";
 import { getMessage, isMemberEvent, snippet, type ChatMessage } from "./data";
@@ -44,6 +45,7 @@ export function watchMessages(workspaceId: string, api: ApiClient): void {
       const looking = isLooking(workspaceId, message.channelId);
       if (!looking) markUnread(workspaceId, message.channelId, mentioned);
       if (mentioned) {
+        noteMentioned(workspaceId);
         // One sound for messages that arrive together.
         if (!pinged) playSound("mention");
         pinged = true;

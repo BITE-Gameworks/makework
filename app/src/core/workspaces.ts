@@ -10,7 +10,7 @@ import { isNode } from "./nodes";
 import { isPopout } from "./popout";
 import type { Row } from "../api/types";
 import { setWorkspaceOrderSource } from "./navigation";
-import { readJson, writeJson } from "./storage";
+import { readJson, removeKey, writeJson } from "./storage";
 import { startBots, stopBots } from "./bots";
 import { reorderIds } from "./order";
 import { mergeWorkspaceOrder, saveWorkspaceOrder, savedWorkspaceOrder } from "./workspaceOrder";
@@ -78,6 +78,16 @@ const joining = (id: string): WorkspaceInfo => ({
   name: knownNames[id] ?? "Joining...", short: "", color: "", icon: "", welcomeChannelId: null, pending: true,
 });
 
+// What the member last saw of each workspace, kept on this device: shown until the workspace is open (core/serverless.ts).
+interface RememberedView {
+  // Whose view it is: accounts on one device see different channels.
+  me: number;
+  info: WorkspaceInfo;
+  categories: Category[];
+  channels: Channel[];
+}
+const viewKey = (id: string) => `mw.workspaceView.${id}`;
+
 const clients = new Map<string, ApiClient>();
 const [workspaces, setWorkspaces] = createStore<{ order: string[]; byId: Record<string, WorkspaceData> }>({ order: [], byId: {} });
 // The connected workspaces in the order they joined. The bar's order comes from the saved order and the groups
@@ -124,6 +134,36 @@ export function workspaceApi(workspaceId: string): ApiClient {
   return client;
 }
 
+// Lists a workspace that isn't open yet, as the member last saw it. `addWorkspace` connects it.
+export function showRemembered(id: string, me: number): void {
+  if (workspaces.byId[id]) return;
+  const stored = readJson<RememberedView | null>(viewKey(id), null);
+  const view = stored?.me === me ? stored : null;
+  const categories = view?.categories ?? [];
+  const channels = view?.channels ?? [];
+  setWorkspaces("byId", id, {
+    id, status: "loading", info: view?.info ?? joining(id), categories, channels,
+    allCategories: categories.map((c) => ({ ...c })), allChannels: channels.map((c) => ({ ...c })), visibility: [],
+  });
+  if (!connected().includes(id)) setConnected((ids) => [...ids, id]);
+}
+
+// A listed workspace that couldn't be opened.
+export function failWorkspace(id: string, error: unknown): void {
+  if (workspaces.byId[id] && !clients.has(id))
+    setWorkspaces("byId", id, { status: "error", error: userMessage(error), channels: [], allChannels: [] });
+}
+
+export const isConnected = (id: string): boolean => clients.has(id);
+
+function rememberView(id: string): void {
+  const workspace = workspaces.byId[id];
+  const me = myId(id);
+  if (workspace?.status !== "ready" || me === null) return;
+  const { info, categories, channels } = workspace;
+  writeJson(viewKey(id), { me, info, categories, channels } satisfies RememberedView);
+}
+
 // Adding a workspace that is already connected replaces its connection.
 export function addWorkspace(id: string, client: ApiClient): void {
   const previous = clients.get(id);
@@ -136,6 +176,7 @@ export function addWorkspace(id: string, client: ApiClient): void {
   if (!visibilityFilters.has(id))
     visibilityFilters.set(id, createRoot((dispose) => {
       createEffect(() => applyVisibility(id));
+      createEffect(() => rememberView(id));
       return dispose;
     }));
   if (!connected().includes(id)) setConnected((ids) => [...ids, id]);
@@ -170,6 +211,7 @@ export function removeWorkspace(id: string): void {
   visibilityFilters.get(id)?.();
   visibilityFilters.delete(id);
   hasInfo.delete(id);
+  removeKey(viewKey(id));
   // The order first, the data after: the order follows `connected` through an effect, and views listing workspaces
   // (the workspace bar's buttons) follow the order. Removed in one batch, a button read the workspace's data before
   // the order dropped it and threw; Solid then dropped every effect still queued, this order's own too, so the bar
@@ -186,7 +228,8 @@ const hasInfo = new Set<string>();
 // Keeps `channels` and `categories` to what the member may see, also when roles or rules change.
 function applyVisibility(id: string): void {
   const workspace = workspaces.byId[id];
-  if (!workspace) return;
+  // Until the roles are read, what the member saw last stays.
+  if (!workspace || !rolesLoaded(id)) return;
   const shown = visibleTo(id, workspace.allCategories, workspace.allChannels, workspace.visibility);
   // Loaded before the roles were: ready now that they are.
   if (workspace.status === "loading" && hasInfo.has(id) && rolesLoaded(id)) setWorkspaces("byId", id, "status", "ready");
@@ -212,6 +255,11 @@ function visibleTo(id: string, categories: Category[], channels: Channel[], rule
   };
 }
 
+const shownBefore = (id: string) => ({
+  channels: (workspaces.byId[id]?.channels ?? []).map((c) => ({ ...c })),
+  categories: (workspaces.byId[id]?.categories ?? []).map((c) => ({ ...c })),
+});
+
 async function load(id: string): Promise<void> {
   const ext = workspaceApi(id).plugin("channels");
   try {
@@ -229,7 +277,7 @@ async function load(id: string): Promise<void> {
       id,
       status: info[0] && rolesLoaded(id) ? "ready" : "loading",
       info: info[0] ? toInfo(info[0]) : joining(id),
-      ...visibleTo(id, all.categories, all.channels, visibility),
+      ...(rolesLoaded(id) ? visibleTo(id, all.categories, all.channels, visibility) : shownBefore(id)),
       allCategories: all.categories,
       allChannels: all.channels,
       visibility,

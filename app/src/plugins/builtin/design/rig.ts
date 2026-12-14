@@ -166,13 +166,17 @@ export function reparentBone(rig: Rig, id: string, parent: string | null): Rig |
   return withBone(rig, id, { parent, ...localAt(rig, parent, world) });
 }
 
-// Takes a bone out; the bones on it go to its parent and stay where they are.
+// Takes a bone out, with its keys; the bones on it go to its parent and stay where they are.
 export function removeBone(rig: Rig, id: string): Rig {
   const gone = rig.bones.find((b) => b.id === id);
   if (!gone) return rig;
   let next: Rig = rig;
   for (const child of childBones(rig, id)) next = reparentBone(next, child.id, gone.parent) ?? next;
-  return { ...next, bones: next.bones.filter((b) => b.id !== id) };
+  return {
+    ...next, bones: next.bones.filter((b) => b.id !== id),
+    ...(next.animations ? { animations: next.animations.map((a) => ({ ...a, tracks: a.tracks.filter((t) => t.kind !== "bone" || t.id !== id) })) } : {}),
+    ...(next.params ? { params: next.params.map((p) => ({ ...p, keys: p.keys.map((k) => ({ ...k, bones: Object.fromEntries(Object.entries(k.bones).filter(([bone]) => bone !== id)) })) })) } : {}),
+  };
 }
 
 // The bone whose line passes nearest a point (frame coordinates), within `reach` if given.

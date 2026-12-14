@@ -26,6 +26,19 @@ describe("update check", () => {
     expect(notices()[0].title).toBe("MakeWork 999.0.0 is available");
   });
 
+  it("isn't announced after \"don't ask again\", but stays available", async () => {
+    const { checkForUpdate, notices, setUpdateNotices, updateAvailable, updateNotices } = await load();
+    latestVersion.mockResolvedValue("999.0.0");
+    await checkForUpdate();
+    notices()[0].actions!.at(-1)!.run();
+    expect(updateNotices()).toBe(false);
+    latestVersion.mockResolvedValue("999.0.1");
+    await checkForUpdate();
+    expect(notices()).toHaveLength(1);
+    expect(updateAvailable()).toBe("999.0.1");
+    setUpdateNotices(true);
+  });
+
   it.each([["0.0.1"], ["not a version"], [null]])("stays quiet about %s", async (latest) => {
     const { checkForUpdate, notices, updateAvailable } = await load();
     latestVersion.mockResolvedValue(latest);

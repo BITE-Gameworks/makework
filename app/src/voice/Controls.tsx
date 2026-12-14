@@ -5,7 +5,7 @@ import Collapse from "../ui/Collapse";
 import Popover from "../ui/Popover";
 import Select from "../ui/Select";
 import Skeleton from "../ui/Skeleton";
-import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import { rangeFill } from "../ui/range";
 import { micVolume, outputVolume, setMicVolume, setOutputVolume } from "./volume";
 import VolumeSlider from "./VolumeSlider";
@@ -189,7 +189,7 @@ function SharingMenu(props: { open: boolean; onClose: () => void; onSwitch: (id?
         <div class="voice-quality-field">
           <span class="voice-volume-label">Bitrate</span>
           {/* Off only once the viewers are counted: a chosen bitrate starts at what all their copies use. */}
-          <Switch checked={auto()} onChange={setAuto} label="Auto" disabled={stats() === null} />
+          <Checkbox checked={auto()} onChange={setAuto} label="Auto" disabled={stats() === null} />
         </div>
         <div class="voice-quality-field">
           <span />

@@ -32,7 +32,13 @@ import ColorSwatches from "../ui/ColorSwatches";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import CustomEmojiForm from "../ui/CustomEmojiForm";
 import Select from "../ui/Select";
+import { Checkbox } from "../ui/Checkbox";
+import { rangeFill } from "../ui/range";
 import "./WorkspaceSettings.css";
+import { lowMemory } from "../core/lowMemory";
+import {
+  automaticPriority, choosePriority, chosenPriority, intervalText, priorities, workspaceCheckInterval, type Priority,
+} from "../core/workspacePriority";
 import { handleOf } from "../core/userServer";
 import MoveMember, { canMoveMember } from "./MoveMember";
 import NodesSettings from "./NodesSettings";
@@ -57,7 +63,8 @@ import { createCopied } from "../ui/clipboard";
 
 export const workspaceSettingsSections = [
   { id: "profile", label: "Workspace members", keywords: "your profile nickname about" },
-  { id: "overview", label: "Overview", keywords: "name icon color welcome leave delete" },
+  { id: "personal", label: "For you", keywords: "leave delete priority memory personal" },
+  { id: "overview", label: "Overview", keywords: "name icon color welcome" },
   { id: "roles", label: "Roles", keywords: "permissions administrator" },
   { id: "channels", label: "Channels", keywords: "visibility access private rules" },
   { id: "emoji", label: "Emoji", keywords: "custom" },
@@ -80,6 +87,7 @@ export function WorkspaceSettingsContent(props: { workspaceId: string; section: 
       {(id) => (
         <Switch>
           <Match when={props.section === "profile"}><div class="mw-fade-in"><WorkspaceMembers workspaceId={id} /></div></Match>
+          <Match when={props.section === "personal"}><div class="mw-fade-in"><Personal workspaceId={id} /></div></Match>
           <Match when={props.section === "overview"}><div class="mw-fade-in"><Overview workspaceId={id} /></div></Match>
           <Match when={props.section === "roles"}><div class="mw-fade-in"><Roles workspaceId={id} /></div></Match>
           <Match when={props.section === "channels"}><div class="mw-fade-in"><Channels workspaceId={id} /></div></Match>
@@ -451,7 +459,52 @@ function Overview(props: { workspaceId: string }) {
         <span class="hint">New members get a "joined" message here.</span>
       </label>
       <Show when={error()}><p class="warning">{error()}</p></Show>
+    </div>
+  );
+}
+
+// The member's own choices about the workspace, which need no permission; the other sections change it for everyone.
+function Personal(props: { workspaceId: string }) {
+  return (
+    <div class="settings-section account-settings">
+      <h2>For you</h2>
+      <p class="hint">These are only about you. Nothing here changes the workspace for other members.</p>
+      <PrioritySetting workspaceId={props.workspaceId} />
       <Show when={isServerless(props.workspaceId)}><LeaveWorkspace workspaceId={props.workspaceId} /></Show>
+    </div>
+  );
+}
+
+const priorityLabels: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
+const automaticReasons: Record<Priority, string> = {
+  high: "you open it on most days", normal: "you open it now and then", low: "you haven't opened it for two weeks",
+};
+
+// The slider's stops, left to right.
+const priorityStops = priorities.toReversed();
+
+function PrioritySetting(props: { workspaceId: string }) {
+  const automatic = () => automaticPriority(props.workspaceId);
+  const chosen = () => chosenPriority(props.workspaceId);
+  const shown = () => chosen() ?? automatic();
+  const stop = () => priorityStops.indexOf(shown());
+  return (
+    <div class="account-field">
+      <span>Priority when saving memory</span>
+      <Checkbox checked={!chosen()} label="Automatic" onChange={(on) => choosePriority(props.workspaceId, on ? null : automatic())} />
+      <div class="workspace-priority">
+        <input type="range" min="0" max={priorityStops.length - 1} step="1" value={stop()} disabled={!chosen()}
+          aria-label="Priority when saving memory" aria-valuetext={priorityLabels[shown()]} style={rangeFill(stop(), 0, priorityStops.length - 1)}
+          onInput={(e) => choosePriority(props.workspaceId, priorityStops[Number(e.currentTarget.value)])} />
+        <div class="workspace-priority-stops" aria-hidden="true">
+          <For each={priorityStops}>{(value) => <span classList={{ active: shown() === value }}>{priorityLabels[value]}</span>}</For>
+        </div>
+      </div>
+      <span class="hint">
+        While closed, it is checked for new messages about every {intervalText(workspaceCheckInterval(props.workspaceId))}
+        {chosen() ? ", as you set" : `: ${automaticReasons[automatic()]} on this device`}. What you set here applies on all
+        your devices. {lowMemory() ? "" : "Not in use now: \"Use less memory\" is off on this device (Settings > Application)."}
+      </span>
     </div>
   );
 }

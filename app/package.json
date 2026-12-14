@@ -110,6 +110,7 @@
       "electron/installed.js",
       "electron/background.js",
       "electron/quitCheck.js",
+      "electron/relaunch.js",
       "electron/launcherIcon.js",
       "electron/windowsShortcut.js",
       "electron/ico.js",

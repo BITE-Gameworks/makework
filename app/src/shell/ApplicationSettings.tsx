@@ -47,10 +47,11 @@ export default function ApplicationSettings() {
         Use less memory
       </label>
       <p class="hint">
-        Closes workspaces you aren't looking at once they have caught up, and opens them every 30 minutes to check for
-        new messages, which light up as usual (mentions notify then). Opening one takes a moment longer, and while a
-        workspace is closed its members see you as offline. Workspaces with your call or bots this device runs stay
-        open. Set for this device only.
+        Closes workspaces 15 minutes after you last looked at them, and opens them one at a time to check for new
+        messages, which light up as usual (mentions notify then): about every 15 minutes the ones you open most days,
+        and down to every 2.5 hours the ones you rarely open. You can set this for each workspace in its settings,
+        under For you. Opening one takes a moment longer, and while a workspace is closed its members see you as
+        offline. Workspaces with your call, bots this device runs or an AI Node you share stay open. Set for this device only.
       </p>
       <h3>AI</h3>
       <label class="settings-check">

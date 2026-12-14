@@ -367,8 +367,8 @@ export default function TasksView(props: { context: ChannelContext }) {
         }} />
       <Show when={board.loaded} fallback={<Skeleton kind="board" header={false} />}>
         <Show when={mode() === "tasks"} fallback={
-          <IssueList context={ctx} board={board.value} shown={shown} openTask={openTask()} viewersOf={viewersOf} actions={actions} run={run}
-            onOpen={(id) => showTask(id, true)} onMenu={(e, task) => ctx.openContextMenu(e, taskMenu(task))} onAdd={async (issue) => {
+          <IssueList context={ctx} board={board.value} shown={shown} filterKey={`${filter().join()} ${query()}`} openTask={openTask()}
+            viewersOf={viewersOf} actions={actions} run={run} onOpen={(id) => showTask(id, true)} onMenu={(e, task) => ctx.openContextMenu(e, taskMenu(task))} onAdd={async (issue) => {
               const added = await actions.addIssue(issue);
               if (added) showMode("issues");
               return added;

@@ -22,6 +22,7 @@ const marginMs = 600_000;
 
 let turnServers: RTCIceServer[] = [];
 let fetching: Promise<void> | null = null;
+let fetchingSince = 0;
 // When the credentials should be renewed and when they run out; after a failure or refusal, not before `retryAt`.
 let renewAt = 0;
 let expiresAt = 0;
@@ -39,11 +40,17 @@ export function currentTurn(): RTCIceServer[] {
 // Fetches credentials unless fresh ones are here; resolves once they are in or after a few seconds.
 export function loadTurn(): Promise<void> {
   if (Date.now() < renewAt) return Promise.resolve();
-  return Promise.race([startRefresh(), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+  const fetched = startRefresh();
+  // Counted from the request, so workspaces opening one after another don't each wait the whole time.
+  const left = Math.max(0, fetchingSince + timeoutMs - Date.now());
+  return Promise.race([fetched, new Promise<void>((resolve) => setTimeout(resolve, left))]);
 }
 
 function startRefresh(): Promise<void> {
-  if (!fetching && Date.now() >= retryAt) fetching = refresh().finally(() => (fetching = null));
+  if (!fetching && Date.now() >= retryAt) {
+    fetchingSince = Date.now();
+    fetching = refresh().finally(() => (fetching = null));
+  }
   return fetching ?? Promise.resolve();
 }
 

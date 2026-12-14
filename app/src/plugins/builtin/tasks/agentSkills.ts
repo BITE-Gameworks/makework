@@ -6,15 +6,19 @@ import { linkUrl } from "../../../core/linkText";
 import { channelPath, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
 import { compareText } from "../../../core/text";
-import { addComment, addTag, addTask, columnsOf, connectedId, editTask, moveTask, tagTask } from "./data";
+import {
+  addComment, addTag, addTask, columnsOf, connectedId, editTask, issueStatuses, moveTask, setStatus, statusLabel, tagTask,
+} from "./data";
 
 // How many of the newest things tasks_comment looks through for its mention.
 const mentionDepth = 500;
+// How many of a task's newest comments tasks_read gives.
+const readComments = 20;
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 // ---- tasks
 type Column = { id: number; name: string; done: boolean };
-type Task = { id: number; title: string; notes: string; column: number };
+type Task = { id: number; title: string; notes: string; column: number; issue: boolean; status: string };
 
 async function board(context: BotContext, channelId: number): Promise<{ columns: Column[]; tasks: Task[] }> {
   // A board gets its default columns when first opened; opening it here is a change, so only for bots that may make one.
@@ -23,12 +27,13 @@ async function board(context: BotContext, channelId: number): Promise<{ columns:
   const columns = (await context.read("tasks", "tasks_columns", { channel_id: channelId })).filter((r) => r.deleted !== true)
     .sort((a, b) => Number(a.position) - Number(b.position)).map((r) => ({ id: Number(r.id), name: decodeEmoji(String(r.name)), done: r.is_done === true }));
   const tasks = (await context.read("tasks", "tasks_tasks", { channel_id: channelId })).filter((r) => r.deleted !== true && !r.archived_at)
-    .map((r) => ({ id: Number(r.id), title: decodeEmoji(String(r.title ?? "")), notes: decodeEmoji(String(r.notes ?? "")), column: Number(r.column_id) }));
+    .map((r) => ({ id: Number(r.id), title: decodeEmoji(String(r.title ?? "")), notes: decodeEmoji(String(r.notes ?? "")), column: Number(r.column_id),
+      issue: r.kind === "issue", status: String(r.status ?? "triage") }));
   return { columns, tasks };
 }
 
 // The `finished` argument: done tasks and resolved issues are left out unless asked for, as boards keep hundreds.
-const finishedArg = "finished: yes to also list tasks in done columns and resolved issues, no to leave them out (usually enough).";
+const finishedArg = "finished: yes to also list tasks in done columns, resolved issues and issues waiting for a test of your work, no to leave them out (usually enough).";
 const wantsFinished = (args: Record<string, string | number>) => /^(yes|true|1|y)$/i.test(String(args.finished ?? "").trim());
 const leftOut = (count: number) => (count ? `\n(${count} finished ${count === 1 ? "item" : "items"} left out)` : "");
 
@@ -53,11 +58,26 @@ async function workNote(context: BotContext, boardId: number): Promise<string> {
     + `When done, say so on the task with tasks_comment, with the ${source.noun} in mention.`;
 }
 
+// An issue waiting for a person to test what the bot did: its newest comment is the bot's own.
+async function waitsForTest(context: BotContext, issue: Record<string, unknown>): Promise<boolean> {
+  if (issue.kind !== "issue" || issue.status !== "needs_testing") return false;
+  const comments = (await context.read("tasks", "tasks_comments", { task_id: Number(issue.id) })).filter((c) => c.deleted !== true);
+  const newest = comments.reduce<Record<string, unknown> | null>((last, c) => (!last || Number(c.id) > Number(last.id) ? c : last), null);
+  return newest !== null && Number(newest.author_id) === context.bot.id;
+}
+
+function issueLines(issues: Task[], finished: boolean): string {
+  const listed = issues.filter((i) => finished || i.status !== "resolved");
+  if (!issues.length) return "";
+  const resolved = issues.length - listed.length;
+  return `\nIssues:\n${listed.map((i) => `- ${i.title} (${statusLabel(i.status)})`).join("\n") || "- (none open)"}${resolved ? `\n(${resolved} resolved, not listed)` : ""}`;
+}
+
 const connectedHint = "A board can be connected to the version control channel its work belongs in: the answer then says so, and the work is to be done there.";
 
 export const tasksSkills: AgentSkill[] = [{
   name: "tasks_list",
-  description: `Lists the columns of a task board with their tasks. ${connectedHint} ${finishedArg}`,
+  description: `Lists the columns of a task board with their tasks, and its issues with their status. ${connectedHint} ${finishedArg}`,
   args: { channel: "string", finished: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
   async run(context, args) {
@@ -65,10 +85,10 @@ export const tasksSkills: AgentSkill[] = [{
     const { columns, tasks } = await board(context, channel.id);
     const finished = wantsFinished(args);
     return columns.map((c) => {
-      const own = tasks.filter((t) => t.column === c.id);
+      const own = tasks.filter((t) => !t.issue && t.column === c.id);
       if (c.done && !finished) return `${c.name} (done): ${own.length} ${own.length === 1 ? "task" : "tasks"}, not listed`;
       return `${c.name}${c.done ? " (done)" : ""}:\n${own.map((t) => `- ${t.title}`).join("\n") || "- (none)"}`;
-    }).join("\n") + await workNote(context, channel.id);
+    }).join("\n") + issueLines(tasks.filter((t) => t.issue), finished) + await workNote(context, channel.id);
   },
 }, {
   name: "tasks_add",
@@ -87,7 +107,7 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_move",
-  description: "Moves a task (found by its title) to another column of the board.",
+  description: `Moves a task (found by its title) to another column of the board, or sets an issue's status: ${issueStatuses.map((s) => s.label).join(", ")}.`,
   args: { channel: "string", task: "string", column: "string" },
   permissions: ["read:tasks", "write:tasks"], channelType: "tasks",
   async run(context, args) {
@@ -95,6 +115,13 @@ export const tasksSkills: AgentSkill[] = [{
     const { columns, tasks } = await board(context, channel.id);
     const task = findTask(tasks, String(args.task));
     if (!task) throw new Error(`There is no task '${args.task}'.`);
+    if (task.issue) {
+      const status = issueStatuses.find((s) => lower(s.label) === lower(args.column) || s.value === lower(args.column));
+      if (!status) throw new Error(`'${task.title}' is an issue; its status can be ${issueStatuses.map((s) => s.label).join(", ")}.`);
+      claimOrBusy(context, channel.id, `task:${task.id}`, `The issue '${task.title}'`);
+      await setStatus(context.write("tasks"), task.id, status.value);
+      return `Set '${task.title}' to ${status.label}.`;
+    }
     const column = findColumn(columns, String(args.column));
     if (!column) throw new Error(`There is no column '${args.column}'. Columns: ${columns.map((c) => c.name).join(", ")}.`);
     claimOrBusy(context, channel.id, `task:${task.id}`, `The task '${task.title}'`);
@@ -118,7 +145,7 @@ export const tasksSkills: AgentSkill[] = [{
     const tagName = new Map(tags.filter((t) => t.deleted !== true).map((t) => [Number(t.id), String(t.name)]));
     const column = new Map(columns.map((c) => [Number(c.id), { name: decodeEmoji(String(c.name)), done: c.is_done === true }]));
     const line = (r: Record<string, unknown>) => {
-      const where = r.kind === "issue" ? `issue, ${String(r.status ?? "open")}` : (() => {
+      const where = r.kind === "issue" ? `issue, ${statusLabel(String(r.status ?? "triage"))}` : (() => {
         const c = column.get(Number(r.column_id));
         return c ? `${c.name}${c.done ? ", done" : ""}` : "task";
       })();
@@ -128,21 +155,56 @@ export const tasksSkills: AgentSkill[] = [{
     };
     const isFinished = (r: Record<string, unknown>) =>
       r.kind === "issue" ? r.status === "resolved" : column.get(Number(r.column_id))?.done === true;
+    const tested = new Set((await Promise.all(rows.map(async (r) => ((await waitsForTest(context, r)) ? Number(r.id) : 0)))).filter(Boolean));
     const notes = new Map(await Promise.all(boards.map(async (b) => [b.id, await workNote(context, b.id)] as const)));
+    // Tasks assigned to both people are listed once, as a board's note is said once.
+    const listedBefore = new Set<number>();
     const listFor = (id: number, title: string) => {
       // Tasks from before multiple assignees name one person in assignee_id.
       const theirs = new Set(assignees.filter((a) => Number(a.user_id) === id).map((a) => Number(a.task_id)));
-      const all = rows.filter((r) => theirs.has(Number(r.id)) || Number(r.assignee_id) === id);
-      const assigned = wantsFinished(args) ? all : all.filter((r) => !isFinished(r));
-      const skipped = leftOut(all.length - assigned.length);
-      if (!assigned.length) return `Nothing ${skipped ? "unfinished " : ""}is assigned to ${title}.${skipped}`;
+      const every = rows.filter((r) => theirs.has(Number(r.id)) || Number(r.assignee_id) === id);
+      const all = every.filter((r) => !listedBefore.has(Number(r.id)));
+      const shared = every.length - all.length;
+      const assigned = wantsFinished(args) ? all : all.filter((r) => !isFinished(r) && !tested.has(Number(r.id)));
+      for (const r of all) listedBefore.add(Number(r.id));
+      const done = all.filter(isFinished).length;
+      const waiting = all.filter((r) => tested.has(Number(r.id))).length;
+      const skipped = (wantsFinished(args) ? "" : leftOut(done) + (waiting ? `\n(${waiting} waiting for someone to test your work, left out)` : "")) + (shared ? `\n(${shared} more also assigned to you, see above)` : "");
+      if (!assigned.length) return `Nothing ${shared ? "else " : ""}${all.length ? "unfinished " : ""}is assigned to ${title}.${skipped}`;
       return boards.map((b) => {
         const own = assigned.filter((r) => Number(r.channel_id) === b.id);
-        return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}${notes.get(b.id) ?? ""}` : "";
+        return own.length ? `#${channelPath(b)}:\n${own.map(line).join("\n")}${noteOnce(b.id)}` : "";
       }).filter(Boolean).join("\n\n") + skipped;
+    };
+    const noteOnce = (id: number) => {
+      const note = notes.get(id) ?? "";
+      notes.delete(id);
+      return note;
     };
     if (people.length === 1) return listFor(context.bot.id, "you");
     return people.map(({ id, title }) => `Assigned to ${title}:\n${listFor(id, title)}`).join("\n\n");
+  },
+}, {
+  name: "tasks_read",
+  description: "Reads one task or issue (found by its title): its column or status, description and newest comments.",
+  args: { channel: "string", task: "string" },
+  permissions: ["read:tasks"], channelType: "tasks",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "tasks");
+    const { columns, tasks } = await board(context, channel.id);
+    const task = findTask(tasks, String(args.task));
+    if (!task) throw new Error(`There is no task or issue '${args.task}' on #${channel.name}.`);
+    const [row] = await context.read("tasks", "tasks_tasks", { id: task.id });
+    const about = decodeEmoji(String((task.issue ? row?.steps : row?.notes) ?? "")).trim();
+    const comments = (await context.read("tasks", "tasks_comments", { task_id: task.id })).filter((c) => c.deleted !== true)
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    const where = task.issue ? `issue, ${statusLabel(task.status)}` : columns.find((c) => c.id === task.column)?.name ?? "task";
+    const left = comments.length - readComments;
+    return [
+      `${task.title} (${where})`, about,
+      left > 0 ? `(${left} older comments left out)` : "",
+      ...comments.slice(-readComments).map((c) => `${context.member(Number(c.author_id)).displayName}, ${String(c.created_at ?? "").slice(0, 10)}: ${decodeEmoji(String(c.body ?? ""))}`),
+    ].filter(Boolean).join("\n");
   },
 }, {
   name: "tasks_comment",

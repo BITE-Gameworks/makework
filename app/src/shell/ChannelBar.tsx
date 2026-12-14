@@ -21,7 +21,7 @@ import {
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
 import { animateLayoutJumps } from "../ui/layoutJumps";
-import { connectingNote } from "./LoadingView";
+import { loadingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
 import { isServerless, listLoading } from "../core/serverless";
@@ -173,13 +173,14 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
       </div>
 
       <Switch>
-        <Match when={props.workspace.status === "loading"}>
-          <p class="channel-bar-note">{isServerless(props.workspace.id) ? connectingNote : "Loading channels..."}</p>
+        <Match when={props.workspace.status === "loading" && props.workspace.channels.length === 0}>
+          <p class="channel-bar-note">{loadingNote(isServerless(props.workspace.id))}</p>
         </Match>
         <Match when={props.workspace.status === "error"}>
           <p class="channel-bar-note warning">{props.workspace.error}</p>
         </Match>
-        <Match when={props.workspace.status === "ready"}>
+        {/* While loading, the channels as last seen here. */}
+        <Match when={props.workspace.status !== "error"}>
           <div class="channel-list mw-scroll-fade">
             <Show when={starred().length > 0}>
               <Section workspaceId={props.workspace.id} sectionId={starredSection} name="starred" open={!!search()}>

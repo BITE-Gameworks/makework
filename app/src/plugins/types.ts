@@ -128,7 +128,10 @@ export interface ChannelContext {
   // so packages check for it. list() is reactive.
   connectable?: {
     list(): ConnectableChannel[];
-    recent(channelId: number, query: string, limit: number): Promise<SearchHit[]>;
+    recent(channelId: number, query: string, limit: number, part?: string): Promise<SearchHit[]>;
+    // What recent() can be narrowed to (the source's `parts`), null when there is nothing to choose. Newer than
+    // connectable itself, so packages check for it too.
+    parts?(channelId: number): Promise<{ noun: string; plural: string; names: string[] } | null>;
   };
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
@@ -346,7 +349,11 @@ export interface MentionSource {
   // What one of its things is called ("commit").
   noun: string;
   // The newest `limit` of the channel's things that match `query` (all without one), newest first.
-  recent(query: string, limit: number, from: { channelId: number; read: MentionRead }): Promise<LinkResult[]>;
+  // `part`: only those in this one of `parts`.
+  recent(query: string, limit: number, from: { channelId: number; read: MentionRead; part?: string }): Promise<LinkResult[]>;
+  // What its things can be narrowed to, the most used first: `noun` is what one is called, with its plural ("branch",
+  // "branches").
+  parts?: { noun: string; plural: string; list(from: { channelId: number; read: MentionRead }): Promise<string[]> };
   // Tells an agent given work in a connected channel how to do it in this one; `channel` is the name skills take.
   work?(channel: string): string;
 }

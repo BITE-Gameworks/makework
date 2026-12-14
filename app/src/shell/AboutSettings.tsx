@@ -2,14 +2,16 @@ import { For, Show, createResource } from "solid-js";
 import { openFeedback, systemLabel } from "../core/feedback";
 import { member } from "../core/members";
 import { peerVersions } from "../core/presence";
-import { canSelfUpdate, installUpdate, updateAvailable, updateProgress } from "../core/updates";
-import { ProgressBar } from "../ui/UploadList";
+import { canSelfUpdate, installUpdate, setUpdateNotices, updateAvailable, updateNotices, updateProgress } from "../core/updates";
+import UpdateProgress from "./UpdateProgress";
 import { hostOf, userServer, userServerVersion } from "../core/userServer";
 import { appVersion, compareVersions, newerThanMine } from "../core/version";
 import { workspaceList, type WorkspaceData } from "../core/workspaces";
 import { nodePeers } from "../p2p/nodes";
 import { Icon } from "../theme/icons";
 import Skeleton from "../ui/Skeleton";
+import { Checkbox } from "../ui/Checkbox";
+import { desktop } from "../core/desktop";
 
 const namesShown = 5;
 
@@ -65,11 +67,14 @@ export default function AboutSettings() {
         <strong>Version {appVersion}</strong>
         <p class="hint">{systemLabel()}. This is an early version and may have some bugs.</p>
         <Show when={updateAvailable()}>
-          <Show when={updateProgress() === null} fallback={<ProgressBar value={updateProgress()!} label={`Downloading version ${updateAvailable()}`} />}>
+          <Show when={updateProgress() === null} fallback={<UpdateProgress />}>
             <button class="mw-button primary mw-box mw-fade-in" onClick={() => void installUpdate()}>
               <Icon name="download" /> {canSelfUpdate() ? `Update to version ${updateAvailable()}` : `Get version ${updateAvailable()}`}
             </button>
           </Show>
+        </Show>
+        <Show when={desktop?.latestVersion}>
+          <Checkbox label="Tell me when a new version is available" checked={updateNotices()} onChange={setUpdateNotices} />
         </Show>
       </div>
       <div class="account-field">

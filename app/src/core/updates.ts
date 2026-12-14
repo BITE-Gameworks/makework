@@ -3,7 +3,8 @@
 // newest already.
 import { createSignal } from "solid-js";
 import { desktop, desktopError } from "./desktop";
-import { showNotice } from "./notices";
+import { showNotice, showToast } from "./notices";
+import { readJson, writeJson } from "./storage";
 import { userServerOffline } from "./userServer";
 import { appVersion, compareVersions, validVersion } from "./version";
 
@@ -18,9 +19,19 @@ const [selfUpdate, setSelfUpdate] = createSignal(false);
 // Whether "Update" installs it here rather than opening the download page.
 export const canSelfUpdate = selfUpdate;
 
-// The download's progress (0..1) while updating, else null.
-const [progress, setProgress] = createSignal<number | null>(null);
+// Bytes downloaded and the download's size (0 until known) while updating, else null.
+const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
 export const updateProgress = progress;
+
+// Whether a new version is announced on this device; Settings > About shows it either way.
+const noticesKey = "mw.updateNotices";
+const [noticesOn, setNoticesOn] = createSignal(readJson<unknown>(noticesKey, true) !== false);
+export const updateNotices = noticesOn;
+
+export function setUpdateNotices(on: boolean): void {
+  setNoticesOn(on);
+  writeJson(noticesKey, on);
+}
 
 let offered: string | null = null;
 let started = false;
@@ -34,7 +45,7 @@ export async function installUpdate(): Promise<void> {
   const version = available();
   if (!version || progress() !== null) return;
   if (!selfUpdate()) return openDownloadPage();
-  setProgress(0);
+  setProgress({ done: 0, total: 0 });
   const stop = desktop?.onUpdateProgress?.(setProgress);
   try {
     await desktop!.update!(version);
@@ -55,11 +66,18 @@ export async function checkForUpdate(): Promise<void> {
   if (!validVersion(latest) || compareVersions(latest, appVersion) <= 0) return;
   setSelfUpdate(!!(await desktop?.canUpdate?.().catch(() => false)));
   setAvailable(latest);
-  if (offered === latest) return;
+  if (offered === latest || !updateNotices()) return;
   offered = latest;
   showNotice(`MakeWork ${latest} is available`, `You're on version ${appVersion}.`, [
     selfUpdate() ? { label: "Update and restart", run: () => void installUpdate() } : { label: "Download", run: openDownloadPage },
     { label: "Not now", run: () => {} },
+    {
+      label: "Don't ask again",
+      run: () => {
+        setUpdateNotices(false);
+        showToast("You can still update in Settings > About");
+      },
+    },
   ]);
 }
 

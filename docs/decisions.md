@@ -792,3 +792,19 @@ whole, with the place of the mistake, because one taken by half couldn't be save
 picture replaces the pixels of a single plain layer; over several it becomes a new layer and the others are hidden.
 Rejected: keeping the last written text of every file to merge with (a second copy of every channel); splitting an
 edited picture over its layers (a flattened picture doesn't say which layer a pixel belongs to).
+
+## 0078 Workspaces are listed from what was last seen, and open one after another
+
+At the start the app shows each workspace's name, icon and channels as this member last saw them, and opens the
+workspaces in turn, the shown one first. The remembered list is only for display: nothing reads permissions or data from
+it, and channels open once the ledger is loaded. Rejected: showing channels from the ledger's checkpoint before the rest
+is replayed (a channel the member lost access to since then could open, and every view would have to handle data that is
+still changing); opening all workspaces together (they compete for one thread, so the one on screen comes late too).
+
+## 0079 A member shares an AI Node by answering for it
+
+The sharing member's app takes the others' requests over the mesh and passes them to its AI Node, so no address or key
+leaves the device and it works behind any network. Requests are signed, because a relayed message's sender isn't
+proven. Someone with Manage AI authorizes each sharer, because the sharer sees what is asked. Rejected: putting the AI
+Node's address and token in the workspace's settings (every member and node would hold them, and most couldn't reach
+it); trusting any member's share (anyone who joins could read prompts and steer agents).

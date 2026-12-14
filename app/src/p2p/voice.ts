@@ -44,6 +44,9 @@ const reconnectGraceMs = 10_000;
 // A member still served by the node is kept through a lost mesh link or silence, but never longer than this: the node
 // can hold a stream of an app that was killed.
 const ghostAfterMs = 5 * 60_000;
+// A member of our call with no way to hear or be heard (no direct link, not on the node) this long is taken out of it
+// here, though its presence still arrives through others; a direct link puts it back.
+const noLinkMs = 5 * 60_000;
 // A caller that stops viewing a picture keeps getting it this long: each start or stop renegotiates the connection,
 // and a member flipping between channels would do that every time.
 const lingerMs = 10_000;
@@ -80,6 +83,8 @@ type Picture = "screen" | "camera";
 const guestMark = "#";
 const guestKey = (peerId: string, userId: number) => `${peerId}${guestMark}${userId}`;
 const isGuestKey = (peerId: string) => peerId.includes(guestMark);
+// The peer itself, or the one hosting this guest.
+const hostOf = (peerId: string) => (isGuestKey(peerId) ? peerId.slice(0, peerId.indexOf(guestMark)) : peerId);
 // One row of the call diagnostics (voice/Diagnostics.tsx).
 type DiagnosticRow = Record<string, string | number | boolean>;
 
@@ -98,6 +103,9 @@ export class VoiceLink implements MediaLink {
   private seenSent: number | undefined;
   private seenTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly unreachable = new Map<string, number>();
+  // Since when each member of our call has had no link for media, and those taken out for it.
+  private readonly unlinked = new Map<string, number>();
+  private readonly ghosts = new Set<string>();
   private ownText = "";
   private ownRevision = 0;
   // What each peer is currently being sent, and what came from them.
@@ -204,6 +212,7 @@ export class VoiceLink implements MediaLink {
     // when it was lost they never knew whose streams arrived (mesh-test s10). The direct link gets it again.
     this.cleanups.push(mesh.onDirectPeers((peerId) => {
       this.sendPresence(this.own(), peerId);
+      this.unghost(peerId);
       if (this.linked.has(peerId)) return;
       this.linked.add(peerId);
       if (this.together(peerId)) this.note("direct link to {peer} opened", peerId);
@@ -288,6 +297,8 @@ export class VoiceLink implements MediaLink {
       this.micSamples.clear();
       this.missing.clear();
       this.resent.clear();
+      this.unlinked.clear();
+      this.ghosts.clear();
       // A stage gone without saying so must not keep pictures coming.
       if (this.viewing.size > 0) {
         this.viewing.clear();
@@ -595,7 +606,7 @@ export class VoiceLink implements MediaLink {
   private kicked(peerId: string, userId: number, row: Presence["row"]): boolean {
     if (!this.kicks || !row) return false;
     const channel = Number(row.channel_id);
-    const proven = this.sync.userOf(isGuestKey(peerId) ? peerId.slice(0, peerId.indexOf(guestMark)) : peerId);
+    const proven = this.sync.userOf(hostOf(peerId));
     return !!this.kicks.find(userId, channel) || (proven !== null && proven !== userId && !!this.kicks.find(proven, channel));
   }
 
@@ -608,7 +619,7 @@ export class VoiceLink implements MediaLink {
 
   // Whether it routed the call's streams again (the presence changed something).
   private takePresence(peerId: string, presence: Presence): boolean {
-    if (this.kicked(peerId, presence.userId, presence.row)) presence = { ...presence, row: null };
+    if (this.kicked(peerId, presence.userId, presence.row) || this.ghosts.has(hostOf(peerId))) presence = { ...presence, row: null };
     const previous = this.peerUsers.get(peerId);
     this.heard.set(peerId, { at: Date.now(), refreshMs: presence.refreshMs });
     this.metUsers.set(peerId, presence.userId);
@@ -718,6 +729,29 @@ export class VoiceLink implements MediaLink {
     return !(mic && micTrack(mic));
   }
 
+  private expireUnlinked(direct: Set<string>, now: number): void {
+    for (const [peerId, userId] of [...this.peerUsers]) {
+      if (isGuestKey(peerId)) continue;
+      if (direct.has(peerId) || !this.together(peerId) || !this.overMesh(peerId)) {
+        this.unlinked.delete(peerId);
+        continue;
+      }
+      const since = this.unlinked.get(peerId) ?? now;
+      this.unlinked.set(peerId, since);
+      if (now - since < noLinkMs) continue;
+      this.unlinked.delete(peerId);
+      this.ghosts.add(peerId);
+      this.note(`{peer} taken out of the call: no connection for ${noLinkMs / 60_000} min`, peerId, true);
+      this.takePresence(peerId, { userId, row: null });
+    }
+  }
+
+  // Its next refresh shows it in the call again.
+  private unghost(peerId: string): void {
+    this.unlinked.delete(peerId);
+    this.ghosts.delete(peerId);
+  }
+
   private heal(): void {
     const now = Date.now();
     for (const [peer, since] of this.unreachable) {
@@ -736,6 +770,7 @@ export class VoiceLink implements MediaLink {
     this.joinPresenceAt = upcoming;
     // A mic comes only over a direct link (ADR 0019): asking a member without one is no use until it comes.
     const direct = new Set(this.mesh?.directPeers() ?? []);
+    this.expireUnlinked(direct, now);
     for (const peerId of this.peerUsers.keys()) {
       if (isGuestKey(peerId) || !direct.has(peerId) || !this.waitsForMic(peerId)) {
         this.missing.delete(peerId);
@@ -999,6 +1034,7 @@ export class VoiceLink implements MediaLink {
     for (const key of [...this.peerUsers.keys()]) if (key.startsWith(`${peerId}${guestMark}`)) this.forget(key, true);
     this.sentGuests.delete(peerId);
     this.unreachable.delete(peerId);
+    this.unghost(peerId);
     if (this.seenBy.delete(peerId)) this.publishSeen();
     const userId = this.peerUsers.get(peerId);
     if (userId !== undefined) noteActivity("peers lost");

@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, 
 import { account, restoreSession } from "./core/account";
 import { isConversation, messagesHome, openWorkspace, restoreTabs, seedPopoutTab } from "./core/navigation";
 import { isPopout, popoutPlace } from "./core/popout";
-import { onlinePeers, refreshWorkspaceConnections, startServerless, startWorkspace } from "./core/serverless";
+import { onlinePeers, refreshWorkspaceConnections, listServerless, openServerless, startWorkspace } from "./core/serverless";
 import { followMessages, serveViewWindows, startMessages, stopMessages } from "./dm/messages";
 import { startUpdateChecks } from "./core/updates";
 import { setBootStatus } from "./core/ui";
@@ -93,8 +93,9 @@ async function start() {
     keepBuiltInsCurrent();
     void import("./core/ai/aiNode").then(({ keepHostedAiNode }) => keepHostedAiNode());
     setBootStatus("Opening workspaces...");
-    const connected = await startServerless();
-    if (!restoreTabs(connected) && connected[0]) openWorkspace(connected[0]);
+    const joined = await listServerless();
+    if (!restoreTabs(joined) && joined[0]) openWorkspace(joined[0]);
+    await openServerless();
     // Links opened from outside go on top of the restored tabs.
     linksReady();
     // Not waited for: it needs the account's workspace list from the user server.
@@ -105,9 +106,9 @@ async function start() {
     if (networkModeAtStart !== networkModeChanges) await refreshWorkspaceConnections();
     startMessages();
 
-    if (connected.length > 0 && !account()?.offlineMode) {
+    if (joined.length > 0 && !account()?.offlineMode) {
       setBootStatus("Connecting to members...");
-      await membersOnline(connected, 2500);
+      await membersOnline(joined, 2500);
     }
   } finally {
     setBootStatus(null);

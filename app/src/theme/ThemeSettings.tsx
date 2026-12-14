@@ -12,7 +12,7 @@ import { Icon, iconSetList } from "./icons";
 import { iconPack, setIconPack, setSoundPack, soundPack } from "./packs";
 import { playSound, soundPackList } from "./sounds";
 import ColorPicker from "../ui/ColorPicker";
-import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import { iconThemed, setIconThemed } from "../core/appIcon";
 import "./ThemeSettings.css";
 
@@ -76,7 +76,7 @@ export default function ThemeSettings() {
           </Show>
         </div>
         <div class="row">
-          <Switch checked={iconThemed()} onChange={setIconThemed} label="Icon matches theme colors"
+          <Checkbox checked={iconThemed()} onChange={setIconThemed} label="Icon matches theme colors"
             title="The app's icon (taskbar, tab) takes the theme's colors" />
         </div>
         <Show when={error()}>

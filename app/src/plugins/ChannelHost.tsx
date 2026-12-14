@@ -22,7 +22,7 @@ import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
-import { connectableChannels, linkUrl, openLink, recentMentions, searchLinks } from "../core/links";
+import { connectableChannels, linkUrl, mentionParts, openLink, recentMentions, searchLinks } from "../core/links";
 import { mentionLookup } from "../messaging/mentions";
 import { channelAi } from "../core/ai/channel";
 import Markdown from "../markdown/Markdown";
@@ -182,7 +182,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     searchLinks: (query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly),
     connectable: {
       list: () => connectableChannels(props.workspaceId),
-      recent: (channelId, query, limit) => recentMentions(props.workspaceId, channelId, query, limit),
+      recent: (channelId, query, limit, part) => recentMentions(props.workspaceId, channelId, query, limit, part),
+      parts: (channelId) => mentionParts(props.workspaceId, channelId),
     },
     web: (element, options) => mountWeb(element, {
       workspaceId: props.workspaceId, channelId: props.channel.id,

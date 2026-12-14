@@ -341,7 +341,7 @@ export const designGroupSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_set_export",
-  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")} (awebp (animated WebP: smallest and best, prefer it), gif and apng play a layer's animation, or for a rigged frame the rig animation named in animation, else the one play mode plays); scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
+  description: `Marks a layer, group or frame to be exported as a picture file. format: ${exportFormats.join(", ")} (awebp (animated WebP: smallest and best, prefer it), gif and apng play a layer's animation, or for a rigged frame the rig animation named in animation, else the one play mode plays; each named animation keeps its own export); scale 1 is the layer's size, 2 is double. A layer with an export is listed in the channel's exports and can be shown in chat.`,
   args: { channel: "string", layer: "string", format: "string", scale: "number", animation: "string" },
   permissions: ["read:design", "write:design"], channelType: "design",
   async run(context, args) {
@@ -357,8 +357,12 @@ export const designGroupSkills: AgentSkill[] = [{
         animation = a.id;
         played = a.name;
       }
-      const file = n.props.exports.find((e) => e.format === format && e.scale === scale && !e.suffix && (e.animation ?? null) === animation)?.file ?? null;
-      return new Map([[n.id, { props: { ...n.props, exports: [{ scale, format: format as never, suffix: "", file, ...(animation ? { animation } : {}) }] } }]]);
+      // Each rig animation keeps an export of its own, named after it; the layer's plain export is another.
+      const suffix = animation ? `-${played.replace(/[^\p{L}\p{N}_-]+/gu, "-")}` : "";
+      const same = (e: (typeof n.props.exports)[number]) => (e.animation ?? null) === animation;
+      const file = n.props.exports.find((e) => same(e) && e.format === format && e.scale === scale && e.suffix === suffix)?.file ?? null;
+      const others = n.props.exports.filter((e) => !same(e));
+      return new Map([[n.id, { props: { ...n.props, exports: [...others, { scale, format: format as never, suffix, file, ...(animation ? { animation } : {}) }] } }]]);
     });
     return `"${nodes[0].name}" in #${channel.name} will export as ${format.toUpperCase()} at ${scale}x${played ? `, playing "${played}"` : ""}.`;
   },

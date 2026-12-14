@@ -1,10 +1,11 @@
 // The channel a board is connected to, such as the version control channel its work happens in: the button that picks
 // it, and the picker that mentions something from it (a commit).
-import { For, Show, createEffect, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
+import Select from "../../../ui/Select";
 import type { ChannelContext, ConnectableChannel, MenuEntry, SearchHit } from "../../types";
 import type { Run } from "./actions";
 import { connectChannel, createConnection, defaultMentionCount, loadMentionCount, saveMentionCount } from "./data";
@@ -53,9 +54,18 @@ export function MentionPicker(props: {
   const [count, setCount] = createSignal(loadMentionCount());
   createEffect(() => props.open && setQuery(""));
   const noun = () => props.connection.channel()?.noun ?? "commit";
+  const channelId = createMemo(() => props.connection.channel()?.id);
+  // Which branch to look in, "" for all.
+  const [part, setPart] = createSignal("");
+  createEffect(on(channelId, () => setPart(""), { defer: true }));
+  const [parts] = createResource(
+    () => props.open && channelId(),
+    (id) => props.context.connectable!.parts?.(id).catch(() => null) ?? null,
+  );
+  const chosenPart = () => (parts.latest?.names.includes(part()) ? part() : "");
   const [hits] = createResource(
-    () => props.open && props.connection.channel() && { id: props.connection.channel()!.id, query: query(), count: count() },
-    async (ask) => ({ list: await props.context.connectable!.recent(ask.id, ask.query, ask.count) }),
+    () => props.open && props.connection.channel() && { id: props.connection.channel()!.id, query: query(), count: count(), part: chosenPart() || undefined },
+    async (ask) => ({ list: await props.context.connectable!.recent(ask.id, ask.query, ask.count, ask.part) }),
   );
   const list = () => (hits.error ? [] : hits.latest?.list ?? []);
   const pick = (hit: SearchHit) => {
@@ -70,6 +80,12 @@ export function MentionPicker(props: {
             <input type="search" ref={focusWhenShown} value={query()} placeholder={`Search ${noun()}s`} aria-label={`Search ${noun()}s`}
               onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && list()[0] && pick(list()[0])} />
           </label>
+          <Show when={parts.latest}>
+            {(from) => (
+              <Select label={`Look in which ${from().noun}`} value={chosenPart()} onChange={setPart} search={from().names.length > 8}
+                options={[{ value: "", label: `All ${from().plural}` }, ...from().names.map((name) => ({ value: name, label: name }))]} />
+            )}
+          </Show>
           <label class="tasks-mention-count">Last
             <input class="mw-input mw-box" type="number" min="1" max="5000" value={count()} aria-label={`How many of the newest ${noun()}s to look through`}
               onChange={(e) => {

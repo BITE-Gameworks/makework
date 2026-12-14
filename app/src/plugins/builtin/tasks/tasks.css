@@ -85,10 +85,10 @@
   padding: 6px;
 }
 
-/* Top-aligned: the dropdown stays beside the first line of a title that wraps. */
+/* The dropdown grows with a title that wraps. */
 .tasks-add {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 6px;
   padding: 0 6px 6px;
 }
@@ -321,10 +321,6 @@
   font-size: 0.9em;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.tasks-auto-assign input {
-  accent-color: var(--mw-accent);
 }
 
 .tasks-tag-manager {
@@ -608,13 +604,18 @@
 }
 
 .tasks-mention {
-  width: min(36rem, 80vw);
+  width: 100%;
 }
 
 .tasks-mention-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--mw-margin);
+  gap: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.tasks-mention-tools .mw-select {
+  max-width: 14em;
 }
 
 .tasks-mention-count input {
@@ -703,6 +704,14 @@
 .tasks-add .view-input {
   flex: 1;
   min-width: 0;
+}
+
+/* The same height for one line of text in both. */
+.tasks-add .view-input,
+.tasks-add .mw-select-button {
+  padding: 0.3em 0.5em;
+  font: inherit;
+  line-height: 1.5;
 }
 
 /* Issues: one long column. */

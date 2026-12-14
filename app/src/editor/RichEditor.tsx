@@ -2,6 +2,7 @@
 // markdown still works). Toolbar and shortcuts for bold, italic, strike, code, links, lists, quotes and
 // code blocks; "- ", "1. ", "> " and "```" start blocks; # opens the link picker for channels and objects, $ for exports,
 // @ the member picker. The markdown button swaps to a plain text box showing the markdown itself.
+import { contentUrl } from "../core/content";
 import { narrow } from "../core/ui";
 import { For, Show, createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink, searchLinks } from "../core/links";
@@ -24,6 +25,9 @@ export interface EditorApi {
   insertText(text: string): void;
   insertLink(url: string, title?: string): void;
 }
+
+// Markdown of an image stored in the app.
+const storedImage = /!\[[^\]\n]*\]\(mwc:[^\s)]+\)/;
 
 type Format = "bold" | "italic" | "strike" | "code" | "ul" | "ol" | "quote" | "pre";
 
@@ -78,6 +82,7 @@ export default function RichEditor(props: {
 
   const chip = (url: string, label: string, embed = false): HTMLElement => {
     if (url.startsWith("mention:")) return mentionChip(Number(url.slice(8)));
+    if (url.startsWith("mwc:")) return imageChip(url, label);
     const span = document.createElement("span");
     span.className = "mw-link-chip mw-box";
     span.contentEditable = "false";
@@ -113,6 +118,27 @@ export default function RichEditor(props: {
     createRoot((dispose) => {
       chipRoots.add(dispose);
       createRenderEffect(() => (span.textContent = `@${member(props.workspaceId, id).displayName}`));
+    });
+    return span;
+  };
+
+  // An image stored in the app, shown in the text as it will be in the message.
+  const imageChip = (url: string, label: string): HTMLElement => {
+    const span = document.createElement("span");
+    span.className = "mw-editor-image mw-box";
+    span.contentEditable = "false";
+    span.dataset.href = url;
+    span.dataset.embed = "image";
+    span.dataset.label = label;
+    const img = document.createElement("img");
+    img.alt = label;
+    span.append(img);
+    createRoot((dispose) => {
+      chipRoots.add(dispose);
+      createRenderEffect(() => {
+        const src = contentUrl(url);
+        if (src) img.src = src;
+      });
     });
     return span;
   };
@@ -502,6 +528,7 @@ export default function RichEditor(props: {
       setMarkdown,
       insertText: (text) => {
         (markdownMode() ? raw : root).focus();
+        if (!markdownMode() && storedImage.test(text)) return insertMarkdown(text);
         document.execCommand("insertText", false, text);
         changed();
       },
@@ -552,7 +579,7 @@ export default function RichEditor(props: {
           props.onBlur?.(markdown());
         }}
         onContextMenu={(e) => {
-          const link = (e.target as HTMLElement).closest<HTMLElement>("[data-href], a[href]");
+          const link = (e.target as HTMLElement).closest<HTMLElement>("[data-href]:not(.mw-editor-image), a[href]");
           const href = link?.dataset.href ?? link?.getAttribute("href");
           if (!link || !href) return;
           openContextMenu(e, linkMenu(href, [
@@ -565,7 +592,7 @@ export default function RichEditor(props: {
         }}
         onClick={(e) => {
           // Chips are links: Ctrl+click follows them, a plain click just places the caret.
-          const href = (e.target as HTMLElement).closest<HTMLElement>("[data-href]")?.dataset.href;
+          const href = (e.target as HTMLElement).closest<HTMLElement>("[data-href]:not(.mw-editor-image)")?.dataset.href;
           if (href && (e.ctrlKey || e.metaKey)) openLink(href);
         }} />
       <Show when={props.toolbar !== false || props.actions}>

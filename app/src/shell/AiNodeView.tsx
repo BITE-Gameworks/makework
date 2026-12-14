@@ -9,7 +9,7 @@ import { desktop } from "../core/desktop";
 import { userMessage } from "../api/client";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { ProgressBar } from "../ui/UploadList";
-import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import Select from "../ui/Select";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
@@ -187,7 +187,7 @@ function SearchSettings(props: {
             <p class="hint">Some image models download only with a key.</p>
           </Show>
           <Show when={props.fromCivitai}>
-            <Switch label="Adult content" checked={props.adult} onChange={props.onAdult} />
+            <Checkbox label="Adult content" checked={props.adult} onChange={props.onAdult} />
           </Show>
         </div>
       </Collapse>
@@ -531,7 +531,7 @@ export default function AiNodeView(props: { source: AiSource }) {
           <input class="mw-input mw-box" type="number" min="512" step="1024" value={model.context} aria-label="Context length"
             onChange={(e) => void act(() => api.update(model.id, { context: Number(e.currentTarget.value) }))} />
         </label>
-        <Switch label="Start with the AI Node" checked={model.autostart} onChange={(on) => void act(() => api.update(model.id, { autostart: on }))} />
+        <Checkbox label="Start with the AI Node" checked={model.autostart} onChange={(on) => void act(() => api.update(model.id, { autostart: on }))} />
         <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
       </div>
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}

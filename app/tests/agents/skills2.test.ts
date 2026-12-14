@@ -11,7 +11,7 @@ import { docs } from "../../src/system/docs";
 import { files } from "../../src/system/files";
 import { sheets } from "../../src/system/sheets";
 import { tasks } from "../../src/system/tasks";
-import { assignTask } from "../../src/plugins/builtin/tasks/data";
+import { addIssue, assignTask } from "../../src/plugins/builtin/tasks/data";
 import { installAgentSource } from "./source";
 
 installAgentSource();
@@ -114,6 +114,23 @@ describe("assigned tasks", () => {
     expect(await run("tasks_assigned", { finished: "yes" })).toMatch(/- Fix the jump/);
     expect(await run("tasks_list", { channel: "board", finished: "no" })).toMatch(new RegExp(`${String(done.name)} \\(done\\): 1 task, not listed`));
     expect(await run("tasks_list", { channel: "board", finished: "yes" })).toMatch(/- Fix the jump/);
+  });
+
+  it("leaves out issues waiting for a test of the agent's work, until someone answers", async () => {
+    const { api, run } = setup();
+    const tasks = api.plugin("tasks");
+    const { id } = await addIssue(tasks, 4, { title: "Stuck door", severity: "low", steps: "It never opens" });
+    await assignTask(tasks, id, 1, true);
+    await run("tasks_comment", { channel: "board", task: "door", text: "Oiled it.", mention: "" });
+    expect(await run("tasks_move", { channel: "board", task: "door", column: "Needs testing" })).toBe("Set 'Stuck door' to Needs testing.");
+    const [comment] = await tasks.read("tasks_comments");
+    const answer = async (author: number) => tasks.update("tasks_comments", { author_id: author }, { id: Number(comment.id) });
+    await answer(1);
+    expect(await run("tasks_assigned", { finished: "no" })).toMatch(/^Nothing unfinished is assigned to you\.\n\(1 waiting/);
+    await answer(7);
+    expect(await run("tasks_assigned", { finished: "no" })).toMatch(/- Stuck door \(issue, Needs testing\)/);
+    expect(await run("tasks_list", { channel: "board", finished: "no" })).toMatch(/Issues:\n- Stuck door \(Needs testing\)/);
+    expect(await run("tasks_read", { channel: "board", task: "door" })).toMatch(/^Stuck door \(issue, Needs testing\)\nIt never opens\n.+: Oiled it\./);
   });
 
   it("also lists what is assigned to the member the agent works for", async () => {

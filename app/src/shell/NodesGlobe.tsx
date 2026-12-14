@@ -1,6 +1,6 @@
 // A globe with the workspace's nodes and the members who share their location, each joined to the node they use and
 // to the members it is connected to directly.
-// Drag to turn it, scroll to zoom, right or middle drag (or Shift+drag) to move it a little; double click puts it back.
+// Drag to turn it, scroll to zoom, right or middle drag (or Shift+drag) to move it a little; double click puts it back, north up.
 // It turns slowly by itself, easing back up to speed after being left alone, unless motion is reduced or the app saves
 // power (core/power.ts; data dots hold still then too). Connections arc above the surface; while data goes over one,
 // it is dotted and the dots move the way the data goes. The sphere is a map of the land wrapped on it by WebGL
@@ -14,6 +14,7 @@ import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, u
 import { powerSaving } from "../core/power";
 import { createPresence } from "../ui/presence";
 import { groupPlaces, layout, type CrowdBadge, type Spread } from "./globeSpread";
+import { dragTurn, type Rotation } from "./globeTurn";
 import { createGlobeSurface, glColor, loadLandMask, type GlobeSurface, type Rgba } from "./globeSurface";
 
 export interface GlobePoint {
@@ -89,7 +90,9 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
   const cardShown = createPresence(() => card() !== null);
   // The card as last shown, so it keeps its rows while it fades out.
   const lastCard = createMemo<{ id: string; pinned: boolean } | null>((last) => card() ?? last, null);
-  let rotation: [number, number] = [-10, -30];
+  let rotation: Rotation = [-10, -30, 0];
+  // Turning north back up after a double click.
+  let righting = false;
   // `last`: where the pointer was on the canvas at the previous move.
   let dragging: { x: number; y: number; last: [number, number]; pan: [number, number]; panning: boolean } | null = null;
   let pan: [number, number] = [0, 0];
@@ -347,9 +350,15 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
       // Slower when zoomed in, so the surface doesn't race past.
       const speed = (turnSpeed * spin * spin * (3 - 2 * spin)) / zoom;
       // Kept within -180..180 so the number never grows.
-      rotation = [((rotation[0] + (speed * dt) / 1000 + 540) % 360) - 180, rotation[1]];
+      rotation = [((rotation[0] + (speed * dt) / 1000 + 540) % 360) - 180, rotation[1], rotation[2]];
     }
     const ease = Math.min(1, dt / 120);
+    if (righting) {
+      const roll = reduced.matches || Math.abs(rotation[2]) < 0.05 ? 0 : rotation[2] * (1 - ease);
+      rotation = [rotation[0], rotation[1], roll];
+      righting = roll !== 0;
+      dirty = true;
+    }
     const zooming = Math.abs(zoomTarget - zoom) > 1e-3;
     zoom = zooming ? zoom + (zoomTarget - zoom) * ease : zoomTarget;
     // Let go of, the globe springs back to where its edge stays out of view.
@@ -365,7 +374,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
       drawnAt = now;
       draw();
     }
-    if (visible && (turning || dots || zooming || moving || dirty)) {
+    if (visible && (turning || dots || zooming || moving || righting || dirty)) {
       frame = requestAnimationFrame(tick);
       return;
     }
@@ -383,26 +392,13 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
     return [clamp(target[0]), clamp(target[1])];
   };
 
-  // Turns the globe so the surface point under `from` (canvas px) moves to `to`, north kept up. Off the globe, by the
-  // distance moved instead.
+  // Turns the globe by a drag between two places on the canvas.
   const turn = (from: [number, number], to: [number, number]) => {
     const [cx, cy] = projection.translate();
     const radius = projection.scale();
-    const onGlobe = (p: [number, number]) => Math.hypot(p[0] - cx, p[1] - cy) < radius * 0.98;
-    const a = onGlobe(from) ? projection.invert!(from) : null;
-    const b = onGlobe(to) ? projection.invert!(to) : null;
-    let dLon: number;
-    let dLat: number;
-    if (a && b) {
-      dLon = ((b[0] - a[0] + 540) % 360) - 180;
-      dLat = b[1] - a[1];
-    } else {
-      const k = 180 / Math.PI / radius;
-      dLon = (to[0] - from[0]) * k;
-      dLat = -(to[1] - from[1]) * k;
-    }
-    const step = (v: number) => Math.max(-30, Math.min(30, v));
-    rotation = [((rotation[0] + step(dLon) + 540) % 360) - 180, Math.max(-80, Math.min(80, rotation[1] + step(dLat)))];
+    const inView = ([x, y]: [number, number]): [number, number] => [(x - cx) / radius, (cy - y) / radius];
+    rotation = dragTurn(rotation, inView(from), inView(to));
+    righting = false;
   };
 
   onMount(() => {
@@ -464,7 +460,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
     const me = props.points.find((p) => p.self);
     if (!me || faced) return;
     faced = true;
-    rotation = [-me.lon, Math.max(-80, Math.min(80, -me.lat))];
+    rotation = [-me.lon, Math.max(-80, Math.min(80, -me.lat)), 0];
     mark();
   });
   // Shown on the next frame, also when not turning (reduced motion). Drawing at once drew some frames twice.
@@ -584,6 +580,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
           onDblClick={() => {
             zoomTarget = minZoom;
             panTarget = [0, 0];
+            righting = true;
             wake();
           }}
           onPointerLeave={() => {

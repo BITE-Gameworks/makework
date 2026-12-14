@@ -34,8 +34,13 @@
 
 .reset-prompt-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.reset-prompt-actions .mw-button {
+  white-space: nowrap;
 }
 
 /* Plain notices sit above the reset prompts and aren't warnings. */

@@ -23,6 +23,9 @@ import Popover from "../ui/Popover";
 import HelpButton from "../ui/HelpButton";
 import { Switch as Toggle } from "../ui/Switch";
 import { desktop, type NodeHostStatus } from "../core/desktop";
+import { OwnAiNodeRow, SharedAiNodeRows, createAiNodes, type AiNodes } from "./AiNodeRows";
+import { aiEnabled } from "../core/ai/settings";
+import AiBadge from "../ui/AiBadge";
 import NodeFolder, { driveAway } from "./NodeFolder";
 import { createProgressive } from "../ui/progressive";
 import { userMessage } from "../api/client";
@@ -41,6 +44,7 @@ export default function NodesSettings(props: { workspaceId: string }) {
   // Members who use no node and sent no place; the row is hidden while there are none.
   const withoutNode = createMemo(() => withoutPlace(mapAnswers(props.workspaceId), null));
   const byStatus = (status: NodeInfo["status"]) => nodeList(props.workspaceId).filter((n) => n.status === status);
+  const ai = createAiNodes(props.workspaceId);
   const [error, setError] = createSignal("");
   const run = async (action: () => Promise<unknown>) => {
     setError("");
@@ -64,17 +68,23 @@ export default function NodesSettings(props: { workspaceId: string }) {
           <Copies workspaceId={props.workspaceId} run={run} />
           <Calls workspaceId={props.workspaceId} run={run} />
           <Show when={manage()}><LocationStats workspaceId={props.workspaceId} /></Show>
-          <Show when={byStatus("pending").length > 0}>
+          <Show when={byStatus("pending").length + ai.waiting().length > 0}>
             <h3>Waiting for authorization</h3>
             <ul class="workspace-members">
               <For each={byStatus("pending")}>{(node) => <NodeRow workspaceId={props.workspaceId} node={node} run={run} />}</For>
+              <SharedAiNodeRows workspaceId={props.workspaceId} sharers={ai.waiting()} allowed={false} run={run} />
             </ul>
           </Show>
 
           <h3>Authorized</h3>
-          <Show when={byStatus("authorized").length > 0} fallback={<p class="hint">No authorized nodes yet.</p>}>
+          <Show when={byStatus("authorized").length === 0}><p class="hint">No authorized nodes that keep files yet.</p></Show>
+          <Show when={byStatus("authorized").length + ai.own().length + ai.shared().length > 0}>
             <ul class="workspace-members">
               <For each={byStatus("authorized")}>{(node) => <NodeRow workspaceId={props.workspaceId} node={node} run={run} />}</For>
+              <For each={ai.own()}>
+                {(source) => <OwnAiNodeRow workspaceId={props.workspaceId} source={source} allowed={ai.isAllowed(myId(props.workspaceId) ?? -1)} run={run} />}
+              </For>
+              <SharedAiNodeRows workspaceId={props.workspaceId} sharers={ai.shared()} allowed run={run} />
               <Show when={manage() && withoutNode().length > 0}>
                 <li class="node-without-item">
                   <WithoutAPlace workspaceId={props.workspaceId} members={withoutNode()} label="Not connected to a node" />
@@ -95,7 +105,7 @@ export default function NodesSettings(props: { workspaceId: string }) {
 
         <Show when={manage()}>
           <div class="nodes-map">
-            <MemberMap workspaceId={props.workspaceId} />
+            <MemberMap workspaceId={props.workspaceId} ai={ai} />
           </div>
         </Show>
       </div>
@@ -240,7 +250,7 @@ function NodeRow(props: { workspaceId: string; node: NodeInfo; run: (action: () 
       <Avatar user={member(props.workspaceId, props.node.userId)} size={32} />
       <div class="workspace-member-names node-names">
         <span>
-          {props.node.name}
+          {props.node.name}<Show when={aiEnabled() && peer()?.ai}> <AiBadge /></Show>
           <span class="node-dot" classList={{ online: !!peer() }} aria-hidden="true" />
         </span>
         <span class="hint">{state()}</span>
@@ -356,7 +366,7 @@ function WithoutAPlace(props: { workspaceId: string; members: Located[]; label: 
   );
 }
 
-function MemberMap(props: { workspaceId: string }) {
+function MemberMap(props: { workspaceId: string; ai: AiNodes }) {
   const nodes = () => nodeList(props.workspaceId).filter((n) => n.status !== "ignored");
   // Answers come in over the next moments; you are added from this device.
   const [self, setSelf] = createSignal<Located | null>(null);
@@ -390,7 +400,7 @@ function MemberMap(props: { workspaceId: string }) {
   // Kept by member, so the list's and crowd cards' rows stay when answers come in again (each ask makes new objects).
   const [people, setPeople] = createStore<GlobeMember[]>([]);
   createEffect(() => setPeople(reconcile(merged().members, { key: "user" })));
-  const online = () => new Set(nodePeers(props.workspaceId).map((p) => p.user));
+  const online = () => new Map(nodePeers(props.workspaceId).map((p) => [p.user, p]));
   // Members (you too) whose first node it is, sharing their location or not.
   const usersOf = createMemo(() => {
     const users = new Map<number, Set<number>>();
@@ -399,7 +409,8 @@ function MemberMap(props: { workspaceId: string }) {
   });
   const nodeLabel = (n: NodeInfo) => {
     const count = usersOf().get(n.userId)?.size ?? 0;
-    return `${n.name} · ${count} ${count === 1 ? "member" : "members"}`;
+    const ai = aiEnabled() && online().get(n.userId)?.ai ? " · AI" : "";
+    return `${n.name}${ai} · ${count} ${count === 1 ? "member" : "members"}`;
   };
   const points = (): GlobePoint[] => {
     const reached = online();
@@ -409,7 +420,7 @@ function MemberMap(props: { workspaceId: string }) {
       })),
       ...people.map((m) => ({
         key: `member:${m.user}`, lon: m.place.lon, lat: m.place.lat, kind: "member" as const, self: m.self,
-        label: [member(props.workspaceId, m.user).displayName, m.place.country, devicesText(m)].filter(Boolean).join(" · "),
+        label: [member(props.workspaceId, m.user).displayName, props.ai.sharedBy(m.user) ? "AI" : "", m.place.country, devicesText(m)].filter(Boolean).join(" · "),
       })),
     ];
   };
@@ -424,7 +435,7 @@ function MemberMap(props: { workspaceId: string }) {
   const nodeName = (userId: number | null) => nodeList(props.workspaceId).find((n) => n.userId === userId)?.name;
   // The globe's points' keys back to the members they show, for its crowd cards.
   const byKey = createMemo(() => new Map(people.map((m) => [`member:${m.user}`, m])));
-  const card = (card: CrowdCardProps) => <CrowdCard {...card} workspaceId={props.workspaceId} byKey={byKey()} nodeName={nodeName} />;
+  const card = (card: CrowdCardProps) => <CrowdCard {...card} workspaceId={props.workspaceId} byKey={byKey()} nodeName={nodeName} ai={props.ai} />;
   return (
     <>
       <h2>Members</h2>
@@ -440,7 +451,7 @@ function MemberMap(props: { workspaceId: string }) {
             {(m) => (
               <li>
                 <Avatar user={member(props.workspaceId, m.user)} size={20} />
-                <span>{member(props.workspaceId, m.user).displayName}</span>
+                <span>{member(props.workspaceId, m.user).displayName}<Show when={props.ai.sharedBy(m.user)}> <AiBadge /></Show></span>
                 <span class="hint">{memberHint(m, nodeName, true)}</span>
               </li>
             )}
@@ -469,7 +480,7 @@ function memberHint(m: GlobeMember, nodeName: (userId: number | null) => string 
 // The members of a crowd who don't fit on the globe around their place: the place's country (each row's own when the
 // crowd joins places of several), then a row per member; a few while hovered, all of them once clicked.
 function CrowdCard(props: CrowdCardProps & {
-  workspaceId: string; byKey: Map<string, GlobeMember>; nodeName: (userId: number | null) => string | undefined;
+  workspaceId: string; byKey: Map<string, GlobeMember>; nodeName: (userId: number | null) => string | undefined; ai: AiNodes;
 }) {
   // A row per point, which is a member (globeMembers.ts).
   const people = createMemo(() => props.keys.flatMap((key) => props.byKey.get(key) ?? []));
@@ -485,7 +496,7 @@ function CrowdCard(props: CrowdCardProps & {
           {(m) => (
             <li>
               <Avatar user={member(props.workspaceId, m.user)} size={20} />
-              <span>{member(props.workspaceId, m.user).displayName}</span>
+              <span>{member(props.workspaceId, m.user).displayName}<Show when={props.ai.sharedBy(m.user)}> <AiBadge /></Show></span>
               <Show when={hint(m)}><span class="hint">{hint(m)}</span></Show>
             </li>
           )}

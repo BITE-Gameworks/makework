@@ -1006,7 +1006,6 @@
 
 .voice-sensitivity input {
   width: 100%;
-  accent-color: var(--mw-accent);
 }
 
 .voice-sensitivity-value {

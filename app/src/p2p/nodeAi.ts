@@ -21,6 +21,19 @@ export type AiProgressRequest = { id: string };
 export type AiProgressReply = ImageProgress | null;
 export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[] } | { ok: false; error: string };
 
+// A models answer as it arrives from a peer, with only what is well formed.
+export function readModelsReply(reply: unknown): AiModelsReply {
+  const r = reply as Partial<AiModelsReply> | null;
+  const list = <T extends { id: string }>(value: T[] | undefined) => (Array.isArray(value) ? value.filter((m) => typeof m?.id === "string") : []);
+  const images = list(r?.images).filter((m) => typeof m.kind === "string").map((m) => ({ ...m, busy: Number(m.busy) || 0 }));
+  return {
+    models: list(r?.models).map((m) => ({
+      id: m.id, busy: Number(m.busy) || 0, vision: m.vision === true, context: Number(m.context) > 0 ? Number(m.context) : null,
+    })),
+    ...(images.length ? { images } : {}),
+  };
+}
+
 export const aiModelsTimeoutMs = 5_000;
 export const aiStopTimeoutMs = 5_000;
 // A long answer from a slow model can take minutes.

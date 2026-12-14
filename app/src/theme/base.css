@@ -372,6 +372,64 @@ button, a, .mw-input {
   animation: mw-fade-in var(--mw-duration) var(--mw-ease);
 }
 
+/* Checkboxes: a box in the theme's corner style, filled with the accent when ticked. */
+input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 1.15em;
+  min-width: 0;
+  height: 1.15em;
+  margin: 0;
+  border: 1px solid var(--mw-text-disabled);
+  border-radius: min(var(--mw-radius), 0.3em);
+  background: var(--mw-light);
+  vertical-align: -0.2em;
+  cursor: pointer;
+  transition: background-color var(--mw-duration) var(--mw-ease), border-color var(--mw-duration) var(--mw-ease);
+}
+
+input[type="checkbox"]:hover:not(:disabled),
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  border-color: var(--mw-accent);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  background: var(--mw-accent);
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  background: var(--mw-accent-text);
+  clip-path: polygon(8% 52%, 22% 38%, 40% 56%, 78% 16%, 92% 30%, 40% 84%);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--mw-duration) var(--mw-ease), transform var(--mw-duration) var(--mw-ease);
+}
+
+input[type="checkbox"]:indeterminate::before {
+  clip-path: inset(42% 12%);
+}
+
+input[type="checkbox"]:checked::before,
+input[type="checkbox"]:indeterminate::before {
+  opacity: 1;
+  transform: none;
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+:root[data-corners="cut"] input[type="checkbox"] {
+  border-radius: 0;
+}
+
 /* Sliders: a thin track filled with the accent up to the value (--fill, from ui/range.ts) and a thumb in the
    theme's corner style. */
 input[type="range"] {

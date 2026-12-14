@@ -892,7 +892,7 @@
   gap: calc(var(--mw-margin) / 2);
 }
 
-.paint-video-controls input {
+.paint-video-controls input:not([type="checkbox"]) {
   flex: 1;
   min-width: 0;
 }

@@ -13,6 +13,8 @@
 
 .mw-editor-input {
   position: relative;
+  /* An emptied text has no line of its own. */
+  min-height: calc(1lh + 12px);
   max-height: 240px;
   overflow-y: auto;
   padding: 6px 8px;
@@ -107,6 +109,33 @@
 
 .mw-editor-spacer {
   flex: 1;
+}
+
+.host-editor {
+  position: relative;
+}
+
+.mw-editor .host-editor-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: auto;
+  height: auto;
+}
+
+.mw-editor-image {
+  display: inline-block;
+  min-width: 2em;
+  min-height: 1.4em;
+  background: var(--mw-dark);
+  vertical-align: top;
+  user-select: all;
+}
+
+.mw-editor-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 120px;
 }
 
 .mw-link-picker {

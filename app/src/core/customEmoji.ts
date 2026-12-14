@@ -7,7 +7,7 @@ import { contentUrl, markFinished, refHash } from "./content";
 import { discardUpload, prepareUpload, type Upload } from "./files";
 import { isAbort } from "./stream";
 import { startUpload } from "./uploads";
-import { workspaceApi } from "./workspaces";
+import { isConnected, workspaceApi } from "./workspaces";
 
 export interface CustomEmoji {
   id: number;
@@ -48,7 +48,7 @@ async function reload(workspaceId: string): Promise<void> {
 
 // Loads once and subscribes; safe to call from every view that shows the picker.
 export function loadCustomEmoji(workspaceId: string): Promise<void> {
-  if (!workspaceId || rowsByWorkspace[workspaceId] !== undefined) return Promise.resolve();
+  if (!workspaceId || !isConnected(workspaceId) || rowsByWorkspace[workspaceId] !== undefined) return Promise.resolve();
   const running = loading.get(workspaceId);
   if (running) return running;
   const task = (async () => {

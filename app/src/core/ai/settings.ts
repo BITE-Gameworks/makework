@@ -22,6 +22,13 @@ export const aiRoles: { id: AiRole; label: string; hint: string; kind: AiKind }[
   { id: "image", label: "Images", hint: "Making pictures (an image model on an AI Node).", kind: "image" },
 ];
 
+export const isEmbeddingModel = (id: string) => /embed/i.test(id);
+// The chat model to take when nobody picked one: one tuned to follow instructions before the others, null for none.
+export function usualChatModel(models: readonly string[]): string | null {
+  const chat = models.filter((id) => !isEmbeddingModel(id));
+  return chat.find((id) => /instruct|(^|[-_.:/])(it|chat)($|[-_.:/])/i.test(id)) ?? chat[0] ?? null;
+}
+
 // "openai" is any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter, OpenAI itself.
 export type AiSourceKind = "openai" | "anthropic";
 // `aiNode`: an AI Node (docs/ai.md) this device paired with; its key is the pairing token.
@@ -38,6 +45,8 @@ interface DeviceAi {
   workspaces: Record<string, AiChoice>;
   // The desktop app runs an AI Node itself (Settings > AI > Run AI on this computer).
   hostNode?: boolean;
+  // The AI Nodes (source ids) this device shares with each workspace.
+  shared?: Record<string, string[]>;
 }
 
 const storeKey = "mw.ai";
@@ -69,6 +78,13 @@ export const aiChoice = (workspaceId: string): AiChoice => device.workspaces[wor
 
 export function setAiChoice(workspaceId: string, choice: AiChoice): void {
   setDevice("workspaces", workspaceId, choice);
+  save();
+}
+
+export const sharedSourceIds = (workspaceId: string): string[] => device.shared?.[workspaceId] ?? [];
+export function setSourceShared(workspaceId: string, sourceId: string, on: boolean): void {
+  const others = sharedSourceIds(workspaceId).filter((id) => id !== sourceId);
+  setDevice("shared", (all) => ({ ...all, [workspaceId]: on ? [...others, sourceId] : others }));
   save();
 }
 

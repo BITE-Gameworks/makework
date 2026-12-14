@@ -105,7 +105,7 @@ function start() {
 // Vite reloads the page, but the main process and preload only load at start: restart Electron when they change,
 // or the page calls IPC handlers the running main process doesn't have.
 let timer;
-for (const file of ["main.js", "preload.cjs", "files.js", "release.js", "storage.js", "shareAudio.js", "background.js", "mirror.js", "sharedBrowser.js", "adblock.js", "webLookup.js", "mediaSource.js", "windowsShortcut.js", "installed.js", "quitCheck.js"]) {
+for (const file of ["main.js", "preload.cjs", "files.js", "release.js", "storage.js", "shareAudio.js", "background.js", "mirror.js", "sharedBrowser.js", "adblock.js", "webLookup.js", "mediaSource.js", "windowsShortcut.js", "installed.js", "quitCheck.js", "relaunch.js"]) {
   fs.watch(path.join(appDir, "electron", file), () => {
     clearTimeout(timer);
     timer = setTimeout(() => {

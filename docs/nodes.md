@@ -7,6 +7,8 @@ workspace with nodes grows with the number of nodes, not of members (see `archit
 It can also show an invite page per workspace. Code in `app/src/node/`, shared protocol in `app/src/p2p/nodes.ts`, adding a
 node in `app/src/p2p/pair.ts`.
 
+AI Nodes are another program. Workspace settings > Nodes lists them too, with an AI badge (`ai.md`).
+
 ## Install
 
 Get the node for the machine from https://makework.dev/download: `makework-node-linux-x64.tar.gz` (x86_64) or

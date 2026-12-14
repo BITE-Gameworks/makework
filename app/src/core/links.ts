@@ -3,12 +3,12 @@
 // Copied links are web links (https://app.makework.dev/open/...) so other apps make them clickable; opened in a
 // browser they offer the desktop app or the web app (shell/OpenLinkPrompt). Inside MakeWork both forms are the same link.
 import { appLink, copyLink, isLink, linkUrl, parseLink, webLink, webLinkBase, type LinkRef } from "./linkText";
-import { createRoot, createSignal, type Accessor } from "solid-js";
+import { createEffect, createRoot, createSignal, on, type Accessor } from "solid-js";
 import { channelType } from "./channelTypes";
 import { account } from "./account";
 import { assignableMembers, member, memberList, myId } from "./members";
 import { openChannel, openInNewTab } from "./navigation";
-import { findCategory, findChannel, workspaceApi, workspaces, type Channel } from "./workspaces";
+import { findCategory, findChannel, isConnected, workspaceApi, workspaces, type Channel } from "./workspaces";
 import { channelFiles } from "../plugins/channelFiles";
 import { exportProviderFor, linkProviderFor, mentionSourceFor } from "../plugins/registry";
 import type { ConnectableChannel, LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
@@ -74,8 +74,9 @@ export function resolveLink(url: string): Accessor<ResolvedLink | undefined> {
     const load = () => void resolve(url).then(setValue, () => setValue(undefined));
     cache.set(url, value);
     const ref = parseLink(url);
-    const channel = ref && findChannel(ref.workspaceId, ref.channelId);
-    if (ref && channel) {
+    const watch = () => {
+      const channel = ref && findChannel(ref.workspaceId, ref.channelId);
+      if (!ref || !channel || !isConnected(ref.workspaceId)) return;
       const key = `${ref.workspaceId}:${channel.type}`;
       if (!refreshers.has(key)) refreshers.set(key, new Set());
       refreshers.get(key)!.add(load);
@@ -83,8 +84,12 @@ export function resolveLink(url: string): Accessor<ResolvedLink | undefined> {
         watched.add(key);
         workspaceApi(ref.workspaceId).plugin(channel.type).onEvent(() => refreshers.get(key)?.forEach((f) => f()));
       }
-    }
-    load();
+    };
+    // Again once its workspace is open: at the start the workspaces open one after another.
+    createEffect(on(() => (ref ? workspaces.byId[ref.workspaceId]?.status : undefined), () => {
+      watch();
+      load();
+    }));
     return value;
   });
 }
@@ -162,12 +167,21 @@ export function connectableChannels(workspaceId: string): ConnectableChannel[] {
   });
 }
 
-export async function recentMentions(workspaceId: string, channelId: number, query: string, limit: number): Promise<SearchHit[]> {
+export async function mentionParts(workspaceId: string, channelId: number): Promise<{ noun: string; plural: string; names: string[] } | null> {
+  const channel = findChannel(workspaceId, channelId);
+  const parts = channel && mentionSourceFor(channel.type)?.parts;
+  if (!parts) return null;
+  const { api } = linkContext(workspaceId, channel);
+  const names = await parts.list({ channelId, read: (table, where) => api.read(table, where) });
+  return names.length > 1 ? { noun: parts.noun, plural: parts.plural, names } : null;
+}
+
+export async function recentMentions(workspaceId: string, channelId: number, query: string, limit: number, part?: string): Promise<SearchHit[]> {
   const channel = findChannel(workspaceId, channelId);
   const source = channel && mentionSourceFor(channel.type);
   if (!source) return [];
   const { api } = linkContext(workspaceId, channel);
-  const found = await source.recent(query, limit, { channelId, read: (table, where) => api.read(table, where) });
+  const found = await source.recent(query, limit, { channelId, read: (table, where) => api.read(table, where), part });
   return found.map((r) => ({
     ...r, icon: r.icon ?? channelType(channel.type).icon, where: channel.name,
     url: linkUrl({ workspaceId, channelId, target: { kind: r.kind, id: r.id } }),

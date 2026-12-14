@@ -6,7 +6,8 @@ import { knownWorkspaceName, workspaceImage, workspaceList, workspaces, type Wor
 import { closeOverlays, showOverlay, workspacePage } from "../core/ui";
 import { groupMentionsOn, setGroupMentionsOn } from "../core/notifier";
 import { desktop } from "../core/desktop";
-import { isServerless, leaveQuestion, leaveServerless, onlinePeers, peersWithData } from "../core/serverless";
+import { isServerless, leaveQuestion, leaveServerless, onlinePeers, peersWithData, isAsleep } from "../core/serverless";
+import { intervalText, workspaceCheckInterval } from "../core/workspacePriority";
 import { hasUnread, serverMentions } from "../core/sidebar";
 import {
   addToGroup, barEntries, createGroup, dissolveGroup, groupIdOfToken, groupOfWorkspace, groupToken, isGroupOpen, isGroupToken, moveTopLevel,
@@ -162,7 +163,8 @@ export default function WorkspaceBar() {
 
 function workspaceTitle(workspace: WorkspaceData): string {
   const { name, pending } = workspace.info;
-  if (!isServerless(workspace.id)) return name;
+  if (isAsleep(workspace.id)) return `${name}: closed to save memory, checked about every ${intervalText(workspaceCheckInterval(workspace.id))}`;
+  if (!isServerless(workspace.id)) return workspace.status === "loading" ? `${name}: opening` : name;
   const online = onlinePeers(workspace.id);
   if (pending && peersWithData(workspace.id) === 0)
     return `${knownWorkspaceName(workspace.id) ? `${name}: waiting` : "Waiting"} for a member or another of your devices to come online`;
@@ -332,6 +334,7 @@ function WorkspaceButton(props: {
       class="workspace-button mw-box"
       classList={{
         active: active(), unread: !active() && hasUnread(props.workspace.id), nested: !!props.groupId,
+        opening: props.workspace.status === "loading" && !info().pending && !isAsleep(props.workspace.id),
         dragging: draggedItem()?.kind === "workspace" && draggedItem()!.id === props.workspace.id,
       }}
       data-workspace-id={props.workspace.id}

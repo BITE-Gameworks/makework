@@ -11,7 +11,7 @@ export type MakeChip = (url: string, label: string, embed?: boolean) => HTMLElem
 const inlinePattern = new RegExp([
   String.raw`(\x60[^\x60\n]+\x60)`,
   String.raw`(<@\d+>)`,
-  String.raw`(!?\[[^\]\n]*\]\((?:https?:\/\/|mailto:|makework:\/\/)[^\s)]+\))`,
+  String.raw`(!?\[[^\]\n]*\]\((?:https?:\/\/|mailto:|makework:\/\/)[^\s)]+\)|!\[[^\]\n]*\]\(mwc:[^\s)]+\))`,
   String.raw`(\*\*[^*\n]+\*\*|__[^_\n]+__)`,
   String.raw`(~~[^~\n]+~~)`,
   String.raw`(\*[^*\n]+\*|(?<![\w:])_[^_\n]+_(?![\w:]))`,
@@ -34,7 +34,8 @@ export function inlineNodes(text: string, chip: MakeChip): Node[] {
     else if (mention) out.push(chip(`mention:${mention.slice(2, -1)}`, ""));
     else if (link) {
       const [, image, label, href] = /^(!?)\[([^\]]*)\]\(([^)\s]+)\)$/.exec(link)!;
-      if (isLink(href)) out.push(chip(appLink(href), label, image === "!" && parseLink(href)?.target?.kind === "export"));
+      if (href.startsWith("mwc:")) out.push(chip(href, label, true));
+      else if (isLink(href)) out.push(chip(appLink(href), label, image === "!" && parseLink(href)?.target?.kind === "export"));
       else {
         const a = el("a", inlineNodes(label || href, chip));
         a.setAttribute("href", href);
@@ -112,7 +113,7 @@ export function inlineMarkdown(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").replaceAll(" ", " ");
   if (!(node instanceof HTMLElement)) return "";
   if (node.dataset.mention) return `<@${node.dataset.mention}>`;
-  if (node.dataset.href) return `${node.dataset.embed ? "!" : ""}[${(node.textContent ?? "").trim().replace(/[[\]]/g, "")}](${node.dataset.href})`;
+  if (node.dataset.href) return `${node.dataset.embed ? "!" : ""}[${(node.dataset.label ?? node.textContent ?? "").trim().replace(/[[\]]/g, "")}](${node.dataset.href})`;
   const inner = () => [...node.childNodes].map((child, i, all) =>
     // A trailing <br> only keeps an empty line open.
     child.nodeName === "BR" && i === all.length - 1 ? "" : child.nodeName === "BR" ? "\n" : inlineMarkdown(child)).join("");

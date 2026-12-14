@@ -20,7 +20,7 @@ export interface LandMask {
 export type Rgba = [number, number, number, number];
 
 export interface SurfaceView {
-  rotation: [number, number];
+  rotation: [number, number, number];
   // In CSS px on the canvas, like the projection's translate and scale.
   cx: number;
   cy: number;
@@ -46,13 +46,18 @@ const maskHeight = 1024;
 const lineWidth = 0.5;
 
 // Turns a point of the view (toward the viewer, right, up) into the globe's x (lon 0, lat 0), y (lon 90) and z
-// (north). geoOrthographic's `rotate` turns by lambda about the pole, then by phi about the axis to the right; this is
-// that undone. Column-major, for `uniformMatrix3fv`.
-export function viewToGlobe([lambda, phi]: [number, number]): Float32Array {
+// (north). geoOrthographic's `rotate` turns by lambda about the pole, then by phi about the axis to the right, then by
+// gamma about the axis toward the viewer; this is that undone. Column-major, for `uniformMatrix3fv`.
+export function viewToGlobe([lambda, phi, gamma]: [number, number, number]): Float32Array {
   const l = (lambda * Math.PI) / 180;
   const p = (phi * Math.PI) / 180;
-  const [cl, sl, cp, sp] = [Math.cos(l), Math.sin(l), Math.cos(p), Math.sin(p)];
-  return new Float32Array([cl * cp, -sl * cp, -sp, sl, cl, 0, cl * sp, -sl * sp, cp]);
+  const g = (gamma * Math.PI) / 180;
+  const [cl, sl, cp, sp, cg, sg] = [Math.cos(l), Math.sin(l), Math.cos(p), Math.sin(p), Math.cos(g), Math.sin(g)];
+  return new Float32Array([
+    cl * cp, -sl * cp, -sp,
+    sl * cg - cl * sp * sg, cl * cg + sl * sp * sg, -cp * sg,
+    cl * sp * cg + sl * sg, cl * sg - sl * sp * cg, cp * cg,
+  ]);
 }
 
 let mask: Promise<LandMask> | null = null;
