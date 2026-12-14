@@ -808,3 +808,13 @@ leaves the device and it works behind any network. Requests are signed, because 
 proven. Someone with Manage AI authorizes each sharer, because the sharer sees what is asked. Rejected: putting the AI
 Node's address and token in the workspace's settings (every member and node would hold them, and most couldn't reach
 it); trusting any member's share (anyone who joins could read prompts and steer agents).
+
+## 0080 See-through windows use what each system offers, and stay sharp where it offers no blur
+
+Themes with `glass` can show the desktop behind the window, a choice kept per device because a window is made
+transparent or solid for good when it opens. Windows (11 22H2 and later) and macOS blur it through Electron. Electron has
+no blur on Linux, so the desktop shows sharp there, except in X11 windows on KDE, which blurs them when they carry a
+property. Under Wayland that needs XWayland, with its softer scaling and darker HDR, so only a setting written by hand
+turns it on. Rejected: old packages for acrylic windows (unmaintained native code); attaching to the Wayland connection
+(Electron has its own copy of the library); capturing the screen and blurring it in the app (it would capture the window
+itself, needs a permission, and Wayland doesn't tell a window its place).

@@ -32,6 +32,14 @@ export function applyTheme(theme: Theme, root: HTMLElement = document.documentEl
 
   root.dataset.corners = theme.shape.corners;
   root.toggleAttribute("data-outlines", theme.border.outlines === true);
+  root.toggleAttribute("data-brackets", theme.border.brackets === true);
+  root.toggleAttribute("data-glass", theme.glass !== undefined);
+  if (theme.glass) {
+    root.style.setProperty("--mw-glass-opacity", `${theme.glass.opacity * 100}%`);
+    root.style.setProperty("--mw-glass-blur", `${theme.glass.blur}px`);
+  }
+  if (theme.glass?.glow === false) root.style.setProperty("--mw-glass-backdrop", "none");
+  else root.style.removeProperty("--mw-glass-backdrop");
   root.dataset.workspaceBar = theme.layout.serverBar.mode;
   root.dataset.channelBar = theme.layout.channelBar.mode;
   root.style.colorScheme = theme.scheme;

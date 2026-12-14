@@ -1,0 +1,118 @@
+/* Themes with `glass`: translucent panels over a backdrop softly lit in the theme's text color, and blur under what floats.
+   The color variables on the root stay solid: the code editor, canvases and covers over other content need that. Panels
+   swap in the translucent ones for themselves and what is inside them. */
+
+:root[data-glass] {
+  --mw-glass-cover: var(--mw-dark);
+  --mw-glass-light: color-mix(in srgb, var(--mw-light) var(--mw-glass-opacity), transparent);
+  --mw-glass-dark: color-mix(in srgb, var(--mw-dark) var(--mw-glass-opacity), transparent);
+  --mw-glass-darker: color-mix(in srgb, var(--mw-darker) var(--mw-glass-opacity), transparent);
+  --mw-glass-edge: color-mix(in srgb, var(--mw-text) 14%, transparent);
+  --mw-glass-backdrop:
+    radial-gradient(60% 70% at 8% 0%, color-mix(in srgb, var(--mw-text) 20%, transparent), transparent),
+    radial-gradient(55% 65% at 96% 12%, color-mix(in srgb, var(--mw-text) 14%, transparent), transparent),
+    radial-gradient(70% 70% at 78% 100%, color-mix(in srgb, var(--mw-text) 12%, transparent), transparent),
+    radial-gradient(50% 60% at 18% 100%, color-mix(in srgb, var(--mw-text) 9%, transparent), transparent);
+}
+
+/* Pages over the workspace paint the backdrop again, so nothing behind them shows through. */
+:root[data-glass] :is(.shell, .settings-overlay, .viewer-overlay, .preview-app) {
+  background: var(--mw-glass-backdrop), var(--mw-light);
+}
+
+:root[data-glass] :is(
+  .workspace-bar, .channel-bar, .tab-bar, .view-tools,
+  .chat-message, .chat-event, .chat-end,
+  .tasks-column, .friends-row, .start-page-forms
+) {
+  --mw-light: var(--mw-glass-light);
+  --mw-dark: var(--mw-glass-dark);
+  --mw-darker: var(--mw-glass-darker);
+}
+
+/* A transparent desktop window (electron/background.js `seeThrough`): an even tint is all that lies over the desktop, since
+   the backdrop's glow shows as curved bands over a blurred one.
+   The inline background is public/startup.js's. */
+:root[data-glass][data-see-through] {
+  background: transparent !important;
+}
+
+:root[data-glass][data-see-through] body {
+  background: color-mix(in srgb, var(--mw-darker) 45%, transparent);
+}
+
+:root[data-glass][data-see-through] .shell {
+  background: none;
+}
+
+/* Only its own background: the views it can hold have sticky headers and covers. On narrow screens it lies over the
+   view and stays solid. */
+:root[data-glass] .shell:not(.narrow) .side-panel {
+  background: var(--mw-glass-darker);
+}
+
+/* A lit edge where panels meet the backdrop. */
+:root[data-glass] :is(.workspace-bar, .channel-bar, .tasks-column) {
+  box-shadow: inset 0 0 0 1px var(--mw-glass-edge), var(--mw-shadow-panel);
+}
+
+:root[data-glass] :is(.voice-panel, .mw-popover, .mw-dialog) {
+  box-shadow: inset 0 0 0 1px var(--mw-glass-edge), var(--mw-shadow-popup);
+}
+
+/* The blur sits on the dialog's backdrop: that fades in, and a filter inside a fading element has nothing to blur. */
+:root[data-glass] :is(.mw-popover, .mw-dialog-backdrop, .settings-header) {
+  backdrop-filter: blur(var(--mw-glass-blur)) saturate(1.4);
+}
+
+:root[data-glass] .mw-dialog-backdrop {
+  background: color-mix(in srgb, var(--mw-darker) 45%, transparent);
+}
+
+/* Text behind a menu must not compete with the menu's own, however clear the panels are. */
+:root[data-glass] :is(.mw-popover, .mw-dialog) {
+  background: color-mix(in srgb, var(--mw-dark) max(72%, var(--mw-glass-opacity)), transparent);
+}
+
+:root[data-glass] .settings-header {
+  background: transparent;
+}
+
+/* Message buttons lie over the end of the message's text. */
+:root[data-glass] .chat-message-footer.quiet {
+  --mw-dark: var(--mw-glass-cover);
+}
+
+/* Labels over pictures. */
+:root[data-glass] :is(.chat-image-badge, .chat-embed-label) {
+  --mw-darker: color-mix(in srgb, black 70%, transparent);
+}
+
+/* Blur is drawn again whenever something under it changes. */
+:root[data-glass][data-power="saving"] :is(.mw-popover, .mw-dialog-backdrop, .settings-header) {
+  backdrop-filter: none;
+}
+
+:root[data-glass][data-power="saving"] :is(.mw-popover, .mw-dialog) {
+  background: var(--mw-dark);
+}
+
+:root[data-glass][data-power="saving"] .settings-header {
+  background: var(--mw-light);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-glass] {
+    --mw-glass-light: var(--mw-light);
+    --mw-glass-dark: var(--mw-dark);
+    --mw-glass-darker: var(--mw-darker);
+  }
+
+  :root[data-glass] :is(.mw-popover, .mw-dialog) {
+    background: var(--mw-dark);
+  }
+
+  :root[data-glass] .settings-header {
+    background: var(--mw-light);
+  }
+}

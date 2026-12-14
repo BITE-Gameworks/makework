@@ -1,13 +1,16 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Show, createResource, createSignal, type JSX } from "solid-js";
 import { rangeFill } from "../ui/range";
 import { ThemeError } from "./parse";
 import { colorKeys, soundNames, type BarMode, type ColorKey, type Corners, type SoundName, type Theme } from "./schema";
 import {
   deleteUserTheme, duplicateTheme, exportTheme, importTheme, isBuiltIn, saveUserTheme, selectTheme, theme, themes,
 } from "./store";
+import Collapse from "../ui/Collapse";
 import Select from "../ui/Select";
 import ThemePreview from "./ThemePreview";
+import { desktop } from "../core/desktop";
 import { openFile } from "../core/files";
+import { RestartToApply } from "../shell/RestartToApply";
 import { Icon, iconSetList } from "./icons";
 import { iconPack, setIconPack, setSoundPack, soundPack } from "./packs";
 import { playSound, soundPackList } from "./sounds";
@@ -79,6 +82,7 @@ export default function ThemeSettings() {
           <Checkbox checked={iconThemed()} onChange={setIconThemed} label="Icon matches theme colors"
             title="The app's icon (taskbar, tab) takes the theme's colors" />
         </div>
+        <Collapse open={theme().glass !== undefined}><SeeThrough /></Collapse>
         <Show when={error()}>
           <p class="theme-error">{error()}</p>
         </Show>
@@ -89,6 +93,24 @@ export default function ThemeSettings() {
       </section>
       <ThemePreview colorLabels={colorLabels} />
     </div>
+  );
+}
+
+// The desktop behind the window, on this device (electron/background.js).
+function SeeThrough() {
+  const [saved, { mutate }] = createResource(() => desktop?.background?.get() ?? null);
+  const change = async (seeThrough: boolean) => {
+    const next = await desktop?.background?.set({ seeThrough });
+    if (next) mutate(next);
+  };
+  return (
+    <Show when={saved()?.seeThroughAvailable}>
+      <div class="row">
+        <Checkbox checked={saved()!.seeThrough === true} onChange={(on) => void change(on)} label="See the desktop through the window"
+          title="For themes with glass, on this device" />
+      </div>
+      <RestartToApply when={saved()!.seeThroughRestart} />
+    </Show>
   );
 }
 
@@ -184,6 +206,31 @@ function ThemeEditor(props: { theme: Theme; edit: (change: (t: Theme) => void) =
         <input type="checkbox" checked={props.theme.border.outlines === true}
           onChange={(e) => props.edit((t) => (t.border.outlines = e.currentTarget.checked))} />
       </Field>
+      <Field label="Corner brackets on panels">
+        <input type="checkbox" checked={props.theme.border.brackets === true}
+          onChange={(e) => props.edit((t) => (t.border.brackets = e.currentTarget.checked))} />
+      </Field>
+
+      <h3>Glass</h3>
+      <Field label="Translucent panels">
+        <input type="checkbox" checked={props.theme.glass !== undefined}
+          onChange={(e) => props.edit((t) => (t.glass = e.currentTarget.checked ? { opacity: 0.5, blur: 18 } : undefined))} />
+      </Field>
+      <Collapse open={props.theme.glass !== undefined}>
+        <Field label={`Panel opacity ${Math.round((props.theme.glass?.opacity ?? 0.5) * 100)}%`}>
+          <input type="range" min="20" max="100" value={(props.theme.glass?.opacity ?? 0.5) * 100}
+            style={rangeFill((props.theme.glass?.opacity ?? 0.5) * 100, 20, 100)}
+            onInput={(e) => props.edit((t) => { if (t.glass) t.glass.opacity = Number(e.currentTarget.value) / 100; })} />
+        </Field>
+        <Field label={`Blur behind menus ${props.theme.glass?.blur ?? 18}px`}>
+          <input type="range" min="0" max="40" value={props.theme.glass?.blur ?? 18} style={rangeFill(props.theme.glass?.blur ?? 18, 0, 40)}
+            onInput={(e) => props.edit((t) => { if (t.glass) t.glass.blur = Number(e.currentTarget.value); })} />
+        </Field>
+        <Field label="Glow on the background">
+          <input type="checkbox" checked={props.theme.glass?.glow !== false}
+            onChange={(e) => props.edit((t) => { if (t.glass) t.glass.glow = e.currentTarget.checked; })} />
+        </Field>
+      </Collapse>
 
       <h3>Fonts</h3>
       <Field label="Interface font">

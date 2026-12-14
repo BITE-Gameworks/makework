@@ -8,6 +8,8 @@ import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/rajdhani/500.css";
 import "@fontsource/rajdhani/700.css";
 import "./theme/base.css";
+import "./theme/glass.css";
+import "./theme/brackets.css";
 import { initTheme } from "./theme/store";
 import { initAppIcon } from "./core/appIcon";
 import { startCrashReports } from "./core/crashReports";

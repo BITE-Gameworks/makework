@@ -1,0 +1,38 @@
+{
+  "id": "makework-recon",
+  "name": "Recon",
+  "author": "MakeWork",
+  "extends": "makework-dark",
+  "scheme": "dark",
+  "colors": {
+    "accent": "#ffffff",
+    "accentText": "#000000",
+    "text": "#ececec",
+    "textMuted": "#b0b0b0",
+    "textDisabled": "#858585",
+    "border": "#4d4d4d",
+    "link": "#ffffff",
+    "warning": "#dcae55",
+    "success": "#62b53c",
+    "danger": "#e5403a",
+    "light": "#262626",
+    "dark": "#111111",
+    "darker": "#070707"
+  },
+  "border": { "width": 1, "brackets": true },
+  "glass": { "opacity": 0.82, "blur": 12, "glow": false },
+  "shadow": { "panel": "0 0 0 transparent", "popup": "0 10px 30px rgba(0, 0, 0, 0.6)" },
+  "fonts": {
+    "ui": "'Fira Code Variable', ui-monospace, monospace",
+    "heading": "'Fira Code Variable', ui-monospace, monospace",
+    "size": 13
+  },
+  "shape": { "corners": "square", "size": 0 },
+  "layout": {
+    "serverBar": { "width": 56, "mode": "floating" },
+    "channelBar": { "width": 250, "mode": "floating" },
+    "gap": 10,
+    "margin": 14
+  },
+  "icons": { "set": "sharp", "overrides": {} }
+}

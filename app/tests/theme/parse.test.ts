@@ -23,7 +23,7 @@ describe("parseTheme", () => {
   });
 
   it("resolves the built-in themes", () => {
-    expect(builtInThemes.map((t) => t.id)).toEqual(["makework-dark", "makework-light", "makework-oled", "makework-nier", "makework-cyber", "makework-frostfall", "makework-contra"]);
+    expect(builtInThemes.map((t) => t.id)).toEqual(["makework-dark", "makework-light", "makework-oled", "makework-nier", "makework-cyber", "makework-frostfall", "makework-contra", "makework-glass", "makework-dark-glass", "makework-recon"]);
     expect(builtInThemes[2].layout).toEqual({ ...base.layout, gap: 6, margin: 16 });
     expect(builtInThemes[4].shape.corners).toBe("cut");
   });
@@ -43,6 +43,11 @@ describe("parseTheme", () => {
     expect(problems({ icons: { overrides: { mic: "https://x/mic.svg" } } })).toHaveLength(1);
     expect(problems({ sounds: { message: 'data:audio/wav,")' } })).toHaveLength(1);
     expect(problems({ id: "Bad Id" })).toHaveLength(1);
+    expect(problems({ glass: { opacity: 0.5, blur: 900 } })).toHaveLength(1);
+    expect(problems({ glass: { opacity: "1; x", blur: 4 } })).toHaveLength(1);
+    expect(problems({ border: { brackets: "yes" } })).toHaveLength(1);
+    expect(problems({ glass: { opacity: 0.5, blur: 4, glow: "on" } })).toHaveLength(1);
+    expect(problems({ glass: null })).toHaveLength(2);
   });
 
   it("gives issue severities a heat scale for the theme's scheme, unless the theme sets its own", () => {

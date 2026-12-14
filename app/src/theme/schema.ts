@@ -36,7 +36,10 @@ export interface Theme {
   author?: string;
   scheme: "dark" | "light";
   colors: Record<ColorKey, string> & Partial<Record<SeverityKey, string>>;
-  border: { width: number; outlines?: boolean };    // width: px. outlines: grey lines around boxes and panels
+  // width: px. outlines: grey lines around boxes and panels. brackets: accent corners on panels (theme/brackets.css)
+  border: { width: number; outlines?: boolean; brackets?: boolean };
+  // Translucent panels. opacity: 0 to 1. blur: px, under menus and dialogs. glow: soft light on the backdrop (default on)
+  glass?: { opacity: number; blur: number; glow?: boolean };
   shadow: { panel: string; popup: string };
   fonts: { ui: string; heading?: string; code: string; size: number; files: { family: string; url: string }[] };
   shape: { corners: Corners; size: number };    // size: radius or cut length, px

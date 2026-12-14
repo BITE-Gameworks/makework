@@ -5,6 +5,7 @@
 // page leaves its call and tells every member it reaches (src/core/farewell.ts), so they see it leave at once instead
 // of a connection that looks lost. The window hides right away; the quit waits for the page `farewellWaitMs` at most.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, Tray } from "electron";
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -13,8 +14,10 @@ import { installed } from "./installed.js";
 import { createQuitCheck } from "./quitCheck.js";
 
 // `hasBattery`: seen on battery or below full charge once (a laptop), for the "auto" graphics choice. `hostsAi`: the
-// app ran its own AI Node last time, for the "auto" graphics memory choice.
-const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false };
+// app ran its own AI Node last time, for the "auto" graphics memory choice. `seeThrough`: windows are made transparent,
+// so a theme with glass shows the desktop behind them. `blurThroughXWayland`: only set by hand in the file; on KDE under
+// Wayland, see-through windows then run through XWayland, the only way Electron can have the desktop behind them blurred.
+const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false, seeThrough: false, blurThroughXWayland: false };
 const gpuChoices = new Set(["auto", "integrated", "discrete"]);
 const aiGraphicsChoices = new Set(["auto", "normal", "none"]);
 const settingsPath = () => path.join(app.getPath("userData"), "desktop-settings.json");
@@ -48,6 +51,8 @@ function loadSettings() {
   if (!aiGraphicsChoices.has(settings.aiGraphics)) settings.aiGraphics = defaults.aiGraphics;
   settings.hasBattery = settings.hasBattery === true;
   settings.hostsAi = settings.hostsAi === true;
+  settings.seeThrough = settings.seeThrough === true;
+  settings.blurThroughXWayland = settings.blurThroughXWayland === true;
 }
 
 // "none" draws without the graphics card, leaving its memory to models (about 300 MiB at 4K on an NVIDIA card under
@@ -57,6 +62,43 @@ function loadSettings() {
 const aiGraphicsFor = (s) => (s.aiGraphics === "auto" ? (s.hostsAi ? "none" : "normal") : s.aiGraphics);
 let aiGraphicsAtStart = "normal";
 let xwaylandNeeded = false;
+
+// Windows draws what is behind a window from Windows 11 22H2 on. See-through windows need the graphics card.
+const acrylicBuild = 22621;
+const seeThroughAvailable = process.platform !== "win32" || Number(os.release().split(".")[2]) >= acrylicBuild;
+const seeThroughFor = (s) => seeThroughAvailable && s.seeThrough && aiGraphicsFor(s) !== "none";
+let seeThroughAtStart = false;
+let onX11 = false;
+
+// A window is made transparent or solid for good, so a change applies at the next start.
+export function windowsSeeThrough() {
+  return seeThroughAtStart;
+}
+
+// Windows and macOS blur the desktop themselves; `transparent` would cost Windows maximizing and snapping. Electron
+// has no blur on Linux: the desktop shows sharp there, except on KDE's X11 windows (`blurBehind`).
+const seeThroughBackgrounds = {
+  win32: { backgroundMaterial: "acrylic" },
+  darwin: { vibrancy: "under-window", visualEffectState: "active" },
+  linux: { transparent: true },
+};
+
+// KDE blurs what is behind an X11 window that has this property (0: behind all of it). Other desktops ignore it.
+const blurProperty = "_KDE_NET_WM_BLUR_BEHIND_REGION";
+export function blurBehind(win) {
+  if (!seeThroughAtStart || !onX11) return;
+  const id = String(win.getNativeWindowHandle().readUInt32LE());
+  execFile("xprop", ["-id", id, "-f", blurProperty, "32c", "-set", blurProperty, "0"], (e) => {
+    if (e) console.warn("The desktop behind the window is not blurred:", e.message);
+  });
+}
+
+export function windowBackground() {
+  return seeThroughAtStart
+    ? { ...seeThroughBackgrounds[process.platform], backgroundColor: "#00000000" }
+    : { backgroundColor: "#08071d" };
+}
+
 const onWayland = () => process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
 
 // The graphics card a choice draws with: "integrated" (the low-power one, on computers with two), "discrete", or
@@ -80,6 +122,12 @@ export function applyGpuChoice(commandLine) {
     if (gpuAtStart === "discrete") commandLine.appendSwitch("force_high_performance_gpu");
   }
   aiGraphicsAtStart = aiGraphicsFor(settings);
+  seeThroughAtStart = seeThroughFor(settings);
+  onX11 = process.platform === "linux" && (!onWayland() || commandLine.getSwitchValue("ozone-platform") === "x11");
+  if (seeThroughAtStart && settings.blurThroughXWayland && !onX11 && process.env.DISPLAY) {
+    xwaylandNeeded = true;
+    return;
+  }
   if (aiGraphicsAtStart !== "none") return;
   if (onWayland() && commandLine.getSwitchValue("ozone-platform") !== "x11") {
     // No XWayland to start again through: keep the card rather than not start at all.
@@ -297,16 +345,18 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
 
   setUpPowerSource();
 
-  // `gpuRestart`, `aiGraphicsRestart`: a choice as saved now would draw differently than this run does.
+  // `gpuRestart`, `aiGraphicsRestart`, `seeThroughRestart`: a choice as saved now would draw differently than this run does.
   const current = () => ({
     ...settings, startupAvailable: startupAvailable(), gpuRestart: gpuFor(settings) !== gpuAtStart,
     aiGraphicsRestart: aiGraphicsFor(settings) !== aiGraphicsAtStart,
+    seeThroughAvailable, seeThroughRestart: seeThroughFor(settings) !== seeThroughAtStart,
   });
   ipcMain.handle("background:get", current);
   ipcMain.handle("background:set", async (_event, changes) => {
     if (typeof changes?.closeToTray === "boolean") settings.closeToTray = changes.closeToTray;
     if (gpuChoices.has(changes?.gpu)) settings.gpu = changes.gpu;
     if (aiGraphicsChoices.has(changes?.aiGraphics)) settings.aiGraphics = changes.aiGraphics;
+    if (typeof changes?.seeThrough === "boolean") settings.seeThrough = changes.seeThrough;
     if (typeof changes?.launchAtStartup === "boolean" && startupAvailable()) {
       await applyStartup(changes.launchAtStartup);
       settings.launchAtStartup = changes.launchAtStartup;

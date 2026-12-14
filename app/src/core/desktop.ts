@@ -43,6 +43,8 @@ export interface DesktopBridge {
   platform: string;
   // Not an installed app (core/devBuild.ts).
   dev?: boolean;
+  // This window is transparent (theme/glass.css). Undefined in older desktop builds.
+  seeThrough?: boolean;
   // The version on the download page; null when it can't be told.
   latestVersion?(): Promise<unknown>;
   // Whether this copy can install an update itself (electron/update.js); `update` downloads the version the download
@@ -115,7 +117,7 @@ export interface DesktopBridge {
   // Closing to the tray, starting with the computer (installed builds only: `startupAvailable`) and the graphics card.
   background?: {
     get(): Promise<BackgroundSettings>;
-    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics">>): Promise<BackgroundSettings>;
+    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics" | "seeThrough">>): Promise<BackgroundSettings>;
   };
   // Whether the computer runs on battery, from the system's power source (core/power.ts). `noteBattery`: the page saw
   // a battery (below full charge), for the "auto" graphics choice. Undefined in older desktop builds.
@@ -488,6 +490,11 @@ export interface BackgroundSettings {
   // as saved needs a restart. Missing in older desktop builds.
   aiGraphics?: AiGraphicsChoice;
   aiGraphicsRestart?: boolean;
+  // Transparent windows, for themes with glass; whether this system can, and whether the choice as saved needs a
+  // restart. Missing in older desktop builds.
+  seeThrough?: boolean;
+  seeThroughAvailable?: boolean;
+  seeThroughRestart?: boolean;
 }
 
 export type AiGraphicsChoice = "auto" | "normal" | "none";
