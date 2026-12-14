@@ -1,4 +1,4 @@
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createComputed, createSignal, on } from "solid-js";
 import { relativeTime } from "../../../core/time";
 import { emojiFor } from "../../../markdown/emoji";
 import HostMarkdown from "../../HostMarkdown";
@@ -59,6 +59,8 @@ export default function IssueList(props: {
   context: ChannelContext;
   board: Board;
   shown: (task: Task) => boolean;
+  // Changes with what `shown` goes by.
+  filterKey: string;
   openTask: number | null;
   viewersOf: (taskId: number) => ReturnType<ChannelContext["users"]["get"]>[];
   actions: TaskActions;
@@ -97,6 +99,10 @@ export default function IssueList(props: {
         return b.id - a.id;
       });
   };
+  let scroller: HTMLUListElement | undefined;
+  // Another filter or order starts at the top. Runs before the cards change, while the list can still scroll: a list
+  // that got too short to scroll could stay where it was, with its first cards out of reach.
+  createComputed(on([() => props.filterKey, statusFilter, rules], () => scroller?.scrollTo({ top: 0, behavior: "instant" }), { defer: true }));
   const list = createProgressive(sorted, { from: "start", first: 60 });
   return (
     <div class="issues">
@@ -156,7 +162,7 @@ export default function IssueList(props: {
         <NewIssueForm context={props.context} run={props.run} onCancel={() => setAdding(false)}
           onAdd={async (issue) => { if (await props.onAdd(issue)) setAdding(false); }} />
       </Dialog>
-      <ul class="issues-list mw-scroll-fade">
+      <ul ref={scroller} class="issues-list mw-scroll-fade">
         <For each={list.shown()}>
           {(issue) => (
             <IssueCard context={props.context} board={props.board} issue={issue} selected={props.openTask === issue.id}

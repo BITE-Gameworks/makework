@@ -2,7 +2,7 @@
 import { For, Match, Show, Switch as Choose, createEffect, createSignal, type JSX } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import FontField from "../canvas/FontField";
 import { ColorField, NumberField, Section } from "../design/fields";
 import type { GradientKind } from "./gradient";
@@ -88,7 +88,7 @@ export function ToolSection(props: { hooks: ToolHooks }) {
           <Match when={tool() === "fill"}><FillOptions /></Match>
           <Match when={tool() === "picker"}>
             <Select<number> label="How much to pick from" value={toolSettings.picker.around} options={pickerSizes} onChange={(around) => set(() => setToolSettings("picker", { around }))} />
-            <Switch label="All layers" title="The color as seen, not just this layer's" checked={toolSettings.picker.sampleAll} onChange={(sampleAll) => set(() => setToolSettings("picker", { sampleAll }))} />
+            <Checkbox label="All layers" title="The color as seen, not just this layer's" checked={toolSettings.picker.sampleAll} onChange={(sampleAll) => set(() => setToolSettings("picker", { sampleAll }))} />
             <Hint>Click to pick a color. Alt-click picks with the brush too.</Hint>
           </Match>
           <Match when={tool() === "select" || tool() === "lasso" || tool() === "wand"}><SelectOptions selection={props.hooks.selection} /></Match>
@@ -129,10 +129,10 @@ function ShapeOptions(props: { move: ToolHooks["move"] }) {
   const line = () => toolSettings.tool === "line";
   return <>
     <Show when={!line()}>
-      <Switch label="Filled" checked={s().fill} onChange={(fill) => change({ fill, outline: s().outline || !fill })} />
-      <Switch label="Outlined" checked={s().outline} onChange={(outline) => change({ outline, fill: s().fill || !outline })} />
+      <Checkbox label="Filled" checked={s().fill} onChange={(fill) => change({ fill, outline: s().outline || !fill })} />
+      <Checkbox label="Outlined" checked={s().outline} onChange={(outline) => change({ outline, fill: s().fill || !outline })} />
       <Show when={s().fill && s().outline}>
-        <Switch label="Outline in the second color" checked={s().twoColors} onChange={(twoColors) => change({ twoColors })} />
+        <Checkbox label="Outline in the second color" checked={s().twoColors} onChange={(twoColors) => change({ twoColors })} />
       </Show>
     </Show>
     <Show when={line() || s().outline}>
@@ -142,7 +142,7 @@ function ShapeOptions(props: { move: ToolHooks["move"] }) {
       <SliderField label="Corners" title="How round the corners are, in pixels" value={s().corners} min={0} max={500} suffix="px" curved onChange={(corners) => change({ corners })} />
     </Show>
     <Opacity value={s().opacity} onChange={(opacity) => change({ opacity })} />
-    <Switch label="Keep editable" title="Each shape gets its own layer and can still be moved, resized and changed. Off: it is painted on the layer in use." checked={s().editable} onChange={(editable) => change({ editable })} />
+    <Checkbox label="Keep editable" title="Each shape gets its own layer and can still be moved, resized and changed. Off: it is painted on the layer in use." checked={s().editable} onChange={(editable) => change({ editable })} />
     <Show when={props.move.place}><PlaceFields move={props.move} /></Show>
     <Hint>{line() ? "Shift: straight and diagonal lines." : "Shift: the same width and height."}</Hint>
   </>;
@@ -158,8 +158,8 @@ function FillOptions() {
     <Tolerance value={toolSettings.fill.tolerance} onChange={(tolerance) => change({ tolerance })} />
     <SliderField label="Grow" title="Fill this many pixels further, to reach under soft lines" value={toolSettings.fill.grow} min={0} max={20} suffix="px" onChange={(grow) => change({ grow })} />
     <Opacity value={toolSettings.fill.opacity} onChange={(opacity) => change({ opacity })} />
-    <Switch label="Touching only" title="Fill only the area around the click, not every pixel of that color" checked={toolSettings.fill.contiguous} onChange={(contiguous) => change({ contiguous })} />
-    <Switch label="All layers" title="Find the area in the whole picture, not just this layer" checked={toolSettings.fill.sampleAll} onChange={(sampleAll) => change({ sampleAll })} />
+    <Checkbox label="Touching only" title="Fill only the area around the click, not every pixel of that color" checked={toolSettings.fill.contiguous} onChange={(contiguous) => change({ contiguous })} />
+    <Checkbox label="All layers" title="Find the area in the whole picture, not just this layer" checked={toolSettings.fill.sampleAll} onChange={(sampleAll) => change({ sampleAll })} />
   </>;
 }
 
@@ -168,9 +168,9 @@ function GradientOptions(props: { pixelArt: boolean }) {
   return <>
     <Select label="Gradient" value={toolSettings.gradient.kind} options={gradientKinds} onChange={(kind) => change({ kind })} />
     <Opacity value={toolSettings.gradient.opacity} onChange={(opacity) => change({ opacity })} />
-    <Switch label="Fade out" title="To nothing instead of the second color" checked={toolSettings.gradient.clear} onChange={(clear) => change({ clear })} />
+    <Checkbox label="Fade out" title="To nothing instead of the second color" checked={toolSettings.gradient.clear} onChange={(clear) => change({ clear })} />
     <Show when={props.pixelArt}>
-      <Switch label="Dither" title="Only the two colors, in a pattern of pixels" checked={toolSettings.gradient.dither} onChange={(dither) => change({ dither })} />
+      <Checkbox label="Dither" title="Only the two colors, in a pattern of pixels" checked={toolSettings.gradient.dither} onChange={(dither) => change({ dither })} />
     </Show>
     <Hint>Drag from the first color to the second. X swaps them.</Hint>
   </>;
@@ -184,8 +184,8 @@ function SelectOptions(props: { selection: ToolHooks["selection"] }) {
     <Select label="What a new selection does" value={toolSettings.select.mode} options={selectModes} onChange={(mode) => set(() => setToolSettings("select", { mode }))} />
     <Show when={tool() === "wand"}>
       <Tolerance value={toolSettings.wand.tolerance} onChange={(tolerance) => wand({ tolerance })} />
-      <Switch label="Touching only" title="Select only the area around the click, not every pixel of that color" checked={toolSettings.wand.contiguous} onChange={(contiguous) => wand({ contiguous })} />
-      <Switch label="All layers" title="Find the color in the whole picture, not just this layer" checked={toolSettings.wand.sampleAll} onChange={(sampleAll) => wand({ sampleAll })} />
+      <Checkbox label="Touching only" title="Select only the area around the click, not every pixel of that color" checked={toolSettings.wand.contiguous} onChange={(contiguous) => wand({ contiguous })} />
+      <Checkbox label="All layers" title="Find the color in the whole picture, not just this layer" checked={toolSettings.wand.sampleAll} onChange={(sampleAll) => wand({ sampleAll })} />
     </Show>
     <SliderField label="Feather" title="How many pixels the selection's edge fades over" value={toolSettings.select.feather} min={0} max={250} suffix="px" curved
       onChange={(feather) => {
@@ -246,7 +246,7 @@ function PlaceFields(props: { move: ToolHooks["move"] }) {
         <NumberField label="H" title="Height in pixels" value={p().h} min={1} decimals={0} onCommit={(h) => resize(together() ? (p().w * h) / Math.max(1, p().h) : p().w, h)} />
       </Show>
     </div>
-    <Show when={!isText()}><Switch label="Keep the ratio" checked={together()} onChange={setTogether} /></Show>
+    <Show when={!isText()}><Checkbox label="Keep the ratio" checked={together()} onChange={setTogether} /></Show>
     <SliderField label="Angle" title="Turned by this many degrees" value={Math.round((((p().angle * degrees + 180) % 360) + 360) % 360 - 180)} min={-180} max={180} suffix="°"
       onChange={(v) => props.move.change({ angle: v / degrees })} />
     <div class="paint-tool-row">
@@ -282,13 +282,13 @@ function RetouchOptions(props: { ready: boolean }) {
     </Show>
     <Show when={tool() === "dodge" || tool() === "burn"}>
       <Select label="Change mostly" value={toolSettings.tone.range} options={[...toneRanges]} onChange={(range) => set(() => setToolSettings("tone", { range }))} />
-      <Switch label="Keep the colors" title="Changes only how light they are. Off: lightened colors wash out and darkened ones get stronger." checked={toolSettings.tone.keepColor}
+      <Checkbox label="Keep the colors" title="Changes only how light they are. Off: lightened colors wash out and darkened ones get stronger." checked={toolSettings.tone.keepColor}
         onChange={(keepColor) => set(() => setToolSettings("tone", { keepColor }))} />
       <Hint>{tool() === "dodge" ? "Lightens where you paint, more with each pass. Hold Alt to darken." : "Darkens where you paint, more with each pass. Hold Alt to lighten."}</Hint>
     </Show>
     <Show when={copies()}>
-      <Switch label="All layers" title="Copy from the whole picture, not just this layer" checked={toolSettings.cloneAll} onChange={(on) => set(() => setToolSettings("cloneAll", on))} />
-      <Switch label="Keep the distance" title="The next stroke goes on from beside the brush, for painting one area in several strokes. Off: every stroke starts at the point you picked."
+      <Checkbox label="All layers" title="Copy from the whole picture, not just this layer" checked={toolSettings.cloneAll} onChange={(on) => set(() => setToolSettings("cloneAll", on))} />
+      <Checkbox label="Keep the distance" title="The next stroke goes on from beside the brush, for painting one area in several strokes. Off: every stroke starts at the point you picked."
         checked={toolSettings.cloneFollows} onChange={(on) => set(() => setToolSettings("cloneFollows", on))} />
       <Hint>
         {props.ready ? "Paint to copy from the cross. Alt-click somewhere else to move it." : "Alt-click where to copy from, then paint."}
@@ -304,7 +304,7 @@ function MaskOptions(props: { mask: ToolHooks["mask"] }) {
     <Select label="How to mask" value={toolSettings.mask.mode} options={maskModes} onChange={(mode) => change({ mode })} />
     <Show when={toolSettings.mask.mode === "paint"}>
       <SliderField label="Size" title="Mask brush size in pixels ([ and ], or hold F and move)" value={toolSettings.mask.size} min={1} max={maxBrush} suffix="px" curved onChange={(size) => change({ size })} />
-      <Switch label="Erase" title="Take parts away from the mask (or hold Alt)" checked={toolSettings.mask.erase} onChange={(erase) => change({ erase })} />
+      <Checkbox label="Erase" title="Take parts away from the mask (or hold Alt)" checked={toolSettings.mask.erase} onChange={(erase) => change({ erase })} />
     </Show>
     <button class="mw-button mw-box" disabled={!props.mask.any} onClick={() => props.mask.clear()}>Clear mask</button>
     <Show when={props.mask.busy} fallback={<Hint>
@@ -328,7 +328,7 @@ export function SymmetrySection() {
         <Select label="Symmetry" value={s().mode} options={symmetryModes} onChange={(mode) => setSymmetry({ mode })} />
         <Show when={s().mode === "radial"}>
           <SliderField label="Copies" title="How many times a stroke is painted around the center" value={s().count} min={2} max={64} onChange={(count) => setSymmetry({ count })} />
-          <Switch label="Mirrored" title="Each copy mirrored too, like a kaleidoscope" checked={s().mirror} onChange={(mirror) => setSymmetry({ mirror })} />
+          <Checkbox label="Mirrored" title="Each copy mirrored too, like a kaleidoscope" checked={s().mirror} onChange={(mirror) => setSymmetry({ mirror })} />
         </Show>
         <Show when={s().x !== 0.5 || s().y !== 0.5}>
           <button class="mw-button mw-box" onClick={() => setSymmetry({ x: 0.5, y: 0.5 })}>Back to the middle</button>
@@ -357,7 +357,7 @@ function TextOptions(props: { hooks: ToolHooks["text"]; move: ToolHooks["move"];
       )}</For>
     </div>
     <Show when={s().underline || s().strike}>
-      <Switch label="A line for each word" title="Off: one line from the first word to the last" checked={s().lineWords} onChange={(lineWords) => setText({ lineWords })} />
+      <Checkbox label="A line for each word" title="Off: one line from the first word to the last" checked={s().lineWords} onChange={(lineWords) => setText({ lineWords })} />
     </Show>
     <SliderField label="Size" title="Text size in pixels" value={s().size} min={4} max={1000} suffix="px" curved onChange={(size) => setText({ size })} />
     <Opacity value={s().opacity} onChange={(opacity) => setText({ opacity })} />
@@ -365,7 +365,7 @@ function TextOptions(props: { hooks: ToolHooks["text"]; move: ToolHooks["move"];
       <NumberField label="Line" title="Line height, times the size" value={s().lineHeight} min={0.5} max={4} step={0.05} onPreview={(lineHeight) => setText({ lineHeight })} onCommit={(lineHeight) => setText({ lineHeight })} />
       <NumberField label="Letters" title="Space between letters (% of the size)" value={s().spacing} min={-0.2} max={2} scale={100} decimals={0} suffix="%" onPreview={(spacing) => setText({ spacing })} onCommit={(spacing) => setText({ spacing })} />
     </div>
-    <Switch label="Keep editable" title="Each text gets its own layer and can still be typed in, moved and changed. Off: it is painted on the layer in use." checked={s().editable} onChange={(editable) => setText({ editable })} />
+    <Checkbox label="Keep editable" title="Each text gets its own layer and can still be typed in, moved and changed. Off: it is painted on the layer in use." checked={s().editable} onChange={(editable) => setText({ editable })} />
     <Show when={props.hooks.typing}>
       <Finish apply="Done" title="Ctrl + Enter, or a click outside the text" onApply={() => props.hooks.done()} onCancel={() => props.hooks.cancel()} />
     </Show>

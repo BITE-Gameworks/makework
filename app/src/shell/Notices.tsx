@@ -1,6 +1,8 @@
 import { For, Show } from "solid-js";
 import { dismissNotice, dismissToast, notices, toasts } from "../core/notices";
+import { updateAvailable, updateProgress } from "../core/updates";
 import { Icon } from "../theme/icons";
+import UpdateProgress from "./UpdateProgress";
 import "./ResetPrompt.css";
 
 // Shares the corner (and look) with the password reset prompts.
@@ -8,6 +10,12 @@ export default function Notices() {
   return (
     <>
     <div class="reset-prompts notices">
+      <Show when={updateProgress()}>
+        <div class="reset-prompt notice mw-box mw-fade-in">
+          <p class="reset-prompt-title"><Icon name="download" /> <span class="notice-title">Updating to MakeWork {updateAvailable()}</span></p>
+          <UpdateProgress />
+        </div>
+      </Show>
       <For each={notices()}>
         {(notice) => (
           <div class="reset-prompt notice mw-box mw-fade-in" role="status">

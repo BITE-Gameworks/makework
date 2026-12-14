@@ -76,7 +76,6 @@
 
 .role-check input {
   margin-top: 0.2em;
-  accent-color: var(--mw-accent);
 }
 
 .role-check.disabled {
@@ -668,6 +667,25 @@
   background: var(--mw-success);
 }
 
+/* The name as wide as it needs, the facts in the rest, and the gear at the top right. */
+.own-ai-node .node-names {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.own-ai-node .node-facts {
+  flex: 1 1 12em;
+  margin-left: var(--mw-margin);
+}
+
+.own-ai-node-settings {
+  align-self: flex-start;
+}
+
+.node-row > .ai-node-open {
+  margin: calc(var(--mw-margin) / 2) 0 2px;
+}
+
 .node-facts {
   display: flex;
   flex-direction: column;
@@ -1117,6 +1135,26 @@
 
 .history-more {
   margin-top: var(--mw-margin);
+}
+
+.workspace-priority {
+  width: 280px;
+  max-width: 100%;
+}
+
+.workspace-priority input[type="range"] {
+  display: block;
+  width: 100%;
+}
+
+.workspace-priority-stops {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mw-text-disabled);
+}
+
+.workspace-priority-stops .active {
+  color: var(--mw-text);
 }
 
 .workspace-leave {

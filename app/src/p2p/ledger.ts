@@ -6,6 +6,7 @@
 // age; a durable copy is written every 2,048 commits while idle and on close). Late commits arriving within
 // `coalesceMs` replay once: replaying the whole log each time cost about 105 ms per late commit at 3,000 commits and
 // held chat messages back by seconds (mesh-test NODES-REPORT.md, F1).
+import { createSlices } from "../core/breathe";
 import type { ApiValue, ServerEvent } from "../api/types";
 import { MockBackend, type Services } from "../system/backend";
 import { MockPluginData, convertValues, notOwned, requireWhere, type PluginStore, type JsonRow, type MockManifest, type Values } from "../system/data";
@@ -256,15 +257,15 @@ export class Ledger {
     }
     this.seq = Math.max(-1, ...this.commits.filter((c) => c.replica === this.signer.replica).map((c) => c.seq)) + 1;
     if (checkpoint) beforeCheckpoint?.(checkpoint);
-    if (checkpoint && this.restoreCheckpoint(checkpoint)) {
+    if (checkpoint && await this.restoreCheckpoint(checkpoint)) {
       this.persistedCheckpointIndex = checkpoint.index;
-      this.replay(checkpoint.index);
+      await this.replayInSlices(checkpoint.index);
     } else {
       if (checkpoint) {
         console.warn("Workspace checkpoint is invalid; replaying the complete history.");
         await this.store.deleteCheckpoint?.(this.workspaceId);
       }
-      this.replay();
+      await this.replayInSlices(0);
     }
   }
 
@@ -711,6 +712,34 @@ export class Ledger {
   // Replays the log from `start` (its place changed: a commit landed there), beginning at the closest checkpoint at
   // or before it. Only rows the replayed commits touch can differ, so only those are compared for the events.
   private replay(start = 0, notify = false, retryFullHistory = true) {
+    const { before, from, previousRejected } = this.startReplay(start);
+    if (this.replaySnapshots(from, retryFullHistory)) {
+      this.clashes = [];
+      this.replay(0, notify, false);
+      return;
+    }
+    this.finishReplay(before, from);
+    if (notify) this.publishHistoryNotices(previousRejected, start);
+    this.slimOld();
+  }
+
+  // The replay of `load`, giving way to the page between slices: nothing else uses the ledger until it is loaded.
+  // Snapshots are rare and reorder what comes before them, so a log with one to replay goes in one piece.
+  private async replayInSlices(start: number): Promise<void> {
+    if (this.commits.slice(start).some((commit) => commit.snapshot)) return this.replay(start);
+    const { before, from } = this.startReplay(start);
+    const slices = createSlices();
+    for (let i = from; i < this.commits.length; i++) {
+      this.applyCommit(this.commits[i], new Map(), i);
+      this.checkpoint(i + 1);
+      if (slices.due()) await slices.rest();
+    }
+    this.finishReplay(before, from);
+    this.slimOld();
+  }
+
+  // Puts the tables back to the closest checkpoint at or before `start`.
+  private startReplay(start: number): { before: Tables; from: number; previousRejected: Map<Commit, string> } {
     if (start < this.slimEnd) throw new Error("The workspace's older history isn't loaded for this replay.");
     const previousRejected = new Map(this.rejected);
     if (this.persistedCheckpointIndex !== null && start < this.persistedCheckpointIndex) {
@@ -734,6 +763,11 @@ export class Ledger {
       break;
     }
     for (let i = from; i < this.commits.length; i++) this.rejected.delete(this.commits[i]);
+    return { before, from, previousRejected };
+  }
+
+  // Applies the commits from `from` on. Returns whether the whole log has to be replayed again (a snapshot refused).
+  private replaySnapshots(from: number, retryFullHistory: boolean): boolean {
     let segmentStart = from;
     let retry = false;
     for (let i = from; i < this.commits.length; i++) {
@@ -766,11 +800,10 @@ export class Ledger {
       this.applyCommit(this.commits[i], new Map(), i);
       this.checkpoint(i + 1);
     }
-    if (retry && retryFullHistory) {
-      this.clashes = [];
-      this.replay(0, notify, false);
-      return;
-    }
+    return retry && retryFullHistory;
+  }
+
+  private finishReplay(before: Tables, from: number): void {
     this.applied = this.commits.length;
     const touched = new Map<string, Set<number>>();
     for (let i = from; i < this.commits.length; i++)
@@ -780,8 +813,6 @@ export class Ledger {
       }
     this.emit(from === 0 ? diff(before, this.tables) : diffRows(before, this.tables, touched));
     this.redoClashes();
-    if (notify) this.publishHistoryNotices(previousRejected, start);
-    this.slimOld();
   }
 
   private intern(commit: Commit): void {
@@ -976,7 +1007,7 @@ export class Ledger {
     if (force || index % persistCheckpointEvery === 0) this.scheduleCheckpointWrite();
   }
 
-  private restoreCheckpoint(checkpoint: StoredCheckpoint): boolean {
+  private async restoreCheckpoint(checkpoint: StoredCheckpoint): Promise<boolean> {
     if (checkpoint.version !== 1 || !Number.isSafeInteger(checkpoint.index) || checkpoint.index <= 0
       || checkpoint.index > this.commits.length || typeof checkpoint.hash !== "string" || !checkpoint.hash
       || this.commits[checkpoint.index - 1]?.hash !== checkpoint.hash || !Array.isArray(checkpoint.tables)
@@ -985,6 +1016,7 @@ export class Ledger {
     if (!genesis || checkpoint.genesisHash !== genesis.hash) return false;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
     const seenTables = new Set<string>();
+    const slices = createSlices();
     try {
       for (const entry of checkpoint.tables) {
         if (!Array.isArray(entry) || entry.length !== 2) return false;
@@ -1004,6 +1036,7 @@ export class Ledger {
           const values = convertValues(tableName, manifest.columns, state.values as Values);
           if (Object.keys(values).length !== Object.keys(manifest.columns).length) return false;
           tableRows.set(id, { values: Object.fromEntries(Object.entries(values).map(([column, value]) => [column, toJson(value)])), creator: state.creator });
+          if (slices.due()) await slices.rest();
         }
       }
       if (seenTables.size !== tables.size) return false;

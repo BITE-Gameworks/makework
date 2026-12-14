@@ -2,7 +2,7 @@
 // codes are also kept in the account's vault on the user server (core/vault.ts), so the account's other computers
 // join them too; only the codes, the data comes from the members as usual.
 import { countMessagesSince, watchMessages } from "../plugins/builtin/chat/mentions";
-import { createEffect, createRoot, createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import type { HistoryNotice, Ledger } from "../p2p/ledger";
 import { userNumberOf } from "../p2p/log";
 import {
@@ -28,9 +28,11 @@ import { forgetNodes, loadNodes } from "./nodes";
 import { isPopout } from "./popout";
 import { forgetRoles, loadRoles } from "./roles";
 import { closeTabs, current, openWorkspace as showServer, tabLocation, tabs } from "./navigation";
-import { addWorkspace, channelLabel, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, workspaces, sleepWorkspace, suspendWorkspace } from "./workspaces";
+import { addWorkspace, channelLabel, failWorkspace, knownWorkspaceName, rememberWorkspaceName, removeWorkspace, showRemembered, workspaces, sleepWorkspace, suspendWorkspace } from "./workspaces";
 import { lowMemory } from "./lowMemory";
+import { noteOpened, noteSeen, workspaceCheckInterval } from "./workspacePriority";
 import { runsBots } from "./bots";
+import { sharedSources } from "./ai/sharing";
 import { applyWorkspaceCommitAgain } from "./workspaceHistoryActions";
 import { showOverlay, workspacePage } from "./ui";
 
@@ -52,6 +54,7 @@ export function attach(server: OpenWorkspace) {
   historyNoticeStops.set(id, server.ledger.subscribeNotices((notices) => showHistoryNotices(id, notices)));
   open.set(id, server);
   awakeUntil.set(id, Date.now() + catchUpMs);
+  noteSeen(id);
   setVersion((v) => v + 1);
   server.onRemoved((why) => void removedFrom(id, why).catch((e) => console.warn(`Leaving ${id} after the removal failed:`, e)));
   server.onSecretChange(() => recordSecret(server.entry));
@@ -131,58 +134,176 @@ function stopHistoryNotices(id: string): void {
   historyNoticeStops.delete(id);
 }
 
-export async function startServerless(): Promise<string[]> {
+// The joined workspaces not opened yet since the start.
+const waiting = new Set<string>();
+
+// Lists the joined workspaces at once, as they were last seen here, before any is open.
+export async function listServerless(): Promise<string[]> {
   const entries = await joinedWorkspaces(me());
-  // Each shows as soon as it is open, so a slow one doesn't hold back the others.
-  await Promise.all(entries.map((entry) => openWorkspace(entry, me()).then(attach, (e: unknown) => {
-    console.warn(`Server ${entry.id} not opened:`, e);
-  })));
+  for (const { id } of entries) {
+    waiting.add(id);
+    showRemembered(id, userNumberOf(me().id));
+  }
+  return entries.map(({ id }) => id);
+}
+
+async function openWaiting(id: string): Promise<void> {
+  if (!waiting.delete(id)) return;
+  try {
+    // Read again: the account's list may have brought a newer secret meanwhile.
+    const entry = (await joinedWorkspaces(me())).find((item) => item.id === id);
+    if (!entry || open.has(id)) return;
+    const offline = me().offlineMode;
+    const server = await openWorkspace(entry, me());
+    attach(server);
+    if (me().offlineMode === offline) return;
+    await closeForReopen(id, server);
+    await reopen(id, server.entry);
+  } catch (e) {
+    console.warn(`Server ${id} not opened:`, e);
+    failWorkspace(id, e);
+  }
+}
+
+// A workspace that takes longer (a slow drive) goes on opening beside the next one.
+const patienceMs = 8000;
+const openPatiently = (id: string) =>
+  Promise.race([openWaiting(id), new Promise<void>((resolve) => setTimeout(resolve, patienceMs))]);
+
+// With low memory, the next one opens once this one caught up and closed, or after a while so bots don't wait long.
+const betweenMs = 30_000;
+async function closedOrWaited(id: string): Promise<void> {
+  const until = Date.now() + betweenMs;
+  while (open.has(id) && !inUse(id) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 1000));
+}
+
+// Opens the listed workspaces: resolves once the shown one is open, the others follow one at a time. One the member
+// goes to meanwhile opens right away.
+export async function openServerless(): Promise<void> {
+  const next = () => {
+    const shown = current()?.workspaceId;
+    return shown && waiting.has(shown) ? shown : workspaces.order.find((id) => waiting.has(id)) ?? waiting.values().next().value;
+  };
+  const first = next();
+  const firstOpen = first ? openPatiently(first) : undefined;
+  createRoot(() => createEffect(() => {
+    const id = current()?.workspaceId;
+    if (id) void openWaiting(id);
+  }));
+  await firstOpen;
+  const rest = (async () => {
+    for (let id = next(); id; id = next()) {
+      await openPatiently(id);
+      if (lowMemory()) await closedOrWaited(id);
+    }
+  })();
   setListLoading(true);
-  listSynced = syncServerList();
+  listSynced = rest.then(syncServerList);
   void listSynced.finally(() => setListLoading(false));
   watchServerList();
   if (!isPopout()) keepMemoryLow();
-  return [...open.keys()];
 }
 
-// Low memory (core/lowMemory.ts): a workspace is closed once it has had `catchUpMs` to find its members and catch up,
-// or `leftMs` after it was last on screen, unless this device is in its call or runs its bots. Asleep ones open again
-// every `checkEveryMs` to catch up, which lights up channels with messages that came meanwhile; showing one opens it
-// at once. A closed workspace keeps its place, name and channels; its members see this device as offline.
+// Low memory (core/lowMemory.ts): a workspace stays open for `leftMs` after it was last on screen, the `keptOpen` last
+// ones at most, and while this device is in its call, runs its bots or shares an AI Node with it. The others are closed, and opened again one at a
+// time to catch up, each as often as its priority says (core/workspacePriority.ts), which lights up channels with
+// messages that came meanwhile; showing one opens it at once. A closed workspace keeps its place, name and channels;
+// its members see this device as offline.
+const leftMs = 15 * 60_000;
+const keptOpen = 3;
+// A check ends once the workspace caught up with a member and nothing new came for `quietMs`, or after `catchUpMs`.
 const catchUpMs = 2 * 60_000;
-const leftMs = 10 * 60_000;
-const checkEveryMs = 30 * 60_000;
+const quietMs = 20_000;
+const tickMs = 10_000;
 const awakeUntil = new Map<string, number>();
-const asleep = new Map<string, { entry: WorkspaceEntry; since: number; next: number }>();
+// When each was last on screen, in its call, running its bots or sharing an AI Node.
+const usedAt = new Map<string, number>();
+// `spread` varies the time to the next check, so workspaces closed together don't stay in step.
+interface Sleeping { entry: WorkspaceEntry; since: number; spread: number; retryAt?: number }
+const asleep = new Map<string, Sleeping>();
+// The one being checked, and how much of its history was here when it last grew.
+let checking: string | null = null;
+let checkOpening = false;
+const quiet = new Map<string, { commits: number; since: number }>();
 let keepingMemoryLow = false;
+
+export function isAsleep(id: string): boolean {
+  version();
+  return asleep.has(id);
+}
+
+const inUse = (id: string) => current()?.workspaceId === id || call()?.workspaceId === id || runsBots(id) || sharedSources(id).length > 0;
+
+function caughtUp(id: string, server: OpenWorkspace, now: number): boolean {
+  const commits = server.ledger.commitCount;
+  const before = quiet.get(id);
+  if (!server.sync.isCaughtUp() || server.sync.peersWithData() === 0 || before?.commits !== commits) {
+    quiet.set(id, { commits, since: now });
+    return false;
+  }
+  return now - before.since >= quietMs;
+}
+
+// The one most behind for how often it is checked.
+function nextCheck(now: number): string | undefined {
+  let found: { id: string; late: number } | undefined;
+  for (const [id, { since, spread, retryAt }] of asleep) {
+    const every = workspaceCheckInterval(id) * spread;
+    const late = (now - Math.max(since + every, retryAt ?? 0)) / every;
+    if (late >= 0 && (!found || late > found.late)) found = { id, late };
+  }
+  return found?.id;
+}
+
+function tickLowMemory(): void {
+  const now = Date.now();
+  const shown = current()?.workspaceId;
+  if (shown && workspaces.byId[shown] && document.hasFocus()) noteOpened(shown);
+  if (!lowMemory()) {
+    const [id] = asleep.keys();
+    if (id) void wake(id);
+    return;
+  }
+  for (const id of open.keys()) if (inUse(id)) usedAt.set(id, now);
+  const recent = [...open.keys()]
+    .filter((id) => !inUse(id) && now - (usedAt.get(id) ?? 0) < leftMs)
+    .toSorted((a, b) => usedAt.get(b)! - usedAt.get(a)!)
+    .slice(0, keptOpen);
+  for (const [id, server] of [...open]) {
+    if (inUse(id) || recent.includes(id)) {
+      if (checking === id) checking = null;
+    } else if (caughtUp(id, server, now) || now >= (awakeUntil.get(id) ?? 0)) void putToSleep(id);
+  }
+  // Left, or failed to open again, meanwhile.
+  if (checking !== null && !checkOpening && !open.has(checking)) checking = null;
+  if (checking !== null) return;
+  const due = nextCheck(now);
+  if (!due) return;
+  checking = due;
+  checkOpening = true;
+  void wake(due).finally(() => (checkOpening = false));
+}
 
 function keepMemoryLow(): void {
   if (keepingMemoryLow) return;
   keepingMemoryLow = true;
-  const inUse = (id: string) => current()?.workspaceId === id || call()?.workspaceId === id || runsBots(id);
-  setInterval(() => {
-    const now = Date.now();
-    if (!lowMemory()) {
-      for (const id of [...asleep.keys()]) void wake(id);
-      return;
-    }
-    for (const id of [...open.keys()]) {
-      if (inUse(id)) awakeUntil.set(id, now + leftMs);
-      else if (now >= (awakeUntil.get(id) ?? 0)) void putToSleep(id);
-    }
-    for (const [id, { next }] of asleep) if (now >= next) void wake(id);
-  }, 30_000);
+  setInterval(tickLowMemory, tickMs);
   createRoot(() => createEffect(() => {
     const id = current()?.workspaceId;
-    if (id && asleep.has(id)) void wake(id);
+    if (!id) return;
+    untrack(() => workspaces.byId[id] && noteOpened(id));
+    usedAt.set(id, Date.now());
+    if (asleep.has(id)) void wake(id);
   }));
 }
 
 async function putToSleep(id: string): Promise<void> {
   const server = open.get(id);
   if (!server) return;
-  asleep.set(id, { entry: server.entry, since: Date.now(), next: Date.now() + checkEveryMs });
+  asleep.set(id, { entry: server.entry, since: Date.now(), spread: 0.85 + Math.random() * 0.3 });
   awakeUntil.delete(id);
+  quiet.delete(id);
+  if (checking === id) checking = null;
   stopHistoryNotices(id);
   open.delete(id);
   sleepWorkspace(id);
@@ -195,7 +316,9 @@ async function wake(id: string): Promise<void> {
   if (!sleeping) return;
   asleep.delete(id);
   countMessagesSince(id, sleeping.since);
-  if (!(await reopen(id, sleeping.entry))) asleep.set(id, { ...sleeping, next: Date.now() + 60_000 });
+  if (await reopen(id, sleeping.entry)) return;
+  asleep.set(id, { ...sleeping, retryAt: Date.now() + 60_000 });
+  if (checking === id) checking = null;
 }
 
 let listSynced: Promise<SavedServer[] | null> = Promise.resolve(null);
@@ -228,7 +351,7 @@ function watchServerList(): void {
 // Whether to create Explore MakeWork now: only for an account that never had a workspace on any device. Claimed in the
 // account's list, so two devices can't both, and not at all while that list can't be read.
 export async function claimExplore(): Promise<boolean> {
-  if (open.size > 0) return false;
+  if (open.size > 0 || (await joinedWorkspaces(me())).length > 0) return false;
   if (me().offline) return true;
   const listed = await listSynced;
   if (!listed || listed.length > 0 || open.size > 0) return false;
@@ -290,6 +413,7 @@ export function sayGoodbyeEverywhere(): Promise<void> {
 
 // The app quits (core/farewell.ts): every workspace closes cleanly, leaving its rooms and saving its checkpoint.
 export async function closeAllWorkspaces(): Promise<void> {
+  waiting.clear();
   await Promise.allSettled([...open].map(([id, workspace]) => closeForReopen(id, workspace)));
 }
 

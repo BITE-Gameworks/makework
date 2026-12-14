@@ -256,6 +256,11 @@ button:disabled {
   -webkit-app-region: no-drag;
 }
 
+/* Listed as last seen, but not open yet. */
+.workspace-button.opening {
+  opacity: 0.55;
+}
+
 .workspace-button.dragging {
   opacity: 0.45;
 }
@@ -1420,6 +1425,14 @@ button:disabled {
   width: 280px;
 }
 
+.account-field > .mw-button {
+  align-self: flex-start;
+}
+
+.account-field > .mw-button + .mw-checkbox {
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
 .account-avatar-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2337,7 +2350,7 @@ button:disabled {
 }
 
 .ai-node-search-settings p,
-.ai-node-search-settings .mw-switch {
+.ai-node-search-settings .mw-checkbox {
   grid-column: 1 / -1;
   margin: 0 0 calc(var(--mw-margin) / 4);
 }

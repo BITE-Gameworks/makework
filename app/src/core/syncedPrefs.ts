@@ -13,6 +13,7 @@ import { UserServerError } from "./userServer";
 import { readVaultDoc, updateVault } from "./vault";
 import { setWorkspaceOrder } from "./workspaces";
 import { setWorkspaceGroups, workspaceGroupsSnapshot } from "./workspaceGroups";
+import { chosenPriorities, setChosenPriorities } from "./workspacePriority";
 import { savedWorkspaceOrder } from "./workspaceOrder";
 import { setMarkdownMode, markdownMode } from "../editor/mode";
 import { iconPack, setIconPack, soundPack, setSoundPack } from "../theme/packs";
@@ -46,6 +47,7 @@ const appliers: Record<string, (value: unknown) => void> = {
     setCategoryOrders(next);
   },
   "mw.workspaceGroups": (value) => setWorkspaceGroups(value),
+  "mw.workspacePriority": (value) => setChosenPriorities(value),
 };
 
 // The current local choices, under the storage keys they live at (the same names the vault uses).
@@ -63,6 +65,7 @@ function snapshot(): Record<string, unknown> {
     "mw.workspaceOrder": savedWorkspaceOrder(),
     "mw.categoryOrder": categoryOrders(),
     "mw.workspaceGroups": workspaceGroupsSnapshot(),
+    "mw.workspacePriority": chosenPriorities(),
   };
 }
 

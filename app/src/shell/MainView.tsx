@@ -8,7 +8,7 @@ import { channelTypeOf, findChannel, workspaces, type Channel } from "../core/wo
 import ChannelDetails from "./ChannelDetails";
 import { bootStatus, narrow, setSidePanel } from "../core/ui";
 import { SwitcherList } from "./QuickSwitcher";
-import LoadingView, { connectingNote } from "./LoadingView";
+import LoadingView, { loadingNote } from "./LoadingView";
 import OverviewView from "../overview/OverviewView";
 import ConsoleView from "./ConsoleView";
 import NothingToShow from "./NothingToShow";
@@ -33,7 +33,7 @@ export default function MainView() {
 
   const status = () => {
     const here = current();
-    return bootStatus() ?? (here && isServerless(here.workspaceId) && workspaces.byId[here.workspaceId]?.status === "loading" ? connectingNote : null);
+    return bootStatus() ?? (here && workspaces.byId[here.workspaceId]?.status === "loading" ? loadingNote(isServerless(here.workspaceId)) : null);
   };
 
   // Every channel type is kept (a type opts out with `keepAlive: false`): its view stays mounted, hidden, while
@@ -44,7 +44,7 @@ export default function MainView() {
   };
   createEffect(() => {
     const c = channel();
-    if (c && keptHere()) showKept(current()!.workspaceId, c.id, c.type);
+    if (c && workspaces.byId[current()!.workspaceId]?.status !== "loading" && keptHere()) showKept(current()!.workspaceId, c.id, c.type);
   });
   const shownKey = () => (status() === null && keptHere() ? viewKey(current()!.workspaceId, channel()!.id) : undefined);
 
@@ -117,7 +117,7 @@ export default function MainView() {
 
 // A workspace's own page, or nothing open.
 function NoChannel() {
-  const pageOf = (page: WorkspacePage) => (current()?.page === page && workspaces.byId[current()!.workspaceId] ? current()!.workspaceId : undefined);
+  const pageOf = (page: WorkspacePage) => (current()?.page === page && isServerless(current()!.workspaceId) ? current()!.workspaceId : undefined);
   return (
     <Switch fallback={<EmptyState />}>
       <Match when={pageOf("overview")} keyed>{(workspaceId) => <OverviewView workspaceId={workspaceId} />}</Match>

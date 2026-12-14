@@ -36,7 +36,8 @@ export function assetName(kind, version) {
 }
 
 // Downloads `name` of release `version` into a new temporary folder and checks its digest. `fetch` is the main
-// process's net.fetch; `onProgress` gets 0..1.
+// process's net.fetch; `onProgress` gets the
+// bytes downloaded so far and the file's size (0 when unknown).
 export async function download({ version, name, fetch, onProgress, signal }) {
   const release = await fetch(`https://api.github.com/repos/${repo}/releases/tags/v${version}`, { headers: { Accept: "application/vnd.github+json" } });
   if (!release.ok) throw new Error(`The release of version ${version} couldn't be read (${release.status}).`);
@@ -55,7 +56,7 @@ export async function download({ version, name, fetch, onProgress, signal }) {
     for await (const chunk of response.body) {
       hash.update(chunk);
       done += chunk.length;
-      onProgress?.(asset.size ? done / asset.size : 0);
+      onProgress?.({ done, total: asset.size ?? 0 });
       if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", resolve));
     }
     await new Promise((resolve, reject) => out.end((error) => (error ? reject(error) : resolve())));

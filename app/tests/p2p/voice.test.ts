@@ -955,6 +955,26 @@ describe("a call that heals itself", () => {
   });
 
   // Its mic can only come over a direct link: until there is one, asking is no use.
+  it("takes a member without a link out after 5 minutes, though it keeps saying it is in the call", () => {
+    const listed = () => backend.data("voice").select("voice_participants").map((row) => Number(row.user_id));
+    const refresh = () => {
+      presence({ userId: 2, row: inCall(), refreshMs: 20_000 }, "p2");
+      presence({ userId: 5, row: inCall(), refreshMs: 20_000 }, "p5");
+    };
+    for (let i = 0; i < 14; i++) {
+      refresh();
+      vi.advanceTimersByTime(20_000);
+    }
+    expect(listed()).toContain(5);
+    for (let i = 0; i < 3; i++) {
+      refresh();
+      vi.advanceTimersByTime(20_000);
+    }
+    refresh();
+    expect(listed()).not.toContain(5);
+    expect(listed()).toContain(2);
+  });
+
   it("doesn't ask a member it has no direct link to", () => {
     presence({ userId: 5, row: inCall() }, "p5");
     vi.advanceTimersByTime(60_000);

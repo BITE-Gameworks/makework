@@ -8,6 +8,9 @@ import type { Permission } from "../p2p/permissions";
 // Tokens (read and written) each member may use of the nodes' AI per day (UTC); none or 0 is no limit.
 export const dailyTokensKey = "ai.dailyTokens";
 
+// The members (user ids) whose shared AI Nodes the others use (p2p/memberAi.ts).
+export const aiSharersKey = "ai.sharers";
+
 const keyPattern = /^[a-z][a-z0-9]*(\.[a-zA-Z0-9_-]+)+$/;
 export const settingValueLimit = 16 * 1024;
 

@@ -3,7 +3,10 @@
 import Skeleton, { type SkeletonKind } from "../ui/Skeleton";
 import "./LoadingView.css";
 
-export const connectingNote = "Connecting to the workspace's members. It loads as soon as one of them is online.";
+const connectingNote = "Connecting to the workspace's members. It loads as soon as one of them is online.";
+
+// What a workspace that shows no data yet is doing: opening from this device, or waiting for its members.
+export const loadingNote = (open: boolean) => (open ? connectingNote : "Opening the workspace...");
 
 export default function LoadingView(props: { status: string; kind?: SkeletonKind }) {
   return (

@@ -1,7 +1,7 @@
 {
   "id": "tasks",
   "name": "Tasks",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Task boards with your own columns, tags, comments, reactions and drag and drop.",
   "author": "MakeWork",
   "minApp": "1.0.0",

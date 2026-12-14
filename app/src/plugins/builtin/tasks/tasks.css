@@ -323,10 +323,6 @@
   cursor: pointer;
 }
 
-.tasks-auto-assign input {
-  accent-color: var(--mw-accent);
-}
-
 .tasks-tag-manager {
   display: flex;
   flex-direction: column;
@@ -608,7 +604,7 @@
 }
 
 .tasks-mention {
-  width: min(36rem, 80vw);
+  width: 100%;
 }
 
 .tasks-mention-tools {
@@ -703,6 +699,14 @@
 .tasks-add .view-input {
   flex: 1;
   min-width: 0;
+}
+
+/* The same height for one line of text in both. */
+.tasks-add .view-input,
+.tasks-add .mw-select-button {
+  padding: 0.3em 0.5em;
+  font: inherit;
+  line-height: 1.5;
 }
 
 /* Issues: one long column. */

@@ -4,7 +4,7 @@ import { desktop } from "../core/desktop";
 import { tokenStorage } from "../core/secrets";
 import Combobox from "../ui/Combobox";
 import Select from "../ui/Select";
-import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import { pluginSecret, pluginSetting, secretVersion, setPluginSecret, setPluginSetting } from "./settings";
 import type { PluginSetting } from "./types";
 
@@ -29,7 +29,7 @@ export default function PluginSettingsForm(props: { pluginId: string; settings: 
             </Match>
             <Match when={setting.type === "toggle"}>
               <div class="plugin-setting">
-                <Switch checked={value(setting.key) === true} onChange={(on) => set(setting.key, on)} label={setting.label} />
+                <Checkbox checked={value(setting.key) === true} onChange={(on) => set(setting.key, on)} label={setting.label} />
                 <Show when={setting.hint}><p class="hint">{setting.hint}</p></Show>
               </div>
             </Match>

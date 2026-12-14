@@ -6,7 +6,7 @@ import type { ApiClient } from "../../src/api/client";
 vi.mock("../../src/core/account", () => ({ account: () => ({ id: "acct" }) }));
 
 import { createGroup, setWorkspaceGroups } from "../../src/core/workspaceGroups";
-import { addWorkspace, moveWorkspace, removeWorkspace, setWorkspaceOrder, workspaceList, workspaces } from "../../src/core/workspaces";
+import { addWorkspace, failWorkspace, moveWorkspace, removeWorkspace, setWorkspaceOrder, showRemembered, workspaceList, workspaces } from "../../src/core/workspaces";
 
 beforeEach(() => setWorkspaceGroups([]));
 
@@ -44,6 +44,57 @@ describe("servers", () => {
     expect(workspaces.byId.b.info.name).toBe("Second");
     removeWorkspace("a");
     removeWorkspace("b");
+  });
+});
+
+describe("a workspace that isn't open yet", () => {
+  const view = {
+    me: 7, info: { id: 1, name: "Studio", short: "St", color: "", icon: "" },
+    categories: [{ id: 1, name: "general", position: 1 }],
+    channels: [{ id: 5, categoryId: 1, name: "chat", type: "chat", position: 1 }],
+  };
+  beforeEach(() => {
+    const stored = new Map([["mw.workspaceView.r", JSON.stringify(view)]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    return () => {
+      removeWorkspace("r");
+      vi.unstubAllGlobals();
+    };
+  });
+
+  it("is listed as it was last seen, also while its data is read", async () => {
+    showRemembered("r", 7);
+    expect(workspaceList().map((w) => w.id)).toContain("r");
+    expect(workspaces.byId.r).toMatchObject({ status: "loading", info: { name: "Studio" } });
+    const server = fakeServer("Studio");
+    addWorkspace("r", server.client);
+    server.ready();
+    await settle();
+    expect(workspaces.byId.r.status).toBe("loading");
+    expect(workspaces.byId.r.channels.map((c) => c.name)).toEqual(["chat"]);
+  });
+
+  it("doesn't show another account's channels", () => {
+    showRemembered("r", 8);
+    expect(workspaces.byId.r.channels).toEqual([]);
+  });
+
+  it("shows why it didn't open", () => {
+    showRemembered("r", 7);
+    failWorkspace("r", new Error("no"));
+    expect(workspaces.byId.r.status).toBe("error");
+    expect(workspaces.byId.r.channels).toEqual([]);
+  });
+
+  it("is forgotten once it is left", () => {
+    showRemembered("r", 7);
+    removeWorkspace("r");
+    showRemembered("r", 7);
+    expect(workspaces.byId.r.channels).toEqual([]);
   });
 });
 

@@ -15,17 +15,17 @@ export const [bootStatus, setBootStatus] = createSignal<string | null>("Starting
 
 // The page over the workspace: the app's settings, or one workspace's settings (whose "profile" section is the
 // Profile button's). Only one shows at a time, and every button for one toggles it the same way (toggleOverlay).
-// "aiNode": one of this device's AI Nodes, opened from Settings > AI, which it goes back to.
+// "aiNode": one of this device's AI Nodes, which goes back to `from` (Settings > AI without one).
 export type Overlay =
   | { kind: "app"; section: string }
   | { kind: "workspace"; workspaceId: string; section: string }
-  | { kind: "aiNode"; sourceId: string };
+  | { kind: "aiNode"; sourceId: string; from?: Overlay };
 const [overlay, setOverlay] = createSignal<Overlay | null>(null);
 export { overlay };
 let lastAppSection = "appearance";
 
 export const appSettings = (section = lastAppSection): Overlay => ({ kind: "app", section });
-export const workspacePage = (workspaceId: string, section = "overview"): Overlay => ({ kind: "workspace", workspaceId, section });
+export const workspacePage = (workspaceId: string, section = "personal"): Overlay => ({ kind: "workspace", workspaceId, section });
 
 export function showOverlay(next: Overlay): void {
   if (next.kind === "app") lastAppSection = next.section;
@@ -40,7 +40,8 @@ export function closeOverlays(): void {
 // The button an overlay belongs to: app settings, a workspace's profile, or a workspace's other sections.
 function owner(o: Overlay | null): string | null {
   if (!o) return null;
-  if (o.kind === "app" || o.kind === "aiNode") return "app";
+  if (o.kind === "aiNode") return owner(o.from ?? null) ?? "app";
+  if (o.kind === "app") return "app";
   return `${o.section === "profile" ? "profile" : "workspace"}:${o.workspaceId}`;
 }
 

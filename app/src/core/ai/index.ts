@@ -7,17 +7,20 @@ import {
 } from "../llm";
 import { ShownError } from "../../api/client";
 import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
+import { memberAiLinkOf } from "../../p2p/memberAi";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
-import { aiChoice, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, type AiKind, type AiRole, type AiSource } from "./settings";
+import { aiChoice, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
 
 export * from "./settings";
 
 // What a request is for: a picked model, else the role's model. Without a workspace only this device's own AI is used.
 export interface AiTarget { workspaceId?: string; model?: string; role?: AiRole }
 
-type NodeRef = { link: NodeLink; peer: string; user: number };
+// What answers over the mesh: a workspace's node, or a member's device sharing its AI Node.
+type AiLink = Pick<NodeLink, "aiModels" | "aiRun" | "aiStop" | "aiProgress" | "nodeName">;
+type NodeRef = { link: AiLink; peer: string; user: number };
 interface Endpoint { source: AiSource; scope: "own" | "workspace"; apiKey: string | null; node?: NodeRef }
 
 export class AiUnavailable extends Error {}
@@ -29,6 +32,15 @@ function nodeEndpoints(workspaceId: string): Endpoint[] {
   return [...link.onlineNodes()].map(([user, peer]) => ({
     source: { id: `node:${user}`, label: link.nodeName(user), kind: "openai", url: "" },
     scope: "workspace", apiKey: null, node: { link, peer, user },
+  }));
+}
+
+// The AI Nodes members share in the workspace now. One of this account's own devices counts as a member's too.
+function sharedEndpoints(workspaceId: string): Endpoint[] {
+  const link = memberAiLinkOf(workspaceId);
+  return (link?.usable() ?? []).map(({ peer, user, names }) => ({
+    source: { id: `member:${peer}`, label: names.join(", "), kind: "openai", url: "" },
+    scope: "workspace", apiKey: null, node: { link: link!, peer, user },
   }));
 }
 
@@ -45,6 +57,7 @@ async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<E
   const shared: Endpoint[] = choice === "own" ? [] : [
     ...(await workspaceAi(workspaceId)).sources.filter((s) => s.url).map((source) => ({ source, scope: "workspace" as const, apiKey: null })),
     ...nodeEndpoints(workspaceId),
+    ...sharedEndpoints(workspaceId),
   ];
   return choice === "workspace" ? shared : [...shared, ...await own()];
 }
@@ -95,8 +108,6 @@ async function busy(e: Endpoint, model: string): Promise<number> {
 
 interface Resolved { endpoint: Endpoint; model: string }
 
-const isEmbeddingModel = (id: string) => /embed/i.test(id);
-
 async function leastBusy(candidates: Endpoint[], model: string): Promise<Endpoint> {
   const loads = await Promise.all(candidates.map((e) => busy(e, model)));
   return candidates[loads.indexOf(Math.min(...loads))];
@@ -116,12 +127,12 @@ async function resolve(target: AiTarget): Promise<Resolved> {
     if (candidates.length) return { endpoint: await leastBusy(candidates, model), model };
   }
   if (picked || fallback) throw new AiUnavailable(`No AI source offers ${picked || fallback}.`);
-  // Nothing picked: the first source that answers, with its first model that isn't for embeddings (a single llama.cpp
+  // Nothing picked: the first source that answers, with a chat model of it (usualChatModel; a single llama.cpp
   // server serves just one, so its own; an AI Node or a node serves several). Sources that don't answer are passed
   // over, so a stale one in the list doesn't stop the others.
   const listed = await Promise.all(all.map((e) => (e.source.kind === "anthropic" && !e.node ? Promise.resolve([defaultClaudeModel]) : modelsOf(e))));
   for (const [i, e] of all.entries()) {
-    const chat = listed[i].find((m) => !isEmbeddingModel(m));
+    const chat = usualChatModel(listed[i]);
     if (!chat) continue;
     const servesOne = !e.node && e.source.kind === "openai" && !e.source.aiNode && listed[i].length === 1;
     return { endpoint: e, model: servesOne ? "" : chat };
@@ -177,9 +188,9 @@ export async function aiChatModels(role: AiRole, workspaceId?: string): Promise<
   return { models: models.filter((m) => !isEmbeddingModel(m)).sort((a, b) => a.localeCompare(b)), usual };
 }
 
-// The nodes reached now that offer this member models, with them, for Workspace settings > AI.
+// The nodes and shared AI Nodes reached now that offer this member models, with them, for Workspace settings > AI.
 export async function aiNodeOffers(workspaceId: string): Promise<{ name: string; models: string[] }[]> {
-  return Promise.all(nodeEndpoints(workspaceId).map(async (e) => ({ name: e.source.label, models: await modelsOf(e) })));
+  return Promise.all([...nodeEndpoints(workspaceId), ...sharedEndpoints(workspaceId)].map(async (e) => ({ name: e.source.label, models: await modelsOf(e) })));
 }
 
 export async function aiComplete(target: AiTarget, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {

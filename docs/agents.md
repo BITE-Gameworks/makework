@@ -78,7 +78,8 @@ token into the folder's `.mcp.json`; requests go to the page, which runs the ski
 Skills that need the bot's own language model are left out. The folder's `AGENTS.md` tells the agent about it.
 
 - The agent works for the host's member: skills get them as `SkillEnv.askerId` (in chat, the member who asked), so
-  `tasks_assigned` lists theirs too. `workspace_info` (connector only) names the bot, that member and every channel.
+  `tasks_assigned` lists theirs too. It leaves out finished work and issues whose newest comment is the bot's while they
+  wait for a test; `tasks_read` gives one task's description and comments, and `tasks_move` also sets an issue's status. `workspace_info` (connector only) names the bot, that member and every channel.
 - Skills list channels as `Category/name`, and `findChannel` takes that form when names repeat.
 - `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools.
 - Beyond the skills, the connector offers the plugin API itself (`agents/connectorApi.ts`; agents in chat get the

@@ -6,7 +6,7 @@ import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import { autoGrow } from "../../../ui/autoGrow";
 import Select from "../../../ui/Select";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import { ProgressBar } from "../../../ui/UploadList";
 import type { ImageProgress } from "../../../core/imageGen";
 import type { ChannelContext } from "../../types";
@@ -320,7 +320,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
               : { label: "Made one after another: click to make them together, faster when the graphics card has room for them all", icon: "view-list", onClick: () => set("batch", true) }} />
         </div>
         <Show when={settings.mode === "new"}>
-          <Switch label="Clear background" checked={settings.transparent} onChange={(on) => set("transparent", on)} />
+          <Checkbox label="Clear background" checked={settings.transparent} onChange={(on) => set("transparent", on)} />
         </Show>
         <button class="mw-button primary mw-box paint-generate-run" classList={{ on: !!running() }} disabled={!props.canEdit || !checkpoints().length}
           title={running() ? "Stop" : "Generate (Ctrl+Enter in the prompt)"} onClick={() => void generate()}>

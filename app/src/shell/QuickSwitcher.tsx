@@ -75,13 +75,15 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
     const id = current()?.workspaceId;
     return id && workspaces.byId[id] ? id : "";
   };
+  // What is inside the channels can only be searched once the workspace is open.
+  const searchable = () => (workspaces.byId[workspaceId()]?.status === "ready" ? workspaceId() : "");
   const parsed = createMemo(() => parseSearch(query()));
   const narrowed = () => parsed().authors.length + parsed().channels.length > 0;
 
-  const [objects] = createResource(() => ({ id: workspaceId(), text: settled().trim() }), async ({ id, text }) =>
+  const [objects] = createResource(() => ({ id: searchable(), text: settled().trim() }), async ({ id, text }) =>
     id && text && !/\b(in|by):/.test(text) ? (await searchLinks(id, text, 12)).filter((hit) => hit.kind !== "channel") : []);
   // Every chat's messages are only read once the member searches for words.
-  const [messages] = createResource(() => (settled().trim() && workspaceId()) || null, loadMessages);
+  const [messages] = createResource(() => (settled().trim() && searchable()) || null, loadMessages);
 
   const recentRows = (): Row[] => recentPlaces().flatMap((place) => {
     const channel = place.channelId === null ? undefined : findChannel(place.workspaceId, place.channelId);

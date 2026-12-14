@@ -13,7 +13,7 @@ import Avatar from "../ui/Avatar";
 import Combobox from "../ui/Combobox";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import Select from "../ui/Select";
-import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import "./WorkspaceSettings.css";
 import { botLog, runsHere } from "../core/bots";
 import { botTypes } from "../plugins/registry";
@@ -143,7 +143,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           <>
           <Show when={field.type === "bool"}>
             <div class="bot-config-switch">
-              <Switch label={field.label} checked={config()[key] === true} onChange={(on) => set(key, on)} />
+              <Checkbox label={field.label} checked={config()[key] === true} onChange={(on) => set(key, on)} />
             </div>
           </Show>
           <Show when={key !== "channel" && field.type !== "bool"}><Dynamic component={field.type === "number" ? "div" : "label"} class="account-field">
@@ -200,7 +200,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
         </Show>
       </div>
       <div class="bot-assignable">
-        <Switch label="Assignable: shows up when assigning tasks and issues" disabled={!can(props.workspaceId, "manage_bots")} checked={config()._assignable === true}
+        <Checkbox label="Assignable: shows up when assigning tasks and issues" disabled={!can(props.workspaceId, "manage_bots")} checked={config()._assignable === true}
           onChange={(on) => {
             set("_assignable", on);
             void props.run(async () => {

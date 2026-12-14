@@ -6,7 +6,7 @@ import { Icon } from "../../../theme/icons";
 import ColorPicker, { ColorPanel } from "../../../ui/ColorPicker";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import TabUnderline from "../../../ui/TabUnderline";
 import { readJson, writeJson } from "../../../core/storage";
 import { solidMount } from "../../solid";
@@ -279,8 +279,8 @@ function BrushSettingsFields(props: { settings: BrushSettings; disabled: boolean
   );
   return (
     <div class="paint-brush-settings" classList={{ disabled: props.disabled }}>
-      <Switch label="Pressure: size" checked={s().pressureSize} disabled={props.disabled} onChange={(on) => props.onChange({ pressureSize: on })} />
-      <Switch label="Pressure: opacity" checked={s().pressureFlow} disabled={props.disabled} onChange={(on) => props.onChange({ pressureFlow: on })} />
+      <Checkbox label="Pressure: size" checked={s().pressureSize} disabled={props.disabled} onChange={(on) => props.onChange({ pressureSize: on })} />
+      <Checkbox label="Pressure: opacity" checked={s().pressureFlow} disabled={props.disabled} onChange={(on) => props.onChange({ pressureFlow: on })} />
       <div class="paint-field-grid">
         {n("Min", "Size at the lightest pressure (%)", "minSize", { min: 0, max: 1, scale: 100, suffix: "%" })}
         {n("Flow", "Each dab's opacity (%)", "flow", { min: 0.01, max: 1, scale: 100, suffix: "%" })}
@@ -293,7 +293,7 @@ function BrushSettingsFields(props: { settings: BrushSettings; disabled: boolean
         {n("Spin", "Random tip rotation (% of a turn)", "angleJitter", { min: 0, max: 1, scale: 100, suffix: "%" })}
         {n("Steady", "Smoothing: the stroke trails the pointer (%)", "smoothing", { min: 0, max: 0.95, scale: 100, suffix: "%" })}
       </div>
-      <Switch label="Follow the stroke's direction" checked={s().followDirection} disabled={props.disabled} onChange={(on) => props.onChange({ followDirection: on })} />
+      <Checkbox label="Follow the stroke's direction" checked={s().followDirection} disabled={props.disabled} onChange={(on) => props.onChange({ followDirection: on })} />
     </div>
   );
 }

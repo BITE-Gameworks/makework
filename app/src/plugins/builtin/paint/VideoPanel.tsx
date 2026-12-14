@@ -6,7 +6,7 @@ import { Icon } from "../../../theme/icons";
 import { rangeFill } from "../../../ui/range";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import { ProgressBar } from "../../../ui/UploadList";
 import type { ChannelContext } from "../../types";
 import { encodeApng, encodeGif, type AnimationFrames } from "../canvas/animatedImage";
@@ -197,17 +197,17 @@ export function VideoSection(props: {
           </div>
           <Select label="Which layer plays first" value={settings.order} onChange={(next) => set({ order: next })}
             options={[{ value: "up" as const, label: "From the bottom layer up" }, { value: "down" as const, label: "From the top layer down" }]} />
-          <Switch label="Loop" checked={settings.loop} onChange={(loop) => set({ loop })} />
-          <Switch label="Play back and forth" checked={settings.pingPong} onChange={(pingPong) => set({ pingPong })} />
-          <Switch label="Use hidden layers too" checked={settings.hidden} onChange={(hidden) => set({ hidden })} />
+          <Checkbox label="Loop" checked={settings.loop} onChange={(loop) => set({ loop })} />
+          <Checkbox label="Play back and forth" checked={settings.pingPong} onChange={(pingPong) => set({ pingPong })} />
+          <Checkbox label="Use hidden layers too" checked={settings.hidden} onChange={(hidden) => set({ hidden })} />
           <Show when={props.doc.file.background}>
-            <Switch label="Background color" checked={settings.background} onChange={(background) => set({ background })} />
+            <Checkbox label="Background color" checked={settings.background} onChange={(background) => set({ background })} />
           </Show>
         </div>
       </Section>
       <Section title="Onion skin">
         <div class="paint-video">
-          <Switch label="Show the frames around this one" title={withKey("Faintly over the picture, which then shows only the frame of the layer in use", "onion")}
+          <Checkbox label="Show the frames around this one" title={withKey("Faintly over the picture, which then shows only the frame of the layer in use", "onion")}
             checked={settings.onion} onChange={(onion) => set({ onion })} />
           <Show when={settings.onion}>
             <div class="paint-generate-numbers">

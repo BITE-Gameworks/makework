@@ -15,7 +15,7 @@ import { groupOfNode, memberGroups, nodeGroups } from "./nodeGroups";
 import { defaultStorage, stripeLimit, type Storage, bitsFromBase64, striped, pieceCount, dataHolders, slotOf, hasBit } from "./pieces";
 import { defaultCopies, holders } from "./placement";
 import type { WorkspaceSync } from "./sync";
-import { aiChannels, aiModelsTimeoutMs, aiRunTimeoutMs, aiStopTimeoutMs, type AiModelsReply, type AiProgressReply, type AiProgressRequest, type AiRunReply, type AiRunRequest, type AiStopRequest } from "./nodeAi";
+import { aiChannels, aiModelsTimeoutMs, aiRunTimeoutMs, aiStopTimeoutMs, readModelsReply, type AiModelsReply, type AiProgressReply, type AiProgressRequest, type AiRunReply, type AiRunRequest, type AiStopRequest } from "./nodeAi";
 
 // Nodes are pinged often and one that doesn't answer for `deadAfterMs` stops counting as reached: WebRTC notices a
 // killed peer only after about 30 s, and members waited that long before falling back (NODES-REPORT.md A7).
@@ -26,8 +26,9 @@ export const signedForMs = 120_000;
 
 export type Place = { lat: number; lon: number; city: string; country: string };
 
-// `app`: the node's version, for showing only (not signed; nodes from before it was added don't send one).
-export type NodeHello = { user: number; time: number; sig: string; app?: string };
+// `app`: the node's version, `ai`: whether it offers models; for showing only (not signed; nodes from before these were
+// added don't send them).
+export type NodeHello = { user: number; time: number; sig: string; app?: string; ai?: boolean };
 export type NodePing = { t: number; pong?: true };
 export type Have = { all?: string[]; add?: string[]; remove?: string[]; pieces?: Record<string, string> };
 // A member asking the nodes which of some files they hold. Nodes tell each other what they have (`node-have`), never
@@ -144,7 +145,7 @@ export function authorizedNodes(ledger: Ledger): number[] {
   return nodeRows(ledger).filter((n) => n.status === "authorized").map((n) => n.user_id);
 }
 
-type NodePeer = { user: number; rtt: number | null; app: string | null };
+type NodePeer = { user: number; rtt: number | null; app: string | null; ai: boolean };
 
 const links = new Map<string, NodeLink>();
 export function nodeLinkOf(workspaceId: string): NodeLink | undefined {
@@ -269,10 +270,7 @@ export class NodeLink {
   // The models a node offers; nodes from before AI don't answer, which counts as none.
   async aiModels(peer: string): Promise<AiModelsReply> {
     if (!this.aiModelsAsk) return { models: [] };
-    const reply = await this.aiModelsAsk.request(null, { target: peer, timeoutMs: aiModelsTimeoutMs });
-    return { models: Array.isArray(reply?.models) ? reply.models.filter((m) => typeof m?.id === "string").map((m) => ({
-      id: m.id, busy: Number(m.busy) || 0, vision: m.vision === true, context: Number(m.context) > 0 ? Number(m.context) : null,
-    })) : [] };
+    return readModelsReply(await this.aiModelsAsk.request(null, { target: peer, timeoutMs: aiModelsTimeoutMs }));
   }
 
   // A model's answer from a node.
@@ -381,7 +379,7 @@ export class NodeLink {
     const known = this.peers.get(peer) ?? this.silent.get(peer);
     this.silent.delete(peer);
     this.heard.set(peer, performance.now());
-    this.peers.set(peer, { user: row.user_id, rtt: known?.rtt ?? null, app: validVersion(hello.app) ? hello.app : known?.app ?? null });
+    this.peers.set(peer, { user: row.user_id, rtt: known?.rtt ?? null, app: validVersion(hello.app) ? hello.app : known?.app ?? null, ai: hello.ai === true });
     this.publish();
     if (!known) {
       this.ping(peer);

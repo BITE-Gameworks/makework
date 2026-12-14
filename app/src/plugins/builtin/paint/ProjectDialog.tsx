@@ -3,7 +3,7 @@ import { For, Show, createSignal } from "solid-js";
 import ColorPicker from "../../../ui/ColorPicker";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import { NumberField } from "../design/fields";
 import { pixelSize, type PaintFile } from "./model";
@@ -112,12 +112,12 @@ export default function ProjectDialog(props: {
         </p>
         <Show when={!f}>
           <div class="design-paint">
-            <Switch label="Transparent" checked={!background()} onChange={(on) => setBackground(on ? "" : "#ffffff")} />
+            <Checkbox label="Transparent" checked={!background()} onChange={(on) => setBackground(on ? "" : "#ffffff")} />
             <Show when={background()}>
               <ColorPicker class="paint-swatch mw-box" value={background()} label="Background" style={{ "--swatch": background() }} onPick={setBackground} />
             </Show>
           </div>
-          <Switch label="Pixel art: hard pixels and pixel brushes" checked={pixelArt()} onChange={setPixelArt} />
+          <Checkbox label="Pixel art: hard pixels and pixel brushes" checked={pixelArt()} onChange={setPixelArt} />
         </Show>
         <div class="add-channel-row">
           <button type="submit" class="mw-button primary mw-box" disabled={tooBig()}>{f ? "Apply" : "Create"}</button>

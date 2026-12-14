@@ -27,7 +27,7 @@ Step 3 also has its table of model families' sampling settings and offers Ollama
 
 Step 4 has begun: the AI Node installs stable-diffusion.cpp, downloads checkpoints and LoRAs from Civitai and makes
 images through `/v1/images/generations` (Image models, below). Tried on Linux with Vulkan on an NVIDIA card. The app
-asks for images through `aiImage` with the Images role, also from nodes (above), and Use AI features has a switch for
+asks for images through `aiImage` with the Images role, also from nodes (above), and Use AI features has a checkbox for
 each kind of AI. Paint projects make and change pictures with it (the Generate panel and the Mask tool,
 `docs/glossary.md`), and upscale them into new pictures. The AI Node's page installs stable-diffusion.cpp and finds
 image models on Civitai (Get models). Masks can come from clicks and boxes (Segment Anything, below). The Image-bot
@@ -75,7 +75,8 @@ The plugin keeps that choice in its own settings, by model name only, never a so
 **Roles** (`fast`, `smart`, `code`, `embed`, `vision` for language models, `image` for image generation) are defaults for when nobody picked: AI settings map
 each role to a model once, and a plugin that asks without a model gives a role. A picked model that no source offers
 any more falls back to the role, with a notice in the plugin. With no role's model set either, the first source that
-answers takes the request, with its first model that isn't for embeddings; sources that don't answer are passed over.
+answers takes the request, with a chat model of it (`usualChatModel`:
+never an embedding model, and one tuned for instructions before the others); sources that don't answer are passed over.
 
 **Adapters** speak to the sources:
 
@@ -96,7 +97,7 @@ and `bots_defaults.server` moves into the workspace's AI settings.
   upscalers), and the card keeps the result while the app runs. AI Nodes and servers that need no key are checked
   once by themselves when the page opens.
 - Roles: which model each role uses when a plugin has no model picked. Without a Smart model agents and bots can't
-  work, so the field says so and offers the first model the sources list.
+  work, so the field says so and offers the same usual chat model.
 - Per workspace: **My own**, **The workspace's**, or **The workspace's, then my own**.
 
 **Workspace settings > AI**:
@@ -124,7 +125,7 @@ A source that fails is skipped for a while, as `core/llm.ts` does for slot count
 A workspace node (`docs/nodes.md`) offers the models of the sources in its `node.json` (`makework-node ai add`): a cloud
 provider whose key it holds, or a server on its computer or network, such as llama.cpp now and an AI Node later. It
 offers them in every workspace it hosts. Members reach it over the mesh like any node service (`ai-models` and
-`ai-run` in `p2p/nodeAi.ts`, answered by `node/ai.ts`), which is also how the web app will get AI from an AI Node: a
+`ai-run` in `p2p/nodeAi.ts`, answered by `p2p/aiAnswers.ts` from the sources in `node/ai.ts`), which is also how the web app will get AI from an AI Node: a
 browser can't look for services on the network and is increasingly kept from calling `localhost`.
 
 - **Who may use it:** members whose role has **Use nodes' AI**. It is off for everyone until given, also in
@@ -141,6 +142,25 @@ browser can't look for services on the network and is increasingly kept from cal
   errors sent to members.
 - **Stopping:** a request a member stops (`ai-stop`), or one from a member who disconnects, is stopped on the node
   too, waiting or running, and counts no tokens.
+
+## AI Nodes members share
+
+Workspace settings > Nodes lists this device's AI Nodes with an AI badge, and **Share with this workspace** lets the
+members use one. It is off until switched on, for each workspace apart, and works while the sharing member's app runs
+with AI features on. A workspace shared with stays open in low memory mode.
+
+- **How it travels:** the AI Node's address and token stay on the sharing device. Its app answers the others' requests
+  (`p2p/memberAi.ts`) with the code a workspace node uses (`core/ai/serve.ts`, `p2p/aiAnswers.ts`).
+- **Who is asking:** members of a workspace with nodes reach each other through a node, which can't prove who wrote a
+  message. Each share and request is signed with the member's account key, over the workspace, both devices, the time
+  and the request.
+- **Who may use it:** members whose role has **Use nodes' AI**, and the sharer's own other devices.
+- **Whose are used:** only those of members someone with **Manage AI** authorized (`ai.sharers` in the workspace's
+  settings), since the sharer can read what is asked and the answers drive agents. Others wait under **Waiting for
+  authorization**. Sharing as a member with Manage AI authorizes yourself.
+- **On the globe:** members whose shared AI Node is in use have the AI badge, at their own place. Workspace nodes that
+  offer models have it too, in the list and on the globe (`ai` in their hello).
+- **Limits:** the daily limit applies to each shared AI Node apart, counted on the sharing device.
 
 ## AI Node
 

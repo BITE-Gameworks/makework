@@ -7,7 +7,7 @@ import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
-import { Switch } from "../../../ui/Switch";
+import { Checkbox } from "../../../ui/Checkbox";
 import { ProgressBar } from "../../../ui/UploadList";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
@@ -134,7 +134,7 @@ export function RemoveBackgroundSection(props: { ctx: ChannelContext; generation
                 suffix=" px" value={settings.smooth} onCommit={(v) => tune("smooth", Math.round(v))} />
             </Show>
           </div>
-          <Switch label="Also where it shows through" checked={settings.holes} onChange={(on) => tune("holes", on)} />
+          <Checkbox label="Also where it shows through" checked={settings.holes} onChange={(on) => tune("holes", on)} />
         </Show>
         <Show when={method() === "color"}>
           <div class="paint-background">
@@ -153,8 +153,8 @@ export function RemoveBackgroundSection(props: { ctx: ChannelContext; generation
             <NumberField label="Blend" title="How gradually colors near the backdrop's fade out" min={0} max={100} step={1} decimals={0}
               value={settings.softness} onCommit={(v) => tune("softness", v)} />
           </div>
-          <Switch label="Only the backdrop around the subject" checked={settings.fromEdges} onChange={(on) => tune("fromEdges", on)} />
-          <Switch label="Keep colors as they are" checked={settings.keepColors} onChange={(on) => tune("keepColors", on)} />
+          <Checkbox label="Only the backdrop around the subject" checked={settings.fromEdges} onChange={(on) => tune("fromEdges", on)} />
+          <Checkbox label="Keep colors as they are" checked={settings.keepColors} onChange={(on) => tune("keepColors", on)} />
         </Show>
         <div class="design-grid">
           <NumberField label="Grow" title="Pixels the outline moves: below 0 shrinks it, cutting off a leftover rim, above 0 takes back too much taken" min={-20} max={20} step={1} decimals={0}

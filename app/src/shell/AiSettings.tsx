@@ -9,7 +9,7 @@ import "./WorkspaceSettings.css";
 import { For, Show, createResource, createSignal } from "solid-js";
 import {
   aiChoice, aiImageModels, aiModelNames, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
-  setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, workspaceAi,
+  setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, usualChatModel, workspaceAi,
   type AiChoice, type AiRole, type AiSource, type AiSourceKind, type WorkspaceAi,
 } from "../core/ai";
 import { llmModels } from "../core/llm";
@@ -17,13 +17,13 @@ import { imageModels, type ImageModelInfo } from "../core/imageGen";
 import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
 import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
+import ModelsAndHardware from "./ModelsAndHardware";
 import NodeFolder, { driveAway } from "./NodeFolder";
 import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
 import { cutoutPlan, downloadCutout, localCutout, removeCutout } from "../core/ai/cutout";
 import { ProgressBar } from "../ui/UploadList";
 import { Switch } from "../ui/Switch";
 import { desktop, type AiGraphicsChoice } from "../core/desktop";
-import { showOverlay } from "../core/ui";
 import { showToast } from "../core/notices";
 import { can } from "../core/roles";
 import { workspaceApi, workspaceList } from "../core/workspaces";
@@ -127,13 +127,7 @@ function SourceCard(props: { source: AiSource; onChange: (source: AiSource) => v
         </span>
       </div>
       <Show when={props.source.aiNode}>
-        <button class="mw-button mw-box ai-node-open" onClick={() => showOverlay({ kind: "aiNode", sourceId: props.source.id })}>
-          <span class="ai-node-open-text">
-            <span>Models and hardware</span>
-            <span class="ai-node-open-hint">Get models, install llama.cpp and stable-diffusion.cpp, see what fits</span>
-          </span>
-          <Icon name="enter" size={22} />
-        </button>
+        <ModelsAndHardware sourceId={props.source.id} />
       </Show>
       <Show when={(props.source.kind === "openai" && !props.source.aiNode) || (props.withKey && !props.source.aiNode)}>
         <div class="ai-source-fields">
@@ -353,7 +347,7 @@ function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: str
               <span class="ai-role-field">
                 <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={role.kind === "image" ? props.imageModels : props.models}
                   placeholder={role.id === "smart" || role.id === "embed" ? "None picked" : role.kind === "image" ? "The first one offered" : "Same as Smart"} onCommit={(model) => props.onChange(role.id, model)} />
-                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && props.models[0]}>
+                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && usualChatModel(props.models)}>
                   {(first) => <button class="mw-button mw-box" onClick={() => props.onChange("smart", first())}>Use {first()}</button>}
                 </Show>
               </span>
@@ -577,9 +571,10 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
               <h3>Nodes</h3>
               <p class="hint">
                 Nodes can offer models with keys and servers of their own (<code>makework-node ai add</code>), to members
-                whose role has "Use nodes' AI". The keys never leave the node.
+                whose role has "Use nodes' AI". The keys never leave the node. Members can share an AI Node of theirs the
+                same way, under Nodes.
               </p>
-              <Show when={offers()?.some((o) => o.models.length)} fallback={<p class="hint">No node reached now offers you models.</p>}>
+              <Show when={offers()?.some((o) => o.models.length)} fallback={<p class="hint">No node or shared AI Node reached now offers you models.</p>}>
                 <div class="ai-roles">
                   <For each={offers()?.filter((o) => o.models.length)}>
                     {(offer) => <><span class="ai-role-label">{offer.name}</span><span class="hint">{offer.models.join(", ")}</span></>}
@@ -587,7 +582,7 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
                 </div>
               </Show>
               <div class="ai-roles ai-limit">
-                <span class="ai-role-label">Tokens per member per day<span class="hint">Read and written, on the nodes' AI</span></span>
+                <span class="ai-role-label">Tokens per member per day<span class="hint">Read and written, on each node or shared AI Node</span></span>
                 <input class="mw-input mw-box" type="number" min="0" step="1000" placeholder="No limit" value={limit() ?? ""}
                   aria-label="Tokens per member per day" disabled={!manage()} onChange={(e) => void saveLimit(e.currentTarget.value)} />
               </div>

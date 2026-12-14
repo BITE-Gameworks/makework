@@ -32,6 +32,8 @@ import { kickedBy } from "./permissions";
 import { MapLink, ownPlace } from "./memberMap";
 import { NodeLink, groupsFor } from "./nodes";
 import { BotHostChannel } from "./botHosts";
+import { MemberAiLink } from "./memberAi";
+import { sharingServer } from "../core/ai/sharing";
 import { PresenceChannel } from "./presence";
 import { VoiceLink } from "./voice";
 import { VoiceKickLink } from "./voiceKick";
@@ -170,6 +172,11 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
   // Before anything joins a room: a failure here then leaves nothing open behind it.
   const folderDescription = await describeFolder(entry, ledger);
   let updateAsked = false;
+  const nameOfPeer = (peer: string) => {
+    const user = sync.userOf(peer);
+    const profile = user === null ? undefined : backend.data("members").select("members_profiles", { user_id: user })[0];
+    return String(profile?.nickname || profile?.display_name || profile?.username || "A member");
+  };
   const sync = new WorkspaceSync(ledger, entry.id, entry.secret, {
     network: online, turn: { current: currentTurn, load: () => void loadTurn() }, rtcPolyfill: dtxConnection(),
     recoverySecrets: entry.recoverySecrets,
@@ -181,7 +188,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
       if (updateAsked) return;
       updateAsked = true;
       tellWorkspaceProblem(`update-required:${entry.id}`, "Update MakeWork",
-        `Member ${peer} is using a version that cannot read this workspace's history.`);
+        `${nameOfPeer(peer)} is using a version that cannot read this workspace's history.`);
     },
   });
   const kicksKey = `mw.voiceKicks.${entry.id}`;
@@ -195,6 +202,11 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
   const presence = new PresenceChannel(entry.id, sync, userId, sharedPresenceStatus());
   const botHosts = new BotHostChannel(entry.id, sync);
   const nodeLink = new NodeLink(entry.id, ledger, sync);
+  const memberAi = new MemberAiLink(entry.id, ledger, sync, {
+    signer: () => ({ key: account.publicKey as { x: string; y: string }, privateKey: accountKey() }),
+    // The main window answers; a view window would share the same AI Node a second time.
+    serve: isPopout() ? undefined : sharingServer(entry.id),
+  });
   // A joiner's history comes from one peer, the closest node when there is one (sync.ts).
   sync.setSourceOrder((peers) => nodeLink.order(peers));
   // Members connect to the nodes, not to each other, while one is reachable (sync.ts).
@@ -392,6 +404,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
       stopDeclared();
       voiceLink.close();
       nodeLink.close();
+      memberAi.close();
       mapLink.close();
       voiceKick.close();
       contentLink.close();

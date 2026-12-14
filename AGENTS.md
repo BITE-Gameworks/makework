@@ -156,6 +156,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Items that jump when their box wraps or changes shape: `animateLayoutJumps` (`ui/layoutJumps.ts`).
 - Textareas that grow with their text: `autoGrow` or `fitHeight` (`ui/autoGrow.ts`).
 - A plugin's options: `ClientPlugin.settings` (shown by `plugins/PluginSettingsForm`), never a settings page of its own.
+- Yes or no choices: `ui/Checkbox` (every native checkbox is themed in `theme/base.css`). `ui/Switch` is only for
+  something that starts and stops or is turned on as a whole: a node or AI Node run by this app, a plugin.
 - Dropdowns: `ui/Select`; text fields with suggestions: `ui/Combobox`. Never a native `<select>` or `<datalist>`.
 - Right-click choices from a list: one submenu entry (`{ label, icon, items }`, `ui/contextMenu.ts`).
 - Picking a member: `ui/MemberSearch` with `matchMembers`. Never a dropdown of every member.

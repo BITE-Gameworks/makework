@@ -47,10 +47,17 @@ up to 12 members connect to each other; more than that form a grid of rooms (see
   snapshot, a re-registered plugin or a peer missing old commits reads them back from the store (`hydrate`,
   `inFull`); the history view, undo and snapshot archives use `fullLog()`. Repeated strings and keys are shared.
   The full log was most of the page's memory (88 of 186 MB with three workspaces).
-- **Low memory** (Settings > Application, `core/lowMemory.ts`, `core/serverless.ts`): workspaces not on screen
-  close after 2 minutes to catch up (10 after they were last shown) unless this device is in their call or runs
-  their bots, and open again every 30 minutes to catch up; messages since they closed light up their channels
-  (`countMessagesSince` in `chat/mentions.ts`). Showing one opens it at once.
+- **Starting** (`core/serverless.ts`, `core/workspaces.ts`): every joined workspace is listed at once from what the
+  member last saw of it, kept on this device per workspace (name, icon, the channels they may see), and dimmed until it
+  is open. The one on screen opens first, the others one after another; going to one that waits opens it right away. A
+  ledger's first replay runs in slices of about 10 ms (`core/breathe.ts`), so the page keeps responding.
+- **Low memory** (Settings > Application, `core/lowMemory.ts`, `core/serverless.ts`): workspaces close
+  15 minutes after they were last on screen (the last 3 stay open at most) unless this device is in their call or runs
+  their bots. Closed ones open again one at a time to catch up, and close once nothing new came for 20 s (2 minutes at
+  most). How often follows their priority (`core/workspacePriority.ts`): high about every 15 minutes, normal 45, low
+  150 (60 for 3 days after a mention). It comes from how many days the member opened the workspace lately, per device,
+  or from what they set in its settings, which syncs with the account. Messages since they closed light up their
+  channels (`countMessagesSince` in `chat/mentions.ts`). Showing one opens it at once.
 - **Storage.** The app keeps commits in IndexedDB (or `.makework/commits/*.jsonl` in a workspace folder); the node keeps
   them in `servers/<id>/commits.jsonl`.
 - **Policy.** `p2p/policy.ts` has a rule per plugin table: roles and permissions (`p2p/permissions.ts`), channel
