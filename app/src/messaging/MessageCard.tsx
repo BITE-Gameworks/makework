@@ -122,6 +122,25 @@ export default function MessageCard(props: {
     }));
   };
 
+  const quiet = () => !props.footerBusy && !props.reactions?.list.length;
+  // A continued message may be one line high, where the buttons at its top right and the quiet footer at its bottom
+  // right are in the same place: there they share the footer's row.
+  const actionsInFooter = () => !!props.continued && quiet() && !!(props.reactions || props.footer);
+  const actions = () => (
+    <Show when={(props.canEdit || props.canDelete || props.actionsExtra) && !editing()}>
+      <span class="chat-message-actions">
+        {props.actionsExtra}
+        <Show when={props.canEdit}>
+          <button class="icon-button" title="Edit" aria-label="Edit message" onClick={startEdit}><Icon name="rename" /></button>
+        </Show>
+        <Show when={props.canDelete}>
+          <button class="icon-button" title="Delete" aria-label="Delete message" aria-expanded={confirmDelete()}
+            onClick={() => setConfirmDelete(!confirmDelete())}><Icon name="delete" /></button>
+        </Show>
+      </span>
+    </Show>
+  );
+
   return (
     <Show when={!props.deleted} fallback={
       <article class="chat-message chat-message-deleted mw-box mw-fade-in" data-message-id={props.id}>
@@ -154,18 +173,7 @@ export default function MessageCard(props: {
               {(at) => <span class="chat-edited" title={`Edited ${new Date(at()).toLocaleString()}`}>(edited)</span>}
             </Show>
             {props.headerExtra}
-            <Show when={(props.canEdit || props.canDelete || props.actionsExtra) && !editing()}>
-              <span class="chat-message-actions">
-                {props.actionsExtra}
-                <Show when={props.canEdit}>
-                  <button class="icon-button" title="Edit" aria-label="Edit message" onClick={startEdit}><Icon name="rename" /></button>
-                </Show>
-                <Show when={props.canDelete}>
-                  <button class="icon-button" title="Delete" aria-label="Delete message" aria-expanded={confirmDelete()}
-                    onClick={() => setConfirmDelete(!confirmDelete())}><Icon name="delete" /></button>
-                </Show>
-              </span>
-            </Show>
+            <Show when={!actionsInFooter()}>{actions()}</Show>
             <Show when={!editing()}>
               <button class="icon-button chat-message-more" title="More" aria-label="Message actions"
                 onClick={(e) => openContextMenu(e, entries())}><Icon name="more" /></button>
@@ -195,7 +203,8 @@ export default function MessageCard(props: {
           {props.children}
         </div>
         <Show when={props.footer || props.reactions}>
-          <footer class="chat-message-footer" classList={{ quiet: !props.footerBusy && !props.reactions?.list.length }}>
+          <footer class="chat-message-footer" classList={{ quiet: quiet() }}>
+            <Show when={actionsInFooter()}>{actions()}</Show>
             {props.footer}
             <Show when={props.reactions}>
               {(r) => <Reactions reactions={r().list} me={r().me} nameOf={r().nameOf} onToggle={r().onToggle} workspaceId={props.workspaceId} picking={picking()} onPicking={setPicking} />}
