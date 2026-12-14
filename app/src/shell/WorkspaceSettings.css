@@ -69,13 +69,8 @@
 
 .role-check {
   display: flex;
-  align-items: flex-start;
   gap: 8px;
   cursor: pointer;
-}
-
-.role-check input {
-  margin-top: 0.2em;
 }
 
 .role-check.disabled {
