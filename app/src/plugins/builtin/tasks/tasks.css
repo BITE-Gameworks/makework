@@ -85,10 +85,10 @@
   padding: 6px;
 }
 
-/* Top-aligned: the dropdown stays beside the first line of a title that wraps. */
+/* The dropdown grows with a title that wraps. */
 .tasks-add {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 6px;
   padding: 0 6px 6px;
 }
@@ -609,8 +609,13 @@
 
 .tasks-mention-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--mw-margin);
+  gap: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.tasks-mention-tools .mw-select {
+  max-width: 14em;
 }
 
 .tasks-mention-count input {

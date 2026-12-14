@@ -168,13 +168,16 @@ export default {
       noun: "note",
       // The newest `limit` that match `query`, as links (`links` resolves them). `read` reads the plugin's own tables.
       async recent(query, limit, { channelId, read }) { return [{ kind: "note", id: 1, title: "Buy milk" }]; },
+      // Optional: what they can be narrowed to; `recent` then gets the chosen one as `part` beside `read`.
+      parts: { noun: "folder", plural: "folders", async list({ channelId, read }) { return ["Home", "Work"]; } },
       work: (channel) => `Write the notes in ${channel}.`,   // optional: tells agents how to work there
     },
   },
   ```
 
   A view finds such channels with `context.connectable.list()` and what is in one with
-  `context.connectable.recent(channelId, query, limit)`, and keeps the connection in a table of its own. Older apps
+  `context.connectable.recent(channelId, query, limit, part)` (`parts(channelId)` lists what to narrow it to, missing in
+  app 1.1.1 and older), and keeps the connection in a table of its own. Older apps
   have no `connectable`, so packages check for it.
 
   `context` has `workspace` (`server` remains a deprecated alias), `channel`, `user`, `users` and `api` like a view's. When a link opens the channel, the view

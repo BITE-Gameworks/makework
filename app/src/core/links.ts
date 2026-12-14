@@ -167,12 +167,21 @@ export function connectableChannels(workspaceId: string): ConnectableChannel[] {
   });
 }
 
-export async function recentMentions(workspaceId: string, channelId: number, query: string, limit: number): Promise<SearchHit[]> {
+export async function mentionParts(workspaceId: string, channelId: number): Promise<{ noun: string; plural: string; names: string[] } | null> {
+  const channel = findChannel(workspaceId, channelId);
+  const parts = channel && mentionSourceFor(channel.type)?.parts;
+  if (!parts) return null;
+  const { api } = linkContext(workspaceId, channel);
+  const names = await parts.list({ channelId, read: (table, where) => api.read(table, where) });
+  return names.length > 1 ? { noun: parts.noun, plural: parts.plural, names } : null;
+}
+
+export async function recentMentions(workspaceId: string, channelId: number, query: string, limit: number, part?: string): Promise<SearchHit[]> {
   const channel = findChannel(workspaceId, channelId);
   const source = channel && mentionSourceFor(channel.type);
   if (!source) return [];
   const { api } = linkContext(workspaceId, channel);
-  const found = await source.recent(query, limit, { channelId, read: (table, where) => api.read(table, where) });
+  const found = await source.recent(query, limit, { channelId, read: (table, where) => api.read(table, where), part });
   return found.map((r) => ({
     ...r, icon: r.icon ?? channelType(channel.type).icon, where: channel.name,
     url: linkUrl({ workspaceId, channelId, target: { kind: r.kind, id: r.id } }),
