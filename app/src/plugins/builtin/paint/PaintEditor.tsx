@@ -14,6 +14,7 @@ import { clampZoom, zoomAt, type Viewport } from "../canvas/camera";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { fontStack } from "../canvas/fonts";
 import ZoomBar from "../canvas/ZoomBar";
+import { modifiers, modifyStroke } from "./modifiers";
 import { pasteAlpha } from "./effects";
 import type { AdjustHooks } from "./AdjustPanel";
 import { adjustPixels, changesNothing, type Adjustment } from "./adjust";
@@ -930,7 +931,8 @@ export default function PaintEditor(props: {
       const region = clampRegion(d, doc.w, doc.h);
       if (!region) return redraw();
       const erase = p.mode === "erase";
-      commitStroke(p.layerId, g.buffer, region, erase ? "erase" : "over", p.opacity, p.alphaLock)
+      const bounds = erase ? region : modifyStroke(g.buffer, doc.pixels(p.layerId), region, toolSettings.modifiers);
+      commitStroke(p.layerId, g.buffer, bounds, erase ? "erase" : "over", p.opacity, p.alphaLock)
         .then((step) => record(erase ? "Erase" : "Paint", erase ? "paint-eraser" : "paint-brush", step), fail);
       buffer = null;
     } else if (g.kind === "shape") {
@@ -1706,6 +1708,21 @@ export default function PaintEditor(props: {
             )}
           </For>
         </div>
+        <Show when={tool() === "brush"}>
+          <div class="view-tools mw-box mw-fade-in" role="toolbar" aria-label="Brush modifiers">
+            <For each={modifiers}>
+              {(m) => (
+                <button class="icon-button" classList={{ on: toolSettings.modifiers[m.key] }} title={m.label}
+                  aria-label={m.label} aria-pressed={toolSettings.modifiers[m.key]} onClick={() => {
+                    setToolSettings("modifiers", m.key, (on) => !on);
+                    saveToolsSoon();
+                  }}>
+                  <Icon name={m.icon} />
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => props.onError(userMessage(e))} />
         </div>
