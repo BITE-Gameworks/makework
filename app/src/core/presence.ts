@@ -1,6 +1,7 @@
 // Short-lived state members share about a channel they have open (virtual cursors, selections, "editing"
 // markers). Never stored: a workspace that can reach other members (serverless workspaces) registers a
 // PresenceLink, and entries vanish when a member stops sending or disconnects.
+import { readJson, writeJson } from "./storage";
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 export type PresenceState = string | number | boolean | null | PresenceState[] | { [key: string]: PresenceState };
@@ -20,6 +21,23 @@ export interface PresenceLink {
 export interface PeerPresence {
   userId: number;
   state: PresenceState;
+}
+
+const observed = new Map<string, number>();
+const seenKey = (workspaceId: string, userId: number) => JSON.stringify(["lastSeen", workspaceId, userId]);
+
+export function observeMember(workspaceId: string, userId: number, at: number) {
+  const key = seenKey(workspaceId, userId);
+  const last = observed.get(key);
+  if (last && at - last < 30_000) return;
+  observed.set(key, at);
+  writeJson(key, at);
+}
+
+export function lastSeenIn(workspaceId: string, userId: number) {
+  const key = seenKey(workspaceId, userId);
+  const value = observed.get(key) ?? readJson<number | null>(key, null);
+  return value && Number.isFinite(new Date(value).getTime()) ? new Date(value).toISOString() : null;
 }
 
 const links = new Map<string, PresenceLink>();

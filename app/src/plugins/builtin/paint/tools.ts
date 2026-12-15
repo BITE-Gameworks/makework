@@ -2,7 +2,7 @@
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
 import { fluidDefaults } from "./fluid";
-import type { Modifiers } from "./modifiers";
+import { brushDefaults, type Modifiers } from "./modifiers";
 import type { SelectMode } from "./selection";
 import type { SymmetrySettings } from "./symmetry";
 import type { GradientKind } from "./gradient";
@@ -94,7 +94,7 @@ export interface ToolSettings {
 
 const storageKey = "paint.tools";
 const defaults: ToolSettings = {
-  modifiers: { mix: false, wet: false, drip: false, canvas: false, mixStrength: 1, ...fluidDefaults },
+  modifiers: { mix: false, wet: false, drip: false, canvas: false, reservoir: false, dynamics: false, impasto: false, perDab: true, ...brushDefaults, ...fluidDefaults },
   steady: 0,
   select: { mode: "new", feather: 0 },
   wand: { tolerance: 24, sampleAll: false, contiguous: true },

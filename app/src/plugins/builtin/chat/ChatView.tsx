@@ -23,6 +23,8 @@ import "./chat.css";
 
 export default function ChatView(props: { context: ChannelContext }) {
   const ctx = props.context;
+  onMount(() => ctx.presence.set({}));
+  onCleanup(() => ctx.presence.set(null));
   const messages = createMessages(ctx.api, ctx.channel.id, () => null);
   const threadKey = (id: number) => `thread:${id}`;
   const threadPanel = (id: number, focus?: number) =>

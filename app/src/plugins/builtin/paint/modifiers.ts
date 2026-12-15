@@ -1,22 +1,34 @@
 import { PaintFluid, type fluidDefaults } from "./fluid";
 import { makeCanvas, type Region } from "./raster";
 
+export function keepsLiquidMoving(action: string) {
+  return ["pan", "swap-colors", "zoom-in", "zoom-out", "actual-size", "fit", "tool-hand"].includes(action);
+}
+
 export const modifiers = [
   { key: "mix", label: "Mix pigments", icon: "design-palette" },
   { key: "wet", label: "Wet watercolor", icon: "paint-blur" },
   { key: "drip", label: "Dripping paint", icon: "paint-wet" },
   { key: "canvas", label: "Canvas texture", icon: "paint-tiled" },
+  { key: "reservoir", label: "Paint reservoir", icon: "paint-reservoir" },
+  { key: "dynamics", label: "Color dynamics", icon: "paint-dynamics" },
+  { key: "impasto", label: "Impasto", icon: "paint-impasto" },
 ] as const;
 
-export type ModifierParameters = typeof fluidDefaults & { mixStrength: number };
-export type Modifiers = Record<typeof modifiers[number]["key"], boolean> & ModifierParameters;
+export const brushDefaults = {
+  mixStrength: 1, drag: 0, dryBrush: 0, capacity: 20, hue: 0.08, saturation: 0, brightness: 0,
+  thickness: 0.6, lightAngle: 225,
+};
+
+export type ModifierParameters = typeof fluidDefaults & typeof brushDefaults;
+export type Modifiers = Record<typeof modifiers[number]["key"], boolean> & ModifierParameters & { perDab: boolean };
 
 function grain(x: number, y: number) {
   const n = Math.imul(x, 15485863) ^ Math.imul(y, 32452843);
   return (Math.imul(n ^ (n >>> 13), 1597334677) >>> 0) / 4294967296;
 }
 
-export function modifyPixels(data: Uint8ClampedArray, base: Uint8ClampedArray | undefined, region: Region, options: Modifiers) {
+export function modifyPixels(data: Uint8ClampedArray, base: Uint8ClampedArray | undefined, region: Region, options: Pick<Modifiers, "mix" | "mixStrength" | "canvas" | "textureStrength"> & { dryBrush?: number }) {
   for (let i = 0; i < data.length; i += 4) {
     if (!data[i + 3]) continue;
     if (options.mix && base?.[i + 3]) {
@@ -32,6 +44,10 @@ export function modifyPixels(data: Uint8ClampedArray, base: Uint8ClampedArray | 
     if (options.canvas) {
       const x = region.x + i / 4 % region.w, y = region.y + Math.floor(i / 4 / region.w);
       const weave = (x % 4 === 0 || y % 4 === 0) ? 0.55 : 0.85;
+      if (options.dryBrush) {
+        const contact = grain(x, y) * weave + data[i + 3] / 510;
+        data[i + 3] *= Math.max(0, Math.min(1, 1 + (contact - options.dryBrush) * 4));
+      }
       data[i + 3] *= 1 - options.textureStrength * (1 - weave - grain(x, y) * 0.15);
     }
   }
@@ -47,7 +63,39 @@ export function modifyStroke(stroke: HTMLCanvasElement, layer: HTMLCanvasElement
   output.getContext("2d")!.putImageData(image, x, y);
 }
 
+export class WashSettling {
+  private last?: Uint8ClampedArray;
+  private region?: Region;
+  private still = 0;
+
+  reset() {
+    this.last = undefined;
+    this.still = 0;
+  }
+
+  settled(pixels: Uint8ClampedArray, region: Region) {
+    const r = this.region;
+    if (this.last && r && r.x === region.x && r.y === region.y && r.w === region.w && r.h === region.h) {
+      let changed = false;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = pixels[i + 3], b = this.last[i + 3];
+        if (Math.abs(a - b) > 1 || Math.abs(pixels[i] * a - this.last[i] * b) > 255 ||
+          Math.abs(pixels[i + 1] * a - this.last[i + 1] * b) > 255 || Math.abs(pixels[i + 2] * a - this.last[i + 2] * b) > 255) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return ++this.still >= 12;
+    }
+    this.still = 0;
+    this.region = region;
+    this.last = pixels.slice();
+    return false;
+  }
+}
+
 export class LiquidStroke {
+  private settling = new WashSettling();
   private readonly spacing: number;
   private readonly fluid: PaintFluid;
   private readonly weave?: CanvasPattern;
@@ -61,7 +109,7 @@ export class LiquidStroke {
     this.spacing = Math.max(1, Math.min(4, Math.floor(size / 12)), Math.ceil(Math.sqrt(width * height / 450000)));
     const w = Math.ceil(width / this.spacing), h = Math.ceil(height / this.spacing);
     this.fluid = new PaintFluid(w, h, options.wet, options.drip, options.canvas, options);
-    if (options.canvas && options.textureStrength) {
+    if (options.canvas && (options.textureStrength || options.dryBrush)) {
       const tile = makeCanvas(128, 128);
       const ctx = tile.getContext("2d")!;
       const pixels = ctx.createImageData(tile.width, tile.height);
@@ -75,6 +123,7 @@ export class LiquidStroke {
   }
 
   add(stroke: HTMLCanvasElement, layer: HTMLCanvasElement | null | undefined, bounds: Region, load = 1) {
+    this.settling.reset();
     const k = this.spacing;
     const x = Math.floor(bounds.x / k), y = Math.floor(bounds.y / k);
     const w = Math.ceil((bounds.x + bounds.w) / k) - x, h = Math.ceil((bounds.y + bounds.h) / k) - y;
@@ -102,7 +151,7 @@ export class LiquidStroke {
     }
   }
 
-  advance(rotation: number) {
+  advance(rotation: number, drying = false) {
     let moving = false;
     for (let n = 0; n < 2; n++) {
       moving = this.fluid.step(rotation);
@@ -114,6 +163,7 @@ export class LiquidStroke {
     const patch = this.patch.getContext("2d")!;
     const image = patch.createImageData(w, h);
     this.fluid.render(image.data, region);
+    if (moving && drying && this.settling.settled(image.data, region)) moving = false;
     patch.putImageData(image, x, y);
     const ctx = this.output.getContext("2d")!;
     const k = this.spacing;

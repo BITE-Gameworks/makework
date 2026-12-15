@@ -56,7 +56,7 @@ import { profilePanel, userMenu } from "./userMenu";
 import StatusDot from "../ui/StatusDot";
 import { saveBlob } from "../ui/download";
 import { onlineStatus } from "../core/onlineStatus";
-import { peerStatusOf } from "../core/presence";
+import { lastSeenIn, peerStatusOf } from "../core/presence";
 import { isSealed, pairKeys, seal, unseal } from "../dm/crypto";
 import { inviteOpen, inviteTokenKey, inviteUses, newInviteToken } from "../p2p/invite";
 import { createCopied } from "../ui/clipboard";
@@ -970,6 +970,9 @@ function MemberRow(props: { workspaceId: string; userId: number; run: (action: (
             <Show when={isNode(props.workspaceId, props.userId)}><span class="workspace-owner"> node</span></Show>
           </span>
           <span class="hint">{handleOf(who())}</span>
+          <Show when={!mine() && !who().bot && !statusIn(props.workspaceId, props.userId) && lastSeenIn(props.workspaceId, props.userId)}>
+            {(seen) => <time class="hint" datetime={seen()} title={new Date(seen()).toLocaleString()}>Last seen {relativeTime(seen())}</time>}
+          </Show>
         </span>
       </button>
       <div class="workspace-member-roles">

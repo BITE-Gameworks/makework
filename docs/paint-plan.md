@@ -6,46 +6,61 @@ The Effects tab saves an editable draft per layer on this device. Effects run fr
 Apply writes the visible result as one undoable pixel change and clears the draft. See [Paint effects](plugins.md#paint-effects)
 for plugin controls and [the design decisions](decisions.md) for how paint changes reach other devices.
 
-## Suggested priorities
+## Simulation and texture checks
 
-1. **Impasto with dynamic lighting.** Start with a small height field on a test layer. Build height with repeated strokes,
-   derive normals and shade under a movable light. Verify that crossing strokes retain ridges and that changing light
-   direction leaves pigment intact.
-2. **Persistent wet-on-wet painting.** Track moisture, pigment and thickness per pixel across brush lifts.
-   Test two overlapping strokes at different drying times. Wet edges should mingle and dry edges should stay sharp.
-   Before storing these fields, decide how undo, reopening a picture and edits from another device affect them.
-3. **Reaction-diffusion.** Add a seeded generator with feed, kill, diffusion and iteration controls. Test reproducibility,
-   cancellation and progress on large selections.
-4. **Palette quantization and dithering.** Support an extracted or chosen palette. Compare ordered, Floyd–Steinberg
-   and blue noise dithering on a gradient. Verify palette membership and preserve transparency.
-5. **Seamless textures.** Add a make-seamless effect and periodic noise options. Check all four edges in tiled view.
+- **Impasto** previews a height field under a movable light. Verify that crossing strokes retain ridges and
+  relighting preserves pigment. Height stays local to the editing session. Peers receive the shaded pixels.
+- **Persistent wet-on-wet painting** remains future work. Before saving moisture, pigment and thickness,
+  decide how undo, reopening a picture and edits from another device affect them.
+- **Reaction-diffusion** uses a seed, feed, kill, diffusion and iteration controls. Check cancellation and
+  progress on large selections.
+- **Palette reduction** uses an extracted or chosen palette. Compare ordered, Floyd–Steinberg and blue noise
+  dithering on a gradient. Verify palette membership and transparency.
+- **Seamless textures** support both existing pictures and procedural generation. Check all four edges in tiled view.
 
-## Brush modifier ideas
+## Brush modifiers
 
-- Dry brush deposits pigment on canvas peaks according to pressure and paint load.
-- A paint reservoir gradually runs out until reloaded.
-- Bristles separate and bend with movement.
-- Granulation settles pigment into canvas valleys as a wash dries.
-- Bloom pushes existing pigment outward when water is added.
-- Splatter varies droplet size and distribution with velocity and pressure.
-- Color dynamics vary hue, saturation and brightness per dab or stroke.
-- Smear moves existing pigment along the stroke.
-- Edge darkening concentrates pigment along drying wash boundaries.
-- Resist leaves waxed or oily areas less receptive to water.
+Keep seven independently combinable modifiers. Group related controls under the modifier that governs them.
 
-## Other effect ideas
+### Existing modifiers
 
-- **Artistic** — oil painting, pencil sketch, halftone and comic dots, cross-hatching, stained glass,
-  sumi-e ink, flow-guided abstraction and posterization.
-- **Distortion and stylization** — chromatic aberration, CRT, VHS, pixel sorting, displacement maps,
-  liquify, kaleidoscope, polar coordinates and frosted glass.
-- **Procedural** — fractal Brownian motion, ridged multifractal noise, domain warping, wood grain,
-  marble, clouds, seamless terrain, bricks and tiles.
-- **Lighting and materials** — ambient occlusion from height, normal map lighting, roughness maps,
-  curvature maps, distance fields, bloom, glow, drop shadows, inner shadows and light rays.
-- **Pixel art** — pixel outlines, selective outlines, pixel-perfect rotation and isolated pixel removal.
-- **Utility** — color to alpha, replace color, channel mixer, frequency separation, dilation, erosion,
-  alpha expansion and contraction, and histogram equalization.
+- **Mix pigments**. Add a drag control that carries pigment along the stroke. Keep Smudge available for retouching.
+- **Wet watercolor**. Let artists control granulation in canvas valleys, blooms when fresh water displaces wet
+  pigment, and edge darkening as a wash dries.
+- **Dripping paint**. Keep gravity-driven flow independent of watercolor.
+- **Canvas texture**. Add a dry brush control. Light pressure or low paint load should leave pigment mainly
+  on the peaks of the canvas.
+
+### New modifiers
+
+- **Paint reservoir**. Deplete the brush's paint load as it travels until the artist reloads it.
+- **Color dynamics**. Vary hue, saturation and brightness per dab or per stroke.
+- **Impasto**. Build up paint thickness with each pass. Use the height field and movable light described
+  in priority 1 so the artist can relight the ridges without changing pigment color.
+
+### Related brush work
+
+- Let the Bristle tip bend and separate as the brush moves.
+- Extend Spray with velocity and pressure controls for droplet size and scatter. Reuse size jitter and scatter.
+- Revisit wax or oil resist with persistent wet-on-wet painting once treated areas can survive brush lifts.
+
+## Effects inventory
+
+- **Style** includes separate Oil painting and Stained glass filters. Sketch covers pencil and cross-hatching.
+  Halftone includes comic dots and color screens. Analog display has CRT and VHS modes. Glitch has RGB and
+  radial controls. Anisotropic Kuwahara includes a flow-guided abstraction preset.
+- **Distortion** includes Pixel sorting, Displacement map, Kaleidoscope, Polar coordinates and Frosted glass.
+  Displacement can sample a second layer. Use Warp for interactive liquify.
+- **Noise** includes Reaction-diffusion, Organic texture for wood and marble, and Tile pattern for bricks and tiles.
+  Simplex noise adds fractal controls and presets for clouds and terrain. Both noise sources support warping and tiling.
+- **Lighting** includes Glow with bloom, Shadow, Light rays and Material maps for occlusion and curvature.
+  Depth to normal map can also shade height or normal data.
+- **Pixel art** includes Palette reduction with posterization and dithering, Outline and Isolated pixel removal.
+- **Utility** includes Make seamless, Distance field, Replace color, Channel mixer, Color to alpha,
+  Histogram equalization and Morphology for color or alpha expansion and contraction.
+
+Keep pixel-perfect rotation with transforms, frequency separation with layer operations, and sumi-e with brushes.
+Defer roughness generation until the editor has material authoring tools.
 
 ## Longer-term stack work
 

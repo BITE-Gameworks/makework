@@ -49,6 +49,8 @@ paths.
   channels' terminals (node-pty in `electron/codeTools.js`, xterm in the theme) running the default shell in the
   workspace's readable folder. Main resolves that folder from the workspace's name (`term:start` with
   `workspaceName`); the page never names a path. Its shells keep running while other views are open.
+  The console toolbar selects a shell found on this device or the system default. The choice applies to new
+  consoles in this workspace on this device and leaves code channel terminals alone.
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
   there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
   `about` (`DiskLayout`). Files outside `channels/` are not synced.

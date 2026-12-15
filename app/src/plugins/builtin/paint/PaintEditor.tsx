@@ -16,7 +16,8 @@ import { fontStack } from "../canvas/fonts";
 import ZoomBar from "../canvas/ZoomBar";
 import type { ImageEffect, EffectValues } from "../../types";
 import { rotatePoint, rotatedSize } from "./rotation";
-import { LiquidStroke, modifyStroke } from "./modifiers";
+import { Impasto } from "./impasto";
+import { keepsLiquidMoving, LiquidStroke, modifyStroke } from "./modifiers";
 import { pasteAlpha } from "./effects";
 import type { AdjustHooks } from "./AdjustPanel";
 import { adjustPixels, changesNothing, type Adjustment } from "./adjust";
@@ -186,7 +187,17 @@ export default function PaintEditor(props: {
         const region = clampRegion(gesture.renderer.dirty, doc.w, doc.h);
         if (region) modifyStroke(gesture.buffer, doc.pixels(preview.layerId), region, toolSettings.modifiers, preview.buffer);
       }
-      doc.composite(display.getContext("2d")!, preview ?? drying ?? effectPreview() ?? tone, true, shows());
+      const active = preview ?? drying;
+      const painting = gesture?.kind === "paint" ? gesture : null;
+      const area = liquid ? liquidBounds : painting && clampRegion(painting.renderer.dirty, doc.w, doc.h);
+      const m = toolSettings.modifiers;
+      let shown = active ?? effectPreview() ?? tone;
+      if (active?.mode === "over" && area && m.impasto && m.thickness) {
+        shown = { ...active, shade: (ctx, layer, stroke) => {
+          surfaceFor(active.layerId, layer).patch(layer, area, m.lightAngle, stroke, m.thickness, active.opacity, active.alphaLock, ctx);
+        } };
+      }
+      doc.composite(display.getContext("2d")!, shown, true, shows());
       drawTiles();
     });
   };
@@ -471,6 +482,9 @@ export default function PaintEditor(props: {
   };
   const colorAdjust: AdjustHooks = {
     show: setAdjustment,
+    layerPixels(id) {
+      return prepareTone(id)?.data;
+    },
     previewEffect(effect, amount, values) {
       setEffectRequest(effect && { effect, amount, values });
     },
@@ -553,8 +567,49 @@ export default function PaintEditor(props: {
     if (sel && !sel.soft) buffer.getContext("2d")!.clip(sel.path);
     return buffer;
   };
-  const commitStroke = (layerId: number, stroke: HTMLCanvasElement, region: Region, mode: "over" | "erase", opacity: number, alphaLock: boolean) => {
+  const relief = new Map<number, Impasto>();
+  const surfaceFor = (id: number, pixels: HTMLCanvasElement) => {
+    const existing = relief.get(id);
+    const surface = existing?.fits(pixels) ? existing : new Impasto(pixels.width, pixels.height);
+    relief.set(id, surface);
+    return surface;
+  };
+  const applyImpasto = async (id: number, area?: Region, stroke?: HTMLCanvasElement, opacity = 1, lock = false) => {
+    const pixels = doc.pixels(id);
+    if (!pixels) return null;
+    const surface = surfaceFor(id, pixels);
+    const m = toolSettings.modifiers;
+    const change = surface.patch(pixels, area, m.lightAngle, stroke, m.thickness, opacity, lock);
+    if (!change) return null;
+    change.redo();
+    const step = await doc.replace(id, change.patch, change.r).catch((error) => {
+      change.undo();
+      throw error;
+    });
+    if (!step) {
+      change.undo();
+      return null;
+    }
+    return {
+      undo: () => { change.undo(); return step.undo(); },
+      redo: () => { change.redo(); return step.redo(); },
+    };
+  };
+  const relight = () => {
+    const id = activeLayer();
+    if (id === null || !editable()) return;
+    applyImpasto(id).then((step) => {
+      if (step) record("Relight layer", "paint-impasto", step);
+      else props.onError("Paint with Impasto on this layer before relighting it.");
+    }, fail);
+  };
+  const paintStroke = (id: number, stroke: HTMLCanvasElement, region: Region, opacity: number, lock: boolean) =>
+    toolSettings.modifiers.impasto && toolSettings.modifiers.thickness
+      ? applyImpasto(id, region, stroke, opacity, lock)
+      : doc.commit(id, stroke, region, "over", opacity, lock);
+  const commitStroke = (layerId: number, stroke: HTMLCanvasElement, region: Region, mode: "over" | "erase", opacity: number, alphaLock: boolean, brush = false) => {
     if (selection()?.soft) keepInside(stroke, selection());
+    if (brush) return paintStroke(layerId, stroke, region, opacity, alphaLock);
     return doc.commit(layerId, stroke, region, mode, opacity, alphaLock);
   };
   // Puts a changed copy of a layer on it, only where the preview showed it.
@@ -702,7 +757,7 @@ export default function PaintEditor(props: {
         c.drawImage(p.within, 0, 0);
         c.globalCompositeOperation = "source-over";
       }
-      doc.commit(p.layerId, p.buffer, liquidBounds, "over", p.opacity, p.alphaLock)
+      paintStroke(p.layerId, p.buffer, liquidBounds, p.opacity, p.alphaLock)
         .then((step) => record("Paint", "paint-brush", step), fail);
     }
     liquidBounds = null;
@@ -720,7 +775,7 @@ export default function PaintEditor(props: {
       renderer.consumePaint();
       freshPaint = false;
     }
-    const result = liquid.advance(props.rotation);
+    const result = liquid.advance(props.rotation, !!drying);
     liquidBounds = result?.bounds ?? null;
     if (result?.moving || (gesture?.kind === "paint" && toolSettings.modifiers.drip)) liquidTimer = setTimeout(tickLiquid, 32);
     else if (drying) return finishLiquid();
@@ -731,12 +786,17 @@ export default function PaintEditor(props: {
     freshPaint = true;
     if (liquidTimer === undefined) tickLiquid();
   };
+  const pans = (event: PointerEvent) => paintKeymap.find(event) === "pan" ||
+    (event.button === 0 && (spaceDown() || tool() === "hand"));
   const beforeInput = (event: Event) => {
     if (!drying) return;
-    if (event.target instanceof Element && event.target.closest("[data-paint-rotation]")) return;
-    if (event instanceof PointerEvent && event.target instanceof Node && stage.contains(event.target)
-      && event.button === 0 && !event.altKey && !spaceDown() && tool() === "brush" && !paintKeymap.find(event)
-      && activeLayer() === drying.layerId && drying.opacity === toolSettings[slotOf("brush")].opacity) return;
+    if (event instanceof PointerEvent && event.target instanceof Node && stage.contains(event.target)) {
+      const action = paintKeymap.find(event);
+      if (pans(event) || (action && keepsLiquidMoving(action))) return;
+      if (!action && event.button === 0 && !event.altKey && tool() === "brush" &&
+        activeLayer() === drying.layerId && drying.opacity === toolSettings[slotOf("brush")].opacity) return;
+    }
+    if (event.target instanceof Element && event.target.closest("[data-paint-rotation], .canvas-zoom-bar, [data-paint-hand]")) return;
     finishLiquid();
   };
   onMount(() => {
@@ -781,7 +841,7 @@ export default function PaintEditor(props: {
       return segmentClick(toPixel(e), e.button === 0 && !e.altKey);
     const action = paintKeymap.find(e);
     const erasing = action === "erase-stroke";
-    if (action === "pan" || (e.button === 0 && (spaceDown() || tool() === "hand"))) {
+    if (pans(e)) {
       gesture = { kind: "pan", from: { x: e.clientX, y: e.clientY }, view: view() };
       stage.setPointerCapture(e.pointerId);
       return;
@@ -908,7 +968,8 @@ export default function PaintEditor(props: {
       }
       const target = freshBuffer();
       const renderer = new StrokeRenderer(target.getContext("2d")!, b, mask, t === "eraser" ? "#000000" : toolSettings.color, toolSettings[slotOf(t)].size,
-        copies(), wrap());
+        copies(), wrap(), t === "brush" ? { ...toolSettings.modifiers } : undefined,
+        toolSettings.modifiers.mix && toolSettings.modifiers.drag ? doc.pixels(l.id)?.getContext("2d") : null);
       const point = { ...p, pressure: pressureOf(e) };
       renderer.add(point);
       gesture = { kind: "paint", renderer, buffer: target, last: point, at: p };
@@ -1119,7 +1180,7 @@ export default function PaintEditor(props: {
       if (!region) return redraw();
       const erase = p.mode === "erase";
       if (!erase) modifyStroke(g.buffer, doc.pixels(p.layerId), region, toolSettings.modifiers);
-      commitStroke(p.layerId, g.buffer, region, erase ? "erase" : "over", p.opacity, p.alphaLock)
+      commitStroke(p.layerId, g.buffer, region, erase ? "erase" : "over", p.opacity, p.alphaLock, !erase)
         .then((step) => record(erase ? "Erase" : "Paint", erase ? "paint-eraser" : "paint-brush", step), fail);
       buffer = null;
     } else if (g.kind === "shape") {
@@ -1631,7 +1692,7 @@ export default function PaintEditor(props: {
 
 
   const run = (action: string) => {
-    if (action !== "swap-colors") finishLiquid();
+    if (!keepsLiquidMoving(action)) finishLiquid();
     const can = canEdit();
     if (action.startsWith("tool-")) return setTool(action.slice(5) as Tool);
     switch (action) {
@@ -1682,10 +1743,10 @@ export default function PaintEditor(props: {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey) finishLiquid();
     if ((e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
     const undo = historyKeymap.find(e);
     if (undo) {
+      finishLiquid();
       e.preventDefault();
       if (undo === "undo" && session() && JSON.stringify(objectNow()) !== session()!.saved) return cancelTyping();
       if (floating()) return cancelFloating();
@@ -1693,6 +1754,7 @@ export default function PaintEditor(props: {
       return void (undo === "undo" ? ctx.history.undo() : ctx.history.redo()).catch(fail);
     }
     const action = renameKeymap.is(e, "rename") ? "rename" : paintKeymap.find(e);
+    if (!action && (e.ctrlKey || e.metaKey) && !["Control", "Meta", "Shift", "Alt", "+", "=", "-", "0"].includes(e.key)) finishLiquid();
     if (!action || (action === "copy" && hasTextSelection())) return;
     e.preventDefault();
     if (action === "pan") return setSpaceDown(true);
@@ -1878,7 +1940,7 @@ export default function PaintEditor(props: {
           <For each={shownTools()}>
             {(t) => (
               <button class="icon-button" classList={{ on: tool() === t.id }} title={withKey(t.label, `tool-${t.id}`)} aria-label={t.label}
-                aria-pressed={tool() === t.id} onClick={() => setTool(t.id)}>
+                data-paint-hand={t.id === "hand" ? "" : undefined} aria-pressed={tool() === t.id} onClick={() => setTool(t.id)}>
                 <Icon name={t.icon} />
               </button>
             )}
@@ -2037,7 +2099,7 @@ export default function PaintEditor(props: {
           </div>
         </div>
         <div class="design-side paint-side" ref={panes.ref("panels")} classList={panes.classes("panels", "right")} style={{ width: panelWidth("paint.panels") ? `${panelWidth("paint.panels")}px` : undefined }}>
-          <PaintPanels ctx={ctx} file={props.file} doc={doc} ops={ops} layers={layers()} activeLayer={activeLayer()} onActiveLayer={setActiveLayer}
+          <PaintPanels relight={relight} ctx={ctx} file={props.file} doc={doc} ops={ops} layers={layers()} activeLayer={activeLayer()} onActiveLayer={setActiveLayer}
             renamingLayer={renamingLayer()} onRenamingLayer={setRenamingLayer} version={version()} generation={generation} adjust={colorAdjust} tool={toolHooks} video={video}
             selectedArea={selectedArea}
             brushes={props.brushes} installed={props.installed} palettes={props.palettes} canEdit={canEdit()} onError={props.onError} />

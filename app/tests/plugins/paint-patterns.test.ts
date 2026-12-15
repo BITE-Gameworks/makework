@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { expect, it, vi } from "vitest";
-import { imageEffects, installPlugin, setEnabled, uninstallPlugin } from "../../src/plugins/registry";
+import { effects } from "../../src/plugins/builtin/paint/effects";
+import { imageEffects, installPlugin, registerBuiltIn, setEnabled, uninstallPlugin } from "../../src/plugins/registry";
 
 vi.mock("../../src/core/db", () => ({ dbPut: vi.fn(), dbDelete: vi.fn() }));
 
@@ -40,4 +41,14 @@ it("installs, disables and removes a package that contributes only paint effects
   } finally {
     url.mockRestore();
   }
+});
+
+it("registers built-in layer and palette inputs and checks preset values", () => {
+  const manifest = { id: "paint-filters", name: "Paint filters", version: "1.0.0" };
+  const reduction = effects.find((item) => item.label === "Palette reduction")!;
+  const invalid = { ...reduction, presets: [{ label: "Invalid", values: { colors: 2000 } }] };
+  expect(() => registerBuiltIn({ manifest, imageEffects: [invalid] })).toThrow("invalid preset number");
+  registerBuiltIn({ manifest, imageEffects: effects });
+  expect(imageEffects()).toContain(reduction);
+  setEnabled(manifest.id, false);
 });

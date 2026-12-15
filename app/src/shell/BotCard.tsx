@@ -10,7 +10,7 @@ import { can } from "../core/roles";
 import { workspaceApi, workspaces } from "../core/workspaces";
 import { type Row } from "../p2p/permissions";
 import Avatar from "../ui/Avatar";
-import Combobox from "../ui/Combobox";
+import Combobox, { type Suggestion } from "../ui/Combobox";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import Select from "../ui/Select";
 import { Checkbox } from "../ui/Checkbox";
@@ -60,7 +60,7 @@ function BotMemory(props: { workspaceId: string; botId: number }) {
 
 // A text field offering what the bot's server lists (models), while still taking anything typed. Refetches when the
 // server address changes, and says when the server can't be reached.
-function SuggestField(props: { label: string; placeholder?: string; value: string; server: string; suggest: () => Promise<string[]>; onCommit: (value: string) => void }) {
+function SuggestField(props: { label: string; placeholder?: string; value: string; server: string; suggest: () => Promise<Suggestion[]>; onCommit: (value: string) => void }) {
   const [options] = createResource(() => props.server, () => props.suggest().catch(() => null));
   return (
     <>

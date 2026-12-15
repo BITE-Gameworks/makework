@@ -9,7 +9,7 @@ import { askerOf, beginJob, defaultTokenCap, isWorking, stopJob } from "../../..
 import { registerWorker } from "../../../agents/dispatch";
 import { stepsDefaultKey, workspaceDefault } from "./settings";
 import { textOf, type LlmMessage } from "../../../core/llm";
-import { aiContextSize, aiDescribe, aiModelNames, type AiTarget } from "../../../core/ai";
+import { aiContextSize, aiDescribe, aiModelNames, aiModelOptions, type AiTarget } from "../../../core/ai";
 import type { BotContext, BotMessage, BotType } from "../../types";
 import { mcpPermission, workspaceMcpServers } from "../../../agents/mcp";
 import { workspaceApi } from "../../../core/workspaces";
@@ -36,7 +36,7 @@ export const stepLimitOf = async (context: BotContext): Promise<number> => {
 export const aiOf = (context: BotContext): AiTarget =>
   ({ workspaceId: context.workspaceId, model: String(context.bot.config.model ?? ""), role: "smart" });
 
-export const suggestModels = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) => aiModelNames(workspaceId);
+export const suggestModels = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) => aiModelOptions(workspaceId);
 
 // One permission per MCP server the workspace lists (Workspace settings > Plugins).
 export async function mcpPermissionChoices(workspaceId: string) {

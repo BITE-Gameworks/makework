@@ -1,18 +1,11 @@
 import { anisotropicKuwahara } from "./kuwahara";
-import type { ImageEffect, EffectParameter, EffectValues } from "../../types";
-
-function random(x: number, y: number) {
-  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
-  n = Math.imul(n ^ (n >>> 13), 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
-
-function number(key: string, label: string, min: number, max: number, initial: number, suffix = ""): EffectParameter {
-  return { type: "number", key, label, min, max, default: initial, suffix };
-}
-
-const choice = (key: string, label: string, options: string[]): EffectParameter =>
-  ({ type: "choice", key, label, options, default: options[0] });
+import type { ImageEffect, EffectValues } from "../../types";
+import { choice, clamp, number, random, seamless } from "./effectTools";
+import { artisticEffects } from "./artisticEffects";
+import { distortionEffects } from "./distortionEffects";
+import { lightingEffects } from "./lightingEffects";
+import { textureEffects } from "./textureEffects";
+import { pixelEffects } from "./pixelEffects";
 
 function voronoi(values: EffectValues) {
   const seed = Number(values.seed ?? 0), jitter = Number(values.jitter ?? 100) / 100;
@@ -63,6 +56,27 @@ function noise(label: string, cells: boolean): ImageEffect {
     const scale = Number(values.scale ?? (2 + amount * 126));
     const sample = cells ? voronoi(values) : simplex;
     const ox = Number(values.offsetX ?? 0), oy = Number(values.offsetY ?? 0);
+    const warp = Number(values.warp ?? 0) / 100;
+    const octaves = Number(values.octaves ?? 1), persistence = Number(values.persistence ?? 50) / 100;
+    const lacunarity = Number(values.lacunarity ?? 2);
+    const field = (x: number, y: number) => {
+      let u = (x + ox) / scale, v = (y + oy) / scale;
+      if (warp) {
+        const dx = simplex(u, v) - 0.5, dy = simplex(u+31, v-17) - 0.5;
+        u += dx * warp;
+        v += dy * warp;
+      }
+      let weight = 1, sum = 0, total = 0;
+      for (let i = 0; i < octaves; i++) {
+        const n = sample(u, v);
+        sum += weight * (values.fractal === "Ridged" ? 1 - Math.abs(n*2-1) : n);
+        total += weight;
+        weight *= persistence;
+        u *= lacunarity;
+        v *= lacunarity;
+      }
+      return sum / total;
+    };
     const low = parseInt(String(values.low ?? "#000000").slice(1), 16);
     const high = parseInt(String(values.high ?? "#ffffff").slice(1), 16);
     const contrast = Number(values.contrast ?? 100) / 100;
@@ -73,7 +87,13 @@ function noise(label: string, cells: boolean): ImageEffect {
         start = performance.now();
       }
       for (let x = 0; x < width; x++, k += 4) {
-        const t = Math.max(0, Math.min(1, (sample((x + ox) / scale, (y + oy) / scale) - 0.5) * contrast + 0.5));
+        let value = field(x,y);
+        if (values.seamless === "On") {
+          const w = Math.max(1,width-1), h = Math.max(1,height-1);
+          const a = (1-Math.cos(Math.PI*x/w))/2, b = (1-Math.cos(Math.PI*y/h))/2;
+          value = (value*(1-a)+field(x-w,y)*a)*(1-b) + (field(x,y-h)*(1-a)+field(x-w,y-h)*a)*b;
+        }
+        const t = clamp((value - 0.5) * contrast + 0.5);
         for (let c = 0; c < 3; c++) {
           const shift = 16 - 8 * c;
           data[k + c] = ((low >> shift) & 255) * (1 - t) + ((high >> shift) & 255) * t;
@@ -84,12 +104,20 @@ function noise(label: string, cells: boolean): ImageEffect {
   }
   return {
     label, category: "Noise",
+    presets: cells ? undefined : [
+      { label: "Clouds", values: { octaves: 5, scale: 96, low: "#568ecd", high: "#ffffff", contrast: 160 } },
+      { label: "Seamless terrain", values: { octaves: 6, fractal: "Ridged", warp: 55, seamless: "On", scale: 128 } },
+    ],
     parameters: [
       ...(cells ? [
         choice("mode", "Output", ["F1", "F2", "F2 - F1", "Cell value"]),
         choice("metric", "Distance", ["Euclidean", "Manhattan", "Chebyshev"]),
         number("jitter", "Random offset", 0, 100, 100, "%"), number("seed", "Seed", 0, 9999, 0),
-      ] : []),
+      ] : [
+        choice("fractal", "Fractal", ["Standard", "Ridged"]), number("octaves", "Octaves", 1, 8, 1),
+        number("persistence", "Persistence", 1, 100, 50, "%"), number("lacunarity", "Lacunarity", 1, 4, 2, "", 0.1),
+      ]),
+      number("warp", "Domain warp", 0, 300, 0, "%"), seamless,
       number("scale", "Scale", 2, 512, 65, "px"), number("contrast", "Contrast", 1, 400, 100, "%"),
       number("offsetX", "Offset X", -1024, 1024, 0, "px"), number("offsetY", "Offset Y", -1024, 1024, 0, "px"),
       { type: "color", key: "low", label: "Low color", default: "#000000" },
@@ -139,10 +167,13 @@ function blur(label: string, gaussian: boolean): ImageEffect {
 
 function surface(label: string, mode: "normal" | "emboss" | "relief"): ImageEffect {
   return { label, category: mode === "normal" ? "Utility" : "Edge",
-    parameters: [number("strength", "Strength", 1, 200, 50, "%"), number("step", "Sample distance", 1, 16, 1, "px")],
+    parameters: [number("strength", "Strength", 1, 200, 50, "%"), number("step", "Sample distance", 1, 16, 1, "px"),
+      ...(mode === "normal" ? [choice("output", "Output", ["Normal map", "Lit height", "Light normal map"]),
+        number("angle", "Light angle", 0, 360, 225, "°"), number("elevation", "Elevation", 0, 90, 45, "°")] : [])],
     apply({ data, width, height }, amount, values) {
     amount = Number(values?.strength ?? amount * 100) / 100;
     const src = data.slice();
+    const angle = Number(values?.angle ?? 225)*Math.PI/180, elevation = Number(values?.elevation ?? 45)*Math.PI/180;
     const depth = (k: number) => (src[k] + 2 * src[k + 1] + src[k + 2]) / 4;
     const step = Number(values?.step ?? 1);
     for (let y = 0, k = 0; y < height; y++) for (let x = 0; x < width; x++, k += 4) {
@@ -150,6 +181,13 @@ function surface(label: string, mode: "normal" | "emboss" | "relief"): ImageEffe
       const dy = depth(k - 4 * width * Math.min(step, y)) - depth(k + 4 * width * Math.min(step, height - 1 - y));
       if (mode === "normal") {
         const z = 32 / amount, scale = 127.5 / Math.hypot(dx, dy, z);
+        if (values?.output === "Lit height" || values?.output === "Light normal map") {
+          const normal = values.output === "Light normal map";
+          const a = normal ? src[k]-127.5 : dx, b = normal ? src[k+1]-127.5 : -dy, c = normal ? src[k+2]-127.5 : z;
+          const light = ((a*Math.cos(angle)-b*Math.sin(angle))*Math.cos(elevation)+c*Math.sin(elevation))/Math.hypot(a,b,c);
+          data[k] = data[k+1] = data[k+2] = 255*clamp(light);
+          continue;
+        }
         data[k] = 127.5 + dx * scale;
         data[k + 1] = 127.5 - dy * scale;
         data[k + 2] = 127.5 + z * scale;
@@ -230,11 +268,16 @@ function smooth(kuwahara: boolean): ImageEffect {
 }
 
 export const effects: ImageEffect[] = [
+  ...pixelEffects, ...textureEffects, ...lightingEffects, ...artisticEffects, ...distortionEffects,
   noise("Voronoi noise", true), noise("Simplex noise", false), smooth(false),
   blur("Gaussian blur", true), blur("Box blur", false),
   surface("Emboss", "emboss"), surface("Relief", "relief"), bevel,
   { label: "Glitch", category: "Style",
-    parameters: [number("shift", "Displacement", 1, 100, 50, "%"), number("band", "Band height", 1, 128, 8, "px"), number("seed", "Seed", 0, 9999, 1)],
+    presets: [{ label: "Chromatic aberration", values: { shift: 0, radial: 6 } },
+      { label: "RGB split", values: { shift: 0, red: -5, blue: 5 } }],
+    parameters: [number("shift", "Displacement", 0, 100, 50, "%"),
+      number("red", "Red shift", -100, 100, 0, "px"), number("green", "Green shift", -100, 100, 0, "px"),
+      number("blue", "Blue shift", -100, 100, 0, "px"), number("radial", "Radial separation", -100, 100, 0, "px"), number("band", "Band height", 1, 128, 8, "px"), number("seed", "Seed", 0, 9999, 1)],
     apply({ data, width, height }, amount, values) {
     amount = Number(values?.shift ?? amount * 100) / 100;
     const src = data.slice();
@@ -242,8 +285,13 @@ export const effects: ImageEffect[] = [
       const shift = Math.round((random(Number(values?.seed ?? 1), Math.floor(y / Number(values?.band ?? 8))) - 0.5) * amount * width / 3);
       for (let x = 0; x < width; x++) {
         const k = 4 * (y * width + x);
-        data[k] = src[4 * (y * width + (x + shift + width) % width)];
-        data[k + 2] = src[4 * (y * width + (x - shift + width) % width) + 2];
+        const radial = Number(values?.radial ?? 0);
+        for (let c = 0; c < 3; c++) {
+          const offset = Number(values?.[c === 0 ? "red" : c === 1 ? "green" : "blue"] ?? 0);
+          const u = x + offset + (1-c)*(shift + Math.round(radial * (2*x+1-width) / width));
+          const v = y + (1-c)*Math.round(radial * (2*y+1-height) / height);
+          data[k+c] = src[4 * (clamp(v,height-1) * width + ((u%width)+width)%width) + c];
+        }
       }
     }
   } }, smooth(true), anisotropicKuwahara, surface("Depth to normal map", "normal"),

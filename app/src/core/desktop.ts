@@ -422,6 +422,7 @@ export interface DesktopBridge {
     sendServer(id: number, text: string): void;
     stopServer(id: number): void;
     onServer(handler: (id: number, event: { text?: string; exit?: number | null; errors?: string }) => void): () => void;
+    terminalShells(): Promise<string[]>;
     terminalsAvailable(): Promise<boolean>;
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
     startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; cols: number; rows: number }): Promise<number>;
@@ -445,7 +446,7 @@ export interface DesktopBridge {
   // readable folder, served by this page's coding agent bot (agents/connector.ts).
   connector?: {
     // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
-    serve(workspaceId: string, workspaceName: string, instructions: string): Promise<void>;
+    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string }[]): Promise<void>;
     stop(workspaceId: string, workspaceName: string): Promise<void>;
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;

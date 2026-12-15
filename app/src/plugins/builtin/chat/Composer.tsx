@@ -42,7 +42,7 @@ export default function Composer(props: {
     if (typingTimer === undefined) return;
     clearTimeout(typingTimer);
     typingTimer = undefined;
-    props.context.presence.set(null);
+    props.context.presence.set({});
   };
   const typed = (markdown: string) => {
     if (!sendTyping() || !markdown.trim()) return stopTyping();

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Room } from "trystero";
 import { createIdentity } from "../../src/core/identity";
 import { memoryCommits } from "../../src/p2p/commits";
-import { peerStatusOf, peerVersionOf } from "../../src/core/presence";
+import { lastSeenIn, peerStatusOf, peerVersionOf } from "../../src/core/presence";
 import { appVersion } from "../../src/core/version";
 import { Ledger, type Signer } from "../../src/p2p/ledger";
 import { workspacePolicy } from "../../src/p2p/policy";
@@ -77,14 +77,19 @@ describe("channel presence", () => {
     const { workspaceId, a } = await members(["a", "b"]);
     await wait(100);
     expect(peerVersionOf(workspaceId, 1)).toBeNull();
+    expect(lastSeenIn(workspaceId, 1)).toBeNull();
 
     a.setStatus("online");
     await wait(100);
     expect(peerVersionOf(workspaceId, 1)).toBe(appVersion);
 
+    const seen = lastSeenIn(workspaceId, 1);
+    expect(seen).toBeTruthy();
+    expect(lastSeenIn(workspaceId + "-other", 1)).toBeNull();
     a.setStatus(null);
     await wait(100);
     expect(peerVersionOf(workspaceId, 1)).toBeNull();
+    expect(lastSeenIn(workspaceId, 1)).toBe(seen);
   });
 
   it("shows a hosted bot in the channels it is in, to the members viewing them", async () => {
@@ -99,9 +104,13 @@ describe("channel presence", () => {
     await wait(150);
     expect(sees(b)).toEqual([1]);
     expect(sees(c)).toEqual([]);
+    c.set(1, {});
+    await wait(150);
+    expect(sees(c)).toEqual([1]);
     a.setAs(99, 1, null);
     await wait(100);
     expect(sees(b)).toEqual([]);
+    expect(sees(c)).toEqual([]);
   });
 
   it("sends cursor moves only to the members viewing the same channel", async () => {

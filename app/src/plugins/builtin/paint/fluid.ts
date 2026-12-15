@@ -1,6 +1,6 @@
 import type { Region } from "./raster";
 
-export const fluidDefaults = { water: 1, pickup: 0.2, gravityStrength: 1, textureStrength: 1 };
+export const fluidDefaults = { water: 1, pickup: 0.2, gravityStrength: 1, textureStrength: 1, granulation: 0, bloom: 0, edgeDarkening: 0 };
 
 const mass = 0, red = 1, green = 2, blue = 3, depth = 4;
 const dry = 5, moisture = 9, east = 10, south = 11, resistance = 12;
@@ -69,7 +69,7 @@ export class PaintFluid {
     if (h + other < 0.0001) return 0;
     const drag = (s[a + resistance] + s[b + resistance]) * 0.5;
     const slope = h - other;
-    const pressure = slope * (this.wet ? 0.16 : 0.055);
+    const pressure = slope * (this.wet ? 0.16 + this.settings.bloom * 0.2 * Math.min(s[a + moisture], s[b + moisture]) : 0.055);
     const suction = this.wet ? 0.04 * (s[a + moisture] - s[b + moisture]) : 0;
     // A dry contact line resists motion. Once wetted, a channel carries more flow.
     const downstream = gravity < 0 ? a : b;
@@ -142,7 +142,11 @@ export class PaintFluid {
       const absorb = Math.min(h, (1 - s[a + moisture]) * (0.014 + 0.022 * s[a + resistance]));
       s[a + moisture] = Math.min(1, s[a + moisture] * 0.985 + absorb);
       s[a + depth] = Math.max(0, h - absorb - 0.012);
-      const settle = s[a + depth] ? Math.min(1, 0.018 + absorb / h) : 1;
+      const grain = this.wet ? this.settings.granulation * Math.max(0, s[a + resistance] - 0.45) : 0;
+      const edge = this.wet && this.settings.edgeDarkening && (x === 0 || x === w - 1 || y === 0 || y === this.height - 1 ||
+        !s[a - fields + depth] || !s[a + fields + depth] || !s[a - w * fields + depth] || !s[a + w * fields + depth]);
+      const rim = edge ? this.settings.edgeDarkening * 0.45 : 0;
+      const settle = s[a + depth] ? Math.min(1, 0.018 + absorb / h + grain + rim) : 1;
       const lift = this.wet ? 0.025 * Math.min(1, s[a + depth]) : 0;
       for (let c = 0; c < 4; c++) {
         const bound = s[a + c] * settle - s[a + dry + c] * lift;

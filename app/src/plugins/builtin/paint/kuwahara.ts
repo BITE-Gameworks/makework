@@ -128,6 +128,7 @@ export function* filter({ width, height, data }: ImageData, amount: number, valu
 
 export const anisotropicKuwahara: ImageEffect = {
   label: "Anisotropic Kuwahara",
+  presets: [{ label: "Flow-guided abstraction", values: { radius: 8, anisotropy: 100, blend: 100, sharpness: 12 } }],
   category: "Style",
   parameters: [
     { key: "radius", label: "Radius", type: "number", min: 2, max: 12, default: 5, suffix: "px" },

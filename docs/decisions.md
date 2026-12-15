@@ -845,3 +845,13 @@ or oversized texture falls back to the CPU. Installed effects continue to supply
 For anisotropic Kuwahara the CPU fallback uses up to six workers on large selections. Each strip reads enough adjacent rows for the ellipse
 and structure tensor. The editor publishes only the assembled result and keeps the last completed preview visible
 during computation. The same filter runs incrementally on one thread when workers are unavailable. A newer request cancels the work.
+
+## 0084 Paint resolves effect sources when rendering a draft
+
+Each stack step keeps layer and palette ids alongside its numeric settings. The editor reads the selected
+rectangle from the chosen layer when the step runs, so the draft follows source edits without saving duplicate
+pixel data. A removed source makes its step unavailable. Applying the stack still sends a single pixel patch.
+
+Multi-pass GPU filters retain the original input and alternate between two output textures. This bounds
+texture use for iterative filters such as reaction-diffusion. Sequential error diffusion and sorting runs
+of pixels stay on the CPU.

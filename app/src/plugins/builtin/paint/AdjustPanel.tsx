@@ -9,12 +9,13 @@ import Select from "../../../ui/Select";
 import { Section } from "../design/fields";
 import { changesNothing, neutral, type AdjustKind, type Adjustment, type Adjustments } from "./adjust";
 import { ProgressBar } from "../../../ui/UploadList";
-import type { ImageEffect, EffectValues } from "../../types";
+import type { EffectInputs, ImageEffect, EffectValues } from "../../types";
 import SliderField from "./SliderField";
 
 export interface AdjustHooks {
   // Shows the layer in use as it would be; null shows it as it is.
   show(a: Adjustment | null): void;
+  layerPixels(id: number): ImageData | undefined;
   previewEffect(effect: ImageEffect | undefined, amount: number, values?: EffectValues): void;
   progress(): number | null;
   effectReady(): boolean;
@@ -111,6 +112,8 @@ export function AdjustSection(props: { adjust: AdjustHooks; canEdit: boolean; ca
 type Draft = Omit<EffectStep, "effect"> & { label: string; category?: string };
 
 export function EffectsSection(props: {
+  layers: { id: number; name: string }[];
+  palettes: { id: number; name: string; colors: string[] }[];
   draftKey: string; reason?: string;
   extract(): void; canExtract: boolean; adjust: AdjustHooks; effects?: ImageEffect[]; shown: boolean; disabled: boolean; fail(error: unknown): void;
 }) {
@@ -120,7 +123,33 @@ export function EffectsSection(props: {
   const [dragging, setDragging] = createSignal<number>();
   const [drop, setDrop] = createSignal<number>();
   const resolve = (item: Draft) => props.effects?.find((effect) => effect.label === item.label && effect.category === item.category);
-  const missing = () => stack().some((item) => item.visible && !resolve(item));
+  const missing = () => stack().some((item) => {
+    if (!item.visible) return false;
+    const effect = resolve(item);
+    return !effect || effect.parameters?.some((field) => {
+      const id = Number(item.values[field.key]);
+      if (!id) return false;
+      if (field.type === "layer") return !props.layers.some((l) => l.id === id);
+      if (field.type === "palette") return !props.palettes.some((p) => p.id === id && p.colors.length);
+      return false;
+    });
+  });
+  const inputs = ({ effect, values }: EffectStep) => {
+    const result: EffectInputs = { layers: {}, palettes: {} };
+    for (const field of effect.parameters ?? []) {
+      const id = Number(values[field.key]);
+      if (!id) continue;
+      if (field.type === "layer") {
+        const pixels = props.adjust.layerPixels(id);
+        if (!pixels) throw new Error("The selected layer is unavailable.");
+        result.layers[field.key] = pixels;
+      } else if (field.type === "palette") {
+        const palette = props.palettes.find((p) => p.id === id);
+        if (palette) result.palettes[field.key] = [...palette.colors];
+      }
+    }
+    return result;
+  };
   const current = () => {
     const item = stack()[selected()];
     return item && resolve(item);
@@ -160,7 +189,7 @@ export function EffectsSection(props: {
     const effect = enabled ? stackedEffect(stack().flatMap((item) => {
       const effect = resolve(item);
       return effect ? [{ ...item, effect }] : [];
-    })) : undefined;
+    }), inputs) : undefined;
     props.adjust.previewEffect(effect, 1);
   });
   onCleanup(() => props.adjust.previewEffect(undefined, 0));
@@ -239,6 +268,13 @@ export function EffectsSection(props: {
               disabled={busy() || props.disabled} onChange={(amount) => edit({ amount })} />
           </Show>
           <div class="paint-effect-fields">
+            <Show when={current()?.presets}>{(presets) => (
+              <Select label="Preset" placeholder="Choose preset" value={-1} disabled={busy() || props.disabled}
+                options={presets().map(({ label }, value) => ({ label, value }))} onChange={(i) => {
+                  const defaults = Object.fromEntries((current()?.parameters ?? []).map((p) => [p.key, p.default]));
+                  edit({ values: { ...defaults, ...presets()[i]!.values } });
+                }} />
+            )}</Show>
             <For each={current()?.parameters}>{(field) => {
               const value = () => stack()[selected()]?.values[field.key] ?? field.default;
               const update = (next: string | number) => change(field.key, next);
@@ -246,6 +282,14 @@ export function EffectsSection(props: {
                 <SliderField label={field.label} title={field.label} min={field.min} max={field.max} step={field.step}
                   decimals={String(field.step ?? 1).split(".")[1]?.length ?? 0} suffix={field.suffix}
                   value={Number(value())} disabled={busy() || props.disabled} onChange={update} />
+              );
+              if (field.type === "layer" || field.type === "palette") return (
+                <div class="paint-effect-option"><span>{field.label}</span>
+                  <Select label={field.label} value={Number(value())} disabled={busy() || props.disabled} onChange={(id: number) => update(id)}
+                    options={[{ value: 0, label: field.type === "layer" ? "Current input" : "Extract from image" },
+                      ...(field.type === "layer" ? props.layers : props.palettes.filter((p) => p.colors.length))
+                        .map(({ id, name }) => ({ label: name, value: id }))]} />
+                </div>
               );
               if (field.type === "choice") return (
                 <div class="paint-effect-option"><span>{field.label}</span>
@@ -262,7 +306,7 @@ export function EffectsSection(props: {
             }}</For>
           </div>
           <Show when={props.disabled}><p class="paint-hint">{props.reason}</p></Show>
-          <Show when={missing()}><p class="paint-hint">Hide or remove unavailable effects to preview this stack.</p></Show>
+          <Show when={missing()}><p class="paint-hint">Choose a valid input or remove unavailable effects to preview this stack.</p></Show>
           <div class="design-paint">
             <button class="mw-button primary mw-box design-grow" disabled={props.disabled || busy() || !props.adjust.effectReady()}
               onClick={() => void apply().catch(props.fail)}>Apply</button>

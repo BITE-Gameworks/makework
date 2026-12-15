@@ -67,6 +67,7 @@ export interface Preview {
   alphaLock: boolean;
   // Shows the change only where this has paint, as much as it has (a selection).
   within?: HTMLCanvasElement | null;
+  shade?: (ctx: CanvasRenderingContext2D, layer: HTMLCanvasElement, stroke: HTMLCanvasElement) => void;
 }
 
 const sized = (c: HTMLCanvasElement, w: number, h: number) => (c.width === w && c.height === h ? c : makeCanvas(w, h));
@@ -274,8 +275,10 @@ export class PaintDoc {
     ctx.drawImage(layer, 0, 0);
     ctx.globalCompositeOperation = p.mode === "erase" ? "destination-out" : p.alphaLock ? "source-atop" : "source-over";
     ctx.globalAlpha = p.opacity;
-    ctx.drawImage(p.within ? inside(p.buffer, p.within, (this.inner = sized(this.inner, this.w, this.h))) : p.buffer, 0, 0);
+    const stroke = p.within ? inside(p.buffer, p.within, (this.inner = sized(this.inner, this.w, this.h))) : p.buffer;
+    if (!p.shade) ctx.drawImage(stroke, 0, 0);
     ctx.restore();
+    p.shade?.(ctx, layer, stroke);
     return this.scratch;
   }
 

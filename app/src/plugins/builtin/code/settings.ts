@@ -1,5 +1,5 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { aiOn, aiModelNames, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
+import { aiOn, aiModelOptions, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
 import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
 import InstalledServers from "./InstalledServers";
 import type { PluginSetting } from "../../types";
@@ -44,7 +44,7 @@ export const codeSettings: PluginSetting[] = [
   },
   {
     type: "suggest", key: "ai.model", label: "Model", when: suggestsCode, placeholder: "The Code role's model (Settings > AI)",
-    suggest: () => aiModelNames(),
+    suggest: () => aiModelOptions(),
   },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },

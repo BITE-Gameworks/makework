@@ -383,6 +383,16 @@ a unique key, label and default.
 | `number` | `min`, `max`, optional `step` and `suffix` | Number in the specified range |
 | `color` | No additional fields | Hex string such as `#4080ff` |
 | `choice` | `options`, an array of strings | One of those strings |
+| `layer` | Default 0 | Layer id, or 0 for the current stack input |
+| `palette` | Default 0 | Palette id, or 0 for extraction from the image |
+
+Layer and palette controls store ids in the draft. Paint passes an optional fourth argument to `apply` and
+`previewSteps`. For a nonzero choice, `inputs.layers[key]` contains a copy of the corresponding rectangle from
+the selected layer and `inputs.palettes[key]` contains a list of hex colors. Zero leaves the entry absent so
+the filter can use the current image. A missing source blocks preview until the user replaces it or hides the step.
+
+A filter can supply `presets`, an array of objects with a `label` and a `values` object keyed by parameter.
+Choosing one starts from the defaults, applies the listed values and leaves all controls editable.
 
 Paint handles the selection mask, preview, undo and synchronization. For expensive filters, the optional generator
 `previewSteps(image, amount, values)` should produce the same output, yielding progress from 0 to 1 periodically

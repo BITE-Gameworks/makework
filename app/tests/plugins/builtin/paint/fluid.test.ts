@@ -145,3 +145,20 @@ it("leaves weave exposed in thin paint and fills it under accumulated pigment", 
   expect(above[3]).toBeGreaterThan(200);
   expect(above[0]).toBe(255);
 });
+
+it("changes the distribution of wet pigment without losing mass", () => {
+  function wash(options: Partial<typeof fluidDefaults>) {
+    const fluid = new PaintFluid(15, 15, true, false, true, { ...fluidDefaults, ...options });
+    fluid.deposit(7, 7, 2, 180, 80, 30);
+    for (let i = 0; i < 8; i++) fluid.step(0);
+    fluid.deposit(8, 7, 1, 0, 120, 80);
+    for (let i = 0; i < 30; i++) fluid.step(0);
+    return Array.from({ length: 225 }, (_, i) => fluid.pigment(i % 15, Math.floor(i / 15)));
+  }
+  const plain = wash({});
+  for (const option of [{ granulation: 1 }, { bloom: 1 }, { edgeDarkening: 1 }]) {
+    const changed = wash(option);
+    expect(changed).not.toEqual(plain);
+    expect(changed.reduce((a, b) => a + b)).toBeCloseTo(plain.reduce((a, b) => a + b), 4);
+  }
+});

@@ -38,6 +38,7 @@ const brushPanel = "paint-brushes";
 const [closedGroups, setClosedGroups] = createSignal<readonly number[]>([]);
 
 export function PaintPanels(props: {
+  relight(): void;
   ctx: ChannelContext;
   file: PaintFile;
   doc: PaintDoc;
@@ -112,7 +113,8 @@ export function PaintPanels(props: {
               if (l.locked) return "Unlock this layer to preview effects.";
               if (!l.visible) return "Show this layer to preview effects.";
             };
-            return <EffectsSection canExtract={props.canEdit} extract={openPalette}
+            return <EffectsSection layers={props.layers.filter((l) => l.kind === "layer" && l.id !== id && !isObject(l))}
+              palettes={[...props.palettes, ...builtInPalettes.map((p, i) => ({ ...p, id: -1 - i }))]} canExtract={props.canEdit} extract={openPalette}
               draftKey={JSON.stringify(["paint.effects", props.ctx.workspace.id, props.ctx.channel.id, props.doc.file.id, id])}
               shown={tab() === "effects"} adjust={props.adjust} effects={props.ctx.imageEffects?.()} fail={fail}
               disabled={!!reason()} reason={reason()} />;
@@ -125,7 +127,7 @@ export function PaintPanels(props: {
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
         <Show when={!masking()}><ToolSection hooks={props.tool} /></Show>
-        <Show when={toolSettings.tool === "brush"}><BrushModifiers /></Show>
+        <Show when={toolSettings.tool === "brush"}><BrushModifiers relight={props.relight} /></Show>
         <Show when={toolSettings.symmetry.on}><SymmetrySection /></Show>
         {/* Hidden rather than gone, so they keep what is open in them. */}
         <div hidden={!paintsColor.includes(toolSettings.tool)}><ColorSection {...props} fail={fail} extract={openPalette} /></div>
@@ -310,10 +312,11 @@ function BrushSection(props: PanelProps) {
   );
 }
 
-function BrushModifiers() {
+function BrushModifiers(props: { relight(): void }) {
   const settings = toolSettings.modifiers;
   const slider = (key: keyof ModifierParameters, label: string, title: string, min = 0, max = 1) => (
-    <SliderField label={label} title={title} value={settings[key]} min={min} max={max} scale={100} suffix="%" onChange={(value) => {
+    <SliderField label={label} title={title} value={settings[key]} min={min} max={max} scale={key === "capacity" || key === "lightAngle" ? 1 : 100}
+      suffix={key === "capacity" ? "×" : key === "lightAngle" ? "°" : "%"} onChange={(value) => {
       setToolSettings("modifiers", key, value);
       saveToolsSoon();
     }} />
@@ -333,7 +336,27 @@ function BrushModifiers() {
             <Collapse open={settings[m.key]}>
               <div class="paint-brush-settings">
                 {m.key === "mix" && slider("mixStrength", "Mix strength", "How strongly the brush mixes with existing pigment")}
+                {m.key === "mix" && slider("drag", "Drag", "Carry color from the layer along the stroke")}
+                {m.key === "reservoir" && slider("capacity", "Capacity", "Travel in brush widths before running out. Lift to refill.", 1, 100)}
+                {m.key === "dynamics" && <>
+                  {slider("hue", "Hue", "Hue variation up to half a turn")}
+                  {slider("saturation", "Saturation", "Saturation variation")}
+                  {slider("brightness", "Brightness", "Brightness variation")}
+                  <Checkbox label="Vary each dab" checked={settings.perDab} onChange={(on) => {
+                    setToolSettings("modifiers", "perDab", on);
+                    saveToolsSoon();
+                  }} />
+                </>}
+                {m.key === "impasto" && <>
+                  {slider("thickness", "Thickness", "Height deposited with each stroke")}
+                  {slider("lightAngle", "Light angle", "Direction of the light on raised paint", 0, 360)}
+                  <button class="mw-button mw-box" onClick={props.relight} title="Relight Impasto painted on this layer during this session">Relight layer</button>
+                </>}
+                {m.key === "canvas" && slider("dryBrush", "Dry brush", "Skip valleys at low pressure or paint load")}
                 {m.key === "wet" && <>
+                  {slider("granulation", "Granulation", "Settle pigment into paper grain")}
+                  {slider("bloom", "Bloom", "Push pigment outward when fresh water hits damp paper")}
+                  {slider("edgeDarkening", "Dark edges", "Bind pigment at wash boundaries")}
                   {slider("water", "Water load", "Water deposited with each brush mark", 0.1, 2)}
                   {slider("pickup", "Color pickup", "How much color moving water picks up from the active layer")}
                 </>}
@@ -351,7 +374,7 @@ function BrushModifiers() {
 function BrushSettingsFields(props: { settings: BrushSettings; disabled: boolean; onChange(patch: Partial<BrushSettings>): void }) {
   const s = () => props.settings;
   const n = (label: string, title: string, key: keyof BrushSettings, o: { min: number; max: number; scale?: number; suffix?: string; decimals?: number }) => (
-    <NumberField label={label} title={title} value={s()[key] as number} min={o.min} max={o.max} scale={o.scale} suffix={o.suffix} decimals={o.decimals ?? 0}
+    <NumberField label={label} title={title} value={(s()[key] as number) ?? 0} min={o.min} max={o.max} scale={o.scale} suffix={o.suffix} decimals={o.decimals ?? 0}
       onCommit={(v) => props.onChange({ [key]: v })} />
   );
   return (
@@ -367,6 +390,11 @@ function BrushSettingsFields(props: { settings: BrushSettings; disabled: boolean
         {n("Round", "Roundness of the tip (%)", "roundness", { min: 0.05, max: 1, scale: 100, suffix: "%" })}
         {n("Jitter", "Random size changes (%)", "sizeJitter", { min: 0, max: 1, scale: 100, suffix: "%" })}
         {n("Scatter", "Dabs spread off the line (% of the size)", "scatter", { min: 0, max: 3, scale: 100, suffix: "%" })}
+        {s().tip === "spray" && <>
+          {n("Speed", "Scatter smaller droplets at speed", "spraySpeed", { min: 0, max: 1, scale: 100, suffix: "%" })}
+          {n("Pressure", "Tighten spray under pressure", "sprayPressure", { min: 0, max: 1, scale: 100, suffix: "%" })}
+        </>}
+        {s().tip === "bristle" && n("Bend", "Bend and spread bristles on turns", "bend", { min: 0, max: 1, scale: 100, suffix: "%" })}
         {n("Spin", "Random tip rotation (% of a turn)", "angleJitter", { min: 0, max: 1, scale: 100, suffix: "%" })}
         {n("Steady", "Smoothing: the stroke trails the pointer (%)", "smoothing", { min: 0, max: 0.95, scale: 100, suffix: "%" })}
       </div>

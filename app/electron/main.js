@@ -1615,6 +1615,7 @@ ipcMain.handle("term:start", async (event, options) => {
   }
   return codeTools.startTerminal(event.sender, { ...options, folder });
 });
+ipcMain.handle("term:shells", () => codeTools.terminalShells());
 ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));
@@ -1823,7 +1824,7 @@ const connector = createConnector({
   }),
 });
 const watchedConnectorPages = new WeakSet();
-ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, instructions) => {
+ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, instructions, coders) => {
   const page = event.sender;
   if (!watchedConnectorPages.has(page)) {
     watchedConnectorPages.add(page);
@@ -1836,7 +1837,7 @@ ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, inst
       }
     });
   }
-  await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions);
+  await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions, coders);
 });
 ipcMain.handle("connector:stop", async (event, workspaceId, workspaceName) =>
   connector.stop(event.sender, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName))));

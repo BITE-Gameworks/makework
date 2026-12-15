@@ -1,7 +1,7 @@
 import type { EffectValues, ImageEffect } from "../../types";
 import { drawPasses, header } from "./gpu";
 
-const common = header + `
+export const common = header + `
 uniform int rowOffset;
 ivec2 position() { return ivec2(gl_FragCoord.xy) + ivec2(0, rowOffset); }
 vec4 pixel(ivec2 p) { return texelFetch(source, clamp(p, ivec2(0), textureSize(source,0)-1), 0); }
@@ -46,9 +46,29 @@ float simplex(vec2 p) {
   ivec2 mid = d.x > d.y ? ivec2(1,0) : ivec2(0,1);
   return 0.5 + 45.0 * (corner(p,q) + corner(p,q+mid) + corner(p,q+1));
 }
+uniform float warp, seamless, octaves, persistence, lacunarity, ridged;
+float field(vec2 at) {
+  vec2 p=(at+vec2(offsetX,offsetY))/scale;
+  if(warp>0.) p+=warp*(vec2(simplex(p),simplex(p+vec2(31,-17)))-.5);
+  if(cells>0.) return voronoi(p);
+  float sum=0., total=0., w=1.;
+  for(int i=0;i<int(octaves);i++){
+    float n=simplex(p);
+    sum+=w*(ridged>0.?1.-abs(n*2.-1.):n);
+    total+=w;
+    w*=persistence;
+    p*=lacunarity;
+  }
+  return sum/total;
+}
 void main() {
-  vec2 p = (vec2(position()) + vec2(offsetX,offsetY)) / scale;
-  float t = cells > 0.0 ? voronoi(p) : simplex(p);
+  vec2 p=vec2(position());
+  float t=field(p);
+  if(seamless>0.){
+    vec2 s=max(vec2(textureSize(source,0))-1.,vec2(1.));
+    vec2 f=(1.-cos(3.14159265*p/s))*.5;
+    t=mix(mix(t,field(p-vec2(s.x,0)),f.x),mix(field(p-vec2(0,s.y)),field(p-s),f.x),f.y);
+  }
   result = vec4(mix(rgb(lowColor),rgb(highColor),clamp((t-0.5)*contrast+0.5,0.0,1.0)),1.0);
 }`;
 
@@ -101,7 +121,7 @@ void main() {
 }`;
 
 const edgeShader = common + `
-uniform float mode, strength, distancePx, angle, alphaHeight;
+uniform float mode, strength, distancePx, angle, alphaHeight, lighting, altitude;
 float elevation(ivec2 p) {
   vec4 c = pixel(p);
   float luma = dot(c.rgb,vec3(0.25,0.5,0.25));
@@ -121,19 +141,26 @@ void main() {
     float light = clamp(dot(slope,vec2(cos(angle),sin(angle))) * strength / distancePx,-1.0,1.0);
     if (result.a > 0.0) result.rgb = mix(result.rgb,vec3(light > 0.0 ? 1.0 : 0.0),abs(light));
   } else if (mode == 2.0) {
-    result.rgb = 0.5 + 0.5 * normalize(vec3(slope.x,-slope.y,32.0/(255.0*strength)));
+    vec3 normal=normalize(lighting==2.?result.rgb-.5:vec3(slope.x,-slope.y,32.0/(255.0*strength)));
+    vec3 light=vec3(cos(angle)*cos(altitude),-sin(angle)*cos(altitude),sin(altitude));
+    result.rgb=lighting>0.?vec3(dot(normal,light)):.5+.5*normal;
   } else result.rgb = (mode == 0.0 ? vec3(128.0/255.0) : result.rgb) + (slope.x+slope.y)*strength;
 }`;
 
 const glitchShader = common + `
-uniform float seed, band, displacement;
+uniform float seed, band, displacement, red, green, blue, radial;
 void main() {
   ivec2 p = position();
   int w = textureSize(source,0).x;
   int shift = int(floor((hashCell(ivec2(int(seed),p.y/int(band))) - 0.5) * displacement * float(w) / 3.0 + 0.5));
   result = pixel(p);
-  result.r = pixel(ivec2((p.x+shift+w)%w,p.y)).r;
-  result.b = pixel(ivec2((p.x-shift+w)%w,p.y)).b;
+  ivec2 s=textureSize(source,0);
+  ivec2 d=ivec2(floor(radial*vec2(2*p+1-s)/vec2(s)+.5))+ivec2(shift,0);
+  for(int c=0;c<3;c++){
+    ivec2 q=p+(1-c)*d+ivec2(int(vec3(red,green,blue)[c]),0);
+    q.x=q.x<0?w-1-((-q.x-1)%w):q.x%w;
+    result[c]=pixel(q)[c];
+  }
 }`;
 
 export function* gpuEffect(effect: ImageEffect, image: ImageData, v: EffectValues) {
@@ -151,11 +178,14 @@ export function* gpuEffect(effect: ImageEffect, image: ImageData, v: EffectValue
   }
   if (label === "Glitch") {
     return yield* drawPasses(image, [{ shader: glitchShader, uniforms: {
+      red: Number(v.red ?? 0), green: Number(v.green ?? 0), blue: Number(v.blue ?? 0), radial: Number(v.radial ?? 0),
       seed: Number(v.seed), band: Number(v.band), displacement: Number(v.shift) / 100,
     } }]);
   }
   if (label === "Voronoi noise" || label === "Simplex noise") {
     return yield* drawPasses(image, [{ shader: noiseShader, uniforms: {
+      warp: Number(v.warp ?? 0)/100, seamless: Number(v.seamless === "On"), ridged: Number(v.fractal === "Ridged"),
+      octaves: Number(v.octaves ?? 1), persistence: Number(v.persistence ?? 50)/100, lacunarity: Number(v.lacunarity ?? 2),
       cells: Number(label === "Voronoi noise"), seed: Number(v.seed ?? 0), jitter: Number(v.jitter ?? 100) / 100,
       scale: Number(v.scale), contrast: Number(v.contrast) / 100, offsetX: Number(v.offsetX), offsetY: Number(v.offsetY),
       lowColor: parseInt(String(v.low).slice(1), 16), highColor: parseInt(String(v.high).slice(1), 16),
@@ -167,15 +197,16 @@ export function* gpuEffect(effect: ImageEffect, image: ImageData, v: EffectValue
   if (mode < 0) return false;
   const alpha = v.source === "Alpha" || (v.source === "Auto" && image.data.some((a, i) => i % 4 === 3 && a < 255));
   return yield* drawPasses(image, [{ shader: edgeShader, uniforms: {
+    lighting: v.output === "Light normal map" ? 2 : Number(v.output === "Lit height"), altitude: Number(v.elevation ?? 45)*Math.PI/180,
     mode, strength: Number(v.strength) / 100, distancePx: Number(v.step),
     angle: Number(v.angle ?? 225) * Math.PI / 180, alphaHeight: Number(alpha),
   } }], mode === 3 ? Number(v.step) : 1);
 }
 
 export function accelerated(effect: ImageEffect): ImageEffect {
-  return { ...effect, *previewSteps(image, amount, values) {
+  return { ...effect, *previewSteps(image, amount, values, inputs) {
     if (values && (yield* gpuEffect(effect, image, values))) return;
-    if (effect.previewSteps) yield* effect.previewSteps(image, amount, values);
-    else effect.apply(image, amount, values);
+    if (effect.previewSteps) yield* effect.previewSteps(image, amount, values, inputs);
+    else effect.apply(image, amount, values, inputs);
   } };
 }

@@ -86,7 +86,7 @@ export function PromptButtons(props: { ctx: ChannelContext; target: PromptTarget
     const { models, usual } = offered.latest ?? { models: [], usual: null };
     return [
       { value: "", label: usual ? `Fast role (${usual})` : "Fast role's model" },
-      ...models.map((m) => ({ value: m, label: m })),
+      ...models.map((m) => ({ value: m, label: m, detail: offered.latest?.sources?.[m] })),
       ...(writer() && !models.includes(writer()) ? [{ value: writer(), label: writer(), detail: offered.loading ? undefined : "not offered now" }] : []),
     ];
   };
