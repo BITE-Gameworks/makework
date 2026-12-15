@@ -3,6 +3,8 @@
 import { Show, createEffect, createResource, createSignal } from "solid-js";
 import { contentSync } from "../core/content";
 import { desktop, desktopError } from "../core/desktop";
+import { readJson, writeJson } from "../core/storage";
+import Select from "../ui/Select";
 import { workspaces } from "../core/workspaces";
 import { Icon } from "../theme/icons";
 import TerminalPanel from "../plugins/builtin/code/TerminalPanel";
@@ -18,6 +20,15 @@ export default function ConsoleView(props: { workspaceId: string }) {
   // eslint-disable-next-line solid/reactivity
   const workspaceId = props.workspaceId;
   const place = consolePlace(workspaceId);
+  const key = `mw.console.shell.${workspaceId}`;
+  const [shell, setShell] = createSignal(readJson(key, ""));
+  const [shells] = createResource(async () => await desktop?.code?.terminalShells?.() ?? []);
+  const selected = () => shells()?.includes(shell()) ? shell() : "";
+  const picker = () => (
+    <Select label="Default console shell" value={selected()}
+      options={[{ value: "", label: "System default" }, ...(shells() ?? []).map((name) => ({ value: name, label: name }))]}
+      onChange={(value) => { setShell(value); writeJson(key, value); }} />
+  );
   const [available] = createResource(async () => !!(await desktop?.code?.terminalsAvailable()));
   const [error, setError] = createSignal("");
   const list = () => terminals[place] ?? [];
@@ -26,7 +37,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
     setError("");
     const workspaceName = contentSync(workspaceId)?.folderName?.() ?? workspaces.byId[workspaceId]?.info.name ?? workspaceId;
     try {
-      await openTerminal(place, { workspaceId, channelId: 0, workspaceName }, "Console", null);
+      await openTerminal(place, { workspaceId, channelId: 0, shell: selected() || undefined, workspaceName }, "Console", null);
     } catch (e) {
       setError(desktopError(e).message);
     }
@@ -34,7 +45,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
 
   let started = false;
   createEffect(() => {
-    if (!available() || started) return;
+    if (!available() || shells.loading || started) return;
     started = true;
     if (!list().length) void open();
   });
@@ -46,10 +57,11 @@ export default function ConsoleView(props: { workspaceId: string }) {
         <Show when={available()} fallback={<p class="view-note mw-fade-in">The console needs the desktop app.</p>}>
           <Show when={list().length} fallback={
             <div class="workspace-console-empty mw-fade-in">
+              {picker()}
               <button class="mw-button mw-box" onClick={() => void open()}><Icon name="terminal" /> New console</button>
             </div>
           }>
-            <TerminalPanel place={place} onNew={() => void open()} fill />
+            <TerminalPanel place={place} actions={picker()} onNew={() => void open()} fill />
           </Show>
         </Show>
       </Show>

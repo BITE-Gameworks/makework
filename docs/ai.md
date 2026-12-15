@@ -57,6 +57,7 @@ Plugins ask core for models, never for a server:
 
 ```ts
 aiModelNames(workspaceId?)                         // text models this member can use now
+aiModelOptions(workspaceId?)                       // names with source labels for pickers
 aiComplete(target, messages, options) / aiJson(...) // a chat answer
 aiEmbed(target, texts)
 aiImageModels(workspaceId?)                        // image checkpoints and LoRAs, with base model and family
@@ -71,6 +72,8 @@ waiting. Without a picked model it takes the Images role's, else the first check
 kind, sees pictures, edits pictures, context size, which sources offer it and whether one has it loaded. A plugin
 lets people pick: an agentic bot chooses its model, the paint app's image edit has its own model picker, and so on.
 The plugin keeps that choice in its own settings, by model name only, never a source or address.
+Text model suggestions show the names of all sources offering that id. Image models expose the same names in
+`sources`. Picking a model still lets the provider choose the least busy eligible source.
 
 **Roles** (`fast`, `smart`, `code`, `embed`, `vision` for language models, `image` for image generation) are defaults for when nobody picked: AI settings map
 each role to a model once, and a plugin that asks without a model gives a role. A picked model that no source offers

@@ -1,5 +1,6 @@
 // The built-in and user themes, which one is active, and saving user themes in this browser/app.
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
+import { desktop } from "../core/desktop";
 import { readJson, writeJson } from "../core/storage";
 import { applyTheme } from "./apply";
 import { parseTheme, ThemeError } from "./parse";
@@ -11,6 +12,9 @@ import nier from "./themes/makework-nier.json";
 import cyber from "./themes/makework-cyber.json";
 import contra from "./themes/makework-contra.json";
 import frostfall from "./themes/makework-frostfall.json";
+import glass from "./themes/makework-glass.json";
+import darkGlass from "./themes/makework-dark-glass.json";
+import recon from "./themes/makework-recon.json";
 
 export const defaultThemeId = "makework-dark";
 const userThemesKey = "mw.themes.user";
@@ -18,7 +22,7 @@ const selectedKey = "mw.themes.selected";
 // Read by public/startup.js before the app loads.
 const backgroundKey = "mw.themes.background";
 
-export const builtInThemes = resolve([dark, light, oled, nier, cyber, frostfall, contra] as ThemeFile[]);
+export const builtInThemes = resolve([dark, light, oled, nier, cyber, frostfall, contra, glass, darkGlass, recon] as ThemeFile[]);
 
 // Each file extends the theme it names, or the default; the default itself must be complete.
 function resolve(files: ThemeFile[]): Theme[] {
@@ -47,6 +51,7 @@ export const { themes, theme } = createRoot(() => {
 
 // Call once inside the app's render root.
 export function initTheme(): void {
+  document.documentElement.toggleAttribute("data-see-through", desktop?.seeThrough === true);
   createEffect(() => {
     applyTheme(theme());
     // A plugin theme isn't known until its plugin loads: its color stays saved meanwhile.

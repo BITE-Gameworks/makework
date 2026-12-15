@@ -2141,8 +2141,12 @@ button:disabled {
 }
 
 .ai-check-models {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(32dvh, 16rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   gap: 4px;
   margin: 0;
   padding: 0;
@@ -2395,6 +2399,16 @@ button:disabled {
   gap: calc(var(--mw-margin) / 2);
   flex: 1 1 28em;
   min-width: 0;
+}
+
+.ai-node-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--mw-margin) / 2);
+  max-height: min(52dvh, 40rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .ai-node-heading {

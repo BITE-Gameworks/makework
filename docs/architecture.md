@@ -278,7 +278,8 @@ state before it.
   (relayed by nodes in the hub), never stored. A member says which channel it is in to everyone (when it changes
   and every 30 s), but sends its state (cursor, selection, typing) and channel events only to members in the same
   channel, so a node relays each cursor move to a channel's viewers instead of to every member. A member coming into
-  a channel gets the others' state at once.
+  a channel gets the others' state at once. Chat stays subscribed while open, including when the reader is
+  silent. Bot hosts send current activity to arriving viewers even when the host is in another channel.
 - **Voice presence:** in memory and sent peer to peer (`p2p/voice.ts`); call media goes over the call room.
 - **Private messages** (`dm/`): a separate Trystero room per pair of accounts, sealed with keys from the two accounts'
   ECDH, and left on the user server (`user-server/`) when the other side is offline. An account's devices sync their

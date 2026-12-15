@@ -86,7 +86,30 @@ export interface UserInfo {
   botType?: string;
 }
 
+export type EffectValues = Record<string, number | string>;
+export type EffectParameter = { key: string; label: string } & (
+  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string }
+  | { type: "layer" | "palette"; default: 0 }
+  | { type: "color"; default: string }
+  | { type: "choice"; options: readonly string[]; default: string }
+);
+
+export interface EffectInputs {
+  layers: Record<string, ImageData>;
+  palettes: Record<string, readonly string[]>;
+}
+
+export interface ImageEffect {
+  presets?: readonly { label: string; values: EffectValues }[];
+  label: string;
+  category?: string;
+  parameters?: readonly EffectParameter[];
+  apply(image: ImageData, amount: number, values?: EffectValues, inputs?: EffectInputs): void;
+  previewSteps?(image: ImageData, amount: number, values?: EffectValues, inputs?: EffectInputs): Generator<number | void>;
+}
+
 export interface ChannelContext {
+  imageEffects?(): ImageEffect[];
   workspace: { id: string; name: string };
   /** @deprecated Use workspace. */
   readonly server: { id: string; name: string };
@@ -222,7 +245,7 @@ export interface ChannelAi {
     schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
   // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
   // have none.
-  chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null }>;
+  chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null; sources?: Record<string, string> }>;
   imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
   // `onProgress` hears how far it is, when the AI Node can tell.
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
@@ -598,6 +621,7 @@ export interface AgentIndexer {
 }
 
 export interface ClientPlugin {
+  imageEffects?: ImageEffect[];
   manifest: PluginManifest;
   channelViews?: Record<string, ChannelView>;   // by channel type id
   viewers?: Record<string, FileViewer>;         // by viewer id
@@ -635,7 +659,7 @@ export type PluginSetting = {
   | { type: "select"; default?: string; options: { value: string; label: string }[] }
   // A text field with suggestions asked for when it shows, again when one of `dependsOn` changes (a workspace's models).
   | { type: "suggest"; default?: string; placeholder?: string; dependsOn?: string[];
-      suggest: (value: (key: string) => unknown, secret: (key: string) => Promise<string | null>) => Promise<string[]> }
+      suggest: (value: (key: string) => unknown, secret: (key: string) => Promise<string | null>) => Promise<import("../ui/Combobox").Suggestion[]> }
   // Something of the plugin's own drawn in place (a list of downloads with their sizes); `label` names it.
   | { type: "custom"; render: () => JSX.Element }
 );
@@ -821,7 +845,7 @@ export interface BotType {
     placeholder?: string; secret?: boolean;
     // `models` lists the models the workspace's AI offers on this device, for a model setting (declared plugins'
     // packages can't import core/ai).
-    suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient, workspaceId: string, models: () => Promise<string[]>) => Promise<string[]>;
+    suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient, workspaceId: string, models: () => Promise<string[]>) => Promise<import("../ui/Combobox").Suggestion[]>;
   }>;
   // Settings a new bot of this type starts with.
   defaultConfig?: () => Record<string, unknown>;

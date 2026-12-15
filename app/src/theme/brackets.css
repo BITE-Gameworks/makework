@@ -1,0 +1,45 @@
+/* Themes with `border.brackets`: a thin outline around panels with the accent on its corners, and tabs with a cut corner.
+   Drawn as backgrounds: they stay put while a panel scrolls, and need no extra elements. */
+
+:root[data-brackets] :is(
+  .workspace-bar, .channel-bar, .mw-dialog, .mw-popover, .start-page-forms,
+  .tasks-column, .task-card.selected, .chat-message.selected
+) {
+  --arm: 8px;
+  --thick: 2px;
+  --corner: linear-gradient(var(--mw-accent), var(--mw-accent));
+  --line: linear-gradient(var(--mw-border), var(--mw-border));
+  border-color: transparent;
+  background-image:
+    var(--corner), var(--corner), var(--corner), var(--corner),
+    var(--corner), var(--corner), var(--corner), var(--corner),
+    var(--line), var(--line), var(--line), var(--line);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  background-position:
+    left top, right top, left bottom, right bottom,
+    left top, right top, left bottom, right bottom,
+    left top, left bottom, left top, right top;
+  background-size:
+    var(--arm) var(--thick), var(--arm) var(--thick), var(--arm) var(--thick), var(--arm) var(--thick),
+    var(--thick) var(--arm), var(--thick) var(--arm), var(--thick) var(--arm), var(--thick) var(--arm),
+    100% 1px, 100% 1px, 1px 100%, 1px 100%;
+}
+
+/* In place of the lit edge glass gives these, which would lie over the brackets. */
+:root[data-brackets] :is(.workspace-bar, .channel-bar, .tasks-column) {
+  box-shadow: var(--mw-shadow-panel);
+}
+
+:root[data-brackets] :is(.mw-popover, .mw-dialog) {
+  box-shadow: var(--mw-shadow-popup);
+}
+
+/* Lies on the bars' own corners: an outline only. */
+:root[data-brackets] .voice-panel {
+  box-shadow: inset 0 0 0 1px var(--mw-border), var(--mw-shadow-popup);
+}
+
+:root[data-brackets] .tab {
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}

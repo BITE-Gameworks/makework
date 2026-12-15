@@ -141,3 +141,83 @@ export const builtInPalettes: ParsedPalette[] = [
   { name: "PICO-8", colors: ["#000000", "#1d2b53", "#7e2553", "#008751", "#ab5236", "#5f574f", "#c2c3c7", "#fff1e8", "#ff004d", "#ffa300", "#ffec27", "#00e436", "#29adff", "#83769c", "#ff77a8", "#ffccaa"] },
   { name: "CGA", colors: ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa", "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"] },
 ];
+
+interface Swatch { r: number; g: number; b: number; count: number }
+
+function average(colors: Swatch[]): Swatch {
+  let r = 0, g = 0, b = 0, count = 0;
+  for (const c of colors) {
+    r += c.r * c.count;
+    g += c.g * c.count;
+    b += c.b * c.count;
+    count += c.count;
+  }
+  return { r: r / count, g: g / count, b: b / count, count };
+}
+
+function colorGroup(colors: Swatch[]) {
+  const mean = average(colors);
+  let axis: "r" | "g" | "b" = "r", variance = 0;
+  for (const channel of ["r", "g", "b"] as const) {
+    let sum = 0;
+    for (const c of colors) sum += (c[channel] - mean[channel]) ** 2 * c.count;
+    if (sum > variance) {
+      axis = channel;
+      variance = sum;
+    }
+  }
+  return { colors, mean, axis, variance };
+}
+
+export function extractPalette(data: Uint8ClampedArray, requested = 256) {
+  const limit = Math.max(1, Math.min(256, Math.round(requested)));
+  const histogram = new Map<number, Swatch>();
+  // Bound memory for photographs, keeping the actual mean of each bin.
+  for (const mask of [255, 248, 252]) {
+    histogram.clear();
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const key = ((r & mask) << 16) | ((g & mask) << 8) | (b & mask);
+      const c = histogram.get(key);
+      if (c) {
+        c.count++;
+        if (mask !== 255) {
+          c.r += (r - c.r) / c.count;
+          c.g += (g - c.g) / c.count;
+          c.b += (b - c.b) / c.count;
+        }
+      } else histogram.set(key, { r, g, b, count: 1 });
+      if (mask === 255 && histogram.size > 65536) break;
+    }
+    if (mask === 255 ? histogram.size <= 65536 : histogram.size >= limit) break;
+  }
+  if (!histogram.size) return [];
+  const groups = [colorGroup([...histogram.values()])];
+  while (groups.length < Math.min(histogram.size, limit * 2)) {
+    let best = 0;
+    for (let i = 1; i < groups.length; i++) if (groups[i].variance > groups[best].variance) best = i;
+    const { colors, mean, axis } = groups[best];
+    const low: Swatch[] = [], high: Swatch[] = [];
+    for (const c of colors) (c[axis] < mean[axis] ? low : high).push(c);
+    if (!low.length || !high.length) break;
+    groups[best] = colorGroup(low);
+    groups.push(colorGroup(high));
+  }
+  const palette = groups.map((g) => g.mean);
+  while (palette.length > limit) {
+    let distance = Infinity, first = 0, second = 1;
+    for (let i = 0; i < palette.length; i++) for (let j = i + 1; j < palette.length; j++) {
+      const a = palette[i], b = palette[j];
+      const d = 2 * (a.r - b.r) ** 2 + 4 * (a.g - b.g) ** 2 + 3 * (a.b - b.b) ** 2;
+      if (d < distance) {
+        distance = d;
+        first = i;
+        second = j;
+      }
+    }
+    palette[first] = average([palette[first], palette[second]]);
+    palette.splice(second, 1);
+  }
+  return palette.sort((a, b) => b.count - a.count).map((c) => rgbHex(c.r, c.g, c.b));
+}

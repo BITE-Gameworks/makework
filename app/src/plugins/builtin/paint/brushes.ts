@@ -1,6 +1,8 @@
 // Brushes: a tip (its alpha is the brush's shape and texture) stamped along the stroke as dabs. Built-in tips are
 // drawn here; installed ones are images (from a file, or an icon from the brush browser). Pixel brushes stamp whole
 // pixels with no smoothing, for pixel art.
+import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv } from "../../../ui/color";
+import type { Modifiers } from "./modifiers";
 import { applied, placements, unchanged, type Matrix } from "./symmetry";
 
 export type TipKind = "round" | "chalk" | "charcoal" | "spray" | "bristle" | "pencil" | "flat" | "image" | "pixel-square" | "pixel-round";
@@ -19,6 +21,9 @@ export interface BrushSettings {
   followDirection: boolean;
   angle: number;          // degrees
   roundness: number;      // 0..1, squashes the tip
+  spraySpeed?: number;
+  sprayPressure?: number;
+  bend?: number;
   smoothing: number;      // 0..1, the stroke trails the pointer to steady it
 }
 
@@ -32,7 +37,7 @@ export interface Brush {
 
 export const defaultSettings: BrushSettings = {
   tip: "round", hardness: 0.9, spacing: 0.12, flow: 1, pressureSize: true, pressureFlow: false, minSize: 0.15,
-  sizeJitter: 0, scatter: 0, angleJitter: 0, followDirection: false, angle: 0, roundness: 1, smoothing: 0.2,
+  sizeJitter: 0, scatter: 0, angleJitter: 0, followDirection: false, angle: 0, roundness: 1, smoothing: 0.2, spraySpeed: 0, sprayPressure: 0, bend: 0,
 };
 
 const brush = (name: string, settings: Partial<BrushSettings>): Brush => ({
@@ -200,9 +205,55 @@ export interface DirtyRect {
   y1: number;
 }
 
-// Paints one stroke into `ctx` (a buffer the size of the layer, cleared first): call add() for each pointer sample.
-// The buffer holds the stroke at full strength; the stroke's opacity is applied when it is put on the layer.
+export function variedColor(color: string, m: Pick<Modifiers, "hue" | "brightness" | "saturation">, rand: () => number) {
+  const { h, s, v } = rgbToHsv(hexToRgb(color));
+  const vary = (amount: number) => (rand() * 2 - 1) * amount;
+  const clamp = (value: number) => Math.max(0, Math.min(1, value));
+  return rgbToHex(hsvToRgb({ h: (h + vary(m.hue) * 180 + 360) % 360, s: clamp(s + vary(m.saturation)), v: clamp(v + vary(m.brightness)) }));
+}
+
+// The buffer holds the stroke at full strength. Layer compositing applies stroke opacity.
 export class StrokeRenderer {
+  private distance = 0;
+  private lastDab?: { x: number; y: number };
+  private strokeColor?: string;
+  private tint?: string;
+  private carried?: number[];
+  private sampleTime = performance.now();
+  private speed = 0;
+  private heading = 0;
+
+  private paint(p: { x: number; y: number }, pressure: number) {
+    const m = this.options;
+    if (!m) return { load: 1, color: this.color };
+    const travel = this.lastDab ? Math.hypot(p.x - this.lastDab.x, p.y - this.lastDab.y) : 0;
+    this.distance += travel;
+    this.lastDab = p;
+    let load = m.reservoir ? Math.max(0, 1 - this.distance / (this.size * m.capacity)) : 1;
+    if (m.canvas && m.dryBrush) load *= 1 - m.dryBrush * (1 - pressure * load);
+    let color = this.color;
+    if (m.dynamics) {
+      if (!this.strokeColor || m.perDab) this.strokeColor = variedColor(color, m, this.rand);
+      color = this.strokeColor;
+    }
+    if (m.mix && m.drag && this.source) {
+      const rgb = hexToRgb(color);
+      const channels = [rgb.r, rgb.g, rgb.b];
+      if (this.carried) {
+        const mixed = channels.map((v, i) => v + (this.carried![i] - v) * m.drag);
+        color = rgbToHex({ r: mixed[0], g: mixed[1], b: mixed[2] });
+      }
+      const pixel = this.source.getImageData(Math.floor(p.x), Math.floor(p.y), 1, 1).data;
+      const pickup = this.carried ? Math.min(1, travel / this.size) : 1;
+      this.carried ??= channels;
+      for (let i = 0; i < 3; i++) {
+        const target = channels[i] + (pixel[i] - channels[i]) * pixel[3] / 255;
+        this.carried[i] += (target - this.carried[i]) * pickup;
+      }
+    }
+    return { color, load };
+  }
+
   readonly dirty: DirtyRect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   private colored: HTMLCanvasElement | null = null;
   private last: StrokePoint | null = null;
@@ -218,7 +269,8 @@ export class StrokeRenderer {
   // `copies` paints the stroke again through each transform (symmetry), `wrap` brings what leaves the picture in on the
   // other side (tiled pictures).
   constructor(private readonly ctx: CanvasRenderingContext2D, b: Brush, mask: HTMLCanvasElement | null, private readonly color: string, private readonly size: number,
-    private readonly copies: Matrix[] = [unchanged], private readonly wrap: { w: number; h: number } | null = null) {
+    private readonly copies: Matrix[] = [unchanged], private readonly wrap: { w: number; h: number } | null = null,
+    private readonly options?: Modifiers, private readonly source?: CanvasRenderingContext2D | null) {
     this.s = b.settings;
     if (mask) {
       this.colored = canvas(mask.width, mask.height);
@@ -246,6 +298,11 @@ export class StrokeRenderer {
     const dx = at.x - from.x;
     const dy = at.y - from.y;
     const length = Math.hypot(dx, dy);
+    if (this.s.tip === "spray") {
+      const now = performance.now();
+      this.speed = Math.min(1, length / Math.max(1, now - this.sampleTime));
+      this.sampleTime = now;
+    }
     const direction = Math.atan2(dy, dx);
     let travelled = this.carry;
     while (true) {
@@ -272,26 +329,51 @@ export class StrokeRenderer {
     this.s.smoothing = keep;
   }
 
+  replenish(p: StrokePoint) {
+    if (isPixelTip(this.s)) this.stamp({ x: Math.floor(p.x), y: Math.floor(p.y) }, 1);
+    else this.dab(p, 0);
+  }
+
+  consumePaint() {
+    this.painted.clear();
+    this.pixels = [];
+    Object.assign(this.dirty, { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  }
+
   private dabSize(pressure: number) {
     return this.s.pressureSize ? this.size * (this.s.minSize + (1 - this.s.minSize) * pressure) : this.size;
   }
 
   private dab(p: StrokePoint, direction: number) {
     if (!this.colored) return;
+    const { color, load } = this.paint(p, p.pressure);
+    if (!load) return;
+    if (color !== (this.tint ?? this.color)) {
+      const tint = this.colored.getContext("2d")!;
+      tint.globalCompositeOperation = "source-in";
+      tint.fillStyle = color;
+      tint.fillRect(0, 0, this.colored.width, this.colored.height);
+      this.tint = color;
+    }
     let size = this.dabSize(p.pressure) * (1 - this.s.sizeJitter * this.rand());
     if (size < 0.3) size = 0.3;
-    const off = this.s.scatter * this.size;
+    const spray = this.s.tip === "spray" ? (this.s.spraySpeed ?? 0) * this.speed + (this.s.sprayPressure ?? 0) * (1 - p.pressure) : 0;
+    size /= 1 + spray;
+    const off = (this.s.scatter + spray * 0.5) * this.size;
+    const bend = this.s.tip === "bristle" ? (this.s.bend ?? 0) * Math.sin(direction - this.heading) : 0;
+    if (this.s.bend) this.heading += Math.atan2(Math.sin(direction - this.heading), Math.cos(direction - this.heading)) * 0.25;
     const x = p.x + (this.rand() * 2 - 1) * off;
     const y = p.y + (this.rand() * 2 - 1) * off;
     const angle = (this.s.angle * Math.PI) / 180 + (this.s.followDirection ? direction : 0) + (this.rand() * 2 - 1) * Math.PI * this.s.angleJitter;
     const ctx = this.ctx;
-    const reach = size / 2 + 1;
+    const reach = size * (0.5 + Math.abs(bend)) + 1;
     for (const { matrix, box } of placements(this.copies, { x0: x - reach, y0: y - reach, x1: x + reach, y1: y + reach }, this.wrap)) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, this.s.flow * (this.s.pressureFlow ? p.pressure : 1)));
+      ctx.globalAlpha = Math.max(0, Math.min(1, load * this.s.flow * (this.s.pressureFlow ? p.pressure : 1)));
       ctx.transform(...matrix);
       ctx.translate(x, y);
       ctx.rotate(angle);
+      if (bend) ctx.transform(1, bend * 0.5, 0, 1 + Math.abs(bend), 0, 0);
       ctx.scale(1, Math.max(0.05, this.s.roundness));
       ctx.drawImage(this.colored, -size / 2, -size / 2, size, size);
       ctx.restore();
@@ -308,7 +390,7 @@ export class StrokeRenderer {
       const prev = this.pixels[this.pixels.length - 1];
       if (prev && prev.x === cell.x && prev.y === cell.y) continue;
       this.pixels.push(cell);
-      this.stamp(cell, 1);
+      this.stamp(cell, 1, p.pressure);
       const n = this.pixels.length;
       if (this.span === 1 && n >= 3) {
         const [a, b, c] = this.pixels.slice(n - 3);
@@ -320,7 +402,8 @@ export class StrokeRenderer {
     }
   }
 
-  private stamp(cell: { x: number; y: number }, change: 1 | -1) {
+  private stamp(cell: { x: number; y: number }, change: 1 | -1, pressure = 1) {
+    const { color, load } = change > 0 ? this.paint(cell, pressure) : { color: this.color, load: 1 };
     const ctx = this.ctx;
     const half = Math.floor(this.span / 2);
     for (const m of this.copies) for (const [dx, dy] of this.pixelCells) {
@@ -336,8 +419,10 @@ export class StrokeRenderer {
       const count = (this.painted.get(key) ?? 0) + change;
       this.painted.set(key, count);
       if (change > 0 && count === 1) {
-        ctx.fillStyle = this.color;
+        ctx.fillStyle = color;
+        ctx.globalAlpha = load;
         ctx.fillRect(x, y, 1, 1);
+        ctx.globalAlpha = 1;
       } else if (change < 0 && count === 0) ctx.clearRect(x, y, 1, 1);
       this.grow(x, y, x + 1, y + 1);
     }

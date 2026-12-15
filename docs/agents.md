@@ -96,8 +96,12 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
 - Each connector call ends like a task: the bot's claims and marks in channel views are cleared.
 - Skills that show the model pictures are marked `sees` and offered only to models that see them; the connector's
   agent does (`SkillEnv.seesPictures`), and gets them at 1024 px: designs, diagram pages and picture files.
-- A device hosting several Coding agent bots in a workspace serves it with the one added first (lowest id); the
-  others take over if it stops.
+- Each MCP client returns the `Mcp-Session-Id` header it received at initialization. Naming two hosted Coding
+  agents Codex and Claude lets the connector match them to the corresponding clients. Otherwise it prefers a free
+  Coder, then the lowest id. Use `coders_list` to see the current identity and `coder_select` with a unique name
+  or id to switch for that session. Refresh the tool list to see the selected bot's permissions.
+  A stopped Coder requires a new selection. DELETE closes a session and twelve idle hours expire it.
+  Clients without session headers use the first Coder and cannot switch.
 
 ## Testing
 

@@ -10,7 +10,7 @@ function text(node: Node): string {
     const label = node.querySelector(".mw-link-chip-title")?.textContent ?? node.textContent ?? "";
     return href ? `[${label.replace(/[[\]]/g, "")}](${href})` : label;
   }
-  if (node.classList.contains("md-mention")) return node.getAttribute("title") || node.textContent || "";
+  if (node.classList.contains("md-mention")) return node.getAttribute("title") || node.dataset.mwTitle || node.textContent || "";
   if (node.tagName === "A" && /^https?:/i.test(node.getAttribute("href") ?? "")) {
     const href = node.getAttribute("href")!;
     const label = node.textContent ?? "";

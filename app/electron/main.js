@@ -24,7 +24,7 @@ import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden } from "./background.js";
+import { applyGpuChoice, blurBehind, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -49,6 +49,8 @@ const testEnv = (name) => (installed ? undefined : process.env[name]);
 const devUrl = testEnv("MAKEWORK_DEV_URL");
 // Read by preload.cjs: tells the page it isn't an installed app (src/core/devBuild.ts).
 const pageArguments = installed ? [] : ["--makework-dev"];
+// The second tells the page its window is transparent (src/theme/store.ts).
+const windowArguments = () => [...pageArguments, ...(windowsSeeThrough() ? ["--makework-see-through"] : [])];
 
 const appOrigin = devUrl ? new URL(devUrl).origin : "app://makework";
 
@@ -108,7 +110,7 @@ if (!app.commandLine.hasSwitch("log-level")) app.commandLine.appendSwitch("log-l
 // Which graphics card to draw with on computers with two (Settings > Application > Graphics, electron/background.js),
 // set before the app is ready: Chromium picks it when it starts.
 applyGpuChoice(app.commandLine);
-// Leaving the graphics card to AI on Wayland: start again through XWayland. dev.js does that itself on this exit code.
+// Leaving the graphics card to AI on Wayland, or blur behind see-through windows: start again through XWayland. dev.js does that itself on this exit code.
 if (needsXWayland()) {
   if (devUrl) app.exit(75);
   else restartNow(app, [...process.argv.slice(1), "--ozone-platform=x11"]);
@@ -332,18 +334,19 @@ function createWindow() {
     minHeight: 500,
     frame: false,
     show: false,
-    backgroundColor: "#08071d",
+    ...windowBackground(),
     icon: iconPath,
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
-      additionalArguments: pageArguments,
+      additionalArguments: windowArguments(),
       sandbox: true,
       // Browser channels; guests are locked down in sharedBrowser.js.
       webviewTag: true,
     },
   });
   secureWindow(win);
+  blurBehind(win);
   mainWindow = win;
 
   // Starts as it was left (maximized the first time); the size above is what restore returns to. Started with the
@@ -400,18 +403,19 @@ function placedWindow(at, { width: wide, height: tall, minWidth, minHeight, webv
     minHeight,
     frame: false,
     show: false,
-    backgroundColor: "#08071d",
+    ...windowBackground(),
     icon: iconPath,
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
-      additionalArguments: pageArguments,
+      additionalArguments: windowArguments(),
       sandbox: true,
       // Browser channels; guests are locked down in sharedBrowser.js.
       ...(webviewTag ? { webviewTag: true } : {}),
     },
   });
   secureWindow(win);
+  blurBehind(win);
   win.once("ready-to-show", () => {
     win.show();
     win.focus();
@@ -1611,6 +1615,7 @@ ipcMain.handle("term:start", async (event, options) => {
   }
   return codeTools.startTerminal(event.sender, { ...options, folder });
 });
+ipcMain.handle("term:shells", () => codeTools.terminalShells());
 ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));
@@ -1819,7 +1824,7 @@ const connector = createConnector({
   }),
 });
 const watchedConnectorPages = new WeakSet();
-ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, instructions) => {
+ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, instructions, coders) => {
   const page = event.sender;
   if (!watchedConnectorPages.has(page)) {
     watchedConnectorPages.add(page);
@@ -1832,7 +1837,7 @@ ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, inst
       }
     });
   }
-  await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions);
+  await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions, coders);
 });
 ipcMain.handle("connector:stop", async (event, workspaceId, workspaceName) =>
   connector.stop(event.sender, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName))));

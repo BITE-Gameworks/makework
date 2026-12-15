@@ -176,16 +176,44 @@ async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSigna
   }
 }
 
-// The models this member can use now, for model pickers.
+function sourceName({ source }: Endpoint) {
+  if (source.label.trim()) return source.label.trim();
+  if (source.kind === "anthropic") return "Claude";
+  try {
+    return new URL(source.url).host || "AI Node";
+  } catch {
+    return source.aiNode ? "AI Node" : "OpenAI-compatible";
+  }
+}
+
+function modelSources(all: Endpoint[], lists: string[][]) {
+  const names = new Map<string, Set<string>>();
+  for (const [i, models] of lists.entries()) {
+    const label = sourceName(all[i]);
+    for (const id of models) {
+      if (!names.has(id)) names.set(id, new Set());
+      names.get(id)!.add(label);
+    }
+  }
+  return names;
+}
+
+export async function aiModelOptions(workspaceId?: string) {
+  const all = await endpoints(workspaceId);
+  const names = modelSources(all, await Promise.all(all.map(modelsOf)));
+  return [...names].map(([value, labels]) => ({ value, detail: [...labels].join(", ") }));
+}
+
 export async function aiModelNames(workspaceId?: string): Promise<string[]> {
-  const lists = await Promise.all((await endpoints(workspaceId)).map(modelsOf));
-  return [...new Set(lists.flat())];
+  return (await aiModelOptions(workspaceId)).map((m) => m.value);
 }
 
 // The chat models this member can use now, and the one a role goes to ("" when that is a server's own, null for none).
-export async function aiChatModels(role: AiRole, workspaceId?: string): Promise<{ models: string[]; usual: string | null }> {
-  const [models, usual] = await Promise.all([aiModelNames(workspaceId), resolve({ role, workspaceId }).then((r) => r.model, () => null)]);
-  return { models: models.filter((m) => !isEmbeddingModel(m)).sort((a, b) => a.localeCompare(b)), usual };
+export async function aiChatModels(role: AiRole, workspaceId?: string) {
+  const [options, usual] = await Promise.all([aiModelOptions(workspaceId), resolve({ role, workspaceId }).then((r) => r.model, () => null)]);
+  const chat = options.filter((m) => !isEmbeddingModel(m.value));
+  const sources = Object.fromEntries(chat.map((m) => [m.value, m.detail]));
+  return { models: chat.map((m) => m.value).sort((a, b) => a.localeCompare(b)), usual, sources };
 }
 
 // The nodes and shared AI Nodes reached now that offer this member models, with them, for Workspace settings > AI.
@@ -263,9 +291,11 @@ function imageListOf(e: Endpoint): Promise<(ImageModelInfo & { busy?: number })[
 
 // The image models and LoRAs this member can use now, for pickers.
 export async function aiImageModels(workspaceId?: string): Promise<ImageModelInfo[]> {
-  const lists = await Promise.all((await endpoints(workspaceId, "image")).map((e) => imageListOf(e).catch(() => [])));
+  const all = await endpoints(workspaceId, "image");
+  const lists = await Promise.all(all.map((e) => imageListOf(e).catch(() => [])));
+  const names = modelSources(all, lists.map((list) => list.map((m) => m.id)));
   const seen = new Map<string, ImageModelInfo>();
-  for (const { busy: _, ...m } of lists.flat()) if (!seen.has(m.id)) seen.set(m.id, m);
+  for (const { busy: _, ...m } of lists.flat()) if (!seen.has(m.id)) seen.set(m.id, { ...m, sources: [...names.get(m.id)!] });
   return [...seen.values()];
 }
 

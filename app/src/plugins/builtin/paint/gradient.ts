@@ -22,7 +22,7 @@ export const rgbOf = (hex: string): Rgb => {
 };
 
 // When each pixel of an 8 by 8 pattern turns to the second color, evenly spread (a Bayer matrix), 0 to 1.
-const pattern = (() => {
+export const pattern = (() => {
   let m = [[0]];
   while (m.length < 8) {
     const n = m.length;

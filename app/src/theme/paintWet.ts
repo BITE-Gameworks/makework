@@ -1,0 +1,1 @@
+export const paintWet = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M2 3h20v9a2 2 0 0 1-4 0v-1a2 2 0 0 0-4 0v5a2 2 0 0 1-4 0V9a2 2 0 0 0-4 0v11a2 2 0 0 1-4 0Z"/></svg>';

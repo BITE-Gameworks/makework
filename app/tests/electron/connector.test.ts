@@ -76,3 +76,38 @@ describe("workspace connector", () => {
     expect(existsSync(path.join(folder, ".mcp.json"))).toBe(false);
   });
 });
+
+it("keeps Codex and Claude on separate Coders and switches only the requesting session", async () => {
+  const { connector, folder, calls, config } = setUp();
+  const page = {};
+  const coders = [{ id: 1, name: "Claude" }, { id: 2, name: "Codex" }];
+  await Promise.all([
+    connector.serve(page, "w1", folder, "Work in Studio.", [coders[0]]),
+    connector.serve(page, "w1", folder, "Work in Studio.", coders),
+  ]);
+  const { url, headers } = config().mcpServers.makework;
+  const request = (method: string, params: object, session?: string) => fetch(url, {
+    method: "POST", headers: { ...headers, ...(session ? { "Mcp-Session-Id": session } : {}) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const init = async (name: string) => (await request("initialize", { clientInfo: { name } })).headers.get("Mcp-Session-Id")!;
+  const [codex, claude] = await Promise.all([init("codex_cli_rs"), init("claude-code")]);
+  expect(codex).toBeTruthy();
+  expect(codex).not.toBe(claude);
+  const tool = async (session: string | undefined, name: string, coder?: string) =>
+    (await (await request("tools/call", { name, arguments: { coder } }, session)).json()).result;
+  expect((await tool(codex, "coders_list")).content[0].text).toContain("Codex (2) [current]");
+  await Promise.all([tool(codex, "workspace_info"), tool(claude, "workspace_info")]);
+  expect(calls.map((c) => (c[3] as { coderId: number }).coderId).sort()).toEqual([1, 2]);
+  expect((await tool(undefined, "coder_select", "2")).isError).toBe(true);
+  expect((await tool(claude, "coder_select", "missing")).isError).toBe(true);
+  await tool(codex, "coder_select", "Claude");
+  expect((await tool(codex, "coders_list")).content[0].text).toContain("Claude (1) [current]");
+  await tool(codex, "coder_select", "2");
+  expect((await tool(claude, "coders_list")).content[0].text).toContain("Claude (1) [current]");
+  await connector.serve(page, "w1", folder, "", [coders[0]]);
+  expect((await tool(codex, "workspace_info")).isError).toBe(true);
+  expect((await tool(claude, "workspace_info")).isError).toBeFalsy();
+  await fetch(url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": claude } });
+  expect((await request("tools/list", {}, claude)).status).toBe(404);
+});

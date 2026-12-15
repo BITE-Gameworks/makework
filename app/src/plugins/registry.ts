@@ -93,6 +93,10 @@ export function linkProviderFor(type: string): LinkProvider | undefined {
   return enabled().reverse().find((p) => p.links?.[type])?.links?.[type];
 }
 
+export function imageEffects() {
+  return enabled().flatMap((plugin) => plugin.imageEffects ?? []);
+}
+
 export function shareTargetFor(type: string): ShareTarget | undefined {
   return enabled().reverse().find((p) => p.share?.[type])?.share?.[type];
 }
@@ -522,6 +526,49 @@ function checked(plugin: unknown): ClientPlugin {
   if (typeof m.version !== "string" || !m.version) fail("manifest.version is required");
   for (const type of m.contributes?.channelTypes ?? [])
     if (!typeId.test(type?.id) || typeof type.label !== "string") fail(`channel type '${type?.id}' needs a plugin-style id and a label`);
+  if (p.imageEffects !== undefined && !Array.isArray(p.imageEffects)) fail("imageEffects must be an array");
+  for (const effect of p.imageEffects ?? []) {
+    if (typeof effect?.label !== "string" || !effect.label.trim() || typeof effect.apply !== "function")
+      fail("each image effect needs a label and an apply function");
+    if (effect.category !== undefined && (typeof effect.category !== "string" || !effect.category.trim()))
+      fail("an image effect category must be a nonempty string");
+    if (effect.parameters !== undefined && !Array.isArray(effect.parameters)) fail("effect parameters must be an array");
+    const keys = new Set<string>();
+    for (const field of effect.parameters ?? []) {
+      if (typeof field?.key !== "string" || !field.key || keys.has(field.key) || typeof field.label !== "string" || !field.label)
+        fail("effect parameters need unique keys and labels");
+      keys.add(field.key);
+      if (field.type === "number") {
+        if (![field.min, field.max, field.default, field.step ?? 1].every(Number.isFinite) || field.min >= field.max
+          || field.default < field.min || field.default > field.max || (field.step ?? 1) <= 0) fail("invalid effect number range");
+      } else if (field.type === "palette" || field.type === "layer") {
+        if (field.default !== 0) fail("effect inputs must default to 0");
+      } else if (field.type === "choice") {
+        if (!Array.isArray(field.options) || !field.options.every((v: unknown) => typeof v === "string")
+          || !field.options.includes(field.default)) fail("invalid effect choices");
+      } else if (field.type !== "color" || !/^#[0-9a-f]{6}$/i.test(field.default)) fail("invalid effect parameter or color");
+    }
+    if (effect.presets !== undefined) {
+      if (!Array.isArray(effect.presets)) fail("effect presets must be an array");
+      for (const preset of effect.presets) {
+        if (typeof preset?.label !== "string" || !preset.label.trim() || !preset.values || typeof preset.values !== "object" ||
+          Array.isArray(preset.values)) fail("effect presets need a label and parameter values");
+        for (const [key, value] of Object.entries(preset.values)) {
+          const field = effect.parameters?.find((p) => p.key === key);
+          if (!field) return fail("unknown preset parameter");
+          if (field.type === "number") {
+            if (typeof value !== "number" || !Number.isFinite(value) || value < field.min || value > field.max) fail("invalid preset number");
+          } else if (field.type === "color") {
+            if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) fail("invalid preset color");
+          } else if (field.type === "choice") {
+            if (typeof value !== "string" || !field.options.includes(value)) fail("invalid preset choice");
+          } else if (value !== 0) fail("preset sources must default to 0");
+        }
+      }
+    }
+    if (effect.previewSteps !== undefined && typeof effect.previewSteps !== "function")
+      fail("an image effect's previewSteps must be a function");
+  }
   for (const [type, view] of Object.entries(p.channelViews ?? {}))
     if (typeof view !== "function") fail(`channelViews.${type} must be a function`);
   for (const [id, viewer] of Object.entries(p.viewers ?? {}))

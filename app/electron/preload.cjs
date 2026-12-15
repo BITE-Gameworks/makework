@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("makeworkDesktop", {
   platform: process.platform,
   dev: process.argv.includes("--makework-dev"),
+  seeThrough: process.argv.includes("--makework-see-through"),
   takeLastCrash: () => ipcRenderer.invoke("app:take-last-crash"),
   onFarewell: (handler) => {
     const listener = () => handler();
@@ -351,6 +352,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
         ipcRenderer.off("lsp:exit", exit);
       };
     },
+    terminalShells: () => ipcRenderer.invoke("term:shells"),
     terminalsAvailable: () => ipcRenderer.invoke("term:available"),
     startTerminal: (options) => ipcRenderer.invoke("term:start", options),
     writeTerminal: (id, data) => ipcRenderer.send("term:write", id, data),
@@ -376,7 +378,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     },
   },
   connector: {
-    serve: (workspaceId, workspaceName, instructions) => ipcRenderer.invoke("connector:serve", workspaceId, workspaceName, instructions),
+    serve: (workspaceId, workspaceName, instructions, coders) => ipcRenderer.invoke("connector:serve", workspaceId, workspaceName, instructions, coders),
     stop: (workspaceId, workspaceName) => ipcRenderer.invoke("connector:stop", workspaceId, workspaceName),
     onRequest: (handler) => {
       const listener = (_event, id, workspaceId, kind, payload) => {

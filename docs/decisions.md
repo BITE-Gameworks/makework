@@ -808,3 +808,50 @@ leaves the device and it works behind any network. Requests are signed, because 
 proven. Someone with Manage AI authorizes each sharer, because the sharer sees what is asked. Rejected: putting the AI
 Node's address and token in the workspace's settings (every member and node would hold them, and most couldn't reach
 it); trusting any member's share (anyone who joins could read prompts and steer agents).
+
+## 0080 See-through windows use what each system offers, and stay sharp where it offers no blur
+
+Themes with `glass` can show the desktop behind the window, a choice kept per device because a window is made
+transparent or solid for good when it opens. Windows (11 22H2 and later) and macOS blur it through Electron. Electron has
+no blur on Linux, so the desktop shows sharp there, except in X11 windows on KDE, which blurs them when they carry a
+property. Under Wayland that needs XWayland, with its softer scaling and darker HDR, so only a setting written by hand
+turns it on. Rejected: old packages for acrylic windows (unmaintained native code); attaching to the Wayland connection
+(Electron has its own copy of the library); capturing the screen and blurring it in the app (it would capture the window
+itself, needs a permission, and Wayland doesn't tell a window its place).
+
+## 0081 Image effects run locally on a copy of the selected pixels
+
+Enabled client plugins contribute imageEffects through ChannelContext so packaged views can use them without importing
+the app registry. Each effect has a label and a synchronous apply(image, amount, values) that edits an ImageData in place
+with an amount from 0.01 to 1. Expensive effects can provide previewSteps(image, amount, values), a generator that yields
+between batches so Paint can cancel obsolete previews. Apply uses the finished preview. Paint supplies the bounding rectangle and masks the result before committing a normal
+replacement stroke. Peers receive pixels and need no matching filter or plugin version.
+
+
+## 0082 Wet brush strokes simulate liquid locally
+
+The brush deposits pigment and liquid into a bounded grid. The active stroke continues to flow after release until
+dry or until another tool fixes the visible paint in place. Consecutive brush passes into a wet wash share the
+liquid and form one undo step. Only that final patch enters history and sync.
+This avoids sending intermediate simulation frames to peers. Grid spacing grows with brush size and picture area
+to limit memory use. Wetness is temporary and is not part of the saved layer.
+
+## 0083 Paint previews use WebGL2 with a CPU fallback
+
+Paint renders built-in filters into offscreen textures and reads the result in strips. The same preview pixels
+are committed on Apply, so other members do not need the same GPU. A missing or lost context, unsupported shader
+or oversized texture falls back to the CPU. Installed effects continue to supply their own processing.
+
+For anisotropic Kuwahara the CPU fallback uses up to six workers on large selections. Each strip reads enough adjacent rows for the ellipse
+and structure tensor. The editor publishes only the assembled result and keeps the last completed preview visible
+during computation. The same filter runs incrementally on one thread when workers are unavailable. A newer request cancels the work.
+
+## 0084 Paint resolves effect sources when rendering a draft
+
+Each stack step keeps layer and palette ids alongside its numeric settings. The editor reads the selected
+rectangle from the chosen layer when the step runs, so the draft follows source edits without saving duplicate
+pixel data. A removed source makes its step unavailable. Applying the stack still sends a single pixel patch.
+
+Multi-pass GPU filters retain the original input and alternate between two output textures. This bounds
+texture use for iterative filters such as reaction-diffusion. Sequential error diffusion and sorting runs
+of pixels stay on the CPU.

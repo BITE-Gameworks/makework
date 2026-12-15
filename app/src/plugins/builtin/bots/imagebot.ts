@@ -102,11 +102,11 @@ async function make(context: BotContext, message: BotMessage, text: string, agai
   });
 }
 
-interface Upscaler { id: string; label: string; plain?: Resampler }
+interface Upscaler { detail?: string; id: string; label: string; plain?: Resampler }
 
 // The upscalers there are: the AI Nodes' (Real-ESRGAN) first, then resizing on this device without AI.
 async function upscalersOf(models: Promise<ImageModelInfo[]>): Promise<Upscaler[]> {
-  const ai = (await models.catch(() => [])).filter((m) => m.kind === "upscaler").map((m) => ({ id: m.id, label: m.name ?? m.id }));
+  const ai = (await models.catch(() => [])).filter((m) => m.kind === "upscaler").map((m) => ({ id: m.id, label: m.name ?? m.id, detail: m.sources?.join(", ") }));
   return [...ai, ...resamplers.map((r) => ({ id: r.value, label: `${r.label}, no AI`, plain: r.value }))];
 }
 
@@ -146,7 +146,7 @@ async function upscale(context: BotContext, message: BotMessage, asked: string):
 }
 
 const checkpointNames = (_config: Record<string, unknown>, _secret: string | null, _bots: unknown, workspaceId: string) =>
-  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => m.id), (): string[] => []);
+  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => ({ value: m.id, detail: m.sources?.join(", ") })), () => []);
 
 export const imagebot: BotType = {
   look: imagebotLook,
@@ -162,7 +162,7 @@ export const imagebot: BotType = {
     steps: { label: "Steps", type: "number", short: "Steps", min: 1, max: 150, decimals: 0, placeholder: "The model's own" },
     upscaler: {
       label: "Upscaler", type: "text", placeholder: "The first one: Real-ESRGAN with an AI Node, else Lanczos",
-      suggest: async (_config, _secret, _bots, workspaceId) => (await upscalersOf(aiImageModels(workspaceId))).map((u) => u.label),
+      suggest: async (_config, _secret, _bots, workspaceId) => (await upscalersOf(aiImageModels(workspaceId))).map((u) => ({ value: u.label, detail: u.detail })),
     },
   },
   commands: {

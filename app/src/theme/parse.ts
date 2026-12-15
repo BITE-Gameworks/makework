@@ -23,6 +23,11 @@ const ranges = {
   "layout.margin": [0, 48],
 } as const;
 
+const glassRanges = {
+  "glass.opacity": [0.2, 1],
+  "glass.blur": [0, 40],
+} as const;
+
 export function parseTheme(file: ThemeFile, base: Theme | undefined): Theme {
   const theme = merge(base ?? {}, withoutExtends(file)) as Theme;
   const problems = validate(theme);
@@ -62,12 +67,15 @@ function validate(theme: Theme): string[] {
   for (const path of ["shadow.panel", "shadow.popup", "fonts.ui", "fonts.code"]) check(isSafeCss(at(path)), safeCss(path));
   check(at("fonts.heading") === undefined || isSafeCss(at("fonts.heading")), safeCss("fonts.heading"));
 
-  for (const [path, [min, max]] of Object.entries(ranges)) {
+  const usedRanges = theme.glass === undefined ? ranges : { ...ranges, ...glassRanges };
+  for (const [path, [min, max]] of Object.entries(usedRanges)) {
     const value = at(path);
     check(typeof value === "number" && value >= min && value <= max, `${path} must be a number from ${min} to ${max}`);
   }
 
   check(theme.border?.outlines === undefined || typeof theme.border.outlines === "boolean", "border.outlines must be true or false");
+  check(theme.border?.brackets === undefined || typeof theme.border.brackets === "boolean", "border.brackets must be true or false");
+  check(theme.glass?.glow === undefined || typeof theme.glass.glow === "boolean", "glass.glow must be true or false");
   check(["rounded", "square", "cut"].includes(theme.shape?.corners), "shape.corners must be rounded, square or cut");
   for (const bar of ["serverBar", "channelBar"])
     check(["docked", "floating"].includes(at(`layout.${bar}.mode`) as string), `layout.${bar}.mode must be docked or floating`);

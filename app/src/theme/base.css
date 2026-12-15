@@ -384,9 +384,20 @@ input[type="checkbox"] {
   border: 1px solid var(--mw-text-disabled);
   border-radius: min(var(--mw-radius), 0.3em);
   background: var(--mw-light);
-  vertical-align: -0.2em;
+  /* Centered on the capitals beside it: fonts differ in where those sit in a line. */
+  --mw-check-drop: calc((1cap - 1.15em) / 2);
+  vertical-align: var(--mw-check-drop);
   cursor: pointer;
   transition: background-color var(--mw-duration) var(--mw-ease), border-color var(--mw-duration) var(--mw-ease);
+}
+
+label:has(> input[type="checkbox"]:first-child:not([class])) {
+  align-items: baseline;
+}
+
+label > input[type="checkbox"]:first-child:not([class]) {
+  top: calc(-1 * var(--mw-check-drop));
+  vertical-align: baseline;
 }
 
 input[type="checkbox"]:hover:not(:disabled),

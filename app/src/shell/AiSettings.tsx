@@ -2,13 +2,14 @@
 // Shown only while "Use AI features" is on (Settings > Application).
 import { Icon } from "../theme/icons";
 import HelpButton from "../ui/HelpButton";
+import OfferedModels, { ModelList } from "./OfferedModels";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
 import { Command } from "./NodesSettings";
 import "./WorkspaceSettings.css";
 import { For, Show, createResource, createSignal } from "solid-js";
 import {
-  aiChoice, aiImageModels, aiModelNames, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
+  aiChoice, aiImageModels, aiModelOptions, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
   setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, usualChatModel, workspaceAi,
   type AiChoice, type AiRole, type AiSource, type AiSourceKind, type WorkspaceAi,
 } from "../core/ai";
@@ -29,7 +30,7 @@ import { can } from "../core/roles";
 import { workspaceApi, workspaceList } from "../core/workspaces";
 import { dailyTokensKey } from "../system/workspace";
 import { userMessage } from "../api/client";
-import Combobox from "../ui/Combobox";
+import Combobox, { type Suggestion } from "../ui/Combobox";
 import Select from "../ui/Select";
 import { RestartToApply } from "./RestartToApply";
 
@@ -79,9 +80,7 @@ function CheckStatus(props: { result: CheckResult }) {
               {(group) => (
                 <div class="ai-check-group">
                   <span class="hint">{group.label}</span>
-                  <ul class="ai-check-models">
-                    <For each={group.models}>{(model) => <li>{model}</li>}</For>
-                  </ul>
+                  <ModelList models={group.models} />
                 </div>
               )}
             </For>
@@ -328,9 +327,9 @@ function AiNodeSetup() {
 }
 
 const checkpointNames = (workspaceId?: string) =>
-  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => m.id), (): string[] => []);
+  aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => ({ value: m.id, detail: m.sources?.join(", ") })), () => []);
 
-function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: string[]; imageModels: string[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
+function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: Awaited<ReturnType<typeof aiModelOptions>>; imageModels: Suggestion[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
   return (
     <div class="ai-roles">
       <For each={aiRoles.filter((role) => aiOn(role.kind))}>
@@ -347,7 +346,7 @@ function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: str
               <span class="ai-role-field">
                 <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={role.kind === "image" ? props.imageModels : props.models}
                   placeholder={role.id === "smart" || role.id === "embed" ? "None picked" : role.kind === "image" ? "The first one offered" : "Same as Smart"} onCommit={(model) => props.onChange(role.id, model)} />
-                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && usualChatModel(props.models)}>
+                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && usualChatModel(props.models.map((m) => m.value))}>
                   {(first) => <button class="mw-button mw-box" onClick={() => props.onChange("smart", first())}>Use {first()}</button>}
                 </Show>
               </span>
@@ -442,7 +441,7 @@ function ModelsOnDevice() {
 }
 
 export default function AiSettings() {
-  const [models, { refetch }] = createResource(() => aiModelNames().catch((): string[] => []));
+  const [models, { refetch }] = createResource(() => aiModelOptions().catch(() => []));
   const [images] = createResource(() => checkpointNames());
   const add = (kind: AiSourceKind, url = "") => saveOwnSource({ id: newSourceId(), label: "", kind, url });
   const choices: { value: AiChoice; label: string }[] = [
@@ -511,7 +510,7 @@ export default function AiSettings() {
 export function WorkspaceAiSettings(props: { workspaceId: string }) {
   const manage = () => can(props.workspaceId, "manage_ai");
   const [ai, { mutate }] = createResource(() => props.workspaceId, workspaceAi);
-  const [models, { refetch }] = createResource(() => props.workspaceId, (id) => aiModelNames(id).catch((): string[] => []));
+  const [models, { refetch }] = createResource(() => props.workspaceId, (id) => aiModelOptions(id).catch(() => []));
   const [images] = createResource(() => props.workspaceId, (id) => checkpointNames(id));
   const [offers] = createResource(() => props.workspaceId, (id) => aiNodeOffers(id).catch(() => []));
   const settingsApi = () => workspaceApi(props.workspaceId).plugin("workspace");
@@ -577,7 +576,7 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
               <Show when={offers()?.some((o) => o.models.length)} fallback={<p class="hint">No node or shared AI Node reached now offers you models.</p>}>
                 <div class="ai-roles">
                   <For each={offers()?.filter((o) => o.models.length)}>
-                    {(offer) => <><span class="ai-role-label">{offer.name}</span><span class="hint">{offer.models.join(", ")}</span></>}
+                    {(offer) => <><span class="ai-role-label">{offer.name}</span><OfferedModels models={offer.models} /></>}
                   </For>
                 </div>
               </Show>

@@ -68,6 +68,13 @@ function tools() {
 
 const options = { workspaceId: "w1", channelId: 5, title: "Terminal", cols: 80, rows: 24 };
 
+it("offers installed shells for workspace consoles", () => {
+  const { code } = tools();
+  const shells = code.terminalShells();
+  expect(shells).toContain(process.platform === "win32" ? "cmd" : "sh");
+  expect(new Set(shells).size).toBe(shells.length);
+});
+
 describe("terminals that move between windows", () => {
   it("sends the output to the terminal window that took the terminal, and returns it when that window closes", async () => {
     const { code, pty } = tools();

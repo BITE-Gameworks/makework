@@ -238,7 +238,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         <Show when={checkpoints().length} fallback={
           <p class="paint-hint">{models.loading ? "Looking for image models..." : "No image models yet: download one on an AI Node (Settings, AI)."}</p>
         }>
-          <Select label="Model" value={chosen()?.id ?? ""} options={checkpoints().map((m) => ({ value: m.id, label: `${m.id} (${m.baseModel})` }))}
+          <Select label="Model" value={chosen()?.id ?? ""} options={checkpoints().map((m) => ({ value: m.id, label: `${m.id} (${m.baseModel})`, detail: m.sources?.join(", ") }))}
             onChange={(id) => {
               set("model", id);
               set("steps", 0);
@@ -287,7 +287,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
                     onClick={() => set("loras", [...settings.loras, { model: m.id, weight: 1 }])}>
                     <LoraPicture picture={m.picture} />
                     <span class="paint-lora-card-name">{m.id}</span>
-                    <span class="paint-lora-card-base">{m.baseModel}</span>
+                    <span class="paint-lora-card-base">{[m.baseModel, ...(m.sources ?? [])].join(" · ")}</span>
                   </button>
                 )}
               </For>
@@ -356,7 +356,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
   const upscalerList = () => (aiOn() ? models() ?? [] : []).filter((m) => m.kind === "upscaler");
   // AI upscalers first when there are any, then resizing without AI.
   const upscalerOptions = () => [
-    ...upscalerList().map((m) => ({ value: m.id, label: m.name ?? m.id, detail: "AI" })),
+    ...upscalerList().map((m) => ({ value: m.id, label: m.name ?? m.id, detail: m.sources?.join(", ") || "AI" })),
     ...resamplers.map((r) => ({ value: r.value as string, label: r.label })),
   ];
   const upscaler = () => upscalerOptions().find((o) => o.value === settings.upscaler)?.value ?? upscalerOptions()[0]!.value;

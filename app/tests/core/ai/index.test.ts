@@ -8,7 +8,7 @@ const node = {
   aiStop: vi.fn(async () => true),
 };
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
-import { aiChatModels, aiComplete, aiModelNames, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+import { aiChatModels, aiComplete, aiModelNames, aiModelOptions, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -58,7 +58,7 @@ describe("core/ai", () => {
     saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
     saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
     setOwnRole("smart", "big");
-    expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big" });
+    expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big", sources: { big: "B", small: "A" } });
   });
 
   it("falls back to the role's model when the picked one is gone", async () => {
@@ -83,6 +83,7 @@ describe("core/ai", () => {
 
   it("asks the least busy node that offers the model, and only uses own sources when told to", async () => {
     setAiEnabled(true);
+    expect(await aiModelOptions("w")).toEqual([{ value: "claude", detail: "node#7, node#8" }]);
     expect((await aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }])).text).toBe("from peer8");
     setAiChoice("w", "own");
     await expect(aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }])).rejects.toThrow(/No AI is set up/);

@@ -11,11 +11,27 @@ const protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const serverName = "makework";
 const maxBody = 4 * 1024 * 1024;
 const answerMs = 120_000;
+const sessionIdleMs = 12 * 60 * 60 * 1000;
+const identityTools = [
+  { name: "coders_list", description: "List the Coding agents hosted here, their ids and the one serving this session.",
+    annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: {} } },
+  { name: "coder_select", description: "Choose a Coding agent by name or id for this session only. Refresh tools/list afterwards.",
+    inputSchema: { type: "object", properties: { coder: { type: "string" } }, required: ["coder"] } },
+];
+
+function chooseCoder(coders, client, inUse) {
+  const words = (name) => String(name ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((s) => s && !["code", "cli", "mcp", "client"].includes(s));
+  const tokens = words(client);
+  const matches = coders.filter((c) => words(c.name).some((word) => tokens.includes(word)));
+  const pool = matches.length ? matches : coders;
+  return pool.find((c) => !inUse.has(c.id)) ?? pool[0];
+}
 
 // `call(target, workspaceId, kind, payload)` sends a request to the page that serves the workspace and resolves with its
 // answer. `version`: the app's version, shown to agents.
 export function createConnector({ tokensFile, port: preferredPort, version, call }) {
   const served = new Map();
+  const sessions = new Map();
   let tokens = null;
   let server = null;
   let port = null;
@@ -80,7 +96,16 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     const token = workspaceId ? (await loadTokens())[workspaceId] : undefined;
     const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (!token || !sameToken(given, token)) return send(response, 401);
+    const sessionId = request.headers["mcp-session-id"];
+    const session = sessions.get(sessionId);
+    const now = Date.now();
+    if (sessionId && (!session || session.workspaceId !== workspaceId || now - session.at > sessionIdleMs)) return send(response, 404);
+    if (request.method === "DELETE" && session) {
+      sessions.delete(sessionId);
+      return send(response, 204);
+    }
     if (request.method !== "POST") return send(response, 405);
+    if (session) session.at = now;
     let message;
     try {
       message = await readBody(request);
@@ -91,10 +116,26 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       return send(response, 400, rpcError(null, -32600, "Not a JSON-RPC request."));
     // Notifications and answers to us need no answer.
     if (message.id === undefined || message.method === undefined) return send(response, 202);
-    send(response, 200, await answer(workspaceId, entry, message));
+    let current = session;
+    if (message.method === "initialize") {
+      const inUse = new Set();
+      for (const [key, item] of sessions) {
+        if (now - item.at > sessionIdleMs) sessions.delete(key);
+        else if (item.workspaceId === workspaceId) inUse.add(item.coderId);
+      }
+      const coder = chooseCoder(entry?.coders ?? [], message.params?.clientInfo?.name, inUse);
+      const id = randomBytes(24).toString("base64url");
+      current = { workspaceId, coderId: coder?.id, at: now };
+      sessions.set(id, current);
+      response.setHeader("Mcp-Session-Id", id);
+    }
+    send(response, 200, await answer(workspaceId, entry, message, current));
   }
 
-  async function answer(workspaceId, entry, { id, method, params }) {
+  async function answer(workspaceId, entry, { id, method, params }, session) {
+    const coders = entry?.coders ?? [];
+    const current = () => session?.coderId === undefined ? coders[0] : coders.find((c) => c.id === session.coderId);
+    const roster = () => coders.map((c) => `${c.name} (${c.id})${current() === c ? " [current]" : ""}`).join("\n");
     const ok = (result) => ({ jsonrpc: "2.0", id, result });
     if (method === "ping") return ok({});
     if (method === "initialize") {
@@ -103,7 +144,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         protocolVersion: protocolVersions.includes(asked) ? asked : protocolVersions[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: serverName, version },
-        instructions: entry?.instructions ?? "The workspace's coding agent bot isn't running in MakeWork right now.",
+        instructions: coders.length ? entry.instructions + "\nHosted Coders:\n" + roster() : entry?.instructions ?? "The workspace's coding agent bot isn't running in MakeWork right now.",
       });
     }
     if (method !== "tools/list" && method !== "tools/call") return rpcError(id, -32601, `Unknown method ${method}.`);
@@ -111,15 +152,35 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       return method === "tools/list" ? ok({ tools: [] })
         : ok({ content: [{ type: "text", text: "The workspace's coding agent bot isn't running in MakeWork. Open MakeWork, and check the bot in Workspace settings > Bots." }], isError: true });
     }
+    const reply = (text, isError = false) => ok({ content: [{ type: "text", text }], isError });
+    if (method === "tools/call" && params?.name === "coders_list") return reply(roster() || "No hosted Coders.");
+    if (method === "tools/call" && params?.name === "coder_select") {
+      if (!session) return reply("Initialize first and send the Mcp-Session-Id header to select a Coder.", true);
+      const wanted = String(params.arguments?.coder ?? "").trim().toLowerCase();
+      const byId = coders.find((c) => String(c.id) === wanted);
+      const found = byId ? [byId] : coders.filter((c) => c.name.toLowerCase() === wanted);
+      if (found.length !== 1) return reply("Choose a unique Coder id from coders_list.", true);
+      session.coderId = found[0].id;
+      return reply(`Using ${found[0].name} (${found[0].id}) for this session. Refresh tools/list for its permissions.`);
+    }
+    if (session?.coderId !== undefined && !current()) {
+      return method === "tools/list" ? ok({ tools: identityTools }) : reply("The selected Coder stopped. Use coders_list and coder_select.", true);
+    }
+    if (session && current()) session.coderId = current().id;
+    const payload = { params: params ?? {}, coderId: current()?.id };
+    let timer;
     try {
       const result = await Promise.race([
-        call(entry.target, workspaceId, method === "tools/list" ? "list" : "call", params ?? {}),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("MakeWork took too long to answer.")), answerMs)),
+        call(entry.target, workspaceId, method === "tools/list" ? "list" : "call", payload),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("MakeWork took too long to answer.")), answerMs); }),
       ]);
+      if (method === "tools/list" && coders.length) return ok({ ...result, tools: [...identityTools, ...result.tools] });
       return ok(result);
     } catch (e) {
       if (method === "tools/list") return rpcError(id, -32603, String(e?.message ?? e));
       return ok({ content: [{ type: "text", text: String(e?.message ?? e) }], isError: true });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -143,23 +204,35 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     else await fs.writeFile(file, `${JSON.stringify(config, null, 2)}\n`);
   }
 
+  let pending = Promise.resolve();
+  function enqueue(update) {
+    const result = pending.then(update);
+    pending = result.catch(() => {});
+    return result;
+  }
+
   return {
     // The page `target` serves the workspace through its bot; its folder gets the agent's settings.
-    async serve(target, workspaceId, folder, instructions) {
-      await start();
-      served.set(workspaceId, { target, instructions: String(instructions ?? "") });
-      await writeConfig(folder, workspaceId, await tokenFor(workspaceId));
+    serve(target, workspaceId, folder, instructions, coders = []) {
+      return enqueue(async () => {
+        await start();
+        served.set(workspaceId, { target, coders, instructions: String(instructions ?? "") });
+        await writeConfig(folder, workspaceId, await tokenFor(workspaceId));
+      });
     },
-    async stop(target, workspaceId, folder) {
-      if (served.get(workspaceId)?.target !== target) return;
-      served.delete(workspaceId);
-      await removeConfig(folder);
+    stop(target, workspaceId, folder) {
+      return enqueue(async () => {
+        if (served.get(workspaceId)?.target !== target) return;
+        served.delete(workspaceId);
+        await removeConfig(folder);
+      });
     },
     // A page gone (closed, reloaded): its workspaces aren't served until its bots start again.
     dropTarget(target) {
       for (const [workspaceId, entry] of served) if (entry.target === target) served.delete(workspaceId);
     },
     close() {
+      sessions.clear();
       server?.close();
       server = null;
     },

@@ -1,6 +1,7 @@
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, llama.cpp, its models,
 // and models to get from Hugging Face, with how each would run there; stable-diffusion.cpp and image models from Civitai.
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
+import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
 import { aiNodeApi, fitLabels, type AiNodeImageModel, type AiNodeModel, type AiNodeStatus, type Fit, type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
@@ -250,13 +251,13 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
   const shownText = (list: ModelSummary[] | undefined) => (list ?? []).filter(ofKind(kind()));
   const shownImages = (list: ImageModelSummary[] | undefined) => (list ?? []).filter((m) => kind() === "all" || m.kind === kind());
   const rows = (found: Found, empty: string) => (
-    <>
+    <div class="ai-node-results" role="region" aria-label="Available models" tabIndex={0}>
       <For each={shownText(found.text)}>{(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}</For>
       <For each={shownImages(found.images)}>
         {(model) => <ImageRow model={model} api={props.api} installed={installed()} onDownload={props.onDownload} />}
       </For>
       <Show when={!shownText(found.text).length && !shownImages(found.images).length}><p class="hint">{empty}</p></Show>
-    </>
+    </div>
   );
   const placeholder = () => ({
     any: "Search (qwen, dreamshaper, or a Civitai link)",
@@ -297,7 +298,7 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
           if (results()) void search();
         }} />
       <Show when={error()}><p class="warning">{error()}</p></Show>
-      <Show when={results()} fallback={
+      <Show when={results()} keyed fallback={
         <>
           <p class="hint">{recommendHint()} Sizes are estimates until a model is opened.</p>
           <Show when={!recommended.loading && !recommendedImages.loading} fallback={<span class="mw-spinner" aria-label="Finding models for this computer" />}>
@@ -308,7 +309,7 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
         {(found) => (
           <>
             <button class="mw-button mw-box ai-node-back" onClick={() => { setQuery(""); setResults(null); }}>Back to recommended</button>
-            {rows(found(), "Nothing found.")}
+            {rows(found, "Nothing found.")}
           </>
         )}
       </Show>
@@ -610,7 +611,7 @@ export default function AiNodeView(props: { source: AiSource }) {
                 <section class="ai-node-card mw-box mw-fade-in">
                   <h3>{other.label}</h3>
                   <p>Runs on this computer. Its models are offered as {other.id}/name.</p>
-                  <span class="hint">{other.models.length ? other.models.join(", ") : "No models in it yet."}</span>
+                  <OfferedModels models={other.models} />
                 </section>
               )}</For>
             </div>

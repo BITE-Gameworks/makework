@@ -1,12 +1,16 @@
-import { For, createSignal, createUniqueId, type JSX } from "solid-js";
+import { For, Show, createSignal, createUniqueId, type JSX } from "solid-js";
 import Popover from "./Popover";
 import "./Select.css";
+
+export type Suggestion = string | { value: string; detail?: string };
+const valueOf = (s: Suggestion) => typeof s === "string" ? s : s.value;
+const detailOf = (s: Suggestion) => typeof s === "string" ? undefined : s.detail;
 
 // A text field with suggestions drawn in the theme, in place of <datalist>. Typing filters the suggestions;
 // arrows and Enter pick one, Enter alone keeps what was typed. `onCommit` runs when the value is final.
 export default function Combobox(props: {
   value: string;
-  suggestions: string[];
+  suggestions: Suggestion[];
   onCommit: (value: string) => void;
   onInput?: (value: string) => void;
   label: string;
@@ -26,7 +30,8 @@ export default function Combobox(props: {
   const matches = () => {
     const t = text();
     if (t === null || t === props.value) return props.suggestions;
-    return props.suggestions.filter((s) => s.toLowerCase().includes(t.toLowerCase()));
+    const query = t.toLowerCase();
+    return props.suggestions.filter((s) => valueOf(s).toLowerCase().includes(query) || detailOf(s)?.toLowerCase().includes(query));
   };
   const commit = (value: string) => {
     setText(null);
@@ -59,7 +64,7 @@ export default function Combobox(props: {
           else if (e.key === "ArrowUp") move(-1);
           else if (e.key === "Enter") {
             const picked = matches()[active()];
-            commit(picked ?? shownText());
+            commit(picked === undefined ? shownText() : valueOf(picked));
             input.blur();
           } else if (e.key === "Escape" && open()) {
             setText(null);
@@ -73,10 +78,13 @@ export default function Combobox(props: {
           style={{ "min-width": `${Math.max(120, input?.offsetWidth ?? 0) - 14}px` }}>
           <For each={matches()}>
             {(s, i) => (
-              <button type="button" class="mw-menu-item" role="option" tabIndex={-1} aria-selected={s === props.value}
-                classList={{ selected: s === props.value, active: i() === active() }} style={props.itemStyle?.(s)}
-                onPointerDown={(e) => e.preventDefault()} onClick={() => commit(s)}>
-                {s}
+              <button type="button" class="mw-menu-item" role="option" tabIndex={-1} aria-selected={valueOf(s) === props.value} title={detailOf(s)}
+                classList={{ selected: valueOf(s) === props.value, active: i() === active() }} style={props.itemStyle?.(valueOf(s))}
+                onPointerDown={(e) => e.preventDefault()} onClick={() => commit(valueOf(s))}>
+                <Show when={detailOf(s)} fallback={valueOf(s)}>
+                  <span class="mw-select-label">{valueOf(s)}</span>
+                  <span class="mw-select-detail">{detailOf(s)}</span>
+                </Show>
               </button>
             )}
           </For>

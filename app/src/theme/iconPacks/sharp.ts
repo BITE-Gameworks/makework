@@ -1,3 +1,5 @@
+import { paintReservoir, paintDynamics, paintImpasto } from "../paintModifiers";
+import { paintWet } from "../paintWet";
 // The Sharp icon pack: Material Symbols, sharp style (Apache 2.0, google/material-design-icons). Generated from
 // the icon names in theme/icons.tsx; loaded only when the pack is chosen.
 
@@ -385,6 +387,10 @@ export const icons: Record<string, string> = {
   "paint-lasso": i_paint_lasso,
   "paint-move": i_paint_move,
   "paint-smudge": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="butt" stroke-linejoin="miter"><path d="M8 2v9.5a4 4 0 0 0 8 0V2"/><path d="M10.5 11a1.5 1.5 0 0 1 3 0"/><path d="M19 14c1.5 4-2 5-6 5s-5-1-10-1"/><path d="M14 22c-3 0-5-.5-8-.5"/></svg>',
+  "paint-wet": paintWet,
+  "paint-reservoir": paintReservoir,
+  "paint-dynamics": paintDynamics,
+  "paint-impasto": paintImpasto,
   "paint-blur": i_paint_blur,
   "paint-sharpen": i_paint_sharpen,
   "paint-dodge": i_paint_dodge,

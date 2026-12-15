@@ -6,6 +6,7 @@ import { trimEnd } from "./text";
 export interface ImageServer { baseUrl: string; apiKey?: string }
 
 export interface ImageModelInfo {
+  sources?: string[];
   id: string;
   kind: "checkpoint" | "lora" | "upscaler" | "segmenter";
   // An upscaler's description and how many times larger it makes pictures.

@@ -49,6 +49,8 @@ paths.
   channels' terminals (node-pty in `electron/codeTools.js`, xterm in the theme) running the default shell in the
   workspace's readable folder. Main resolves that folder from the workspace's name (`term:start` with
   `workspaceName`); the page never names a path. Its shells keep running while other views are open.
+  The console toolbar selects a shell found on this device or the system default. The choice applies to new
+  consoles in this workspace on this device and leaves code channel terminals alone.
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
   there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
   `about` (`DiskLayout`). Files outside `channels/` are not synced.
@@ -74,6 +76,9 @@ paths.
 - Flatpak: `FLATPAK_ID` is set inside; its profile is under `~/.var/app/com.makework.app/`. The runtime has no git, so
   the bundle builds git itself (`build.flatpak` in `package.json`). Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.
+- See-through windows (Settings > Appearance, themes with `glass`) show the desktop sharp. On KDE, X11 windows get it
+  blurred (`blurBehind` in `electron/background.js`, needs `xprop`); under Wayland, `"blurThroughXWayland": true` in
+  `<userData>/desktop-settings.json` starts the app through XWayland for it.
 - Packages: the rpm turns off `/usr/lib/.build-id` links; the deb recommends git.
 
 ## Windows (the operating system)

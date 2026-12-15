@@ -446,6 +446,10 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       for (const server of servers.values()) if (server.serverId === serverId) server.child.kill();
       await installer.uninstall(serverId);
     },
+    terminalShells() {
+      const names = windows ? ["pwsh", "powershell", "cmd", "bash"] : ["bash", "zsh", "fish", "sh", "dash", "ksh", "nu", "pwsh"];
+      return names.filter((name) => findCommand(name));
+    },
     startTerminal, adoptTerminal, restartTerminal, killTerminal, closeTerminal,
     // The page that shows the terminal now (a terminal window's, or its origin's).
     terminalOwner: (id) => terminals.get(id)?.owner ?? null,

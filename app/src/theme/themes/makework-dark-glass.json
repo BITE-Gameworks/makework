@@ -1,0 +1,12 @@
+{
+  "id": "makework-dark-glass",
+  "name": "Dark Glass",
+  "author": "MakeWork",
+  "extends": "makework-glass",
+  "colors": {
+    "accent": "#ffffff",
+    "light": "#000000",
+    "dark": "#000000",
+    "darker": "#000000"
+  }
+}

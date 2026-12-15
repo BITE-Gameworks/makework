@@ -1,7 +1,7 @@
 // The terminal panel under the editor: a tab per terminal or Run, the active one's screen, and its height. A tab can
 // be popped out into a terminal window (the bar's button, its right-click menu, or dragged out of the window); while
 // it is out, the panel says so in its place.
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { canPopOutWindows } from "../../../core/popout";
 import { Icon } from "../../../theme/icons";
 import { openContextMenu } from "../../../ui/contextMenu";
@@ -15,7 +15,7 @@ import { activeTerminal, attach, closeTerminal, fitTerminal, moveBack, popOut, r
 const dragStart = 6;
 
 // `fill`: takes the whole view (the workspace console) instead of a resizable strip.
-export default function TerminalPanel(props: { place: string; onNew: () => void; fill?: boolean }) {
+export default function TerminalPanel(props: { place: string; onNew: () => void; fill?: boolean; actions?: JSX.Element }) {
   let host!: HTMLDivElement;
   const list = () => terminals[props.place] ?? [];
   const active = () => list().find((t) => t.key === activeTerminal(props.place));
@@ -96,6 +96,7 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
             <button class="icon-button" title="Stop" aria-label="Stop" onClick={() => stopTerminal(active()!.key)}><Icon name="stop" /></button>
           </Show>
         </Show>
+        {props.actions}
         <Show when={canPopOutWindows() && active() && !active()!.away}>
           <button class="icon-button" title="Open in new window" aria-label="Open in new window" onClick={() => out(active()!)}><Icon name="window-new" /></button>
         </Show>

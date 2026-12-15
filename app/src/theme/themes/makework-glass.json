@@ -1,0 +1,32 @@
+{
+  "id": "makework-glass",
+  "name": "Glass",
+  "author": "MakeWork",
+  "extends": "makework-dark",
+  "scheme": "dark",
+  "border": { "width": 1 },
+  "colors": {
+    "accent": "#7cc4ff",
+    "accentText": "#04131f",
+    "text": "#f5f5f6",
+    "textMuted": "#c8c9cc",
+    "textDisabled": "#9b9ca1",
+    "border": "#85878d",
+    "link": "#8fe3ff",
+    "warning": "#ff9d6b",
+    "success": "#6fe3b0",
+    "danger": "#ff6b74",
+    "light": "#303134",
+    "dark": "#212224",
+    "darker": "#141516"
+  },
+  "glass": { "opacity": 0.5, "blur": 18 },
+  "shadow": { "panel": "0 8px 28px rgba(0, 0, 0, 0.35)", "popup": "0 12px 36px rgba(0, 0, 0, 0.55)" },
+  "shape": { "corners": "rounded", "size": 12 },
+  "layout": {
+    "serverBar": { "mode": "floating" },
+    "channelBar": { "mode": "floating" },
+    "gap": 8,
+    "margin": 14
+  }
+}

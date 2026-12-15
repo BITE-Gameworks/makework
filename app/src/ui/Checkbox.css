@@ -1,13 +1,7 @@
 .mw-checkbox {
   display: inline-flex;
-  align-items: flex-start;
   gap: 8px;
   cursor: pointer;
-}
-
-/* Centered on the label's first line. */
-.mw-checkbox input {
-  margin: calc((1lh - 1.15em) / 2) 0 0;
 }
 
 .mw-checkbox.disabled {

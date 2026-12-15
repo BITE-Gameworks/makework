@@ -27,6 +27,7 @@ export function createCodeTools(deps: {
   loadPty: () => Promise<unknown>;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
 }): {
+  terminalShells(): string[];
   startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; cols: number; rows: number }): Promise<number>;
   adoptTerminal(sender: Page, id: number): TerminalState;
   restartTerminal(id: number): Promise<void>;

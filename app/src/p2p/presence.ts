@@ -5,7 +5,7 @@
 // a member switches channels (and every `whereEveryMs`), and a member who comes into the channel gets the state at
 // once. Sent to everyone, each cursor move cost one relayed message per member through the nodes (hub topology).
 import {
-  receiveChannelEvent, receiveChannelStream, registerPresenceLink, setPeerPresence, setPeerStatuses, setPeerVersions, type PeerPresence,
+  observeMember, receiveChannelEvent, receiveChannelStream, registerPresenceLink, setPeerPresence, setPeerStatuses, setPeerVersions, type PeerPresence,
   type PresenceLink,
   type PresenceState, type SharedPresenceStatus,
 } from "../core/presence";
@@ -71,14 +71,16 @@ export class PresenceChannel implements PresenceLink {
         const previous = this.peers.get(peerId);
         const status = message.status === undefined ? previous?.status : validStatus(message.status) ? message.status : null;
         const app = !status ? undefined : validVersion(message.app) ? message.app : previous?.app;
-        this.peers.set(peerId, { ...previous, ...message, peer: peerId, status, app, at: Date.now() });
+        const at = Date.now();
+        if (status && message.userId !== userId) observeMember(workspaceId, message.userId, at);
+        this.peers.set(peerId, { ...previous, ...message, peer: peerId, status, app, at });
         this.publish();
         // A member heard from first: ours to it may have been lost too (its online dot was missing until the next
         // refresh, up to `whereEveryMs`).
         if (!previous) this.sendState(this.whereMessage(), peerId);
         // Someone came into this channel: they get this member's state now, not at the next keep-alive.
-        if (message.channelId !== null && message.channelId === this.mine.channelId && before !== message.channelId) {
-          this.sendState(this.whereMessage(), peerId);
+        if (message.channelId !== null && before !== message.channelId) {
+          if (previous && message.channelId === this.mine.channelId) this.sendState(this.whereMessage(), peerId);
           this.sendBots(message.channelId, peerId);
         }
       });

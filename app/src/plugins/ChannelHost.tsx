@@ -13,7 +13,7 @@ import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../c
 import GenericView from "./GenericView";
 import {
   channelViewFor, comparePluginVersions, installPlugin, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
-  updatePlugin,
+  imageEffects, updatePlugin,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
 import { updateWorkspacePluginFromDevice } from "./workspace";
@@ -157,7 +157,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
   const context = (): ChannelContext => {
     const workspace = { id: props.workspaceId, name: workspaces.byId[props.workspaceId]?.info.name ?? props.workspaceId };
     return {
-    workspace,
+    workspace, imageEffects,
     get server() { return workspace; },
     channel: {
       id: props.channel.id, name: props.channel.name, type: props.channel.type,

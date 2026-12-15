@@ -1,7 +1,7 @@
 // The workspace connector's page side: a coding agent bot serves its workspace to agents run in the workspace's
 // readable folder (electron/connector.js), as MCP tools made from the skills its permissions allow. Each call runs
 // as the bot, like an agentic bot's step, working for the member on this device (its host). When this device hosts
-// several coding agent bots in a workspace, the one added first serves it; the others wait in case it stops.
+// several coding agent bots, each MCP session can pick its own identity.
 import { contentSync } from "../core/content";
 import { desktop } from "../core/desktop";
 import { workspaces } from "../core/workspaces";
@@ -17,7 +17,7 @@ const connectorImageSide = 1024;
 // Skills that think with the bot's own language model; a connected agent does that itself.
 const needsModel = new Set(["update_index"]);
 
-// The running coding agent bots by workspace; the first by id serves.
+// Clients without a session use the first bot by id.
 const running = new Map<string, BotContext[]>();
 const servingBot = (workspaceId: string): BotContext | undefined =>
   [...(running.get(workspaceId) ?? [])].sort((a, b) => a.bot.id - b.bot.id)[0];
@@ -162,9 +162,10 @@ function instructions(context: BotContext): string {
   const name = workspaces.byId[context.workspaceId]?.info.name ?? "this workspace";
   const me = context.member(context.userId);
   return [
-    `These tools work in the MakeWork workspace "${name}" as its bot ${context.bot.nickname}, for ${me.displayName}`,
+    `These tools work in the MakeWork workspace "${name}" through a Coding agent, for ${me.displayName}`,
     `(@${me.username}), the member running this session: "me" and "my" mean them. What the tools change shows as the`,
     "bot's work to the other members, and they are limited to what the members who manage bots allowed it.",
+    "Use coders_list to check your identity and coder_select to switch it for this session. Refresh the tool list after switching.",
     "Call workspace_info first. Channels are named without #, as Category/name when names repeat. A git channel's",
     "local copy is found with git_local_folder. The named tools cover common work; for anything else (an issue's",
     "status, comments, columns, settings...) use api_plugins, api_describe and api_call, the same functions the app's",
@@ -177,15 +178,15 @@ function instructions(context: BotContext): string {
 function listen() {
   if (listening || !desktop?.connector) return;
   listening = desktop.connector.onRequest(async (workspaceId, kind, payload) => {
-    const context = servingBot(workspaceId);
-    if (!context) throw new Error("The workspace's coding agent bot isn't running.");
+    const { coderId, params } = payload as { coderId?: number; params: unknown };
+    const context = coderId === undefined ? servingBot(workspaceId) : running.get(workspaceId)?.find((c) => c.bot.id === coderId);
+    if (!context) throw new Error("This Coder stopped. Call coders_list and coder_select to pick another.");
     if (kind === "list") return { tools: [...(await tools(context)).map(schemaOf), ...connectorApiTools.map(apiSchemaOf)] };
-    return callTool(context, payload);
+    return callTool(context, params ?? payload);
   });
 }
 
-// Serves the bot's workspace until the returned function is called (the bot stopped), when it is the workspace's
-// first coding agent bot here.
+// Announce every roster change so new and existing sessions see the same choices.
 export function serveConnector(context: BotContext): () => void {
   const connector = desktop?.connector;
   if (!connector) return () => {};
@@ -195,16 +196,16 @@ export function serveConnector(context: BotContext): () => void {
   const announce = () => {
     const serving = servingBot(workspaceId);
     if (!serving) return void connector.stop(workspaceId, name).catch(() => {});
-    void connector.serve(workspaceId, name, instructions(serving))
+    const coders = running.get(workspaceId)!.map(({ bot }) => ({ id: bot.id, name: bot.nickname })).sort((a, b) => a.id - b.id);
+    void connector.serve(workspaceId, name, instructions(serving), coders)
       .catch((e) => console.warn(`Connector of '${workspaceId}' not started:`, e));
   };
   running.set(workspaceId, [...(running.get(workspaceId) ?? []), context]);
-  if (servingBot(workspaceId) === context) announce();
+  announce();
   return () => {
-    const wasServing = servingBot(workspaceId) === context;
     const rest = (running.get(workspaceId) ?? []).filter((c) => c !== context);
     if (rest.length) running.set(workspaceId, rest);
     else running.delete(workspaceId);
-    if (wasServing) announce();
+    announce();
   };
 }
