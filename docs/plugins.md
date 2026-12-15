@@ -362,3 +362,35 @@ subscriptions from the cleanup function returned by `start`. The `examples/plugi
 `Reply`, `Announcer`, and `Tester` types; it is not installed by default. From the repository root, run
 `node app/scripts/pack-plugin.mjs examples/plugins/bots examples/plugins/bots.mwp`, then install that package in
 Settings > Plugins before creating bots of those types.
+
+## Paint effects
+
+A client plugin can export an `imageEffects` array alongside its manifest. Each entry needs a label and a synchronous
+`apply(image, amount, values)` function. The optional `category` groups filters in Paint's Effects tab. Reuse an existing
+category or supply your own. Uncategorised filters appear under Other.
+
+Paint starts each preview with fresh ImageData for the selected rectangle on the active layer. Visible effects
+run from top to bottom on the same buffer. Edit its RGBA bytes in place. Each instance has independent controls.
+Paint saves drafts per layer on this device, matching effects by category and label. Apply writes the visible
+result to the layer in one undo step and clears the draft, including hidden entries.
+
+Without parameters, the Amount slider supplies a number between 0.01 and 1. Declare a `parameters` array to replace
+that slider with individual controls. The third argument contains their current values by key. Each control needs
+a unique key, label and default.
+
+| Type | Fields | Value |
+| --- | --- | --- |
+| `number` | `min`, `max`, optional `step` and `suffix` | Number in the specified range |
+| `color` | No additional fields | Hex string such as `#4080ff` |
+| `choice` | `options`, an array of strings | One of those strings |
+
+Paint handles the selection mask, preview, undo and synchronization. For expensive filters, the optional generator
+`previewSteps(image, amount, values)` should produce the same output, yielding progress from 0 to 1 periodically
+so a newer preview can cancel it. Release resources in a finally block. Apply uses the finished preview.
+
+See [Paint Patterns](../examples/plugins/paint-patterns/client.js). From the repository root run
+`node app/scripts/pack-plugin.mjs examples/plugins/paint-patterns examples/plugins/paint-patterns.mwp`.
+Install the package in Settings > Plugins. In Paint > Effects, Patterns contains Grid and Checkerboard.
+Both patterns have cell size and offset controls. Grid draws colored lines at the chosen thickness and preserves the
+pixels between them. Checkerboard fills the area with two chosen colors. Style contains Posterize, with controls
+for the number of levels per color channel and the blend with the original.

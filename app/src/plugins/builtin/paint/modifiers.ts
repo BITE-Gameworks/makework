@@ -1,67 +1,26 @@
-import { clampRegion, makeCanvas, type Region } from "./raster";
+import { PaintFluid, type fluidDefaults } from "./fluid";
+import { makeCanvas, type Region } from "./raster";
 
 export const modifiers = [
-  { key: "mix", label: "Mix pigments", icon: "paint-picker" },
+  { key: "mix", label: "Mix pigments", icon: "design-palette" },
   { key: "wet", label: "Wet watercolor", icon: "paint-blur" },
-  { key: "drip", label: "Dripping paint", icon: "paint-bucket" },
+  { key: "drip", label: "Dripping paint", icon: "paint-wet" },
   { key: "canvas", label: "Canvas texture", icon: "paint-tiled" },
 ] as const;
 
-export type Modifiers = Record<typeof modifiers[number]["key"], boolean>;
-
-const maxDrip = 36;
+export type ModifierParameters = typeof fluidDefaults & { mixStrength: number };
+export type Modifiers = Record<typeof modifiers[number]["key"], boolean> & ModifierParameters;
 
 function grain(x: number, y: number) {
   const n = Math.imul(x, 15485863) ^ Math.imul(y, 32452843);
   return (Math.imul(n ^ (n >>> 13), 1597334677) >>> 0) / 4294967296;
 }
 
-function drip(data: Uint8ClampedArray, { w, h, x, y }: Region) {
-  for (let col = 0; col < w; col++) {
-    for (let row = h - 2; row >= 0; row--) {
-      const i = 4 * (row * w + col);
-      if (data[i + 3] < 64 || data[i + 4 * w + 3]) continue;
-      const seed = grain(x + col, y + row);
-      if (seed > 0.09) continue;
-      const length = 4 + Math.floor((maxDrip - 4) * seed / 0.09);
-      for (let d = 1; d <= length && row + d < h; d++) {
-        const p = i + 4 * w * d;
-        if (data[p + 3]) break;
-        data.set(data.subarray(i, i + 3), p);
-        data[p + 3] = data[i + 3] * (d === length ? 0.9 : 0.7 - 0.4 * d / length);
-      }
-    }
-  }
-}
-
-function diffuse(data: Uint8ClampedArray, { w, h }: Region) {
-  const src = data.slice();
-  for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++, k += 4) {
-    let a = 0, r = 0, g = 0, b = 0;
-    for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) {
-      for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) {
-        const p = 4 * (j * w + i), weight = src[p + 3];
-        a += weight;
-        r += weight * src[p];
-        g += weight * src[p + 1];
-        b += weight * src[p + 2];
-      }
-    }
-    if (!a) continue;
-    data[k] = r / a;
-    data[k + 1] = g / a;
-    data[k + 2] = b / a;
-    data[k + 3] = (src[k + 3] * 0.25 + a / 12) * (1 - 0.55 * src[k + 3] / 255);
-  }
-}
-
 export function modifyPixels(data: Uint8ClampedArray, base: Uint8ClampedArray | undefined, region: Region, options: Modifiers) {
-  if (options.drip) drip(data, region);
-  if (options.wet) diffuse(data, region);
   for (let i = 0; i < data.length; i += 4) {
     if (!data[i + 3]) continue;
     if (options.mix && base?.[i + 3]) {
-      const strength = base[i + 3] / 255;
+      const strength = options.mixStrength * base[i + 3] / 255;
       const yellow = (p: Uint8ClampedArray) => Math.max(0, Math.min(p[i], p[i + 1]) - p[i + 2]);
       const blue = (p: Uint8ClampedArray) => Math.max(0, p[i + 2] - Math.max(p[i], p[i + 1]));
       const green = (yellow(data) * blue(base) + yellow(base) * blue(data)) / 510;
@@ -73,26 +32,103 @@ export function modifyPixels(data: Uint8ClampedArray, base: Uint8ClampedArray | 
     if (options.canvas) {
       const x = region.x + i / 4 % region.w, y = region.y + Math.floor(i / 4 / region.w);
       const weave = (x % 4 === 0 || y % 4 === 0) ? 0.55 : 0.85;
-      data[i + 3] *= weave + grain(x, y) * 0.15;
+      data[i + 3] *= 1 - options.textureStrength * (1 - weave - grain(x, y) * 0.15);
     }
   }
 }
 
-export function modifyStroke(stroke: HTMLCanvasElement, layer: HTMLCanvasElement | null | undefined, bounds: Region, options: Modifiers) {
-  if (!Object.values(options).some(Boolean)) return bounds;
-  const pad = options.wet ? 1 : 0;
-  const region = clampRegion({
-    x: bounds.x - pad, y: bounds.y - pad, w: bounds.w + 2 * pad, h: bounds.h + 2 * pad + (options.drip ? maxDrip : 0),
-  }, stroke.width, stroke.height)!;
+export function modifyStroke(stroke: HTMLCanvasElement, layer: HTMLCanvasElement | null | undefined, region: Region, options: Modifiers, output = stroke) {
+  if (!options.mix && !options.canvas) return;
   const { x, y, w, h } = region;
   const ctx = stroke.getContext("2d")!;
   const image = ctx.getImageData(x, y, w, h);
   const base = options.mix ? layer?.getContext("2d")!.getImageData(x, y, w, h).data : undefined;
   modifyPixels(image.data, base, region, options);
-  // putImageData ignores the selection clip on the stroke.
-  const patch = makeCanvas(w, h);
-  patch.getContext("2d")!.putImageData(image, 0, 0);
-  ctx.clearRect(x, y, w, h);
-  ctx.drawImage(patch, x, y);
-  return region;
+  output.getContext("2d")!.putImageData(image, x, y);
+}
+
+export class LiquidStroke {
+  private readonly spacing: number;
+  private readonly fluid: PaintFluid;
+  private readonly weave?: CanvasPattern;
+  private readonly patch: HTMLCanvasElement;
+  private readonly sample: HTMLCanvasElement;
+  private sampledLayer = false;
+
+  constructor(private readonly output: HTMLCanvasElement, private readonly options: Modifiers, size: number) {
+    const { width, height } = output;
+    // Bound the solver's working set on large pictures and resolve small brushes more finely.
+    this.spacing = Math.max(1, Math.min(4, Math.floor(size / 12)), Math.ceil(Math.sqrt(width * height / 450000)));
+    const w = Math.ceil(width / this.spacing), h = Math.ceil(height / this.spacing);
+    this.fluid = new PaintFluid(w, h, options.wet, options.drip, options.canvas, options);
+    if (options.canvas && options.textureStrength) {
+      const tile = makeCanvas(128, 128);
+      const ctx = tile.getContext("2d")!;
+      const pixels = ctx.createImageData(tile.width, tile.height);
+      pixels.data.fill(255);
+      modifyPixels(pixels.data, undefined, { x: 0, y: 0, w: tile.width, h: tile.height }, options);
+      ctx.putImageData(pixels, 0, 0);
+      this.weave = output.getContext("2d")!.createPattern(tile, "repeat") ?? undefined;
+    }
+    this.patch = makeCanvas(w, h);
+    this.sample = makeCanvas(w, h);
+  }
+
+  add(stroke: HTMLCanvasElement, layer: HTMLCanvasElement | null | undefined, bounds: Region, load = 1) {
+    const k = this.spacing;
+    const x = Math.floor(bounds.x / k), y = Math.floor(bounds.y / k);
+    const w = Math.ceil((bounds.x + bounds.w) / k) - x, h = Math.ceil((bounds.y + bounds.h) / k) - y;
+    const read = (source: HTMLCanvasElement) => {
+      if (k === 1) return source.getContext("2d")!.getImageData(x, y, w, h).data;
+      const ctx = this.sample.getContext("2d")!;
+      ctx.clearRect(x, y, w, h);
+      ctx.drawImage(source, x * k, y * k, w * k, h * k, x, y, w, h);
+      return ctx.getImageData(x, y, w, h).data;
+    };
+    if (this.options.wet && this.options.pickup && layer && !this.sampledLayer) {
+      const ctx = this.sample.getContext("2d")!;
+      const { width, height } = this.sample;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(layer, 0, 0, layer.width / k, layer.height / k);
+      this.fluid.setUnderlying(ctx.getImageData(0, 0, width, height).data);
+      this.sampledLayer = true;
+    }
+    const data = read(stroke);
+    const base = this.options.mix && layer ? read(layer) : undefined;
+    stroke.getContext("2d")!.clearRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    if (this.options.mix) modifyPixels(data, base, { x, y, w, h }, { ...this.options, canvas: false });
+    for (let j = 0, p = 0; j < h; j++) for (let i = 0; i < w; i++, p += 4) {
+      if (data[p + 3]) this.fluid.deposit(x + i, y + j, load * data[p + 3] / 255, data[p], data[p + 1], data[p + 2]);
+    }
+  }
+
+  advance(rotation: number) {
+    let moving = false;
+    for (let n = 0; n < 2; n++) {
+      moving = this.fluid.step(rotation);
+      if (!moving) break;
+    }
+    const region = this.fluid.bounds;
+    if (!region) return null;
+    const { x, y, w, h } = region;
+    const patch = this.patch.getContext("2d")!;
+    const image = patch.createImageData(w, h);
+    this.fluid.render(image.data, region);
+    patch.putImageData(image, x, y);
+    const ctx = this.output.getContext("2d")!;
+    const k = this.spacing;
+    ctx.clearRect(x * k, y * k, w * k, h * k);
+    ctx.drawImage(this.patch, x, y, w, h, x * k, y * k, w * k, h * k);
+    if (this.weave) {
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-in";
+      ctx.fillStyle = this.weave;
+      ctx.fillRect(x * k, y * k, w * k, h * k);
+      ctx.restore();
+      this.fluid.render(image.data, region, true);
+      patch.putImageData(image, x, y);
+      ctx.drawImage(this.patch, x, y, w, h, x * k, y * k, w * k, h * k);
+    }
+    return { moving, bounds: { x: x * k, y: y * k, w: w * k, h: h * k } };
+  }
 }

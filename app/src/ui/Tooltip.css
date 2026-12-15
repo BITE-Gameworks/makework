@@ -1,0 +1,15 @@
+.mw-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-width: min(28em, calc(100% - 2 * var(--mw-margin)));
+  max-height: calc(100% - 2 * var(--mw-margin));
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-dark);
+  color: var(--mw-text);
+  font: inherit;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

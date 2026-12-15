@@ -1,3 +1,4 @@
+import { paintWet } from "./paintWet";
 // The app's own icons (Lucide and a few drawn here) by name, without the theme's icon packs (theme/icons.tsx), so
 // plugin packages can draw them.
 import {
@@ -68,6 +69,7 @@ export const lucide = {
   "paint-lasso": LassoSelect,
   "paint-move": Move,
   "paint-smudge": smudge,
+  "paint-wet": paintWet,
   "paint-blur": Droplets,
   "paint-sharpen": Triangle,
   "paint-dodge": Sun,

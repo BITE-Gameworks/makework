@@ -4,6 +4,26 @@
   max-width: 220px;
 }
 
+.paint-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paint-view .code-tab-end {
+  flex: none;
+}
+
+.paint-effect-select {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .paint-empty {
   flex: 1;
 }
@@ -954,8 +974,50 @@
 }
 
 .paint-adjust-row .design-field {
+  flex: 0 1 auto;
+}
+
+.paint-adjust-row .design-field-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.paint-adjust-row .design-field-input {
   flex: none;
-  width: 9.5em;
+  width: 6ch;
+  box-sizing: content-box;
+  text-align: right;
+}
+
+:is(.paint-modifiers, .paint-effect-fields) {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+:is(.paint-modifiers, .paint-effect-fields) .paint-adjust-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--mw-margin) / 4);
+}
+
+:is(.paint-modifiers, .paint-effect-fields) .design-field {
+  grid-row: 1;
+  background: transparent;
+}
+
+:is(.paint-modifiers, .paint-effect-fields) .design-field-label {
+  justify-content: flex-start;
+  color: var(--mw-text-muted);
+}
+
+:is(.paint-modifiers, .paint-effect-fields) .design-field-input {
+  background: var(--mw-darker);
+}
+
+:is(.paint-modifiers, .paint-effect-fields) input[type="range"] {
+  width: 100%;
+  margin: 0;
 }
 
 .paint-tiles {
@@ -1154,4 +1216,34 @@
   padding: 6px;
   border: var(--mw-border-width) solid var(--mw-accent);
   border-radius: var(--mw-radius);
+}
+
+.paint-rotated {
+  position: absolute;
+  inset: 0;
+}
+
+.paint-rotation {
+  display: flex;
+  align-items: center;
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-rotation .paint-adjust-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.paint-modifier {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-effect-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--mw-margin) / 2);
 }

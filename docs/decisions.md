@@ -822,6 +822,26 @@ itself, needs a permission, and Wayland doesn't tell a window its place).
 ## 0081 Image effects run locally on a copy of the selected pixels
 
 Enabled client plugins contribute imageEffects through ChannelContext so packaged views can use them without importing
-the app registry. Each effect has a label and a synchronous apply(image, amount) that edits an ImageData in place
-with an amount from 0.01 to 1. Paint supplies the bounding rectangle and masks the result before committing a normal
+the app registry. Each effect has a label and a synchronous apply(image, amount, values) that edits an ImageData in place
+with an amount from 0.01 to 1. Expensive effects can provide previewSteps(image, amount, values), a generator that yields
+between batches so Paint can cancel obsolete previews. Apply uses the finished preview. Paint supplies the bounding rectangle and masks the result before committing a normal
 replacement stroke. Peers receive pixels and need no matching filter or plugin version.
+
+
+## 0082 Wet brush strokes simulate liquid locally
+
+The brush deposits pigment and liquid into a bounded grid. The active stroke continues to flow after release until
+dry or until another tool fixes the visible paint in place. Consecutive brush passes into a wet wash share the
+liquid and form one undo step. Only that final patch enters history and sync.
+This avoids sending intermediate simulation frames to peers. Grid spacing grows with brush size and picture area
+to limit memory use. Wetness is temporary and is not part of the saved layer.
+
+## 0083 Paint previews use WebGL2 with a CPU fallback
+
+Paint renders built-in filters into offscreen textures and reads the result in strips. The same preview pixels
+are committed on Apply, so other members do not need the same GPU. A missing or lost context, unsupported shader
+or oversized texture falls back to the CPU. Installed effects continue to supply their own processing.
+
+For anisotropic Kuwahara the CPU fallback uses up to six workers on large selections. Each strip reads enough adjacent rows for the ellipse
+and structure tensor. The editor publishes only the assembled result and keeps the last completed preview visible
+during computation. The same filter runs incrementally on one thread when workers are unavailable. A newer request cancels the work.

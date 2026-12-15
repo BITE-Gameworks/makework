@@ -7,10 +7,13 @@ import { paintExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { toFile } from "./model";
 import { effects } from "./effects";
+import { accelerated } from "./gpuEffects";
+import { anisotropicKuwahara } from "./kuwahara";
+import { parallelKuwahara } from "./parallelKuwahara";
 import PaintView from "./PaintView";
 
 export const paintCore: ClientPlugin = {
-  imageEffects: effects,
+  imageEffects: effects.map((effect) => effect === anisotropicKuwahara ? { ...effect, previewSteps: parallelKuwahara } : accelerated(effect)),
   manifest: {
     ...(packageManifest as Pick<PluginManifest, "id" | "name" | "version" | "description" | "author" | "minApp" | "data">),
     icon: "channel-paint",

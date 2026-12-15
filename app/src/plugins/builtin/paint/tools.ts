@@ -1,6 +1,7 @@
 // The paint tools and their settings, kept on this device for every paint channel.
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
+import { fluidDefaults } from "./fluid";
 import type { Modifiers } from "./modifiers";
 import type { SelectMode } from "./selection";
 import type { SymmetrySettings } from "./symmetry";
@@ -93,7 +94,7 @@ export interface ToolSettings {
 
 const storageKey = "paint.tools";
 const defaults: ToolSettings = {
-  modifiers: { mix: false, wet: false, drip: false, canvas: false },
+  modifiers: { mix: false, wet: false, drip: false, canvas: false, mixStrength: 1, ...fluidDefaults },
   steady: 0,
   select: { mode: "new", feather: 0 },
   wand: { tolerance: 24, sampleAll: false, contiguous: true },

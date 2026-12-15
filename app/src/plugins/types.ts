@@ -86,9 +86,19 @@ export interface UserInfo {
   botType?: string;
 }
 
+export type EffectValues = Record<string, number | string>;
+export type EffectParameter = { key: string; label: string } & (
+  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string }
+  | { type: "color"; default: string }
+  | { type: "choice"; options: readonly string[]; default: string }
+);
+
 export interface ImageEffect {
   label: string;
-  apply(image: ImageData, amount: number): void;
+  category?: string;
+  parameters?: readonly EffectParameter[];
+  apply(image: ImageData, amount: number, values?: EffectValues): void;
+  previewSteps?(image: ImageData, amount: number, values?: EffectValues): Generator<number | void>;
 }
 
 export interface ChannelContext {

@@ -1,4 +1,5 @@
-import type { ImageEffect } from "../../types";
+import { anisotropicKuwahara } from "./kuwahara";
+import type { ImageEffect, EffectParameter, EffectValues } from "../../types";
 
 function random(x: number, y: number) {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
@@ -6,16 +7,43 @@ function random(x: number, y: number) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-function voronoi(x: number, y: number) {
-  let distance = 1;
-  for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
-    for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) {
-      const dx = x - i - random(i, j);
-      const dy = y - j - random(i + 19, j + 31);
-      distance = Math.min(distance, dx * dx + dy * dy);
+function number(key: string, label: string, min: number, max: number, initial: number, suffix = ""): EffectParameter {
+  return { type: "number", key, label, min, max, default: initial, suffix };
+}
+
+const choice = (key: string, label: string, options: string[]): EffectParameter =>
+  ({ type: "choice", key, label, options, default: options[0] });
+
+function voronoi(values: EffectValues) {
+  const seed = Number(values.seed ?? 0), jitter = Number(values.jitter ?? 100) / 100;
+  const metric = values.metric ?? "Euclidean", mode = values.mode ?? "F1";
+  const distance = (x: number, y: number) => {
+    if (metric === "Manhattan") return Math.abs(x) + Math.abs(y);
+    if (metric === "Chebyshev") return Math.max(Math.abs(x), Math.abs(y));
+    return x * x + y * y;
+  };
+  return (x: number, y: number) => {
+    let first = Infinity, second = Infinity, cell = 0;
+    const cx = Math.floor(x), cy = Math.floor(y);
+    for (let j = cy - 2; j <= cy + 2; j++) for (let i = cx - 2; i <= cx + 2; i++) {
+      const dx = x - i - 0.5 - jitter * (random(i + seed, j) - 0.5);
+      const dy = y - j - 0.5 - jitter * (random(i + 19, j + 31 + seed) - 0.5);
+      const d = distance(dx, dy);
+      if (d < first) {
+        second = first;
+        first = d;
+        cell = random(i - seed, j + 7);
+      } else if (d < second) second = d;
     }
-  }
-  return Math.sqrt(distance);
+    if (metric === "Euclidean") {
+      first = Math.sqrt(first);
+      second = Math.sqrt(second);
+    }
+    if (mode === "Cell value") return cell;
+    if (mode === "F2") return second;
+    if (mode === "F2 - F1") return second - first;
+    return first;
+  };
 }
 
 function simplex(x: number, y: number) {
@@ -30,24 +58,63 @@ function simplex(x: number, y: number) {
   return 0.5 + 45 * (corner(i, j) + (x - i > y - j ? corner(i + 1, j) : corner(i, j + 1)) + corner(i + 1, j + 1));
 }
 
-function noise(label: string, sample: typeof simplex): ImageEffect {
-  return { label, apply({ data, width, height }, amount) {
-    const scale = 2 + amount * 126;
-    for (let y = 0, k = 0; y < height; y++) for (let x = 0; x < width; x++, k += 4) {
-      data[k] = data[k + 1] = data[k + 2] = 255 * sample(x / scale, y / scale);
-      data[k + 3] = 255;
+function noise(label: string, cells: boolean): ImageEffect {
+  function* render({ data, width, height }: ImageData, amount: number, values: EffectValues = {}) {
+    const scale = Number(values.scale ?? (2 + amount * 126));
+    const sample = cells ? voronoi(values) : simplex;
+    const ox = Number(values.offsetX ?? 0), oy = Number(values.offsetY ?? 0);
+    const low = parseInt(String(values.low ?? "#000000").slice(1), 16);
+    const high = parseInt(String(values.high ?? "#ffffff").slice(1), 16);
+    const contrast = Number(values.contrast ?? 100) / 100;
+    let start = performance.now();
+    for (let y = 0, k = 0; y < height; y++) {
+      if (performance.now() - start > 12) {
+        yield y / height;
+        start = performance.now();
+      }
+      for (let x = 0; x < width; x++, k += 4) {
+        const t = Math.max(0, Math.min(1, (sample((x + ox) / scale, (y + oy) / scale) - 0.5) * contrast + 0.5));
+        for (let c = 0; c < 3; c++) {
+          const shift = 16 - 8 * c;
+          data[k + c] = ((low >> shift) & 255) * (1 - t) + ((high >> shift) & 255) * t;
+        }
+        data[k + 3] = 255;
+      }
     }
-  } };
+  }
+  return {
+    label, category: "Noise",
+    parameters: [
+      ...(cells ? [
+        choice("mode", "Output", ["F1", "F2", "F2 - F1", "Cell value"]),
+        choice("metric", "Distance", ["Euclidean", "Manhattan", "Chebyshev"]),
+        number("jitter", "Random offset", 0, 100, 100, "%"), number("seed", "Seed", 0, 9999, 0),
+      ] : []),
+      number("scale", "Scale", 2, 512, 65, "px"), number("contrast", "Contrast", 1, 400, 100, "%"),
+      number("offsetX", "Offset X", -1024, 1024, 0, "px"), number("offsetY", "Offset Y", -1024, 1024, 0, "px"),
+      { type: "color", key: "low", label: "Low color", default: "#000000" },
+      { type: "color", key: "high", label: "High color", default: "#ffffff" },
+    ],
+    previewSteps: render,
+    apply(image, amount, values) {
+      const steps = render(image, amount, values);
+      while (!steps.next().done) continue;
+    },
+  };
 }
 
 function blur(label: string, gaussian: boolean): ImageEffect {
-  return { label, apply({ data, width, height }, amount) {
-    const radius = Math.ceil(amount * 10);
+  return { label, category: "Blur",
+    parameters: [number("radius", "Radius", 1, 40, 5, "px"), choice("axis", "Direction", ["Both", "Horizontal", "Vertical"])],
+    apply({ data, width, height }, amount, values) {
+    const radius = Number(values?.radius ?? Math.ceil(amount * 10));
     const weights = Array.from({ length: radius * 2 + 1 }, (_, i) =>
       gaussian ? Math.exp(-3 * ((i - radius) / radius) ** 2) : 1);
     const total = weights.reduce((a, b) => a + b);
     const temp = new Uint8ClampedArray(data.length);
     for (const horizontal of [true, false]) {
+      if (horizontal && values?.axis === "Vertical") { temp.set(data); continue; }
+      if (!horizontal && values?.axis === "Horizontal") { data.set(temp); break; }
       const src = horizontal ? data : temp, dst = horizontal ? temp : data;
       const size = horizontal ? width : height, stride = horizontal ? 4 : width * 4;
       for (let k = 0; k < data.length; k += 4) {
@@ -70,11 +137,14 @@ function blur(label: string, gaussian: boolean): ImageEffect {
   } };
 }
 
-function surface(label: string, mode: "normal" | "emboss" | "relief" | "bevel"): ImageEffect {
-  return { label, apply({ data, width, height }, amount) {
+function surface(label: string, mode: "normal" | "emboss" | "relief"): ImageEffect {
+  return { label, category: mode === "normal" ? "Utility" : "Edge",
+    parameters: [number("strength", "Strength", 1, 200, 50, "%"), number("step", "Sample distance", 1, 16, 1, "px")],
+    apply({ data, width, height }, amount, values) {
+    amount = Number(values?.strength ?? amount * 100) / 100;
     const src = data.slice();
-    const depth = (k: number) => mode === "bevel" ? src[k + 3] : (src[k] + 2 * src[k + 1] + src[k + 2]) / 4;
-    const step = mode === "bevel" ? Math.ceil(amount * 6) : 1;
+    const depth = (k: number) => (src[k] + 2 * src[k + 1] + src[k + 2]) / 4;
+    const step = Number(values?.step ?? 1);
     for (let y = 0, k = 0; y < height; y++) for (let x = 0; x < width; x++, k += 4) {
       const dx = depth(k - 4 * Math.min(step, x)) - depth(k + 4 * Math.min(step, width - 1 - x));
       const dy = depth(k - 4 * width * Math.min(step, y)) - depth(k + 4 * width * Math.min(step, height - 1 - y));
@@ -90,21 +160,55 @@ function surface(label: string, mode: "normal" | "emboss" | "relief" | "bevel"):
   } };
 }
 
+const bevel: ImageEffect = {
+  label: "Bevel", category: "Edge",
+  parameters: [
+    number("strength", "Strength", 1, 200, 100, "%"), number("step", "Width", 1, 32, 5, "px"),
+    number("angle", "Light angle", 0, 359, 225, "°"), choice("source", "Height", ["Auto", "Alpha", "Luminance"]),
+  ],
+  apply({ data, width, height }, amount, values) {
+    const radius = Number(values?.step ?? 5);
+    const strength = Number(values?.strength ?? amount * 200) / 100;
+    const angle = Number(values?.angle ?? 225) * Math.PI / 180;
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const src = data.slice();
+    const alpha = values?.source === "Alpha" || (values?.source !== "Luminance" && src.some((v, i) => i % 4 === 3 && v < 255));
+    const heightAt = (x: number, y: number) => {
+      if (x < 0 || x >= width || y < 0 || y >= height) return 0;
+      const p = (y * width + x) * 4;
+      return src[p + 3] / 255 * (alpha ? 1 : 0.25 + 0.75 * (src[p] + 2 * src[p + 1] + src[p + 2]) / 1020);
+    };
+    for (let y = 0, p = 0; y < height; y++) for (let x = 0; x < width; x++, p += 4) {
+      if (!src[p + 3]) continue;
+      let slope = 0;
+      for (let d = 1; d <= radius; d++) {
+        slope += dx * (heightAt(x - d, y) - heightAt(x + d, y)) + dy * (heightAt(x, y - d) - heightAt(x, y + d));
+      }
+      const light = Math.max(-1, Math.min(1, slope * strength / radius));
+      for (let c = p; c < p + 3; c++) data[c] += (light > 0 ? 255 - src[c] : src[c]) * light;
+    }
+  },
+};
+
 function smooth(kuwahara: boolean): ImageEffect {
-  return { label: kuwahara ? "Kuwahara" : "Denoise", apply({ data, width, height }, amount) {
-    const src = data.slice(), radius = kuwahara ? Math.ceil(amount * 4) : 1;
+  return { label: kuwahara ? "Kuwahara" : "Denoise", category: kuwahara ? "Style" : "Noise",
+    parameters: [number("radius", "Radius", 1, 8, kuwahara ? 2 : 1, "px"),
+      number("strength", kuwahara ? "Blend" : "Threshold", 1, 100, kuwahara ? 100 : 50, "%")],
+    apply({ data, width, height }, amount, values) {
+    const src = data.slice(), radius = Number(values?.radius ?? (kuwahara ? Math.ceil(amount * 4) : 1));
+    const strength = Number(values?.strength ?? (kuwahara ? 100 : amount * 100)) / 100;
     for (let y = 0, k = 0; y < height; y++) for (let x = 0; x < width; x++, k += 4) {
       let best = Infinity;
       for (let q = 0; q < (kuwahara ? 4 : 1); q++) {
         let r = 0, g = 0, b = 0, squares = 0, n = 0;
         const top = kuwahara && (q & 2) ? y : y - radius;
         const left = kuwahara && (q & 1) ? x : x - radius;
-        const span = kuwahara ? radius : 2;
+        const span = kuwahara ? radius : radius * 2;
         for (let j = Math.max(0, top); j <= Math.min(height - 1, top + span); j++) {
           for (let i = Math.max(0, left); i <= Math.min(width - 1, left + span); i++) {
             const p = 4 * (j * width + i);
             if (!src[p + 3]) continue;
-            if (!kuwahara && Math.abs(src[p] - src[k]) + Math.abs(src[p + 1] - src[k + 1]) + Math.abs(src[p + 2] - src[k + 2]) > amount * 384) continue;
+            if (!kuwahara && Math.abs(src[p] - src[k]) + Math.abs(src[p + 1] - src[k + 1]) + Math.abs(src[p + 2] - src[k + 2]) > strength * 384) continue;
             r += src[p];
             g += src[p + 1];
             b += src[p + 2];
@@ -115,9 +219,10 @@ function smooth(kuwahara: boolean): ImageEffect {
         const variance = squares / n - (r * r + g * g + b * b) / (n * n);
         if (variance < best) {
           best = variance;
-          data[k] = r / n;
-          data[k + 1] = g / n;
-          data[k + 2] = b / n;
+          const mix = kuwahara ? strength : 1;
+          data[k] = src[k] + (r / n - src[k]) * mix;
+          data[k + 1] = src[k + 1] + (g / n - src[k + 1]) * mix;
+          data[k + 2] = src[k + 2] + (b / n - src[k + 2]) * mix;
         }
       }
     }
@@ -125,20 +230,23 @@ function smooth(kuwahara: boolean): ImageEffect {
 }
 
 export const effects: ImageEffect[] = [
-  noise("Voronoi noise", voronoi), noise("Simplex noise", simplex), smooth(false),
+  noise("Voronoi noise", true), noise("Simplex noise", false), smooth(false),
   blur("Gaussian blur", true), blur("Box blur", false),
-  surface("Emboss", "emboss"), surface("Relief", "relief"), surface("Bevel", "bevel"),
-  { label: "Glitch", apply({ data, width, height }, amount) {
+  surface("Emboss", "emboss"), surface("Relief", "relief"), bevel,
+  { label: "Glitch", category: "Style",
+    parameters: [number("shift", "Displacement", 1, 100, 50, "%"), number("band", "Band height", 1, 128, 8, "px"), number("seed", "Seed", 0, 9999, 1)],
+    apply({ data, width, height }, amount, values) {
+    amount = Number(values?.shift ?? amount * 100) / 100;
     const src = data.slice();
     for (let y = 0; y < height; y++) {
-      const shift = Math.round((random(1, y >> 3) - 0.5) * amount * width / 3);
+      const shift = Math.round((random(Number(values?.seed ?? 1), Math.floor(y / Number(values?.band ?? 8))) - 0.5) * amount * width / 3);
       for (let x = 0; x < width; x++) {
         const k = 4 * (y * width + x);
         data[k] = src[4 * (y * width + (x + shift + width) % width)];
         data[k + 2] = src[4 * (y * width + (x - shift + width) % width) + 2];
       }
     }
-  } }, smooth(true), surface("Depth to normal map", "normal"),
+  } }, smooth(true), anisotropicKuwahara, surface("Depth to normal map", "normal"),
 ];
 
 export function pasteAlpha(data: Uint8ClampedArray, mask: Uint8ClampedArray) {

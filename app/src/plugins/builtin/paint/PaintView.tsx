@@ -8,6 +8,7 @@ import Collapse from "../../../ui/Collapse";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
+import SliderField from "./SliderField";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import Skeleton from "../../../ui/Skeleton";
 import type { ChannelContext, MenuEntry } from "../../types";
@@ -116,6 +117,13 @@ export default function PaintView(props: { context: ChannelContext }) {
   const [resizing, setResizing] = createSignal<PaintFile | null>(null);
   const [dragged, setDragged] = createSignal<number | null>(null);
   const [dropAt, setDropAt] = createSignal<number | null | undefined>(undefined);
+  const [rotation, setRotation] = createSignal(0);
+  const [rotating, setRotating] = createSignal(false);
+  createEffect(() => {
+    void active();
+    setRotation(0);
+    setRotating(false);
+  });
   let controls: EditorControls | null = null;
   let picker!: HTMLInputElement;
   let importParent: number | null = null;
@@ -291,7 +299,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
           <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
             onContextMenu={(e) => menu(e, file())}>
-            <Icon name="channel-paint" size={14} /><span>{file().name}</span>
+            <Icon name="channel-paint" size={14} /><span class="paint-tab-name" title={file().name}>{file().name}</span>
             <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
           </button>}</Show>}</For>
       </div>
@@ -302,6 +310,8 @@ export default function PaintView(props: { context: ChannelContext }) {
               onClick={() => void setFile(api, f().id, { pixel_art: !f().pixelArt }).catch(fail)}><Icon name="view-grid" /></button>
             <button class="icon-button" classList={{ on: f().grid }} title="Pixel grid (when zoomed in)" aria-label="Pixel grid" aria-pressed={f().grid}
               onClick={() => void setFile(api, f().id, { grid: !f().grid }).catch(fail)}><Icon name="paint-grid" /></button>
+            <button class="icon-button" classList={{ on: rotating() || rotation() !== 0 }} data-paint-rotation="" title="Rotate canvas"
+              aria-label="Rotate canvas" aria-expanded={rotating()} onClick={() => setRotating(!rotating())}><Icon name="rotate" /></button>
             <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
             <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
           </div>
@@ -368,7 +378,16 @@ export default function PaintView(props: { context: ChannelContext }) {
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
             <PaintEditor ctx={ctx} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
-              onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} tabs={tabsRow()} />
+              onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} rotation={rotation()} tabs={<>
+                {tabsRow()}
+                <Collapse open={rotating()}>
+                  <div class="paint-rotation" data-paint-rotation="">
+                    <SliderField label="Rotation" title="Rotate the view around the canvas center" min={-180} max={180}
+                      value={rotation()} suffix="°" onChange={setRotation} />
+                    <button class="mw-button mw-box" disabled={!rotation()} onClick={() => setRotation(0)}>Reset</button>
+                  </div>
+                </Collapse>
+              </>} />
           )}
         </Show>
       </main>

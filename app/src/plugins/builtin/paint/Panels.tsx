@@ -6,14 +6,17 @@ import { Icon } from "../../../theme/icons";
 import ColorPicker, { ColorPanel } from "../../../ui/ColorPicker";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
+import Dialog from "../../../ui/Dialog";
+import Collapse from "../../../ui/Collapse";
 import { Checkbox } from "../../../ui/Checkbox";
 import TabUnderline from "../../../ui/TabUnderline";
 import { readJson, writeJson } from "../../../core/storage";
 import { solidMount } from "../../solid";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
-import { EffectsSection } from "./AdjustPanel";
-import { AdjustSection, type AdjustHooks } from "./AdjustPanel";
+import { AdjustSection, EffectsSection, type AdjustHooks } from "./AdjustPanel";
+import { modifiers, type ModifierParameters } from "./modifiers";
+import SliderField from "./SliderField";
 import BrushBrowser from "./BrushBrowser";
 import { GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
 import { BrushPreview } from "./BrushPreview";
@@ -59,11 +62,27 @@ export function PaintPanels(props: {
   onError(message: string): void;
 }) {
   const fail = (e: unknown) => props.onError(userMessage(e));
-  // Image generation runs on AI Nodes and nodes, whose own errors say what went wrong.
+  const [extracting, setExtracting] = createSignal(false);
+  const [colorCount, setColorCount] = createSignal(16);
+  const openPalette = () => setExtracting(true);
+  const extract = async () => {
+    setExtracting(false);
+    await fromPicture(props, colorCount());
+    chooseTab("paint");
+  };
   const failGenerating = (e: unknown) => props.onError(detailedMessage(e));
   const ai = () => !!props.ctx.ai?.on("image");
   return (
     <div class="design-side-column paint-panels">
+      <Dialog open={extracting()} title="Extract palette" onClose={() => setExtracting(false)}>
+        <NumberField label="Colors" title="Number of colors" min={1} max={256} decimals={0} value={colorCount()}
+          onCommit={(n) => setColorCount(Math.round(n))} />
+        <p class="design-hint">Similar colors are grouped and sorted by how much of the picture they cover. Pictures with fewer colors keep their original colors.</p>
+        <div class="design-paint">
+          <button class="mw-button primary mw-box" onClick={() => void extract().catch(fail)}>Extract</button>
+          <button class="mw-button mw-box" onClick={() => setExtracting(false)}>Cancel</button>
+        </div>
+      </Dialog>
       <nav class="settings-tabs design-tabs" aria-label="Panels">
         <For each={panelTabs}>
           {(t) => (
@@ -80,10 +99,25 @@ export function PaintPanels(props: {
         </Show>
         <AdjustSection adjust={props.adjust} canEdit={props.canEdit} shown={tab() === "image"} fail={fail}
           canAdjust={props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
-        <EffectsSection adjust={props.adjust} effects={props.ctx.imageEffects?.()} fail={fail}
-          disabled={!props.canEdit || !props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         <RemoveBackgroundSection ctx={props.ctx} pixelArt={props.doc.file.pixelArt} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+      </div>
+      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "effects"}>
+        <Show when={props.activeLayer} keyed fallback={<p class="paint-hint">Pick a layer to preview effects.</p>}>
+          {(id) => {
+            const layer = () => props.layers.find((l) => l.id === id);
+            const reason = () => {
+              const l = layer();
+              if (!props.canEdit || !l || l.kind !== "layer" || isObject(l)) return "Pick an editable layer to preview effects.";
+              if (l.locked) return "Unlock this layer to preview effects.";
+              if (!l.visible) return "Show this layer to preview effects.";
+            };
+            return <EffectsSection canExtract={props.canEdit} extract={openPalette}
+              draftKey={JSON.stringify(["paint.effects", props.ctx.workspace.id, props.ctx.channel.id, props.doc.file.id, id])}
+              shown={tab() === "effects"} adjust={props.adjust} effects={props.ctx.imageEffects?.()} fail={fail}
+              disabled={!!reason()} reason={reason()} />;
+          }}
+        </Show>
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "video"}>
         <VideoSection ctx={props.ctx} doc={props.doc} layers={props.layers} version={props.version}
@@ -91,9 +125,10 @@ export function PaintPanels(props: {
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
         <Show when={!masking()}><ToolSection hooks={props.tool} /></Show>
+        <Show when={toolSettings.tool === "brush"}><BrushModifiers /></Show>
         <Show when={toolSettings.symmetry.on}><SymmetrySection /></Show>
         {/* Hidden rather than gone, so they keep what is open in them. */}
-        <div hidden={!paintsColor.includes(toolSettings.tool)}><ColorSection {...props} fail={fail} /></div>
+        <div hidden={!paintsColor.includes(toolSettings.tool)}><ColorSection {...props} fail={fail} extract={openPalette} /></div>
         <div hidden={toolSettings.tool !== "brush" && toolSettings.tool !== "eraser"}><BrushSection {...props} fail={fail} /></div>
         <LayersSection {...props} fail={fail} />
         <BackgroundSection {...props} fail={fail} />
@@ -104,8 +139,8 @@ export function PaintPanels(props: {
 
 type PanelProps = Parameters<typeof PaintPanels>[0] & { fail(e: unknown): void };
 
-type PanelTab = "paint" | "image" | "video";
-const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }, { id: "video", label: "Video" }];
+type PanelTab = "paint" | "image" | "effects" | "video";
+const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }, { id: "effects", label: "Effects" }, { id: "video", label: "Video" }];
 const tabKey = "paint.panelTab";
 const [tab, setTab] = createSignal<PanelTab>(panelTabs.find((t) => t.id === readJson<string>(tabKey, "paint"))?.id ?? "paint");
 const chooseTab = (id: PanelTab) => {
@@ -119,7 +154,17 @@ const masking = () => toolSettings.tool === "mask";
 // The tab with the settings of a tool: the mask belongs to image generation.
 export const showToolTab = (t: Tool) => chooseTab(t === "mask" ? "image" : "paint");
 
-function ColorSection(props: PanelProps) {
+async function fromPicture(props: Parameters<typeof PaintPanels>[0], count: number) {
+  const api = props.ctx.api;
+  const c = makeCanvas(props.doc.w, props.doc.h);
+  props.doc.composite(c.getContext("2d")!, null, false);
+  const colors = extractPalette(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, count);
+  if (!colors.length) return props.onError("The picture is empty.");
+  const { id } = await addPalette(api, props.ctx.channel.id, `${props.file.name} colors`, colors);
+  await setFile(api, props.file.id, { palette_id: id });
+}
+
+function ColorSection(props: PanelProps & { extract(): void }) {
   const api = props.ctx.api;
   // Built-in palettes have negative ids; the channel's are its rows.
   const all = () => [...props.palettes, ...builtInPalettes.map((p, i) => ({ id: -1 - i, name: p.name, colors: p.colors }))];
@@ -137,14 +182,6 @@ function ColorSection(props: PanelProps) {
       }
     }
     if (last !== null) await setFile(api, props.file.id, { palette_id: last }).catch(props.fail);
-  };
-  const fromPicture = async () => {
-    const c = makeCanvas(props.doc.w, props.doc.h);
-    props.doc.composite(c.getContext("2d")!, null, false);
-    const colors = extractPalette(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data);
-    if (!colors.length) return props.onError("The picture is empty.");
-    const { id } = await addPalette(api, props.ctx.channel.id, `${props.file.name} colors`, colors);
-    await setFile(api, props.file.id, { palette_id: id });
   };
   // Built-in palettes stay as they are: adding to one makes the channel its own copy.
   const addColor = async () => {
@@ -194,7 +231,7 @@ function ColorSection(props: PanelProps) {
           onClick={() => void addColor().catch(props.fail)}><Icon name="add" size={12} /></button>
       </div>
       <div class="design-paint">
-        <button class="mw-button mw-box design-grow" disabled={!props.canEdit} onClick={() => void fromPicture().catch(props.fail)}>Palette from the picture</button>
+        <button class="mw-button mw-box design-grow" disabled={!props.canEdit} onClick={props.extract}>Palette from the picture</button>
         <Show when={shown() && shown()!.id > 0}>
           <button class="icon-button" title="Delete this palette" aria-label="Delete palette" disabled={!props.canEdit}
             onClick={() => void removePalette(api, shown()!.id).catch(props.fail)}><Icon name="remove" /></button>
@@ -264,11 +301,49 @@ function BrushSection(props: PanelProps) {
       </button>
       <Show when={open()}>
         <Show when={installed()} fallback={
-          <p class="design-hint">Built-in brushes stay as they are. <button class="paint-link" disabled={!props.canEdit} onClick={() => void copy().catch(props.fail)}>Make a copy</button> to change one.</p>
+          <p class="design-hint">Built-in brush tips are read-only. <button class="paint-link" disabled={!props.canEdit} onClick={() => void copy().catch(props.fail)}>Make a copy</button> to change one.</p>
         }>
           <BrushSettingsFields settings={current().settings} disabled={!props.canEdit} onChange={change} />
         </Show>
       </Show>
+    </Section>
+  );
+}
+
+function BrushModifiers() {
+  const settings = toolSettings.modifiers;
+  const slider = (key: keyof ModifierParameters, label: string, title: string, min = 0, max = 1) => (
+    <SliderField label={label} title={title} value={settings[key]} min={min} max={max} scale={100} suffix="%" onChange={(value) => {
+      setToolSettings("modifiers", key, value);
+      saveToolsSoon();
+    }} />
+  );
+  return (
+    <Section title="Modifiers">
+      <div class="paint-modifiers">
+        <For each={modifiers}>
+          {(m) => <>
+            <div class="paint-modifier">
+              <Icon name={m.icon} size={16} />
+              <Checkbox label={m.label} checked={settings[m.key]} onChange={(on) => {
+                setToolSettings("modifiers", m.key, on);
+                saveToolsSoon();
+              }} />
+            </div>
+            <Collapse open={settings[m.key]}>
+              <div class="paint-brush-settings">
+                {m.key === "mix" && slider("mixStrength", "Mix strength", "How strongly the brush mixes with existing pigment")}
+                {m.key === "wet" && <>
+                  {slider("water", "Water load", "Water deposited with each brush mark", 0.1, 2)}
+                  {slider("pickup", "Color pickup", "How much color moving water picks up from the active layer")}
+                </>}
+                {m.key === "drip" && slider("gravityStrength", "Gravity", "How strongly gravity pulls paint down", 0, 2)}
+                {m.key === "canvas" && slider("textureStrength", "Texture", "How much the canvas weave affects paint and flow")}
+              </div>
+            </Collapse>
+          </>}
+        </For>
+      </div>
     </Section>
   );
 }

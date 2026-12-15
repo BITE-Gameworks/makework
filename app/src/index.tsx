@@ -17,6 +17,7 @@ import { watchFarewell } from "./core/farewell";
 import { initPower } from "./core/power";
 import { isPopout, terminalWindowId } from "./core/popout";
 import App from "./App";
+import Tooltip from "./ui/Tooltip";
 import { watchCopy } from "./markdown/copy";
 import { watchDesktopLinks } from "./core/openLinks";
 
@@ -26,7 +27,7 @@ const TerminalWindow = lazy(() => import("./plugins/builtin/code/TerminalWindow"
 render(() => {
   initTheme();
   initPower();
-  if (terminalWindowId !== null) return <TerminalWindow id={terminalWindowId} />;
+  if (terminalWindowId !== null) return <><TerminalWindow id={terminalWindowId} /><Tooltip /></>;
   // Before any workspace joins its rooms: the bye goes out ahead of Trystero's own leave.
   watchFarewell();
   // The app icon carries the mention badge, which belongs to the main window.
@@ -34,5 +35,5 @@ render(() => {
   if (!isPopout()) startCrashReports();
   watchDesktopLinks();
   watchCopy();
-  return <App />;
+  return <><App /><Tooltip /></>;
 }, document.getElementById("root") as HTMLElement);

@@ -272,6 +272,17 @@ export class StrokeRenderer {
     this.s.smoothing = keep;
   }
 
+  replenish(p: StrokePoint) {
+    if (isPixelTip(this.s)) this.stamp({ x: Math.floor(p.x), y: Math.floor(p.y) }, 1);
+    else this.dab(p, 0);
+  }
+
+  consumePaint() {
+    this.painted.clear();
+    this.pixels = [];
+    Object.assign(this.dirty, { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  }
+
   private dabSize(pressure: number) {
     return this.s.pressureSize ? this.size * (this.s.minSize + (1 - this.s.minSize) * pressure) : this.size;
   }
