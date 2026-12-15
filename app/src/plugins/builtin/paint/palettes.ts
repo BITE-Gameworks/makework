@@ -141,3 +141,20 @@ export const builtInPalettes: ParsedPalette[] = [
   { name: "PICO-8", colors: ["#000000", "#1d2b53", "#7e2553", "#008751", "#ab5236", "#5f574f", "#c2c3c7", "#fff1e8", "#ff004d", "#ffa300", "#ffec27", "#00e436", "#29adff", "#83769c", "#ff77a8", "#ffccaa"] },
   { name: "CGA", colors: ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa", "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"] },
 ];
+
+export function extractPalette(data: Uint8ClampedArray) {
+  const exact = colorsOfPixels(data, 256);
+  if (exact) return exact;
+  const bins = new Map<number, { r: number; g: number; b: number; n: number }>();
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    const key = ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3);
+    let bin = bins.get(key);
+    if (!bin) bins.set(key, bin = { r: 0, g: 0, b: 0, n: 0 });
+    bin.r += data[i];
+    bin.g += data[i + 1];
+    bin.b += data[i + 2];
+    bin.n++;
+  }
+  return [...bins.values()].sort((a, b) => b.n - a.n).slice(0, 256).map(({ r, g, b, n }) => rgbHex(r / n, g / n, b / n));
+}

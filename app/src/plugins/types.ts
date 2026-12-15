@@ -86,7 +86,13 @@ export interface UserInfo {
   botType?: string;
 }
 
+export interface ImageEffect {
+  label: string;
+  apply(image: ImageData, amount: number): void;
+}
+
 export interface ChannelContext {
+  imageEffects?(): ImageEffect[];
   workspace: { id: string; name: string };
   /** @deprecated Use workspace. */
   readonly server: { id: string; name: string };
@@ -598,6 +604,7 @@ export interface AgentIndexer {
 }
 
 export interface ClientPlugin {
+  imageEffects?: ImageEffect[];
   manifest: PluginManifest;
   channelViews?: Record<string, ChannelView>;   // by channel type id
   viewers?: Record<string, FileViewer>;         // by viewer id

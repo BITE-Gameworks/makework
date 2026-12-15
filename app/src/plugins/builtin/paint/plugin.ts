@@ -6,9 +6,11 @@ import { paintDisk } from "./disk";
 import { paintExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { toFile } from "./model";
+import { effects } from "./effects";
 import PaintView from "./PaintView";
 
 export const paintCore: ClientPlugin = {
+  imageEffects: effects,
   manifest: {
     ...(packageManifest as Pick<PluginManifest, "id" | "name" | "version" | "description" | "author" | "minApp" | "data">),
     icon: "channel-paint",

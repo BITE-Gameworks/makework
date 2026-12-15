@@ -818,3 +818,10 @@ property. Under Wayland that needs XWayland, with its softer scaling and darker 
 turns it on. Rejected: old packages for acrylic windows (unmaintained native code); attaching to the Wayland connection
 (Electron has its own copy of the library); capturing the screen and blurring it in the app (it would capture the window
 itself, needs a permission, and Wayland doesn't tell a window its place).
+
+## 0081 Image effects run locally on a copy of the selected pixels
+
+Enabled client plugins contribute imageEffects through ChannelContext so packaged views can use them without importing
+the app registry. Each effect has a label and a synchronous apply(image, amount) that edits an ImageData in place
+with an amount from 0.01 to 1. Paint supplies the bounding rectangle and masks the result before committing a normal
+replacement stroke. Peers receive pixels and need no matching filter or plugin version.

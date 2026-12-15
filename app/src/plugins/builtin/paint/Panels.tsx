@@ -12,6 +12,7 @@ import { readJson, writeJson } from "../../../core/storage";
 import { solidMount } from "../../solid";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
+import { EffectsSection } from "./AdjustPanel";
 import { AdjustSection, type AdjustHooks } from "./AdjustPanel";
 import BrushBrowser from "./BrushBrowser";
 import { GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
@@ -19,7 +20,7 @@ import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
 import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
-import { builtInPalettes, colorsOfPixels, parsePalette, toGpl } from "./palettes";
+import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "./palettes";
 import type { LayerOps } from "./layerOps";
 import { maskOf, ownerOf } from "./layerTree";
 import { withKey } from "./keys";
@@ -79,6 +80,8 @@ export function PaintPanels(props: {
         </Show>
         <AdjustSection adjust={props.adjust} canEdit={props.canEdit} shown={tab() === "image"} fail={fail}
           canAdjust={props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
+        <EffectsSection adjust={props.adjust} effects={props.ctx.imageEffects?.()} fail={fail}
+          disabled={!props.canEdit || !props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         <RemoveBackgroundSection ctx={props.ctx} pixelArt={props.doc.file.pixelArt} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
       </div>
@@ -138,8 +141,7 @@ function ColorSection(props: PanelProps) {
   const fromPicture = async () => {
     const c = makeCanvas(props.doc.w, props.doc.h);
     props.doc.composite(c.getContext("2d")!, null, false);
-    const colors = colorsOfPixels(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, 256);
-    if (!colors) return props.onError("The picture has more than 256 colors: import a palette file instead.");
+    const colors = extractPalette(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data);
     if (!colors.length) return props.onError("The picture is empty.");
     const { id } = await addPalette(api, props.ctx.channel.id, `${props.file.name} colors`, colors);
     await setFile(api, props.file.id, { palette_id: id });

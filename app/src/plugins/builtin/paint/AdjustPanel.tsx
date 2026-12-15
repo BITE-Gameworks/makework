@@ -5,11 +5,13 @@ import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
 import { Section } from "../design/fields";
 import { changesNothing, neutral, type AdjustKind, type Adjustment, type Adjustments } from "./adjust";
+import type { ImageEffect } from "../../types";
 import SliderField from "./SliderField";
 
 export interface AdjustHooks {
   // Shows the layer in use as it would be; null shows it as it is.
   show(a: Adjustment | null): void;
+  filter(effect: ImageEffect, amount: number): Promise<void>;
   apply(): Promise<void>;
 }
 
@@ -95,5 +97,36 @@ export function AdjustSection(props: { adjust: AdjustHooks; canEdit: boolean; ca
         </div>
       </div>
     </Section>
+  );
+}
+
+export function EffectsSection(props: {
+  adjust: AdjustHooks; effects?: ImageEffect[]; disabled: boolean; fail(error: unknown): void;
+}) {
+  const [index, setIndex] = createSignal(0);
+  const [amount, setAmount] = createSignal(0.5);
+  const [busy, setBusy] = createSignal(false);
+  const current = () => props.effects?.[index()];
+  const apply = async () => {
+    const effect = current();
+    if (!effect || busy()) return;
+    setBusy(true);
+    try {
+      await props.adjust.filter(effect, amount());
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Show when={props.effects?.length}>
+      <Section title="Effects">
+        <div class="paint-video">
+          <Select label="Effect" value={index()} options={props.effects!.map(({ label }, value) => ({ label, value }))} onChange={setIndex} />
+          <SliderField label="Amount" title="Strength or size (%)" min={0.01} max={1} scale={100} value={amount()} onChange={setAmount} />
+          <button class="mw-button primary mw-box" disabled={props.disabled || busy() || !current()}
+            onClick={() => void apply().catch(props.fail)}>Apply effect</button>
+        </div>
+      </Section>
+    </Show>
   );
 }

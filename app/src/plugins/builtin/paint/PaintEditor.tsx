@@ -14,6 +14,7 @@ import { clampZoom, zoomAt, type Viewport } from "../canvas/camera";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { fontStack } from "../canvas/fonts";
 import ZoomBar from "../canvas/ZoomBar";
+import { pasteAlpha } from "./effects";
 import type { AdjustHooks } from "./AdjustPanel";
 import { adjustPixels, changesNothing, type Adjustment } from "./adjust";
 import { StrokeRenderer, isPixelTip, pulled, tipMask, type Brush } from "./brushes";
@@ -56,6 +57,7 @@ export interface EditorControls {
   doc: PaintDoc;
   fit(): void;
   // Adds the image as a new layer, in the middle and no larger than the picture, with the Move tool to place it.
+  pasteAlpha(image: HTMLCanvasElement): Promise<void>;
   pasteLayer(image: CanvasImageSource & { width: number; height: number }): Promise<void>;
   canEdit(): boolean;
 }
@@ -227,7 +229,14 @@ export default function PaintEditor(props: {
     const resized = new ResizeObserver(drawTiles);
     resized.observe(stage);
     onCleanup(() => resized.disconnect());
-    props.controls?.({ doc, fit, pasteLayer: (image) => pasteLayer(image).catch(fail), canEdit: () => canEdit() && editable() !== false });
+    props.controls?.({ doc, fit, pasteAlpha: (image) => colorAdjust.filter({
+      label: "Paste as alpha",
+      apply(data) {
+        const mask = makeCanvas(data.width, data.height).getContext("2d")!;
+        mask.drawImage(image, 0, 0, data.width, data.height);
+        pasteAlpha(data.data, mask.getImageData(0, 0, data.width, data.height).data);
+      },
+    }, 1), pasteLayer: (image) => pasteLayer(image).catch(fail), canEdit: () => canEdit() && editable() !== false });
   });
   createEffect(on(() => [props.file.width, props.file.height], () => requestAnimationFrame(fit), { defer: true }));
   const zoomBy = (factor: number) => {
@@ -421,13 +430,13 @@ export default function PaintEditor(props: {
 
   // A color adjustment tried on the layer in use (inside the selection), then put on it.
   const [adjustment, setAdjustment] = createSignal<Adjustment | null>(null);
-  const toned = (a: Adjustment, layerId: number): Preview | null => {
+  const toned = (transform: (data: ImageData) => void, layerId: number): Preview | null => {
     const pixels = doc.pixels(layerId);
     if (!pixels) return null;
     const r = selection()?.bounds ?? { x: 0, y: 0, w: doc.w, h: doc.h };
     const changed = makeCanvas(doc.w, doc.h);
     const data = pixels.getContext("2d")!.getImageData(r.x, r.y, r.w, r.h);
-    adjustPixels(data.data, a);
+    transform(data);
     const c = changed.getContext("2d")!;
     c.drawImage(pixels, 0, 0);
     c.putImageData(data, r.x, r.y);
@@ -435,6 +444,14 @@ export default function PaintEditor(props: {
   };
   const colorAdjust: AdjustHooks = {
     show: setAdjustment,
+    async filter(effect, amount) {
+      if (!editable()) return;
+      if (adjustment()) throw new Error("Apply or reset the color adjustment first.");
+      const shown = toned((data) => effect.apply(data, amount), layer()!.id);
+      if (!shown) return;
+      const region = selection()?.bounds ?? { x: 0, y: 0, w: doc.w, h: doc.h };
+      record(effect.label, "paint-adjust", await commitReplaced(shown, region));
+    },
     apply: async () => {
       const shown = tone;
       if (!shown || !editable()) return;
@@ -532,7 +549,7 @@ export default function PaintEditor(props: {
     const a = adjustment();
     const l = layer();
     void selection();
-    tone = a && l?.kind === "layer" && !isObject(l) && !changesNothing(a) ? toned(a, l.id) : null;
+    tone = a && l?.kind === "layer" && !isObject(l) && !changesNothing(a) ? toned((data) => adjustPixels(data.data, a), l.id) : null;
     redraw();
   });
 

@@ -93,6 +93,10 @@ export function linkProviderFor(type: string): LinkProvider | undefined {
   return enabled().reverse().find((p) => p.links?.[type])?.links?.[type];
 }
 
+export function imageEffects() {
+  return enabled().flatMap((plugin) => plugin.imageEffects ?? []);
+}
+
 export function shareTargetFor(type: string): ShareTarget | undefined {
   return enabled().reverse().find((p) => p.share?.[type])?.share?.[type];
 }

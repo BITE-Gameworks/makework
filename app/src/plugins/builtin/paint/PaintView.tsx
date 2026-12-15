@@ -379,9 +379,14 @@ export default function PaintView(props: { context: ChannelContext }) {
         {(f) => <ProjectDialog open={true} file={f()} onClose={() => setResizing(null)} onSave={(v) => void resize(f(), v).catch(fail)} />}
       </Show>
       <Dialog open={!!pasted()} title="Paste the image" onClose={() => setPasted(null)}>
-        <p class="design-hint">{pasted() ? `${pasted()!.width} x ${pasted()!.height} pixels.` : ""} Add it to {activeFile()?.name ?? "this picture"} as a layer, or make a new picture of it?</p>
+        <p class="design-hint">{pasted() ? `${pasted()!.width} x ${pasted()!.height} pixels.` : ""} Add it to {activeFile()?.name ?? "this picture"} as a layer or an opacity mask, or make a new picture of it?</p>
         <div class="add-channel-row">
           <button ref={(el) => requestAnimationFrame(() => el.focus())} class="mw-button primary mw-box" onClick={() => void pastedLayer(pasted()!).catch(fail)}>New layer</button>
+          <button class="mw-button mw-box" title="Fit brightness to the selection or layer as opacity" onClick={() => {
+            const image = pasted()!;
+            setPasted(null);
+            void controls?.pasteAlpha(image).catch(fail);
+          }}>Paste as alpha</button>
           <button class="mw-button mw-box" onClick={() => void pastedPicture(pasted()!).catch(fail)}>New picture</button>
           <button class="mw-button mw-box" onClick={() => setPasted(null)}>Cancel</button>
         </div>
