@@ -1,7 +1,7 @@
 {
   "id": "makework.paint",
   "name": "Paint",
-  "version": "1.2.1",
+  "version": "2",
   "description": "Pictures to paint together: layers, textured brushes with pressure, palettes and pixel art.",
   "author": "MakeWork",
   "minApp": "1.0.0",

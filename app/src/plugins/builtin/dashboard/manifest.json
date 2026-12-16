@@ -1,7 +1,7 @@
 {
   "id": "makework.dashboard",
   "name": "Dashboard",
-  "version": "1.0.0",
+  "version": "2",
   "author": "MakeWork",
   "description": "Arrange charts, metrics and data from channels, snapshots and live feeds.",
   "data": {

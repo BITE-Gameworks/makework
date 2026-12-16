@@ -1,7 +1,7 @@
 {
   "id": "makework.bookmarks",
   "name": "Bookmarks",
-  "version": "1.0.0",
+  "version": "2",
   "description": "Links, notes and pictures worth keeping: tagged, searchable, in lists, with readable copies of pages.",
   "author": "MakeWork",
   "minApp": "1.0.0",

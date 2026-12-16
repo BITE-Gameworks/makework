@@ -5,7 +5,7 @@ import { InvalidRequest } from "../../system/errors";
 export const example: MockPlugin = {
   manifest: {
     name: "example",
-    version: "1.0.0",
+    version: "1",
     description: "Short notes that can be tagged.",
     tables: [
       { name: "example_notes", parent: null, columns: { note: "text", created_at: "timestamp" } },

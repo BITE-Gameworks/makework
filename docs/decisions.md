@@ -869,3 +869,12 @@ Widgets reference a source UUID, independent of the numeric row id that can chan
 when operations converge. A source has one live reading shared by its widgets.
 Each widget keeps its own settings and grid dimensions, with a separate position
 for moving one widget without rewriting the rest of the layout.
+
+## 0086 Plugin versions are one whole number
+
+Plugin packages used dotted versions while the app has its own release version, so a plugin
+showed up to three numbers that meant different things. A plugin's version is now one whole
+number raised by one per released change. The pack script and the built-in package build
+refuse other forms. The app still compares older dotted versions, and the first whole number
+of every plugin is one above its old major version, so `2` replaces every `1.x.y` already
+registered in a workspace and older apps, which compare the parts, agree.

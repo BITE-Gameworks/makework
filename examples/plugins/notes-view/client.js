@@ -68,7 +68,7 @@ export default {
   manifest: {
     id: "example.notes-view",
     name: "Notes view",
-    version: "1.0.1",
+    version: "2",
     description: "A simple view for notes channels that keeps every note as a row in the workspace.",
     author: "MakeWork examples",
     contributes: {

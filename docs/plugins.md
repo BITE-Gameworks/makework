@@ -29,7 +29,7 @@ export default {
   manifest: {
     id: "example.notes-view",        // a-z, 0-9, '.', '-'; must match manifest.json
     name: "Notes view",
-    version: "1.0.0",
+    version: "1",
     contributes: {
       channelTypes: [{ id: "example", label: "Notes", icon: "file" }],
     },
@@ -51,7 +51,7 @@ export default {
   {
     "id": "example.notes-view",
     "name": "Notes view",
-    "version": "1.0.0",
+    "version": "1",
     "data": {
       "type": "example",
       "tables": {
@@ -91,11 +91,13 @@ export default {
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
   schema. Updating the plugin in the workspace (a newer version) may add tables and columns, but never remove or
   change them; rows from before it read null in the new columns. A plugin this device has in a newer version gets
-  an **Update to x.y.z** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
+  an **Update to version N** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
   data; **Enable** or **Restore** brings it back.
-- **Versions:** an installed or workspace plugin's `version` decides updates (a newer one replaces it). Built-in
-  plugins use the app's version; one that ships a package keeps its own in `manifest.json` and raises it when the
-  package changes.
+- **Versions:** a plugin's `version` is one whole number (`"1"`, `"2"`, ...), raised by one for each released change;
+  a higher number replaces a lower one. The pack script and the app's package build refuse anything else. Older
+  packages with dotted versions (`1.2.0`) still install and compare, and `2` counts as newer than any `1.x.y`.
+  Built-in plugins without a package use the app's version; one that ships a package keeps its own in
+  `manifest.json` and raises it when the package changes.
 - **Built-in plugins with a package:** a built-in channel type can keep its data like an installed plugin and
   ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
   `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
@@ -332,7 +334,7 @@ post on start: look at the channel first (the Announcer example waits out its in
 
 ```js
 export default {
-  manifest: { id: "example.reply", name: "Reply bot", version: "1.0.0" },
+  manifest: { id: "example.reply", name: "Reply bot", version: "1" },
   bots: {
     reply: {
       label: "Reply",

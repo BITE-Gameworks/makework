@@ -146,7 +146,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
                       <Show when={newerOnDevice(row)}>
                         {(record) => (
                           <button class="mw-button mw-box" disabled={!!busy()} onClick={() => void update(row)}>
-                            {busy() === id ? "Updating..." : `Update to ${record().plugin.manifest.version}`}
+                            {busy() === id ? "Updating..." : `Update to version ${record().plugin.manifest.version}`}
                           </button>
                         )}
                       </Show>
