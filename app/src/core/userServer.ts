@@ -403,3 +403,16 @@ export async function authHeader(signer: Signer, method: string, url: URL, body 
 async function sha256(text: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 }
+
+export interface SoundResult {
+  name: string;
+  username: string;
+  license: string;
+  url: string;
+  duration: number;
+  previews: Record<string, string>;
+}
+
+export function searchSounds(signer: Signer, query: string, page: number) {
+  return call<{ results: SoundResult[]; more: boolean }>("POST", "/sounds/search", { body: { query, page }, signer });
+}

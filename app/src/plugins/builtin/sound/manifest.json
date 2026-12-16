@@ -1,0 +1,34 @@
+{
+  "id": "makework.sound",
+  "name": "Sound",
+  "version": "1.2.0",
+  "author": "MakeWork",
+  "description": "Collect sounds, search Freesound and arrange them on multitrack timelines with effects.",
+  "data": {
+    "type": "sound",
+    "tables": {
+      "makework_sound_clips": {
+        "channel": true,
+        "columns": { "name": "text", "url": "text", "credit": "text", "mime": "text", "size": "integer", "duration": "real" }
+      },
+      "makework_sound_timelines": {
+        "channel": true,
+        "columns": { "name": "text", "bpm": "real", "gain": "real", "effects": "json" }
+      },
+      "makework_sound_tracks": {
+        "channel": true,
+        "columns": {
+          "timeline_id": "integer", "name": "text", "position": "real", "gain": "real", "pan": "real",
+          "mute": "integer", "solo": "integer", "mono": "integer", "color": "text", "effects": "json"
+        }
+      },
+      "makework_sound_regions": {
+        "channel": true,
+        "columns": {
+          "timeline_id": "integer", "track_id": "integer", "clip_id": "integer", "start": "real", "offset": "real",
+          "length": "real", "gain": "real", "fade_in": "real", "fade_out": "real", "rate": "real", "effects": "json"
+        }
+      }
+    }
+  }
+}

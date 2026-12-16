@@ -424,6 +424,30 @@ access, an `active()` accessor and an `open()` shortcut. Set `wide` for a full r
 Each dashboard contributes a wide Metrics card. Live feeds require a separate
 connection in this view and stop polling while the card is out of view.
 
+### Sound
+
+A sound channel has a library of sounds and any number of timelines, laid out like Paint: the library on the
+left, open timelines as tabs, and panels on the right. Import audio, drop files on the library, record from the
+microphone, or search Freesound in the Find panel through a configured user server. A Freesound result is stored as
+its high-quality MP3 preview with its creator, license and source URL.
+
+A timeline holds tracks of regions. Drag a sound from the library onto a track, or below the last track for a new
+one. Drag a region to move it (Alt copies, and it can move between tracks), its edges to trim, and the dots at its
+top corners to fade. Drag on the ruler to select a range, which loops with L, exports on its own, or is deleted
+from every track with Shift+Delete. S splits at the cursor. Snapping follows the tempo's bars and beats, the cursor
+and other regions' edges; Shift ignores it.
+
+Regions have volume, fades, speed (pitch follows) and an effect chain; tracks have volume, pan, mute, solo, stereo or mono (channels mixed down) and an
+effect chain; the Mix panel has the master volume and chain. Effects cover level (amplify, normalize, compressor,
+limiter, gate, tremolo), filters (low, high and band pass, notch, 3-band EQ, telephone, filter sweep), space (echo,
+ping-pong, reverb, chorus, flanger, phaser, stereo width), character (distortion, bitcrusher, ring modulator, robot)
+and edits (reverse, invert, mono, swap channels, stutter, DC offset). Playback and export build the same Web Audio
+graph, so they sound the same, and changes are heard while playing.
+
+The download button over the timeline saves the mix as WAV. The Export section of the Mix panel renders the whole timeline or the selected range as WAV (16 or 24-bit, or 32-bit float), one WAV per track or a single track, in stereo or mono,
+(stems), a new sound in the library, or a `.timeline.json` with tracks, regions, effects and credits for tools and
+game engines, and lists the credits of the sounds used.
+
 ### Dashboard
 
 Start in Sources. Choose a Tasks board or Git repository, paste or import a JSON

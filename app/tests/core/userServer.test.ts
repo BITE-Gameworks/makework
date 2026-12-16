@@ -5,7 +5,7 @@ import {
   lockWithRecoveryKey, newRecoveryKey, openFromDevice, requestKeyPair, sealForDevice, unlockWithRecoveryKey,
 } from "../../src/core/recovery";
 import {
-  sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, scheduleMessage, cancelScheduledMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
+  searchSounds, sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, scheduleMessage, cancelScheduledMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
   newLogin, ownAccount, pendingResets, publishAccount, readVault, requestCode, requestFromDevice, resetRequestStatus, setUserServer, setUserServerOffline,
   startReset, waitingMessages, writeVault, startTotp, confirmTotp, turnOffTotp, type Signer,
 } from "../../src/core/userServer";
@@ -48,12 +48,18 @@ beforeEach(() => {
   requestCount = 0;
   setUserServerOffline(false);
   const env = {
-    DB: userDatabase(), NAME: "Test accounts", RECOVERY_SECRET: "test secret", RESEND_API_KEY: "re_test", FEEDBACK_TO: "feedback@test",
+    DB: userDatabase(), FREESOUND_API_KEY: "app-token", NAME: "Test accounts", RECOVERY_SECRET: "test secret", RESEND_API_KEY: "re_test", FEEDBACK_TO: "feedback@test",
     GITHUB_CLIENT_ID: "gh-client", GITHUB_CLIENT_SECRET: "gh-secret", APP_ORIGINS: "http://localhost:1420",
   };
   // The app's requests go to the worker; the worker's own requests to Resend are caught here.
   vi.stubGlobal("fetch", async (url: URL | string, init?: RequestInit) => {
     requestCount++;
+    if (String(url).startsWith("https://freesound.org/apiv2/search/?")) {
+      expect(init?.redirect).toBe("manual");
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Token app-token");
+      expect(new URL(url).searchParams.get("query")).toBe("rain & wind");
+      return Response.json({ results: [], next: "private upstream link" });
+    }
     if (String(url).startsWith("https://api.resend.com/")) {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer re_test");
       const mail = JSON.parse(String(init?.body)) as { to: string[]; subject: string; text: string; reply_to?: string };
@@ -147,6 +153,12 @@ describe("user server", () => {
     await requestCode("nobody@example.com", "reset");
     expect(mails.filter((m) => m.to === "nobody@example.com")).toEqual([]);
   }, 30_000);
+
+  it("searches Freesound with the server credential and returns no upstream pagination URL", async () => {
+    const a = await withEmail("eden", "eden@example.com");
+    await expect(searchSounds(a.signer, "rain & wind", 1)).resolves.toEqual({ results: [], more: true });
+    await expect(searchSounds(a.signer, "  ", 1)).rejects.toThrow("Enter a search");
+  });
 
   async function withEmail(name: string, email: string, extra: object = {}) {
     const a = await account(name);
