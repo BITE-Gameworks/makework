@@ -1,5 +1,6 @@
 // A paint channel: its projects and folders on the left, open projects as tabs, and the open one to paint on.
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
+import Notice from "../../../ui/Notice";
 import { For, Index, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { readJson, writeJson } from "../../../core/storage";
@@ -40,7 +41,6 @@ export default function PaintView(props: { context: ChannelContext }) {
   const panes = createPanes<"explorer">();
   const [error, setError] = createSignal("");
   const fail = (e: unknown) => setError(userMessage(e));
-  createEffect(() => error() && setTimeout(() => setError(""), 6000));
 
   const brushes = createMemo<Brush[]>(() => [
     ...builtInBrushes,
@@ -374,7 +374,7 @@ export default function PaintView(props: { context: ChannelContext }) {
       </aside>
       <main class="code-main">
         <Show when={!activeFile()}>{tabsRow()}</Show>
-        <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+        <Notice message={error()} onDismiss={() => setError("")} />
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
             <PaintEditor ctx={ctx} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}

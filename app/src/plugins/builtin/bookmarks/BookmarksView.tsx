@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
@@ -472,7 +473,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="bookmarks-body">
         <nav class="bookmarks-side mw-scroll-fade" classList={panes.classes("side", "left")} style={{ width: sideWidth() ? `${sideWidth()}px` : undefined }}
           aria-label="Lists and tags">

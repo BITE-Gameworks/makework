@@ -15,15 +15,6 @@
   flex: none;
 }
 
-.paint-effect-select {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
 .paint-empty {
   flex: 1;
 }

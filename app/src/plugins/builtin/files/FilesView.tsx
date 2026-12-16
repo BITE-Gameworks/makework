@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import Skeleton from "../../../ui/Skeleton";
+import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import { fileFromUrl } from "../../../core/files";
 import { formatBytes, relativeTime } from "../../../core/time";
@@ -413,7 +414,7 @@ export default function FilesView(props: { context: ChannelContext }) {
         }} />
       </header>
 
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Collapse open={naming()}>
         <NameForm active={naming()} initial="new-folder" label="Folder name" onSave={addFolder} onCancel={() => setNaming(false)} class="files-new-folder" />
       </Collapse>

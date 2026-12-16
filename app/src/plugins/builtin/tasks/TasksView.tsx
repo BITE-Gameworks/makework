@@ -1,5 +1,6 @@
 import { copyText } from "../../../core/clipboard";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
 import { copyLink } from "../../../core/linkText";
@@ -359,7 +360,7 @@ export default function TasksView(props: { context: ChannelContext }) {
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <MentionPicker context={ctx} connection={connection} open={mentioning() !== null} onClose={() => setMentioning(null)}
         onPick={(hit) => {
           const id = mentioning();

@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createResource, createSignal, onCleanup } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { desktop, desktopError, type BuildCollect, type BuildPlan, type LocalFile } from "../../../core/desktop";
 import { readJson, writeJson } from "../../../core/storage";
 import { formatBytes } from "../../../core/time";
@@ -108,7 +109,7 @@ export default function ReleasePage(props: {
         <button class="mw-button mw-box" type="button" onClick={() => props.onBack()}><Icon name="back" /> Back</button>
         <h3>New release of {props.host.target.path} on {props.host.name}</h3>
       </div>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Collapse open={!props.connected && !result()}>
         <p class="view-error">
           Your {props.host.name} connection can't write to this repository any more. Pick or add a connection for {props.host.target.host}

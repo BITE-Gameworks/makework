@@ -1,8 +1,8 @@
 // Color adjustments of the layer in use, tried live on the picture until applied.
-import { Icon } from "../../../theme/icons";
 import { readJson, removeKey, writeJson } from "../../../core/storage";
+import StackList from "../../../ui/StackList";
 import { stackedEffect, type EffectStep } from "./effectStack";
-import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
@@ -120,8 +120,6 @@ export function EffectsSection(props: {
   const [category, setCategory] = createSignal("All");
   const [stack, setStack] = createSignal(readJson<Draft[]>(props.draftKey, []));
   const [selected, setSelected] = createSignal(0);
-  const [dragging, setDragging] = createSignal<number>();
-  const [drop, setDrop] = createSignal<number>();
   const resolve = (item: Draft) => props.effects?.find((effect) => effect.label === item.label && effect.category === item.category);
   const missing = () => stack().some((item) => {
     if (!item.visible) return false;
@@ -216,52 +214,9 @@ export function EffectsSection(props: {
             onChange={(value) => choose(visible()[value]!)} />
           <Show when={stack().length}>
             <p class="paint-hint">Effects run from top to bottom. Apply merges visible effects into the layer.</p>
-            <div class="paint-layers">
-              <Index each={stack()}>{(item, i) => (
-                <div class="paint-layer" classList={{ on: selected() === i, hidden: !item().visible,
-                  "drop-above": drop() === i, "drop-below": drop() === i + 1 && i === stack().length - 1 }}
-                  onDragOver={(e) => {
-                    if (dragging() === undefined) return;
-                    e.preventDefault();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setDrop(i + Number(e.clientY > rect.top + rect.height / 2));
-                  }}
-                  onDrop={(e) => {
-                    const from = dragging(), at = drop();
-                    if (from === undefined || at === undefined) return;
-                    e.preventDefault();
-                    move(from, at > from ? at - 1 : at);
-                    setDragging(undefined);
-                    setDrop(undefined);
-                  }}>
-                  <button class="icon-button" disabled={busy()} title={item().visible ? "Hide effect" : "Show effect"}
-                    aria-label={item().visible ? "Hide effect" : "Show effect"} onClick={() => edit({ visible: !item().visible }, i)}>
-                    <Icon name={item().visible ? "visible" : "hidden"} size={14} />
-                  </button>
-                  <button class="paint-layer-name paint-effect-select" aria-pressed={selected() === i}
-                    onClick={() => setSelected(i)}>{item().label}{!resolve(item()) && " (unavailable)"}</button>
-                  <button class="icon-button" title="Remove effect" aria-label="Remove effect" disabled={busy()} onClick={() => remove(i)}>
-                    <Icon name="remove" size={14} />
-                  </button>
-                  <button class="icon-button paint-layer-grip" draggable={true} disabled={busy()} title="Drag to move the effect" aria-label="Move effect"
-                    onDragStart={(e) => {
-                      setDragging(i);
-                      e.dataTransfer!.effectAllowed = "move";
-                      e.dataTransfer!.setData("application/x-makework-paint-effect", String(i));
-                      const row = e.currentTarget.parentElement!;
-                      e.dataTransfer!.setDragImage(row, row.offsetWidth - 12, row.offsetHeight / 2);
-                    }}
-                    onDragEnd={() => { setDragging(undefined); setDrop(undefined); }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-                      e.preventDefault();
-                      move(i, i + (e.key === "ArrowUp" ? -1 : 1));
-                    }}>
-                    <Icon name="grip" size={12} />
-                  </button>
-                </div>
-              )}</Index>
-            </div>
+            <StackList items={stack()} selected={selected()} disabled={busy()} visible={(item) => item.visible}
+              label={(item) => <>{item.label}{!resolve(item) && " (unavailable)"}</>}
+              onSelect={setSelected} onToggle={(i) => edit({ visible: !stack()[i]!.visible }, i)} onRemove={remove} onMove={move} />
           </Show>
           <Show when={current() && !current()?.parameters?.length}>
             <SliderField label="Amount" title="Strength or size (%)" min={0.01} max={1} scale={100} value={stack()[selected()]?.amount ?? 0.5}

@@ -1,5 +1,6 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { historyKeys } from "../../../core/history";
 import { renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
@@ -355,7 +356,7 @@ export default function DocsView(props: { context: ChannelContext }) {
           e.currentTarget.value = "";
         }} />
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Collapse open={!!(importing() ?? notice())}><p class="view-note">{importing() ?? notice()}</p></Collapse>
       <div class="docs-body" {...fileDrop.on}>
         <DropHint show={fileDrop.over() && canEdit()} label="Drop .md files, folders or a .zip to import them" />

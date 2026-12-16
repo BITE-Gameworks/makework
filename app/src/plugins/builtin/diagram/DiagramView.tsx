@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, on } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import Disclosure from "../../../ui/Disclosure";
@@ -1208,7 +1209,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="diagram-body">
         <div class="diagram-side" classList={panes.classes("library", "left")} style={{ width: panelWidth("diagram.library") ? `${panelWidth("diagram.library")}px` : undefined }}>
         <aside class="diagram-library mw-scroll-fade" aria-label="Shapes and connectors">

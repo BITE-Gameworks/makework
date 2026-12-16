@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { hasTextSelection } from "../../../ui/textSelection";
+import Notice from "../../../ui/Notice";
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import IconSearch from "../../../ui/IconSearch";
 import { fetchIcon } from "../../../ui/iconify";
@@ -10,7 +11,6 @@ import { historyKeys } from "../../../core/history";
 import { historyKeymap, renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
-import Collapse from "../../../ui/Collapse";
 import HistoryControls from "../../../ui/HistoryControls";
 import UploadList from "../../../ui/UploadList";
 import type { ChannelContext, MenuEntry } from "../../types";
@@ -581,7 +581,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           e.currentTarget.value = "";
         }} />
       </header>
-      <Collapse open={!!ed.error()}><p class="view-error">{ed.error()}</p></Collapse>
+      <Notice message={ed.error()} onDismiss={() => ed.setError("")} />
       <div class="design-body">
         <div class="design-side" classList={panes.classes("layers", "left")} style={{ width: panelWidth("layers") ? `${panelWidth("layers")}px` : undefined }}>
           <LayersPanel editor={ed} onContextMenu={(e) => { menuAt = null; ed.setBone(null); menu(e); }} />

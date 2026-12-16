@@ -1,6 +1,7 @@
 // The folder's local branches: which one is checked out, how far each is ahead of or behind the remote, and creating,
 // switching and deleting them. Deleting only removes fully merged local branches (electron/gitOps.js `deleteBranch`).
 import { For, Show, createResource, createSignal } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
@@ -144,7 +145,7 @@ export default function Branches(props: {
           <button class="mw-button mw-box accent" type="submit" disabled={busy() || !name().trim()}>Create</button>
         </div>
       </form>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Collapse open={!!note()}><p class="hint git-note">{note()}</p></Collapse>
     </div>
   );

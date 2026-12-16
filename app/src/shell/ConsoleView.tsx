@@ -1,6 +1,7 @@
 // The workspace's console: shells in the workspace's readable folder, shown like a code channel's terminals. They
 // keep running while another view is open.
 import { Show, createEffect, createResource, createSignal } from "solid-js";
+import Notice from "../ui/Notice";
 import { contentSync } from "../core/content";
 import { desktop, desktopError } from "../core/desktop";
 import { readJson, writeJson } from "../core/storage";
@@ -52,7 +53,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
 
   return (
     <div class="view workspace-console">
-      <Show when={error()}><p class="view-error mw-fade-in">{error()}</p></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Show when={!available.loading}>
         <Show when={available()} fallback={<p class="view-note mw-fade-in">The console needs the desktop app.</p>}>
           <Show when={list().length} fallback={

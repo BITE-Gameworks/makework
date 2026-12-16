@@ -1,5 +1,6 @@
 // One repository of a version control channel: the main one, or one of its submodules (`sub`, chosen in GitView).
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { openChannel } from "../../../core/navigation";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
@@ -722,7 +723,7 @@ export default function RepoView(props: {
           confirmLabel="Remove" onConfirm={remove} onCancel={() => setRemoving(false)} />
       </div>
       {/* The token box carries the failed update's reason itself, so only one box opens there. */}
-      <Collapse open={!!error() && !needsToken()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={!needsToken() ? error() : ""} onDismiss={() => setError("")} />
       <Collapse open={!!note()}><p class="hint git-note">{note()}</p></Collapse>
       <Collapse open={gone() && !!repo() && !changing()}>
         <p class="hint git-note">

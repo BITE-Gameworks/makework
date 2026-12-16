@@ -1,10 +1,10 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { copyText } from "../../../core/clipboard";
 import { renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
-import Collapse from "../../../ui/Collapse";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
@@ -379,7 +379,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="objects-body">
         <nav class="objects-types" classList={panes.classes("types", "left")} style={{ width: typesWidth() ? `${typesWidth()}px` : undefined }}
           aria-label="Types">

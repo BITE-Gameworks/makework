@@ -31,6 +31,35 @@ Other people and agents may be working in the same checkout at the same time. Ei
 - When a decision with real alternatives is made, add a section to `docs/decisions.md`. When behavior described in
   `docs/` changes, change the doc in the same commit.
 
+## Reuse before you build
+
+Views should look and behave like the rest of the app. Before adding a widget, panel layout, notice, shortcut list,
+export flow or other UI pattern, check this list and the views that already do something similar (paint, design and
+code are the reference views). Use what is there; if it is close but not quite right, extend it. When something you
+need lives inside one plugin, move it into shared code (`ui/`, `plugins/`) and use it from both, rather than copying it
+or writing a variant. Add new shared pieces to this list in the same commit.
+
+- **Layout of a channel with documents:** the code view's explorer and tabs (`code.css`, `code/TabClose`), a stage,
+  and design's side panels (`design.css`: `design-side`, `design-side-column`, `settings-tabs` tabs, `Section` from
+  `design/fields`). Panel widths: `canvas/panels.ts` with `ui/ResizeHandle`. Narrow screens: `ui/narrowPanes`.
+- **Messages over a view:** `ui/Notice` (stays until closed; `tone="info"` for non-errors). Not plain `view-error`
+  text, not auto-hiding banners. Toasts: `showToast` (via `core/clipboard`'s `copyText` for copying).
+- **Shortcuts:** a keymap from `core/keymap` (`createKeymap`, matched with `keymap.find`) and `plugins/ShortcutsButton`
+  in the view's bar. Never a hand-written shortcut list in a panel.
+- **Undo:** `ctx.history` entries and `ui/HistoryControls`.
+- **Stacked, reorderable steps** (effects, filters): `ui/StackList`, like paint's layers.
+- **Fields:** `design/fields` (`NumberField`, `Section`), `ui/Select`, `ui/Checkbox`, `ui/Switch`, `ui/ColorPicker`,
+  sliders filled with `ui/range` (`rangeFill`). Paint's `SliderField` for a slider with its number.
+- **Dialogs, menus, popovers:** `ui/Dialog`, `ui/ConfirmPrompt`, `ctx.openContextMenu`, `ui/Popover`, `ui/Tooltip`.
+- **Folding and loading:** `ui/Collapse`, `ui/Disclosure`, `ui/Skeleton`.
+- **Exports:** a download button in the view's bar for the common case (paint), detailed options in a section of the
+  side panel (design's `Export` section, `canvas/ExportSettings`), `ui/saveBlob` to save, `ExportProvider` to offer
+  exports to other channels.
+- **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
+  sought.
+- **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see
+  `paint/package.ts`).
+
 ## Code style
 
 - Prefer code that explains itself: clear names, small functions, named constants.
