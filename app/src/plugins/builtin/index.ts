@@ -16,6 +16,7 @@ import { paintPackage, paintPlugin } from "./paint";
 import { tasksPackage, tasksPlugin } from "./tasks";
 import { sheetsPackage, sheetsPlugin } from "./sheets";
 import { objectsPackage, objectsPlugin } from "./objects";
+import { dashboardPackage, dashboardPlugin } from "./dashboard";
 import { viewersPlugin } from "../../viewers";
 import { voicePlugin } from "../../voice/plugin";
 
@@ -29,6 +30,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(tasksPlugin, { workspacePackage: tasksPackage });
   registerBuiltIn(sheetsPlugin, { workspacePackage: sheetsPackage });
   registerBuiltIn(objectsPlugin, { workspacePackage: objectsPackage });
+  registerBuiltIn(dashboardPlugin, { workspacePackage: dashboardPackage });
   registerBuiltIn(designPlugin, { workspacePackage: designPackage });
   registerBuiltIn(diagramPlugin, { workspacePackage: diagramPackage });
   registerBuiltIn(paintPlugin, { workspacePackage: paintPackage });

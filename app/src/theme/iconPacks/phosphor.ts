@@ -227,6 +227,7 @@ const loaded: Record<string, string> = {
   "docs-edit": i_docs_edit,
   "docs-split": i_docs_split,
   "channel-stats": i_channel_stats,
+  metrics: i_channel_stats,
   "channel-table": i_channel_table,
   "channel-artboard": i_channel_artboard,
   "channel-browser": i_globe,

@@ -1,0 +1,20 @@
+{
+  "id": "makework.dashboard",
+  "name": "Dashboard",
+  "version": "1.0.0",
+  "author": "MakeWork",
+  "description": "Arrange charts, metrics and data from channels, snapshots and live feeds.",
+  "data": {
+    "type": "dashboard",
+    "tables": {
+      "makework_dashboard_sources": {
+        "channel": true,
+        "columns": { "uid": "text", "config": "json" }
+      },
+      "makework_dashboard_widgets": {
+        "channel": true,
+        "columns": { "config": "json", "position": "real" }
+      }
+    }
+  }
+}

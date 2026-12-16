@@ -20,6 +20,7 @@ import {
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
   CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal,
 } from "lucide-static";
+import metrics from "@material-symbols/svg-400/rounded/bar_chart.svg?raw";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
 // Drawn like lucide's text alignment icons (lines in a 24 box), for the design view's other text options.
@@ -98,6 +99,7 @@ export const lucide = {
   "docs-edit": Pencil,
   "docs-split": Columns2,
   "channel-stats": ChartColumn,
+  metrics,
   "channel-table": Table,
   "channel-artboard": Images,
   "channel-browser": Globe,

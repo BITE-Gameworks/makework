@@ -22,6 +22,7 @@ import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
 import MountPoint from "./MountPoint";
 import { current } from "../core/navigation";
+import { channelDatasets } from "./datasets";
 import { connectableChannels, linkUrl, mentionParts, openLink, recentMentions, searchLinks } from "../core/links";
 import { mentionLookup } from "../messaging/mentions";
 import { channelAi } from "../core/ai/channel";
@@ -180,6 +181,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     },
     linkTo: (target) => linkUrl({ workspaceId: props.workspaceId, channelId: props.channel.id, target }),
     searchLinks: (query, exportsOnly) => searchLinks(props.workspaceId, query, 12, exportsOnly),
+    datasets: channelDatasets(props.workspaceId),
     connectable: {
       list: () => connectableChannels(props.workspaceId),
       recent: (channelId, query, limit, part) => recentMentions(props.workspaceId, channelId, query, limit, part),

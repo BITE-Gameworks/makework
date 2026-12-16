@@ -108,7 +108,21 @@ export interface ImageEffect {
   previewSteps?(image: ImageData, amount: number, values?: EffectValues, inputs?: EffectInputs): Generator<number | void>;
 }
 
+export type HomeCardContext = Pick<ChannelContext, "api" | "channel" | "datasets" | "active"> & {
+  open(): void;
+};
+
+export interface DatasetProvider {
+  label: string;
+  read(context: LinkContext): Promise<Record<string, string | number | boolean | null>[]>;
+}
+
 export interface ChannelContext {
+  datasets?: {
+    list(): { channelId: number; key: string; label: string }[];
+    read(channelId: number, key: string): ReturnType<DatasetProvider["read"]>;
+    watch(channelId: number, refresh: () => void): () => void;
+  };
   imageEffects?(): ImageEffect[];
   workspace: { id: string; name: string };
   /** @deprecated Use workspace. */
@@ -422,6 +436,11 @@ export interface ChannelOverview {
 }
 // Opens `target` in the channel, or just the channel without one.
 export interface OverviewItem extends LinkInfo { target?: LinkTarget }
+export interface PreviewItem extends OverviewItem {
+  id?: number;
+  mount?: Mount;
+  sections?: { label: string; body?: string }[];
+}
 export interface OverviewText { text: string; in?: () => OverviewItem }
 // A Date shows as the time since it ("5 minutes ago").
 export interface OverviewStat { label: string; value: number | string | Date }
@@ -629,6 +648,18 @@ export interface ClientPlugin {
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
+  datasets?: Record<string, Record<string, DatasetProvider>>;
+  homeCard?: Record<string, {
+    label: string;
+    icon: string;
+    wide?: boolean;
+    render(context: HomeCardContext): Mount;
+  }>;
+  preview?: Record<string, {
+    label: string;
+    icon: string;
+    items(context: OverviewContext): Promise<PreviewItem[]>;
+  }>;
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;

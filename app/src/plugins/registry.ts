@@ -109,6 +109,18 @@ export function exportProviderFor(type: string): ExportProvider | undefined {
   return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
 }
 
+export function homeCardFor(type: string) {
+  return enabled().reverse().find((p) => p.homeCard?.[type])?.homeCard?.[type];
+}
+
+export function datasetsFor(type: string) {
+  return enabled().reverse().find((p) => p.datasets?.[type])?.datasets?.[type];
+}
+
+export function previewProviderFor(type: string) {
+  return enabled().reverse().find((p) => p.preview?.[type])?.preview?.[type];
+}
+
 export function overviewProviderFor(type: string): OverviewProvider | undefined {
   return enabled().reverse().find((p) => p.overview?.[type])?.overview?.[type];
 }

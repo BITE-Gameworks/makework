@@ -1008,8 +1008,20 @@ button:disabled {
   height: 100%;
 }
 
+/* A column, so a view takes the height its notices leave: with all of the height, it scrolled under them. */
 .channel-host {
+  display: flex;
+  flex-direction: column;
   overflow: auto;
+}
+
+.channel-host > * {
+  flex-shrink: 0;
+}
+
+.channel-host > :is(.plugin-mount, .sandbox-frame, .skeleton-view, .view) {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 /* Opacity only: a translate on a full-height view overflows its scroller for a moment. */
@@ -1027,7 +1039,7 @@ button:disabled {
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  background: var(--mw-bg-2);
+  background: var(--mw-dark);
   border-bottom: 1px solid var(--mw-border);
   font-size: 13px;
   position: sticky;

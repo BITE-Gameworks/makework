@@ -758,6 +758,10 @@ function TaskEditor(props: {
                   return (
                     <HostEditor context={ctx} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
                       ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
+                      actions={() => (
+                        <button type="button" class="icon-button accent" title="Save description" aria-label="Save description"
+                          onClick={(e) => e.currentTarget.focus()}><Icon name="check" /></button>
+                      )}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().steps).trim() && void props.actions.setSteps(task(), md.trim())} />
                   );
                 }}
@@ -773,6 +777,10 @@ function TaskEditor(props: {
                   return (
                     <HostEditor context={ctx} value={decodeEmoji(task().notes)} placeholder="What needs doing, and anything that helps" minRows={3}
                       ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
+                      actions={() => (
+                        <button type="button" class="icon-button accent" title="Save description" aria-label="Save description"
+                          onClick={(e) => e.currentTarget.focus()}><Icon name="check" /></button>
+                      )}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().notes).trim() && save({ notes: md.trim() })} />
                   );
                 }}

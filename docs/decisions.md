@@ -855,3 +855,17 @@ pixel data. A removed source makes its step unavailable. Applying the stack stil
 Multi-pass GPU filters retain the original input and alternate between two output textures. This bounds
 texture use for iterative filters such as reaction-diffusion. Sequential error diffusion and sorting runs
 of pixels stay on the CPU.
+
+## 0085 Dashboards share configuration and read live data as the viewer
+
+Channel plugins can publish named datasets. The host lists only visible channels,
+resolves the provider on each read and uses the viewing member's plugin client.
+A dashboard never queries another plugin's tables or republishes its rows. Local
+snapshots are shared explicitly. Live HTTPS addresses are shared, but fetching
+one requires the viewer to connect to that address. No request includes cookies
+or follows redirects. Background views stop polling.
+
+Widgets reference a source UUID, independent of the numeric row id that can change
+when operations converge. A source has one live reading shared by its widgets.
+Each widget keeps its own settings and grid dimensions, with a separate position
+for moving one widget without rewriting the rest of the layout.

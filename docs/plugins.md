@@ -404,3 +404,65 @@ Install the package in Settings > Plugins. In Paint > Effects, Patterns contains
 Both patterns have cell size and offset controls. Grid draws colored lines at the chosen thickness and preserves the
 pixels between them. Checkerboard fills the area with two chosen colors. Style contains Posterize, with controls
 for the number of levels per color channel and the blend with the original.
+
+### New tab previews
+
+Go to, assignments and mentions appear in a grid. Each channel with matching
+items gets its own card. Folding its list preserves the card's footprint. Narrow
+screens show a swipeable row with a tab for each card.
+
+`ClientPlugin.preview` is keyed by channel type. Each provider supplies a label,
+icon and an `items` function receiving an `OverviewContext` and returning a
+promise of `PreviewItem[]` in display order. Use `context.rows` for grouped reads.
+Include a link target to open an individual item, or provide a `mount` function to
+render its own content. Tasks lists open assignments, and Chat shows up to three
+recent mentions, including group mentions allowed by notification settings.
+
+For a custom card, provide `ClientPlugin.homeCard` keyed by channel type. The
+host creates one card per visible channel and passes its scoped API, dataset
+access, an `active()` accessor and an `open()` shortcut. Set `wide` for a full row.
+Each dashboard contributes a wide Metrics card. Live feeds require a separate
+connection in this view and stop polling while the card is out of view.
+
+### Dashboard
+
+Start in Sources. Choose a Tasks board or Git repository, paste or import a JSON
+or CSV snapshot, or enter an HTTPS JSON endpoint. For nested JSON, set the
+path to a collection such as `results.items`. CSV uses the first row as headings.
+Snapshots are shared with dashboard readers. An external feed must permit browser
+requests. Its URL is shared, so leave credentials out. Connect in Sources to start
+refreshing it locally. For authentication, choose Bearer or X-API-Key, then
+supply the token when connecting. It stays in memory in that view, outside
+shared settings. A change of address or authentication method requires a new
+connection. The endpoint must allow the selected request header. Disconnect to
+forget the token. Hiding the view pauses requests.
+
+In Metrics, add a widget and choose a source. To track repository activity,
+choose a line, group commits by date and select Count. For failed tests, supply a
+CI feed with date and failure count fields, group by date and sum the failures.
+Git provides commit history, not test outcomes. Values plots individual rows.
+Scatter uses two numeric fields. A table or JSON view shows the data directly.
+An individual widget filter matches one field exactly. The editor previews
+changes before saving.
+
+Line, bar, scatter and stacked area charts accept up to six numeric series.
+Alternatively split one measure by a field such as game version. Stacked areas
+show totals or percentages of each observation. Median and Percentile use
+linear interpolation between sorted numeric samples. Select decimal precision
+and units for displayed values. Fraction to % multiplies ratios by 100, while %
+labels numbers that are already percentages. MB and GB label the input units.
+
+The Filters bar applies an inclusive ISO date range and exact matches across
+widgets before aggregation. Each filter only affects sources containing its
+field. The 30, 60 and 90 day ranges end at the latest date in the selected
+field. Filters are local to the view and do not change shared widget settings.
+
+Use Arrange to reorder widgets with the grip or arrow buttons. Edit a widget to
+set its width and starting column on the 12-column grid and its height in rows.
+Narrow screens stack widgets in order. Expand a widget to inspect it alone.
+Remove or reconnect dependent widgets before deleting their source.
+
+A plugin can contribute `ClientPlugin.datasets`, keyed by channel type and then
+stable dataset key. Each provider has a label and a `read(LinkContext)` function
+returning an array of records with scalar fields. Clients use the optional
+`ChannelContext.datasets` interface to list, watch and read visible datasets.
