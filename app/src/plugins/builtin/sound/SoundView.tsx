@@ -1,4 +1,4 @@
-// A sound channel: timelines and the sound library on the left, open timelines as tabs, and the open one to edit.
+// A sound channel: timelines and the sound library on the left, and the open timeline to edit, with its tabs under the toolbar.
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
@@ -140,6 +140,24 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
       onKeyDown={(e) => { if (e.key === "Enter") rename(e.currentTarget.value, p.commit); if (e.key === "Escape") setRenaming(null); }}
       onBlur={(e) => rename(e.currentTarget.value, p.commit)} onClick={(e) => e.stopPropagation()} />;
 
+  // The open timelines' tabs: under the editor's toolbar, or alone with none open.
+  const activeTimeline = () => (active() !== null ? byId().get(active()!) : undefined);
+  const tabsRow = () => (
+    <div class="code-tabs-row">
+      <PaneButton panes={panes} pane="explorer" icon="folder" label="Library" />
+      <div class="code-tabs mw-scroll-fade">
+        <For each={open()}>{(id) => <Show when={byId().get(id)}>{(t) =>
+          <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
+            onContextMenu={(e) => timelineMenu(e, id)}>
+            <Icon name="columns" size={14} /><span class="sound-tab-name" title={t().name}>{t().name}</span>
+            <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
+          </button>}</Show>}</For>
+      </div>
+      {/* With a timeline open, undo and redo are in its toolbar. */}
+      <Show when={!activeTimeline()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
+    </div>
+  );
+
   return (
     <div class="code-view sound-view">
       <aside class="code-explorer sound-explorer" classList={{ ...panes.classes("explorer", "left"), dropping: dropping() }}
@@ -202,21 +220,10 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         }</Show>
       </aside>
       <main class="code-main">
-        <div class="code-tabs-row">
-          <PaneButton panes={panes} pane="explorer" icon="folder" label="Library" />
-          <div class="code-tabs mw-scroll-fade">
-            <For each={open()}>{(id) => <Show when={byId().get(id)}>{(t) =>
-              <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
-                onContextMenu={(e) => timelineMenu(e, id)}>
-                <Icon name="columns" size={14} /><span class="sound-tab-name" title={t().name}>{t().name}</span>
-                <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
-              </button>}</Show>}</For>
-          </div>
-          <div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div>
-        </div>
+        <Show when={!activeTimeline()}>{tabsRow()}</Show>
         <Notice message={error()} onDismiss={() => setError("")} />
         <Notice tone="info" message={error() ? "" : notice()} onDismiss={() => setNotice("")} />
-        <Show when={active() !== null && byId().get(active()!)} keyed fallback={
+        <Show when={activeTimeline()} keyed fallback={
           <div class="code-empty sound-empty">
             <Icon name="volume" size={40} />
             <p>{sound.state.timelines.length ? "Open a timeline to arrange sounds." : "Make a timeline, then drag sounds onto its tracks."}</p>
@@ -224,7 +231,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
           </div>
         }>{(timeline) =>
           <TimelineEditor ctx={ctx} sound={sound} timeline={timeline} search={props.search} addFound={addFound}
-            importFiles={importFiles} onError={fail} onNotice={setNotice} />
+            importFiles={importFiles} onError={fail} onNotice={setNotice} tabs={tabsRow()} />
         }</Show>
       </main>
     </div>

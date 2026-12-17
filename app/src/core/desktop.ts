@@ -256,6 +256,8 @@ export interface DesktopBridge {
     workingDiff(folder: string, file: string): Promise<GitPatch>;
     show(folder: string, sha: string): Promise<GitPatch>;
     files(folder: string, rev: string): Promise<string[]>;
+    fileText(folder: string, rev: string, file: string): Promise<string>;
+    fileBytes(folder: string, rev: string, file: string): Promise<Uint8Array>;
     blame(folder: string, rev: string, file: string): Promise<GitBlameLine[]>;
     branchList(folder: string): Promise<GitBranchList>;
     graph(folder: string, options?: { max?: number; skip?: number }): Promise<GitGraph>;

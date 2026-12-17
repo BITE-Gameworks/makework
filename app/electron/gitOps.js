@@ -388,6 +388,20 @@ export async function listFiles(git, cwd, rev) {
   return (await run(git, cwd, ["ls-tree", "-r", "-z", "--name-only", commit])).split("\0").filter(Boolean);
 }
 
+// A file's text at a commit or branch.
+export async function fileText(git, cwd, rev, file) {
+  const commit = await checkRevision(git, cwd, rev);
+  checkPath(file);
+  return run(git, cwd, ["show", `${commit}:${file}`], { maxBytes: 4 * 1024 * 1024 });
+}
+
+// A file's bytes at a commit or branch (images a document shows).
+export async function fileBytes(git, cwd, rev, file) {
+  const commit = await checkRevision(git, cwd, rev);
+  checkPath(file);
+  return run(git, cwd, ["show", `${commit}:${file}`], { maxBytes: 32 * 1024 * 1024, bytes: true });
+}
+
 // Who last changed each line of a file at a commit: [{ line, sha, author, time, summary, text }].
 export async function blame(git, cwd, rev, file) {
   const commit = await checkRevision(git, cwd, rev);

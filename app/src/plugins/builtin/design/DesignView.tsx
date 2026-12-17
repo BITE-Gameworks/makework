@@ -568,6 +568,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           </button>
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[designKeymap, historyKeymap, renameKeymap]} hints={designHints} />
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
         <Show when={exportPicker()}>
@@ -597,7 +598,6 @@ export default function DesignView(props: { context: ChannelContext }) {
           <ZoomBar zoom={ed.view().zoom} onZoomOut={() => canvas.zoomBy(1 / 1.25)} onZoomIn={() => canvas.zoomBy(1.25)}
             onActual={() => canvas.zoomTo(1)} onFit={() => canvas.fit()} fitLabel="Fit everything"
             keys={{ out: keyLabel("zoom-out"), in: keyLabel("zoom-in"), actual: keyLabel("actual-size"), fit: keyLabel("fit") }} />
-          <ShortcutsButton ctx={ctx} keymaps={[designKeymap, historyKeymap, renameKeymap]} hints={designHints} />
           <div class="design-uploads" onPointerDown={(e) => e.stopPropagation()}>
             <UploadList place={uploadPlace} />
           </div>

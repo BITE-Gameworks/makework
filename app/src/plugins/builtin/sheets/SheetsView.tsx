@@ -939,6 +939,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={context.history} onError={(e) => setError((e as Error).message)} />
         </div>
+        <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} />
+        </div>
       </header>
       <div class="mw-sheets-formula">
         <code>{selectedName()}</code>
@@ -1240,7 +1243,6 @@ export default function SheetsView(props: { context: ChannelContext }) {
             })()}</span>
           </div>
         </Show>
-        <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} inBar />
       </div>
       <ConfirmPrompt open={!!confirmId()} question="Delete this sheet and its cells and rules?" confirmLabel="Delete"
         onConfirm={() => {

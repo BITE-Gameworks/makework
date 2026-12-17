@@ -31,6 +31,7 @@ import Branches from "./Branches";
 import Changes from "./Changes";
 import CommitAside, { type Pane } from "./CommitAside";
 import CommitList, { type CommitLabel } from "./CommitList";
+import Docs from "./Docs";
 import Files from "./Files";
 import { stashMessage, type ActionMessage } from "./actions";
 import { appAccessPage, describeRefusal, whyRefused, whyWriteRefused } from "./githubAccess";
@@ -73,9 +74,10 @@ function repoOptions(repos: Repo[]): SelectOption<string>[] {
 }
 
 // Tabs for a channel with a working copy on this device; without one only History exists.
-type Tab = "history" | "changes" | "branches" | "files";
+type Tab = "history" | "docs" | "changes" | "branches" | "files";
 const tabs: { id: Tab; label: string }[] = [
   { id: "history", label: "History" },
+  { id: "docs", label: "Docs" },
   { id: "changes", label: "Changes" },
   { id: "branches", label: "Branches" },
   { id: "files", label: "Files" },
@@ -802,6 +804,9 @@ export default function RepoView(props: {
         <Match when={local() && tab() === "branches"}>
           <Branches folder={folder()!} defaultBranch={repo()!.defaultBranch} onChanged={changed}
             onAuth={(e, retry) => void askSignIn(e, retry)} />
+        </Match>
+        <Match when={local() && tab() === "docs"}>
+          <Docs folder={folder()!} />
         </Match>
         <Match when={local() && tab() === "files"}>
           <Files folder={folder()!} onCommit={(sha) => { setShowCommit(sha); setTab("history"); }} openSubmodule={openSubmodule} />

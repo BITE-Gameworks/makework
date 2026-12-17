@@ -1646,3 +1646,34 @@
   color: var(--mw-text-muted);
   font-size: 0.85em;
 }
+
+.git-docs-page {
+  padding: var(--mw-margin);
+}
+
+.git-docs-tree > li {
+  padding-left: calc(var(--depth) * 14px);
+}
+
+.git-docs-tree .git-file-name,
+.git-docs-folder {
+  font-family: inherit;
+}
+
+.git-docs-folder {
+  width: 100%;
+  padding: 3px calc(var(--mw-margin) / 2);
+}
+
+.git-docs-tree > li {
+  padding-left: calc(var(--depth) * 14px);
+}
+
+.git-docs-tree .git-file-name {
+  font-family: inherit;
+}
+
+.git-docs-folder {
+  width: 100%;
+  padding: 3px calc(var(--mw-margin) / 2);
+}

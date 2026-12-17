@@ -653,7 +653,9 @@ _Avoid_: revert (that makes a commit), reset, delete
 A member's named token for a git host (github.com, a GitLab server) on one computer, from MakeWork's GitHub sign-in
 or pasted in; a member can have several per host, and each version control channel uses one of them on that
 computer. Each of its submodules can use another, since one host holds repositories of owners one token can't read;
-a submodule's fetches and pushes never borrow the main repository's. Releases are offered only with one that may write to the repository; a MakeWork account signed in with
+a submodule's fetches and pushes never borrow the main repository's. A GitHub sign-in's token runs out after eight hours; the desktop
+app keeps its refresh token and renews it before a fetch or push, so the sign-in lasts while the app is used at least
+every six months (`electron/main.js`, `currentToken`). Releases are offered only with one that may write to the repository; a MakeWork account signed in with
 GitHub is not one.
 _Avoid_: login, GitHub account, credentials, saved token
 

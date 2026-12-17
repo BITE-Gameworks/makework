@@ -1240,6 +1240,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[diagramKeymap, historyKeymap, renameKeymap]} hints={diagramHints} />
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
       </header>
@@ -1277,7 +1278,6 @@ export default function DiagramView(props: { context: ChannelContext }) {
         <main class="diagram-stage">
           <ZoomBar zoom={camera().zoom} onZoomOut={() => zoomTo(camera().zoom / 1.25)} onZoomIn={() => zoomTo(camera().zoom * 1.25)}
             onActual={() => zoomTo(1)} onFit={() => fit()} fitLabel="Fit diagram" />
-          <ShortcutsButton ctx={ctx} keymaps={[diagramKeymap, historyKeymap, renameKeymap]} hints={diagramHints} />
           <div ref={board} class="diagram-board" role="application" tabIndex={0} aria-label="Diagram canvas"
             classList={{ panning: space(), dragging: activeGesture()?.kind === "pan", "connect-mode": connectMode() }}
             style={{ "background-color": page()?.background || undefined, "--diagram-grid": page()?.grid ? "1" : "0" }}

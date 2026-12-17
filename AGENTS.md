@@ -74,6 +74,9 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Exports:** a download button in the view's bar for the common case (paint), detailed options in a section of the
   side panel (design's `Export` section, `canvas/ExportSettings`), `ui/saveBlob` to save, `ExportProvider` to offer
   exports to other channels.
+- **Showing a file:** the viewers in `viewers/` (`ImageViewer`, `MarkdownViewer`, `MediaViewer`), given a `FileContext`;
+  `viewers/fileTypes` (`mediaType`) for which one a file needs. `markdown/Markdown` to render markdown text, with
+  `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
 - **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
   sought.
 - **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see

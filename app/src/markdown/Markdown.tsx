@@ -1,7 +1,7 @@
 // Renders markdown as elements through JSX, never innerHTML, so text can't inject markup. Links are
 // limited to http(s), mailto and makework:// (shown as link chips). Images stored in the app (mwc:) show right away;
 // images from the web wait for a click, since loading them tells whoever hosts them who read the text.
-import { For, Index, Match, Show, Switch, createContext, createEffect, createSignal, useContext, type JSX } from "solid-js";
+import { For, Index, Match, Show, Switch, createContext, createEffect, createResource, createSignal, useContext, type JSX } from "solid-js";
 import { contentUrl } from "../core/content";
 import { customEmojiName, splitEmoji } from "./emoji";
 import { customEmojiByName, customEmojiSrc, loadCustomEmoji } from "../core/customEmoji";
@@ -18,7 +18,7 @@ import { trimEnd } from "../core/text";
 const inline = new RegExp([
   String.raw`(:[a-z0-9_+-]+:)`,
   String.raw`(\x60[^\x60\n]+\x60)`,
-  String.raw`(!?\[[^\]\n]*\]\((?:https?:\/\/|mailto:|makework:\/\/|mwc:)(?:[^\s()]|\([^\s()]*\))+\))`,
+  String.raw`(!?\[[^\]\n]*\]\((?:[^\s()]|\([^\s()]*\))+\))`,
   String.raw`(<@\d+>|(?<![\w@.])@[a-z0-9._]*[a-z0-9_])`,
   String.raw`(\*\*\*[^*\n]+\*\*\*|___[^_\n]+___)`,
   String.raw`(\*\*[^*\n]+\*\*|__[^_\n]+__)`,
@@ -34,6 +34,16 @@ const linkParts = /^!?\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)$/;
 // `openMenu` opens the member's right-click menu for a mention of a member.
 export type MentionLookup = (who: string | number) => { name: string; me: boolean; group?: boolean; color?: string; openMenu?: (event: MouseEvent) => void } | undefined;
 const Mentions = createContext<MentionLookup>();
+
+// Where a document's relative links point (a file in a repository): its images, and the pages it links to.
+// Without it, relative links show as text.
+export interface MarkdownFiles {
+  image(path: string): Promise<string | null>;
+  open(path: string): void;
+}
+const Files = createContext<MarkdownFiles>();
+const knownScheme = /^(https?:\/\/|mailto:|makework:\/\/|mwc:)/;
+const hasScheme = (href: string) => /^[a-z][a-z0-9+.-]*:/i.test(href);
 
 function Mention(props: { text: string }) {
   const who = () => useContext(Mentions)?.(props.text.startsWith("<@") ? Number(props.text.slice(2, -1)) : props.text.slice(1).toLowerCase());
@@ -59,7 +69,9 @@ export function renderInline(text: string, breaks = true, workspaceId?: string):
     else if (link) {
       const [, label, href] = linkParts.exec(link)!;
       const parsed = isLink(href) ? parseLink(href) : null;
-      if (link.startsWith("!") && parsed?.target?.kind === "export") out.push(<ExportEmbed url={href} label={label} />);
+      if (!hasScheme(href)) out.push(<RelativeLink whole={link} label={label} href={href} breaks={breaks} workspaceId={workspaceId} />);
+      else if (!knownScheme.test(href)) out.push(...renderText(link, breaks, workspaceId));
+      else if (link.startsWith("!") && parsed?.target?.kind === "export") out.push(<ExportEmbed url={href} label={label} />);
       else if (link.startsWith("!") && (href.startsWith("mwc:") || /^https?:\/\//.test(href))) out.push(<MdImage url={href} alt={label} />);
       else if (href.startsWith("mwc:")) out.push(...renderText(link, breaks, workspaceId));
       else if (isLink(href)) out.push(<LinkChip url={href} label={label} />);
@@ -75,6 +87,26 @@ export function renderInline(text: string, breaks = true, workspaceId?: string):
   }
   if (last < text.length) out.push(...renderText(text.slice(last), breaks, workspaceId));
   return out;
+}
+
+function RelativeLink(props: { whole: string; label: string; href: string; breaks: boolean; workspaceId?: string }) {
+  const files = useContext(Files);
+  if (!files) return <>{renderText(props.whole, props.breaks, props.workspaceId)}</>;
+  if (props.whole.startsWith("!")) return <RelativeImage files={files} path={props.href} alt={props.label} />;
+  return (
+    <a href={props.href} title={props.href} onClick={(e) => { e.preventDefault(); files.open(props.href); }}>
+      {props.label ? renderInline(props.label, props.breaks, props.workspaceId) : props.href}
+    </a>
+  );
+}
+
+function RelativeImage(props: { files: MarkdownFiles; path: string; alt: string }) {
+  const [src] = createResource(() => props.path, (path) => props.files.image(path).catch(() => null));
+  return (
+    <Show when={src()} fallback={<span class="md-image-wait mw-box">{src.loading ? `${props.alt || "Image"} is loading...` : `${props.alt || props.path} was not found`}</span>}>
+      <img class="md-image mw-box" src={src()!} alt={props.alt} title={props.alt || undefined} loading="lazy" />
+    </Show>
+  );
 }
 
 function MdImage(props: { url: string; alt: string }) {
@@ -222,11 +254,13 @@ function Blocks(props: { blocks: Block[]; breaks: boolean; workspaceId?: string;
   return <For each={props.blocks}>{(block) => <BlockView block={block} breaks={props.breaks} workspaceId={props.workspaceId} tight={props.tight} />}</For>;
 }
 
-export default function Markdown(props: { source: string; breaks?: boolean; class?: string; mentions?: MentionLookup; workspaceId?: string }) {
+export default function Markdown(props: { source: string; breaks?: boolean; class?: string; mentions?: MentionLookup; workspaceId?: string; files?: MarkdownFiles }) {
   return (
     <div class={`md ${props.class ?? ""}`}>
       <Mentions.Provider value={props.mentions}>
-        <Blocks blocks={parseBlocks(props.source)} breaks={props.breaks ?? false} workspaceId={props.workspaceId} />
+        <Files.Provider value={props.files}>
+          <Blocks blocks={parseBlocks(props.source)} breaks={props.breaks ?? false} workspaceId={props.workspaceId} />
+        </Files.Provider>
       </Mentions.Provider>
     </div>
   );

@@ -115,14 +115,3 @@
   color: var(--mw-text-muted);
 }
 
-.mw-shortcuts-corner {
-  position: absolute;
-  right: calc(var(--mw-margin) / 2);
-  bottom: calc(var(--mw-margin) / 2);
-  z-index: 5;
-  background: var(--mw-dark);
-}
-
-.mw-shortcuts-end {
-  margin-left: auto;
-}

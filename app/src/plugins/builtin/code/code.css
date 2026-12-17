@@ -32,6 +32,7 @@
 .code-dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--mw-text); }
 .code-editor-host { position: relative; flex: 1; min-height: 0; }
 .code-overlay { position: absolute; inset: 0; z-index: 2; background: var(--mw-dark); }
+.code-media { display: flex; flex-direction: column; }
 .code-empty { display: grid; place-items: center; color: var(--mw-text-disabled); }
 .code-status { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--mw-margin); height: 32px; padding: 0 var(--mw-margin); border-top: var(--mw-border-width) solid var(--mw-darker); color: var(--mw-text-muted); font-size: .85em; }
 .code-status > :first-child { margin-right: auto; }

@@ -1,6 +1,7 @@
 // A timeline: tracks of regions over a ruler, like a multitrack editor, with the transport above and panels beside.
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
+import { For, Show, type JSX, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
+import HistoryControls from "../../../ui/HistoryControls";
 import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import Select from "../../../ui/Select";
@@ -42,6 +43,8 @@ export interface TimelineProps {
   importFiles(files: File[]): Promise<void>;
   onError(e: unknown): void;
   onNotice(text: string): void;
+  // The open timelines' tabs, under the toolbar.
+  tabs?: JSX.Element;
 }
 
 export default function TimelineEditor(props: TimelineProps) {
@@ -477,81 +480,94 @@ export default function TimelineEditor(props: TimelineProps) {
   return (
     <div ref={editor} class="sound-editor" tabIndex={-1} onKeyDown={onKeyDown}>
       <div class="sound-options sound-transport">
-        <button class="icon-button" title="Back to start (Home)" aria-label="Back to start" onClick={() => { setCursor(0); player.stop(0); if (playing()) void play(0); }}><Icon name="back" /></button>
-        <button class="mw-button primary mw-box sound-play" title="Play or pause (Space)" onClick={toggle}>
-          <Icon name={playing() ? "pause" : "play"} />{playing() ? "Pause" : "Play"}
-        </button>
-        <button class="icon-button" title="Stop" aria-label="Stop" disabled={!playing() && !cursor()} onClick={() => stop(true)}><Icon name="stop" /></button>
-        <button class="icon-button" classList={{ on: loop() }} aria-pressed={loop()} title={loop() ? "Disable loop (L)" : "Loop the selected range (L)"} aria-label="Loop" onClick={() => setLoop(!loop())}><Icon name="refresh" /></button>
+        <div class="view-tools mw-box" role="toolbar" aria-label="Transport">
+          <button class="icon-button" title="Back to start (Home)" aria-label="Back to start" onClick={() => { setCursor(0); player.stop(0); if (playing()) void play(0); }}><Icon name="back" /></button>
+          <button class="mw-button primary mw-box sound-play" title="Play or pause (Space)" onClick={toggle}>
+            <Icon name={playing() ? "pause" : "play"} />{playing() ? "Pause" : "Play"}
+          </button>
+          <button class="icon-button" title="Stop" aria-label="Stop" disabled={!playing() && !cursor()} onClick={() => stop(true)}><Icon name="stop" /></button>
+          <button class="icon-button" classList={{ on: loop() }} aria-pressed={loop()} title={loop() ? "Disable loop (L)" : "Loop the selected range (L)"} aria-label="Loop" onClick={() => setLoop(!loop())}><Icon name="refresh" /></button>
+        </div>
         <output class="sound-clock mw-box" title="Cursor / length">{formatTime(cursor())}<small> / {formatTime(end())}</small></output>
         <div class="sound-meter" title="Output level" aria-hidden="true"><div style={{ width: `${Math.min(100, level() * 100)}%`, background: level() > 0.98 ? "var(--mw-danger)" : undefined }} /></div>
-        <span class="sound-sep" />
         <Show when={clipped()}><button class="mw-button" style={{ color: "var(--mw-danger)" }} title="Output reached full scale. Click to clear." onClick={() => setClipped(false)}>Clip</button></Show>
-        <button class="mw-button mw-box" title="Switch ruler between beats and time" onClick={() => setBeatsMode(!beatsMode())}>{beatsMode() ? "Beats" : "Time"}</button>
-        Snap <Select label="Snap to" value={grid()} options={grids} onChange={setGrid} class="sound-grid" />
-        <NumberField label="BPM" title="Tempo in beats per minute" value={props.timeline.bpm} min={20} max={400} decimals={0}
-          onCommit={(bpm) => void sound.setTimeline(id, { bpm }, "Change tempo").catch(fail)} />
-        <span class="sound-sep" />
-        <button class="icon-button" title="Split at the cursor (S)" aria-label="Split" disabled={!canEdit()} onClick={() => void split().catch(fail)}><Icon name="flip-h" /></button>
-        <button class="icon-button" title="Duplicate (Ctrl+D)" aria-label="Duplicate" disabled={!canEdit() || !selected().length} onClick={() => void duplicate().catch(fail)}><Icon name="copy" /></button>
-        <button class="icon-button" title="Delete regions (Delete)" aria-label="Delete regions" disabled={!canEdit() || !selected().length} onClick={() => void remove().catch(fail)}><Icon name="delete" /></button>
-        <button class="icon-button" title="Delete the selected time on every track and close the gap (Shift+Delete)" aria-label="Delete time" disabled={!canEdit() || !range()} onClick={() => void rippleDelete().catch(fail)}><Icon name="remove" /></button>
-        <button class="icon-button" title="Insert silence at the cursor: the selected range's length, or a bar" aria-label="Insert silence" disabled={!canEdit()} onClick={() => void insertSilence().catch(fail)}><Icon name="distribute-h" /></button>
-        <span class="sound-sep" />
-        <button class="icon-button" title="Zoom out (-)" aria-label="Zoom out" onClick={() => zoomTo(zoom() / 1.5)}><Icon name="zoom-out" /></button>
-        <button class="icon-button" title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomTo(zoom() * 1.5)}><Icon name="zoom-in" /></button>
-        <button class="icon-button" title="Fit the timeline" aria-label="Fit" onClick={fit}><Icon name="fit-all" /></button>
+        <div class="view-tools mw-box" role="toolbar" aria-label="Timing">
+          <button class="mw-button mw-box" title="Switch ruler between beats and time" onClick={() => setBeatsMode(!beatsMode())}>{beatsMode() ? "Beats" : "Time"}</button>
+          Snap <Select label="Snap to" value={grid()} options={grids} onChange={setGrid} class="sound-grid" />
+          <NumberField label="BPM" title="Tempo in beats per minute" value={props.timeline.bpm} min={20} max={400} decimals={0}
+            onCommit={(bpm) => void sound.setTimeline(id, { bpm }, "Change tempo").catch(fail)} />
+        </div>
+        <div class="view-tools mw-box" role="toolbar" aria-label="Edit">
+          <button class="icon-button" title="Split at the cursor (S)" aria-label="Split" disabled={!canEdit()} onClick={() => void split().catch(fail)}><Icon name="flip-h" /></button>
+          <button class="icon-button" title="Duplicate (Ctrl+D)" aria-label="Duplicate" disabled={!canEdit() || !selected().length} onClick={() => void duplicate().catch(fail)}><Icon name="copy" /></button>
+          <button class="icon-button" title="Delete regions (Delete)" aria-label="Delete regions" disabled={!canEdit() || !selected().length} onClick={() => void remove().catch(fail)}><Icon name="delete" /></button>
+          <button class="icon-button" title="Delete the selected time on every track and close the gap (Shift+Delete)" aria-label="Delete time" disabled={!canEdit() || !range()} onClick={() => void rippleDelete().catch(fail)}><Icon name="remove" /></button>
+          <button class="icon-button" title="Insert silence at the cursor: the selected range's length, or a bar" aria-label="Insert silence" disabled={!canEdit()} onClick={() => void insertSilence().catch(fail)}><Icon name="distribute-h" /></button>
+        </div>
+        <div class="view-tools mw-box" role="toolbar" aria-label="View">
+          <button class="icon-button" title="Zoom out (-)" aria-label="Zoom out" onClick={() => zoomTo(zoom() / 1.5)}><Icon name="zoom-out" /></button>
+          <button class="icon-button" title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomTo(zoom() * 1.5)}><Icon name="zoom-in" /></button>
+          <button class="icon-button" title="Fit the timeline" aria-label="Fit" onClick={fit}><Icon name="fit-all" /></button>
+          <button class="icon-button" title="Download the mix (WAV). More formats, stems and the timeline file are in Mix > Export." aria-label="Download mix"
+            onClick={() => void render(mix(), 0, Math.max(0.1, end())).then((out) => saveBlob(encodeWav(out), `${props.timeline.name.replace(/[\\/:*?"<>|]+/g, "-")}.wav`)).catch(fail)}>
+            <Icon name="download" />
+          </button>
+        </div>
         <span class="sound-hint sound-range">{range() ? `Selected ${formatTime(range()!.from)} to ${formatTime(range()!.to)} (${(range()!.to - range()!.from).toFixed(2)} s)` : ""}</span>
-        <button class="icon-button" title="Download the mix (WAV). More formats, stems and the timeline file are in Mix > Export." aria-label="Download mix"
-          onClick={() => void render(mix(), 0, Math.max(0.1, end())).then((out) => saveBlob(encodeWav(out), `${props.timeline.name.replace(/[\\/:*?"<>|]+/g, "-")}.wav`)).catch(fail)}>
-          <Icon name="download" />
-        </button>
-        <ShortcutsButton ctx={ctx} keymaps={[soundKeymap, historyKeymap]} hints={soundHints} inBar />
-        <PaneButton panes={panes} pane="panels" icon="design-effects" label="Panels" side="right" />
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={ctx.history} onError={fail} />
+        </div>
+        <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[soundKeymap, historyKeymap]} hints={soundHints} />
+          <PaneButton panes={panes} pane="panels" icon="design-effects" label="Panels" side="right" />
+        </div>
       </div>
       <div class="sound-body">
-        <div class="sound-main" style={{ "--header": `${headerWidth}px`, "--track": `${trackHeight()}px` }}>
-          <div class="sound-heads">
-            <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button>
-              <input style={{ width: "60px" }} title="Track height" aria-label="Track height" type="range" min="84" max="240" value={trackHeight()} onInput={(e) => setTrackHeight(e.currentTarget.valueAsNumber)} />
-              <button class="mw-button" title="Waveform magnification only. Audio gain stays unchanged." onClick={() => setWaveZoom(waveZoom() === 8 ? 1 : waveZoom() * 2)}>{waveZoom()}×</button>
-            </div>
-            <div class="sound-head-list" ref={heads} onWheel={(e) => { if (scroller && !e.ctrlKey && !e.metaKey) scroller.scrollTop += e.deltaY; }}>
-              <For each={tracks()}>{(track) =>
-                <TrackHead level={levels()[track.id] ?? 0} track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
-                  onSelect={() => { setActiveTrack(track.id); setTab("track"); }} />
-              }</For>
-              <div class="sound-new-track-head" />
-            </div>
-          </div>
-          <div class="sound-scroll mw-scroll-fade" ref={scroller} onScroll={() => { follow = false; if (heads && scroller) heads.scrollTop = scroller.scrollTop; }}
-            onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - scroller!.getBoundingClientRect().left); } }}>
-            <div class="sound-grid-area" style={{ width: `${x(length())}px` }}>
-              <div class="sound-ruler" onPointerDown={(e) => timeDown(e)} style={{ "--minor": `${x(ticks().minor)}px` }}>
-                <For each={ticks().list}>{(tick) => <span class="sound-tick" style={{ left: `${x(tick.t)}px` }}>{tick.label}</span>}</For>
-                <Show when={range()}>{(r) => <div class="sound-ruler-range" classList={{ loop: loop() }} style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
-                <div class="sound-ruler-cursor" style={{ left: `${x(cursor())}px` }} />
+        <div class="sound-column">
+          {props.tabs}
+          <div class="sound-main" style={{ "--header": `${headerWidth}px`, "--track": `${trackHeight()}px` }}>
+            <div class="sound-heads">
+              <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button>
+                <input style={{ width: "60px" }} title="Track height" aria-label="Track height" type="range" min="84" max="240" value={trackHeight()} onInput={(e) => setTrackHeight(e.currentTarget.valueAsNumber)} />
+                <button class="mw-button" title="Waveform magnification only. Audio gain stays unchanged." onClick={() => setWaveZoom(waveZoom() === 8 ? 1 : waveZoom() * 2)}>{waveZoom()}×</button>
               </div>
-              <For each={tracks()}>{(track) =>
-                <div class="sound-track sound-lane" classList={{ drop: dropAt()?.track === track.id, muted: track.mute }} style={{ "--color": track.color }}
-                  onPointerDown={(e) => timeDown(e, track.id)} onDragOver={(e) => laneDragOver(e, track.id)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, track.id)}>
-                  <For each={regionsOn(track.id)}>{(regionId) => <Show when={shownById().get(regionId)}>{(r) => {
-                    const clip = () => clipById().get(r().clipId);
-                    return <RegionBox height={trackHeight()} waveZoom={waveZoom()} region={r()} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
-                      peaks={(peakVersion(), peaks.get(r().clipId))} failed={buffers[r().clipId] === "error"} selected={selected().includes(regionId) || regionId < 0}
-                      ghost={regionId < 0} muted={track.mute} onPointerDown={(e) => { const found = regions().find((g) => g.id === regionId); if (found) regionDown(e, found); }}
-                      onDblClick={() => { setCursor(r().start); setRange({ from: r().start, to: regionEnd(r()) }); }} />;
-                  }}</Show>}</For>
-                  <Show when={dropAt()?.track === track.id}><div class="sound-drop-mark" style={{ left: `${x(dropAt()!.time)}px` }} /></Show>
+              <div class="sound-head-list" ref={heads} onWheel={(e) => { if (scroller && !e.ctrlKey && !e.metaKey) scroller.scrollTop += e.deltaY; }}>
+                <For each={tracks()}>{(track) =>
+                  <TrackHead level={levels()[track.id] ?? 0} track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
+                    onSelect={() => { setActiveTrack(track.id); setTab("track"); }} />
+                }</For>
+                <div class="sound-new-track-head" />
+              </div>
+            </div>
+            <div class="sound-scroll mw-scroll-fade" ref={scroller} onScroll={() => { follow = false; if (heads && scroller) heads.scrollTop = scroller.scrollTop; }}
+              onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - scroller!.getBoundingClientRect().left); } }}>
+              <div class="sound-grid-area" style={{ width: `${x(length())}px` }}>
+                <div class="sound-ruler" onPointerDown={(e) => timeDown(e)} style={{ "--minor": `${x(ticks().minor)}px` }}>
+                  <For each={ticks().list}>{(tick) => <span class="sound-tick" style={{ left: `${x(tick.t)}px` }}>{tick.label}</span>}</For>
+                  <Show when={range()}>{(r) => <div class="sound-ruler-range" classList={{ loop: loop() }} style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
+                  <div class="sound-ruler-cursor" style={{ left: `${x(cursor())}px` }} />
                 </div>
-              }</For>
-              <div class="sound-new-track" classList={{ drop: !!dropAt() && dropAt()!.track === null }}
-                onDragOver={(e) => laneDragOver(e, null)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, null)}>
-                <span>{tracks().length ? "Drop a sound here for a new track" : "Drop a sound here to start"}</span>
-              </div>
-              <div class="sound-overlay" aria-hidden="true">
-                <Show when={range()}>{(r) => <div class="sound-range-shade" style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
-                <div class="sound-cursor" classList={{ playing: playing() }} style={{ left: `${x(cursor())}px` }} />
+                <For each={tracks()}>{(track) =>
+                  <div class="sound-track sound-lane" classList={{ drop: dropAt()?.track === track.id, muted: track.mute }} style={{ "--color": track.color }}
+                    onPointerDown={(e) => timeDown(e, track.id)} onDragOver={(e) => laneDragOver(e, track.id)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, track.id)}>
+                    <For each={regionsOn(track.id)}>{(regionId) => <Show when={shownById().get(regionId)}>{(r) => {
+                      const clip = () => clipById().get(r().clipId);
+                      return <RegionBox height={trackHeight()} waveZoom={waveZoom()} region={r()} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
+                        peaks={(peakVersion(), peaks.get(r().clipId))} failed={buffers[r().clipId] === "error"} selected={selected().includes(regionId) || regionId < 0}
+                        ghost={regionId < 0} muted={track.mute} onPointerDown={(e) => { const found = regions().find((g) => g.id === regionId); if (found) regionDown(e, found); }}
+                        onDblClick={() => { setCursor(r().start); setRange({ from: r().start, to: regionEnd(r()) }); }} />;
+                    }}</Show>}</For>
+                    <Show when={dropAt()?.track === track.id}><div class="sound-drop-mark" style={{ left: `${x(dropAt()!.time)}px` }} /></Show>
+                  </div>
+                }</For>
+                <div class="sound-new-track" classList={{ drop: !!dropAt() && dropAt()!.track === null }}
+                  onDragOver={(e) => laneDragOver(e, null)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, null)}>
+                  <span>{tracks().length ? "Drop a sound here for a new track" : "Drop a sound here to start"}</span>
+                </div>
+                <div class="sound-overlay" aria-hidden="true">
+                  <Show when={range()}>{(r) => <div class="sound-range-shade" style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
+                  <div class="sound-cursor" classList={{ playing: playing() }} style={{ left: `${x(cursor())}px` }} />
+                </div>
               </div>
             </div>
           </div>

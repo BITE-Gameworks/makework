@@ -35,6 +35,7 @@
   border-bottom: var(--mw-border-width) solid var(--mw-darker);
 }
 .sound-body { position: relative; display: flex; flex: 1; min-height: 0; }
+.sound-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .sound-main { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .sound-side { border-left: var(--mw-border-width) solid var(--mw-darker); }
 .sound-hint { color: var(--mw-text-muted); font-size: 0.9em; margin: 4px 0; }
@@ -46,7 +47,6 @@
 .sound-clock small { color: var(--mw-text-muted); }
 .sound-meter { width: 80px; height: 6px; border-radius: 3px; background: var(--mw-darker); overflow: hidden; }
 .sound-meter div { height: 100%; background: linear-gradient(90deg, var(--mw-accent) 0 70%, var(--mw-warning) 70% 90%, var(--mw-danger) 90%); background-size: 80px 100%; transition: width 60ms linear; }
-.sound-sep { width: var(--mw-border-width); align-self: stretch; margin: 2px 2px; background: var(--mw-darker); }
 .sound-grid { min-width: 96px; }
 .sound-transport .design-number, .sound-transport input { max-width: 70px; }
 .sound-range { flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

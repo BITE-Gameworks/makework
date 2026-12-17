@@ -1980,6 +1980,7 @@ export default function PaintEditor(props: {
           <HistoryControls history={history} onError={(e) => props.onError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
           <PaneButton panes={panes} pane="panels" icon="paint-layers" label="Layers and brushes" side="right" />
         </div>
       </div>
@@ -2112,7 +2113,6 @@ export default function PaintEditor(props: {
             </button>
             <ZoomBar zoom={ratio() * devicePixelRatio} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)}
               onActual={actualSize} onFit={fit} fitLabel="Fit the picture" keys={zoomKeys()} />
-            <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
             <Show when={!canEdit()}>
               <p class="design-readonly">You can look but not paint: you need the "Edit content" permission.</p>
             </Show>

@@ -1339,7 +1339,7 @@ function signedInGit(account, ...folders) {
 function gitAs(account, chosen) {
   return gitOps.withCredentials(gitRunner, (host) => {
     const name = gitOps.credentialName(host, chosen);
-    return account && name ? readSecret(`${account}:${name}`) : null;
+    return account && name ? currentToken(`${account}:${name}`) : null;
   });
 }
 // A picked repository's submodules. The ones checked out become folders the page may ask about too: main finds them
@@ -1442,6 +1442,8 @@ gitRead("git:status", async (cwd) => ({ ...(await gitOps.repoState(gitRunner, cw
 gitRead("git:working-diff", (cwd, file) => gitOps.workingDiff(gitRunner, cwd, file));
 gitRead("git:show", (cwd, sha) => gitOps.showCommit(gitRunner, cwd, sha));
 gitRead("git:files", (cwd, rev) => gitOps.listFiles(gitRunner, cwd, rev));
+gitRead("git:file-bytes", (cwd, rev, file) => gitOps.fileBytes(gitRunner, cwd, rev, file));
+gitRead("git:file-text", (cwd, rev, file) => gitOps.fileText(gitRunner, cwd, rev, file));
 gitRead("git:blame", (cwd, rev, file) => gitOps.blame(gitRunner, cwd, rev, file));
 gitRead("git:branch-list", (cwd) => gitOps.branches(gitRunner, cwd));
 gitRead("git:graph", (cwd, options) => gitOps.graph(gitRunner, cwd, { max: options?.max, skip: options?.skip }));
@@ -1471,6 +1473,41 @@ const githubForm = (url, body) => net.fetch(url, {
 }).then(async (res) => ({ status: res.status, body: await res.json().catch(() => ({})) }));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// GitHub App user tokens run out after eight hours; the refresh token that comes with them (six months, a new one with
+// each renewal) is kept beside the token as "<key>:renewal" and used when the token is about to run out, so a sign-in
+// lasts while the app is used at least every six months. Device flow tokens renew without the app's client secret.
+const renewalSuffix = ":renewal";
+const renewEarlyMs = 10 * 60_000;
+const renewing = new Map();
+
+async function keepGithubToken(key, clientId, answer) {
+  await writeSecret(key, answer.access_token);
+  const expiresIn = Number(answer.expires_in);
+  if (answer.refresh_token && expiresIn > 0) {
+    await writeSecret(key + renewalSuffix, JSON.stringify({ clientId, token: answer.access_token, refreshToken: answer.refresh_token, expiresAt: Date.now() + expiresIn * 1000 }));
+  } else await deleteSecret(key + renewalSuffix);
+}
+
+// The token kept for `key`, renewed first when it is a GitHub sign-in about to run out. A token pasted over it since
+// isn't the one the renewal belongs to, so it is left as it is.
+async function currentToken(key) {
+  const token = await readSecret(key);
+  const renewal = JSON.parse((await readSecret(key + renewalSuffix)) ?? "null");
+  if (!token || !renewal || renewal.token !== token || Date.now() < renewal.expiresAt - renewEarlyMs) return token;
+  // A refresh token works once, so renewals of one key wait for each other.
+  if (!renewing.has(key)) renewing.set(key, renewGithubToken(key, renewal).finally(() => renewing.delete(key)));
+  return renewing.get(key);
+}
+
+async function renewGithubToken(key, renewal) {
+  const { body } = await githubForm("https://github.com/login/oauth/access_token", {
+    client_id: renewal.clientId, grant_type: "refresh_token", refresh_token: renewal.refreshToken,
+  }).catch(() => ({ body: {} }));
+  if (!body.access_token) return readSecret(key);
+  await keepGithubToken(key, renewal.clientId, body);
+  return body.access_token;
+}
+
 async function pollDeviceFlow(clientId, code, key, flow) {
   let interval = Math.max(5, Number(code.interval) || 5);
   const deadline = Date.now() + (Number(code.expires_in) || 900) * 1000;
@@ -1486,7 +1523,7 @@ async function pollDeviceFlow(clientId, code, key, flow) {
       continue; // Offline for a moment: ask again at the next interval.
     }
     if (answer.access_token) {
-      await writeSecret(key, answer.access_token);
+      await keepGithubToken(key, clientId, answer);
       const user = await net.fetch("https://api.github.com/user", {
         headers: { Authorization: `Bearer ${answer.access_token}`, Accept: "application/vnd.github+json", "User-Agent": "MakeWork" },
       }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -1906,10 +1943,16 @@ const writeSecret = async (key, value) => {
 ipcMain.handle("secret:available", () => safeStorage.isEncryptionAvailable());
 ipcMain.handle("secret:get", (_event, key) => readSecret(key));
 ipcMain.handle("secret:set", (_event, key, value) => writeSecret(key, value));
-ipcMain.handle("secret:delete", async (_event, key) => {
+const deleteSecret = async (key) => {
   const secrets = await readSecrets();
+  if (!(key in secrets)) return;
   delete secrets[key];
   await fs.writeFile(secretsFile(), JSON.stringify(secrets), { mode: 0o600 });
+};
+// Signing out of GitHub forgets the renewal with the token.
+ipcMain.handle("secret:delete", async (_event, key) => {
+  await deleteSecret(key);
+  await deleteSecret(key + renewalSuffix);
 });
 
 function inside(dir, segments) {
