@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
-import { matchMembers, memberListVisible, myId, type Member } from "../core/members";
+import { matchMembers, mentionableMembers, myId, type Member } from "../core/members";
 import { can, canMentionRole, roleList, roleSlug } from "../core/roles";
 import Avatar from "../ui/Avatar";
 import { handleOf } from "../core/userServer";
@@ -22,7 +22,7 @@ export default function MentionPicker(props: {
   const query = createMemo(() => props.query);
   const hits = (): Hit[] => {
     const q = query().toLowerCase();
-    const members: Hit[] = matchMembers(memberListVisible(props.workspaceId), q)
+    const members: Hit[] = matchMembers(mentionableMembers(props.workspaceId), q)
       .map((m) => ({ kind: "member", name: `<@${m.id}>`, member: m }));
     const me = myId(props.workspaceId) ?? -1;
     const everyone = can(props.workspaceId, "mention_everyone");

@@ -35,6 +35,9 @@ export function setBotRows(workspaceId: string, rows: Row[], me: number | null):
     if (bots[key].workspaceId === workspaceId && !seen.has(key)) setBots(key, undefined as never);
 }
 
+// Whether this bot user still has a registration; a removed bot keeps its profile for history only.
+export const isRegisteredBot = (userId: number): boolean => bots[userId] !== undefined;
+
 // Whether this bot user can be given tasks and issues.
 export const isAssignableBot = (userId: number): boolean => bots[userId]?.assignable === true;
 
