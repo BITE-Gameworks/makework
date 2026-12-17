@@ -537,9 +537,13 @@ when they read it, like files. The reader shows it, or the live page in the desk
 A named set of bookmarks; one bookmark can be in several. Tags say what a bookmark is about, lists what it is for.
 
 **AI tags and summaries**:
-With language models on, a bookmark's Tag with AI picks up to three tags (the channel's own first, new ones when none
-fit) and Summarize writes a few sentences at the top of its note, from its saved copy when this device has it. Tag
-untagged in the header tags every bookmark without tags, one after another. They use the Fast role's model.
+With language models on, a bookmark's Tag with AI picks up to four of the channel's existing tags. With Suggest new
+tags checked (next to Tag untagged) the model may also propose broad new tags. They wait in the right panel, listing
+the bookmarks each would go on, and show faintly pulsing on those bookmarks (x leaves one bookmark out); they are made
+and added only when approved. Summarize writes a few sentences at the top of its note, from its saved copy when this device has it. Tag
+untagged in the header tags every bookmark without tags, one after another. Tagging uses the Small role (a yes or no
+for each existing tag, then new ones in a second ask) and offers to set up its model when it has none; summaries use
+the Fast role's model.
 
 ### Diagrams
 

@@ -10,6 +10,12 @@ export function channelAi(workspaceId: string): ChannelAi {
     json: async (target, messages, schema, options) =>
       (await (await import(".")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
     chatModels: async (role) => (await import(".")).aiChatModels(role, workspaceId),
+    roleSetup: async (role) => {
+      const { canSetUpRole, setupModelOf } = await import("./roleSetup");
+      const model = setupModelOf(role);
+      return { set: await (await import(".")).aiRoleSet(role, workspaceId), offer: model && canSetUpRole(role) ? { label: model.label, bytes: model.bytes } : null };
+    },
+    setUpRole: async (role, onProgress, signal) => (await import("./roleSetup")).setUpRole(role, onProgress, signal),
     imageModels: async () => (await import(".")).aiImageModels(workspaceId),
     image: async (target, request, signal, onProgress) => (await import(".")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     upscale: async (request, signal, onProgress) => (await import(".")).aiUpscale({ workspaceId }, request, signal, onProgress),

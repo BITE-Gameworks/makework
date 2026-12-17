@@ -125,7 +125,7 @@ export function linkFrom(typed: string): string | null {
 export const displayTitle = (b: Bookmark): string =>
   b.title || (b.kind === "note" ? b.note.split("\n").find((line) => line.trim())?.replace(/^#+\s*/, "").slice(0, 120) ?? "Note" : b.kind === "image" ? b.file?.name ?? "Picture" : b.site || b.url);
 
-// A search: words match the text, `#tag` needs the tag (`-#tag` leaves it out), `is:favorite`, `is:archived`,
+// A search: words match the text, `#tag` needs the tag (`-#tag` leaves it out), `is:starred`, `is:archived`,
 // `is:link|note|image|saved`, `site:host`.
 export function matcher(library: Library, query: string): (b: Bookmark) => boolean {
   const tagByName = new Map(library.tags.map((t) => [t.name.toLowerCase(), t.id]));

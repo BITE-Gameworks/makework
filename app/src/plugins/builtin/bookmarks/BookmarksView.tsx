@@ -1,15 +1,20 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
-import { userMessage } from "../../../api/client";
+import { detailedMessage, userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { copyLink } from "../../../core/linkText";
+import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
+import { Checkbox } from "../../../ui/Checkbox";
 import Collapse from "../../../ui/Collapse";
+import Popover from "../../../ui/Popover";
+import { formatBytes } from "../../../core/time";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { createProgressive } from "../../../ui/progressive";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import Select from "../../../ui/Select";
+import { TagChip } from "../../../ui/TagChip";
 import { tagColors } from "../../../ui/tagColors";
 import type { ChannelContext, MenuEntry } from "../../types";
 import { BookmarkCard, dragType, type BookmarkActions } from "./BookmarkCard";
@@ -24,7 +29,7 @@ import {
   detailWidth, lastLayout, rememberLayout, saveDetailWidth, saveSideWidth, setDetailWidth, setSideWidth, sideWidth, type Layout,
 } from "./panels";
 import Reader from "./Reader";
-import { summarizedNote, tagBookmark } from "./ai";
+import { addProposals, summarizedNote, tagBookmark, type Proposals } from "./ai";
 import "../views.css";
 import "./bookmarks.css";
 
@@ -38,6 +43,10 @@ const layoutOptions = [
 const othersWaitMs = 2 * 60_000;
 
 // Sections, lists and tags on the left; what they hold, searchable, in the middle; the chosen bookmark on the right.
+const suggestNewKey = "bookmarks.suggestNewTags";
+// Set once someone chose to tag with the Fast model over setting up a small one.
+const keepFastKey = "bookmarks.tagWithFastModel";
+
 export default function BookmarksView(props: { context: ChannelContext }) {
   const ctx = props.context;
   const api = ctx.api;
@@ -49,6 +58,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const panes = createPanes<"side" | "detail">("bookmarks", { content: () => items });
   const [section, setSection] = createSignal<Section>({ kind: "all" });
   const [query, setQuery] = createSignal("");
+  const [addedId, setAddedId] = createSignal<number>();
   const [typed, setTyped] = createSignal("");
   const [layout, setLayout] = createSignal<Layout>(lastLayout(place));
   const [selectedId, setSelectedId] = createSignal<number | null>(null);
@@ -88,6 +98,12 @@ export default function BookmarksView(props: { context: ChannelContext }) {
       && (s.kind !== "tag" || b.tagIds.includes(s.id))
       && matches(b));
   });
+  const hiddenAddition = createMemo(() => {
+    const id = addedId();
+    if (id === undefined || !byId().has(id) || byId().get(id)?.archived) return;
+    return listed().some((b) => b.id === id) ? undefined : id;
+  });
+  createEffect(on([query, section], () => setAddedId(undefined), { defer: true }));
   const shown = createProgressive(listed, { from: "start", first: 60, key: () => sectionKey(section()) });
   const sectionTitle = () => {
     const s = section();
@@ -101,7 +117,10 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     if ((s.kind === "list" && !data().lists.some((l) => l.id === s.id)) || (s.kind === "tag" && !tagsById().has(s.id))) setSection({ kind: "all" });
   });
 
-  const run = (action: Promise<unknown>): Promise<void> => action.then(() => { setError(""); }, (e) => { setError(userMessage(e)); });
+  const run = (action: Promise<unknown>, message = userMessage): Promise<void> =>
+    action.then(() => { setError(""); }, (e) => { setError(message(e)); });
+  // A model's own error (its server stopped, no model set) says more than the general one.
+  const runAi = (action: Promise<unknown>) => run(action, detailedMessage);
   const edit = (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>) =>
     run(apply().then(() => ctx.history.push({ label, undo: revert, redo: apply })));
 
@@ -116,9 +135,57 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const ask = (b: Bookmark, work: () => Promise<unknown>) => {
     if (asking().includes(b.id)) return;
     setAsking((ids) => [...ids, b.id]);
-    void run(work()).finally(() => setAsking((ids) => ids.filter((id) => id !== b.id)));
+    void runAi(work()).finally(() => setAsking((ids) => ids.filter((id) => id !== b.id)));
   };
-  const tagWithAi = (b: Bookmark) => ask(b, () => tagBookmark(ctx, b, tagNames()));
+  const [suggestNew, setSuggestNew] = createSignal(readJson<boolean>(suggestNewKey, false));
+  const changeSuggestNew = (on: boolean) => {
+    setSuggestNew(on);
+    writeJson(suggestNewKey, on);
+  };
+  const [proposals, setProposals] = createSignal<Proposals>(new Map());
+  const tagOne = async (b: Bookmark, existing: string[]) => {
+    if (!existing.length && !suggestNew()) throw new Error("There are no tags yet. Make some, or turn on Suggest new tags.");
+    const { proposed } = await tagBookmark(ctx, b, existing, suggestNew() ? [...proposals().keys()] : undefined);
+    if (proposed.length) setProposals((p) => addProposals(p, b.id, proposed));
+  };
+  // Tagging runs on the Small role; when it has no model, this offers to set one up first, once.
+  const [setupOffer, setSetupOffer] = createSignal<{ label: string; bytes: number; then: () => void } | null>(null);
+  const [settingUp, setSettingUp] = createSignal<number | null>(null);
+  const withTagModel = async (work: () => void) => {
+    if (settingUp() !== null) return;
+    const setup = readJson<boolean>(keepFastKey, false) ? null : await ctx.ai?.roleSetup?.("small").catch(() => null);
+    if (!setup || setup.set || !setup.offer) return work();
+    setSetupOffer({ ...setup.offer, then: work });
+  };
+  const setUpTagModel = () => {
+    const offer = setupOffer();
+    if (!offer || !ctx.ai?.setUpRole) return;
+    setSetupOffer(null);
+    setSettingUp(0);
+    void runAi(ctx.ai.setUpRole("small", setSettingUp).then(() => {
+      setSettingUp(null);
+      offer.then();
+    })).finally(() => setSettingUp(null));
+  };
+  const keepFastModel = () => {
+    const offer = setupOffer();
+    setSetupOffer(null);
+    writeJson(keepFastKey, true);
+    offer?.then();
+  };
+  const tagWithAi = (b: Bookmark) => void withTagModel(() => ask(b, () => tagOne(b, tagNames())));
+  const dropProposal = (name: string, bookmarkId?: number) => setProposals((p) => {
+    const next = new Map(p);
+    const left = bookmarkId === undefined ? [] : (next.get(name) ?? []).filter((id) => id !== bookmarkId);
+    if (left.length) next.set(name, left);
+    else next.delete(name);
+    return next;
+  });
+  const proposedFor = (bookmarkId: number) => [...proposals()].filter(([, ids]) => ids.includes(bookmarkId)).map(([name]) => name);
+  const approveProposal = (name: string) => run((async () => {
+    for (const id of proposals().get(name) ?? []) if (byId().has(id)) await tagByNames(api, id, [name], { create: true, auto: true });
+    dropProposal(name);
+  })());
   const summarize = (b: Bookmark) => ask(b, async () => {
     const before = b.note;
     const note = await summarizedNote(ctx, b);
@@ -135,14 +202,14 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     const job = { done: 0, total: waiting.length, stop: new AbortController() };
     setTagging(job);
     const existing = tagNames();
-    void run((async () => {
+    void runAi((async () => {
       for (const id of waiting) {
         if (job.stop.signal.aborted) break;
         const b = byId().get(id);
         if (b && !b.tagIds.length) {
           setAsking((ids) => [...ids, id]);
           try {
-            await tagBookmark(ctx, b, existing);
+            await tagOne(b, existing);
           } finally {
             setAsking((ids) => ids.filter((x) => x !== id));
           }
@@ -183,6 +250,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   };
   const addOne = (label: string, make: () => Promise<{ id: number }>) => run(make().then(async ({ id }) => {
     await placeNew(id);
+    setAddedId(id);
     ctx.history.push({ label, undo: () => removeBookmarks(api, [id]), redo: () => restoreBookmarks(api, [id]) });
   }));
   const submit = (e: SubmitEvent) => {
@@ -457,13 +525,27 @@ export default function BookmarksView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
-        <Show when={canAsk() && (untagged().length || tagging())}>
+        <Show when={canAsk() && (untagged().length || tagging() || setupOffer() || settingUp() !== null)}>
           <div class="view-tools mw-box">
             <button class="mw-button" classList={{ on: !!tagging() }} aria-pressed={!!tagging()}
-              title={tagging() ? "Stop tagging" : "Tag every bookmark without tags with a language model"} onClick={tagAllUntagged}>
+              title={tagging() ? "Stop tagging" : "Tag every bookmark without tags with a language model"}
+              disabled={settingUp() !== null} onClick={() => (tagging() ? tagAllUntagged() : void withTagModel(tagAllUntagged))}>
               <Icon name="tag" size={15} />
-              {tagging() ? `Tagging ${Math.min(tagging()!.done + 1, tagging()!.total)} of ${tagging()!.total}` : `Tag untagged (${untagged().length})`}
+              {settingUp() !== null ? `Setting up the model ${Math.round(settingUp()! * 100)}%`
+                : tagging() ? `Tagging ${Math.min(tagging()!.done + 1, tagging()!.total)} of ${tagging()!.total}` : `Tag untagged (${untagged().length})`}
+              <Popover open={!!setupOffer()} onClose={() => setSetupOffer(null)} label="Set up a model for tagging" placement="below" align="end">
+                <div class="bookmarks-setup">
+                  <p>Tagging works best with a small model at a short context. Set up {setupOffer()?.label} ({formatBytes(setupOffer()?.bytes ?? 0)}) on
+                    your AI Node for the Small role?</p>
+                  <div class="bookmarks-setup-buttons">
+                    <button class="mw-button mw-box" onClick={(e) => { e.stopPropagation(); setUpTagModel(); }}>Set it up</button>
+                    <button class="mw-button mw-box" onClick={(e) => { e.stopPropagation(); keepFastModel(); }}>Use the Fast model</button>
+                  </div>
+                </div>
+              </Popover>
             </button>
+            <Checkbox label="Suggest new tags" checked={suggestNew()} onChange={changeSuggestNew}
+              title="Let the model suggest new tags too; they are made only when you approve them" />
           </div>
         </Show>
         <div class="view-tools mw-box">
@@ -473,6 +555,17 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
+      <Show when={hiddenAddition()}>{(id) => (
+        <div class="mw-notice mw-box info" role="status">
+          <span class="mw-notice-text">Bookmark saved outside the current results.</span>
+          <button class="mw-button mw-box" onClick={() => {
+            setSelectedId(id());
+            setQuery("");
+            setSection({ kind: "all" });
+          }}>Show bookmark</button>
+          <button class="icon-button" aria-label="Dismiss" onClick={() => setAddedId(undefined)}><Icon name="close" /></button>
+        </div>
+      )}</Show>
       <Notice message={error()} onDismiss={() => setError("")} />
       <div class="bookmarks-body">
         <nav class="bookmarks-side mw-scroll-fade" classList={panes.classes("side", "left")} style={{ width: sideWidth() ? `${sideWidth()}px` : undefined }}
@@ -566,7 +659,8 @@ export default function BookmarksView(props: { context: ChannelContext }) {
                   <For each={shown.shown()}>
                     {(b) => (
                       <BookmarkCard context={ctx} bookmark={b} tags={tagsById()} selected={selectedId() === b.id} layout={layout()}
-                        canEdit={canEdit()} canAsk={canAsk()} asking={asking().includes(b.id)} actions={cardActions} />
+                        canEdit={canEdit()} canAsk={canAsk()} asking={asking().includes(b.id)} actions={cardActions}
+                        proposed={proposedFor(b.id)} onDropProposal={(name) => dropProposal(name, b.id)} />
                     )}
                   </For>
                 </div>
@@ -595,14 +689,43 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           </Show>
         </main>
 
-        <Show when={selected()}>
-          {(b) => (
-            <aside class="bookmarks-detail mw-scroll-fade" ref={panes.ref("detail")} classList={panes.classes("detail", "right")}
-              style={{ width: detailWidth() ? `${detailWidth()}px` : undefined }}>
-              <ResizeHandle edge="left" label="Resize details" setWidth={setDetailWidth} save={saveDetailWidth} />
-              <BookmarkPanel context={ctx} library={data()} bookmark={b()} canEdit={canEdit()} saving={saving().includes(b().id)} actions={panelActions} />
-            </aside>
-          )}
+        <Show when={selected() || proposals().size}>
+          <aside class="bookmarks-detail mw-scroll-fade" ref={panes.ref("detail")} classList={panes.classes("detail", "right")}
+            style={{ width: detailWidth() ? `${detailWidth()}px` : undefined }}>
+            <ResizeHandle edge="left" label="Resize details" setWidth={setDetailWidth} save={saveDetailWidth} />
+            <Show when={proposals().size}>
+              <section class="bookmark-panel bookmarks-proposals" aria-label="Suggested new tags">
+                <div class="bookmarks-proposals-head">
+                  <span class="bookmark-field-label">Suggested new tags</span>
+                  <button class="mw-button mw-box" onClick={() => [...proposals().keys()].forEach((name) => void approveProposal(name))}>Approve all</button>
+                  <button class="mw-button mw-box" onClick={() => setProposals(new Map())}>Reject all</button>
+                </div>
+                <For each={[...proposals().entries()]}>{([name, ids]) => (
+                  <div class="bookmarks-proposal">
+                    <div class="bookmarks-proposal-head">
+                      <span class="bookmarks-proposal-tag"><TagChip tag={{ name, color: "" }} /></span>
+                      <button class="mw-button mw-box" onClick={() => void approveProposal(name)}>Approve</button>
+                      <button class="mw-button mw-box" onClick={() => dropProposal(name)}>Reject</button>
+                    </div>
+                    <ul class="bookmarks-proposal-items">
+                      <For each={ids}>{(id) => (
+                        <li>
+                          <button class="bookmarks-proposal-item" onClick={() => setSelectedId(id)}>
+                            {byId().get(id) ? displayTitle(byId().get(id)!) : "Removed bookmark"}
+                          </button>
+                          <button class="icon-button" title="Leave this bookmark out" aria-label="Leave this bookmark out"
+                            onClick={() => dropProposal(name, id)}><Icon name="close" size={12} /></button>
+                        </li>
+                      )}</For>
+                    </ul>
+                  </div>
+                )}</For>
+              </section>
+            </Show>
+            <Show when={selected()}>
+              {(b) => <BookmarkPanel context={ctx} library={data()} bookmark={b()} canEdit={canEdit()} saving={saving().includes(b().id)} actions={panelActions} />}
+            </Show>
+          </aside>
         </Show>
       </div>
     </div>

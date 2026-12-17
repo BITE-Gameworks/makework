@@ -76,7 +76,11 @@ Text model suggestions show the names of all sources offering that id. Image mod
 `sources`. Picking a model still lets the provider choose the least busy eligible source.
 
 **Roles** (`fast`, `smart`, `code`, `embed`, `vision` for language models, `image` for image generation) are defaults for when nobody picked: AI settings map
-each role to a model once, and a plugin that asks without a model gives a role. A picked model that no source offers
+each role to a model once, and a plugin that asks without a model gives a role. A role with no model of its own falls back: `small` to
+`fast`, then `smart`; the other language roles to `smart`. Some roles come with a model this app can set up on this
+device's AI Node (`core/ai/roleSetup.ts`, `ChannelAi.roleSetup` and `setUpRole`): `small` gets Qwen2.5 1.5B Instruct
+Q4_K_M at a 2048 context, picked by trying the bookmark tagging prompts on small models (smaller ones tagged nearly
+everything or nothing). Bookmarks offers to set it up the first time it tags. A picked model that no source offers
 any more falls back to the role, with a notice in the plugin. With no role's model set either, the first source that
 answers takes the request, with a chat model of it (`usualChatModel`:
 never an embedding model, and one tuned for instructions before the others); sources that don't answer are passed over.

@@ -115,15 +115,16 @@ export type HomeCardContext = Pick<ChannelContext, "api" | "channel" | "datasets
   open(): void;
 };
 
+export type DatasetCategories = Record<string, string[]>;
 export interface DatasetProvider {
   label: string;
-  read(context: LinkContext): Promise<Record<string, string | number | boolean | null>[]>;
+  read(context: LinkContext, categories?: (values: DatasetCategories) => void): Promise<Record<string, string | number | boolean | null>[]>;
 }
 
 export interface ChannelContext {
   datasets?: {
     list(): { channelId: number; key: string; label: string }[];
-    read(channelId: number, key: string): ReturnType<DatasetProvider["read"]>;
+    read(channelId: number, key: string, categories?: (values: DatasetCategories) => void): ReturnType<DatasetProvider["read"]>;
     watch(channelId: number, refresh: () => void): () => void;
   };
   imageEffects?(): ImageEffect[];
@@ -263,6 +264,11 @@ export interface ChannelAi {
   // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
   // have none.
   chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null; sources?: Record<string, string> }>;
+  // Whether a role has a model of its own (else its work goes to another role's), and the model this app can set up
+  // for it on this device's AI Node, null when it can't. Optional: older apps have none.
+  roleSetup?(role: import("../core/ai").AiRole): Promise<{ set: boolean; offer: { label: string; bytes: number } | null }>;
+  // Sets that model up and picks it for the role; `onProgress` hears the share downloaded, 0 to 1.
+  setUpRole?(role: import("../core/ai").AiRole, onProgress: (share: number) => void, signal?: AbortSignal): Promise<void>;
   imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
   // `onProgress` hears how far it is, when the AI Node can tell.
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;

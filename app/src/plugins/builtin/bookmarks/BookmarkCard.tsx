@@ -52,6 +52,9 @@ function Actions(props: { bookmark: Bookmark; actions: BookmarkActions; canEdit:
   const b = () => props.bookmark;
   return (
     <span class="bookmark-actions" role="presentation" onClick={(e) => e.stopPropagation()}>
+      <button class="icon-button" title="Show details" aria-label="Show details" onClick={() => props.actions.select(b())}>
+        <Icon name="info" size={15} />
+      </button>
       <Show when={props.canAsk}>
         <Show when={!props.asking} fallback={<span class="bookmark-asking" title="Asking the model"><span class="mw-spinner" /></span>}>
           <button class="icon-button" title="Tag with AI" aria-label="Tag with AI" onClick={() => props.actions.tag(b())}>
@@ -85,6 +88,8 @@ function Actions(props: { bookmark: Bookmark; actions: BookmarkActions; canEdit:
 export function BookmarkCard(props: {
   context: ChannelContext; bookmark: Bookmark; tags: Map<number, Tag>; selected: boolean; layout: "cards" | "list";
   canEdit: boolean; canAsk: boolean; asking: boolean; actions: BookmarkActions;
+  // New tag names a model suggests for it, waiting for approval.
+  proposed?: string[]; onDropProposal?: (name: string) => void;
 }) {
   const b = () => props.bookmark;
   const picture = () => pictureOf(props.context, b());
@@ -92,7 +97,7 @@ export function BookmarkCard(props: {
   const blurb = () => (b().kind === "note" ? plainText(b().note) : b().description || plainText(b().note)).slice(0, 280);
   return (
     <article class="bookmark mw-box" classList={{ selected: props.selected, archived: b().archived, [props.layout]: true }}
-      draggable={props.canEdit} tabIndex={0}
+      draggable={props.canEdit} tabIndex={0} title="Show details"
       onDragStart={(e) => e.dataTransfer?.setData(dragType, String(b().id))}
       onClick={() => props.actions.select(b())}
       onKeyDown={(e) => {
@@ -113,7 +118,7 @@ export function BookmarkCard(props: {
       <div class="bookmark-body">
         <SiteLine context={props.context} bookmark={b()} />
         <h3 class="bookmark-title">
-          <button class="bookmark-title-link" title={b().kind === "link" ? "Read" : "Open"}
+          <button class="bookmark-title-link" title={b().kind === "link" ? "Read page" : "Open bookmark"}
             onClick={(e) => {
               e.stopPropagation();
               props.actions.open(b());
@@ -123,7 +128,16 @@ export function BookmarkCard(props: {
         </h3>
         <Show when={blurb()}><p class="bookmark-blurb">{blurb()}</p></Show>
         <div class="bookmark-foot">
-          <span class="bookmark-tags"><For each={tags()}>{(tag) => <TagChip tag={tag} />}</For></span>
+          <span class="bookmark-tags">
+            <For each={tags()}>{(tag) => <TagChip tag={tag} />}</For>
+            <For each={props.proposed ?? []}>
+              {(name) => (
+                <span class="bookmark-proposed-tag" title="Suggested new tag, waiting for approval">
+                  <TagChip tag={{ name, color: "" }} onRemove={props.onDropProposal ? () => props.onDropProposal!(name) : undefined} />
+                </span>
+              )}
+            </For>
+          </span>
           <span class="bookmark-date">{dateOf(b().createdAt)}</span>
           <Show when={b().favorite}><span class="bookmark-starred"><Icon name="star" size={13} /></span></Show>
         </div>
