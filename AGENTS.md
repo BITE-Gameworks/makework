@@ -26,10 +26,27 @@ Other people and agents may be working in the same checkout at the same time. Ei
   (`npx vitest run tests/<area>`, only the affected files or folders). Don't run the full suite (`npm test`) except
   right before pushing. For builds, CSP and
   packaging changes also `npm run build:web`. Commands and setup: `docs/development.md`.
+- Before pushing, make sure the commit you push has a performance report: run `npm run test:perf` in `app/` on the
+  committed work (keep its window in front) unless `app/perf/` already has a report for that commit, then commit the
+  report files in a follow-up commit (a report names the commit it measured, so it can't be in that commit) and push
+  both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
+  "Performance reports".
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
-- Commit messages say what changed and why. Don't add generated files, local settings or build output.
+- Commit messages say what changed and why. Don't add generated files (performance reports in `app/perf/` excepted), local settings or build output.
 - When a decision with real alternatives is made, add a section to `docs/decisions.md`. When behavior described in
   `docs/` changes, change the doc in the same commit.
+
+## Before releasing a version
+
+Before a new version is deployed (the version bump on `main`, `update_live_version`), go through what changed since the
+last version tag (`git log <tag>..`) and check that every new or changed feature is:
+
+1. in the changelog (`homepage/changelog/` in the hosting repository);
+2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/`;
+3. shown in the Explore MakeWork workspace where it can be: an example in its channels (`app/src/presets/explore/`,
+   rebuilt with `node scripts/make-explore-preset.mjs`).
+
+Report what is missing and fill the gaps before the release goes out, unless told otherwise.
 
 ## Reuse before you build
 

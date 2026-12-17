@@ -31,6 +31,7 @@
     "pack-servers": "node scripts/pack-servers.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:perf": "node scripts/perf/measure.mjs",
     "coverage": "vitest run --coverage",
     "pack-plugins": "node scripts/pack-plugins.mjs",
     "postinstall": "node scripts/clean-modules.mjs"

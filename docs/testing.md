@@ -49,6 +49,39 @@ Many app instances and nodes in containers, driven over the Chrome DevTools Prot
 joins, sync, files, calls and load at sizes unit tests can't. Scenarios, setup and reports: `mesh-test/README.md`.
 Headless instances must run with `--mute-audio` (Chromium's fake microphone beeps on the speakers).
 
+## Performance reports (`npm run test:perf`)
+
+`app/scripts/perf/measure.mjs` builds the app, runs it in a throwaway profile (offline, the Explore workspace) and
+measures start time, opening channels, RAM by process, VRAM, idle CPU shown and in the tray, and the JavaScript heap
+over rounds through every channel. RAM and CPU come from `/proc` (Linux), VRAM from `nvidia-smi` when there is one;
+elsewhere those stay empty. It takes about four minutes and opens a window: keep it in front, since a window the
+system doesn't draw gets no frames (the report then says `drawn: false` and leaves the shown-window numbers out).
+`npm test` doesn't run it; `tests/scripts/perfReport.test.ts` covers the report files.
+
+Reports go to `app/perf/`, one per commit (`<commit>.json`, measured again it is replaced). A commit with a version tag
+is labelled with that version; any other is labelled by its commit, its `version` being the newest release and the
+commit (`1.1.3+07b6053`; Dev's `package.json` keeps an older number). A run with uncommitted changes writes `dev.json`.
+Numbers depend on the computer and screen (`machine` in each report), so compare runs from one machine.
+
+Every run also rewrites, from all reports there:
+
+- `history.json`: a row per report, oldest commit first and `dev` last: `label`, `tag`, `commit`, `version`, `date`,
+  `drawn`, every metric, and `<metric>Change`, the percent change from the row before.
+- `latest.json`: the newest report as rows of `metric`, `label`, `value`, `previous`, `previousLabel` and `change`.
+
+The metrics, lower being better for all: `startupMs`, `channelSwitchMs`, `ramStartMB`, `ramWorkspaceMB`,
+`ramHiddenMB`, `mainMB`, `rendererMB`, `gpuProcessMB`, `vramMB`, `cpuVisiblePct`, `cpuHiddenPct`, `heapMB`,
+`heapGrowthKBPerRound` (noisy over five rounds; a steady rise over many runs is what matters) and `detachedViews`
+(channel views left in memory, should be 0).
+
+### In a dashboard channel
+
+Commit and push the reports, then add a "Live JSON" source to a dashboard channel with the file's raw address, such as
+`https://raw.githubusercontent.com/BITE-Gameworks/makework/Dev/app/perf/history.json` (or `latest.json`). Useful
+widgets on the history source: a Line view grouped by `label` with the measure "Values" and value `ramWorkspaceMB`
+(or the RAM metrics as series); a Table of `label`, `version` and the `...Change` columns. On `latest.json`: a Table of
+`label`, `value`, `previous` and `change`, or Number views filtered to one `metric`.
+
 ## Agent playtests
 
 `app/scripts/playtest/README.md`: drives the dev app over CDP so a person can watch a script play the workspace owner
