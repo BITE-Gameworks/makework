@@ -131,7 +131,11 @@ export function serverArgs(settings: RunSettings, hardware: Hardware, port: numb
   ];
   if (settings.embeddings) args.push("--embeddings");
   else args.push("--jinja", ...cacheTypes(hardware));
-  if (settings.mmproj) args.push("--mmproj", settings.mmproj);
+  if (settings.mmproj) {
+    args.push("--mmproj", settings.mmproj);
+    // A projector stays in RAM unless the whole model fits on the card; llama.cpp aborts when it can't place it there.
+    if (layers <= (settings.info?.layers ?? 0)) args.push("--no-mmproj-offload");
+  }
   const s = settings.sampling;
   if (s.temperature !== undefined) args.push("--temp", String(s.temperature));
   if (s.topP !== undefined) args.push("--top-p", String(s.topP));
@@ -153,18 +157,27 @@ export function freePort(): Promise<number> {
 
 export type RunState = "loading" | "ready" | "failed";
 
+const problemLine = /error|failed|unable|out of memory|GGML_ASSERT|abort|terminate/i;
+// What gdb prints when llama.cpp dumps a backtrace on a crash.
+const backtraceLine = /^#\d+\s|^\[(Inferior|New LWP|Thread debugging)|libthread_db|^0x[0-9a-f]+ in /;
+
 // One running `llama-server`.
 export class LlamaRun {
   state: RunState = "loading";
   error: string | null = null;
   private readonly process: ChildProcess;
   private readonly log: string[] = [];
+  // Lines that say why it stopped, kept apart: a crash prints a long backtrace after them.
+  private readonly problems: string[] = [];
 
   constructor(binary: string, readonly settings: RunSettings, hardware: Hardware, readonly port: number, onChange: () => void) {
     this.process = spawn(binary, serverArgs(settings, hardware, port), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const keep = (chunk: Buffer) => {
-      this.log.push(...String(chunk).split("\n").filter(Boolean));
+      const lines = String(chunk).split("\n").filter(Boolean);
+      this.log.push(...lines);
       this.log.splice(0, Math.max(0, this.log.length - 40));
+      this.problems.push(...lines.filter((l) => problemLine.test(l) && !backtraceLine.test(l)));
+      this.problems.splice(0, Math.max(0, this.problems.length - 3));
     };
     this.process.stdout?.on("data", keep);
     this.process.stderr?.on("data", keep);
@@ -180,7 +193,7 @@ export class LlamaRun {
   }
 
   private lastLines(): string {
-    return this.log.filter((l) => /error|failed|unable|out of memory/i.test(l)).slice(-3).join(" ") || this.log.slice(-2).join(" ");
+    return this.problems.join(" ") || this.log.filter((l) => !backtraceLine.test(l)).slice(-2).join(" ");
   }
 
   private fail(message: string, onChange: () => void) {
