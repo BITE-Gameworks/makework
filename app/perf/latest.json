@@ -1,0 +1,114 @@
+[
+  {
+    "metric": "startupMs",
+    "label": "Start until the page is ready",
+    "value": 1072,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "channelSwitchMs",
+    "label": "Opening a channel, average",
+    "value": 83,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "ramStartMB",
+    "label": "RAM at the start screen",
+    "value": 426,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "ramWorkspaceMB",
+    "label": "RAM with the workspace's channels kept",
+    "value": 646,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "ramHiddenMB",
+    "label": "RAM hidden in the tray",
+    "value": 599,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "mainMB",
+    "label": "RAM of the main process",
+    "value": 138,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "rendererMB",
+    "label": "RAM of the app page's processes",
+    "value": 278,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "gpuProcessMB",
+    "label": "RAM of the graphics process",
+    "value": 162,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "vramMB",
+    "label": "VRAM while shown",
+    "value": 471,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "cpuVisiblePct",
+    "label": "CPU while shown and idle",
+    "value": 1.5,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "cpuHiddenPct",
+    "label": "CPU hidden in the tray",
+    "value": 0.3,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "heapMB",
+    "label": "JavaScript heap after the channel rounds",
+    "value": 19.9,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "heapGrowthKBPerRound",
+    "label": "JavaScript heap growth per channel round",
+    "value": 514,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  },
+  {
+    "metric": "detachedViews",
+    "label": "Channel views left in memory after the rounds",
+    "value": 0,
+    "previous": null,
+    "previousLabel": null,
+    "change": null
+  }
+]

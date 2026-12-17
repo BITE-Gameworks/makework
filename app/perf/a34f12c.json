@@ -1,0 +1,39 @@
+{
+  "name": "a34f12c",
+  "tag": null,
+  "version": "1.1.3+a34f12c",
+  "date": "2026-12-17T13:48:49.656Z",
+  "commit": "a34f12c",
+  "commitDate": "2026-12-17T14:47:02+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-44-generic",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "cores": 12,
+    "memoryGB": 31,
+    "gpu": "NVIDIA GeForce RTX 3070 Ti",
+    "session": "wayland",
+    "window": {
+      "width": 2648,
+      "height": 1448,
+      "scale": 1.4500000476837158
+    }
+  },
+  "metrics": {
+    "startupMs": 1072,
+    "ramStartMB": 426,
+    "channelSwitchMs": 83,
+    "heapMB": 19.9,
+    "heapGrowthKBPerRound": 514,
+    "detachedViews": 0,
+    "ramWorkspaceMB": 646,
+    "mainMB": 138,
+    "rendererMB": 278,
+    "gpuProcessMB": 162,
+    "vramMB": 471,
+    "cpuVisiblePct": 1.5,
+    "cpuHiddenPct": 0.3,
+    "ramHiddenMB": 599
+  },
+  "warnings": []
+}
