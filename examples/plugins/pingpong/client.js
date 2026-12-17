@@ -490,7 +490,7 @@ export default {
   manifest: {
     id: "example.pingpong",
     name: "Ping-pong",
-    version: "1.0.3",
+    version: "2",
     description: "A multiplayer ping-pong game that demonstrates live presence, events, and declared data.",
     author: "MakeWork examples",
     contributes: {

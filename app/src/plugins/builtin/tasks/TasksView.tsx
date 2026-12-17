@@ -1,5 +1,6 @@
 import { copyText } from "../../../core/clipboard";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
 import { copyLink } from "../../../core/linkText";
@@ -33,6 +34,7 @@ import { historyKeys } from "../../../core/history";
 import MemberSearch from "../../../ui/MemberSearch";
 import HostEditor from "../../HostEditor";
 import { pasteImages } from "./pasteImages";
+import ModeSwitch from "../../../ui/ModeSwitch";
 import Select from "../../../ui/Select";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
@@ -328,13 +330,11 @@ export default function TasksView(props: { context: ChannelContext }) {
   return (
     <div class="view tasks" ref={root}>
       <header class="view-header">
-        <div class="tasks-mode">
-          <Select label="View" value={mode()} onChange={showMode}
-            options={[
-              { value: "tasks", label: "Tasks", icon: "channel-tasks" },
-              { value: "issues", label: "Issues", icon: "info" },
-            ]} />
-        </div>
+        <ModeSwitch label="View" value={mode()} onChange={showMode}
+          options={[
+            { value: "tasks", label: "Tasks", icon: "channel-tasks" },
+            { value: "issues", label: "Issues", icon: "info" },
+          ]} />
         <label class="tasks-search mw-box"><Icon name="search" size={14} />
           <input type="search" value={query()} placeholder={mode() === "tasks" ? "Search tasks" : "Search issues"} aria-label="Search"
             onInput={(e) => setQuery(e.currentTarget.value)} />
@@ -359,7 +359,7 @@ export default function TasksView(props: { context: ChannelContext }) {
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <MentionPicker context={ctx} connection={connection} open={mentioning() !== null} onClose={() => setMentioning(null)}
         onPick={(hit) => {
           const id = mentioning();
@@ -758,6 +758,10 @@ function TaskEditor(props: {
                   return (
                     <HostEditor context={ctx} value={decodeEmoji(task().steps)} placeholder="What goes wrong, and how can someone make it happen?" minRows={3}
                       ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
+                      actions={() => (
+                        <button type="button" class="icon-button accent" title="Save description" aria-label="Save description"
+                          onClick={(e) => e.currentTarget.focus()}><Icon name="check" /></button>
+                      )}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().steps).trim() && void props.actions.setSteps(task(), md.trim())} />
                   );
                 }}
@@ -773,6 +777,10 @@ function TaskEditor(props: {
                   return (
                     <HostEditor context={ctx} value={decodeEmoji(task().notes)} placeholder="What needs doing, and anything that helps" minRows={3}
                       ref={(api) => (editor = api)} onPasteFiles={pasteImages(ctx.files, props.run, () => editor)}
+                      actions={() => (
+                        <button type="button" class="icon-button accent" title="Save description" aria-label="Save description"
+                          onClick={(e) => e.currentTarget.focus()}><Icon name="check" /></button>
+                      )}
                       onBlur={(md) => md.trim() !== decodeEmoji(task().notes).trim() && save({ notes: md.trim() })} />
                   );
                 }}

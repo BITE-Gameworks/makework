@@ -4,6 +4,7 @@
 // that can't be merged line by line (not text, too big, deleted on one side) take one side's version as it is. The
 // choices stay on this device until the merge is made (resolveDrafts.ts).
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { createStore, reconcile } from "solid-js/store";
 import { userMessage } from "../../../api/client";
 import type {
@@ -315,7 +316,7 @@ export default function MergeResolver(props: {
           </form>
           <ConfirmPrompt open={discarding()} question="Discard your choices for these files and start over?" confirmLabel="Discard"
             onConfirm={discard} onCancel={() => setDiscarding(false)} />
-          <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+          <Notice message={error()} onDismiss={() => setError("")} />
         </Match>
       </Switch>
     </div>

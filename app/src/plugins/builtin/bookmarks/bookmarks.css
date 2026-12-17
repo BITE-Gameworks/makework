@@ -555,6 +555,9 @@
 
 /* Only the title opens a bookmark; the rest of the card selects it. */
 .bookmark-title-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--mw-text-muted);
   padding: 0;
   border: none;
   background: none;
@@ -587,3 +590,19 @@
 .bookmarks-tag-swatches {
   padding: 4px 6px 6px 24px;
 }
+
+.bookmarks-proposals { display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--mw-border); }
+.bookmarks-proposals-head, .bookmarks-proposal-head { display: flex; align-items: center; gap: 6px; }
+.bookmarks-proposals-head > .bookmark-field-label, .bookmarks-proposal-tag { flex: 1; }
+.bookmarks-proposal-items { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.bookmarks-proposal-items li { display: flex; align-items: center; gap: 4px; }
+.bookmarks-proposal-item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
+  background: none; border: 0; padding: 2px 0; color: inherit; cursor: pointer; }
+.bookmarks-proposal-item:hover { text-decoration: underline; }
+.bookmark-proposed-tag { display: contents; }
+.bookmark-proposed-tag > .tag-chip { border-style: dashed; animation: bookmark-proposed-pulse 1.6s ease-in-out infinite; }
+@keyframes bookmark-proposed-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.75; } }
+@media (prefers-reduced-motion: reduce) { .bookmark-proposed-tag > .tag-chip { animation: none; opacity: 0.5; } }
+.bookmarks-setup { max-width: 320px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.bookmarks-setup p { margin: 0; }
+.bookmarks-setup-buttons { display: flex; gap: 6px; justify-content: flex-end; }

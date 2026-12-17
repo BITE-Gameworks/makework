@@ -12,10 +12,11 @@ export const aiKinds: { id: AiKind; label: string; hint: string }[] = [
   { id: "image", label: "Image generation", hint: "Making and changing pictures in paint channels, and image bots." },
 ];
 
-export type AiRole = "fast" | "smart" | "code" | "embed" | "vision" | "image";
+export type AiRole = "small" | "fast" | "smart" | "code" | "embed" | "vision" | "image";
 export const aiRoles: { id: AiRole; label: string; hint: string; kind: AiKind }[] = [
   { id: "smart", label: "Smart", hint: "Agents and anything that needs the best answer.", kind: "text" },
-  { id: "fast", label: "Fast", hint: "Short jobs like tags and summaries.", kind: "text" },
+  { id: "fast", label: "Fast", hint: "Short jobs like summaries.", kind: "text" },
+  { id: "small", label: "Small", hint: "Tiny jobs like tagging: a small model with a short context, else the Fast one.", kind: "text" },
   { id: "code", label: "Code", hint: "Suggestions while typing code.", kind: "text" },
   { id: "vision", label: "Pictures", hint: "Looking at pictures, when the smart model can't.", kind: "text" },
   { id: "embed", label: "Embeddings", hint: "Meaning-based search (an embedding model).", kind: "text" },

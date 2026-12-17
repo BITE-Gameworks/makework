@@ -21,6 +21,14 @@ describe("command approval", () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it("asks on every run after a one-time approval", async () => {
+    const ask = vi.fn(async () => "once" as const);
+    const approval = createCommandApproval({ file: file(), ask });
+    await approval.require(["terminal", "ls"], question);
+    await approval.require(["terminal", "ls"], question);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses when cancelled and asks again next time", async () => {
     const ask = vi.fn(async () => false);
     const approval = createCommandApproval({ file: file(), ask });

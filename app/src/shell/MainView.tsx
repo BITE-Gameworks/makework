@@ -6,8 +6,8 @@ import { channelType, loaderFor } from "../core/channelTypes";
 import { isPopout } from "../core/popout";
 import { channelTypeOf, findChannel, workspaces, type Channel } from "../core/workspaces";
 import ChannelDetails from "./ChannelDetails";
-import { bootStatus, narrow, setSidePanel } from "../core/ui";
-import { SwitcherList } from "./QuickSwitcher";
+import { bootStatus, setSidePanel } from "../core/ui";
+import NewTab from "./NewTab";
 import LoadingView, { loadingNote } from "./LoadingView";
 import OverviewView from "../overview/OverviewView";
 import ConsoleView from "./ConsoleView";
@@ -131,10 +131,7 @@ function EmptyState() {
   if (isPopout()) return <NothingToShow what="This channel" />;
   return (
     <Show when={workspaces.order.length > 0} fallback={<StartPage />}>
-      <div class="home-page mw-fade-in">
-        <h2>Where to?</h2>
-        <SwitcherList focusOnShow={!narrow()} />
-      </div>
+      <NewTab />
     </Show>
   );
 }

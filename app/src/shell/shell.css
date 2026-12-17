@@ -78,8 +78,12 @@ button:disabled {
   scrollbar-width: none;
 }
 
+:root[data-workspace-bar="floating"][data-channel-bar="floating"] {
+  --mw-workspace-inset: calc(var(--mw-gap) * 1.4);
+}
+
 :root[data-workspace-bar="floating"] .workspace-bar {
-  margin: var(--mw-gap) 0 var(--mw-gap) var(--mw-gap);
+  margin: var(--mw-workspace-inset, var(--mw-gap)) 0 var(--mw-workspace-inset, var(--mw-gap)) var(--mw-gap);
   border-radius: var(--mw-radius);
   clip-path: var(--mw-clip);
   box-shadow: var(--mw-shadow-panel);
@@ -113,7 +117,9 @@ button:disabled {
   font-weight: 700;
   font-size: 1.05em;
   border: var(--mw-border-width) solid transparent;
-  transition: opacity var(--mw-duration) var(--mw-ease);
+  transition: opacity var(--mw-duration) var(--mw-ease), border-color var(--mw-quick) var(--mw-ease),
+    box-shadow var(--mw-quick) var(--mw-ease), background-color var(--mw-quick) var(--mw-ease);
+  animation: mw-fade-only var(--mw-quick) var(--mw-ease);
 }
 
 /* An uploaded server picture fills the button, inside its themed shape. */
@@ -297,7 +303,8 @@ button:disabled {
 }
 
 :root[data-channel-bar="floating"] .channel-bar {
-  margin: var(--mw-gap) 0 var(--mw-gap) var(--mw-gap);
+  margin: var(--mw-gap);
+  margin-inline: round(nearest, var(--mw-gap), var(--mw-device-pixel, 1px));
   border-radius: var(--mw-radius);
   clip-path: var(--mw-clip);
   box-shadow: var(--mw-shadow-panel);
@@ -433,7 +440,20 @@ button:disabled {
 .channel-list {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
   padding-bottom: calc(8px + var(--user-box-wide-height, 0px));
+}
+
+@supports (scrollbar-gutter: stable both-edges) {
+  .channel-list {
+    margin-inline: -3px;
+    margin-inline: round(nearest, -3px, var(--mw-device-pixel, 1px));
+    --mw-scrollbar: 6px;
+  }
+
+  .channel-list::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
 }
 
 .channel-section {
@@ -503,6 +523,7 @@ button:disabled {
 }
 
 .channel-row {
+  transition: background-color var(--mw-quick) var(--mw-ease);
   position: relative;
   display: flex;
   align-items: center;
@@ -646,6 +667,7 @@ button:disabled {
 }
 
 .channel-open .mw-icon {
+  transition: color var(--mw-quick) var(--mw-ease);
   margin-right: 6px;
 }
 
@@ -1008,8 +1030,20 @@ button:disabled {
   height: 100%;
 }
 
+/* A column, so a view takes the height its notices leave: with all of the height, it scrolled under them. */
 .channel-host {
+  display: flex;
+  flex-direction: column;
   overflow: auto;
+}
+
+.channel-host > * {
+  flex-shrink: 0;
+}
+
+.channel-host > :is(.plugin-mount, .sandbox-frame, .skeleton-view, .view) {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 /* Opacity only: a translate on a full-height view overflows its scroller for a moment. */
@@ -1027,7 +1061,7 @@ button:disabled {
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
-  background: var(--mw-bg-2);
+  background: var(--mw-dark);
   border-bottom: 1px solid var(--mw-border);
   font-size: 13px;
   position: sticky;
@@ -1112,6 +1146,8 @@ button:disabled {
 /* Settings */
 
 .settings-overlay {
+  display: flex;
+  flex-direction: column;
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -1132,21 +1168,17 @@ button:disabled {
 
 /* The solid background stays on the frame: the fade mask is on the scrolling part inside it. */
 .settings-scroll {
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 
-.settings-scroll:focus {
+.settings-overlay:focus {
   outline: none;
 }
 
-/* Stays in view however the page scrolls (a narrow window scrolls it sideways too), so Close is always reachable. */
 .settings-header {
-  position: sticky;
-  top: 0;
-  left: 0;
-  z-index: 2;
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--mw-margin);
@@ -1205,6 +1237,10 @@ button:disabled {
 .window-controls button.close:hover {
   background: var(--mw-warning);
   color: var(--mw-accent-text);
+}
+
+.settings-overlay > .settings-tabs {
+  flex: none;
 }
 
 .settings-tabs {

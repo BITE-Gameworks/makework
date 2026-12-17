@@ -62,8 +62,21 @@ async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<E
   return choice === "workspace" ? shared : [...shared, ...await own()];
 }
 
+// The roles a role's work goes to when it has no model of its own.
+function fallbackRoles(role: AiRole): AiRole[] {
+  if (role === "embed" || role === "image") return [];
+  return role === "small" ? ["fast", "smart"] : ["smart"];
+}
+
+// Whether a role has a model of its own, not one it falls back to.
+export async function aiRoleSet(role: AiRole, workspaceId?: string): Promise<boolean> {
+  const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
+  const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};
+  return !!(own[role]?.trim() || shared[role]?.trim());
+}
+
 async function roleModel(role: AiRole | undefined, workspaceId?: string): Promise<string> {
-  const wanted = role ? [role, ...(role === "embed" || role === "image" ? [] : ["smart" as const])] : ["smart" as const];
+  const wanted = role ? [role, ...fallbackRoles(role)] : ["smart" as const];
   const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
   const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};
   for (const r of wanted) {

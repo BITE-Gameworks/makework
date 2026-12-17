@@ -17,7 +17,7 @@ peer to peer. Optional **nodes** (always-on headless members) keep files and ser
 | [ai.md](ai.md) | AI: the shared provider, AI settings, nodes that offer AI and the AI Node |
 | [nodes.md](nodes.md) | Running a node |
 | [desktop.md](desktop.md) | The desktop app, browsers and operating systems |
-| [testing.md](testing.md) | Unit tests, the mesh test, playtests |
+| [testing.md](testing.md) | Unit tests, the mesh test, playtests, performance reports |
 | [decisions.md](decisions.md) | Design decisions and their reasons ("ADR nnnn" in code comments) |
 | [glossary.md](glossary.md) | The project's own terms |
 

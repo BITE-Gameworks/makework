@@ -6,7 +6,7 @@ import { basename, join, relative } from "node:path";
 import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
 import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
-import { cacheBytes, detectHardware, fitOf, type Fit, type Hardware, memoryNeed } from "./hardware";
+import { cacheBytes, detectHardware, fitOf, graphicsMemory, type Fit, type Hardware, memoryNeed } from "./hardware";
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
 import { modelFolders, moveToModelFolders } from "./layout";
@@ -276,6 +276,13 @@ export class AiNodeService {
     const running = [...this.runs.values()].reduce((sum, r) =>
       sum + memoryNeed(r.settings.size, r.settings.info ? cacheBytes(this.hardware, r.settings.info, r.settings.context) : 0), 0);
     return { ...this.hardware, aiMemory: Math.max(0, budget - running) };
+  }
+
+  // The hardware to start a model with: the budget, but never more than the card has free now (other programs use it too).
+  private launching(): Hardware {
+    const planned = this.planned();
+    if (planned.aiMemory === undefined) return planned;
+    return { ...planned, aiMemory: Math.min(planned.aiMemory, graphicsMemory(this.hardware)) };
   }
 
   // A request went to `id` now.
@@ -706,7 +713,7 @@ export class AiNodeService {
     const run = new LlamaRun(binary, {
       id, files: model.files.map((f) => join(modelsDir, f)), mmproj: model.mmproj ? join(modelsDir, model.mmproj) : null,
       context: model.context, embeddings: model.embeddings, sampling: samplingFor([model.sampling, model.info?.sampling], model.repo, model.info?.name), info: model.info, size: model.size,
-    }, this.planned(), await freePort(), () => {});
+    }, this.launching(), await freePort(), () => {});
     this.runs.set(id, run);
   }
 

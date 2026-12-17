@@ -387,6 +387,7 @@ function ChannelRow(props: {
   let label!: HTMLSpanElement;
   let lastLeft: number | undefined;
   let pressedLeft: number | undefined;
+  let slide: Animation | undefined;
   createEffect(on(hasLine, () => {
     const from = pressedLeft ?? lastLeft;
     pressedLeft = undefined;
@@ -394,7 +395,8 @@ function ChannelRow(props: {
     const to = label.offsetLeft + (label.offsetParent?.getBoundingClientRect().left ?? 0);
     lastLeft = to;
     if (from === undefined || Math.abs(from - to) < 1 || motionMs() === 0) return;
-    label.animate([{ transform: `translateX(${from - to}px)` }, { transform: "none" }],
+    slide?.cancel();
+    slide = label.animate([{ transform: `translateX(${from - to}px)` }, { transform: "none" }],
       { duration: motionMs() * 1.5, easing: "cubic-bezier(0.2, 0, 0, 1)" });
   }, { defer: true }));
 

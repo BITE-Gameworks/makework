@@ -1,5 +1,6 @@
 // One repository of a version control channel: the main one, or one of its submodules (`sub`, chosen in GitView).
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { openChannel } from "../../../core/navigation";
 import Skeleton from "../../../ui/Skeleton";
 import { userMessage } from "../../../api/client";
@@ -30,6 +31,7 @@ import Branches from "./Branches";
 import Changes from "./Changes";
 import CommitAside, { type Pane } from "./CommitAside";
 import CommitList, { type CommitLabel } from "./CommitList";
+import Docs from "./Docs";
 import Files from "./Files";
 import { stashMessage, type ActionMessage } from "./actions";
 import { appAccessPage, describeRefusal, whyRefused, whyWriteRefused } from "./githubAccess";
@@ -72,9 +74,10 @@ function repoOptions(repos: Repo[]): SelectOption<string>[] {
 }
 
 // Tabs for a channel with a working copy on this device; without one only History exists.
-type Tab = "history" | "changes" | "branches" | "files";
+type Tab = "history" | "docs" | "changes" | "branches" | "files";
 const tabs: { id: Tab; label: string }[] = [
   { id: "history", label: "History" },
+  { id: "docs", label: "Docs" },
   { id: "changes", label: "Changes" },
   { id: "branches", label: "Branches" },
   { id: "files", label: "Files" },
@@ -722,7 +725,7 @@ export default function RepoView(props: {
           confirmLabel="Remove" onConfirm={remove} onCancel={() => setRemoving(false)} />
       </div>
       {/* The token box carries the failed update's reason itself, so only one box opens there. */}
-      <Collapse open={!!error() && !needsToken()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={!needsToken() ? error() : ""} onDismiss={() => setError("")} />
       <Collapse open={!!note()}><p class="hint git-note">{note()}</p></Collapse>
       <Collapse open={gone() && !!repo() && !changing()}>
         <p class="hint git-note">
@@ -801,6 +804,9 @@ export default function RepoView(props: {
         <Match when={local() && tab() === "branches"}>
           <Branches folder={folder()!} defaultBranch={repo()!.defaultBranch} onChanged={changed}
             onAuth={(e, retry) => void askSignIn(e, retry)} />
+        </Match>
+        <Match when={local() && tab() === "docs"}>
+          <Docs folder={folder()!} />
         </Match>
         <Match when={local() && tab() === "files"}>
           <Files folder={folder()!} onCommit={(sha) => { setShowCommit(sha); setTab("history"); }} openSubmodule={openSubmodule} />
@@ -1097,7 +1103,8 @@ function History(props: {
           </button>
           <For each={ordered()} fallback={
             <div class="view-note">
-              <p>{props.repo.provider === "local" ? "This history hasn't been imported yet." : `Nothing from ${props.repo.host} here yet.`}</p>
+              <p>Import branches to browse commits and changes with your workspace.</p>
+              <Show when={props.onClone && !props.copy}><p>Clone to this computer to edit files, commit and push.</p></Show>
               <button class="mw-button mw-box" disabled={!ctx.can("edit_content")} onClick={() => props.onUpdate()}><Icon name="refresh" /> Import branches</button>
             </div>
           }>

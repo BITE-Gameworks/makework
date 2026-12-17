@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     ipcRenderer.on("app:update-progress", listener);
     return () => ipcRenderer.off("app:update-progress", listener);
   },
+  tray: {
+    setStatus: (status) => ipcRenderer.send("tray:status", status),
+    onAction: (handler) => {
+      const listener = (_event, action) => handler(action);
+      ipcRenderer.on("tray:action", listener);
+      return () => ipcRenderer.off("tray:action", listener);
+    },
+  },
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
@@ -194,6 +202,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     workingDiff: (folder, file) => ipcRenderer.invoke("git:working-diff", folder, file),
     show: (folder, sha) => ipcRenderer.invoke("git:show", folder, sha),
     files: (folder, rev) => ipcRenderer.invoke("git:files", folder, rev),
+    fileBytes: (folder, rev, file) => ipcRenderer.invoke("git:file-bytes", folder, rev, file),
+    fileText: (folder, rev, file) => ipcRenderer.invoke("git:file-text", folder, rev, file),
     blame: (folder, rev, file) => ipcRenderer.invoke("git:blame", folder, rev, file),
     branchList: (folder) => ipcRenderer.invoke("git:branch-list", folder),
     graph: (folder, options) => ipcRenderer.invoke("git:graph", folder, options),

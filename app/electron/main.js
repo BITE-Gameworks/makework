@@ -2,7 +2,7 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, statSync, constants as fsConstants } from "node:fs";
+import { createReadStream, readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -24,7 +24,7 @@ import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -58,14 +58,38 @@ const appOrigin = devUrl ? new URL(devUrl).origin : "app://makework";
 // mirrored to <userData>/logs/main.log, rotated at 2 MB. MAKEWORK_LOG=1 turns it on for a dev run too.
 const logFile = path.join(app.getPath("userData"), "logs", "main.log");
 const logging = installed || process.env.MAKEWORK_LOG === "1";
+// Lines are collected and written together a moment later, off the main process's way; quitting writes the rest.
+const logFlushMs = 1000;
+let logLines = [];
+let logTimer = null;
+let logFolderMade = false;
 function logLine(...parts) {
   if (!logging) return;
-  const line = `${new Date().toISOString()} ${parts.map((p) => (typeof p === "string" ? p : String(p))).join(" ")}\n`;
+  logLines.push(`${new Date().toISOString()} ${parts.map((p) => (typeof p === "string" ? p : String(p))).join(" ")}\n`);
+  logTimer ??= setTimeout(() => void flushLog(), logFlushMs);
+}
+async function flushLog() {
+  logTimer = null;
+  const text = logLines.join("");
+  logLines = [];
+  if (!text) return;
+  try {
+    if (!logFolderMade) await fs.mkdir(path.dirname(logFile), { recursive: true });
+    logFolderMade = true;
+    if (((await fs.stat(logFile).catch(() => null))?.size ?? 0) > 2 * 1024 * 1024) await fs.writeFile(logFile, "");
+    await fs.appendFile(logFile, text);
+  } catch { /* logging must never take the window down */ }
+}
+function flushLogNow() {
+  clearTimeout(logTimer);
+  logTimer = null;
+  const text = logLines.join("");
+  logLines = [];
+  if (!text) return;
   try {
     mkdirSync(path.dirname(logFile), { recursive: true });
-    if (statSync(logFile).size > 2 * 1024 * 1024) writeFileSync(logFile, "");
-    appendFileSync(logFile, line);
-  } catch { /* logging must never take the window down */ }
+    appendFileSync(logFile, text);
+  } catch { /* as above */ }
 }
 // A crashed page can't say so itself: the next start offers to report it (core/crashReports.ts).
 const lastCrashFile = path.join(app.getPath("userData"), "last-crash.json");
@@ -78,6 +102,7 @@ if (logging) {
   process.on("uncaughtException", (e) => logLine("[main] uncaught:", e?.stack ?? e));
   process.on("unhandledRejection", (e) => logLine("[main] rejection:", e?.stack ?? e));
   logLine(`[main] started ${app.getVersion()} (${app.getPath("userData")})`);
+  process.on("exit", flushLogNow);
 }
 
 // Served from a custom scheme instead of file:// so the app has a real, secure origin.
@@ -191,15 +216,24 @@ const windowStatePath = () => path.join(app.getPath("userData"), "window-state.j
 function savedWindowState() {
   try {
     const state = JSON.parse(readFileSync(windowStatePath(), "utf8"));
-    const { x, y, width, height } = state.bounds ?? {};
-    if (![width, height].every(Number.isFinite)) return null;
-    // A place on a screen that is gone (unplugged monitor) is dropped; the size is kept.
-    const onScreen = Number.isFinite(x) && Number.isFinite(y) && screen.getAllDisplays().some(({ workArea: a }) =>
-      x < a.x + a.width - 100 && x + width > a.x + 100 && y >= a.y - 10 && y < a.y + a.height - 100);
-    return { bounds: onScreen ? { x, y, width, height } : { width, height }, maximized: state.maximized === true };
+    const bounds = boundsOnScreen(state.bounds);
+    return bounds && { bounds, maximized: state.maximized === true };
   } catch {
     return null;
   }
+}
+
+// Saved bounds as they fit the screens now. A place on a screen that is gone (unplugged monitor) is dropped and the
+// size is kept, within the primary screen's edges.
+function boundsOnScreen(saved) {
+  const { x, y } = saved ?? {};
+  let { width, height } = saved ?? {};
+  if (![width, height].every(Number.isFinite)) return null;
+  const onScreen = Number.isFinite(x) && Number.isFinite(y) && screen.getAllDisplays().some(({ workArea: a }) =>
+    x < a.x + a.width - 100 && x + width > a.x + 100 && y >= a.y - 10 && y < a.y + a.height - 100);
+  if (onScreen) return { x, y, width, height };
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  return { width: Math.min(width, area.width), height: Math.min(height, area.height) };
 }
 
 function rememberWindowState(win) {
@@ -280,7 +314,11 @@ function secureWindow(win) {
     if (isQuitting()) return;
     const now = Date.now();
     while (crashes.length > 0 && now - crashes[0] > crashReloadWindowMs) crashes.shift();
-    if (crashes.length >= crashReloads) return logLine("[renderer gone] not reloaded: crashed too often");
+    if (crashes.length >= crashReloads) {
+      logLine("[renderer gone] not reloaded: crashed too often");
+      void offerCrashRecovery(win, crashes);
+      return;
+    }
     crashes.push(now);
     setTimeout(() => !win.isDestroyed() && win.webContents.reload(), 1000);
   });
@@ -321,6 +359,29 @@ function secureWindow(win) {
   win.on("unmaximize", sendMaximized);
 }
 
+// After too many crashes in a row the page stays gone: the user decides to try again, read the logs or quit.
+async function offerCrashRecovery(win, crashes) {
+  for (;;) {
+    if (win.isDestroyed()) return;
+    const { response } = await dialog.showMessageBox(win, {
+      type: "error", title: "MakeWork", noLink: true, buttons: ["Reload", "Open logs", "Quit"], defaultId: 0, cancelId: 2,
+      message: "MakeWork keeps crashing",
+      detail: "The window crashed several times in a few minutes. Reload to try again, or open the logs to see what happened.",
+    });
+    if (response === 1) {
+      flushLogNow();
+      void openPath(path.dirname(logFile));
+      continue;
+    }
+    if (response === 2) return app.quit();
+    crashes.length = 0;
+    if (!win.isDestroyed()) win.webContents.reload();
+    return;
+  }
+}
+
+let popoutsRestored = false;
+
 function createWindow() {
   // Large by default, but never past the screen's edges (Linux doesn't keep it on screen for us).
   const area = screen.getPrimaryDisplay().workAreaSize;
@@ -355,15 +416,23 @@ function createWindow() {
   win.once("ready-to-show", () => {
     if (!startedHidden()) showWindow(win);
     rememberWindowState(win);
+    if (!popoutsRestored && !startedHidden()) {
+      popoutsRestored = true;
+      void restorePopouts();
+    }
   });
   hideOnClose(win);
+  // View windows left open would otherwise keep the app running without its main window.
+  win.on("closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
 
   void win.loadURL(devUrl ?? "app://makework/");
 }
 
 // A view window: one tab on its own, frameless like the main window since the user arranges it themselves. It
-// shares the session, so the account and the content are right there. Its place is not remembered (view windows
-// don't come back after a restart) and it is closed, not hidden.
+// shares the session, so the account and the content are right there. It is closed, not hidden. Open view windows,
+// with their place and size, are kept in <userData>/view-windows.json and come back with the main window.
 const popoutKey = (place) =>
   JSON.stringify({ w: place?.workspaceId ?? "", c: place?.channelId ?? null, p: place?.peer ?? null, t: place?.target ?? null });
 
@@ -423,13 +492,56 @@ function placedWindow(at, { width: wide, height: tall, minWidth, minHeight, webv
   return win;
 }
 
-function createPopoutWindow(place, at) {
+function createPopoutWindow(place, at, saved) {
   const win = placedWindow(at, { width: 1100, height: 750, minWidth: 420, minHeight: 320, webviewTag: true });
+  const bounds = boundsOnScreen(saved?.bounds);
+  if (bounds) win.setBounds(bounds);
+  if (saved?.maximized) win.once("ready-to-show", () => win.maximize());
   popouts.set(win, place ?? null);
-  win.on("closed", () => popouts.delete(win));
+  win.on("closed", () => {
+    popouts.delete(win);
+    savePopoutsLater();
+  });
+  for (const change of ["resize", "move", "maximize", "unmaximize"]) win.on(change, savePopoutsLater);
   void win.loadURL(popoutUrl(place));
   logLine("[popout] opened", popoutKey(place));
+  savePopoutsLater();
   return win;
+}
+
+const popoutsPath = () => path.join(app.getPath("userData"), "view-windows.json");
+let popoutsTimer = null;
+// Not while quitting: the windows closing then are the ones to bring back.
+function savePopoutsLater() {
+  if (isQuitting()) return;
+  clearTimeout(popoutsTimer);
+  popoutsTimer = setTimeout(savePopouts, 500);
+}
+function savePopouts() {
+  if (isQuitting()) return;
+  const list = [...popouts].filter(([win]) => !win.isDestroyed()).map(([win, place]) => ({
+    place, bounds: win.getNormalBounds(), maximized: win.isMaximized(),
+  }));
+  void fs.writeFile(popoutsPath(), JSON.stringify(list)).catch((e) => console.warn("View windows not saved:", e));
+}
+
+// One at a time after the main window has shown, so a start with many of them isn't slowed all at once.
+async function restorePopouts() {
+  let list;
+  try {
+    list = JSON.parse(await fs.readFile(popoutsPath(), "utf8"));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(list)) return;
+  for (const saved of list) {
+    if (!saved?.place?.workspaceId || findPopout(saved.place)) continue;
+    const win = createPopoutWindow(saved.place, undefined, saved);
+    await new Promise((resolve) => {
+      win.once("ready-to-show", resolve);
+      win.once("closed", resolve);
+    });
+  }
 }
 
 // A terminal window: one code channel terminal popped out of its panel. Its page opens no workspace; it takes the
@@ -647,23 +759,27 @@ ipcMain.handle("app:update", (event, version) => {
     const kind = await installKind;
     if (!kind) throw new Error("This copy of MakeWork updates from the download page.");
     if (version !== await latestVersion()) throw new Error("The download page offers another version now. Try again.");
+    const send = (value) => !event.sender.isDestroyed() && event.sender.send("app:update-progress", value);
     const file = await appUpdate.download({
       version, name: appUpdate.assetName(kind, version), fetch: net.fetch,
-      onProgress: (value) => !event.sender.isDestroyed() && event.sender.send("app:update-progress", value),
+      onProgress: (value) => send({ ...value, stage: "downloading" }),
     });
+    if (!(await confirmQuit())) return;
+    send({ done: 1, total: 1, stage: "installing" });
     const next = await appUpdate.install(kind, file);
+    send({ done: 1, total: 1, stage: "restarting" });
     if (next.onQuit) app.once("will-quit", next.onQuit);
     if (next.relaunch) relaunch(app, process.argv.slice(1));
     app.quit();
-  })().catch((e) => {
-    updating = null;
-    throw e;
+  })().finally(() => {
+    if (!isQuitting()) updating = null;
   });
   return updating;
 });
 // Quits as usual and starts again, deciding afresh whether to run through XWayland. Under dev.js, which restarts it
 // on exit code 76.
-ipcMain.handle("app:restart", () => {
+ipcMain.handle("app:restart", async () => {
+  if (!(await confirmQuit())) return;
   if (devUrl) {
     app.once("will-quit", (event) => {
       event.preventDefault();
@@ -1223,7 +1339,7 @@ function signedInGit(account, ...folders) {
 function gitAs(account, chosen) {
   return gitOps.withCredentials(gitRunner, (host) => {
     const name = gitOps.credentialName(host, chosen);
-    return account && name ? readSecret(`${account}:${name}`) : null;
+    return account && name ? currentToken(`${account}:${name}`) : null;
   });
 }
 // A picked repository's submodules. The ones checked out become folders the page may ask about too: main finds them
@@ -1326,6 +1442,8 @@ gitRead("git:status", async (cwd) => ({ ...(await gitOps.repoState(gitRunner, cw
 gitRead("git:working-diff", (cwd, file) => gitOps.workingDiff(gitRunner, cwd, file));
 gitRead("git:show", (cwd, sha) => gitOps.showCommit(gitRunner, cwd, sha));
 gitRead("git:files", (cwd, rev) => gitOps.listFiles(gitRunner, cwd, rev));
+gitRead("git:file-bytes", (cwd, rev, file) => gitOps.fileBytes(gitRunner, cwd, rev, file));
+gitRead("git:file-text", (cwd, rev, file) => gitOps.fileText(gitRunner, cwd, rev, file));
 gitRead("git:blame", (cwd, rev, file) => gitOps.blame(gitRunner, cwd, rev, file));
 gitRead("git:branch-list", (cwd) => gitOps.branches(gitRunner, cwd));
 gitRead("git:graph", (cwd, options) => gitOps.graph(gitRunner, cwd, { max: options?.max, skip: options?.skip }));
@@ -1355,6 +1473,41 @@ const githubForm = (url, body) => net.fetch(url, {
 }).then(async (res) => ({ status: res.status, body: await res.json().catch(() => ({})) }));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// GitHub App user tokens run out after eight hours; the refresh token that comes with them (six months, a new one with
+// each renewal) is kept beside the token as "<key>:renewal" and used when the token is about to run out, so a sign-in
+// lasts while the app is used at least every six months. Device flow tokens renew without the app's client secret.
+const renewalSuffix = ":renewal";
+const renewEarlyMs = 10 * 60_000;
+const renewing = new Map();
+
+async function keepGithubToken(key, clientId, answer) {
+  await writeSecret(key, answer.access_token);
+  const expiresIn = Number(answer.expires_in);
+  if (answer.refresh_token && expiresIn > 0) {
+    await writeSecret(key + renewalSuffix, JSON.stringify({ clientId, token: answer.access_token, refreshToken: answer.refresh_token, expiresAt: Date.now() + expiresIn * 1000 }));
+  } else await deleteSecret(key + renewalSuffix);
+}
+
+// The token kept for `key`, renewed first when it is a GitHub sign-in about to run out. A token pasted over it since
+// isn't the one the renewal belongs to, so it is left as it is.
+async function currentToken(key) {
+  const token = await readSecret(key);
+  const renewal = JSON.parse((await readSecret(key + renewalSuffix)) ?? "null");
+  if (!token || !renewal || renewal.token !== token || Date.now() < renewal.expiresAt - renewEarlyMs) return token;
+  // A refresh token works once, so renewals of one key wait for each other.
+  if (!renewing.has(key)) renewing.set(key, renewGithubToken(key, renewal).finally(() => renewing.delete(key)));
+  return renewing.get(key);
+}
+
+async function renewGithubToken(key, renewal) {
+  const { body } = await githubForm("https://github.com/login/oauth/access_token", {
+    client_id: renewal.clientId, grant_type: "refresh_token", refresh_token: renewal.refreshToken,
+  }).catch(() => ({ body: {} }));
+  if (!body.access_token) return readSecret(key);
+  await keepGithubToken(key, renewal.clientId, body);
+  return body.access_token;
+}
+
 async function pollDeviceFlow(clientId, code, key, flow) {
   let interval = Math.max(5, Number(code.interval) || 5);
   const deadline = Date.now() + (Number(code.expires_in) || 900) * 1000;
@@ -1370,7 +1523,7 @@ async function pollDeviceFlow(clientId, code, key, flow) {
       continue; // Offline for a moment: ask again at the next interval.
     }
     if (answer.access_token) {
-      await writeSecret(key, answer.access_token);
+      await keepGithubToken(key, clientId, answer);
       const user = await net.fetch("https://api.github.com/user", {
         headers: { Authorization: `Bearer ${answer.access_token}`, Accept: "application/vnd.github+json", "User-Agent": "MakeWork" },
       }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -1568,9 +1721,15 @@ let ptyModule;
 const loadPty = () => (ptyModule ??= import("@lydell/node-pty").then((m) => m.default ?? m, (e) => { console.warn("No terminals:", e.message); return null; }));
 const commandApproval = createCommandApproval({
   file: path.join(app.getPath("userData"), "approved-commands.json"),
-  ask: ({ event, message, detail, confirm }) => dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-    type: "warning", buttons: [confirm, "Cancel"], defaultId: 1, cancelId: 1, noLink: true, message, detail,
-  }).then(({ response }) => response === 0),
+  ask: async ({ event, message, detail, confirm, remember }) => {
+    const buttons = remember ? [`${confirm} once`, remember, "Cancel"] : [confirm, "Cancel"];
+    const cancelId = buttons.length - 1;
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+      type: "warning", buttons, defaultId: cancelId, cancelId, noLink: true, message, detail,
+    });
+    if (remember && response === 0) return "once";
+    return response === cancelId - 1;
+  },
 });
 const approvalFor = (event) => ({ require: (what, question) => commandApproval.require(what, { ...question, event }) });
 const codeTools = createCodeTools({
@@ -1598,16 +1757,21 @@ ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
 ipcMain.on("lsp:stop", (_event, id) => codeTools.stopServer(id));
-// `workspaceName`: a workspace console, in the workspace's readable folder instead of a channel's run folder.
-ipcMain.handle("term:start", async (event, options) => {
-  const { workspaceId, channelId, command, shell, workspaceName } = options ?? {};
-  const run = typeof command === "string" && command.trim();
-  const inWorkspace = typeof workspaceName === "string";
-  await approvalFor(event).require(["terminal", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run || null], run
-    ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}`, confirm: "Run" }
+function approveTerminal(event, { workspaceId, channelId, command, shell }, inWorkspace) {
+  const run = typeof command === "string" && command.trim() ? command : null;
+  const scope = inWorkspace ? "workspace" : "channel";
+  const remember = `Always allow in this ${scope}`;
+  return approvalFor(event).require(["terminal-v2", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run], run
+    ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}\n\nAlways allow applies even if another member changes the files this command runs.`, confirm: "Run", remember }
     : inWorkspace
-      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open" }
-      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open" });
+      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open", remember }
+      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open", remember });
+}
+
+ipcMain.handle("term:start", async (event, options) => {
+  const { workspaceId, workspaceName } = options;
+  const inWorkspace = typeof workspaceName === "string";
+  await approveTerminal(event, options, inWorkspace);
   let folder;
   if (inWorkspace) {
     folder = await mirrorBase(workspaceId, workspaceName);
@@ -1620,7 +1784,8 @@ ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));
 ipcMain.on("term:kill", (_event, id) => codeTools.killTerminal(id));
-ipcMain.handle("term:restart", (_event, id) => codeTools.restartTerminal(Number(id)));
+ipcMain.handle("term:restart", (event, id) => codeTools.restartTerminal(Number(id),
+  (options) => approveTerminal(event, options, !!options.folder)));
 // Closing a terminal for good also closes its window, if it has one.
 ipcMain.on("term:close", (_event, id) => {
   codeTools.closeTerminal(Number(id));
@@ -1778,10 +1943,16 @@ const writeSecret = async (key, value) => {
 ipcMain.handle("secret:available", () => safeStorage.isEncryptionAvailable());
 ipcMain.handle("secret:get", (_event, key) => readSecret(key));
 ipcMain.handle("secret:set", (_event, key, value) => writeSecret(key, value));
-ipcMain.handle("secret:delete", async (_event, key) => {
+const deleteSecret = async (key) => {
   const secrets = await readSecrets();
+  if (!(key in secrets)) return;
   delete secrets[key];
   await fs.writeFile(secretsFile(), JSON.stringify(secrets), { mode: 0o600 });
+};
+// Signing out of GitHub forgets the renewal with the token.
+ipcMain.handle("secret:delete", async (_event, key) => {
+  await deleteSecret(key);
+  await deleteSecret(key + renewalSuffix);
 });
 
 function inside(dir, segments) {
@@ -2081,6 +2252,7 @@ app.on("second-instance", (_event, argv) => {
   if (link) receiveLink(link);
   const win = mainWindowOf();
   if (win) showWindow(win);
+  else if (app.isReady()) createWindow();
 });
 
 // makework:// links opened anywhere on the system come to this app: on Windows and Linux in the command line of a

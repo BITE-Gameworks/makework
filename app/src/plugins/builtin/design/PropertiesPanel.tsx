@@ -166,6 +166,15 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
         <ComponentList editor={ed} place={props.place} />
       </>}>
         <fieldset class="design-fieldset" disabled={!ed.canEdit()}>
+          <nav class="design-jumps" aria-label="Jump to property">
+            <For each={["Geometry", "Appearance", "Effects", "Export"]}>{(title) =>
+              <button class="mw-button" onClick={(e) => {
+                const section = e.currentTarget.closest(".design-properties")?.querySelector('[data-section="' + title + '"]');
+                section?.querySelector<HTMLButtonElement>('[aria-expanded="false"].design-disclosure')?.click();
+                section?.scrollIntoView({ block: "nearest" });
+              }}>{title}</button>}
+            </For>
+          </nav>
           <div class="design-align-row">
             <For each={alignButtons}>
               {([how, title]) => (
@@ -183,7 +192,8 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
             <button class="icon-button" title="Flip vertical (Shift+V)" aria-label="Flip vertical" onClick={() => flip(ed, "y")}><Icon name="flip-v" /></button>
           </div>
 
-          <Section title={nodes().length === 1 ? first()!.name : `${nodes().length} layers`}>
+          <Section collapsible title="Geometry">
+            <strong>{nodes().length === 1 ? first()!.name : nodes().length + " layers"}</strong>
             <div class="design-grid">
               <NumberField label="X" title="X, from the left of its frame" value={common((n) => n.x)} {...numberProps("Move", (_, v) => ({ x: v }))} />
               <NumberField label="Y" title="Y, from the top of its frame" value={common((n) => n.y)} {...numberProps("Move", (_, v) => ({ y: v }))} />
@@ -249,7 +259,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           <RigSection editor={ed} view={props.rigView} />
 
           <Show when={nodes().every((n) => ed.node(n.parentId)?.kind === "frame" && !ed.node(n.parentId)!.props.variantSet)}>
-            <Section title="Constraints">
+            <Section collapsible title="Constraints">
               <div class="design-grid">
                 <Select<HConstraint> label="Horizontal constraint" placeholder="Mixed" value={common((n) => n.props.constraints.h)}
                   options={hConstraints} onChange={(h) => setProps(ed, "Constraints of", (n) => ({ constraints: { ...n.props.constraints, h } }), "design-frame")} />
@@ -261,7 +271,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
 
           <Show when={nodes().every((n) => n.kind === "svg" && n.props.tint) && first()?.props.tint}>
             {(tint) => (
-              <Section title="Color">
+              <Section collapsible title="Color">
                 <div class="design-paint">
                   <PaintColor editor={ed} color={tint().color} colorRef={tint().ref} opacity={tint().opacity}
                     onPreview={(color, opacity) => ed.preview(propsChanges(ed, (n) => (n.props.tint ? { tint: { ...n.props.tint, color, opacity } } : null)))}
@@ -273,7 +283,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
             )}
           </Show>
 
-          <Section title="Layer">
+          <Section collapsible title="Appearance">
             <div class="design-grid">
               <NumberField label={<Icon name="design-opacity" size={12} />} title="Opacity" value={common((n) => n.props.opacity)}
                 scale={100} decimals={0} min={0} max={1} suffix="%" {...propsField("Opacity of", (_, v) => ({ opacity: v }))} />
@@ -281,7 +291,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           </Section>
 
           <Show when={any("text")}>
-            <Section title="Text">
+            <Section collapsible title="Text">
               <textarea class="design-field-input design-text-input" aria-label="Text" rows={3} spellcheck={false}
                 placeholder={common((n) => n.props.text) === null ? "Mixed" : ""}
                 value={common((n) => (n.kind === "text" ? n.props.text : null)) ?? ""}
@@ -354,7 +364,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           </Show>
 
           <Show when={!any("line", "group")}>
-            <Section title="Fill" actions={
+            <Section collapsible title="Fill" actions={
               <button class="icon-button" title="Add fill" aria-label="Add fill"
                 onClick={() => setPaints("fills", [solid(paintList("fills").length ? "#000000" : "#d9d9d9", paintList("fills").length ? 0.2 : 1), ...paintList("fills")], "Add fill")}>
                 <Icon name="add" />
@@ -365,7 +375,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           </Show>
 
           <Show when={!any("group")}>
-          <Section title="Stroke" actions={
+          <Section collapsible title="Stroke" actions={
             <button class="icon-button" title="Add stroke" aria-label="Add stroke"
               onClick={() => setPaints("strokes", [...paintList("strokes"), stroke(ed.inkIn(first()!.parentId), any("line", "text", "path") ? "center" : "inside")], "Add stroke")}>
               <Icon name="add" />
@@ -404,7 +414,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           </Section>
           </Show>
 
-          <Section title="Effects" actions={
+          <Section collapsible title="Effects" actions={
             <button class="icon-button" title="Add effect" aria-label="Add effect"
               onClick={() => setEffects([...effectList(), effect("drop-shadow")], "Add effect")}>
               <Icon name="add" />
@@ -462,7 +472,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           <AnimationSection editor={ed} />
         </fieldset>
 
-        <Section title="Export" actions={
+        <Section collapsible title="Export" actions={
           <button class="icon-button" title="Add export" aria-label="Add export" disabled={!ed.canEdit()}
             onClick={() => setExports([...exportList(), nextExport(exportList())], "Add export")}>
             <Icon name="add" />

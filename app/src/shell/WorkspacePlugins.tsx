@@ -146,7 +146,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
                       <Show when={newerOnDevice(row)}>
                         {(record) => (
                           <button class="mw-button mw-box" disabled={!!busy()} onClick={() => void update(row)}>
-                            {busy() === id ? "Updating..." : `Update to ${record().plugin.manifest.version}`}
+                            {busy() === id ? "Updating..." : `Update to version ${record().plugin.manifest.version}`}
                           </button>
                         )}
                       </Show>
@@ -159,10 +159,8 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
                       <Show when={status() !== "removed"}>
                         <button class="mw-button mw-box" disabled={!!busy()} onClick={() => setRemoveId(id)}>Remove</button>
                       </Show>
-                      <Show when={removeId() === id}>
-                        <ConfirmPrompt open question={`Remove ${declared?.name ?? id} from this workspace? Its channels, data and history will be kept.`}
-                          confirmLabel="Remove" onConfirm={() => void setState(id, "removed")} onCancel={() => setRemoveId("")} />
-                      </Show>
+                      <ConfirmPrompt open={removeId() === id} question={`Remove ${declared?.name ?? id} from this workspace? Its channels, data and history will be kept.`}
+                        confirmLabel="Remove" onConfirm={() => void setState(id, "removed")} onCancel={() => setRemoveId("")} />
                     </div>
                   </Show>
                 </li>

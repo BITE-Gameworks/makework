@@ -1,6 +1,6 @@
 {
   "name": "Explore MakeWork",
-  "description": "A guided tour with an example of every built-in plugin and a couple of bots.",
+  "description": "Launch Lighthouse with a live project dashboard, an editable website, a soundtrack and a team of example bots.",
   "welcome": "welcome",
   "categories": [
     {
@@ -21,6 +21,7 @@
     {
       "name": "Plan",
       "channels": [
+        { "name": "launch", "type": "dashboard", "file": "channels/launch.zip" },
         { "name": "roadmap", "type": "tasks", "file": "channels/roadmap.zip" },
         { "name": "budget", "type": "sheets", "file": "channels/budget.zip" },
         { "name": "flows", "type": "diagram", "file": "channels/flows.zip" }
@@ -33,6 +34,7 @@
         { "name": "website", "type": "design", "file": "channels/website.zip" },
         { "name": "mood-board", "type": "design", "file": "channels/mood-board.zip" },
         { "name": "lighthouses", "type": "objects", "file": "channels/lighthouses.zip" },
+        { "name": "soundtrack", "type": "sound", "file": "channels/soundtrack.zip" },
         { "name": "sprites", "type": "paint", "file": "channels/sprites.zip" },
         { "name": "shared-files", "type": "files", "file": "channels/shared-files.zip" }
       ]

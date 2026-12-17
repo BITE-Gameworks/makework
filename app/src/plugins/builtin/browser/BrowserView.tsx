@@ -191,10 +191,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
                   </Show>
                   <Show when={canManagePlugins()}>
                     <button class="mw-button mw-box" disabled={!!busy()} onClick={() => setRemoving(extension.extensionId)}>Remove</button>
-                    <Show when={removing() === extension.extensionId}>
-                      <ConfirmPrompt open question={`Remove ${extension.name} from this workspace? It will be disabled in every browser channel.`}
-                        confirmLabel="Remove" onConfirm={() => void remove(extension.extensionId)} onCancel={() => setRemoving("")} />
-                    </Show>
+                    <ConfirmPrompt open={removing() === extension.extensionId} question={`Remove ${extension.name} from this workspace? It will be disabled in every browser channel.`}
+                      confirmLabel="Remove" onConfirm={() => void remove(extension.extensionId)} onCancel={() => setRemoving("")} />
                   </Show>
                 </li>
               )}
@@ -1241,11 +1239,15 @@ export default function BrowserView(props: { context: ChannelContext }) {
             onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()} />
         </form>
         <div class="view-tools mw-box">
-          <Select class="browser-sync-mode" label="Sync mode" value={syncMode()} options={[
-            { value: "mirror", label: "Mirror one browser" },
-            { value: "individual", label: "Each member loads the page" },
-            { value: "together", label: "Watch together" },
-          ]} onChange={(mode) => chooseMode(mode as SyncMode)} />
+          <Show when={ctx.active()}>
+            <Select class="browser-sync-mode" label="Sync mode" value={syncMode()} options={[
+              { value: "mirror", label: "Mirror one browser", detail: "Everyone sees the host’s page" },
+              { value: "individual", label: "Each member loads the page", detail: "Share clicks and typing across copies" },
+              { value: "together", label: "Watch together", detail: "Sync playback, keep clicks local" },
+            ]} onChange={(mode) => chooseMode(mode as SyncMode)} />
+          </Show>
+        </div>
+        <div class="view-tools mw-box browser-actions">
           <Show when={syncMode() === "mirror" && canDrive() && !hosting()}>
             <button class="icon-button" title="Take control" aria-label="Take control" onClick={takeControl}><Icon name="take-control" /></button>
           </Show>
@@ -1264,10 +1266,18 @@ export default function BrowserView(props: { context: ChannelContext }) {
             <Icon name="star" />
           </button>
           <button class="icon-button" title="Send this page to another channel" aria-label="Send to" disabled={url() === blank} onClick={() => void sendPage()}>
-            <Icon name="send" />
+            <Icon name="share-to" />
           </button>
         </div>
       </header>
+      <div class="browser-sharing" role="status">
+        <Icon name="channel-browser" size={15} />
+        <strong>{syncMode() === "mirror" ? host() === null ? "Waiting for a host" : hosting() ? "Sharing your page" : `Viewing ${ctx.users.get(host()!).displayName}’s page`
+          : syncMode() === "together" ? "Shared playback" : "Shared input"}</strong>
+        <span>{syncMode() === "mirror" ? "Members see the host’s page. Editors can click and type on it."
+          : syncMode() === "together" ? "Playback stays in sync. Clicks stay on your device."
+          : "Each device loads its own copy. Clicks and typing are shared."}</span>
+      </div>
       <Show when={notes().length}>
         <div class="browser-notes mw-fade-in">
           <For each={notes()}>{(note) => <p class="warning">{note}</p>}</For>

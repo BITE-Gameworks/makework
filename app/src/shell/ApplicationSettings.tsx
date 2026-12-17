@@ -1,4 +1,4 @@
-import { For, Show, createResource } from "solid-js";
+import { For, Show, createResource, createSignal } from "solid-js";
 import { desktop, desktopError, type BackgroundSettings, type GpuChoice } from "../core/desktop";
 import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from "../core/power";
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
@@ -85,18 +85,24 @@ export default function ApplicationSettings() {
 }
 
 function DesktopSettings() {
-  const [settings, { mutate }] = createResource(() => desktop?.background?.get());
+  const [settings, { mutate, refetch }] = createResource(() => desktop?.background?.get());
+  const [saveError, setSaveError] = createSignal("");
   const change = async (changes: Partial<BackgroundSettings>) => {
     try {
       mutate(await desktop!.background!.set(changes));
+      setSaveError("");
     } catch (e) {
-      console.warn(desktopError(e).message);
+      setSaveError(desktopError(e).message);
+      void refetch();
     }
   };
   return (
     <>
       <h3>Desktop</h3>
-      <Show when={settings()} fallback={<p class="hint">Restart the app to finish updating it.</p>}>
+      <Show when={saveError()}>
+        <p class="auth-error" role="alert">{saveError()}</p>
+      </Show>
+      <Show when={settings()} fallback={<Show when={!settings.loading}><p class="hint">Restart the app to finish updating it.</p></Show>}>
         {(s) => (
           <>
             <label class="settings-check">

@@ -117,6 +117,7 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
             <Show when={ed.node(id)}>
               <div class="design-layer" data-layer={id} draggable={ed.canEdit() && renaming() !== id}
                 classList={{
+                  frame: n().kind === "frame", group: n().kind === "group", parent: ed.selected().some((child) => ed.node(child)?.parentId === id),
                   selected: ed.isSelected(id), hover: ed.isHovered(id), hidden: !n().props.visible,
                   locked: n().props.locked, component: n().props.main || n().props.instanceOf !== null,
                   "drop-above": drop()?.id === id && drop()!.where === "above",

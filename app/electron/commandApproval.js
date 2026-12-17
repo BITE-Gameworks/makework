@@ -27,7 +27,7 @@ async function readApproved(file) {
   }
 }
 
-// `ask(question)` resolves true when the user agreed.
+// Only an explicit persistent approval is saved.
 export function createCommandApproval({ file, ask }) {
   let loading = null;
   const approved = () => (loading ??= readApproved(file));
@@ -46,7 +46,9 @@ export function createCommandApproval({ file, ask }) {
     async require(what, question) {
       const key = createHash("sha256").update(JSON.stringify(what)).digest("hex");
       if ((await approved()).has(key)) return;
-      if (!(await ask(question))) throw new Error("Not run: you cancelled it.");
+      const answer = await ask(question);
+      if (answer === "once") return;
+      if (answer !== true) throw new Error("Not run: you cancelled it.");
       (await approved()).add(key);
       await save();
     },

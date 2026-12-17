@@ -26,6 +26,9 @@ function run(el: Element, keyframes: Keyframe[], duration: number, done: () => v
   };
   if (duration === 0) return end();
   el.animate(keyframes, { duration, easing: ease }).finished.then(end, end);
+  // An animation starts on the window's next frame, and a window the system doesn't draw (behind others, on another
+  // desktop, in the tray) gets none: the slide counts as over by its time anyway, so views waiting for it don't pile up.
+  setTimeout(end, duration + 100);
 }
 
 // Resolves once no view is sliding in or out, at once when none is. A view's first data waits for it

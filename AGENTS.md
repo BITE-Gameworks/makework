@@ -26,10 +26,63 @@ Other people and agents may be working in the same checkout at the same time. Ei
   (`npx vitest run tests/<area>`, only the affected files or folders). Don't run the full suite (`npm test`) except
   right before pushing. For builds, CSP and
   packaging changes also `npm run build:web`. Commands and setup: `docs/development.md`.
+- Before pushing, make sure the commit you push has a performance report: run `npm run test:perf` in `app/` on the
+  committed work (keep its window in front) unless `app/perf/` already has a report for that commit, then commit the
+  report files in a follow-up commit (a report names the commit it measured, so it can't be in that commit) and push
+  both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
+  "Performance reports".
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
-- Commit messages say what changed and why. Don't add generated files, local settings or build output.
+- Don't commit until told to: changes are reviewed first. When doing tasks, leave the work uncommitted and say so on the
+  task instead of naming a commit.
+- Commit messages say what changed and why. Don't add generated files (performance reports in `app/perf/` excepted), local settings or build output.
 - When a decision with real alternatives is made, add a section to `docs/decisions.md`. When behavior described in
   `docs/` changes, change the doc in the same commit.
+
+## Before releasing a version
+
+Before a new version is deployed (the version bump on `main`, `update_live_version`), go through what changed since the
+last version tag (`git log <tag>..`) and check that every new or changed feature is:
+
+1. in the changelog (`homepage/changelog/` in the hosting repository);
+2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/`;
+3. shown in the Explore MakeWork workspace where it can be: an example in its channels (`app/src/presets/explore/`,
+   rebuilt with `node scripts/make-explore-preset.mjs`).
+
+Report what is missing and fill the gaps before the release goes out, unless told otherwise.
+
+## Reuse before you build
+
+Views should look and behave like the rest of the app. Before adding a widget, panel layout, notice, shortcut list,
+export flow or other UI pattern, check this list and the views that already do something similar (paint, design and
+code are the reference views). Use what is there; if it is close but not quite right, extend it. When something you
+need lives inside one plugin, move it into shared code (`ui/`, `plugins/`) and use it from both, rather than copying it
+or writing a variant. Add new shared pieces to this list in the same commit.
+
+- **Layout of a channel with documents:** the code view's explorer and tabs (`code.css`, `code/TabClose`), a stage,
+  and design's side panels (`design.css`: `design-side`, `design-side-column`, `settings-tabs` tabs, `Section` from
+  `design/fields`). Panel widths: `canvas/panels.ts` with `ui/ResizeHandle`. Narrow screens: `ui/narrowPanes`.
+- **Messages over a view:** `ui/Notice` (stays until closed; `tone="info"` for non-errors). Not plain `view-error`
+  text, not auto-hiding banners. Toasts: `showToast` (via `core/clipboard`'s `copyText` for copying).
+- **Shortcuts:** a keymap from `core/keymap` (`createKeymap`, matched with `keymap.find`) and `plugins/ShortcutsButton`
+  in the view's bar. Never a hand-written shortcut list in a panel.
+- **Undo:** `ctx.history` entries and `ui/HistoryControls`.
+- **Stacked, reorderable steps** (effects, filters): `ui/StackList`, like paint's layers.
+- **Fields:** `design/fields` (`NumberField`, `Section`), `ui/Select`, `ui/Checkbox`, `ui/Switch`, `ui/ColorPicker`,
+  sliders filled with `ui/range` (`rangeFill`). Paint's `SliderField` for a slider with its number.
+- **Switching a channel's views** (table/calendar, tasks/issues): `ui/ModeSwitch` at the start of the view's bar.
+  **Sending to another channel:** the `share-to` icon, no label.
+- **Dialogs, menus, popovers:** `ui/Dialog`, `ui/ConfirmPrompt`, `ctx.openContextMenu`, `ui/Popover`, `ui/Tooltip`.
+- **Folding and loading:** `ui/Collapse`, `ui/Disclosure`, `ui/Skeleton`.
+- **Exports:** a download button in the view's bar for the common case (paint), detailed options in a section of the
+  side panel (design's `Export` section, `canvas/ExportSettings`), `ui/saveBlob` to save, `ExportProvider` to offer
+  exports to other channels.
+- **Showing a file:** the viewers in `viewers/` (`ImageViewer`, `MarkdownViewer`, `MediaViewer`), given a `FileContext`;
+  `viewers/fileTypes` (`mediaType`) for which one a file needs. `markdown/Markdown` to render markdown text, with
+  `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
+- **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
+  sought.
+- **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see
+  `paint/package.ts`).
 
 ## Code style
 

@@ -2,6 +2,7 @@
 // push would do. While the remote has commits this copy lacks, pushing is refused; they can be merged in when a dry
 // run finds no conflicts, or after resolving them (MergeResolver). Nothing here ever forces.
 import { For, Match, Show, Switch, createSignal, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import type { GitPushCheck } from "../../../core/desktop";
 import { Icon } from "../../../theme/icons";
@@ -94,7 +95,7 @@ export default function PushPanel(props: {
         <button class="icon-button" title="Close" aria-label="Close" onClick={props.onClose}><Icon name="close" /></button>
       </header>
       <Show when={busy()}><p class="view-note">{{ checking: "Fetching and checking...", pushing: "Pushing...", merging: "Merging..." }[busy()!]}</p></Show>
-      <Show when={error()}><p class="view-error">{error()}</p></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Show when={done()}><p class="hint git-note">{done()}</p></Show>
       <Show when={c() && !busy()}>
         <Show when={c()!.uncommitted.length}>

@@ -855,3 +855,33 @@ pixel data. A removed source makes its step unavailable. Applying the stack stil
 Multi-pass GPU filters retain the original input and alternate between two output textures. This bounds
 texture use for iterative filters such as reaction-diffusion. Sequential error diffusion and sorting runs
 of pixels stay on the CPU.
+
+## 0085 Dashboards share configuration and read live data as the viewer
+
+Channel plugins can publish named datasets. The host lists only visible channels,
+resolves the provider on each read and uses the viewing member's plugin client.
+A dashboard never queries another plugin's tables or republishes its rows. Local
+snapshots are shared explicitly. Live HTTPS addresses are shared, but fetching
+one requires the viewer to connect to that address. No request includes cookies
+or follows redirects. Background views stop polling.
+
+Widgets reference a source UUID, independent of the numeric row id that can change
+when operations converge. A source has one live reading shared by its widgets.
+Each widget keeps its own settings and grid dimensions, with a separate position
+for moving one widget without rewriting the rest of the layout.
+
+## 0086 Plugin versions are one whole number
+
+Plugin packages used dotted versions while the app has its own release version, so a plugin
+showed up to three numbers that meant different things. A plugin's version is now one whole
+number raised by one per released change. The pack script and the built-in package build
+refuse other forms. The app still compares older dotted versions, and the first whole number
+of every plugin is one above its old major version, so `2` replaces every `1.x.y` already
+registered in a workspace and older apps, which compare the parts, agree.
+
+## 0087 Terminal approval is explicit about future runs
+
+A shared script can change without its command changing. The desktop asks whether to run once
+or remember the command for this channel and shell. Earlier terminal approvals came from a
+prompt that never mentioned future runs, so they do not count as consent to remember the choice.
+The main process checks reruns against the original terminal options before stopping the process.

@@ -2,7 +2,7 @@
 import { decodeEmoji } from "../../../markdown/emoji";
 import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
-import { getTask } from "./data";
+import { getTask, severityLabel, statusLabel } from "./data";
 import packageManifest from "./manifest.json";
 import { tasksOverview } from "./overview";
 import TasksView from "./TasksView";
@@ -18,6 +18,66 @@ export const tasksCore: ClientPlugin = {
     },
   },
   channelViews: { tasks: solidView(TasksView) },
+  datasets: {
+    tasks: {
+      work: {
+        label: "Tasks and issues",
+        async read({ api, channel, users }, categories) {
+          const where = { channel_id: channel.id };
+          const [tasks, columns] = await Promise.all([api.read("tasks_tasks", where), api.read("tasks_columns", where)]);
+          categories?.({ status: columns.filter((c) => !c.deleted).sort((a, b) => Number(a.position) - Number(b.position))
+            .map((c) => decodeEmoji(String(c.name))) });
+          const names = new Map(columns.map((c) => [c.id, decodeEmoji(String(c.name))]));
+          return tasks.filter((t) => !t.deleted).map((t) => ({
+            title: decodeEmoji(String(t.title)), kind: String(t.kind || "task"),
+            status: t.kind === "issue" ? statusLabel(String(t.status || "triage")) : names.get(Number(t.column_id)) ?? "Unknown",
+            severity: String(t.severity || "none"), author: users.get(Number(t.author_id)).displayName,
+            created: String(t.created_at).slice(0, 10), completed: t.done_at ? String(t.done_at).slice(0, 10) : null,
+            done: !!t.done_at || t.status === "resolved", archived: !!t.archived_at,
+          }));
+        },
+      },
+    },
+  },
+  preview: {
+    tasks: {
+      label: "Assigned to me", icon: "channel-tasks",
+      async items(context) {
+        const me = context.users.me();
+        if (me === null) return [];
+        const tasks = (await context.rows("tasks_tasks")).filter((t) =>
+          !t.deleted && !t.done_at && !t.archived_at && t.status !== "resolved");
+        const columns = new Map((await context.rows("tasks_columns")).map((c) => [c.id, String(c.name)]));
+        const assignments = await context.rows("tasks_assignees", { column: "task_id", ids: tasks.map((t) => t.id) });
+        const mine = new Set(assignments.filter((a) => a.user_id === me).map((a) => a.task_id));
+        const assigned = tasks.filter((t) => mine.has(t.id) || t.assignee_id === me);
+        if (!assigned.length) return [];
+        const comments = await context.rows("tasks_comments", { column: "task_id", ids: assigned.map((t) => t.id) });
+        const latest = new Map<number, typeof comments[number]>();
+        for (const comment of comments) {
+          const id = Number(comment.task_id);
+          if (!comment.deleted && comment.id > (latest.get(id)?.id ?? 0)) latest.set(id, comment);
+        }
+        const author = (id: unknown) => context.users.get(Number(id)).displayName;
+        return assigned.sort((a, b) => b.id - a.id).map((t) => {
+          const issue = t.kind === "issue";
+          const comment = latest.get(t.id);
+          const sections = [{
+            label: [t.author_id && "By " + author(t.author_id), issue && t.severity && severityLabel(String(t.severity)),
+              String(t.created_at || "").slice(0, 10)].filter(Boolean).join(" · ") || "Description",
+            body: decodeEmoji(String(t.notes || "")) || "No description",
+          }];
+          if (t.steps) sections.push({ label: "Steps to reproduce", body: decodeEmoji(String(t.steps)) });
+          if (comment) sections.push({ label: "Latest comment by " + author(comment.author_id), body: decodeEmoji(String(comment.body)) });
+          return {
+            id: t.id, sections, title: decodeEmoji(String(t.title)), icon: issue ? "warning" : "channel-tasks",
+            detail: issue ? statusLabel(String(t.status || "triage")) : columns.get(Number(t.column_id)) ?? "Task",
+            target: { kind: "task", id: t.id },
+          };
+        });
+      },
+    },
+  },
   overview: { tasks: tasksOverview },
   links: {
     tasks: {

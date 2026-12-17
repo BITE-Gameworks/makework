@@ -404,9 +404,11 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   // Runs a Run's command (or the shell) again under the same id.
-  async function restartTerminal(id) {
+  async function restartTerminal(id, approve) {
     const t = terminals.get(id);
     if (!t) return;
+    await approve(t.options);
+    if (terminals.get(id) !== t) return;
     killTerminal(id);
     // Let go of the stopped process at once: if the new one can't start, the terminal shows as stopped, not running.
     t.process = null;

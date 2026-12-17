@@ -19,5 +19,5 @@
     "dark": "#eef1fb",
     "darker": "#dfe4f4"
   },
-  "shadow": { "panel": "0 2px 8px rgba(11, 14, 40, 0.12)", "popup": "0 6px 20px rgba(11, 14, 40, 0.2)" }
+  "shadow": { "panel": "0 3px 12px rgba(31, 55, 94, 0.09)", "popup": "0 12px 32px rgba(31, 55, 94, 0.2)" }
 }

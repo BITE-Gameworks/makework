@@ -42,12 +42,6 @@ export default function MessageCard(props: {
   // For mentions in the editor; "" outside servers.
   workspaceId: string;
   mentions?: MentionLookup;
-  canEdit: boolean;
-  canDelete: boolean;
-  // Saves an edit (only called when the text changed) or deletes; errors go to `run`.
-  onEdit: (markdown: string) => Promise<unknown>;
-  onDelete: () => Promise<unknown>;
-  run: (action: Promise<unknown>) => void;
   error?: string;
   // Menu entries before Edit, and after Copy text.
   menuStart?: MenuEntry[];
@@ -72,7 +66,20 @@ export default function MessageCard(props: {
     nameOf: (userId: number) => string;
     onToggle: (code: string) => void;
   };
-}) {
+} & ({
+  canEdit: boolean;
+  canDelete: boolean;
+  // Saves an edit (only called when the text changed) or deletes; errors go to `run`.
+  onEdit: (markdown: string) => Promise<unknown>;
+  onDelete: () => Promise<unknown>;
+  run: (action: Promise<unknown>) => void;
+} | {
+  canEdit: false;
+  canDelete: false;
+  onEdit?: never;
+  onDelete?: never;
+  run?: never;
+})) {
   const [editing, setEditing] = createSignal(false);
   // The edit closes at once; a save that fails opens it again with what was typed, so nothing written is lost.
   const [failedEdit, setFailedEdit] = createSignal<string | null>(null);
@@ -114,7 +121,7 @@ export default function MessageCard(props: {
   };
   const save = (markdown: string) => {
     setEditing(false);
-    if (markdown.trim() === decodeEmoji(props.body).trim()) return;
+    if (!props.canEdit || markdown.trim() === decodeEmoji(props.body).trim()) return;
     props.run(props.onEdit(markdown).catch((e) => {
       setFailedEdit(markdown);
       setEditing(true);
@@ -180,7 +187,7 @@ export default function MessageCard(props: {
             </Show>
           </header>
           <ConfirmPrompt open={confirmDelete()} question="Are you sure you want to delete this message?" confirmLabel="Delete"
-            onConfirm={() => { setConfirmDelete(false); props.run(props.onDelete()); }}
+            onConfirm={() => { setConfirmDelete(false); if (props.canDelete) props.run(props.onDelete()); }}
             onCancel={() => setConfirmDelete(false)} />
           {props.beforeBody}
           <Show when={editing()} fallback={

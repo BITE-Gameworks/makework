@@ -5,7 +5,7 @@ import { codeKeymap } from "./keys";
 import { createStore } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
-import { contentBlob } from "../../../core/content";
+import { contentBlob, hasContent, refHash, whenKept } from "../../../core/content";
 import { desktop, desktopError } from "../../../core/desktop";
 import { safeName } from "../../../core/fileNames";
 import { historyKeys } from "../../../core/history";
@@ -22,7 +22,12 @@ import ResizeHandle from "../../../ui/ResizeHandle";
 import Select from "../../../ui/Select";
 import Skeleton from "../../../ui/Skeleton";
 import { solidMount } from "../../solid";
-import type { ChannelContext, MenuEntry } from "../../types";
+import type { ChannelContext, FileContext, MenuEntry } from "../../types";
+import ImageViewer from "../../../viewers/ImageViewer";
+import { AudioViewer, VideoViewer } from "../../../viewers/MediaViewer";
+import Markdown, { type MarkdownFiles } from "../../../markdown/Markdown";
+import { resolvePath } from "../../../markdown/paths";
+import { mediaType, type Media } from "../../../viewers/fileTypes";
 import { entriesOf, expandZips } from "../docs/transfer";
 import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
 import NewFileForm from "../NewFileForm";
@@ -71,6 +76,11 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [editorReady, setEditorReady] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [unsupported, setUnsupported] = createSignal(false);
+  // A file whose content is on other devices only: fetched on open.
+  const [missing, setMissing] = createSignal<"fetching" | "unavailable" | null>(null);
+  // A picture, sound or video shown in its viewer instead of the editor.
+  const [media, setMedia] = createSignal<{ kind: Media; file: FileContext } | null>(null);
+  const [previewing, setPreviewing] = createSignal(false);
   const [position, setPosition] = createSignal({ line: 1, column: 1 });
   const [collapsed, setCollapsed] = createSignal<Set<number>>(new Set());
   const [renaming, setRenaming] = createSignal<number | null>(null);
@@ -142,6 +152,13 @@ export default function CodeView(props: { context: ChannelContext }) {
     rememberOpen(place, next);
     if (active() === id) setActive(next.at(-1) ?? null);
   };
+  const [createdId, setCreatedId] = createSignal<number>();
+  createEffect(() => {
+    const id = createdId();
+    if (id === undefined || !byId().has(id)) return;
+    setCreatedId(undefined);
+    select(id);
+  });
   // Files deleted by someone else leave the tabs.
   createEffect(() => {
     if (!files.loaded) return;
@@ -174,7 +191,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     ctx.history.push({ label: "Add file", icon: "add", undo: () => removeFiles(api, [id]), redo: () => restoreFiles(api, [id]) });
     setNewFileIn(undefined);
     expand(parentId);
-    select(id);
+    setCreatedId(id);
   });
   // A file dragged in from another code channel (or this one in another workspace) is copied here, Shift moves it.
   const takeFrom = (event: DragEvent, parentId: number | null) => {
@@ -283,6 +300,49 @@ export default function CodeView(props: { context: ChannelContext }) {
     await persist(last.file, last.live);
     await last.live.close();
   };
+  // SVG and markdown files can be previewed as what they show, following the text as it changes.
+  const previewKind = () => {
+    const name = selected()?.name ?? "";
+    return mediaType(name)?.mime === "image/svg+xml" ? "svg" : /\.(md|markdown)$/i.test(name) ? "markdown" : null;
+  };
+  const liveText = () => {
+    tick();
+    return current?.file.id === active() ? current.live.ytext.toString() : "";
+  };
+  const previewOn = () => previewing() && !!previewKind() && !unsupported() && !missing();
+  const svgPreview = createMemo<FileContext | null>(() => {
+    if (!previewOn() || previewKind() !== "svg") return null;
+    const blob = new Blob([liveText()], { type: "image/svg+xml" });
+    return { name: selected()?.name ?? "image.svg", mimeType: blob.type, size: blob.size, read: async () => blob };
+  });
+  const shownImage = () => (media()?.kind === "image" ? media()!.file : svgPreview());
+  const markdownShown = () => previewOn() && previewKind() === "markdown";
+  const blank = () => !selected() || unsupported() || !!missing() || !!media() || previewOn();
+
+  // A previewed document's relative links: images from the channel's files, and other files opened here.
+  const fileAt = (href: string) => {
+    const from = selected();
+    const target = from && resolvePath(pathOf(from), href);
+    return target ? files.value.find((f) => f.kind === "file" && pathOf(f) === target) : undefined;
+  };
+  let previewUrls: string[] = [];
+  const freePreviewUrls = () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); previewUrls = []; };
+  createEffect(on(active, freePreviewUrls));
+  onCleanup(freePreviewUrls);
+  const markdownFiles: MarkdownFiles = {
+    image: async (href) => {
+      const file = fileAt(href);
+      const type = file && mediaType(file.name);
+      if (!file?.hash || type?.kind !== "image") return null;
+      const url = URL.createObjectURL(await contentBlob(file.hash, type.mime));
+      previewUrls.push(url);
+      return url;
+    },
+    open: (href) => {
+      const file = fileAt(href);
+      if (file) select(file.id);
+    },
+  };
   const share = () => {
     const at = editor?.selection();
     const live = current;
@@ -294,10 +354,27 @@ export default function CodeView(props: { context: ChannelContext }) {
     const mine = ++seq;
     await closeText();
     setUnsupported(false);
+    setMissing(null);
+    setMedia(null);
     setLoading(true);
     try {
       if (tools && folder() === null) await syncFolder().catch(() => null);
       let seed = "";
+      const hash = refHash(file.hash);
+      if (hash && !(await hasContent(hash))) {
+        setMissing("fetching");
+        setLoading(false);
+        const arrived = await whenKept(ctx.workspace.id, file.hash!);
+        if (mine !== seq) return;
+        if (!arrived) return setMissing("unavailable");
+        setMissing(null);
+        setLoading(true);
+      }
+      const type = mediaType(file.name);
+      if (type && type.mime !== "image/svg+xml" && file.hash) {
+        const hashUrl = file.hash;
+        return setMedia({ kind: type.kind, file: { name: file.name, mimeType: type.mime, size: file.size, read: () => contentBlob(hashUrl, type.mime) } });
+      }
       if (file.size > textLimit) return setUnsupported(true);
       if (file.hash) {
         const blob = await contentBlob(file.hash, "text/plain");
@@ -766,7 +843,15 @@ export default function CodeView(props: { context: ChannelContext }) {
           <button class="icon-button" classList={{ on: panelShown(place) }} title="Terminal" aria-label="Terminal" onClick={toggleTerminal}><Icon name="terminal" /></button>
         </div>
       </Show>
-      <div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div>
+      <div class="code-run-buttons">
+        <Show when={previewKind() && !missing() && !unsupported()}>
+          <button class="icon-button" classList={{ on: previewing() }} aria-pressed={previewing()}
+            title={previewing() ? "Show the code" : previewKind() === "svg" ? "Show the picture" : "Show the rendered document"}
+            aria-label="Preview" onClick={() => setPreviewing(!previewing())}><Icon name="view" /></button>
+        </Show>
+        <HistoryControls history={ctx.history} onError={fail} />
+        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} />
+      </div>
       </div>
       <ConfirmPrompt open={confirming() !== null} confirmLabel="Run"
         question={confirming() ? `${ctx.users.get(confirming()!.updatedBy).displayName} set "${confirming()!.name}" to run: ${confirming()!.command}  Run it on this computer?` : ""}
@@ -779,9 +864,28 @@ export default function CodeView(props: { context: ChannelContext }) {
         }}
         onCancel={() => setConfirming(null)} />
       <div class="code-editor-host">
-        <div class="code-monaco" ref={host} />
+        <div class="code-monaco" style={{ visibility: blank() ? "hidden" : "visible" }} ref={host} />
         <Show when={!editorReady() || loading()}><div class="code-overlay"><Skeleton kind="document" header={false} /></div></Show>
-        <Show when={editorReady() && !loading() && (!selected() || unsupported())}>
+        <Show when={editorReady() && !loading() && shownImage()} keyed>{(file) =>
+          <div class="code-overlay code-media"><ImageViewer file={file} /></div>
+        }</Show>
+        <Show when={editorReady() && !loading() && media()?.kind !== "image" && media()} keyed>{(m) =>
+          <div class="code-overlay code-media">{m.kind === "video" ? <VideoViewer file={m.file} /> : <AudioViewer file={m.file} />}</div>
+        }</Show>
+        <Show when={editorReady() && !loading() && markdownShown()}>
+          <div class="code-overlay code-media markdown-scroll mw-scroll-fade">
+            <Markdown source={liveText()} class="markdown-document" files={markdownFiles} />
+          </div>
+        </Show>
+        <Show when={editorReady() && !loading() && missing()}>{(state) =>
+          <div class="code-overlay code-empty">
+            <p>{state() === "fetching" ? "Getting this file from the members who have it…" : "No member online has this file right now."}</p>
+            <Show when={state() === "unavailable"}>
+              <button class="mw-button mw-box" onClick={() => { const f = selected(); if (f?.kind === "file") void openText(f); }}><Icon name="refresh" />Try again</button>
+            </Show>
+          </div>
+        }</Show>
+        <Show when={editorReady() && !loading() && !missing() && !media() && (!selected() || unsupported())}>
           <div class="code-overlay code-empty">{unsupported() ? "This file is binary or too large to edit here." : "Open a file to start editing."}</div>
         </Show>
       </div>
@@ -801,7 +905,6 @@ export default function CodeView(props: { context: ChannelContext }) {
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>
         <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
-        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} inBar />
       </div>
     </main>
     <DropHint show={fileDrop.over() && canEdit()} label="Drop files, folders or a .zip to add them" />

@@ -5,7 +5,7 @@ import { decodeEmoji } from "../../../markdown/emoji";
 import { changedInBoth, changedOnlyOnDisk } from "../../diskKit";
 import type { PluginClient } from "../../../api/client";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
-import { csvText, parseCsv } from "./csv";
+import { csvText, parseCsv } from "../../csv";
 import { addSheet, deleteRows, insertRows, renameSheet, setCells, setSheet, type CellChange } from "./data";
 import { FormulaBook, type CellValue } from "./formula";
 import { matrixBounds, maxMaterializedCells } from "./matrix";

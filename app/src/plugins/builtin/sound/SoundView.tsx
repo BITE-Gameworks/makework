@@ -1,0 +1,239 @@
+// A sound channel: timelines and the sound library on the left, and the open timeline to edit, with its tabs under the toolbar.
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import Notice from "../../../ui/Notice";
+import { userMessage } from "../../../api/client";
+import type { SoundResult, searchSounds } from "../../../core/userServer";
+import { readJson, writeJson } from "../../../core/storage";
+import { Icon } from "../../../theme/icons";
+import HistoryControls from "../../../ui/HistoryControls";
+import { PaneButton, createPanes } from "../../../ui/narrowPanes";
+import type { ChannelContext, MenuEntry } from "../../types";
+import TabClose from "../code/TabClose";
+import { createSound } from "./data";
+import { decode } from "./engine";
+import { clipDrag, formatSize, formatTime, isFreesoundPreview, type Clip } from "./model";
+import TimelineEditor from "./Timeline";
+
+export type Search = (query: string, page: number) => ReturnType<typeof searchSounds>;
+
+export default function SoundView(props: { context: ChannelContext; search?: Search }) {
+  const ctx = props.context;
+  if (!ctx.files) return <p class="code-empty">Sound needs workspace file storage.</p>;
+  const sound = createSound(ctx);
+  const canEdit = () => ctx.can("edit_content");
+  const panes = createPanes<"explorer">();
+  const [error, setError] = createSignal("");
+  const [notice, setNotice] = createSignal("");
+  const fail = (e: unknown) => setError(userMessage(e));
+
+  const openKey = `sound.open.${ctx.workspace.id}.${ctx.channel.id}`;
+  const [open, setOpen] = createSignal<number[]>(readJson(openKey, []));
+  const [active, setActive] = createSignal<number | null>(readJson(`${openKey}.active`, open()[0] ?? null));
+  createEffect(() => writeJson(openKey, open()));
+  createEffect(() => writeJson(`${openKey}.active`, active()));
+  const byId = createMemo(() => new Map(sound.state.timelines.map((t) => [t.id, t])));
+  createEffect(() => {
+    if (!sound.loaded()) return;
+    const live = open().filter((id) => byId().has(id));
+    if (live.length !== open().length) setOpen(live);
+    if (active() !== null && !live.includes(active()!)) setActive(live.at(-1) ?? null);
+  });
+  const openTimeline = (id: number) => {
+    if (!open().includes(id)) setOpen([...open(), id]);
+    setActive(id);
+    panes.close();
+  };
+  const close = (id: number) => {
+    const list = open().filter((x) => x !== id);
+    setOpen(list);
+    if (active() === id) setActive(list.at(-1) ?? null);
+  };
+
+  const [filter, setFilter] = createSignal("");
+  const [renaming, setRenaming] = createSignal<string | null>(null);
+  const [selectedClip, setSelectedClip] = createSignal<number | null>(null);
+  const [audition, setAudition] = createSignal<number | null>(null);
+  const clips = createMemo(() => sound.state.clips.filter((c) => c.name.toLowerCase().includes(filter().trim().toLowerCase())));
+  let picker!: HTMLInputElement;
+  let player: HTMLAudioElement | undefined;
+
+  async function importFiles(list: File[]) {
+    const audio = list.filter((file) => file.type.startsWith("audio/") || /\.(wav|mp3|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name));
+    for (const file of audio) {
+      let duration = 0;
+      try { duration = (await decode(file)).duration; } catch { /* stored anyway; decoding is tried again on use */ }
+      await sound.addClip(file, {}, duration);
+    }
+    const skipped = list.length - audio.length;
+    const added = audio.length === 1 ? `Added ${audio[0]!.name}` : audio.length ? `Added ${audio.length} sounds` : "No sounds added";
+    setNotice(skipped ? `${added}. Skipped ${skipped} ${skipped === 1 ? "file that isn't" : "files that aren't"} audio.` : added);
+  }
+
+  async function addFound(r: SoundResult) {
+    const url = r.previews["preview-hq-mp3"] ?? "";
+    if (!isFreesoundPreview(url)) throw new Error("That result has no Freesound preview.");
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Could not download the preview.");
+    const file = new File([await response.blob()], r.name.replace(/\.[a-z0-9]+$/i, "") + ".mp3", { type: "audio/mpeg" });
+    const id = await sound.addClip(file, { text: [r.username, r.license, r.url].join(" · "), author: r.username, license: r.license, source: r.url }, r.duration);
+    setNotice(`Added ${r.name}`);
+    return id;
+  }
+
+  async function newTimeline() {
+    const name = `Timeline ${sound.state.timelines.length + 1}`;
+    openTimeline(await sound.addTimeline(name));
+  }
+
+  // Recording from the microphone into the library.
+  const [recording, setRecording] = createSignal<{ stop(): void; started: number } | null>(null);
+  const [now, setNow] = createSignal(Date.now());
+  const ticker = setInterval(() => recording() && setNow(Date.now()), 250);
+  onCleanup(() => { clearInterval(ticker); recording()?.stop(); });
+  async function record() {
+    if (recording()) return recording()!.stop();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const recorder = new MediaRecorder(stream);
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (e) => parts.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setRecording(null);
+      const type = recorder.mimeType || "audio/webm";
+      const extension = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
+      const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }).replace(/:/g, ".");
+      void importFiles([new File(parts, `Recording ${stamp}.${extension}`, { type })]).catch(fail);
+    };
+    recorder.start();
+    setNow(Date.now());
+    setRecording({ stop: () => recorder.state !== "inactive" && recorder.stop(), started: Date.now() });
+  }
+
+  function clipMenu(e: MouseEvent, clip: Clip) {
+    e.preventDefault();
+    const entries: MenuEntry[] = [
+      { label: "Listen", icon: "play", action: () => setAudition(clip.id) },
+      { label: "Open original", icon: "open-external", action: () => ctx.files!.open(clip) },
+      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(`clip:${clip.id}`) },
+      { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteClip(clip.id).catch(fail) },
+    ];
+    ctx.openContextMenu(e, entries);
+  }
+  function timelineMenu(e: MouseEvent, id: number) {
+    e.preventDefault();
+    ctx.openContextMenu(e, [
+      { label: "Open", icon: "open-external", action: () => openTimeline(id) },
+      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(`timeline:${id}`) },
+      { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteTimeline(id).catch(fail) },
+    ]);
+  }
+
+  const auditioned = () => sound.state.clips.find((c) => c.id === audition());
+  const [dropping, setDropping] = createSignal(false);
+
+  const rename = (value: string, commit: (name: string) => Promise<void>) => {
+    setRenaming(null);
+    if (value.trim()) void commit(value.trim()).catch(fail);
+  };
+  const RenameInput = (p: { value: string; commit: (name: string) => Promise<void> }) =>
+    <input class="code-rename" value={p.value} aria-label="Name" ref={(el) => requestAnimationFrame(() => el.select())}
+      onKeyDown={(e) => { if (e.key === "Enter") rename(e.currentTarget.value, p.commit); if (e.key === "Escape") setRenaming(null); }}
+      onBlur={(e) => rename(e.currentTarget.value, p.commit)} onClick={(e) => e.stopPropagation()} />;
+
+  // The open timelines' tabs: under the editor's toolbar, or alone with none open.
+  const activeTimeline = () => (active() !== null ? byId().get(active()!) : undefined);
+  const tabsRow = () => (
+    <div class="code-tabs-row">
+      <PaneButton panes={panes} pane="explorer" icon="folder" label="Library" />
+      <div class="code-tabs mw-scroll-fade">
+        <For each={open()}>{(id) => <Show when={byId().get(id)}>{(t) =>
+          <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
+            onContextMenu={(e) => timelineMenu(e, id)}>
+            <Icon name="columns" size={14} /><span class="sound-tab-name" title={t().name}>{t().name}</span>
+            <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
+          </button>}</Show>}</For>
+      </div>
+      {/* With a timeline open, undo and redo are in its toolbar. */}
+      <Show when={!activeTimeline()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
+    </div>
+  );
+
+  return (
+    <div class="code-view sound-view">
+      <aside class="code-explorer sound-explorer" classList={{ ...panes.classes("explorer", "left"), dropping: dropping() }}
+        onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => { e.preventDefault(); setDropping(false); if (canEdit()) void importFiles([...(e.dataTransfer?.files ?? [])]).catch(fail); }}>
+        <div class="code-explorer-head">
+          <span>Timelines</span>
+          <button class="icon-button" title="New timeline" aria-label="New timeline" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" /></button>
+        </div>
+        <div class="code-tree sound-timelines" role="tree" aria-label="Timelines">
+          <For each={sound.state.timelines} fallback={<p class="code-hint">No timelines yet.</p>}>{(t) =>
+            <div class="code-tree-item" classList={{ selected: active() === t.id }} style={{ "--depth": 0 }} role="treeitem"
+              onClick={() => openTimeline(t.id)} onContextMenu={(e) => timelineMenu(e, t.id)} onDblClick={() => canEdit() && setRenaming(`timeline:${t.id}`)}>
+              <Icon name="columns" size={15} />
+              <Show when={renaming() === `timeline:${t.id}`} fallback={<span class="code-tree-name">{t.name}</span>}>
+                <RenameInput value={t.name} commit={async (name) => void await sound.setTimeline(t.id, { name }, "Rename timeline")} />
+              </Show>
+            </div>
+          }</For>
+        </div>
+        <div class="code-explorer-head">
+          <span>Sounds <small class="sound-count">{sound.state.clips.length}</small></span>
+          <button class="icon-button" classList={{ "sound-recording": !!recording() }} title={recording() ? "Stop recording" : "Record from the microphone"}
+            aria-label={recording() ? "Stop recording" : "Record"} disabled={!canEdit()} onClick={() => void record().catch(fail)}>
+            <Icon name={recording() ? "stop" : "mic"} />
+          </button>
+          <button class="icon-button" title="Import audio files" aria-label="Import audio" disabled={!canEdit()} onClick={() => picker.click()}><Icon name="upload" /></button>
+        </div>
+        <Show when={recording()}>{(r) =>
+          <div class="sound-recording-bar" role="status"><span class="sound-rec-dot" />Recording {formatTime((now() - r().started) / 1000, false)}</div>
+        }</Show>
+        <input ref={picker} type="file" multiple hidden accept="audio/*"
+          onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importFiles(list).catch(fail); }} />
+        <div class="sound-filter">
+          <input type="search" class="mw-input mw-box" placeholder="Filter sounds" aria-label="Filter sounds" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+        </div>
+        <div class="code-tree mw-scroll-fade sound-clips" role="tree" aria-label="Sounds">
+          <For each={clips()} fallback={<p class="code-hint">{sound.state.clips.length ? "No matching sounds." : "Import, record or find sounds on Freesound. Drop files here."}</p>}>{(clip) =>
+            <div class="code-tree-item sound-clip" classList={{ selected: selectedClip() === clip.id }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()}
+              title={clip.credit ? `${clip.name}\n${clip.credit}` : clip.name}
+              onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, String(clip.id)); e.dataTransfer!.effectAllowed = "copy"; }}
+              onClick={() => setSelectedClip(clip.id)} onDblClick={() => setAudition(audition() === clip.id ? null : clip.id)} onContextMenu={(e) => clipMenu(e, clip)}>
+              <button class="icon-button sound-listen" aria-label={audition() === clip.id ? "Stop" : "Listen"} title={audition() === clip.id ? "Stop" : "Listen"}
+                onClick={(e) => { e.stopPropagation(); setAudition(audition() === clip.id ? null : clip.id); }}>
+                <Icon name={audition() === clip.id ? "stop" : "play"} size={14} />
+              </button>
+              <Show when={renaming() === `clip:${clip.id}`} fallback={
+                <span class="code-tree-name sound-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}</small></span>
+              }>
+                <RenameInput value={clip.name} commit={async (name) => void await sound.renameClip(clip.id, name)} />
+              </Show>
+            </div>
+          }</For>
+        </div>
+        <Show when={auditioned()} keyed>{(clip) =>
+          <Show when={ctx.files!.src(clip.url)} fallback={<p class="code-hint">Fetching {clip.name}…</p>}>{(src) =>
+            <audio ref={player} class="sound-audition" controls autoplay src={src()} onEnded={() => setAudition(null)} />
+          }</Show>
+        }</Show>
+      </aside>
+      <main class="code-main">
+        <Show when={!activeTimeline()}>{tabsRow()}</Show>
+        <Notice message={error()} onDismiss={() => setError("")} />
+        <Notice tone="info" message={error() ? "" : notice()} onDismiss={() => setNotice("")} />
+        <Show when={activeTimeline()} keyed fallback={
+          <div class="code-empty sound-empty">
+            <Icon name="volume" size={40} />
+            <p>{sound.state.timelines.length ? "Open a timeline to arrange sounds." : "Make a timeline, then drag sounds onto its tracks."}</p>
+            <button class="mw-button primary mw-box" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" />New timeline</button>
+          </div>
+        }>{(timeline) =>
+          <TimelineEditor ctx={ctx} sound={sound} timeline={timeline} search={props.search} addFound={addFound}
+            importFiles={importFiles} onError={fail} onNotice={setNotice} tabs={tabsRow()} />
+        }</Show>
+      </main>
+    </div>
+  );
+}

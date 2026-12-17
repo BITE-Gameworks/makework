@@ -1,10 +1,10 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { copyText } from "../../../core/clipboard";
 import { renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
-import Collapse from "../../../ui/Collapse";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
@@ -58,6 +58,8 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const [showFields, setShowFields] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [newType, setNewType] = createSignal("");
+  const [newTypeId, setNewTypeId] = createSignal<number>();
+  const creationType = () => type() ?? data().types.find((t) => t.id === newTypeId()) ?? data().types[0];
   const [newObject, setNewObject] = createSignal("");
   const [error, setError] = createSignal("");
   // The object whose panel asks whether to delete it.
@@ -186,7 +188,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const createObject = async (e: SubmitEvent) => {
     e.preventDefault();
     const name = newObject().trim();
-    const t = type();
+    const t = creationType();
     if (!name || !t) return;
     await run(addObject(api, t.id, name).then(({ id }) => {
       setNewObject("");
@@ -379,7 +381,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="objects-body">
         <nav class="objects-types" classList={panes.classes("types", "left")} style={{ width: typesWidth() ? `${typesWidth()}px` : undefined }}
           aria-label="Types">
@@ -416,9 +418,13 @@ export default function ObjectsView(props: { context: ChannelContext }) {
             </div>
           </Show>
           <Show when={data().types.length > 0}>
-            <Show when={type() && canEdit()}>
+            <Show when={canEdit()}>
               <form class="objects-new-object" onSubmit={(e) => void createObject(e)}>
-                <input class="mw-input mw-box" placeholder={`New ${type()!.name}`} aria-label={`New ${type()!.name} name`} value={newObject()}
+                <Show when={!type()}>
+                  <Select label="Object type" value={creationType().id} onChange={setNewTypeId}
+                    options={data().types.map((t) => ({ value: t.id, label: t.name }))} />
+                </Show>
+                <input class="mw-input mw-box" placeholder={`New ${creationType().name}`} aria-label={`New ${creationType().name} name`} value={newObject()}
                   onInput={(e) => setNewObject(e.currentTarget.value)} />
                 <button type="submit" class="mw-button primary mw-box" disabled={!newObject().trim()}><Icon name="add" /> Add</button>
               </form>
@@ -444,7 +450,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
                             </td>
                             <Show when={!type()}>
                               <td><TypeMark type={typeOf(object.typeId)} /> {typeName(object.typeId)}</td>
-                              <td class="objects-key">{object.key}</td>
+                              <td class="objects-key" title={object.key}>{object.key}</td>
                             </Show>
                             <For each={columns()}>
                               {(field) => <TableCell field={field} object={object} />}
@@ -531,7 +537,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
             <ValueInput catalog={data()} object={cell.object} field={cell.field} disabled compact onValue={() => undefined}
               onLinks={() => undefined} onOpen={open} />
           }>
-            <button type="button" class="objects-open objects-excerpt" onClick={() => open(cell.object.id)}>
+            <button type="button" class="objects-open objects-excerpt" title={String(cell.object.values[cell.field.id] ?? cell.field.config.default ?? "")} onClick={() => open(cell.object.id)}>
               {String(cell.object.values[cell.field.id] ?? cell.field.config.default ?? "")}
             </button>
           </Show>

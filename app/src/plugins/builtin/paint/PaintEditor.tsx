@@ -637,6 +637,15 @@ export default function PaintEditor(props: {
 
   const [selection, setSelection] = createSignal<Selection | null>(null);
   const [draft, setDraft] = createSignal<Point[] | null>(null);
+  const selectionSize = createMemo(() => {
+    const points = draft();
+    if (points && gesture?.kind === "select" && !gesture.lasso) {
+      if (points.length < 4) return null;
+      const a = points[0]!, b = points[2]!;
+      return clampRegion({ x0: a.x, y0: a.y, x1: b.x, y1: b.y }, doc.w, doc.h);
+    }
+    return selection()?.outlineBounds;
+  });
   const [floating, setFloating] = createSignal<Floating | null>(null);
   createEffect(() => {
     void version();
@@ -743,12 +752,29 @@ export default function PaintEditor(props: {
   let liquidTimer: ReturnType<typeof setTimeout> | undefined;
   let liquidBounds: Region | null = null;
   let freshPaint = false;
+  const [simulating, setSimulating] = createSignal(false);
+  const [pendingCount, setPendingCount] = createSignal(0);
+  let pendingStroke = Promise.resolve();
+  const saveStroke = (pending: ReturnType<typeof paintStroke>, label = "Paint", icon = "paint-brush") => {
+    setPendingCount((n) => n + 1);
+    pendingStroke = Promise.all([pendingStroke, pending]).then(([, step]) => {
+      record(label, icon, step);
+    }).catch(fail).finally(() => setPendingCount((n) => n - 1));
+  };
+  const history = {
+    ...ctx.history,
+    canUndo: () => simulating() || pendingCount() > 0 || ctx.history.canUndo(),
+    undo: () => { finishLiquid(); return pendingStroke.then(ctx.history.undo); },
+    redo: () => { finishLiquid(); return pendingStroke.then(ctx.history.redo); },
+    goTo: (position: number) => { finishLiquid(); return pendingStroke.then(() => ctx.history.goTo(position)); },
+  };
   const finishLiquid = () => {
     if (!drying) return;
     clearTimeout(liquidTimer);
     liquidTimer = undefined;
     const p = drying;
     drying = null;
+    setSimulating(false);
     liquid = null;
     if (liquidBounds) {
       if (p.within) {
@@ -757,8 +783,7 @@ export default function PaintEditor(props: {
         c.drawImage(p.within, 0, 0);
         c.globalCompositeOperation = "source-over";
       }
-      paintStroke(p.layerId, p.buffer, liquidBounds, p.opacity, p.alphaLock)
-        .then((step) => record("Paint", "paint-brush", step), fail);
+      saveStroke(paintStroke(p.layerId, p.buffer, liquidBounds, p.opacity, p.alphaLock));
     }
     liquidBounds = null;
     redraw();
@@ -849,7 +874,7 @@ export default function PaintEditor(props: {
     if (action === "pick") return pick(e);
     if (action && !erasing) return run(action);
     const other = historyKeymap.find(e);
-    if (other) return void (other === "undo" ? ctx.history.undo() : ctx.history.redo()).catch(fail);
+    if (other) return void (other === "undo" ? history.undo() : history.redo()).catch(fail);
     if (!erasing && e.button !== 0) return;
     const t: Tool = erasing ? "eraser" : tool();
     if (t === "picker" || (e.altKey && (t === "brush" || t === "fill"))) return pick(e);
@@ -1148,15 +1173,14 @@ export default function PaintEditor(props: {
       if (before && g.stroke instanceof RetouchStroke) g.stroke.finish(before);
       const region = g.stroke.dirty && clampRegion(g.stroke.dirty, doc.w, doc.h);
       const { label, icon } = tools.find((t) => t.id === g.tool)!;
-      if (region) commitReplaced(shown, region).then((step) => record(label, icon, step), fail);
+      if (region) saveStroke(commitReplaced(shown, region), label, icon);
       return redraw();
     }
     if (g?.kind === "gradient" && preview) {
       const p = preview;
       preview = null;
       setGuide(null);
-      if (g.to) commitStroke(p.layerId, g.buffer, selection()?.bounds ?? { x: 0, y: 0, w: doc.w, h: doc.h }, "over", p.opacity, p.alphaLock)
-        .then((step) => record("Gradient", "paint-gradient", step), fail);
+      if (g.to) saveStroke(commitStroke(p.layerId, g.buffer, selection()?.bounds ?? { x: 0, y: 0, w: doc.w, h: doc.h }, "over", p.opacity, p.alphaLock), "Gradient", "paint-gradient");
       buffer = null;
       return redraw();
     }
@@ -1173,6 +1197,7 @@ export default function PaintEditor(props: {
         if (region) liquid.add(g.buffer, doc.pixels(p.layerId), region);
         freshPaint = false;
         drying = p;
+        setSimulating(true);
         buffer = null;
         clearTimeout(liquidTimer);
         return tickLiquid();
@@ -1180,11 +1205,10 @@ export default function PaintEditor(props: {
       if (!region) return redraw();
       const erase = p.mode === "erase";
       if (!erase) modifyStroke(g.buffer, doc.pixels(p.layerId), region, toolSettings.modifiers);
-      commitStroke(p.layerId, g.buffer, region, erase ? "erase" : "over", p.opacity, p.alphaLock, !erase)
-        .then((step) => record(erase ? "Erase" : "Paint", erase ? "paint-eraser" : "paint-brush", step), fail);
+      saveStroke(commitStroke(p.layerId, g.buffer, region, erase ? "erase" : "over", p.opacity, p.alphaLock, !erase), erase ? "Erase" : "Paint", erase ? "paint-eraser" : "paint-brush");
       buffer = null;
     } else if (g.kind === "shape") {
-      commitStroke(p.layerId, g.buffer, g.bounds, "over", p.opacity, p.alphaLock).then((step) => record(`Draw ${g.shape}`, `design-${g.shape}`, step), fail);
+      saveStroke(commitStroke(p.layerId, g.buffer, g.bounds, "over", p.opacity, p.alphaLock), `Draw ${g.shape}`, `design-${g.shape}`);
       buffer = null;
     }
     redraw();
@@ -1600,7 +1624,7 @@ export default function PaintEditor(props: {
     tctx.putImageData(img, b.x, b.y);
     keepInside(target, selection());
     try {
-      record("Fill", "paint-bucket", await doc.commit(l.id, target, b, "over", toolSettings.fill.opacity, l.alphaLock));
+      saveStroke(doc.commit(l.id, target, b, "over", toolSettings.fill.opacity, l.alphaLock), "Fill", "paint-bucket");
     } catch (e) {
       fail(e);
     }
@@ -1751,7 +1775,7 @@ export default function PaintEditor(props: {
       if (undo === "undo" && session() && JSON.stringify(objectNow()) !== session()!.saved) return cancelTyping();
       if (floating()) return cancelFloating();
       if (undo === "undo" && segmentSession?.points.length) return dropPoint(segmentSession.points.length - 1);
-      return void (undo === "undo" ? ctx.history.undo() : ctx.history.redo()).catch(fail);
+      return void (undo === "undo" ? history.undo() : history.redo()).catch(fail);
     }
     const action = renameKeymap.is(e, "rename") ? "rename" : paintKeymap.find(e);
     if (!action && (e.ctrlKey || e.metaKey) && !["Control", "Meta", "Shift", "Alt", "+", "=", "-", "0"].includes(e.key)) finishLiquid();
@@ -1960,9 +1984,12 @@ export default function PaintEditor(props: {
           </For>
         </div>
         <div class="view-tools view-history mw-box">
-          <HistoryControls history={ctx.history} onError={(e) => props.onError(userMessage(e))} />
+          <Show when={selectionSize()}>{(rect) => <small>{rect().w} × {rect().h} px at {rect().x}, {rect().y} · Shift adds, Alt subtracts</small>}</Show>
+          <Show when={simulating() || pendingCount()}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
+          <HistoryControls history={history} onError={(e) => props.onError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
           <PaneButton panes={panes} pane="panels" icon="paint-layers" label="Layers and brushes" side="right" />
         </div>
       </div>
@@ -2090,9 +2117,11 @@ export default function PaintEditor(props: {
                 </div>
               )}
             </Show>
-            <ZoomBar zoom={view().zoom} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)}
+            <button class="mw-button mw-box" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: "8px", "z-index": 5 }} title="Show one image pixel per screen pixel" onPointerDown={(e) => e.stopPropagation()} onClick={actualSize}>
+              {size().w} × {size().h} px · 1:1
+            </button>
+            <ZoomBar zoom={ratio() * devicePixelRatio} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)}
               onActual={actualSize} onFit={fit} fitLabel="Fit the picture" keys={zoomKeys()} />
-            <ShortcutsButton ctx={ctx} keymaps={[paintKeymap, historyKeymap, renameKeymap]} hints={paintHints} />
             <Show when={!canEdit()}>
               <p class="design-readonly">You can look but not paint: you need the "Edit content" permission.</p>
             </Show>

@@ -17,6 +17,9 @@ export interface ChannelTypeInfo {
   // false: the view mounts fresh each visit. A number: seconds a hidden kept view is kept after it was last
   // shown, so coming back shows it as it was in the meantime. Omitted: kept until the window's bound lets it go.
   keepAlive?: number | false;
+  // Seconds a hidden kept view is kept while the whole window is hidden too (in the tray, minimized), for views that
+  // hold a lot (a web page's own process). Omitted: `keepAlive` applies then too.
+  keepAliveAway?: number;
   // false: the view only works in the main window, so its tabs can't be popped out (voice: calls and their media
   // stay in the main window). Omitted: the view can have its own window.
   ownWindow?: boolean;
@@ -108,7 +111,22 @@ export interface ImageEffect {
   previewSteps?(image: ImageData, amount: number, values?: EffectValues, inputs?: EffectInputs): Generator<number | void>;
 }
 
+export type HomeCardContext = Pick<ChannelContext, "api" | "channel" | "datasets" | "active"> & {
+  open(): void;
+};
+
+export type DatasetCategories = Record<string, string[]>;
+export interface DatasetProvider {
+  label: string;
+  read(context: LinkContext, categories?: (values: DatasetCategories) => void): Promise<Record<string, string | number | boolean | null>[]>;
+}
+
 export interface ChannelContext {
+  datasets?: {
+    list(): { channelId: number; key: string; label: string }[];
+    read(channelId: number, key: string, categories?: (values: DatasetCategories) => void): ReturnType<DatasetProvider["read"]>;
+    watch(channelId: number, refresh: () => void): () => void;
+  };
   imageEffects?(): ImageEffect[];
   workspace: { id: string; name: string };
   /** @deprecated Use workspace. */
@@ -246,6 +264,11 @@ export interface ChannelAi {
   // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
   // have none.
   chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null; sources?: Record<string, string> }>;
+  // Whether a role has a model of its own (else its work goes to another role's), and the model this app can set up
+  // for it on this device's AI Node, null when it can't. Optional: older apps have none.
+  roleSetup?(role: import("../core/ai").AiRole): Promise<{ set: boolean; offer: { label: string; bytes: number } | null }>;
+  // Sets that model up and picks it for the role; `onProgress` hears the share downloaded, 0 to 1.
+  setUpRole?(role: import("../core/ai").AiRole, onProgress: (share: number) => void, signal?: AbortSignal): Promise<void>;
   imageModels(): Promise<import("../core/imageGen").ImageModelInfo[]>;
   // `onProgress` hears how far it is, when the AI Node can tell.
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
@@ -422,6 +445,11 @@ export interface ChannelOverview {
 }
 // Opens `target` in the channel, or just the channel without one.
 export interface OverviewItem extends LinkInfo { target?: LinkTarget }
+export interface PreviewItem extends OverviewItem {
+  id?: number;
+  mount?: Mount;
+  sections?: { label: string; body?: string }[];
+}
 export interface OverviewText { text: string; in?: () => OverviewItem }
 // A Date shows as the time since it ("5 minutes ago").
 export interface OverviewStat { label: string; value: number | string | Date }
@@ -629,6 +657,18 @@ export interface ClientPlugin {
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
+  datasets?: Record<string, Record<string, DatasetProvider>>;
+  homeCard?: Record<string, {
+    label: string;
+    icon: string;
+    wide?: boolean;
+    render(context: HomeCardContext): Mount;
+  }>;
+  preview?: Record<string, {
+    label: string;
+    icon: string;
+    items(context: OverviewContext): Promise<PreviewItem[]>;
+  }>;
   overview?: Record<string, OverviewProvider>;  // by channel type id
   disk?: Record<string, DiskLayout>;            // by channel type id
   bots?: Record<string, BotType>;

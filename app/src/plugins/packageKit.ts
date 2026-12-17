@@ -5,8 +5,13 @@ import { createRoot, createSignal } from "solid-js";
 import type { History } from "./types";
 
 // Adds the package's styles to the page once.
+// A style kept by id; a newer version of the same id (an updated package) replaces the older one.
 export function addStyle(id: string, css: string) {
-  if (document.getElementById(id)) return;
+  const existing = document.getElementById(id);
+  if (existing) {
+    if (existing.textContent !== css) existing.textContent = css;
+    return;
+  }
   const style = document.createElement("style");
   style.id = id;
   style.textContent = css;

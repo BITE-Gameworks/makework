@@ -59,10 +59,10 @@ export default function TerminalWindow(props: { id: number }) {
   const runAgain = async () => {
     const command = state()?.command;
     if (!screen || !command) return;
-    screen.term.reset();
-    screen.term.write(commandLine(command));
     try {
       await code.restartTerminal(props.id);
+      screen.term.reset();
+      screen.term.write(commandLine(command));
       setState((s) => s && { ...s, running: true, exitCode: null });
     } catch (e) {
       screen.term.write(`\x1b[31m${desktopError(e).message}\x1b[0m\r\n`);

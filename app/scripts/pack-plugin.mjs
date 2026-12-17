@@ -19,6 +19,8 @@ export async function packPlugin(folderArg, outArg) {
   const out = outArg.endsWith(".mwp") ? outArg : `${outArg}.mwp`;
 
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
+  if (!/^[1-9]\d*$/.test(String(manifest.version)))
+    throw new Error(`${folder}: manifest.json's version must be one whole number, such as "3".`);
   if (manifest.minApp === undefined) manifest.minApp = appVersion;
   const clientPath = String(manifest.client ?? "client.js");
 

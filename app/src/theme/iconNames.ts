@@ -18,8 +18,9 @@ import {
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Droplets,
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
-  CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal,
+  CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal, Funnel,
 } from "lucide-static";
+import metrics from "@material-symbols/svg-400/rounded/bar_chart.svg?raw";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
 
 // Drawn like lucide's text alignment icons (lines in a 24 box), for the design view's other text options.
@@ -41,6 +42,8 @@ const layerMask = lines(`<rect x="3" y="3" width="18" height="18" rx="2"/><circl
 const symmetry = lines(`<path d="M12 3v2M12 8v2M12 14v2M12 19v2"/><path d="M8 6v12H3z"/><path d="M16 6v12h5z"/>`);
 const tiled = lines(`<rect x="8" y="8" width="8" height="8"/><path d="M8 3v1.5M16 3v1.5M8 19.5V21M16 19.5V21M3 8h1.5M3 16h1.5M19.5 8H21M19.5 16H21"/>`);
 const parallelogram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h15l-5 14H2z"/></svg>`;
+// mdi:export
+const shareTo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M23 12l-4-4v3h-9v2h9v3M1 18V6c0-1.11.9-2 2-2h12a2 2 0 0 1 2 2v3h-2V6H3v12h12v-3h2v3a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2"/></svg>`;
 const diagramChannel = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="7" height="5" rx="1"/><rect x="14.5" y="16" width="7" height="5" rx="1"/><path d="M6 8v4h12v4M18 12h-5"/></svg>`;
 
 export const lucide = {
@@ -56,6 +59,7 @@ export const lucide = {
   "docs-page": FileText,
   "channel-code": Code,
   "channel-paint": Paintbrush,
+  "channel-sound": Volume2,
   "channel-bookmarks": Bookmark,
   "paint-brush": Brush,
   "paint-eraser": Eraser,
@@ -98,6 +102,7 @@ export const lucide = {
   "docs-edit": Pencil,
   "docs-split": Columns2,
   "channel-stats": ChartColumn,
+  metrics,
   "channel-table": Table,
   "channel-artboard": Images,
   "channel-browser": Globe,
@@ -145,6 +150,8 @@ export const lucide = {
   activity: AudioLines,
   attach: Paperclip,
   send: SendHorizontal,
+  "share-to": shareTo,
+  filter: Funnel,
   download: Download,
   "cloud-off": CloudOff,
   emoji: Smile,

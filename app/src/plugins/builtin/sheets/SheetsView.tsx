@@ -4,6 +4,7 @@ import { Icon } from "../../../theme/icons";
 import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } from "./formula";
 import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
+import ModeSwitch from "../../../ui/ModeSwitch";
 import Select from "../../../ui/Select";
 import HistoryControls from "../../../ui/HistoryControls";
 import Popover from "../../../ui/Popover";
@@ -12,7 +13,7 @@ import Skeleton from "../../../ui/Skeleton";
 import type { MenuEntry } from "../../../ui/contextMenu";
 import { tagColors } from "../../../ui/tagColors";
 import { saveBlob } from "../../../ui/saveBlob";
-import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
+import { exportWorkbook, importSheets, safeWorkbookName, type SheetFileFormat } from "./transfer";
 import "../views.css";
 import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
@@ -97,6 +98,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
   const [conditionalOpen, setConditionalOpen] = createSignal(false);
   const [conditionalCondition, setConditionalCondition] = createSignal(">=10");
   const [conditionalColor, setConditionalColor] = createSignal(tagColors[0] ?? "#ffff00");
+  const [deleteAnchor, setDeleteAnchor] = createSignal<HTMLElement>();
   const [confirmId, setConfirmId] = createSignal<number>();
   const [structureDelete, setStructureDelete] = createSignal<{ axis: "row" | "column"; at: number }>();
   const [renamingId, setRenamingId] = createSignal<number>();
@@ -111,6 +113,8 @@ export default function SheetsView(props: { context: ChannelContext }) {
   const [cellConflicts, setCellConflicts] = createSignal(new Set<string>());
   const conflictTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let scroller!: HTMLDivElement;
+  // The grid is made again after the calendar is shown, and has to be measured again.
+  const [scrollerElement, setScrollerElement] = createSignal<HTMLDivElement>();
   let cellEditor!: HTMLInputElement | undefined;
   let formulaEditor!: HTMLInputElement;
   let renameInput!: HTMLInputElement;
@@ -292,15 +296,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const importFile = async (file: File) => {
     try {
-      const imported = importWorkbook(new Uint8Array(await file.arrayBuffer()), file.name, workbook.value.map((item) => item.name));
-      for (const incoming of imported) {
-        const { id } = await addSheet(api, context.channel.id, incoming.name);
-        for (let start = 0; start < incoming.cells.length; start += 400) {
-          await setCells(api, id, incoming.cells.slice(start, start + 400));
-        }
-      }
+      const id = await importSheets(api, context.channel.id, file, file.name);
       await workbook.refresh();
-      if (imported.length) setSelectedId(workbook.value.at(-imported.length)?.id);
+      if (id !== undefined) setSelectedId(id);
       setTransferOpen(null);
     } catch (e) {
       setError((e as Error).message);
@@ -517,7 +515,10 @@ export default function SheetsView(props: { context: ChannelContext }) {
   const copyCell = async (at: Address) => {
     await copyToClipboard(raw(at));
   };
-  const confirmStructureDelete = (axis: "row" | "column", at: number) => setStructureDelete({ axis, at });
+  const confirmStructureDelete = (axis: "row" | "column", at: number, cell: HTMLElement) => {
+    setDeleteAnchor(cell);
+    setStructureDelete({ axis, at });
+  };
   const rangeLabel = (start: Address, end = start) => {
     const address = (cell: Address) => {
       let n = cell.col + 1;
@@ -553,6 +554,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
     setConditionalOpen(true);
   };
   const cellMenu = (event: MouseEvent, at: Address) => {
+    const cell = event.currentTarget as HTMLElement;
     if (!isSelected(at)) selectCell(at);
     const editable = canEditSheet();
     const style = cellsByAddress().get(keyOf(at))?.style ?? {};
@@ -597,9 +599,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
     if (sheet()?.mode !== "calendar") entries.push(
       "separator",
       { label: "Insert row above", icon: "add", action: () => void addRow(at.row), disabled: !editable },
-      { label: "Delete row", icon: "delete", danger: true, action: () => confirmStructureDelete("row", at.row), disabled: !editable || sizeRows() <= 1 },
+      { label: "Delete row", icon: "delete", danger: true, action: () => confirmStructureDelete("row", at.row, cell), disabled: !editable || sizeRows() <= 1 },
       { label: "Insert column left", icon: "add", action: () => void addCol(at.col), disabled: !editable },
-      { label: "Delete column", icon: "delete", danger: true, action: () => confirmStructureDelete("column", at.col), disabled: !editable || sizeCols() <= 1 },
+      { label: "Delete column", icon: "delete", danger: true, action: () => confirmStructureDelete("column", at.col, cell), disabled: !editable || sizeCols() <= 1 },
     );
     if (rule?.kind === "dropdown") {
       const dropdownOptions = createSignal((rule.config.options as (string | { value: string; label: string })[])
@@ -790,8 +792,14 @@ export default function SheetsView(props: { context: ChannelContext }) {
     setMultiSelected([]);
     setEditing(false);
     handleScroll();
+  });
+
+  createEffect(() => {
+    const element = scrollerElement();
+    if (!element || !cursorOverlay) return;
+    handleScroll();
     const resizeObserver = new ResizeObserver(handleScroll);
-    resizeObserver.observe(scroller);
+    resizeObserver.observe(element);
     requestAnimationFrame(handleScroll);
     const remove = context.cursors.draw(cursorOverlay, ({ x, y }) => ({
       x: rowHead + x * colWidth,
@@ -801,12 +809,19 @@ export default function SheetsView(props: { context: ChannelContext }) {
     onCleanup(() => { resizeObserver.disconnect(); remove.remove(); redrawCursors = undefined; });
   });
 
-  let linkedTargetChecked = false;
+  let handledTarget: unknown;
   createEffect(() => {
-    if (!workbook.loaded) return;
-    if (linkedTargetChecked) return;
-    linkedTargetChecked = true;
     const target = context.target();
+    if (!workbook.loaded || !target || target === handledTarget) return;
+    if (target.kind === "sheet") {
+      const incoming = workbook.value.find((item) => item.id === Number(target.id));
+      if (!incoming) return;
+      handledTarget = target;
+      setSelectedId(incoming.id);
+      selectCell({ row: 0, col: 0 });
+      return;
+    }
+    handledTarget = target;
     const found = target?.kind === "cell" ? workbook.value.flatMap((item) => item.cells).find((cell) => cell.id === Number(target.id)) : undefined;
     if (found) { setSelectedId(found.sheet_id); selectCell({ row: found.row, col: found.col }); }
   });
@@ -819,12 +834,10 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <header class="mw-sheets-toolbar">
         <Show when={sheet()}>
           {(current) => <>
-            <div class="view-tools mw-box">
-            <Select value={current().mode} options={[
+            <ModeSwitch value={current().mode} options={[
               { value: "grid", label: "Table", icon: "channel-table" },
               { value: "calendar", label: "Calendar", icon: "channel-stats" },
             ]} disabled={!canEditSheet()} onChange={(mode) => void run(() => setSheet(api, current().id, { mode }))} label="Sheet type" />
-            </div>
             <div class="view-tools mw-box">
               <For each={[
                 ["left", "text-left", "Align left"], ["center", "text-center", "Align center"], ["right", "text-right", "Align right"],
@@ -938,6 +951,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={context.history} onError={(e) => setError((e as Error).message)} />
         </div>
+        <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} />
+        </div>
       </header>
       <div class="mw-sheets-formula">
         <code>{selectedName()}</code>
@@ -954,7 +970,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <Show when={error()}><div class="mw-sheets-error" role="status">{error()}</div></Show>
       <Show when={sheet()?.mode === "calendar"} fallback={
         <Show when={sheet()} fallback={<Skeleton kind="grid" header={false} />}>
-        {(current) => <div class="mw-sheets-scroller" role="region" aria-label="Sheet cells" ref={scroller} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}
+        {(current) => <div class="mw-sheets-scroller" role="region" aria-label="Sheet cells" ref={(el) => { scroller = el; setScrollerElement(el); }} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}
           onCopy={copy} onPaste={paste}>
           <div class="mw-sheets-grid-space" style={{
             width: `${rowHead + dimensions().colPositions[sizeCols()] + (current().cols != null && sizeCols() < gridLimitCols ? dimensions().cols.at(-1) ?? colWidth : 0)}px`,
@@ -1162,21 +1178,22 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <div class="mw-sheets-tabs" ref={tabs}>
         <div class="mw-sheets-tab-strip">
           <For each={[...workbook.value].sort((a, b) => a.z - b.z || a.id - b.id)}>{(item) =>
-            <div class="mw-sheets-tab-wrap" draggable={context.can("edit_content") && !item.locked} onDragStart={(e) => e.dataTransfer?.setData("text/plain", String(item.id))}
+            <div class="mw-sheets-tab-wrap mw-box" style={{ "border-bottom-color": item.color || undefined }} draggable={context.can("edit_content") && !item.locked} onDragStart={(e) => e.dataTransfer?.setData("text/plain", String(item.id))}
               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); reorder(Number(e.dataTransfer?.getData("text/plain")), item.id); }}>
               <Show when={renamingId() === item.id} fallback={
-                <button type="button" class="mw-sheets-tab mw-box" classList={{ active: selectedSheet()?.id === item.id }} onClick={() => setSelectedId(item.id)}
+                <button type="button" class="mw-sheets-tab" classList={{ active: selectedSheet()?.id === item.id }} onClick={() => setSelectedId(item.id)}
                   onDblClick={() => { if (context.can("edit_content") && !item.locked) { setRenamingId(item.id); setRenameText(item.name); } }}
                   onContextMenu={(e) => {
                     if (!context.can("edit_content")) return;
                     e.preventDefault();
+                    const tab = e.currentTarget;
                     context.openContextMenu(e, [
                       { label: "Duplicate sheet", icon: "copy", action: () => void run(() => duplicateSheet(item.id)) },
                       { label: "Rename sheet", icon: "rename", action: () => { setRenamingId(item.id); setRenameText(item.name); }, disabled: item.locked },
                       "separator",
-                      { label: "Delete sheet", icon: "delete", danger: true, action: () => setConfirmId(item.id), disabled: item.locked },
+                      { label: "Delete sheet", icon: "delete", danger: true, action: () => { setDeleteAnchor(tab); setConfirmId(item.id); }, disabled: item.locked },
                     ]);
-                  }} style={{ "border-bottom-color": item.color || undefined }}>{item.name}</button>
+                  }}>{item.name}</button>
               }>
                 <input ref={(element) => { renameInput = element; element.focus(); }}
                   aria-label="Sheet name" value={renameText()} disabled={!context.can("edit_content") || item.locked} onInput={(e) => setRenameText(e.currentTarget.value)}
@@ -1190,11 +1207,11 @@ export default function SheetsView(props: { context: ChannelContext }) {
                     if (e.key === "Escape") { setRenameText(item.name); renameInput.blur(); }
                   }} />
               </Show>
-              <button type="button" class="mw-sheets-lock-toggle mw-box" title={item.locked ? "Unlock sheet" : "Lock sheet"}
+              <button type="button" class="mw-sheets-lock-toggle" classList={{ locked: item.locked }} title={item.locked ? "Unlock sheet" : "Lock sheet"}
                 aria-label={item.locked ? `Unlock ${item.name}` : `Lock ${item.name}`}
                 disabled={item.locked ? !context.can("manage_channels") : !context.can("edit_content")}
                 onClick={() => void run(() => setSheet(api, item.id, { locked: !item.locked }))}>
-                <Icon name={item.locked ? "lock" : "unlock"} size={14} />
+                <Icon name={item.locked ? "lock" : "unlock"} size={16} />
               </button>
             </div>
           }</For>
@@ -1239,15 +1256,14 @@ export default function SheetsView(props: { context: ChannelContext }) {
             })()}</span>
           </div>
         </Show>
-        <ShortcutsButton ctx={context} keymaps={[sheetsKeymap, historyKeymap]} hints={sheetsHints} inBar />
       </div>
-      <ConfirmPrompt open={!!confirmId()} question="Delete this sheet and its cells and rules?" confirmLabel="Delete"
+      <ConfirmPrompt open={!!confirmId()} anchor={deleteAnchor()} question={`Delete “${workbook.value.find((item) => item.id === confirmId())?.name}” and all its cells and rules?`} confirmLabel="Delete"
         onConfirm={() => {
           const id = confirmId();
           if (id) void run(() => deleteSheet(api, id));
           setConfirmId(undefined);
         }} onCancel={() => setConfirmId(undefined)} />
-      <ConfirmPrompt open={!!structureDelete()} question={structureDelete()?.axis === "row"
+      <ConfirmPrompt open={!!structureDelete()} anchor={deleteAnchor()} question={structureDelete()?.axis === "row"
         ? `Delete row ${Number(structureDelete()?.at ?? 0) + 1} and shift cells up?`
         : `Delete column ${columnName(Number(structureDelete()?.at ?? 0))} and shift cells left?`}
         confirmLabel="Delete" onConfirm={() => {

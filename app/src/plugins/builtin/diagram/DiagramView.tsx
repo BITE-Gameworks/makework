@@ -1,5 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, on } from "solid-js";
 import { userMessage } from "../../../api/client";
+import Notice from "../../../ui/Notice";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import Disclosure from "../../../ui/Disclosure";
@@ -168,6 +169,9 @@ export default function DiagramView(props: { context: ChannelContext }) {
   const [space, setSpace] = createSignal(false);
   const [boardSize, setBoardSize] = createSignal({ width: 0, height: 0 });
   let board!: HTMLDivElement;
+  const pickerColor = (color: string) => color.startsWith("var(")
+    ? getComputedStyle(document.documentElement).getPropertyValue(color.slice(4, -1)).trim()
+    : color;
   let gesture: Gesture | null = null;
   let importPicker!: HTMLInputElement;
   const beginGesture = (next: Gesture | null) => {
@@ -408,7 +412,37 @@ export default function DiagramView(props: { context: ChannelContext }) {
       redo: () => updateEdges(ctx.api, changes),
     });
   });
-  const addShape = async (kind: ShapeKind, at: Point, style = defaultStyle(kind), text = labelFor(kind), extra: Partial<NewShape> = {}) => {
+  const freeCenter = (w: number, h: number) => {
+    const obstacles = allShapes().map(turned);
+    for (const { geometry } of geometries().values()) {
+      geometry.points.slice(1).forEach((b, i) => {
+        const a = geometry.points[i];
+        obstacles.push({ left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) });
+      });
+    }
+    const origin = toWorld(camera(), center());
+    const dx = w / 2 + 12;
+    const dy = h / 2 + 12;
+    const width = Math.max(0, center().x / camera().zoom - dx);
+    const height = Math.max(0, center().y / camera().zoom - dy);
+    let best: Point | undefined;
+    let distance = Infinity;
+    for (let i = -12; i <= 12; i++) {
+      for (let j = -12; j <= 12; j++) {
+        const x = origin.x + width * i / 12;
+        const y = origin.y + height * j / 12;
+        const d = Math.hypot(x - origin.x, y - origin.y);
+        if (d >= distance || obstacles.some((r) => r.left < x + dx && r.right > x - dx && r.top < y + dy && r.bottom > y - dy)) continue;
+        distance = d;
+        best = { x, y };
+      }
+    }
+    if (best) return best;
+    const x = obstacles.reduce((right, r) => Math.max(right, r.right), origin.x) + dx;
+    setCamera({ ...camera(), x: center().x - x * camera().zoom });
+    return { x, y: origin.y };
+  };
+  const addShape = async (kind: ShapeKind, at?: Point, style = defaultStyle(kind), text = labelFor(kind), extra: Partial<NewShape> = {}) => {
     const pageIdValue = pageId();
     if (!canEdit() || pageIdValue === null) return;
     const structured = isStructured(kind);
@@ -417,6 +451,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
     const w = extra.w ?? (kind === "text" ? 180 : structured ? 200 : 128);
     const h = extra.h ?? (kind === "text" ? 52 : structured
       ? structureLayout({ kind, w, h: 0 } as DiagramShape, firstRows.map((row, i) => ({ ...row, id: -1 - i, shapeId: 0, z: i + 1 }))).needed : 72);
+    at ??= freeCenter(w, h);
     const shape: NewShape = {
       kind, x: at.x - w / 2, y: at.y - h / 2, w, h, text, style,
       ...(extra.parent_id !== undefined ? { parent_id: extra.parent_id } : {}),
@@ -526,7 +561,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
   const changeKind = (shape: DiagramShape, kind: StructuredKind) => void run(() => commit(new Map([[shape.id, {
     kind, h: structureLayout({ ...shape, kind, h: 0 }, shapeRows(shape.id)).needed,
   }]]), `Make it ${labelFor(kind).toLowerCase()}`));
-  const addIcon = async (name: string, at = toWorld(camera(), center())) => run(async () => {
+  const addIcon = async (name: string, at?: Point) => run(async () => {
     const svg = await fetchIcon(name);
     await addShape("icon", at, { ...defaultStyle("icon"), icon: name, svg }, name.split(":")[1] ?? name, { w: 72, h: 72 });
   });
@@ -832,7 +867,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
     }
   };
 
-  const addFromLibrary = (kind: ShapeKind) => void run(() => addShape(kind, toWorld(camera(), center())));
+  const addFromLibrary = (kind: ShapeKind) => void run(() => addShape(kind));
   // A connector kind picked in the library: new connectors are drawn with it, and the selected ones become it (one
   // undo step).
   const pickConnector = (preset: Preset) => {
@@ -1205,10 +1240,11 @@ export default function DiagramView(props: { context: ChannelContext }) {
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[diagramKeymap, historyKeymap, renameKeymap]} hints={diagramHints} />
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
       </header>
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="diagram-body">
         <div class="diagram-side" classList={panes.classes("library", "left")} style={{ width: panelWidth("diagram.library") ? `${panelWidth("diagram.library")}px` : undefined }}>
         <aside class="diagram-library mw-scroll-fade" aria-label="Shapes and connectors">
@@ -1242,7 +1278,6 @@ export default function DiagramView(props: { context: ChannelContext }) {
         <main class="diagram-stage">
           <ZoomBar zoom={camera().zoom} onZoomOut={() => zoomTo(camera().zoom / 1.25)} onZoomIn={() => zoomTo(camera().zoom * 1.25)}
             onActual={() => zoomTo(1)} onFit={() => fit()} fitLabel="Fit diagram" />
-          <ShortcutsButton ctx={ctx} keymaps={[diagramKeymap, historyKeymap, renameKeymap]} hints={diagramHints} />
           <div ref={board} class="diagram-board" role="application" tabIndex={0} aria-label="Diagram canvas"
             classList={{ panning: space(), dragging: activeGesture()?.kind === "pan", "connect-mode": connectMode() }}
             style={{ "background-color": page()?.background || undefined, "--diagram-grid": page()?.grid ? "1" : "0" }}
@@ -1536,13 +1571,13 @@ export default function DiagramView(props: { context: ChannelContext }) {
               </Show>
               <div class="diagram-property">Fill
                 <ColorPicker class="mw-input mw-box" label="Fill color"
-                  value={shape().style.fill.startsWith("#") ? shape().style.fill : "#ffffff"}
+                  value={pickerColor(shape().style.fill)} style={{ "--mw-picker-color": shape().style.fill }}
                   disabled={!canEdit()} onPreview={(color) => updateStyle(shape(), { fill: color })}
                   onPick={(color) => updateStyle(shape(), { fill: color })} />
               </div>
               <div class="diagram-property">Line
                 <ColorPicker class="mw-input mw-box" label="Line color"
-                  value={shape().style.stroke.startsWith("#") ? shape().style.stroke : "#333333"}
+                  value={pickerColor(shape().style.stroke)} style={{ "--mw-picker-color": shape().style.stroke }}
                   disabled={!canEdit()} onPreview={(color) => updateStyle(shape(), { stroke: color })}
                   onPick={(color) => updateStyle(shape(), { stroke: color })} />
               </div>
@@ -1580,14 +1615,14 @@ export default function DiagramView(props: { context: ChannelContext }) {
               <div class="diagram-page-setting-row">
                 <span>Page background</span>
                 <ColorPicker class="mw-input mw-box diagram-page-color" label="Page background color"
-                  value={current().background || "#ffffff"} disabled={!canEdit()}
+                  value={pickerColor(current().background || "var(--mw-darker)")} style={{ "--mw-picker-color": current().background || "var(--mw-darker)" }} disabled={!canEdit()}
                   onPick={(color) => void run(() => updatePage(ctx.api, current().id, { background: color }))} />
               </div>
               <div class="diagram-page-setting-row">
                 <label class="diagram-grid-toggle"><input type="checkbox" checked={current().grid} disabled={!canEdit()}
                   onChange={(event) => void run(() => updatePage(ctx.api, current().id, { grid: event.currentTarget.checked }))} /> Show grid</label>
                 <button class="mw-button mw-box diagram-clear-background" disabled={!canEdit() || !current().background}
-                  onClick={() => void run(() => updatePage(ctx.api, current().id, { background: "" }))}>Clear</button>
+                  onClick={() => void run(() => updatePage(ctx.api, current().id, { background: "" }))}>Reset background</button>
               </div>
             </div>}
           </Show>

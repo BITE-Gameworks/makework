@@ -38,10 +38,7 @@ export function watchMessages(workspaceId: string, api: ApiClient): void {
       const from = Math.min(Date.now() - recentMs, asleepSince.get(workspaceId) ?? Infinity);
       if (!message || message.authorId === me || isMemberEvent(message) || Date.parse(message.createdAt) < from) continue;
       if (isBlockedMember(message.authorId)) continue;
-      const group = groupMention(workspaceId, message.body, message.authorId);
-      const allowed = groupMentionsOn(workspaceId);
-      const mentioned = mentions(message.body, mine)
-        || (group === "everyone" && allowed.everyone) || (group === "role" && allowed.roles);
+      const mentioned = mentionsMember(workspaceId, message.body, message.authorId, mine);
       const looking = isLooking(workspaceId, message.channelId);
       if (!looking) markUnread(workspaceId, message.channelId, mentioned);
       if (mentioned) {
@@ -96,4 +93,11 @@ export function mentions(body: string, who: { id: number; username: string }): b
 // <@id> as @Display Name, for plain text such as notifications.
 export function readableMentions(workspaceId: string, body: string): string {
   return body.replace(/<@(\d+)>/g, (_, id: string) => `@${member(workspaceId, Number(id)).displayName}`);
+}
+
+export function mentionsMember(workspaceId: string, body: string, authorId: number, mine: { id: number; username: string }) {
+  if (mentions(body, mine)) return true;
+  const group = groupMention(workspaceId, body, authorId);
+  const allowed = groupMentionsOn(workspaceId);
+  return (group === "everyone" && allowed.everyone) || (group === "role" && allowed.roles);
 }

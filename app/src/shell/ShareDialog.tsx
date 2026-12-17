@@ -1,6 +1,7 @@
 // "Send to...": the channels that take what a channel shares (core/share.ts), to pick one. Looks and works like the
 // quick switcher's list.
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import Notice from "../ui/Notice";
 import { userMessage } from "../api/client";
 import { channelType } from "../core/channelTypes";
 import { showToast } from "../core/notices";
@@ -80,7 +81,7 @@ function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<ty
           <p class="view-note">{query().trim() ? "No channel matches." : "No channel here takes this. Make one that does, like a bookmarks channel."}</p>
         </Show>
       </div>
-      <Show when={error()}><p class="view-error">{error()}</p></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
     </div>
   );
 }

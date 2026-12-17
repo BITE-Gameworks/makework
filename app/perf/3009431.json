@@ -1,0 +1,39 @@
+{
+  "name": "3009431",
+  "tag": null,
+  "version": "1.1.3+3009431",
+  "date": "2026-12-17T16:41:24.972Z",
+  "commit": "3009431",
+  "commitDate": "2026-12-17T17:39:30+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-44-generic",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "cores": 12,
+    "memoryGB": 31,
+    "gpu": "NVIDIA GeForce RTX 3070 Ti",
+    "session": "wayland",
+    "window": {
+      "width": 2648,
+      "height": 1448,
+      "scale": 1.4500000476837158
+    }
+  },
+  "metrics": {
+    "startupMs": 1113,
+    "ramStartMB": 350,
+    "channelSwitchMs": 88,
+    "heapMB": 21.1,
+    "heapGrowthKBPerRound": 633,
+    "detachedViews": 1,
+    "ramWorkspaceMB": 609,
+    "mainMB": 119,
+    "rendererMB": 280,
+    "gpuProcessMB": 158,
+    "vramMB": 521,
+    "cpuVisiblePct": 3.5,
+    "cpuHiddenPct": 0.4,
+    "ramHiddenMB": 617
+  },
+  "warnings": []
+}

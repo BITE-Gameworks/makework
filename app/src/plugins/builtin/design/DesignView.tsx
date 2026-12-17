@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { hasTextSelection } from "../../../ui/textSelection";
+import Notice from "../../../ui/Notice";
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import IconSearch from "../../../ui/IconSearch";
 import { fetchIcon } from "../../../ui/iconify";
@@ -10,7 +11,6 @@ import { historyKeys } from "../../../core/history";
 import { historyKeymap, renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
-import Collapse from "../../../ui/Collapse";
 import HistoryControls from "../../../ui/HistoryControls";
 import UploadList from "../../../ui/UploadList";
 import type { ChannelContext, MenuEntry } from "../../types";
@@ -568,6 +568,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           </button>
         </div>
         <div class="view-tools view-panes mw-box">
+          <ShortcutsButton ctx={ctx} keymaps={[designKeymap, historyKeymap, renameKeymap]} hints={designHints} />
           <PaneButton panes={panes} pane="properties" icon="settings" label="Properties" side="right" />
         </div>
         <Show when={exportPicker()}>
@@ -581,7 +582,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           e.currentTarget.value = "";
         }} />
       </header>
-      <Collapse open={!!ed.error()}><p class="view-error">{ed.error()}</p></Collapse>
+      <Notice message={ed.error()} onDismiss={() => ed.setError("")} />
       <div class="design-body">
         <div class="design-side" classList={panes.classes("layers", "left")} style={{ width: panelWidth("layers") ? `${panelWidth("layers")}px` : undefined }}>
           <LayersPanel editor={ed} onContextMenu={(e) => { menuAt = null; ed.setBone(null); menu(e); }} />
@@ -597,7 +598,6 @@ export default function DesignView(props: { context: ChannelContext }) {
           <ZoomBar zoom={ed.view().zoom} onZoomOut={() => canvas.zoomBy(1 / 1.25)} onZoomIn={() => canvas.zoomBy(1.25)}
             onActual={() => canvas.zoomTo(1)} onFit={() => canvas.fit()} fitLabel="Fit everything"
             keys={{ out: keyLabel("zoom-out"), in: keyLabel("zoom-in"), actual: keyLabel("actual-size"), fit: keyLabel("fit") }} />
-          <ShortcutsButton ctx={ctx} keymaps={[designKeymap, historyKeymap, renameKeymap]} hints={designHints} />
           <div class="design-uploads" onPointerDown={(e) => e.stopPropagation()}>
             <UploadList place={uploadPlace} />
           </div>
@@ -623,6 +623,7 @@ export default function DesignView(props: { context: ChannelContext }) {
               <TabUnderline active={ed.panelTab()} />
             </nav>
             <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} />}>
+              <p class="design-hint"><strong>Prototype mode</strong> · Select a layer to connect it to a destination frame. Use Play to test interactions.</p>
               <PrototypePanel editor={ed} onPlay={(frame) => play(frame)} />
             </Show>
           </div>

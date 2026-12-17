@@ -135,7 +135,9 @@ describe("terminals that move between windows", () => {
     code.killTerminal(id);
     expect(origin.sent).toContainEqual(["term:exit", id, 1]);
 
-    await code.restartTerminal(id);
+    await expect(code.restartTerminal(id, async () => { throw new Error("Cancelled"); })).rejects.toThrow("Cancelled");
+    expect(pty.spawned).toHaveLength(1);
+    await code.restartTerminal(id, async (options) => { expect(options.command).toBe("npm test"); });
     expect(pty.spawned).toHaveLength(2);
     expect(pty.spawned[1].args.at(-1)).toBe("npm test");
     pty.spawned[1].data("again");

@@ -210,16 +210,22 @@
 .objects-key {
   color: var(--mw-text-muted);
   font-family: var(--mw-font-mono, monospace);
-  font-size: 0.9em;
+  font-size: 0.8em;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .objects-excerpt {
-  display: block;
-  max-width: 18em;
+  display: -webkit-box;
+  max-width: 38em;
   overflow: hidden;
   color: var(--mw-text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 /* A value the object doesn't set itself: its field's default. */
@@ -230,7 +236,7 @@
 .objects-detail {
   position: relative;
   flex: none;
-  width: 340px;
+  width: clamp(340px, 30vw, 540px);
   overflow-y: auto;
   border-left: var(--mw-border-width) solid var(--mw-darker);
   background: var(--mw-dark);
@@ -273,6 +279,7 @@
 }
 
 .objects-editor-key input {
+  color: var(--mw-text-muted);
   font-family: var(--mw-font-mono, monospace);
 }
 

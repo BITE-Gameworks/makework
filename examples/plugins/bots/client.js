@@ -132,7 +132,7 @@ export default {
   manifest: {
     id: "example.bots",
     name: "Bot examples",
-    version: "1.0.1",
+    version: "2",
     description: "Example Reply, Announcer and Tester bot types.",
   },
   bots: { reply, announcer, tester },

@@ -8,6 +8,7 @@ const panels = {
   "diagram.properties": { key: "diagram.propertiesWidth", min: 180, max: 520 },
   "paint.explorer": { key: "paint.explorerWidth", min: 160, max: 480 },
   "paint.panels": { key: "paint.panelsWidth", min: 200, max: 520 },
+  "sound.panels": { key: "sound.panelsWidth", min: 220, max: 560 },
 } as const;
 
 export type CanvasPanel = keyof typeof panels;

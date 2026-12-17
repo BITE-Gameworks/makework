@@ -29,7 +29,7 @@ export default {
   manifest: {
     id: "example.notes-view",        // a-z, 0-9, '.', '-'; must match manifest.json
     name: "Notes view",
-    version: "1.0.0",
+    version: "1",
     contributes: {
       channelTypes: [{ id: "example", label: "Notes", icon: "file" }],
     },
@@ -51,7 +51,7 @@ export default {
   {
     "id": "example.notes-view",
     "name": "Notes view",
-    "version": "1.0.0",
+    "version": "1",
     "data": {
       "type": "example",
       "tables": {
@@ -91,11 +91,13 @@ export default {
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
   schema. Updating the plugin in the workspace (a newer version) may add tables and columns, but never remove or
   change them; rows from before it read null in the new columns. A plugin this device has in a newer version gets
-  an **Update to x.y.z** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
+  an **Update to version N** action next to **Update from file**. Disabling or removing a plugin there keeps its channels and
   data; **Enable** or **Restore** brings it back.
-- **Versions:** an installed or workspace plugin's `version` decides updates (a newer one replaces it). Built-in
-  plugins use the app's version; one that ships a package keeps its own in `manifest.json` and raises it when the
-  package changes.
+- **Versions:** a plugin's `version` is one whole number (`"1"`, `"2"`, ...), raised by one for each released change;
+  a higher number replaces a lower one. The pack script and the app's package build refuse anything else. Older
+  packages with dotted versions (`1.2.0`) still install and compare, and `2` counts as newer than any `1.x.y`.
+  Built-in plugins without a package use the app's version; one that ships a package keeps its own in
+  `manifest.json` and raises it when the package changes.
 - **Built-in plugins with a package:** a built-in channel type can keep its data like an installed plugin and
   ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
   `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
@@ -113,8 +115,10 @@ export default {
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a
   number (seconds) keeps it that long after the user was last in the channel (the browser uses 600), and `false`
-  mounts it fresh on every visit. `ownWindow: false` keeps the type's tabs in the main window: the view can't be
-  popped out into a view window (voice uses this, since calls and their media stay in the main window).
+  mounts it fresh on every visit. `keepAliveAway` (seconds) is a shorter time that applies while the app's window is
+  hidden too (in the tray, minimized), for views that hold a lot (the browser uses 60). `ownWindow: false` keeps the
+  type's tabs in the main window: the view can't be popped out into a view window (voice uses this, since calls and
+  their media stay in the main window).
 - **Channel views** get an empty element and a context:
 
   | Field | |
@@ -244,7 +248,9 @@ export default {
 
 - **File viewers:** declare them under `contributes.viewers` and implement them under `viewers` with the same id.
   The best match by `mimeTypes` (`"image/*"` wildcards work) or `extensions` opens the file; later plugins win, and
-  the user can switch with "Open with". A viewer gets an element and the file:
+  the user can switch with "Open with". The built-in CSV viewer shows a table (up to 500 rows and 50 columns)
+  and can switch to raw text. In Files, "Open in Sheets" imports a copy into a new sheet in a writable Sheets
+  channel. Editing that sheet leaves the CSV unchanged. A viewer gets an element and the file:
 
   ```js
   contributes: { viewers: [{ id: "csv", label: "Table", mimeTypes: ["text/csv"], extensions: ["csv"] }] },
@@ -332,7 +338,7 @@ post on start: look at the channel first (the Announcer example waits out its in
 
 ```js
 export default {
-  manifest: { id: "example.reply", name: "Reply bot", version: "1.0.0" },
+  manifest: { id: "example.reply", name: "Reply bot", version: "1" },
   bots: {
     reply: {
       label: "Reply",
@@ -363,11 +369,27 @@ subscriptions from the cleanup function returned by `start`. The `examples/plugi
 `node app/scripts/pack-plugin.mjs examples/plugins/bots examples/plugins/bots.mwp`, then install that package in
 Settings > Plugins before creating bots of those types.
 
+## Editing on desktop
+
+Docs offers Preview, Edit and Split. The Markdown toolbar formats the selected text. Heading and List
+work from the start of the line. An empty page has an Edit page button for people who can write.
+
+Design remembers collapsed inspector sections on this device. Linked colors follow the page palette.
+The website example links its text, backgrounds and accents in newly created Explore workspaces.
+
+Paint shows the active layer, image dimensions and the zoom relative to physical screen pixels.
+Use 1:1 for pixel inspection. Undo and redo follow the affected picture across open tabs. A wet stroke
+continues to move until it settles or another tool takes over. Undo finishes it and waits for the patch
+to be recorded. Multiple brush passes that share a running simulation form a single history entry.
+
 ## Paint effects
 
 A client plugin can export an `imageEffects` array alongside its manifest. Each entry needs a label and a synchronous
 `apply(image, amount, values)` function. The optional `category` groups filters in Paint's Effects tab. Reuse an existing
 category or supply your own. Uncategorised filters appear under Other.
+
+The Effects panel searches by name and remembers four recent choices on this device. Search results
+and recent choices use a small sample with the default parameters for effects without external inputs.
 
 Paint starts each preview with fresh ImageData for the selected rectangle on the active layer. Visible effects
 run from top to bottom on the same buffer. Edit its RGBA bytes in place. Each instance has independent controls.
@@ -404,3 +426,108 @@ Install the package in Settings > Plugins. In Paint > Effects, Patterns contains
 Both patterns have cell size and offset controls. Grid draws colored lines at the chosen thickness and preserves the
 pixels between them. Checkerboard fills the area with two chosen colors. Style contains Posterize, with controls
 for the number of levels per color channel and the blend with the original.
+
+### New tab previews
+
+Go to, assignments and mentions appear in a grid. Each channel with matching
+items gets its own card. Folding its list preserves the card's footprint. Narrow
+screens show a swipeable row with a tab for each card.
+
+`ClientPlugin.preview` is keyed by channel type. Each provider supplies a label,
+icon and an `items` function receiving an `OverviewContext` and returning a
+promise of `PreviewItem[]` in display order. Use `context.rows` for grouped reads.
+Include a link target to open an individual item, or provide a `mount` function to
+render its own content. Tasks lists open assignments, and Chat shows up to three
+recent mentions, including group mentions allowed by notification settings.
+
+For a custom card, provide `ClientPlugin.homeCard` keyed by channel type. The
+host creates one card per visible channel and passes its scoped API, dataset
+access, an `active()` accessor and an `open()` shortcut. Set `wide` for a full row.
+Each dashboard contributes a wide Metrics card. Live feeds require a separate
+connection in this view and stop polling while the card is out of view.
+
+### Sound
+
+A sound channel has a library of sounds and any number of timelines, laid out like Paint: the library on the
+left, open timelines as tabs, and panels on the right. Import audio, drop files on the library, record from the
+microphone, or search Freesound in the Find panel through a configured user server. A Freesound result is stored as
+its high-quality MP3 preview with its creator, license and source URL.
+
+Pause keeps the playhead position, including inside a loop. Stop returns to the start of the range
+when looping and to zero otherwise. The ruler switches between time and beats independently of snapping.
+The height slider and waveform magnification change the display only. The track meters show individual
+levels and the output clip indicator stays on until cleared. Export can normalize each rendered file
+independently to 99% peak.
+
+A timeline holds tracks of regions. Drag a sound from the library onto a track, or below the last track for a new
+one. Drag a region to move it (Alt copies, and it can move between tracks), its edges to trim, and the dots at its
+top corners to fade. Drag on the ruler to select a range, which loops with L, exports on its own, or is deleted
+from every track with Shift+Delete. S splits at the cursor. Snapping follows the tempo's bars and beats, the cursor
+and other regions' edges; Shift ignores it.
+
+Regions have volume, fades, speed (pitch follows) and an effect chain; tracks have volume, pan, mute, solo, stereo or
+mono (channels mixed down) and an effect chain; the Mix panel has the master volume and chain. Effects cover level
+(amplify, normalize, compressor, limiter, gate, tremolo), filters (low, high and band pass, notch, 3-band EQ,
+telephone, filter sweep), space (echo, ping-pong, reverb, chorus, flanger, phaser, stereo width), character
+(distortion, bitcrusher, ring modulator, robot) and edits (reverse, invert, mono, swap channels, stutter, DC offset).
+Normalize, gate, bitcrusher, ring modulator, robot and the edits change a region's own samples, so they are offered
+for regions only. Playback and export build the same Web Audio graph, so they sound the same: playback lets echoes
+and reverb ring out at the end, loops run on without gaps, and sliders are heard and shown while they are dragged.
+Each action (a split, a cut, a drop onto a new track) is one undo step; deleted timelines, tracks, regions and sounds
+come back with undo.
+
+The download button over the timeline saves the mix as WAV. The Export section of the Mix panel renders the whole
+timeline or the selected range as WAV (16 or 24-bit, or 32-bit float, at 44.1 or 48 kHz), in stereo or mono, as one
+mix, one WAV per track (stems) or a single track, a new sound in the library, or a `.timeline.json` with tracks,
+regions, effects and credits (creator, license and source) for tools and game engines. It lists the credits of the
+sounds used and warns about sounds whose license rules out commercial use.
+
+### Dashboard
+
+Start in Sources. Choose Tasks, Git, Sheets or Objects, paste or import a JSON
+or CSV snapshot, or enter an HTTPS JSON endpoint. For nested JSON, set the
+path to a collection such as `results.items`. CSV uses the first row as headings.
+Snapshots are shared with dashboard readers. An external feed must permit browser
+requests. Its URL is shared, so leave credentials out. Connect in Sources to start
+refreshing it locally. For authentication, choose Bearer or X-API-Key, then
+supply the token when connecting. It stays in memory in that view, outside
+shared settings. A change of address or authentication method requires a new
+connection. The endpoint must allow the selected request header. Disconnect to
+forget the token. Hiding the view pauses requests.
+
+Sheets contributes grid rows with the first row as headings, calculated values, sheet name and row
+number. Filter by Sheet to work with one grid. Objects contributes one row per object with its type,
+key and field values. Linked objects and files appear by name.
+
+In Metrics, add a widget and choose a source. Suggested widgets use the available fields.
+Grouped counts can show empty categories, including empty board columns, object types and
+sheets. Turn off Show empty categories to hide them. To track repository activity,
+choose a line, group commits by date and select Count. For failed tests, supply a
+CI feed with date and failure count fields, group by date and sum the failures.
+Git provides commit history, not test outcomes. Values plots individual rows.
+Scatter uses two numeric fields. A table or JSON view shows the data directly.
+An individual widget filter matches one field exactly. The editor previews
+changes before saving.
+
+Line, bar, scatter and stacked area charts accept up to six numeric series.
+Alternatively split one measure by a field such as game version. Stacked areas
+show totals or percentages of each observation. Median and Percentile use
+linear interpolation between sorted numeric samples. Select decimal precision
+and units for displayed values. Fraction to % multiplies ratios by 100, while %
+labels numbers that are already percentages. MB and GB label the input units.
+
+The Filters bar applies an inclusive ISO date range and exact matches across
+widgets before aggregation. Each filter only affects sources containing its
+field. The 30, 60 and 90 day ranges end at the latest date in the selected
+field. Filters are local to the view and do not change shared widget settings.
+
+Use Arrange to reorder widgets with the grip or arrow buttons. Edit a widget to
+set its width and starting column on the 12-column grid and its height in rows.
+Narrow screens stack widgets in order. Expand a widget to inspect it alone.
+Remove or reconnect dependent widgets before deleting their source.
+
+A plugin can contribute `ClientPlugin.datasets`, keyed by channel type and then
+stable dataset key. Each provider has a label and a `read(LinkContext)` function
+returning an array of records with scalar fields. An optional second argument is a callback
+for reporting category names by field, including categories with no records. Clients use the optional
+`ChannelContext.datasets` interface to list, watch and read visible datasets.

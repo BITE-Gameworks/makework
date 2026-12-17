@@ -27,6 +27,21 @@ export const gitPlugin: ClientPlugin = {
   },
   agentSkills: { git: [...gitSkills, ...localGitSkills] },
   channelViews: { git: solidView(GitView) },
+  datasets: {
+    git: {
+      commits: {
+        label: "Commits",
+        async read({ api, channel }) {
+          const repos = await api.read("git_repos", { channel_id: channel.id });
+          const main = new Set(repos.filter((r) => !r.sub_path).map((r) => r.id));
+          return (await api.read("git_commits")).filter((c) => main.has(Number(c.repo_id))).map((c) => ({
+            date: String(c.authored_at).slice(0, 10), author: String(c.author_name),
+            commit: String(c.sha), subject: String(c.message).split("\n")[0],
+          })).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+        },
+      },
+    },
+  },
   overview: { git: gitOverview },
   links: { git: commitLinks },
   mentions: { git: commitMentions },

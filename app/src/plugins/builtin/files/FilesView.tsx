@@ -1,6 +1,8 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import Skeleton from "../../../ui/Skeleton";
+import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
+import OpenInSheets from "./OpenInSheets";
 import { fileFromUrl } from "../../../core/files";
 import { formatBytes, relativeTime } from "../../../core/time";
 import {
@@ -14,7 +16,7 @@ import { ConfirmItem } from "../../../shell/channelMenu";
 import Collapse from "../../../ui/Collapse";
 import { createProgressive, watchNear } from "../../../ui/progressive";
 import { viewersFor } from "../../registry";
-import type { ChannelContext, MenuEntry } from "../../types";
+import type { ChannelContext, FileContext, MenuEntry } from "../../types";
 import { showToast } from "../../../core/notices";
 import { copyLink } from "../../../core/links";
 import {
@@ -146,6 +148,7 @@ export default function FilesView(props: { context: ChannelContext }) {
     setNaming(false);
   });
   // The editor over this view; the entry is copied, as the listing's objects change in place.
+  const [csv, setCsv] = createSignal<FileContext>();
   const [editing, setEditing] = createSignal<Entry | null>(null);
   const edit = (entry: Entry) => {
     if (!entry.url) return;
@@ -212,7 +215,9 @@ export default function FilesView(props: { context: ChannelContext }) {
     void getAndOpen(workspaceId, markOf(entry), url, () => {
       if (!viewable) return;
       const file = fileFromUrl(entry.name, entry.mime, entry.size, url);
-      const actions = isVideo(entry) ? [{ label: "Start a watch party", icon: "watch-party", run: () => planParty(entry) }] : undefined;
+      const actions = /\.csv$/i.test(entry.name) || entry.mime === "text/csv"
+        ? [{ label: "Open in Sheets", icon: "channel-table", run: () => setCsv(file) }]
+        : isVideo(entry) ? [{ label: "Start a watch party", icon: "watch-party", run: () => planParty(entry) }] : undefined;
       ctx.openFile(isEditable(entry) && ctx.can("edit_content") ? { ...file, edit: () => edit(entry), actions } : { ...file, actions });
     });
   };
@@ -413,7 +418,7 @@ export default function FilesView(props: { context: ChannelContext }) {
         }} />
       </header>
 
-      <Collapse open={!!error()}><p class="view-error">{error()}</p></Collapse>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Collapse open={naming()}>
         <NameForm active={naming()} initial="new-folder" label="Folder name" onSave={addFolder} onCancel={() => setNaming(false)} class="files-new-folder" />
       </Collapse>
@@ -456,6 +461,8 @@ export default function FilesView(props: { context: ChannelContext }) {
         </Switch>
         <div class="files-more" ref={bottom} aria-hidden="true" />
       </div>
+      <Show when={csv()} keyed>{(file) =>
+        <OpenInSheets workspaceId={workspaceId} file={file} onClose={() => setCsv(undefined)} />}</Show>
       <Show when={editing()} keyed>{(entry) =>
         <div class="files-editor mw-fade-in"><TextEditPanel context={ctx} entry={entry} onClose={() => setEditing(null)} /></div>}</Show>
       <DropHint show={drop.over()} label={dropInto() === folder() ? "Drop to upload" : `Drop to upload to ${folderName(dropInto())}`} />
@@ -572,6 +579,7 @@ function EntryItem(props: {
   // Its place in the list; `open` (expanded) is undefined for files.
   tree?: { depth: number; open?: boolean; picked: boolean; tabIndex: 0 | -1; onPick: () => void; onToggle: () => void };
 }) {
+  const tree = createMemo(() => props.tree);
   const e = () => props.entry;
   const [confirming, setConfirming] = createSignal(false);
   const isImage = () => e().mime.startsWith("image/");
@@ -597,29 +605,29 @@ function EntryItem(props: {
 
   return (
     <li class="files-item mw-box mw-fade-in"
-      classList={{ folder: e().kind === "folder", ghost: ghost(), flash: props.focused, transferring: transferring(), picked: props.tree?.picked, "gets-drop": props.getsDrop }}
-      data-folder={props.folder ?? ""} aria-selected={props.tree?.picked}
-      style={props.tree ? { "--depth": props.tree.depth } : undefined}
-      role={props.tree ? "treeitem" : undefined} aria-level={props.tree && props.tree.depth + 1} aria-expanded={props.tree?.open}
-      tabIndex={props.tree?.tabIndex} onFocus={(ev) => ev.target === ev.currentTarget && props.tree?.onPick()} onClick={() => props.tree?.onPick()}
-      onKeyDown={(ev) => props.tree && treeKeys({ activate: () => openable() && props.onOpen(), toggle: props.tree.onToggle, rename: props.onRename })(ev)}
+      classList={{ folder: e().kind === "folder", ghost: ghost(), flash: props.focused, transferring: transferring(), picked: tree()?.picked, "gets-drop": props.getsDrop }}
+      data-folder={props.folder ?? ""} aria-selected={tree()?.picked}
+      style={tree() ? { "--depth": tree()!.depth } : undefined}
+      role={tree() ? "treeitem" : undefined} aria-level={tree() && tree()!.depth + 1} aria-expanded={tree()?.open}
+      tabIndex={tree()?.tabIndex} onFocus={(ev) => ev.target === ev.currentTarget && tree()?.onPick()} onClick={() => tree()?.onPick()}
+      onKeyDown={(ev) => tree() && treeKeys({ activate: () => openable() && props.onOpen(), toggle: tree()!.onToggle, rename: props.onRename })(ev)}
       onContextMenu={props.onMenu}
-      ref={(el) => { if (props.tree) treeRow(el); createEffect(() => props.focused && requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }))); }}
+      ref={(el) => { if (tree()) treeRow(el); createEffect(() => props.focused && requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }))); }}
       draggable={!props.renaming} onDragStart={(ev) => {
         ev.dataTransfer?.setData(entryType, String(e().id));
         ev.dataTransfer?.setData("text/plain", props.context.linkTo({ kind: "file", id: e().id }));
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
       }}
       {...props.drop}>
-      <Show when={props.tree?.open !== undefined}>
-        <button class="files-toggle" classList={{ expanded: props.tree?.open }} tabIndex={-1} aria-label={props.tree?.open ? "Collapse" : "Expand"}
-          onClick={() => props.tree?.onToggle()}>
+      <Show when={tree()?.open !== undefined}>
+        <button class="files-toggle" classList={{ expanded: tree()?.open }} tabIndex={-1} aria-label={tree()?.open ? "Collapse" : "Expand"}
+          onClick={() => tree()?.onToggle()}>
           <Icon name="collapsed" size={12} />
         </button>
       </Show>
-      <button class="files-open" aria-disabled={!openable()} tabIndex={props.tree ? -1 : undefined} onClick={(ev) => {
+      <button class="files-open" aria-disabled={!openable()} tabIndex={tree() ? -1 : undefined} onClick={(ev) => {
         // The keys work on the row.
-        if (props.tree) ev.currentTarget.closest("li")?.focus({ preventScroll: true });
+        if (tree()) ev.currentTarget.closest("li")?.focus({ preventScroll: true });
         if (openable()) props.onOpen();
       }}
         title={!e().url && e().kind === "file" ? `${e().name}: sent without its content`
@@ -692,11 +700,9 @@ function EntryItem(props: {
           <Icon name="delete" />
         </button>
       </div>
-      <div class="files-confirm">
-        <ConfirmPrompt open={confirming()}
-          question={`Are you sure you want to delete ${e().kind === "folder" ? "the folder " : ""}"${e().name}" locally?`}
-          confirmLabel="Delete locally" onConfirm={props.onRemove} onCancel={() => setConfirming(false)} />
-      </div>
+      <ConfirmPrompt open={confirming()}
+        question={`Are you sure you want to delete ${e().kind === "folder" ? "the folder " : ""}"${e().name}" locally?`}
+        confirmLabel="Delete locally" onConfirm={props.onRemove} onCancel={() => setConfirming(false)} />
     </li>
   );
 }

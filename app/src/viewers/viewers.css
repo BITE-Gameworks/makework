@@ -191,3 +191,20 @@
   flex: 1;
   min-height: 0;
 }
+
+.csv-preview {
+  border-collapse: collapse;
+  margin: 0 var(--mw-margin) var(--mw-margin);
+}
+
+.csv-preview td {
+  padding: 6px 12px;
+  border: 1px solid var(--mw-border);
+  max-width: 36em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.csv-preview tr:nth-child(odd) {
+  background: var(--mw-dark);
+}

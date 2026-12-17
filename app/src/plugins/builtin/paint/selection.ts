@@ -10,10 +10,20 @@ export interface Selection {
   // Holes go around the other way than what they are in.
   loops: Point[][];
   path: Path2D;
+  outlineBounds: Region;
   bounds: Region;
   // How many pixels the edge fades over; `soft` is then how much of each pixel is selected.
   feather: number;
   soft: HTMLCanvasElement | null;
+}
+
+export function selectionRegions(box: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, feather: number) {
+  const outlineBounds = clampRegion(box, w, h);
+  if (!outlineBounds) return null;
+  const room = Math.ceil(feather * 1.5);
+  const { x0, y0, x1, y1 } = box;
+  const bounds = room ? clampRegion({ x0: x0 - room, y0: y0 - room, x1: x1 + room, y1: y1 + room }, w, h) : outlineBounds;
+  return bounds && { outlineBounds, bounds };
 }
 
 export function selectionOf(loops: Point[][], w: number, h: number, feather = 0): Selection | null {
@@ -32,9 +42,8 @@ export function selectionOf(loops: Point[][], w: number, h: number, feather = 0)
     });
     path.closePath();
   }
-  const room = Math.ceil(feather * 1.5);
-  const bounds = clampRegion({ x0, y0, x1, y1 }, w, h) && clampRegion({ x0: x0 - room, y0: y0 - room, x1: x1 + room, y1: y1 + room }, w, h);
-  if (!bounds) return null;
+  const regions = selectionRegions({ x0, y0, x1, y1 }, w, h, feather);
+  if (!regions) return null;
   let soft: HTMLCanvasElement | null = null;
   if (feather > 0) {
     soft = makeCanvas(w, h);
@@ -43,7 +52,7 @@ export function selectionOf(loops: Point[][], w: number, h: number, feather = 0)
     c.fillStyle = "#ffffff";
     c.fill(path);
   }
-  return { loops: real, path, bounds, feather, soft };
+  return { loops: real, path, ...regions, feather, soft };
 }
 
 // Draws the selection as it is selected: solid, with soft edges when it has them.

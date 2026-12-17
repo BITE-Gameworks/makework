@@ -1460,3 +1460,13 @@ button.design-component-name:hover {
 .design-split .corner.first {
   fill: var(--mw-accent);
 }
+
+.design-disclosure { flex: 1; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.design-layer.frame { font-weight: 650; }
+.design-layer.group { font-style: italic; }
+.design-layer.parent:not(.selected) { background: color-mix(in srgb, var(--mw-accent) 12%, transparent); }
+.design-layer::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--depth) * 14px); background: repeating-linear-gradient(90deg, transparent 0 12px, currentColor 12px 13px, transparent 13px 14px); opacity: .22; pointer-events: none; }
+.design-color.linked { border-left: 3px solid var(--mw-accent); }
+.design-jumps { display: flex; flex-wrap: wrap; gap: 2px; }
+.design-jumps .mw-button { font-size: .85em; padding-inline: 4px; }
+.design-fieldset:disabled .design-section-body { display: contents !important; }

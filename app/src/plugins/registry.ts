@@ -109,6 +109,18 @@ export function exportProviderFor(type: string): ExportProvider | undefined {
   return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
 }
 
+export function homeCardFor(type: string) {
+  return enabled().reverse().find((p) => p.homeCard?.[type])?.homeCard?.[type];
+}
+
+export function datasetsFor(type: string) {
+  return enabled().reverse().find((p) => p.datasets?.[type])?.datasets?.[type];
+}
+
+export function previewProviderFor(type: string) {
+  return enabled().reverse().find((p) => p.preview?.[type])?.preview?.[type];
+}
+
 export function overviewProviderFor(type: string): OverviewProvider | undefined {
   return enabled().reverse().find((p) => p.overview?.[type])?.overview?.[type];
 }
@@ -640,7 +652,7 @@ function versionParts(version: string): number[] {
 export function comparePluginVersions(a: string, b: string): number {
   const parse = (version: string) => {
     const match = /^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
-    if (!match) throw new Error(`Cannot compare plugin version '${version}'. Use numeric version parts, such as 1.2.3.`);
+    if (!match) throw new Error(`Cannot compare plugin version '${version}'. Use a whole number, such as 3.`);
     return { parts: match[1].split(".").map(Number), prerelease: match[2]?.split(".") ?? null };
   };
   const left = parse(a);

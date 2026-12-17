@@ -126,3 +126,12 @@ This section stays out of the download (`app/scripts/pack-servers.mjs`), and so 
 `wrangler.toml`. The download's `setup.mjs` is `app/scripts/server-setup.mjs`, and its `package.json` (which names the
 server and pins wrangler) is written by the pack. `VITE_USER_SERVER_URL` in `app/.env.local` changes the app's default for a build.
 `app/tests/core/userServer.test.ts` runs this worker in process on `node:sqlite`.
+
+### Sound search
+
+Set `FREESOUND_API_KEY` as a server secret using the API credential for this
+application. The [Freesound application page](https://freesound.org/apiv2/apply)
+is for the operator. Members only need a MakeWork account. Signed requests to
+`POST /sounds/search` carry a query and page number. The server limits searches
+to 120 per account per hour. All accounts share the upstream quota. Without the
+secret, local audio import and editing still work.

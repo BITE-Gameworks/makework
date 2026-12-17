@@ -5,7 +5,7 @@ import { loadCatalog, readWith } from "./data";
 import { objectsDisk } from "./disk";
 import { objectsExports } from "./exports";
 import packageManifest from "./manifest.json";
-import { objectMatcher } from "./model";
+import { fieldsOf, isLinkKind, objectMatcher, textOf, valueOf } from "./model";
 import ObjectsView from "./ObjectsView";
 import { objectsOverview } from "./overview";
 
@@ -21,6 +21,33 @@ export const objectsCore: ClientPlugin = {
     },
   },
   channelViews: { objects: solidView(ObjectsView) },
+  datasets: {
+    objects: {
+      records: {
+        label: "Objects and fields",
+        async read({ api, channel }, categories) {
+          const catalog = await loadCatalog(readWith(api), channel.id);
+          const names = new Map(catalog.objects.map((o) => [o.id, o.name]));
+          const types = new Map(catalog.types.map((t) => [t.id, { name: t.name, fields: fieldsOf(catalog, t.id) }]));
+          categories?.({ type: catalog.types.map((t) => t.name) });
+          return catalog.objects.map((object) => {
+            const type = types.get(object.typeId);
+            const row: Record<string, string | number | boolean> = Object.create(null);
+            row.name = object.name;
+            row.type = type?.name ?? "";
+            row.key = object.key;
+            for (const field of type?.fields ?? []) {
+              const key = Object.hasOwn(row, field.name) ? `Field: ${field.name}` : field.name;
+              row[key] = isLinkKind(field.kind)
+                ? (object.links[field.id] ?? []).map((id) => names.get(id)).filter(Boolean).join(", ")
+                : textOf(valueOf(object, field));
+            }
+            return row;
+          });
+        },
+      },
+    },
+  },
   overview: { objects: objectsOverview },
   disk: { objects: objectsDisk },
   exports: { objects: objectsExports },

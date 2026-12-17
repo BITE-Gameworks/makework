@@ -1,7 +1,7 @@
 {
   "id": "diagram",
   "name": "Diagram",
-  "version": "1.0.0",
+  "version": "2",
   "description": "Collaborative diagrams with attached connectors, shape libraries, pages and .drawio exchange.",
   "author": "MakeWork",
   "minApp": "1.0.0",

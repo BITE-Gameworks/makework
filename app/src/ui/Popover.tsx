@@ -10,7 +10,7 @@ const margin = 4;
 const drawn = new Map<Element, { anchor: () => Element; open: () => boolean }>();
 
 // Whether `other` (a popover panel) was opened from inside `panel`: its anchor is in `panel`, or in a popover that was.
-function opensFrom(panel: Element, other: Element | null): boolean {
+export function opensFrom(panel: Element, other: Element | null): boolean {
   const entry = other && other !== panel ? drawn.get(other) : undefined;
   if (!entry) return false;
   const anchor = entry.anchor();
@@ -24,20 +24,24 @@ function opensFrom(panel: Element, other: Element | null): boolean {
 export default function Popover(props: {
   open: boolean;
   onClose: () => void;
+  anchor?: HTMLElement;
+  role?: "dialog" | "alertdialog";
   placement?: "above" | "below";
   align?: "start" | "end";
   label: string;
   children: JSX.Element;
 }) {
-  const presence = createPresence(() => props.open);
+  const presence = createPresence(() => props.open, true);
   let marker!: HTMLSpanElement;
   let panel: HTMLDivElement | undefined;
   const [place, setPlace] = createSignal<{ left: number; top: number; above: boolean } | null>(null);
-  const anchor = () => marker.parentElement!;
+  const anchor = () => props.anchor?.isConnected ? props.anchor : marker.parentElement!;
 
   const position = () => {
     if (!panel) return;
-    const a = anchor().getBoundingClientRect();
+    const target = anchor();
+    if (!target?.isConnected) return;
+    const a = target.getBoundingClientRect();
     const width = panel.offsetWidth;
     const height = panel.offsetHeight;
     const roomAbove = a.top - gap - margin;
@@ -51,7 +55,8 @@ export default function Popover(props: {
 
   createEffect(() => {
     if (!presence.mounted()) return setPlace(null);
-    requestAnimationFrame(position);
+    const frame = requestAnimationFrame(position);
+    onCleanup(() => cancelAnimationFrame(frame));
     if (!props.open) return;
     // A popover opened from inside this one (a Select's list, anchored in this panel) belongs to it: a click there is
     // inside, and it takes Escape first while it is open. One merely later in the page (unrelated, or still fading
@@ -60,11 +65,13 @@ export default function Popover(props: {
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
       const inner = target instanceof Element && nested(target.closest(".mw-popover"));
-      if (!anchor().contains(target) && !panel?.contains(target) && !inner) props.onClose();
+      const trigger = props.role === "alertdialog" ? props.anchor : anchor();
+      if (!trigger?.contains(target) && !panel?.contains(target) && !inner) props.onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || [...drawn].some(([other, entry]) => entry.open() && nested(other))) return;
       e.stopPropagation();
+      if (props.role === "alertdialog") props.anchor?.focus({ preventScroll: true });
       props.onClose();
     };
     // Content that grows or shrinks while open (a note appearing) keeps the panel beside its anchor.
@@ -92,7 +99,7 @@ export default function Popover(props: {
             panel = el;
             drawn.set(el, { anchor, open: () => props.open });
             onCleanup(() => drawn.delete(el));
-          }} class="mw-popover mw-box" role="dialog" aria-label={props.label}
+          }} class="mw-popover mw-box" role={props.role ?? "dialog"} inert={!props.open} aria-label={props.label}
             classList={{ visible: presence.visible() && place() !== null, above: place()?.above ?? props.placement !== "below" }}
             style={{
               position: "fixed", left: `${place()?.left ?? 0}px`, top: `${place()?.top ?? 0}px`, bottom: "auto", right: "auto",

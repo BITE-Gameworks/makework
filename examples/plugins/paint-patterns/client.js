@@ -43,7 +43,7 @@ function pattern(label, checker) {
 }
 
 export default {
-  manifest: { id: "example.paint-patterns", name: "Paint Patterns", version: "1.1.0" },
+  manifest: { id: "example.paint-patterns", name: "Paint Patterns", version: "2" },
   imageEffects: [
     pattern("Grid", false),
     pattern("Checkerboard", true),

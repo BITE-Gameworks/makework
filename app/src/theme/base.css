@@ -7,6 +7,7 @@
   --mw-radius: var(--mw-corner);
   --mw-clip: none;
   --mw-duration: 180ms;
+  --mw-quick: calc(var(--mw-duration) * 2 / 3);
   --mw-ease: cubic-bezier(0.2, 0, 0, 1);
   /* Color emoji fonts first, so emoji never fall back to a plain black glyph from a text font. */
   --mw-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", "Segoe UI Symbol", sans-serif;
@@ -344,6 +345,16 @@ button, a, .mw-input {
     border-color var(--mw-duration) var(--mw-ease), opacity var(--mw-duration) var(--mw-ease);
 }
 
+:where(.icon-button, .mw-button) > .mw-icon {
+  transition: scale var(--mw-quick) var(--mw-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.icon-button, .mw-button):enabled:active > .mw-icon {
+    scale: 0.92;
+  }
+}
+
 /* Set briefly by applyTheme so a theme change fades instead of snapping. */
 :root.theme-switching *,
 :root.theme-switching *::before {
@@ -558,4 +569,30 @@ input[type="range"]::-moz-range-thumb {
   .mw-spinner {
     animation-duration: 2.4s;
   }
+}
+
+/* ui/ModeSwitch: the slider is a TabUnderline filling the chosen button. */
+.mw-mode-switch {
+  position: relative;
+  flex-wrap: nowrap;
+}
+
+.mw-mode-switch > .mw-button {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: var(--mw-text-muted);
+  transition: color var(--mw-duration) var(--mw-ease);
+}
+
+.mw-mode-switch > .mw-button[aria-current="true"] {
+  color: var(--mw-text);
+}
+
+.mw-mode-switch > .tab-underline {
+  top: 2px;
+  bottom: 2px;
+  height: auto;
+  border-radius: var(--mw-radius);
+  background: color-mix(in srgb, var(--mw-accent) 28%, transparent);
 }

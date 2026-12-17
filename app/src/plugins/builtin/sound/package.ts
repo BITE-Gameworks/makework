@@ -1,0 +1,25 @@
+// The entry of the plugin's .mwp (vite.packages.ts), for apps without it built in (packageKit.ts).
+import { addStyle } from "../../packageKit";
+import { solidView } from "../../solid";
+import type { ClientPlugin, PluginManifest } from "../../types";
+import codeCss from "../code/code.css?inline";
+import designCss from "../design/design.css?inline";
+import viewsCss from "../views.css?inline";
+import manifest from "./manifest.json";
+import soundCss from "./sound.css?inline";
+import SoundView from "./SoundView";
+
+export const soundStyle = [viewsCss, codeCss, designCss, soundCss].join("\n");
+
+const plugin: ClientPlugin = {
+  manifest: {
+    ...(manifest as PluginManifest),
+    icon: "channel-sound",
+    contributes: { channelTypes: [
+      { id: "sound", label: "Sound", icon: "channel-sound", description: manifest.description, loader: "list" },
+    ] },
+  },
+  channelViews: { sound: solidView((p) => { addStyle("makework-sound-style", soundStyle); return SoundView(p); }) },
+};
+
+export default plugin;

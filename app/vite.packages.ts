@@ -52,7 +52,7 @@ async function packageOf(name: string, define: Record<string, string>): Promise<
   const stateful = Object.keys(chunk.modules).filter((id) => appState.test(id));
   if (stateful.length) throw new Error(`The ${name} package would carry app state: ${stateful.map((id) => id.slice(source.length + 1)).join(", ")}.`);
   const files: Record<string, Uint8Array> = {
-    "manifest.json": strToU8(readFileSync(join(folder, "manifest.json"), "utf8")),
+    "manifest.json": strToU8(wholeVersion(folder, readFileSync(join(folder, "manifest.json"), "utf8"))),
     "client.js": strToU8(chunk.code),
   };
   try { files["icon.svg"] = readFileSync(join(folder, "icon.svg")); }
@@ -108,4 +108,11 @@ export function builtinPackages(define: Record<string, string>): Plugin {
       return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
     },
   };
+}
+
+// Plugin versions are one whole number, raised by one for each change.
+function wholeVersion(folder: string, text: string) {
+  if (!/^[1-9]\d*$/.test(String(JSON.parse(text).version)))
+    throw new Error(`${folder}: manifest.json's version must be one whole number, such as "3".`);
+  return text;
 }

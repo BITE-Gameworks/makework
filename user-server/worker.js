@@ -110,6 +110,7 @@ async function route(request, env) {
       // Public: the desktop app signs in to GitHub for repositories with it (device flow, no secret involved).
       github_client_id: env.GITHUB_CLIENT_ID || null,
     });
+  if (method === "POST" && path === "/sounds/search") return searchSounds(request, env, path, body);
   if (method === "POST" && path === "/feedback") return takeFeedback(request, env, parse(body));
   if (method === "POST" && path === "/report") return reportAccount(request, env, path, body);
   if (method === "PUT" && path === "/me") return publish(request, env, path, body);
@@ -1204,4 +1205,22 @@ const cors = {
 
 function json(value, status = 200) {
   return Response.json(value, { status, headers: { ...cors, "Cache-Control": "no-store" } });
+}
+
+async function searchSounds(request, env, path, body) {
+  const me = await signedBy(request, env, path, body);
+  if (!env.FREESOUND_API_KEY) throw new Refusal(503, "Freesound search isn't enabled on this user server.");
+  const { query, page } = parse(body);
+  if (typeof query !== "string" || !query.trim() || query.length > 150 || !Number.isInteger(page) || page < 1 || page > 100)
+    throw new Refusal(400, "Enter a search of up to 150 characters and a valid page.");
+  if (await countTry(env, `sounds|${me}`, hourMs) > 120) throw new Refusal(429, "Search limit reached. Try again later.");
+  const params = new URLSearchParams({
+    query: query.trim(), page: String(page), page_size: "12", fields: "name,username,license,url,duration,previews",
+  });
+  const response = await fetch("https://freesound.org/apiv2/search/?" + params, {
+    headers: { Authorization: "Token " + env.FREESOUND_API_KEY }, redirect: "manual",
+  });
+  if (!response.ok) throw new Refusal(502, "Freesound search is unavailable. Try again later.");
+  const data = await response.json();
+  return json({ results: data.results, more: !!data.next && page < 100 });
 }

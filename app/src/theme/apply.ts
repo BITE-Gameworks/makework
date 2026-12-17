@@ -30,6 +30,7 @@ export function applyTheme(theme: Theme, root: HTMLElement = document.documentEl
   applied = true;
   for (const [name, value] of Object.entries(themeVariables(theme))) root.style.setProperty(name, value);
 
+  root.dataset.theme = theme.id;
   root.dataset.corners = theme.shape.corners;
   root.toggleAttribute("data-outlines", theme.border.outlines === true);
   root.toggleAttribute("data-brackets", theme.border.brackets === true);

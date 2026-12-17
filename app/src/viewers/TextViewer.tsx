@@ -3,6 +3,7 @@ import Skeleton from "../ui/Skeleton";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { highlight, type Token } from "../markdown/highlight";
 import type { FileContext } from "../plugins/types";
+import { parseCsv } from "../plugins/csv";
 import { createText } from "./content";
 
 const maxLines = 20_000;
@@ -64,11 +65,41 @@ export function CodeView(props: { text: string; name: string; highlight?: boolea
   );
 }
 
+function CsvPreview(props: { text: string; name: string }) {
+  const [raw, setRaw] = createSignal(false);
+  const rows = createMemo(() => parseCsv(props.text));
+  const rowLimit = 500;
+  const columnLimit = 50;
+  return (
+    <div class="text-viewer">
+      <div class="viewer-toolbar mw-box">
+        <span class="muted">{rows().length.toLocaleString()} rows</span>
+        <button class="mw-button mw-box" onClick={() => setRaw(!raw())}>{raw() ? "Show table" : "Show raw text"}</button>
+      </div>
+      <Show when={!raw()} fallback={<CodeView text={props.text} name={props.name} />}>
+        <Show when={rows().length > rowLimit || rows().some((row) => row.length > columnLimit)}>
+          <p class="viewer-note-inline">Preview limited to {rowLimit} rows and {columnLimit} columns.</p>
+        </Show>
+        <div class="text-scroll">
+          <table class="csv-preview"><tbody>
+            <For each={rows().slice(0, rowLimit)}>{(row) => (
+              <tr><For each={row.slice(0, columnLimit)}>{(cell) => <td>{cell}</td>}</For></tr>
+            )}</For>
+          </tbody></table>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
 export default function TextViewer(props: { file: FileContext }) {
   const text = createText(props.file);
   return (
     <Show when={text() !== undefined} fallback={<Skeleton kind="document" header={false} />}>
-      <CodeView text={text()!} name={props.file.name} highlight={!plainExtensions.has(extensionOf(props.file.name))} />
+      <Show when={extensionOf(props.file.name) === "csv" || props.file.mimeType === "text/csv"}
+        fallback={<CodeView text={text()!} name={props.file.name} highlight={!plainExtensions.has(extensionOf(props.file.name))} />}>
+        <CsvPreview text={text()!} name={props.file.name} />
+      </Show>
     </Show>
   );
 }

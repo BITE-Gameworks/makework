@@ -36,8 +36,7 @@
 }
 
 .mw-sheets-toolbar > button.active,
-.mw-sheets-calendar button.on,
-.mw-sheets-tab.active {
+.mw-sheets-calendar button.on {
   color: var(--mw-accent);
   border-color: var(--mw-accent);
 }
@@ -58,7 +57,8 @@
 }
 
 .mw-sheets-formula {
-  min-height: 2.25rem;
+  background: var(--mw-darker);
+  min-height: 2.5rem;
   border-bottom: 1px solid var(--mw-border);
 }
 
@@ -88,6 +88,9 @@
 
 .mw-sheets-formula input {
   flex: 1;
+  padding: 4px 8px;
+  background: var(--mw-dark);
+  border: 1px solid var(--mw-border);
 }
 
 .mw-sheets-scroller {
@@ -235,9 +238,9 @@
 
 .mw-sheets-cell.selected {
   z-index: 1;
-  outline: 2px solid var(--mw-accent);
-  outline-offset: -2px;
-  box-shadow: inset 0 0 0 2px var(--mw-accent);
+  outline: 3px solid var(--mw-accent);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--mw-dark);
 }
 
 .mw-sheets-cell.selected::before,
@@ -326,21 +329,54 @@
 }
 
 .mw-sheets-tab-wrap {
+  animation: mw-fade-in var(--mw-quick) var(--mw-ease);
+  transition: background-color var(--mw-quick) var(--mw-ease), border-color var(--mw-quick) var(--mw-ease);
   display: flex;
-  align-items: center;
-  flex: 0 0 auto;
+  align-items: stretch;
+  flex: none;
+  overflow: hidden;
+  background: var(--mw-dark);
+  border: var(--mw-border-width) solid color-mix(in srgb, var(--mw-border) 60%, var(--mw-dark));
+}
+
+.mw-sheets-tab-wrap:has(.mw-sheets-tab.active) {
+  border-color: var(--mw-accent);
+  background: color-mix(in srgb, var(--mw-accent) 15%, var(--mw-dark));
+}
+
+.mw-sheets-tabs .mw-sheets-tab {
+  font-weight: 600;
+  color: var(--mw-text-muted);
+}
+
+.mw-sheets-tabs .mw-sheets-tab.active {
+  color: var(--mw-text);
+}
+
+.mw-sheets-tab-wrap > :focus-visible {
+  outline-offset: calc(-2 * var(--mw-border-width));
 }
 
 .mw-sheets-tab-wrap input {
+  border: 0;
+  border-radius: 0;
   width: 10rem;
 }
 
-.mw-sheets-lock-toggle {
+.mw-sheets-tabs .mw-sheets-lock-toggle {
+  min-width: 2rem;
+  min-height: 2rem;
+  border-left: var(--mw-border-width) solid color-mix(in srgb, var(--mw-border) 45%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: calc(var(--mw-margin) / 3);
   color: var(--mw-text-muted);
+}
+
+.mw-sheets-tabs .mw-sheets-lock-toggle.locked {
+  color: var(--mw-accent);
+  background: color-mix(in srgb, var(--mw-accent) 12%, var(--mw-dark));
 }
 
 .mw-sheets-lock-toggle:disabled {
@@ -565,7 +601,7 @@
 
 .mw-sheets-calendar-cell.selected {
   z-index: 1;
-  box-shadow: inset 0 0 0 2px var(--mw-accent);
+  box-shadow: inset 0 0 0 3px var(--mw-accent);
 }
 
 .mw-sheets-calendar-cell,

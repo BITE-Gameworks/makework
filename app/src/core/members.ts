@@ -4,7 +4,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { ApiClient } from "../api/client";
 import { account } from "./account";
 import { cleanBotUsername } from "./botName";
-import { isAssignableBot } from "./botStatus";
+import { isAssignableBot, isRegisteredBot } from "./botStatus";
 import { isNode } from "./nodes";
 export { matchMembers } from "./memberMatch";
 
@@ -94,6 +94,11 @@ export function memberList(workspaceId: string): Member[] {
 
 export function memberListVisible(workspaceId: string): Member[] {
   return memberList(workspaceId).filter((m) => !isNode(workspaceId, m.id));
+}
+
+// Who can be mentioned: people, and bots that haven't been removed.
+export function mentionableMembers(workspaceId: string): Member[] {
+  return memberListVisible(workspaceId).filter((m) => !m.bot || isRegisteredBot(m.id));
 }
 
 // Who tasks and issues can be given to: people, and the bots set to be assignable.
