@@ -51,7 +51,12 @@ export interface DesktopBridge {
   // page offers, installs it and restarts. `onUpdateProgress` gets the bytes downloaded so far.
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
-  onUpdateProgress?(handler: (progress: { done: number; total: number }) => void): () => void;
+  onUpdateProgress?(handler: (progress: UpdateProgress) => void): () => void;
+  // The tray's view of the call and uploads, and its menu's call actions (core/trayStatus.ts).
+  tray?: {
+    setStatus(status: TrayStatus): void;
+    onAction(handler: (action: "mute" | "leave") => void): () => void;
+  };
   // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
   restart?(): Promise<void>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
@@ -788,4 +793,16 @@ export function desktopError(e: unknown): ShownError {
   const text = String((e as Error)?.message ?? e);
   if (text.includes("No handler registered")) return new ShownError("Restart the app to finish updating it.", { cause: e });
   return new ShownError(text.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""), { cause: e });
+}
+
+// Where an update is: downloading (bytes so far, total 0 until known), then installing, then restarting.
+export type UpdateProgress = { done: number; total: number; stage?: "downloading" | "installing" | "restarting" };
+
+export interface TrayStatus {
+  inCall: boolean;
+  muted: boolean;
+  microphoneOn: boolean;
+  sharing: boolean;
+  uploads: number;
+  uploadProgress: number;
 }

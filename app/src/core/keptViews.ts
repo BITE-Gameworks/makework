@@ -17,6 +17,17 @@ export interface KeptView {
 export const viewKey = (workspaceId: string, channelId: number) => `${workspaceId}:${channelId}`;
 
 const maxKept = 8;
+// The window is hidden (in the tray, minimized): types with `keepAliveAway` let their hidden views go sooner.
+const [away, setAway] = createSignal(typeof document !== "undefined" && document.visibilityState === "hidden");
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => noteWindowHidden(document.visibilityState === "hidden"));
+}
+
+export function noteWindowHidden(hidden: boolean): void {
+  if (hidden === away()) return;
+  for (const key of [...timers.keys()]) stopTimeout(key);
+  setAway(hidden);
+}
 const [kept, setKept] = createSignal<KeptView[]>([]);
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // While a view is hidden, when it was last shown: with its type's timeout, that is when it is let go.
@@ -77,7 +88,8 @@ function isExempt(view: KeptView): boolean {
 // Arms a hidden view's timeout for what is left of its type's keepAlive since it was last shown; a view past
 // its timeout is let go now. The sweep arms it again when an exemption ends (its tab closes).
 function armTimeout(key: string, type: string): void {
-  const seconds = channelType(type).keepAlive;
+  const { keepAlive, keepAliveAway } = channelType(type);
+  const seconds = away() && typeof keepAliveAway === "number" && typeof keepAlive === "number" ? Math.min(keepAlive, keepAliveAway) : keepAlive;
   const since = hiddenSince.get(key);
   if (typeof seconds !== "number" || since === undefined || timers.has(key)) return;
   const left = since + seconds * 1000 - Date.now();
@@ -112,6 +124,7 @@ createRoot(() => {
 });
 
 function sweep(): void {
+  away();
   const list = kept();
   if (list.length === 0) return;
   const gone = new Set<string>();

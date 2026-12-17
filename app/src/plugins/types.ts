@@ -17,6 +17,9 @@ export interface ChannelTypeInfo {
   // false: the view mounts fresh each visit. A number: seconds a hidden kept view is kept after it was last
   // shown, so coming back shows it as it was in the meantime. Omitted: kept until the window's bound lets it go.
   keepAlive?: number | false;
+  // Seconds a hidden kept view is kept while the whole window is hidden too (in the tray, minimized), for views that
+  // hold a lot (a web page's own process). Omitted: `keepAlive` applies then too.
+  keepAliveAway?: number;
   // false: the view only works in the main window, so its tabs can't be popped out (voice: calls and their media
   // stay in the main window). Omitted: the view can have its own window.
   ownWindow?: boolean;

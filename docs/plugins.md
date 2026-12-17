@@ -115,8 +115,10 @@ export default {
   (`app/src/theme/icons.tsx`) or a `data:image/svg+xml` URL. A later plugin replaces an earlier one's type.
   `keepAlive` controls that: omitted keeps the view as it was until the window's kept-view bound lets it go, a
   number (seconds) keeps it that long after the user was last in the channel (the browser uses 600), and `false`
-  mounts it fresh on every visit. `ownWindow: false` keeps the type's tabs in the main window: the view can't be
-  popped out into a view window (voice uses this, since calls and their media stay in the main window).
+  mounts it fresh on every visit. `keepAliveAway` (seconds) is a shorter time that applies while the app's window is
+  hidden too (in the tray, minimized), for views that hold a lot (the browser uses 60). `ownWindow: false` keeps the
+  type's tabs in the main window: the view can't be popped out into a view window (voice uses this, since calls and
+  their media stay in the main window).
 - **Channel views** get an empty element and a context:
 
   | Field | |

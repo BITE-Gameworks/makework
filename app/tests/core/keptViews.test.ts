@@ -5,7 +5,7 @@ import type { ClientPlugin } from "../../src/plugins/types";
 import { addWorkspace, removeWorkspace, suspendWorkspace } from "../../src/core/workspaces";
 import { loadRoles } from "../../src/core/roles";
 import { closeTabs, openChannel, openInNewTabAt, tabLocation, tabs } from "../../src/core/navigation";
-import { dropKept, kept, keepsAlive, leaveKept, showKept } from "../../src/core/keptViews";
+import { dropKept, kept, keepsAlive, leaveKept, noteWindowHidden, showKept } from "../../src/core/keptViews";
 
 // Channel types only these tests use: a plain kept type, one with a timeout (like the browser) and one that
 // opted out.
@@ -19,7 +19,7 @@ registerBuiltIn({
     contributes: {
       channelTypes: [
         { id: chat, label: "Chat", icon: "channel-chat" },
-        { id: browser, label: "Browser", icon: "channel-browser", keepAlive: 600 },
+        { id: browser, label: "Browser", icon: "channel-browser", keepAlive: 600, keepAliveAway: 60 },
         { id: never, label: "Never", icon: "channel-other", keepAlive: false },
       ],
     },
@@ -98,6 +98,24 @@ describe("timeouts", () => {
     expect(kept().map((v) => v.channelId)).toEqual([2]);
     vi.advanceTimersByTime(600_000);
     expect(kept().map((v) => v.channelId)).toEqual([2]);
+  });
+
+  it("lets a type with keepAliveAway go sooner while the window is hidden", async () => {
+    await seed("w-away", [{ id: 1, type: browser }, { id: 2, type: chat }]);
+    vi.useFakeTimers();
+    showKept("w-away", 1, browser);
+    showKept("w-away", 2, chat);
+    leaveKept(kept()[0], browser);
+    try {
+      vi.advanceTimersByTime(30_000);
+      noteWindowHidden(true);
+      vi.advanceTimersByTime(29_000);
+      expect(kept().map((v) => v.channelId)).toEqual([1, 2]);
+      vi.advanceTimersByTime(1_000);
+      expect(kept().map((v) => v.channelId)).toEqual([2]);
+    } finally {
+      noteWindowHidden(false);
+    }
   });
 
   it("showing a timed view again stops its timeout", async () => {

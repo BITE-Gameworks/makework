@@ -62,3 +62,6 @@ export function cancelUpload(id: string): void {
   if (controller) controller.abort();
   else transferShare().announce({ kind: "cancelUpload", id });
 }
+
+// Every upload this window runs (the tray shows their total progress, core/trayStatus.ts).
+export const runningUploads = (): readonly RunningUpload[] => uploads;

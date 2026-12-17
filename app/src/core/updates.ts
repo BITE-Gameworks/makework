@@ -2,7 +2,7 @@
 // copy can update itself (electron/update.js); elsewhere it opens the download page. The hosted web app is simply the
 // newest already.
 import { createSignal } from "solid-js";
-import { desktop, desktopError } from "./desktop";
+import { desktop, desktopError, type UpdateProgress } from "./desktop";
 import { showNotice, showToast } from "./notices";
 import { readJson, writeJson } from "./storage";
 import { userServerOffline } from "./userServer";
@@ -19,8 +19,8 @@ const [selfUpdate, setSelfUpdate] = createSignal(false);
 // Whether "Update" installs it here rather than opening the download page.
 export const canSelfUpdate = selfUpdate;
 
-// Bytes downloaded and the download's size (0 until known) while updating, else null.
-const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
+// How far an update is while updating, else null.
+const [progress, setProgress] = createSignal<UpdateProgress | null>(null);
 export const updateProgress = progress;
 
 // Whether a new version is announced on this device; Settings > About shows it either way.

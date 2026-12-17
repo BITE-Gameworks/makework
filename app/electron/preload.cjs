@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     ipcRenderer.on("app:update-progress", listener);
     return () => ipcRenderer.off("app:update-progress", listener);
   },
+  tray: {
+    setStatus: (status) => ipcRenderer.send("tray:status", status),
+    onAction: (handler) => {
+      const listener = (_event, action) => handler(action);
+      ipcRenderer.on("tray:action", listener);
+      return () => ipcRenderer.off("tray:action", listener);
+    },
+  },
   minimize: () => ipcRenderer.send("window:minimize"),
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),

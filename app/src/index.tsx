@@ -14,6 +14,7 @@ import { initTheme } from "./theme/store";
 import { initAppIcon } from "./core/appIcon";
 import { startCrashReports } from "./core/crashReports";
 import { watchFarewell } from "./core/farewell";
+import { watchTrayStatus } from "./core/trayStatus";
 import { initPower } from "./core/power";
 import { isPopout, terminalWindowId } from "./core/popout";
 import App from "./App";
@@ -32,6 +33,7 @@ render(() => {
   watchFarewell();
   // The app icon carries the mention badge, which belongs to the main window.
   if (!isPopout()) initAppIcon();
+  if (!isPopout()) watchTrayStatus();
   if (!isPopout()) startCrashReports();
   watchDesktopLinks();
   watchCopy();

@@ -15,7 +15,7 @@ export const browserPlugin: ClientPlugin = {
     author: "MakeWork",
     contributes: {
       channelTypes: [
-        { id: "browser", label: "Browser", description: "A web page everyone sees together", icon: "channel-browser", loader: "generic", keepAlive: 600 },
+        { id: "browser", label: "Browser", description: "A web page everyone sees together", icon: "channel-browser", loader: "generic", keepAlive: 600, keepAliveAway: 60 },
       ],
     },
   },

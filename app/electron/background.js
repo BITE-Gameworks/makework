@@ -4,7 +4,7 @@
 // Quitting (the tray, Ctrl+Q, the window closing for good, shutdown, a signal) says goodbye first: the main window's
 // page leaves its call and tells every member it reaches (src/core/farewell.ts), so they see it leave at once instead
 // of a connection that looks lost. The window hides right away; the quit waits for the page `farewellWaitMs` at most.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, Tray } from "electron";
 import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -17,7 +17,7 @@ import { createQuitCheck } from "./quitCheck.js";
 // app ran its own AI Node last time, for the "auto" graphics memory choice. `seeThrough`: windows are made transparent,
 // so a theme with glass shows the desktop behind them. `blurThroughXWayland`: only set by hand in the file; on KDE under
 // Wayland, see-through windows then run through XWayland, the only way Electron can have the desktop behind them blurred.
-const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false, seeThrough: false, blurThroughXWayland: false };
+const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false, seeThrough: false, blurThroughXWayland: false, trayNoticeShown: false };
 const gpuChoices = new Set(["auto", "integrated", "discrete"]);
 const aiGraphicsChoices = new Set(["auto", "normal", "none"]);
 const settingsPath = () => path.join(app.getPath("userData"), "desktop-settings.json");
@@ -31,6 +31,8 @@ const farewellWaitMs = 1500;
 // The main window's goodbye: asked once per main window, settled when the page answered or the wait ran out.
 let farewell = null;
 let farewellDone = false;
+let quitConfirmed = false;
+let mainWindowGetter = () => null;
 // A deliberate quit asks first while new uploads haven't reached a node (quitCheck.js).
 const quitCheckWaitMs = 1500;
 const quitCheck = createQuitCheck({
@@ -150,14 +152,14 @@ export function needsXWayland() {
 export function noteHostsAi(on) {
   if (settings.hostsAi === on) return;
   settings.hostsAi = on;
-  saveSettings();
+  saveQuietly();
 }
 
 // The computer has a battery: kept, so "auto" takes the integrated GPU from the next start on.
 function noteBattery() {
   if (settings.hasBattery) return;
   settings.hasBattery = true;
-  saveSettings();
+  saveQuietly();
 }
 
 // Whether the computer runs on battery, for the page's power saving (src/core/power.ts): Electron's own power source,
@@ -180,8 +182,12 @@ function setUpPowerSource() {
 }
 
 function saveSettings() {
+  writeFileSync(settingsPath(), JSON.stringify(settings));
+}
+
+function saveQuietly() {
   try {
-    writeFileSync(settingsPath(), JSON.stringify(settings));
+    saveSettings();
   } catch (e) {
     console.warn("Desktop settings not saved:", e);
   }
@@ -240,26 +246,79 @@ export function setTrayIcon(image) {
   tray?.setImage(image.resize({ width: traySize(), height: traySize() }));
 }
 
+// The call and uploads as the main window's page last told them (src/core/trayStatus.ts).
+let trayStatus = { inCall: false, muted: false, microphoneOn: false, sharing: false, uploads: 0, uploadProgress: 0 };
+let trayOpen = () => {};
+let trayWindow = () => null;
+
 function updateTray(getWindow, showWindow, iconPath) {
   if (!settings.closeToTray) {
     tray?.destroy();
     tray = null;
     return;
   }
-  if (tray) return;
-  const size = traySize();
-  tray = new Tray((trayImage ?? nativeImage.createFromPath(iconPath)).resize({ width: size, height: size }));
-  tray.setToolTip("MakeWork");
-  const open = () => {
+  trayWindow = getWindow;
+  trayOpen = () => {
     const win = getWindow();
     if (win) showWindow(win);
   };
+  if (tray) return;
+  const size = traySize();
+  tray = new Tray((trayImage ?? nativeImage.createFromPath(iconPath)).resize({ width: size, height: size }));
+  tray.on("click", () => trayOpen());
+  showTrayStatus();
+}
+
+function trayStatusLines() {
+  const { inCall, muted, microphoneOn, sharing, uploads, uploadProgress } = trayStatus;
+  const lines = [];
+  if (inCall) lines.push(`In a call, ${muted ? "muted" : microphoneOn ? "microphone on" : "microphone off"}${sharing ? ", sharing" : ""}`);
+  if (uploads > 0) lines.push(`Uploading ${uploads === 1 ? "1 file" : `${uploads} files`} (${Math.floor(uploadProgress * 100)}%)`);
+  return lines;
+}
+
+function showTrayStatus() {
+  if (!tray) return;
+  const lines = trayStatusLines();
+  tray.setToolTip(["MakeWork", ...lines].join("\n"));
+  const act = (action) => {
+    const win = trayWindow();
+    if (win && !win.isDestroyed()) win.webContents.send("tray:action", action);
+  };
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Open MakeWork", click: open },
+    { label: "Open MakeWork", click: () => trayOpen() },
+    ...lines.map((label) => ({ label, enabled: false })),
+    ...(trayStatus.inCall ? [
+      { type: "separator" },
+      { label: trayStatus.muted ? "Unmute" : "Mute", click: () => act("mute") },
+      { label: "Leave call", click: () => act("leave") },
+    ] : []),
     { type: "separator" },
     { label: "Quit MakeWork", click: () => app.quit() },
   ]));
-  tray.on("click", open);
+}
+
+function setTrayStatus(status) {
+  const next = {
+    inCall: status?.inCall === true, muted: status?.muted === true, microphoneOn: status?.microphoneOn === true,
+    sharing: status?.sharing === true, uploads: Number(status?.uploads) || 0, uploadProgress: Number(status?.uploadProgress) || 0,
+  };
+  const before = trayStatusLines().join("|") + trayStatus.inCall + trayStatus.muted;
+  trayStatus = next;
+  if (trayStatusLines().join("|") + next.inCall + next.muted !== before) showTrayStatus();
+}
+
+// The first time closing the window keeps the app in the tray, it says so once.
+function noteHiddenToTray() {
+  if (settings.trayNoticeShown || !Notification.isSupported()) return;
+  settings.trayNoticeShown = true;
+  saveQuietly();
+  const notice = new Notification({
+    title: "MakeWork is still running",
+    body: trayStatus.inCall ? "Your call goes on. Quit from the tray icon to leave it." : "It keeps running in the tray. Quit from the tray icon.",
+  });
+  notice.on("click", () => trayOpen());
+  notice.show();
 }
 
 // The page's goodbye (src/core/farewell.ts), once: a window gone or crashed has nothing to say.
@@ -321,6 +380,7 @@ function quitNow() {
 
 // `getWindow` returns the main window, `showWindow` brings it forward.
 export function setUpBackground({ getWindow, showWindow, iconPath }) {
+  mainWindowGetter = getWindow;
   loadSettings();
   app.on("before-quit", (event) => {
     if (farewellDone) {
@@ -328,7 +388,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
       return;
     }
     event.preventDefault();
-    void quitCheck.confirm(getWindow()).then((go) => {
+    void (quitConfirmed ? Promise.resolve(true) : quitCheck.confirm(getWindow())).then((go) => {
       if (!go) return;
       quitting = true;
       void sayFarewell(getWindow()).then(() => app.quit());
@@ -351,8 +411,22 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
     aiGraphicsRestart: aiGraphicsFor(settings) !== aiGraphicsAtStart,
     seeThroughAvailable, seeThroughRestart: seeThroughFor(settings) !== seeThroughAtStart,
   });
+  ipcMain.on("tray:status", (event, status) => {
+    if (event.sender === getWindow()?.webContents) setTrayStatus(status);
+  });
   ipcMain.handle("background:get", current);
   ipcMain.handle("background:set", async (_event, changes) => {
+    const before = { ...settings };
+    try {
+      await applyChanges(changes);
+    } catch (e) {
+      settings = before;
+      throw new Error(`Desktop settings not saved: ${e?.message ?? e}`);
+    }
+    updateTray(getWindow, showWindow, iconPath);
+    return current();
+  });
+  async function applyChanges(changes) {
     if (typeof changes?.closeToTray === "boolean") settings.closeToTray = changes.closeToTray;
     if (gpuChoices.has(changes?.gpu)) settings.gpu = changes.gpu;
     if (aiGraphicsChoices.has(changes?.aiGraphics)) settings.aiGraphics = changes.aiGraphics;
@@ -362,9 +436,15 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
       settings.launchAtStartup = changes.launchAtStartup;
     }
     saveSettings();
-    updateTray(getWindow, showWindow, iconPath);
-    return current();
-  });
+  }
+}
+
+// Asks the quit question ahead of work that must only happen on a quit (installing an update, scheduling a
+// restart); the quit that follows doesn't ask again.
+export async function confirmQuit() {
+  const go = await quitCheck.confirm(mainWindowGetter());
+  if (go) quitConfirmed = true;
+  return go;
 }
 
 // Closing the window hides it while the tray is on (the app and its call stay); quitting from the tray (or the system)
@@ -379,6 +459,7 @@ export function hideOnClose(win) {
     if (!quitting && settings.closeToTray) {
       event.preventDefault();
       win.hide();
+      noteHiddenToTray();
       return;
     }
     if (farewellDone) return;
