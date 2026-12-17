@@ -1,0 +1,67 @@
+# Builds the user server or the TURN server for people to run on their own Cloudflare account
+# (makework-user-server.tar.gz, makework-turn-server.tar.gz). A user server's tag must match the version its
+# worker reports (`serverVersion` in user-server/worker.js), a TURN server's the app version of the tagged commit.
+# A pushed tag `user-server-v1.2.3` or `turn-server-v1.2.3` builds version 1.2.3 and puts the files in a draft GitHub
+# release, never marked as the latest (that is the app's, which installed apps and the homepage read); started by hand
+# it only keeps them as the run's artifacts. Releases of their own: decision 0088.
+name: server release
+on:
+  push:
+    tags: ["user-server-v*", "turn-server-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: app
+
+jobs:
+  servers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # A tag packs its server at the tag's version, which goes into the download's package.json; by hand, both.
+      - name: Pack
+        run: |
+          case "$GITHUB_REF_NAME" in
+            user-server-v*) node scripts/pack-servers.mjs --only user-server --version "${GITHUB_REF_NAME#user-server-v}" ;;
+            turn-server-v*) node scripts/pack-servers.mjs --only turn-server --version "${GITHUB_REF_NAME#turn-server-v}" ;;
+            *) node scripts/pack-servers.mjs ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: servers
+          if-no-files-found: error
+          path: app/dist-servers/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/user-server-v') || startsWith(github.ref, 'refs/tags/turn-server-v')
+    needs: [servers]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: packages
+          merge-multiple: true
+      # An artifact of files from more than one folder keeps their folders, and a release takes files only.
+      - name: Files only
+        run: |
+          find packages -mindepth 2 -type f -exec mv -t packages {} +
+          find packages -mindepth 1 -type d -empty -delete
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in user-server-v*) title="MakeWork user server" ;; *) title="MakeWork TURN server" ;; esac
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --draft --latest=false --generate-notes --title "$title ${GITHUB_REF_NAME##*-v}"

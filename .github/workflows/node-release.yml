@@ -1,0 +1,108 @@
+# Builds the node: makework-node-linux-x64.tar.gz and -linux-arm64.tar.gz (with Node.js and its call worker inside,
+# decision 0043) and makework-node.tar.gz (npm install, for other systems).
+# A pushed tag `node-v1.2.3`, on a commit whose app version is 1.2.3 (it runs the app's code and reports that
+# version), builds it and puts the files in a draft GitHub release, never marked as the latest (that is the app's,
+# which installed apps and the homepage read); started by hand it only keeps them as the run's artifacts. Releases of
+# their own: decision 0088.
+name: node release
+on:
+  push:
+    tags: ["node-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: app
+
+jobs:
+  # The node for Linux with everything it runs on, per processor: the call worker is built here for old glibc
+  # (scripts/mediasoup-worker.sh) once per mediasoup version, then the archive must run on old and new distributions.
+  # The x64 leg also packs makework-node.tar.gz for other systems, where `npm install` fetches the native part.
+  node:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/node-v')
+        run: test "${GITHUB_REF_NAME#node-v}" = "$(node -p "require('./package.json').version")" || { echo "Tag the commit whose app version is ${GITHUB_REF_NAME#node-v}."; exit 1; }
+      - run: npm ci --ignore-scripts
+      - run: npm run build:node
+      - name: mediasoup version
+        id: mediasoup
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/mediasoup'].version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: worker
+        with:
+          path: ${{ runner.temp }}/mediasoup-worker
+          key: mediasoup-worker-${{ steps.mediasoup.outputs.version }}-linux-${{ matrix.arch }}-${{ hashFiles('app/scripts/mediasoup-worker.sh') }}
+      - name: Call worker
+        if: steps.worker.outputs.cache-hit != 'true'
+        run: scripts/mediasoup-worker.sh ${{ matrix.arch }} "$RUNNER_TEMP/mediasoup-worker/mediasoup-worker"
+      - run: npm run pack:node -- --arch ${{ matrix.arch }} --worker "$RUNNER_TEMP/mediasoup-worker/mediasoup-worker"
+      # The oldest glibc it supports (AlmaLinux 8, 2.28) and two common servers: the node starts, and the call worker
+      # answers a request.
+      - name: Runs on older Linux
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          tar -xzf "dist-node-pack/makework-node-linux-${{ matrix.arch }}.tar.gz" -C "$RUNNER_TEMP/pack"
+          for image in almalinux:8 debian:12 ubuntu:22.04; do
+            echo "== $image"
+            docker run --rm -v "$RUNNER_TEMP/pack/makework-node:/n:ro" -w /n "docker.io/library/$image" sh -c '
+              ./makework-node code --data /tmp/node &&
+              runtime/node --input-type=module -e "
+                const m = await import(\"mediasoup\");
+                const w = await m.createWorker();
+                await w.createWebRtcServer({ listenInfos: [{ protocol: \"udp\", ip: \"127.0.0.1\", port: 40000 }] });
+                console.log(\"mediasoup\", m.version, \"worker runs\");
+                w.close();"'
+          done
+      - name: Archive for other systems
+        if: matrix.arch == 'x64'
+        run: tar -czf makework-node.tar.gz --transform 's,^dist-node,makework-node,' dist-node
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: node-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            app/dist-node-pack/makework-node-linux-${{ matrix.arch }}.tar.gz
+            app/makework-node.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/node-v')
+    needs: [node]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: packages
+          merge-multiple: true
+      # An artifact of files from more than one folder keeps their folders, and a release takes files only.
+      - name: Files only
+        run: |
+          find packages -mindepth 2 -type f -exec mv -t packages {} +
+          find packages -mindepth 1 -type d -empty -delete
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --draft --latest=false --generate-notes --title "MakeWork Node ${GITHUB_REF_NAME##*-v}"

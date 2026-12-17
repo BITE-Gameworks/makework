@@ -31,6 +31,10 @@ Other people and agents may be working in the same checkout at the same time. Ei
   report files in a follow-up commit (a report names the commit it measured, so it can't be in that commit) and push
   both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
   "Performance reports".
+- Before pushing, check that every new feature is reachable by bots and coding agents through the plugin API and the
+  workspace connector (MCP): a new plugin or channel type with data needs `read:`/`write:` entries in the agent's
+  permissions (`plugins/builtin/agents/agent.ts`; `tests/plugins/builtin/agentPermissions.test.ts` checks built-ins),
+  and new functions need API entries that `api_describe` shows. Add a named connector tool when it is common work.
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
 - Don't commit until told to: changes are reviewed first. When doing tasks, leave the work uncommitted and say so on the
   task instead of naming a commit.
@@ -48,7 +52,10 @@ last version tag (`git log <tag>..`) and check that every new or changed feature
 3. shown in the Explore MakeWork workspace where it can be: an example in its channels (`app/src/presets/explore/`,
    rebuilt with `node scripts/make-explore-preset.mjs`).
 
-Report what is missing and fill the gaps before the release goes out, unless told otherwise.
+Report what is missing and fill the gaps before the release goes out, unless told otherwise. Then run
+`npm run release_parts` in `app/`: the node, AI Node and servers changed since their last release need a release of
+their own (`docs/development.md`, "Versions and releases"). Always release the node when the log version or
+`p2p/policy.ts` changed, since older nodes refuse what they don't know.
 
 ## Reuse before you build
 

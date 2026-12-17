@@ -15,7 +15,7 @@ export const settingsSections = [
   { id: "profile", label: "Profile", keywords: "avatar name color status away privacy location typing" },
   { id: "appearance", label: "Appearance", keywords: "theme colors fonts icons sound pack credits" },
   { id: "audio", label: "Audio", keywords: "notifications volume microphone mic sounds push to talk noise" },
-  { id: "application", label: "Application", keywords: "downloads tray startup files" },
+  { id: "application", label: "Application", keywords: "downloads tray startup files memory graphics wayland xwayland x11" },
   { id: "ai", label: "AI", keywords: "language models llm claude openai llama stable diffusion" },
   { id: "plugins", label: "Plugins", keywords: "install mwp" },
   { id: "server", label: "Connections", keywords: "user server turn" },

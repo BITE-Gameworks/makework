@@ -17,9 +17,11 @@ import { createQuitCheck } from "./quitCheck.js";
 // app ran its own AI Node last time, for the "auto" graphics memory choice. `seeThrough`: windows are made transparent,
 // so a theme with glass shows the desktop behind them. `blurThroughXWayland`: only set by hand in the file; on KDE under
 // Wayland, see-through windows then run through XWayland, the only way Electron can have the desktop behind them blurred.
-const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false, seeThrough: false, blurThroughXWayland: false, trayNoticeShown: false };
+const defaults = { closeToTray: true, launchAtStartup: false, gpu: "auto", hasBattery: false, aiGraphics: "auto", hostsAi: false, seeThrough: false, blurThroughXWayland: false, displayServer: "auto", trayNoticeShown: false };
 const gpuChoices = new Set(["auto", "integrated", "discrete"]);
 const aiGraphicsChoices = new Set(["auto", "normal", "none"]);
+// "auto" runs on Wayland and starts again through XWayland only for what needs it (AI graphics memory, blur).
+const displayChoices = new Set(["auto", "wayland", "x11"]);
 const settingsPath = () => path.join(app.getPath("userData"), "desktop-settings.json");
 // Given to the copy the system starts at login, which then stays in the tray.
 export const hiddenArg = "--hidden";
@@ -51,6 +53,7 @@ function loadSettings() {
   }
   if (!gpuChoices.has(settings.gpu)) settings.gpu = defaults.gpu;
   if (!aiGraphicsChoices.has(settings.aiGraphics)) settings.aiGraphics = defaults.aiGraphics;
+  if (!displayChoices.has(settings.displayServer)) settings.displayServer = defaults.displayServer;
   settings.hasBattery = settings.hasBattery === true;
   settings.hostsAi = settings.hostsAi === true;
   settings.seeThrough = settings.seeThrough === true;
@@ -64,6 +67,8 @@ function loadSettings() {
 const aiGraphicsFor = (s) => (s.aiGraphics === "auto" ? (s.hostsAi ? "none" : "normal") : s.aiGraphics);
 let aiGraphicsAtStart = "normal";
 let xwaylandNeeded = false;
+// The card was kept although the choice leaves it to AI (no XWayland, or Wayland chosen): no restart would change it.
+let aiCardKept = false;
 
 // Windows draws what is behind a window from Windows 11 22H2 on. See-through windows need the graphics card.
 const acrylicBuild = 22621;
@@ -102,6 +107,8 @@ export function windowBackground() {
 }
 
 const onWayland = () => process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
+// The choice only matters in a Wayland session with XWayland to fall back on.
+const displayServerAvailable = () => onWayland() && !!process.env.DISPLAY;
 
 // The graphics card a choice draws with: "integrated" (the low-power one, on computers with two), "discrete", or
 // "system" (no switch: Chromium and the driver decide). "auto" takes the integrated one on a computer with a battery:
@@ -126,6 +133,17 @@ export function applyGpuChoice(commandLine) {
   aiGraphicsAtStart = aiGraphicsFor(settings);
   seeThroughAtStart = seeThroughFor(settings);
   onX11 = process.platform === "linux" && (!onWayland() || commandLine.getSwitchValue("ozone-platform") === "x11");
+  const display = displayServerAvailable() ? settings.displayServer : "auto";
+  if (display === "x11" && !onX11) {
+    xwaylandNeeded = true;
+    return;
+  }
+  if (display === "wayland") {
+    // Leaving the card to AI needs XWayland here: keep the card rather than give up Wayland.
+    if (aiGraphicsAtStart === "none" && !onX11) [aiGraphicsAtStart, aiCardKept] = ["normal", true];
+    else if (aiGraphicsAtStart === "none") app.disableHardwareAcceleration();
+    return;
+  }
   if (seeThroughAtStart && settings.blurThroughXWayland && !onX11 && process.env.DISPLAY) {
     xwaylandNeeded = true;
     return;
@@ -134,7 +152,7 @@ export function applyGpuChoice(commandLine) {
   if (onWayland() && commandLine.getSwitchValue("ozone-platform") !== "x11") {
     // No XWayland to start again through: keep the card rather than not start at all.
     if (!process.env.DISPLAY) {
-      aiGraphicsAtStart = "normal";
+      [aiGraphicsAtStart, aiCardKept] = ["normal", true];
       return;
     }
     xwaylandNeeded = true;
@@ -408,8 +426,10 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
   // `gpuRestart`, `aiGraphicsRestart`, `seeThroughRestart`: a choice as saved now would draw differently than this run does.
   const current = () => ({
     ...settings, startupAvailable: startupAvailable(), gpuRestart: gpuFor(settings) !== gpuAtStart,
-    aiGraphicsRestart: aiGraphicsFor(settings) !== aiGraphicsAtStart,
+    aiGraphicsRestart: aiGraphicsFor(settings) !== aiGraphicsAtStart && !(aiCardKept && aiGraphicsFor(settings) === "none"),
     seeThroughAvailable, seeThroughRestart: seeThroughFor(settings) !== seeThroughAtStart,
+    displayServerAvailable: displayServerAvailable(),
+    displayServerRestart: displayServerAvailable() && settings.displayServer !== "auto" && (settings.displayServer === "x11") !== onX11,
   });
   ipcMain.on("tray:status", (event, status) => {
     if (event.sender === getWindow()?.webContents) setTrayStatus(status);
@@ -430,6 +450,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
     if (typeof changes?.closeToTray === "boolean") settings.closeToTray = changes.closeToTray;
     if (gpuChoices.has(changes?.gpu)) settings.gpu = changes.gpu;
     if (aiGraphicsChoices.has(changes?.aiGraphics)) settings.aiGraphics = changes.aiGraphics;
+    if (displayChoices.has(changes?.displayServer)) settings.displayServer = changes.displayServer;
     if (typeof changes?.seeThrough === "boolean") settings.seeThrough = changes.seeThrough;
     if (typeof changes?.launchAtStartup === "boolean" && startupAvailable()) {
       await applyStartup(changes.launchAtStartup);

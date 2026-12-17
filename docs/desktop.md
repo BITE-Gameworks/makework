@@ -113,9 +113,12 @@ The first run after upgrading asks again because earlier prompts did not explain
 
 ## Graphics and power
 
-- Laptops with two GPUs: Settings > Application > Graphics (`applyGpuChoice` in `electron/background.js`). "auto" asks
+- Laptops with two GPUs: Settings > Application > Memory and graphics > Graphics card (`applyGpuChoice` in `electron/background.js`). "auto" asks
   for the low-power GPU on computers seen to have a battery. "On battery" comes from `powerMonitor`, not the Battery
   API.
+- Display server, shown only in a Wayland session with XWayland (`displayServer`): "auto" runs on Wayland and starts
+  again through XWayland only for AI graphics memory or blur; "x11" always starts through XWayland; "wayland" never
+  does, keeping the card when graphics memory is left to AI and leaving blur out.
 - Power saving (`core/power.ts`, automatic on battery) stops or slows decorations that keep redrawing.
 
 ## Browsers and media

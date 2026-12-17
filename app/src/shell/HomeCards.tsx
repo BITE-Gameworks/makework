@@ -1,9 +1,13 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { Icon } from "../theme/icons";
+import { homeChoice, setHomeChoice } from "../core/sidebar";
 import TabUnderline from "../ui/TabUnderline";
 
 export interface HomeCard {
   label: string;
   wide?: boolean;
+  // The channel the card shows, for pinning and hiding it on the new tab.
+  channel?: { workspaceId: string; id: number };
   render: () => JSX.Element;
 }
 
@@ -46,4 +50,22 @@ export default function HomeCards(props: { cards: HomeCard[] }) {
       }</For>
     </div>
   </div>;
+}
+
+// Pin and hide buttons for a channel's card, beside its refresh and open buttons.
+export function HomeCardActions(props: { workspaceId: string; channelId: number }) {
+  const choice = () => homeChoice(props.workspaceId, props.channelId);
+  return <>
+    <button class="icon-button" classList={{ active: choice() === "pinned" }} aria-pressed={choice() === "pinned"}
+      title={choice() === "pinned" ? "Unpin from new tab" : "Pin to new tab"} aria-label={choice() === "pinned" ? "Unpin from new tab" : "Pin to new tab"}
+      onClick={() => setHomeChoice(props.workspaceId, props.channelId, "pinned")}>
+      <Icon name={choice() === "pinned" ? "unpin" : "pin"} size={14} />
+    </button>
+    <Show when={choice() !== "pinned"}>
+      <button class="icon-button" title="Hide from new tab" aria-label="Hide from new tab"
+        onClick={() => setHomeChoice(props.workspaceId, props.channelId, "hidden")}>
+        <Icon name={choice() === "hidden" ? "visible" : "hidden"} size={14} />
+      </button>
+    </Show>
+  </>;
 }

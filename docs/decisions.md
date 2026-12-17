@@ -885,3 +885,17 @@ A shared script can change without its command changing. The desktop asks whethe
 or remember the command for this channel and shell. Earlier terminal approvals came from a
 prompt that never mentioned future runs, so they do not count as consent to remember the choice.
 The main process checks reruns against the original terminal options before stopping the process.
+
+## 0088 The node, the AI Node and the servers are released on their own
+
+Every app release rebuilt and republished the node, the AI Node, the user server and the TURN
+server, though most releases change none of them, so people running them saw updates with
+nothing in them. Each now has its own tag and release workflow and is released only when it
+changed. The node and the AI Node run the app's own code (the ledger, its policy, the built-in
+plugins, which carry the app version), so their releases keep the app version of the commit they
+are built from instead of numbers of their own: a node still says which app code it runs, and
+its numbers skip the app versions it wasn't released with. The TURN server follows the app
+version the same way. The user server already reports its own version to the app, so its
+releases use that. App releases stay the GitHub "latest" release, which installed apps and the
+homepage read. A node must still be released when the app changes what older code refuses (a
+raised log version or a new policy rule), and `npm run release_parts` shows what changed.
