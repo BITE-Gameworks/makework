@@ -23,8 +23,8 @@
   color: var(--mw-warning);
 }
 
-.git-confirm {
-  padding: 0 var(--mw-margin);
+.git-confirm, .git-branch-confirm {
+  display: contents;
 }
 
 .git-setup {
@@ -963,12 +963,6 @@
   gap: calc(var(--mw-margin) / 2);
 }
 
-.git-typed-confirm label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 8px;
-}
 
 /* Branches */
 .git-local-branches {
@@ -994,10 +988,6 @@
 
 .git-track {
   font-size: 0.85em;
-}
-
-.git-branch-confirm {
-  flex-basis: 100%;
 }
 
 .git-new-branch-fields {

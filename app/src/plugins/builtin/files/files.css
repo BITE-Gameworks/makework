@@ -323,24 +323,6 @@
   color: var(--mw-warning);
 }
 
-.files-confirm {
-  padding: 0 6px;
-}
-
-.files-confirm .mw-confirm {
-  margin: 0 0 6px;
-}
-
-/* Grid cards are narrow: the buttons share the full width, side by side or stacked. */
-.grid .files-confirm .mw-confirm-buttons {
-  width: 100%;
-}
-
-.grid .files-confirm .mw-button {
-  flex: 1 1 auto;
-  justify-content: center;
-}
-
 /* An entry a link pointed at. */
 .files-item.flash {
   border-color: var(--mw-accent);

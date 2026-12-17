@@ -207,11 +207,11 @@ export default function ThemePreview(props: { colorLabels: Record<ColorKey, stri
             <div class="chat-list">
               <div role="presentation" onClick={() => setSelected(1)}>
                 <MessageCard id="preview-1" author={gwim} createdAt={ago(3)} workspaceId=""
-                  body={"A message with a [link](#preview), **bold**, `code` and a block:\n```\nprivate void OnClick() {\n  GD.Print(\"Hello world!\");\n}\n```"}
+                  body={"A message with a [link](https://makework.dev), **bold**, `code` and a block:\n```\nprivate void OnClick() {\n  GD.Print(\"Hello world!\");\n}\n```"}
                   canEdit canDelete onEdit={noop} onDelete={noop} run={run} classList={{ selected: selected() === 1 }}
-                  footer={
+                  footerBusy footer={
                     <>
-                      <button class="chat-replies">3 replies <span class="muted">(last 1 minute ago)</span></button>
+                      <button class="chat-replies">3 replies <span class="muted">(last reply 1 minute ago)</span></button>
                       <Reactions reactions={reactions()} me={1} nameOf={(id) => (id === 1 ? "You" : "Frenchie")} onToggle={toggleReaction} />
                     </>
                   } />

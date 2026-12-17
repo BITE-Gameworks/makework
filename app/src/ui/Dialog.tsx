@@ -33,7 +33,7 @@ const doubleTapMs = 300;
 // A box in the middle of the window over the dimmed app, for a short form. Escape, the close button and a click
 // beside it close it; popovers opened inside it (a Select's list) take Escape first.
 export default function Dialog(props: { open: boolean; title: string; onClose: () => void; children: JSX.Element; class?: string }) {
-  const presence = createPresence(() => props.open);
+  const presence = createPresence(() => props.open, true);
   let box: HTMLDivElement | undefined;
   let openedAt = 0;
   // Captured, so neither the backdrop's own close nor a button inside sees the tap.

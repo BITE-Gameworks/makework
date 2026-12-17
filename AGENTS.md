@@ -69,6 +69,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Stacked, reorderable steps** (effects, filters): `ui/StackList`, like paint's layers.
 - **Fields:** `design/fields` (`NumberField`, `Section`), `ui/Select`, `ui/Checkbox`, `ui/Switch`, `ui/ColorPicker`,
   sliders filled with `ui/range` (`rangeFill`). Paint's `SliderField` for a slider with its number.
+- **Switching a channel's views** (table/calendar, tasks/issues): `ui/ModeSwitch` at the start of the view's bar.
+  **Sending to another channel:** the `share-to` icon, no label.
 - **Dialogs, menus, popovers:** `ui/Dialog`, `ui/ConfirmPrompt`, `ctx.openContextMenu`, `ui/Popover`, `ui/Tooltip`.
 - **Folding and loading:** `ui/Collapse`, `ui/Disclosure`, `ui/Skeleton`.
 - **Exports:** a download button in the view's bar for the common case (paint), detailed options in a section of the

@@ -122,6 +122,7 @@
 }
 
 :root[data-workspace-bar="floating"] .voice-panel:not(.in-call) {
+  margin-bottom: max(var(--mw-workspace-inset, var(--mw-gap)), 6px);
   margin-left: calc(var(--mw-gap) + var(--idle-left));
 }
 

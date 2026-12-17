@@ -637,6 +637,15 @@ export default function PaintEditor(props: {
 
   const [selection, setSelection] = createSignal<Selection | null>(null);
   const [draft, setDraft] = createSignal<Point[] | null>(null);
+  const selectionSize = createMemo(() => {
+    const points = draft();
+    if (points && gesture?.kind === "select" && !gesture.lasso) {
+      if (points.length < 4) return null;
+      const a = points[0]!, b = points[2]!;
+      return clampRegion({ x0: a.x, y0: a.y, x1: b.x, y1: b.y }, doc.w, doc.h);
+    }
+    return selection()?.outlineBounds;
+  });
   const [floating, setFloating] = createSignal<Floating | null>(null);
   createEffect(() => {
     void version();
@@ -1975,7 +1984,7 @@ export default function PaintEditor(props: {
           </For>
         </div>
         <div class="view-tools view-history mw-box">
-          <Show when={selection()}>{(sel) => <small>{sel().bounds.w} × {sel().bounds.h} px at {sel().bounds.x}, {sel().bounds.y} · Shift adds, Alt subtracts</small>}</Show>
+          <Show when={selectionSize()}>{(rect) => <small>{rect().w} × {rect().h} px at {rect().x}, {rect().y} · Shift adds, Alt subtracts</small>}</Show>
           <Show when={simulating() || pendingCount()}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
           <HistoryControls history={history} onError={(e) => props.onError(userMessage(e))} />
         </div>

@@ -246,3 +246,4 @@
 .db-plot .db-strip { min-width: 0; }
 .db-plot .db-strip strong:empty { display: none; }
 .db-legend span { max-width: 100%; }
+.dashboard .view-header > .db-tools { margin-left: auto; }

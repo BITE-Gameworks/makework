@@ -40,12 +40,6 @@ export const menuEdge = 4;
 const [contextMenu, setContextMenu] = createSignal<OpenMenu | null>(null);
 export { contextMenu };
 
-// Whether the open menu holding `el` can grow `height` px taller and still end inside the window.
-export function menuHasRoom(el: Element, height: number): boolean {
-  const menu = el.closest(".mw-context-menu");
-  return !menu || menu.getBoundingClientRect().bottom + height <= innerHeight - menuEdge;
-}
-
 // Only a button's click counts: a right click or long press on the same element opens the menu again where it was made.
 function openerOf(event: MouseEvent): Element | null {
   const target = event.currentTarget as Element | null;

@@ -69,6 +69,10 @@ export default function Shell() {
   const onContextMenu = () => (swipe = null);
 
   onMount(() => {
+    const updatePixelSize = () => document.documentElement.style.setProperty("--mw-device-pixel", `${1 / window.devicePixelRatio}px`);
+    updatePixelSize();
+    window.addEventListener("resize", updatePixelSize);
+    onCleanup(() => window.removeEventListener("resize", updatePixelSize));
     document.addEventListener("keydown", onShortcut);
     document.addEventListener("contextmenu", onContextMenu, true);
     onCleanup(() => document.removeEventListener("contextmenu", onContextMenu, true));

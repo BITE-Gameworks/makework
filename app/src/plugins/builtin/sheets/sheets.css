@@ -36,8 +36,7 @@
 }
 
 .mw-sheets-toolbar > button.active,
-.mw-sheets-calendar button.on,
-.mw-sheets-tab.active {
+.mw-sheets-calendar button.on {
   color: var(--mw-accent);
   border-color: var(--mw-accent);
 }
@@ -329,27 +328,45 @@
   overflow-x: auto;
 }
 
-.mw-sheets-tabs .mw-sheets-tab.active {
-  font-weight: 600;
-  background: color-mix(in srgb, var(--mw-accent) 15%, var(--mw-dark));
-  box-shadow: inset 0 -3px var(--mw-accent);
+.mw-sheets-tab-wrap {
+  animation: mw-fade-in var(--mw-quick) var(--mw-ease);
+  transition: background-color var(--mw-quick) var(--mw-ease), border-color var(--mw-quick) var(--mw-ease);
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  overflow: hidden;
+  background: var(--mw-dark);
+  border: var(--mw-border-width) solid color-mix(in srgb, var(--mw-border) 60%, var(--mw-dark));
 }
 
-.mw-sheets-tab-wrap {
-  border: 1px solid var(--mw-border);
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
+.mw-sheets-tab-wrap:has(.mw-sheets-tab.active) {
+  border-color: var(--mw-accent);
+  background: color-mix(in srgb, var(--mw-accent) 15%, var(--mw-dark));
+}
+
+.mw-sheets-tabs .mw-sheets-tab {
+  font-weight: 600;
+  color: var(--mw-text-muted);
+}
+
+.mw-sheets-tabs .mw-sheets-tab.active {
+  color: var(--mw-text);
+}
+
+.mw-sheets-tab-wrap > :focus-visible {
+  outline-offset: calc(-2 * var(--mw-border-width));
 }
 
 .mw-sheets-tab-wrap input {
+  border: 0;
+  border-radius: 0;
   width: 10rem;
 }
 
 .mw-sheets-tabs .mw-sheets-lock-toggle {
   min-width: 2rem;
   min-height: 2rem;
-  border-left: 1px solid var(--mw-border);
+  border-left: var(--mw-border-width) solid color-mix(in srgb, var(--mw-border) 45%, transparent);
   display: inline-flex;
   align-items: center;
   justify-content: center;

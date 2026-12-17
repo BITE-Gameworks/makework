@@ -700,11 +700,9 @@ function EntryItem(props: {
           <Icon name="delete" />
         </button>
       </div>
-      <div class="files-confirm">
-        <ConfirmPrompt open={confirming()}
-          question={`Are you sure you want to delete ${e().kind === "folder" ? "the folder " : ""}"${e().name}" locally?`}
-          confirmLabel="Delete locally" onConfirm={props.onRemove} onCancel={() => setConfirming(false)} />
-      </div>
+      <ConfirmPrompt open={confirming()}
+        question={`Are you sure you want to delete ${e().kind === "folder" ? "the folder " : ""}"${e().name}" locally?`}
+        confirmLabel="Delete locally" onConfirm={props.onRemove} onCancel={() => setConfirming(false)} />
     </li>
   );
 }

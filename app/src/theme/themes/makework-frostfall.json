@@ -12,30 +12,33 @@
     "size": 16
   },
   "colors": {
-    "accent": "#3fb6ff",
-    "accentText": "#03121c",
-    "text": "#e6eef2",
-    "textMuted": "#9fb1bb",
-    "textDisabled": "#62737d",
-    "border": "#4f7e99",
-    "link": "#6cc8ff",
-    "warning": "#d1574a",
-    "success": "#6fae8a",
-    "danger": "#dc4b44",
-    "light": "#141a1e",
-    "dark": "#0c1013",
-    "darker": "#05080a"
+    "accent": "#95e3ff",
+    "accentText": "#061b29",
+    "text": "#f3fbff",
+    "textMuted": "#c1d9e6",
+    "textDisabled": "#8aa6b7",
+    "border": "#597f95",
+    "link": "#a0ebff",
+    "warning": "#ffd394",
+    "success": "#89edcc",
+    "danger": "#ff939b",
+    "light": "#20394d",
+    "dark": "#11283b",
+    "darker": "#071726"
   },
+  "glass": { "opacity": 0.64, "blur": 26 },
   "shadow": {
-    "panel": "0 0 30px rgba(0, 8, 14, 0.9)",
-    "popup": "0 0 24px rgba(63, 182, 255, 0.28)"
+    "panel": "0 6px 22px rgba(3, 16, 29, 0.28)",
+    "popup": "0 12px 36px rgba(3, 16, 29, 0.52)"
   },
   "shape": {
     "corners": "square",
     "size": 0
   },
   "layout": {
-    "gap": 6,
+    "serverBar": { "mode": "floating" },
+    "channelBar": { "mode": "floating" },
+    "gap": 8,
     "margin": 16
   },
   "icons": {

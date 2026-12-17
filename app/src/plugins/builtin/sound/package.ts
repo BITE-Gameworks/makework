@@ -14,9 +14,9 @@ export const soundStyle = [viewsCss, codeCss, designCss, soundCss].join("\n");
 const plugin: ClientPlugin = {
   manifest: {
     ...(manifest as PluginManifest),
-    icon: "volume",
+    icon: "channel-sound",
     contributes: { channelTypes: [
-      { id: "sound", label: "Sound", icon: "volume", description: manifest.description, loader: "list" },
+      { id: "sound", label: "Sound", icon: "channel-sound", description: manifest.description, loader: "list" },
     ] },
   },
   channelViews: { sound: solidView((p) => { addStyle("makework-sound-style", soundStyle); return SoundView(p); }) },

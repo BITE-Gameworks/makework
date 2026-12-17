@@ -247,6 +247,7 @@ export const icons: Record<string, string> = {
   "forward": i_collapsed,
   "profile": i_profile,
   "sign-out": i_sign_out,
+  "channel-sound": i_volume,
   "volume": i_volume,
   "speaker": i_speaker,
   "volume-off": i_volume_off,

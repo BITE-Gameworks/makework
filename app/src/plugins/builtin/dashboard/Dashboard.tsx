@@ -1,12 +1,13 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, mapArray, on, onCleanup, onMount } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
+import ModeSwitch from "../../../ui/ModeSwitch";
 import { holdToDrag } from "../../../ui/touchDrag";
 import { createLive } from "../../live";
 import { addStyle } from "../../packageKit";
 import { solidMount } from "../../solid";
 import type { ChannelContext, HomeCardContext } from "../../types";
-import DashboardFilters from "./Filters";
+import DashboardFilters, { filterCount } from "./Filters";
 import { Connection } from "./Connection";
 import { Chart, DataTable } from "./Chart";
 import { SourceEditor, WidgetEditor } from "./Editors";
@@ -114,6 +115,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
   const [over, setOver] = createSignal<number>();
   const [fullscreen, setFullscreen] = createSignal<number>();
   const [layout, setLayout] = createSignal(false);
+  const [filtering, setFiltering] = createSignal(false);
   const close = () => { setEdit(undefined); setError(""); setConfirm(undefined); };
   const navigate = (next: "Sources" | "Metrics") => { close(); setTab(next); setFullscreen(undefined); };
   const addSource = () => setEdit({ kind: "source", draft: newSource() });
@@ -175,25 +177,24 @@ export default function Dashboard(props: { context: ChannelContext }) {
   const showGrid = () => page() === "Metrics" && !!widgets.value.length;
   return <div class="view dashboard">
     <header class="view-header">
-      <h2 class="view-title"><Icon name="metrics" />{ctx.channel.name}</h2>
-      <Show when={!edit()} fallback={<strong>{edit()?.id ? "Edit" : "New"} {edit()?.kind}</strong>}>
-        <div class="view-tools mw-box">
-          <For each={["Sources", "Metrics"] as const}>{(name) =>
-            <button class="mw-button mw-box" aria-pressed={page() === name} onClick={() => navigate(name)}>
-              <Icon name={name === "Sources" ? "channel-table" : "metrics"} size={16} />{name}
-            </button>
-          }</For>
-        </div>
-        <div class="view-tools mw-box">
+      <ModeSwitch label="Dashboard page" value={page()} onChange={navigate} options={[
+        { value: "Metrics", label: "Metrics", icon: "metrics" },
+        { value: "Sources", label: "Sources", icon: "channel-table" },
+      ]} />
+      <Show when={edit()}><strong>{edit()?.id ? "Edit" : "New"} {edit()?.kind}</strong></Show>
+      <Show when={!edit()}>
+        <div class="view-tools mw-box db-tools">
           <button class="icon-button" aria-label="Refresh data" title="Refresh data" onClick={refresh}><Icon name="refresh" /></button>
           <Show when={showGrid() && !fullscreen()}>
-            <button class="mw-button mw-box" aria-pressed={layout()} onClick={() => setLayout(!layout())}>
-              <Icon name="paint-move" size={16} />{layout() ? "Done" : "Arrange"}
-            </button>
+            <button class="icon-button" classList={{ on: filtering() || !!filterCount(filters()) }} aria-pressed={filtering()}
+              title={filterCount(filters()) ? `Filters (${filterCount(filters())})` : "Filters"} aria-label="Filters"
+              onClick={() => setFiltering(!filtering())}><Icon name="filter" /></button>
+            <button class="icon-button" classList={{ on: layout() }} aria-pressed={layout()} title={layout() ? "Done arranging" : "Arrange widgets"}
+              aria-label="Arrange widgets" onClick={() => setLayout(!layout())}><Icon name="paint-move" /></button>
           </Show>
-          <button class="mw-button primary mw-box" onClick={() => page() === "Sources" || !datasets().length ? addSource() : addWidget()}>
-            <Icon name="add" size={16} />{page() === "Sources" || !datasets().length ? "Add source" : "Add widget"}
-          </button>
+          <button class="icon-button" title={page() === "Sources" || !datasets().length ? "Add source" : "Add widget"}
+            aria-label={page() === "Sources" || !datasets().length ? "Add source" : "Add widget"}
+            onClick={() => page() === "Sources" || !datasets().length ? addSource() : addWidget()}><Icon name="add" /></button>
         </div>
       </Show>
     </header>
@@ -254,7 +255,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
           </div>
         </Match>
         <Match when={true}>
-          <DashboardFilters datasets={datasets()} filters={filters()} change={setFilters} />
+          <DashboardFilters datasets={datasets()} filters={filters()} change={setFilters} expanded={filtering()} />
           <Show when={layout()}><small class="db-hint">Drag by the grip or use the arrows to reorder. Edit a widget to set its size and starting column.</small></Show>
           <div class="db-grid" classList={{ focused: widgets.value.some((w) => w.id === fullscreen()) }}>
             <For each={widgets.value}>{(tile, index) => {

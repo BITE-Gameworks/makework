@@ -191,10 +191,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
                   </Show>
                   <Show when={canManagePlugins()}>
                     <button class="mw-button mw-box" disabled={!!busy()} onClick={() => setRemoving(extension.extensionId)}>Remove</button>
-                    <Show when={removing() === extension.extensionId}>
-                      <ConfirmPrompt open question={`Remove ${extension.name} from this workspace? It will be disabled in every browser channel.`}
-                        confirmLabel="Remove" onConfirm={() => void remove(extension.extensionId)} onCancel={() => setRemoving("")} />
-                    </Show>
+                    <ConfirmPrompt open={removing() === extension.extensionId} question={`Remove ${extension.name} from this workspace? It will be disabled in every browser channel.`}
+                      confirmLabel="Remove" onConfirm={() => void remove(extension.extensionId)} onCancel={() => setRemoving("")} />
                   </Show>
                 </li>
               )}
@@ -1256,7 +1254,7 @@ export default function BrowserView(props: { context: ChannelContext }) {
           <button class="icon-button" classList={{ on: ctx.isSidePanelOpen("browser-history") }} title="History" aria-label="History" onClick={() =>
             ctx.toggleSidePanel("browser-history", "History", (element) =>
               render(() => <BrowserHistoryPanel context={ctx} open={go} canOpen={canControl} />, element))}>
-            <Icon name="history" /><span>History</span>
+            <Icon name="history" />
           </button>
           <button class="icon-button" classList={{ on: ctx.isSidePanelOpen("browser-extensions") }} title="Browser extensions" aria-label="Browser extensions" onClick={() =>
             ctx.toggleSidePanel("browser-extensions", "Browser extensions", (element) =>
@@ -1268,7 +1266,7 @@ export default function BrowserView(props: { context: ChannelContext }) {
             <Icon name="star" />
           </button>
           <button class="icon-button" title="Send this page to another channel" aria-label="Send to" disabled={url() === blank} onClick={() => void sendPage()}>
-            <Icon name="send" /><span>Send</span>
+            <Icon name="share-to" />
           </button>
         </div>
       </header>

@@ -9,9 +9,10 @@ export function motionMs(): number {
   return matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : durationMs;
 }
 
-export function createPresence(show: () => boolean) {
-  const [mounted, setMounted] = createSignal(show());
-  const [visible, setVisible] = createSignal(show());
+export function createPresence(show: () => boolean, animateInitial = false) {
+  const initial = show();
+  const [mounted, setMounted] = createSignal(initial);
+  const [visible, setVisible] = createSignal(!animateInitial && initial);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame: number | undefined;
 
@@ -25,7 +26,7 @@ export function createPresence(show: () => boolean) {
       setVisible(false);
       timer = setTimeout(() => setMounted(false), motionMs());
     }
-  }, { defer: true }));
+  }, { defer: !animateInitial || !initial }));
 
   onCleanup(() => {
     clearTimeout(timer);

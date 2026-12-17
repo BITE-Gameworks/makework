@@ -34,6 +34,7 @@ import { historyKeys } from "../../../core/history";
 import MemberSearch from "../../../ui/MemberSearch";
 import HostEditor from "../../HostEditor";
 import { pasteImages } from "./pasteImages";
+import ModeSwitch from "../../../ui/ModeSwitch";
 import Select from "../../../ui/Select";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
@@ -329,13 +330,11 @@ export default function TasksView(props: { context: ChannelContext }) {
   return (
     <div class="view tasks" ref={root}>
       <header class="view-header">
-        <div class="tasks-mode">
-          <Select label="View" value={mode()} onChange={showMode}
-            options={[
-              { value: "tasks", label: "Tasks", icon: "channel-tasks" },
-              { value: "issues", label: "Issues", icon: "info" },
-            ]} />
-        </div>
+        <ModeSwitch label="View" value={mode()} onChange={showMode}
+          options={[
+            { value: "tasks", label: "Tasks", icon: "channel-tasks" },
+            { value: "issues", label: "Issues", icon: "info" },
+          ]} />
         <label class="tasks-search mw-box"><Icon name="search" size={14} />
           <input type="search" value={query()} placeholder={mode() === "tasks" ? "Search tasks" : "Search issues"} aria-label="Search"
             onInput={(e) => setQuery(e.currentTarget.value)} />

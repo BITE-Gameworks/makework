@@ -1,0 +1,237 @@
+:root:is([data-theme="makework-dark"], [data-theme="makework-light"]) {
+  --mw-edge: color-mix(in srgb, var(--mw-border) 30%, transparent);
+  --mw-highlight: color-mix(in srgb, var(--mw-text) 6%, transparent);
+  --mw-card-shadow: inset 0 var(--mw-border-width) var(--mw-highlight), inset 0 0 0 var(--mw-border-width) var(--mw-edge),
+    0 2px 4px color-mix(in srgb, var(--mw-darker) 45%, transparent);
+  --mw-active-fill: color-mix(in srgb, var(--mw-accent) 14%, transparent);
+
+  & body {
+    --mw-font-ui: Lato, Inter, "Noto Sans", system-ui, sans-serif;
+  }
+
+  & :is(.channel-open, .tab) {
+    font-size: 0.96em;
+  }
+
+  & :is(.view-tools, .settings-tab) {
+    font-weight: 500;
+  }
+
+  & :is(.workspace-body, .settings-overlay, .preview-main) {
+    background-image: radial-gradient(ellipse 85% 70% at 0% 0%, color-mix(in srgb, var(--mw-accent) 6%, transparent), transparent),
+      linear-gradient(165deg, transparent 45%, color-mix(in srgb, var(--mw-darker) 24%, transparent));
+  }
+
+  & .workspace-bar {
+    gap: calc(var(--mw-gap) * 1.5);
+  }
+
+  & .workspace-indicator {
+    height: 2.1em;
+    box-shadow: 0 0 var(--mw-gap) color-mix(in srgb, var(--mw-accent) 45%, transparent);
+  }
+
+  & .workspace-button:not(.active) {
+    box-shadow: var(--mw-card-shadow);
+  }
+
+  & .workspace-button.active {
+    box-shadow: 0 0 0 calc(2 * var(--mw-border-width)) color-mix(in srgb, var(--mw-accent) 30%, transparent);
+  }
+
+  & .channel-bar {
+    border-inline: var(--mw-device-pixel, 1px) solid var(--mw-edge);
+    padding-inline: round(nearest, var(--mw-gap), var(--mw-device-pixel, 1px));
+  }
+
+  & .channel-section {
+    padding-block: calc(var(--mw-gap) / 2);
+    margin-bottom: var(--mw-gap);
+    box-shadow: inset 0 0 0 var(--mw-border-width) var(--mw-edge);
+  }
+
+  & .channel-section-header {
+    padding-inline: var(--mw-gap);
+    margin-bottom: calc(var(--mw-gap) / 2);
+  }
+
+  & .channel-section-toggle {
+    font-size: 1em;
+    font-weight: 700;
+    letter-spacing: 0.025em;
+  }
+
+  & .channel-row {
+    margin-inline: calc(var(--mw-gap) / 2);
+    border-radius: calc(var(--mw-radius) - var(--mw-gap) / 2);
+  }
+
+  & .channel-open {
+    min-height: 2.15em;
+  }
+
+  & .channel-row:not(.active-copy, .in-call) .channel-open {
+    color: var(--mw-text-muted);
+  }
+
+  & .channel-row.unread .channel-open,
+  & .channel-row.active .channel-open {
+    color: var(--mw-text);
+    font-weight: 600;
+  }
+
+  & .channel-row.active .mw-icon {
+    color: var(--mw-accent);
+  }
+
+  & .tab {
+    border-radius: var(--mw-radius) var(--mw-radius) 0 0;
+  }
+
+  & .tab::before {
+    inset-inline: var(--mw-radius);
+    height: calc(2 * var(--mw-border-width));
+  }
+
+  & .tab.active {
+    font-weight: 600;
+  }
+
+  & :is(.view-tools, .tasks-column, .chat-editor, .db-tile, .files-items.grid .files-item,
+    .bookmarks-items.cards .bookmark, .objects-cards .objects-card) {
+    box-shadow: var(--mw-card-shadow);
+  }
+
+  & .view-tools {
+    gap: calc(var(--mw-gap) / 2);
+    background: color-mix(in srgb, var(--mw-dark) 75%, var(--mw-darker));
+  }
+
+  & .view-tools > :is(.icon-button, .mw-button) {
+    border-radius: calc(var(--mw-radius) - var(--mw-border-width));
+  }
+
+  & .view-tools > .icon-button:not(.on, .accent, :disabled, [aria-pressed="true"], [aria-expanded="true"]) {
+    color: var(--mw-text-muted);
+  }
+
+  & .view-tools .icon-button:is(.on, [aria-pressed="true"], [aria-expanded="true"]) {
+    background: var(--mw-active-fill);
+    color: var(--mw-text);
+  }
+
+  & .mw-button.primary:enabled {
+    font-weight: 700;
+    box-shadow: inset 0 var(--mw-border-width) color-mix(in srgb, var(--mw-light) 18%, transparent),
+      0 2px var(--mw-gap) color-mix(in srgb, var(--mw-accent) 16%, transparent);
+  }
+
+  & :is(.tasks-column-name, .db-name strong, .design-section-title, .diagram-library-title) {
+    font-weight: 600;
+    color: var(--mw-text);
+  }
+
+  & .bookmarks-items.cards {
+    align-items: stretch;
+  }
+
+  & .bookmark.cards .bookmark-foot {
+    margin-top: auto;
+  }
+
+  & :is(.bookmarks-heading, .code-explorer-head > span:first-child) {
+    color: var(--mw-text-muted);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+
+  & :is(.objects-table th, .files-items.grid .files-name, .bookmark.cards .bookmark-title) {
+    color: var(--mw-text);
+    font-weight: 600;
+  }
+
+  & .files-items.grid .folder .files-thumb {
+    background: var(--mw-active-fill);
+  }
+
+  & .tasks-column-header {
+    border-bottom: var(--mw-border-width) solid var(--mw-edge);
+    margin-bottom: calc(var(--mw-gap) / 2);
+  }
+
+  & .task-check:not(.on) {
+    border-color: var(--mw-text-disabled);
+  }
+
+  & :is(.docs-row.open, .objects-type.active, .bookmarks-section.active, .code-tree-item.selected:not(.drop-inside)) {
+    background-color: var(--mw-active-fill);
+    color: var(--mw-text);
+    font-weight: 600;
+  }
+
+  & .code-tab.active {
+    box-shadow: inset 0 calc(-2 * var(--mw-border-width)) var(--mw-accent);
+    color: var(--mw-text);
+  }
+
+  & .settings-overlay > .settings-tabs {
+    border-color: var(--mw-edge);
+  }
+
+  & .settings-overlay > .settings-tabs .settings-tab {
+    border-radius: var(--mw-radius) var(--mw-radius) 0 0;
+  }
+
+  & .settings-overlay > .settings-tabs .settings-tab.active {
+    color: var(--mw-text);
+    background: var(--mw-active-fill);
+  }
+
+  & .theme-controls {
+    padding: var(--mw-margin);
+    background: var(--mw-dark);
+    border-radius: var(--mw-radius);
+    align-self: flex-start;
+    box-shadow: var(--mw-card-shadow);
+  }
+
+  & .chat-message {
+    padding-inline: calc(var(--mw-margin) * 0.75);
+  }
+
+  & .chat-message:not(.continued):not(:has(+ .continued)) {
+    box-shadow: var(--mw-card-shadow);
+  }
+
+  & .task-card {
+    padding: calc(var(--mw-margin) * 0.75);
+    box-shadow: var(--mw-card-shadow);
+  }
+
+  & .chat-editor:focus-within {
+    border-color: var(--mw-accent);
+  }
+
+  @media (hover: hover) {
+    & .view-tools > .icon-button:enabled:hover {
+      background: var(--mw-active-fill);
+      color: var(--mw-text);
+    }
+
+    & .workspace-button:not(.active):hover {
+      border-color: var(--mw-accent);
+    }
+
+    & .channel-row:not(.active):hover {
+      background: var(--mw-active-fill);
+    }
+
+    & .channel-row:hover .channel-open {
+      color: var(--mw-text);
+    }
+  }
+}
+
+:root[data-theme="makework-oled"] :is(.mw-dialog, .mw-popover) {
+  background: color-mix(in srgb, var(--mw-text) 6%, var(--mw-dark));
+}

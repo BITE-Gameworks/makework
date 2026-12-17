@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Icon } from "../theme/icons";
+import { opensFrom } from "./Popover";
 import Collapse from "./Collapse";
 import { closeContextMenu, contextMenu, menuEdge, pressOnOpener, type MenuEntry, type MenuItem, type MenuSubmenu, type OpenMenu } from "./contextMenu";
 import { createPresence, motionMs } from "./presence";
@@ -43,9 +44,11 @@ function Menu(props: { menu: OpenMenu; visible: boolean }) {
 
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node;
+      if (target instanceof Element && opensFrom(panel, target.closest(".mw-popover"))) return;
       if (!panel.contains(target) && !pressOnOpener(target)) closeContextMenu();
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && opensFrom(panel, e.target.closest(".mw-popover"))) return;
       if (e.key === "Escape") closeContextMenu();
       // Arrows move between items, except inside a field in the menu (a rename box).
       else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !(e.target as HTMLElement).closest?.("input, textarea")) {

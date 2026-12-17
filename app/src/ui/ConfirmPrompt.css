@@ -1,57 +1,47 @@
-.mw-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  margin-top: 6px;
-  padding: 6px 8px;
-  border: var(--mw-border-width) solid var(--mw-warning);
-  background: var(--mw-dark);
+.mw-popover[role="alertdialog"] {
+  z-index: 41;
+  width: max-content;
+  min-width: min(16em, calc(100vw - 8px));
+  max-width: min(26em, calc(100vw - 8px));
+  max-height: calc(100dvh - 8px);
+  overflow: auto;
+  padding: var(--mw-margin);
+  border-color: color-mix(in srgb, var(--mw-border) 65%, var(--mw-dark));
+  color: var(--mw-text);
 }
 
-.mw-confirm p {
-  min-width: 0;
-  margin: 0;
+.mw-confirm {
+  display: grid;
+  gap: var(--mw-margin);
   overflow-wrap: anywhere;
 }
 
-/* Wraps in narrow places (file cards): the collapse around the prompt clips anything wider. */
+.mw-confirm p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.mw-confirm label {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
 .mw-confirm-buttons {
   display: flex;
+  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: calc(var(--mw-margin) / 2);
 }
 
-.mw-confirm-yes {
-  color: var(--mw-warning);
+.mw-confirm-buttons .mw-confirm-yes {
+  background: color-mix(in srgb, var(--mw-warning) 16%, var(--mw-dark));
+  border-color: color-mix(in srgb, var(--mw-warning) 50%, var(--mw-dark));
+  font-weight: 600;
 }
 
-.mw-confirm-yes:hover {
-  border-color: var(--mw-warning);
-}
-
-/* In a context menu the prompt takes the menu's width instead of widening it (the menu animates width changes, and
-   the text rewrapped from two lines to one when that ended). */
-.mw-context-menu .mw-confirm {
-  box-sizing: border-box;
-  width: 0;
-  min-width: 100%;
-}
-
-/* Buttons only, beside the entry that asked (ConfirmItem when the menu has no room below). */
-.mw-confirm-beside {
-  display: flex;
-  flex: none;
-  padding-right: calc(var(--mw-margin) / 2);
-  opacity: 0;
-  transition: opacity var(--mw-duration) var(--mw-ease);
-}
-
-.mw-confirm-beside.visible {
-  opacity: 1;
-}
-
-.mw-confirm-beside .mw-confirm-buttons {
-  flex-wrap: nowrap;
+@media (hover: hover) {
+  .mw-confirm-yes:enabled:hover {
+    border-color: var(--mw-warning);
+  }
 }

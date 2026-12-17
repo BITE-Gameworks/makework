@@ -4,8 +4,12 @@ import { Icon } from "../../../theme/icons";
 import type { Dataset } from "./Editors";
 import { cell, display, fieldLabel, fields, noFilters, type Filters } from "./model";
 
-export default function DashboardFilters(props: { datasets: Dataset[]; filters: Filters; change: (value: Filters) => void }) {
-  const [expanded, setExpanded] = createSignal(false);
+export const filterCount = (f: Filters) => f.rules.length + Number(!!(f.date && (f.from || f.to)));
+
+export default function DashboardFilters(props: { datasets: Dataset[]; filters: Filters; change: (value: Filters) => void; expanded?: boolean }) {
+  // Without `expanded` from the view's tools, the filters bring their own toggle.
+  const [open, setOpen] = createSignal(false);
+  const expanded = () => props.expanded ?? open();
   const [field, setField] = createSignal("");
   const all = createMemo(() => expanded() ? props.datasets.flatMap((d) => d.feed.data()?.rows ?? []) : []);
   const columns = createMemo(() => fields(all()));
@@ -17,7 +21,7 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
   const dates = createMemo(() => columns().filter((k) => all().some((r) => /^\d{4}-\d\d-\d\d/.test(display(cell(r, k))))));
   const f = () => props.filters;
   const update = (value: Partial<Filters>) => props.change({ ...f(), ...value });
-  const count = () => f().rules.length + Number(!!(f().date && (f().from || f().to)));
+  const count = () => filterCount(f());
   const range = (days: number) => {
     const latest = all().reduce((day, row) => {
       const value = display(cell(row, f().date)).slice(0, 10);
@@ -25,11 +29,13 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
     }, "");
     if (latest) update({ from: new Date(Date.parse(latest) - (days - 1) * 86400000).toISOString().slice(0, 10), to: latest });
   };
-  return <div class="db-filters">
+  return <Show when={props.expanded === undefined || expanded() || count()}><div class="db-filters">
     <div class="db-actions">
-      <button class="mw-button mw-box" aria-expanded={expanded()} onClick={() => setExpanded(!expanded())}>
-        <Icon name={expanded() ? "expanded" : "collapsed"} size={14} />Filters{count() ? " (" + count() + ")" : ""}
-      </button>
+      <Show when={props.expanded === undefined}>
+        <button class="mw-button mw-box" aria-expanded={expanded()} onClick={() => setOpen(!open())}>
+          <Icon name={expanded() ? "expanded" : "collapsed"} size={14} />Filters{count() ? " (" + count() + ")" : ""}
+        </button>
+      </Show>
       <For each={f().rules}>{(rule) =>
         <button class="mw-button mw-box" onClick={() => update({ rules: f().rules.filter((r) => r !== rule) })}>
           {fieldLabel(rule.field)} · {rule.value || "(empty)"} <Icon name="close" size={14} />
@@ -66,5 +72,5 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
         <small>Applies to widgets with matching fields in this view.</small>
       </div>
     </Show>
-  </div>;
+  </div></Show>;
 }
