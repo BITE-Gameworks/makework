@@ -63,6 +63,10 @@ function canvas(w, h) {
   const set = (x, y, [r, g, b], a = 1) => {
     if (x < 0 || y < 0 || x >= w || y >= h) return;
     const i = (y * w + x) * 4;
+    if (!px[i + 3]) {
+      px.set([r, g, b, Math.round(255 * a)], i);
+      return;
+    }
     px[i] = px[i] * (1 - a) + r * a;
     px[i + 1] = px[i + 1] * (1 - a) + g * a;
     px[i + 2] = px[i + 2] * (1 - a) + b * a;
@@ -104,13 +108,48 @@ function png({ w, h, px }) {
 
 const brand = { navy: "#1d2b4f", amber: "#f2a541", foam: "#e8f1f2", coral: "#e4572e", teal: "#2a9d8f" };
 
+function sunset(c) {
+  const night = hex("#222855"), pink = hex("#e26d85"), gold = hex("#ffcd88");
+  c.fill(() => true, (_, y) => y < 0.42 ? mix(night, pink, y / 0.42) : mix(pink, gold, (y - 0.42) / 0.2));
+  for (let i = 0; i < 52; i++) {
+    const x = (i * 0.618) % 1, y = (i * 0.1711) % 0.31;
+    c.set(Math.floor(c.w * x), Math.floor(c.h * y), gold, 0.75);
+  }
+  c.fill((x, y) => soft(Math.hypot((x - 0.68) * 1.6, y - 0.46) - 0.127), hex("#fff1c1"));
+  for (const [i, color] of ["#b85e78", "#764976", "#443c72"].entries()) {
+    c.fill((x, y) => y > 0.38 + 0.062 * i + 0.16 * Math.sin(4.6 * x - 1.4) + 0.024 * Math.sin(31 * x + i * 4)
+      + 0.008 * Math.sin(x * 112 + i), hex(color));
+  }
+  const water = hex("#283567"), rose = hex("#fc9984");
+  c.fill((_, y) => y > 0.62, (x, y) => mix(rose, water, (y - 0.62) * 3.1 + 0.045 * Math.sin(y * 238 + 4 * Math.sin(x * 8))));
+  for (let i = 0; i < 24; i++) {
+    const level = 0.625 + i * 0.012;
+    const center = 0.68 + 0.016 * Math.sin(i * 37);
+    const width = (0.135 - i * 0.005) * (0.83 + 0.17 * Math.cos(i * 11));
+    for (let x = Math.floor((center - width) * c.w); x < (center + width) * c.w; x++) {
+      for (let j = 0; j < c.h * 0.004; j++) c.set(x, Math.floor(c.h * level) + j, gold, 1 - i / 32);
+    }
+  }
+}
+
+function headland(c) {
+  const ink = hex("#151f40"), cream = hex("#fff0be");
+  c.fill((x, y) => y > 0.71 + 0.32 * x + 0.015 * Math.sin(42 * x) && x < 0.47 + (y - 0.89) * 1.9, ink);
+  c.fill((x, y) => x > 0.226 && x < 0.56 && Math.abs(y - 0.36 + (x - 0.22) * 0.12) < 0.013 + (x - 0.22) * 0.18 ? (0.56 - x) * 1.6 : 0, cream);
+  c.fill((x, y) => y > 0.415 && y < 0.83 && Math.abs(x - 0.21) < 0.026 + (y - 0.415) * 0.068,
+    (x, y) => mix(Math.floor((y - 0.415) * 14) % 2 ? hex("#f15d47") : cream, ink, x < 0.2 ? 0.36 : 0));
+  c.fill((x, y) => Math.abs(x - 0.21) < 0.048 && y > 0.392 && y < 0.424, ink);
+  c.fill((x, y) => Math.abs(x - 0.21) < 0.032 && y > 0.32 && y < 0.396, ink);
+  c.fill((x, y) => Math.abs(x - 0.21) < 0.023 && y > 0.33 && y < 0.387, cream);
+  c.fill((x, y) => y < 0.325 && y > 0.26 + Math.abs(x - 0.21) * 1.55, ink);
+  c.fill((x, y) => y > 0.79 + (1 - x) * 0.96 + 0.02 * Math.sin(x * 48), ink);
+  for (const [cx, cy] of [[0.46, 0.28], [0.51, 0.24], [0.54, 0.32]]) {
+    c.fill((x, y) => Math.abs(x - cx) < 0.019 && Math.abs(y - cy + 0.78 * Math.abs(x - cx)) < 0.003, ink);
+  }
+}
+
 const pictures = {
-  "sea-at-dusk.png": [640, 400, (c) => {
-    c.fill(() => true, (_, y) => mix(hex("#f6bd60"), hex("#7b5ea7"), 1 - y / 0.62));
-    c.fill((x, y) => soft(Math.hypot((x - 0.68) * 1.6, y - 0.55) - 0.13), hex("#fff1c1"));
-    c.fill((_, y) => y > 0.62, (x, y) => mix(hex("#2a6f97"), hex(brand.navy), (y - 0.62) / 0.38 + 0.05 * Math.sin(x * 60 + y * 90)));
-    c.fill((x, y) => y > 0.62 && Math.abs(x - 0.68) < 0.12 * (1 - (y - 0.62) * 2) && Math.sin(y * 300) > 0.4, hex("#fff1c1"));
-  }],
+  "sea-at-dusk.png": [640, 400, (c) => { sunset(c); headland(c); }],
   "lighthouse.png": [400, 560, (c) => {
     c.fill(() => true, (_, y) => mix(hex("#a8dadc"), hex(brand.foam), y));
     c.fill((x, y) => soft(Math.abs(y - 0.24 - (x - 0.5) * 0.25) - 0.03 * (1 - Math.abs(x - 0.5) * 2)) && x > 0.5, hex("#fff6d5"));
@@ -182,31 +221,30 @@ const page = (id, title, body, extra = {}) => ({
 
 // ---------- Start here ----------
 
-const welcome = () => archive("welcome", "chat", {
-  chat_messages: [
-    message(1, lines(
-      "# Welcome to MakeWork :wave:",
-      "",
-      "This workspace is a guided tour. Every channel on the left shows one thing MakeWork can do, with a few examples already in it.",
-      "",
-      "Nothing here is precious: send messages, drag cards, edit pages, delete things. If you want a clean copy later, choose **Add workspace > Explore MakeWork** again.",
-      "",
-      "MakeWork is an early version and may have some bugs. Found one, or have an idea? Choose **Settings > About > Send feedback**, or email [hello@makework.dev](mailto:hello@makework.dev).",
-    )),
-    message(2, lines(
-      `Not sure where to start? Read the [guide](${link("guide")}) for a two minute overview, or just open the channels from top to bottom:`,
-      "",
-      "- **Talk**: messages, calls and bots",
-      "- **Plan**: a task board, spreadsheets and diagrams",
-      "- **Make**: docs, designs, a mood board, game-style objects, pixel art and shared files",
-      "- **Code and web**: a Git repository, a shared browser and a reading list",
-      "- **Workspace**: how roles, invites, plugins and nodes work",
-    )),
-    message(3, "This is also the workspace's **welcome channel**: when someone joins, MakeWork says so here. Say hello below to try the message box. :point_down:"),
-  ],
-  chat_pins: [pin(10, 1)],
-  chat_reactions: [reaction(20, 1, "wave"), reaction(21, 2, "sparkles")],
-});
+const welcome = () => {
+  const files = {};
+  return archive("welcome", "chat", {
+    chat_attachments: [{ id: 31, message_id: 1, name: "First light.png", ...storedPicture(files, "sea-at-dusk.png") }],
+    chat_messages: [
+      message(1, lines(
+        "# Welcome to MakeWork",
+        "Our sample team is launching **Lighthouse**. You can change anything here. Create another Explore workspace for a fresh copy.",
+      )),
+      message(2, lines(
+        "## Pick a starting point",
+        "",
+        `**Plan the launch** · Move a card in [roadmap](${link("roadmap")}) and check the status chart in [launch](${link("launch")}).`,
+        "",
+        `**Design the cover** · Switch [website](${link("website")}) to Night or paint on the sunset in [sprites](${link("sprites")}).`,
+        "",
+        `**Mix the music** · Open First light in [soundtrack](${link("soundtrack")}). Press Space, then mute the pulse to hear the difference.`,
+      )),
+      message(3, `See the [guide](${link("guide")}) for the full tour, or say hello below. :wave:`),
+    ],
+    chat_pins: [pin(10, 1)],
+    chat_reactions: [reaction(20, 1, "wave"), reaction(21, 2, "sparkles")],
+  }, files);
+};
 
 const guideDocs = () => archive("guide", "docs", {
   docs_pages: [
@@ -238,6 +276,7 @@ const guideDocs = () => archive("guide", "docs", {
       "",
       "## Plan",
       "",
+      `- [launch](${link("launch")}) combines live task counts with a sample week of website traffic. Open Sources to inspect the CSV or filter the charts by day.`,
       `- [roadmap](${link("roadmap")}): a task board with columns, tags, assignees and comments.`,
       `- [budget](${link("budget")}): spreadsheets with formulas, a checklist and a calendar.`,
       `- [flows](${link("flows")}): diagrams with shapes and connectors.`,
@@ -248,6 +287,7 @@ const guideDocs = () => archive("guide", "docs", {
       `- [website](${link("website")}): a design canvas with frames, text and colors.`,
       `- [mood-board](${link("mood-board")}): a design canvas used as a mood board, to collect and arrange pictures.`,
       `- [lighthouses](${link("lighthouses")}): objects with typed fields and links between them, exported as JSON for games and tools.`,
+      `- [soundtrack](${link("soundtrack")}) has three original sounds and an eight-second mix. Solo Beacon, bypass its echo on a region, then drag across the ruler and press L to loop the selection.`,
       `- [sprites](${link("sprites")}): pictures and pixel art with layers, brushes and palettes.`,
       `- [shared-files](${link("shared-files")}): folders and files everyone can open.`,
       "",
@@ -631,7 +671,7 @@ const node = (id, parentId, kind, name, x, y, width, height, props = {}, extra =
   id, channel_id: 1, parent_id: parentId, kind, name, z: id, x, y, width, height, rotation: 0,
   props: JSON.stringify(props), url: null, thumb: null, author_id: GUIDE, created_at: at(), deleted: false, ...extra,
 });
-const solid = (color) => ({ color, opacity: 1, visible: true });
+const solid = (color) => ({ color, ref: color === brand.navy ? 51 : color === brand.foam ? 52 : color === brand.coral ? 53 : undefined, opacity: 1, visible: true });
 const text = (value, size, color, extra = {}) => ({
   fills: [solid(color)], text: value, sizing: "height", textStyle: { family: "Inter", size, weight: 400, ...extra },
 });
@@ -648,22 +688,26 @@ const website = () => {
       node(10, null, "frame", "Home, desktop", 0, 0, 1200, 760, { fills: [solid(brand.foam)], clip: true }),
       node(11, 10, "rect", "Header", 0, 0, 1200, 72, { fills: [solid(brand.navy)] }),
       image(12, 10, "Logo", 32, 12, 48, 48, logo),
-      node(13, 10, "text", "Brand", 92, 22, 200, 28, text("Lighthouse", 22, "#ffffff", { weight: 700 })),
-      node(14, 10, "text", "Nav", 820, 26, 340, 24, text("Features     Pricing     About", 16, "#ffffff", { align: "right" })),
+      node(13, 10, "text", "Brand", 92, 22, 200, 28, text("Lighthouse", 22, brand.foam, { weight: 700 })),
+      node(14, 10, "text", "Nav", 820, 26, 340, 24, text("Features     Pricing     About", 16, brand.foam, { align: "right" })),
       node(15, 10, "text", "Headline", 80, 170, 480, 140, text("Find your way through busy weeks", 44, brand.navy, { weight: 700, lineHeight: 1.15 })),
-      node(16, 10, "text", "Subhead", 80, 330, 440, 80, text("Lighthouse keeps your team's plans, notes and reminders in one calm place.", 18, "#4a5568", { lineHeight: 1.5 })),
+      node(16, 10, "text", "Subhead", 80, 330, 440, 80, text("Lighthouse keeps your team's plans, notes and reminders in one calm place.", 18, brand.navy, { lineHeight: 1.5 })),
       node(17, 10, "rect", "Button", 80, 440, 200, 52, { fills: [solid(brand.coral)], radius: 26 }),
-      node(18, 10, "text", "Button label", 80, 455, 200, 24, text("Get started", 17, "#ffffff", { weight: 600, align: "center" }), { z: 18.5 }),
+      node(18, 10, "text", "Button label", 80, 455, 200, 24, text("Get started", 17, "#121820", { weight: 600, align: "center" }), { z: 18.5 }),
       image(19, 10, "Hero picture", 620, 140, 500, 312, hero),
       node(20, 10, "ellipse", "Accent dot", 1080, 470, 60, 60, { fills: [solid(brand.amber)] }),
+      ...["Plan together", "Design in context", "Share the result"].flatMap((title, i) => [
+        node(80 + i * 2, 10, "text", "Step " + (i + 1), 80 + i * 360, 615, 310, 34, text("0" + (i + 1) + "    " + title, 21, brand.navy, { weight: 700 })),
+        node(81 + i * 2, 10, "rect", "Rule " + (i + 1), 80 + i * 360, 590, 310, 3, { fills: [solid(brand.coral)] }),
+      ]),
       node(30, null, "frame", "Home, phone", 1300, 0, 390, 760, { fills: [solid(brand.foam)], clip: true }),
       node(31, 30, "rect", "Header", 0, 0, 390, 64, { fills: [solid(brand.navy)] }),
       image(32, 30, "Logo", 16, 12, 40, 40, logo),
-      node(33, 30, "text", "Brand", 66, 20, 200, 26, text("Lighthouse", 20, "#ffffff", { weight: 700 })),
+      node(33, 30, "text", "Brand", 66, 20, 200, 26, text("Lighthouse", 20, brand.foam, { weight: 700 })),
       image(34, 30, "Hero picture", 16, 88, 358, 224, hero),
       node(35, 30, "text", "Headline", 16, 336, 358, 110, text("Find your way through busy weeks", 32, brand.navy, { weight: 700, lineHeight: 1.15 })),
       node(36, 30, "rect", "Button", 16, 480, 358, 52, { fills: [solid(brand.coral)], radius: 26 }),
-      node(37, 30, "text", "Button label", 16, 495, 358, 24, text("Get started", 17, "#ffffff", { weight: 600, align: "center" }), { z: 37.5 }),
+      node(37, 30, "text", "Button label", 16, 495, 358, 24, text("Get started", 17, "#121820", { weight: 600, align: "center" }), { z: 37.5 }),
       node(40, null, "text", "Note", 0, 800, 900, 60, text(
         "Select a layer to change it in the panel on the right. Drag to move it and use the corners to resize it.",
         16, "#6b7280", { lineHeight: 1.5 })),
@@ -701,11 +745,12 @@ const moodBoard = () => {
   return archive("mood-board", "design", {
     design_pages: [{ id: 1, channel_id: 1, name: "Page 1", background: "", z: 1, palette_id: null }],
     design_nodes: [
+      node(19, null, "text", "Title", -620, -332, 960, 64, text("LIGHTHOUSE     /     Coastal studies", 42, "#ec9667", { weight: 700 })),
       pinned(11, "sea-at-dusk.png", 0, 0, 1),
       pinned(12, "lighthouse.png", 520, 40, 0.8, 4),
-      pinned(13, "waves.png", -420, 260, 0.9, -3),
+      pinned(13, "waves.png", -465, 182, 0.52, -3),
       pinned(14, "palette.png", 60, 360, 0.9),
-      pinned(15, "logo.png", -380, -160, 0.8),
+      pinned(15, "logo.png", -470, -106, 0.78),
       node(16, null, "group", "Note 1", 380, 300, 200, 160),
       node(17, 16, "rect", "Paper", 0, 0, 200, 160, { fills: [solid("#ffe58f")], radius: 2 }),
       node(18, 16, "text", "Text", 12, 12, 176, 100, text(
@@ -864,13 +909,22 @@ const sprites = () => {
     id, channel_id: 1, file_id: fileId, name, z, visible: true, opacity: 1, blend: "normal", locked: false, alpha_lock: false, hash,
     author_id: GUIDE, created_at: at(), updated_at: at(), deleted: false,
   });
+  const landscape = (draw) => {
+    const c = canvas(640, 400);
+    draw(c);
+    return stored(files, png(c)).url;
+  };
   return archive("sprites", "paint", {
     makework_paint_files: [
+      { ...picture(4, null, "file", "First light", storedPicture(files, "sea-at-dusk.png").url),
+        width: 640, height: 400, pixel_art: false, grid: false },
       picture(1, null, "file", "Lighthouse", lighthouse),
       picture(2, null, "folder", "Tiles"),
       picture(3, 2, "file", "Waves", waveTile),
     ],
     makework_paint_layers: [
+      layer(14, 4, "Sunset and water", 1, landscape(sunset)),
+      layer(15, 4, "Lighthouse and birds", 2, landscape(headland)),
       layer(11, 1, "Sky", 1, skyLayer),
       layer(12, 1, "Lighthouse", 2, towerLayer),
       layer(13, 3, "Layer 1", 1, waveTile),
@@ -910,7 +964,7 @@ const readingList = () => {
           "",
           "- Paste or drop a link, a picture or a saved .html page to add it.",
           "- Click a card for its details, tags and lists; click its title to read it.",
-          "- Search with words, #tag, site: and is:favorite.",
+          "- Search with words, #tag, site: and is:starred.",
           `- In [research](${link("research")}), the Send button sends the open page here.`,
         ),
       }),
@@ -1014,12 +1068,93 @@ const workspaceHandbook = () => archive("workspace-handbook", "docs", {
   ],
 });
 
+function launch() {
+  const traffic = lines("day,visits,signups,referrals", "Mon,86,12,5", "Tue,128,24,9", "Wed,114,19,11",
+    "Thu,196,42,18", "Fri,248,68,34", "Sat,209,51,28", "Sun,305,86,46");
+  const source = (id, uid, config) => ({ id, channel_id: 1, uid, config: JSON.stringify(config) });
+  const widget = (id, source, title, view, width, height, color, options = {}) => ({
+    id, channel_id: 1, position: id, config: JSON.stringify({ title, source, view, width, height, color, ...options }),
+  });
+  return archive("launch", "dashboard", {
+    makework_dashboard_sources: [
+      source(1, "board", { name: "Roadmap", kind: "Channel", channelId: "roadmap", key: "work" }),
+      source(2, "week", { name: "Launch week · sample data", kind: "CSV", text: traffic }),
+    ],
+    makework_dashboard_widgets: [
+      widget(10, "board", "Launch tasks", "Number", 4, 3, "accent"),
+      widget(11, "week", "Website visits", "Number", 4, 3, "link", { measure: "Sum", value: "visits" }),
+      widget(12, "week", "New signups", "Number", 4, 3, "success", { measure: "Sum", value: "signups" }),
+      widget(13, "week", "Signups and referrals", "Line", 8, 5, "success", { group: "day", measure: "Sum", value: "signups", series: ["referrals"] }),
+      widget(14, "board", "Tasks by status", "Pie", 4, 5, "accent", { group: "status" }),
+      widget(15, "week", "Visits by day", "Bar", 5, 5, "link", { group: "day", measure: "Sum", value: "visits" }),
+      widget(16, "week", "Daily results", "Table", 7, 5, "accent"),
+    ],
+  });
+}
+
+function audioClip(seconds, sample) {
+  const rate = 22050;
+  const size = Math.round(seconds * rate) * 2;
+  const wav = Buffer.alloc(44 + size);
+  wav.write("RIFF");
+  wav.writeUInt32LE(size + 36, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(size, 40);
+  for (let i = 0; i < size / 2; i++) {
+    const t = i / rate;
+    const envelope = Math.min(1, t * 120, (seconds - t) * 35);
+    wav.writeInt16LE(Math.round(30000 * envelope * sample(t)), 44 + i * 2);
+  }
+  return wav;
+}
+
+function soundtrack() {
+  const files = {};
+  const wave = (hz, t) => Math.sin(2 * Math.PI * hz * t);
+  const clip = (id, name, duration, sample) => ({
+    id, channel_id: 1, name, duration, mime: "audio/wav", deleted: false, ...stored(files, audioClip(duration, sample)),
+  });
+  const track = (id, name, color, pan) => ({
+    id, channel_id: 1, timeline_id: 10, position: id, name, color, gain: 0.8, pan, mute: 0, solo: 0, mono: 0, effects: "[]", deleted: false,
+  });
+  const region = (id, track_id, clip_id, start, length, rate = 1, effects = []) => ({
+    id, channel_id: 1, timeline_id: 10, track_id, clip_id, start, length, rate, gain: 1, offset: 0, fade_in: 0.01,
+    fade_out: Math.min(length / 4, 0.4), effects: JSON.stringify(effects), deleted: false,
+  });
+  const echo = { type: "echo", on: true, values: { time: 0.375, feedback: 0.24, mix: 0.25 } };
+  return archive("soundtrack", "sound", {
+    makework_sound_clips: [
+      clip(1, "Glass bell.wav", 2, (t) => Math.exp(-2.5 * t) * (0.55 * wave(440, t) + 0.2 * wave(884, t) + 0.1 * wave(1320, t))),
+      clip(2, "Horizon.wav", 5, (t) => (0.24 + 0.06 * wave(0.5, t)) * (wave(110, t) + 0.65 * wave(165, t) + 0.5 * wave(220.4, t))),
+      clip(3, "Buoy pulse.wav", 2, (t) => {
+        const beat = t % 0.5;
+        return Math.exp(-13 * beat) * wave(62 + 32 * Math.exp(-25 * beat), beat) * (t % 1 < 0.5 ? 0.64 : 0.32);
+      }),
+    ],
+    makework_sound_timelines: [{ id: 10, channel_id: 1, name: "First light", bpm: 120, gain: 0.72, effects: "[]", deleted: false }],
+    makework_sound_tracks: [track(11, "Beacon", "#f6ad55", 0.2), track(12, "Tide", "#44b9ac", -0.15), track(13, "Pulse", "#937ce3", 0)],
+    makework_sound_regions: [
+      ...[1, 1.125, 1.25, 1.5, 1.25, 1.125, 1].map((pitch, i) => region(20 + i, 11, 1, i + 0.5, i === 6 ? 1.5 : 0.92, pitch, [echo])),
+      region(30, 12, 2, 0, 4), region(31, 12, 2, 4, 4, 0.75),
+      ...[1, 3, 5].map((start, i) => region(40 + i, 13, 3, start, 2)),
+    ],
+  }, files);
+}
+
 async function main() {
   const files = sharedFiles();
   const channels = [
     welcome(), guideDocs(), general(), lounge(), botPlayground(), roadmap(), budget(), flows(),
     handbook(), website(), moodBoard(), lighthouses(), sprites(), await files.build(), helloWorld(), research(), readingList(),
-    workspaceHandbook(),
+    workspaceHandbook(), launch(), soundtrack(),
   ];
   await mkdir(outDir, { recursive: true });
   for (const old of await readdir(outDir)) if (old.endsWith(".zip")) await rm(join(outDir, old));

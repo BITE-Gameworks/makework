@@ -142,6 +142,13 @@ export default function CodeView(props: { context: ChannelContext }) {
     rememberOpen(place, next);
     if (active() === id) setActive(next.at(-1) ?? null);
   };
+  const [createdId, setCreatedId] = createSignal<number>();
+  createEffect(() => {
+    const id = createdId();
+    if (id === undefined || !byId().has(id)) return;
+    setCreatedId(undefined);
+    select(id);
+  });
   // Files deleted by someone else leave the tabs.
   createEffect(() => {
     if (!files.loaded) return;
@@ -174,7 +181,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     ctx.history.push({ label: "Add file", icon: "add", undo: () => removeFiles(api, [id]), redo: () => restoreFiles(api, [id]) });
     setNewFileIn(undefined);
     expand(parentId);
-    select(id);
+    setCreatedId(id);
   });
   // A file dragged in from another code channel (or this one in another workspace) is copied here, Shift moves it.
   const takeFrom = (event: DragEvent, parentId: number | null) => {
@@ -779,7 +786,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         }}
         onCancel={() => setConfirming(null)} />
       <div class="code-editor-host">
-        <div class="code-monaco" ref={host} />
+        <div class="code-monaco" style={{ visibility: !selected() || unsupported() ? "hidden" : "visible" }} ref={host} />
         <Show when={!editorReady() || loading()}><div class="code-overlay"><Skeleton kind="document" header={false} /></div></Show>
         <Show when={editorReady() && !loading() && (!selected() || unsupported())}>
           <div class="code-overlay code-empty">{unsupported() ? "This file is binary or too large to edit here." : "Open a file to start editing."}</div>

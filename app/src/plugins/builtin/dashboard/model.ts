@@ -21,6 +21,7 @@ export interface Widget {
   source: string;
   view: typeof views[number];
   group: string;
+  showEmpty: boolean;
   measure: typeof measures[number];
   value: string;
   series: string[];
@@ -40,7 +41,7 @@ export interface Widget {
 export const colors = ["accent", "success", "warning", "link", "danger", "text-muted"];
 export const newSource = (): Source => ({ name: "", kind: "Channel", text: "", path: "", channelId: 0, key: "", seconds: 300, auth: "None" });
 export const newWidget = (): Widget => ({
-  title: "", source: "", view: "Bar", group: "", measure: "Count", value: "", filter: "", match: "",
+  title: "", source: "", view: "Bar", group: "", showEmpty: true, measure: "Count", value: "", filter: "", match: "",
   series: [], split: "", percentile: 95, unit: "", decimals: -1, normalize: false,
   sort: "Source order", width: 6, height: 4, start: 0, color: "accent",
 });
@@ -108,13 +109,20 @@ export function records(data: unknown): RecordRow[] {
 
 export const cell = (row: RecordRow, key: string) => Object.hasOwn(row, key) ? row[key] : null;
 export const display = (v: unknown) => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+export function fieldLabel(key: string) {
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
 export const fields = (rows: RecordRow[]) => [...new Set(rows.flatMap((r) => Object.keys(r)))];
 export const numeric = (v: unknown) => typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN;
 export const filtered = (rows: RecordRow[], w: Widget) => w.filter ? rows.filter((r) => display(cell(r, w.filter)) === w.match) : rows;
 
 export interface Point { label: string; value: number; row?: number }
-export function summarize(rows: RecordRow[], w: Widget): Point[] {
+export function summarize(rows: RecordRow[], w: Widget, labels: string[] = []): Point[] {
   const groups = new Map<string, { count: number; total: number; min: number; max: number; samples: number[] }>();
+  if (w.showEmpty && w.measure === "Count" && w.group && w.view !== "Number") {
+    for (const label of labels) groups.set(label, { count: 0, total: 0, min: 0, max: 0, samples: [] });
+  }
   const quantile = w.measure === "Median" || w.measure === "Percentile";
   let points: Point[] = [];
   for (const [index, row] of rows.entries()) {
@@ -186,7 +194,7 @@ export function applyFilters(rows: RecordRow[], filters: Filters) {
 }
 
 export interface Series { name: string; points: Point[] }
-export function seriesOf(rows: RecordRow[], w: Widget): Series[] {
+export function seriesOf(rows: RecordRow[], w: Widget, labels: string[] = []): Series[] {
   const multi = ["Bar", "Line", "Stacked area", "Scatter"].includes(w.view);
   if (multi && w.split) {
     const groups = new Map<string, RecordRow[]>();
@@ -197,7 +205,7 @@ export function seriesOf(rows: RecordRow[], w: Widget): Series[] {
       groups.set(name, group);
       if (groups.size > colors.length) return [];
     }
-    return [...groups].map(([name, data]) => ({ name, points: summarize(data, w) }));
+    return [...groups].map(([name, data]) => ({ name, points: summarize(data, w, labels) }));
   }
   const fields = multi && w.measure !== "Count" ? [w.value, ...w.series] : [w.value];
   return fields.map((value) => ({
@@ -209,7 +217,7 @@ export function seriesOf(rows: RecordRow[], w: Widget): Series[] {
           if (!Number.isFinite(y) || (w.view === "Scatter" && !Number.isFinite(numeric(label)))) return [];
           return [{ label, value: y, row }];
         })
-      : summarize(rows, { ...w, value }),
+      : summarize(rows, { ...w, value }, labels),
   }));
 }
 

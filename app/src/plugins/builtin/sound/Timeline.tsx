@@ -22,7 +22,6 @@ import type { Search } from "./SoundView";
 import type { SoundResult } from "../../../core/userServer";
 
 const headerWidth = 188;
-const trackHeight = 84;
 const minZoom = 4;
 const maxZoom = 2000;
 // Grid steps in beats; 0 snaps to nothing.
@@ -57,16 +56,21 @@ export default function TimelineEditor(props: TimelineProps) {
   const panes = createPanes<"panels">("sound");
 
   const viewKey = `sound.view.${ctx.workspace.id}.${id}`;
-  const saved = JSON.parse(localStorage.getItem(viewKey) ?? "{}") as { zoom?: number; grid?: number };
+  const saved = JSON.parse(localStorage.getItem(viewKey) ?? "{}") as { zoom?: number; grid?: number; beats?: boolean; height?: number; waveZoom?: number };
   const [zoom, setZoom] = createSignal(saved.zoom ?? 60);
+  const [trackHeight, setTrackHeight] = createSignal(saved.height ?? 96);
+  const [waveZoom, setWaveZoom] = createSignal(saved.waveZoom ?? 1);
+  const [beatsMode, setBeatsMode] = createSignal(saved.beats ?? (saved.grid ?? 1) > 0);
+  const [clipped, setClipped] = createSignal(false);
   const [grid, setGrid] = createSignal(saved.grid ?? 1);
-  createEffect(() => localStorage.setItem(viewKey, JSON.stringify({ zoom: zoom(), grid: grid() })));
+  createEffect(() => localStorage.setItem(viewKey, JSON.stringify({ zoom: zoom(), grid: grid(), beats: beatsMode(), height: trackHeight(), waveZoom: waveZoom() })));
   const [cursor, setCursor] = createSignal(0);
   const [range, setRange] = createSignal<{ from: number; to: number } | null>(null);
   const [loop, setLoop] = createSignal(false);
   const [selected, setSelected] = createSignal<number[]>([]);
   const [activeTrack, setActiveTrack] = createSignal<number | null>(null);
   const [playing, setPlaying] = createSignal(false);
+  const [levels, setLevels] = createSignal<Record<number, number>>({});
   const [level, setLevel] = createSignal(0);
   const [drag, setDrag] = createSignal<Drag | null>(null);
   const [tab, setTab] = createSignal<PanelTab>("clip");
@@ -167,18 +171,23 @@ export default function TimelineEditor(props: TimelineProps) {
   const player = new Player();
   let frame = 0;
   let follow = true;
-  async function play(from = untrack(() => range() && loop() ? range()!.from : cursor())) {
+  async function play(from = untrack(cursor)) {
     const missing = regions().find((r) => !buffers[r.clipId]);
     if (missing) props.onNotice("Some sounds are still loading and will be silent.");
     const looping = untrack(() => loop() && !!range());
     const to = looping ? range()!.to : Math.max(end(), 0.1);
-    await player.play(mix(), Math.min(from, to - 0.05), Math.max(from + 0.05, to), looping);
+    const start = looping ? range()!.from : 0;
+    if (looping && (from < start || from >= to)) from = start;
+    await player.play(mix(), from, Math.max(from + 0.001, to), looping, start);
     setPlaying(true);
     follow = true;
     cancelAnimationFrame(frame);
     const tick = () => {
       const t = player.position();
-      setLevel(player.level());
+      const peak = player.level();
+      setLevel(peak);
+      setLevels(Object.fromEntries(tracks().map((track) => [track.id, player.level(track.id)])));
+      if (peak >= 1) setClipped(true);
       if (!looping && t >= Math.max(end(), 0.1) + mixTail(mix()) + 0.2) { stop(); setCursor(0); return; }
       setCursor(t);
       if (follow && scroller) {
@@ -190,10 +199,14 @@ export default function TimelineEditor(props: TimelineProps) {
     };
     frame = requestAnimationFrame(tick);
   }
-  function stop() {
+  function stop(reset = false) {
+    clearTimeout(restart);
     cancelAnimationFrame(frame);
-    player.stop();
+    const at = reset ? loop() && range() ? range()!.from : 0 : player.position();
+    player.stop(at);
+    setCursor(at);
     setPlaying(false);
+    setLevels({});
     setLevel(0);
   }
   const toggle = () => (playing() ? stop() : void play().catch(fail));
@@ -313,7 +326,7 @@ export default function TimelineEditor(props: TimelineProps) {
       const target = mode === "fade-in" || mode === "fade-out" || m.shiftKey ? startEdge + raw : snap(startEdge + raw, ids);
       setDrag({
         mode, ids, dt: target - startEdge, copy: mode === "move" && m.altKey,
-        tracks: mode === "move" ? Math.round((m.clientY - y0) / trackHeight) : 0, value: (y0 - m.clientY) / 4,
+        tracks: mode === "move" ? Math.round((m.clientY - y0) / trackHeight()) : 0, value: (y0 - m.clientY) / 4,
       });
     };
     // On the window: a region moved to another track is drawn by a new element.
@@ -438,14 +451,14 @@ export default function TimelineEditor(props: TimelineProps) {
 
   // Ruler marks at a spacing that suits the zoom.
   const ticks = createMemo(() => {
-    const beats = grid() > 0;
+    const beats = beatsMode();
     const unit = beats ? beat() : 1;
     const steps = beats ? [0.25, 0.5, 1, 4, 8, 16, 32, 64] : [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300];
     const every = steps.find((s) => s * unit * zoom() >= 70) ?? steps.at(-1)!;
     const list: { t: number; label: string }[] = [];
     for (let i = 0; i * every * unit <= length(); i++) {
       const t = i * every * unit;
-      list.push({ t, label: beats ? `${Math.floor(i * every / 4) + 1}${every < 4 ? "." + (Math.floor(i * every) % 4 + 1) : ""}` : formatTime(t, every < 1) });
+      list.push({ t, label: beats && !Number.isInteger(i * every) ? "" : beats ? `${Math.floor(i * every / 4) + 1}${every < 4 ? "." + (Math.floor(i * every) % 4 + 1) : ""}` : formatTime(t, every < 1) });
     }
     return { list, minor: every * unit / (beats ? 4 : 5) };
   });
@@ -468,12 +481,14 @@ export default function TimelineEditor(props: TimelineProps) {
         <button class="mw-button primary mw-box sound-play" title="Play or pause (Space)" onClick={toggle}>
           <Icon name={playing() ? "pause" : "play"} />{playing() ? "Pause" : "Play"}
         </button>
-        <button class="icon-button" title="Stop" aria-label="Stop" disabled={!playing()} onClick={stop}><Icon name="stop" /></button>
-        <button class="icon-button" classList={{ on: loop() }} aria-pressed={loop()} title="Loop the selected range (L)" aria-label="Loop" onClick={() => setLoop(!loop())}><Icon name="refresh" /></button>
+        <button class="icon-button" title="Stop" aria-label="Stop" disabled={!playing() && !cursor()} onClick={() => stop(true)}><Icon name="stop" /></button>
+        <button class="icon-button" classList={{ on: loop() }} aria-pressed={loop()} title={loop() ? "Disable loop (L)" : "Loop the selected range (L)"} aria-label="Loop" onClick={() => setLoop(!loop())}><Icon name="refresh" /></button>
         <output class="sound-clock mw-box" title="Cursor / length">{formatTime(cursor())}<small> / {formatTime(end())}</small></output>
         <div class="sound-meter" title="Output level" aria-hidden="true"><div style={{ width: `${Math.min(100, level() * 100)}%`, background: level() > 0.98 ? "var(--mw-danger)" : undefined }} /></div>
         <span class="sound-sep" />
-        <Select label="Snap to" value={grid()} options={grids} onChange={setGrid} class="sound-grid" />
+        <Show when={clipped()}><button class="mw-button" style={{ color: "var(--mw-danger)" }} title="Output reached full scale. Click to clear." onClick={() => setClipped(false)}>Clip</button></Show>
+        <button class="mw-button mw-box" title="Switch ruler between beats and time" onClick={() => setBeatsMode(!beatsMode())}>{beatsMode() ? "Beats" : "Time"}</button>
+        Snap <Select label="Snap to" value={grid()} options={grids} onChange={setGrid} class="sound-grid" />
         <NumberField label="BPM" title="Tempo in beats per minute" value={props.timeline.bpm} min={20} max={400} decimals={0}
           onCommit={(bpm) => void sound.setTimeline(id, { bpm }, "Change tempo").catch(fail)} />
         <span class="sound-sep" />
@@ -495,12 +510,15 @@ export default function TimelineEditor(props: TimelineProps) {
         <PaneButton panes={panes} pane="panels" icon="design-effects" label="Panels" side="right" />
       </div>
       <div class="sound-body">
-        <div class="sound-main" style={{ "--header": `${headerWidth}px`, "--track": `${trackHeight}px` }}>
+        <div class="sound-main" style={{ "--header": `${headerWidth}px`, "--track": `${trackHeight()}px` }}>
           <div class="sound-heads">
-            <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button></div>
+            <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button>
+              <input style={{ width: "60px" }} title="Track height" aria-label="Track height" type="range" min="84" max="240" value={trackHeight()} onInput={(e) => setTrackHeight(e.currentTarget.valueAsNumber)} />
+              <button class="mw-button" title="Waveform magnification only. Audio gain stays unchanged." onClick={() => setWaveZoom(waveZoom() === 8 ? 1 : waveZoom() * 2)}>{waveZoom()}×</button>
+            </div>
             <div class="sound-head-list" ref={heads} onWheel={(e) => { if (scroller && !e.ctrlKey && !e.metaKey) scroller.scrollTop += e.deltaY; }}>
               <For each={tracks()}>{(track) =>
-                <TrackHead track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
+                <TrackHead level={levels()[track.id] ?? 0} track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
                   onSelect={() => { setActiveTrack(track.id); setTab("track"); }} />
               }</For>
               <div class="sound-new-track-head" />
@@ -519,7 +537,7 @@ export default function TimelineEditor(props: TimelineProps) {
                   onPointerDown={(e) => timeDown(e, track.id)} onDragOver={(e) => laneDragOver(e, track.id)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, track.id)}>
                   <For each={regionsOn(track.id)}>{(regionId) => <Show when={shownById().get(regionId)}>{(r) => {
                     const clip = () => clipById().get(r().clipId);
-                    return <RegionBox region={r()} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
+                    return <RegionBox height={trackHeight()} waveZoom={waveZoom()} region={r()} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
                       peaks={(peakVersion(), peaks.get(r().clipId))} failed={buffers[r().clipId] === "error"} selected={selected().includes(regionId) || regionId < 0}
                       ghost={regionId < 0} muted={track.mute} onPointerDown={(e) => { const found = regions().find((g) => g.id === regionId); if (found) regionDown(e, found); }}
                       onDblClick={() => { setCursor(r().start); setRange({ from: r().start, to: regionEnd(r()) }); }} />;
@@ -550,23 +568,23 @@ export default function TimelineEditor(props: TimelineProps) {
   );
 }
 
-function TrackHead(props: { track: Track; active: boolean; canEdit: boolean; sound: Sound; onSelect(): void; onError(e: unknown): void }) {
+function TrackHead(props: { level: number; track: Track; active: boolean; canEdit: boolean; sound: Sound; onSelect(): void; onError(e: unknown): void }) {
   const t = () => props.track;
   const set = (values: Partial<Track>, label: string) => void props.sound.setTrack(t().id, values, label).catch(props.onError);
   const [name, setName] = createSignal(false);
   return (
     <div class="sound-track-head" classList={{ active: props.active }} style={{ "--color": t().color }} onPointerDown={props.onSelect}>
-        <span class="sound-track-color" />
+        <span class="sound-track-color" title="Track level" style={{ background: "linear-gradient(to top, " + (props.level >= 1 ? "var(--mw-danger)" : "var(--mw-accent)") + " " + Math.min(100, props.level * 100) + "%, var(--color) 0)" }} />
         <Show when={name()} fallback={<strong class="sound-track-name" onDblClick={() => props.canEdit && setName(true)} title="Double-click to rename">{t().name}</strong>}>
           <input class="code-rename" value={t().name} aria-label="Track name" ref={(el) => requestAnimationFrame(() => el.select())}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setName(false); }}
             onBlur={(e) => { setName(false); if (e.currentTarget.value.trim() && e.currentTarget.value !== t().name) set({ name: e.currentTarget.value.trim() }, "Rename track"); }} />
         </Show>
         <div class="sound-track-buttons">
-          <button class="sound-toggle" classList={{ on: t().mute }} aria-pressed={t().mute} title="Mute" disabled={!props.canEdit} onClick={() => set({ mute: !t().mute }, "Mute")}>M</button>
+          <button class="sound-toggle" classList={{ on: t().mute }} aria-pressed={t().mute} title={t().mute ? "Unmute" : "Mute"} disabled={!props.canEdit} onClick={() => set({ mute: !t().mute }, "Mute")}>M</button>
           <button class="sound-toggle wide" classList={{ on: t().mono }} aria-pressed={t().mono} title={t().mono ? "Mono: channels mixed into one. Click for stereo." : "Stereo. Click to mix down to mono."}
             disabled={!props.canEdit} onClick={() => set({ mono: !t().mono }, t().mono ? "Stereo track" : "Mono track")}>{t().mono ? "Mono" : "Stereo"}</button>
-          <button class="sound-toggle solo" classList={{ on: t().solo }} aria-pressed={t().solo} title="Solo" disabled={!props.canEdit} onClick={() => set({ solo: !t().solo }, "Solo")}>S</button>
+          <button class="sound-toggle solo" classList={{ on: t().solo }} aria-pressed={t().solo} title={t().solo ? "Turn off solo" : "Solo"} disabled={!props.canEdit} onClick={() => set({ solo: !t().solo }, "Solo")}>S</button>
           <Show when={t().effects.some((e) => e.on)}><span class="sound-fx-badge" title={t().effects.filter((e) => e.on).map((e) => e.type).join(", ")}>FX</span></Show>
         </div>
         <label class="sound-mini" title="Track volume">
@@ -587,7 +605,7 @@ function TrackHead(props: { track: Track; active: boolean; canEdit: boolean; sou
 }
 
 function RegionBox(props: {
-  region: Region; zoom: number; color: string; mono: boolean; name: string; peaks?: Peaks; failed: boolean; selected: boolean; ghost: boolean; muted: boolean;
+  height: number; waveZoom: number; region: Region; zoom: number; color: string; mono: boolean; name: string; peaks?: Peaks; failed: boolean; selected: boolean; ghost: boolean; muted: boolean;
   onPointerDown(e: PointerEvent): void; onDblClick(): void;
 }) {
   let canvas!: HTMLCanvasElement;
@@ -597,9 +615,10 @@ function RegionBox(props: {
   createEffect(() => {
     const p = props.peaks;
     width();
+    void props.height;
     const { offset, length, rate, gain } = r();
     if (!p) return;
-    drawPeaks(canvas, p, offset, offset + length * rate, getComputedStyle(canvas).color, gain, props.mono || r().effects.some((e) => e.on && e.type === "mono"));
+    drawPeaks(canvas, p, offset, offset + length * rate, getComputedStyle(canvas).color, gain * props.waveZoom, props.mono || r().effects.some((e) => e.on && e.type === "mono"));
     if (reversed()) canvas.style.transform = "scaleX(-1)"; else canvas.style.transform = "";
   });
   const fadePath = (w: number, h: number) => {

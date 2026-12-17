@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js";
-import { cell, colors, display, fields, filtered, alignSeries, formatValue, seriesOf, type Series, type Point, type RecordRow, type Widget } from "./model";
+import { cell, colors, display, fieldLabel, fields, filtered, alignSeries, formatValue, seriesOf, type Series, type Point, type RecordRow, type Widget } from "./model";
 import type { Reading } from "./source";
 
 
@@ -18,7 +18,7 @@ export function DataTable(props: { rows: RecordRow[] }) {
         <button class="mw-button mw-box" disabled={current() === last()} onClick={() => setPage(current() + 1)}>Next</button>
       </div>
     </Show>
-    <table><thead><tr><For each={columns()}>{(name) => <th>{name}</th>}</For></tr></thead>
+    <table><thead><tr><For each={columns()}>{(name) => <th title={name}>{fieldLabel(name)}</th>}</For></tr></thead>
       <tbody><For each={props.rows.slice(current() * 50, current() * 50 + 50)}>{(row) =>
         <tr><For each={columns()}>{(name) => <td>{display(cell(row, name))}</td>}</For></tr>
       }</For></tbody>
@@ -155,7 +155,14 @@ function Plot(props: GraphProps) {
 export function Chart(props: { widget: Widget; data: Reading }) {
   const w = () => props.widget;
   const rows = createMemo(() => filtered(props.data.rows, w()));
-  const series = createMemo(() => seriesOf(rows(), w()));
+  const labels = createMemo(() => {
+    const { group, showEmpty, measure, view } = w();
+    if (!group || !showEmpty || measure !== "Count" || view === "Number") return [];
+    const data = props.data;
+    const known = data.categories && Object.hasOwn(data.categories, group) ? data.categories[group] : [];
+    return [...new Set([...known, ...(data.unfiltered ?? data.rows).map((row) => display(cell(row, group)) || "(empty)")])];
+  });
+  const series = createMemo(() => seriesOf(rows(), w(), labels()));
   const points = () => series()[0]?.points ?? [];
   const categories = createMemo(() => alignSeries(series(), w()));
   const count = () => series().reduce((n, s) => n + s.points.length, 0);

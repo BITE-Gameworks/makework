@@ -152,9 +152,24 @@ export default function PaintView(props: { context: ChannelContext }) {
   };
 
   // Images become projects, one pixel of the image to one unit.
+  const pictureContext = (file: PaintFile): typeof ctx => ({
+    ...ctx,
+    history: {
+      ...ctx.history,
+      push(entry) {
+        ctx.history.push({
+          ...entry, label: entry.label + " · " + file.name,
+          undo: () => { if (active() !== file.id) openFile(file.id); return entry.undo(); },
+          redo: () => { if (active() !== file.id) openFile(file.id); return entry.redo(); },
+        });
+      },
+    },
+  });
   const pictureFrom = async (c: HTMLCanvasElement, name: string, parentId: number | null) => {
     const hash = await uploadPng(c, `${name}.png`, filesContent(ctx.files));
     const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, name), ...importedSize(c.width, c.height), background: "", hash });
+    ctx.history.push({ label: "Create picture " + name, icon: "add", undo: () => removeFile(api, id),
+      redo: async () => { await restoreFile(api, id); openFile(id); } });
     openFile(id);
   };
   const importImages = async (list: File[], parentId: number | null) => {
@@ -377,7 +392,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <Notice message={error()} onDismiss={() => setError("")} />
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
-            <PaintEditor ctx={ctx} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
+            <PaintEditor ctx={pictureContext(f)} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
               onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} rotation={rotation()} tabs={<>
                 {tabsRow()}
                 <Collapse open={rotating()}>

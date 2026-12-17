@@ -320,9 +320,9 @@ export default function DocsView(props: { context: ChannelContext }) {
         <div class="view-tools mw-box" role="group" aria-label="Mode">
           <For each={modes}>
             {(m) => (
-              <button class="icon-button" classList={{ on: !overview() && mode() === m.id }} title={m.label} aria-label={m.label}
+              <button class="mw-button" classList={{ on: !overview() && mode() === m.id }} title={m.label} aria-label={m.label}
                 aria-pressed={!overview() && mode() === m.id} disabled={m.id !== "preview" && !canEdit()} onClick={() => { leaveOverview(); setMode(m.id); }}>
-                <Icon name={m.icon} />
+                <Icon name={m.icon} />{m.id === "split" ? "Split" : m.label}
               </button>
             )}
           </For>
@@ -459,6 +459,21 @@ export default function DocsView(props: { context: ChannelContext }) {
               <Show when={mode() !== "preview" && canEdit() && page()} keyed>
                 {(p) => (
                   <div class="docs-editor-pane" style={mode() === "split" && canEdit() && editorWidth() ? { width: `${editorWidth()}px` } : undefined}>
+                    <div role="toolbar" aria-label="Markdown formatting" style={{ display: "flex", "flex-wrap": "wrap" }}>
+                      <For each={[["Heading", "## ", ""], ["Bold", "**", "**"], ["Italic", "*", "*"], ["List", "- ", ""], ["Link", "[", "](https://)"]] as const}>
+                        {([label, start, end]) => <button class="mw-button" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+                          const el = editorEl;
+                          if (!el) return;
+                          const a = el.selectionStart, b = el.selectionEnd;
+                          const from = end ? a : el.value.lastIndexOf("\n", a - 1) + 1;
+                          const text = el.value.slice(from, b) || label;
+                          el.focus();
+                          el.setSelectionRange(from, b);
+                          document.execCommand("insertText", false, start + (end ? text : text.split("\n").join("\n" + start)) + end);
+                          el.setSelectionRange(from + start.length, el.selectionEnd - end.length);
+                        }}>{label}</button>}
+                      </For>
+                    </div>
                     <LiveEditor context={ctx} page={p} disabled={!canEdit()} onError={(e) => setError(userMessage(e))} ref={(el) => (editorEl = el)} />
                     <Show when={mode() === "split" && canEdit()}>
                       <ResizeHandle edge="right" label="Resize editor" setWidth={setEditorWidth} save={saveEditorWidth} />
@@ -468,7 +483,7 @@ export default function DocsView(props: { context: ChannelContext }) {
               </Show>
               <Show when={mode() !== "edit" || !canEdit()}>
                 <div class="docs-preview mw-scroll-fade">
-                  <Show when={shownText().trim()} fallback={<p class="docs-hint">{page()?.loaded() ? `This page is empty.${canEdit() ? " Switch to Edit to write it." : ""}` : ""}</p>}>
+                  <Show when={shownText().trim()} fallback={<p class="docs-hint"><Show when={page()?.loaded()}>This page is empty. <Show when={canEdit()}><button class="mw-button primary" onClick={() => { setMode("edit"); editorEl?.focus(); }}>Edit page</button></Show></Show></p>}>
                     <HostMarkdown context={ctx} source={shownText()} />
                   </Show>
                 </div>

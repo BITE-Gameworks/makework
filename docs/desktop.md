@@ -43,6 +43,13 @@ paths.
 - A picked folder that is gone (moved, deleted, a drive not connected) is refused as such before git runs: git itself
   fails the same way for a missing working folder as for a missing git.
 
+## Terminal approval
+
+Starting a terminal or running a command offers one-time approval, persistent approval and Cancel.
+Run again checks the same approval, including in a separate terminal window. Persistent approval
+covers the exact command and shell in that channel or workspace console, even when the files change.
+The first run after upgrading asks again because earlier prompts did not explain persistence.
+
 ## The workspace console
 
 - The terminal button in the channel list opens the workspace's console page (`shell/ConsoleView.tsx`): the code

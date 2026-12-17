@@ -15,6 +15,7 @@ export interface CodeTerminal {
   title: string;
   command: string | null;
   running: boolean;
+  starting?: boolean;
   exitCode: number | null;
   // In its own terminal window.
   away: boolean;
@@ -139,7 +140,7 @@ async function addTerminal(place: string, options: Live["options"], title: strin
 export async function openTerminal(place: string, options: Live["options"], title: string, command: string | null): Promise<number> {
   const key = await addTerminal(place, options, title, command);
   const entry = live.get(key)!;
-  if (command) entry.term.write(commandLine(command));
+  update(place, key, { starting: true });
   let process: number;
   try {
     process = await desktop!.code!.startTerminal({ ...options, title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
@@ -147,6 +148,8 @@ export async function openTerminal(place: string, options: Live["options"], titl
     closeTerminal(place, key);
     throw e;
   }
+  update(place, key, { starting: false });
+  if (command) entry.term.write(commandLine(command));
   entry.process = process;
   byProcess.set(process, { place, key });
   // The screen may have been fitted while the shell was starting; a shell wider or narrower than the screen
@@ -229,15 +232,18 @@ function terminalMenu(term: Terminal, event: MouseEvent) {
 export async function rerun(place: string, key: number) {
   const entry = live.get(key);
   const item = terminals[place]?.find((t) => t.key === key);
-  if (entry?.process == null || !item?.command) return;
-  entry.term.reset();
-  entry.term.write(commandLine(item.command));
+  if (entry?.process == null || !item?.command || item.starting) return;
+  update(place, key, { starting: true });
   try {
     await desktop!.code!.restartTerminal(entry.process);
+    entry.term.reset();
+    entry.term.write(commandLine(item.command));
     update(place, key, { running: true, exitCode: null });
   } catch (e) {
     entry.term.write(`\x1b[31m${desktopError(e).message}\x1b[0m\r\n`);
     update(place, key, { running: false });
+  } finally {
+    update(place, key, { starting: false });
   }
 }
 

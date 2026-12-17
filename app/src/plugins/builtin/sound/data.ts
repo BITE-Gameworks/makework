@@ -126,6 +126,10 @@ export function createSound(ctx: ChannelContext) {
 
     async addClip(file: File, credit: ClipCredit & { text?: string } = {}, duration = 0) {
       return ctx.files!.upload(file, async ({ url, name, mime, size }) => {
+        const names = new Set(state.clips.map((clip) => clip.name));
+        const stem = name.replace(/\.[^.]+$/, "");
+        const extension = name.slice(stem.length);
+        for (let i = 2; names.has(name); i++) name = stem + " " + i + extension;
         const [id] = await act("Add sound", "add", (d) => void d.insert(tables.clips, {
           url, name, mime, size, duration, credit: credit.text ?? "", author: credit.author ?? "", license: credit.license ?? "", source: credit.source ?? "",
         }));

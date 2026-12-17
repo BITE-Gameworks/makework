@@ -30,7 +30,7 @@ export function createCodeTools(deps: {
   terminalShells(): string[];
   startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; cols: number; rows: number }): Promise<number>;
   adoptTerminal(sender: Page, id: number): TerminalState;
-  restartTerminal(id: number): Promise<void>;
+  restartTerminal(id: number, approve: (options: { command: string | null; folder?: string }) => Promise<void>): Promise<void>;
   killTerminal(id: number): void;
   closeTerminal(id: number): void;
   terminalOwner(id: number): Page | null;

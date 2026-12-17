@@ -87,6 +87,7 @@ export const compositeOp = (blend: string): GlobalCompositeOperation => (blend =
 export class PaintDoc {
   private states = new Map<number, LayerState>();
   private pending = new Set<string>();
+  private writes: Promise<unknown> = Promise.resolve();
   private queue: Promise<unknown> = Promise.resolve();
   // Called after this device changed a layer's pixels.
   onEdit: (() => void) | null = null;
@@ -367,19 +368,25 @@ export class PaintDoc {
     const state = this.states.get(layerId);
     if (state) drawPatch(context(state.canvas), patch, r.x, r.y, r.w, r.h, mode);
     this.changed();
-    const blob = await pngBlob(patch);
-    const data = blob.size > inlineLimit
-      ? await this.content.store(blob, "stroke.png")
-      : await blobBase64(blob);
-    await this.post(layerId, r, mode, data);
-    return data;
+    const write = this.writes.then(async () => {
+      const blob = await pngBlob(patch);
+      const data = blob.size > inlineLimit
+        ? await this.content.store(blob, "stroke.png")
+        : await blobBase64(blob);
+      await this.post(layerId, r, mode, data);
+      return data;
+    });
+    this.writes = write.catch(() => undefined);
+    return write;
   }
 
   private async resend(layerId: number, data: string, patch: HTMLCanvasElement, r: Region, mode: StrokeMode) {
     const state = this.states.get(layerId);
     if (state) drawPatch(context(state.canvas), patch, r.x, r.y, r.w, r.h, mode);
     this.changed();
-    await this.post(layerId, r, mode, data);
+    const write = this.writes.then(() => this.post(layerId, r, mode, data));
+    this.writes = write.catch(() => undefined);
+    await write;
   }
 
   private async post(layerId: number, r: Region, mode: StrokeMode, data: string) {

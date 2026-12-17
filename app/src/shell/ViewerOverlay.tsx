@@ -64,7 +64,7 @@ function Viewer(props: { file: FileContext }) {
       <header class="viewer-header">
         <Icon name={props.file.mimeType.startsWith("image/") ? "image" : "file"} size={20} />
         <div class="viewer-title">
-          <span class="viewer-name">{props.file.name}</span>
+          <span class="viewer-name"><Show when={props.file.edit}><strong class="accent">Preview · </strong></Show>{props.file.name}</span>
           <span class="muted">{formatBytes(props.file.size)} {props.file.mimeType}</span>
         </div>
         <Show when={matches.length > 1}>

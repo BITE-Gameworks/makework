@@ -17,7 +17,7 @@
 .sound-clip-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .sound-clip-name, .sound-clip-name small { overflow: hidden; text-overflow: ellipsis; }
 .sound-clip-name small { color: var(--mw-text-muted); font-size: 0.8em; }
-.sound-listen { flex: none; width: 24px; height: 24px; opacity: 0.6; }
+.sound-listen { flex: none; width: 24px; height: 24px; opacity: 1; }
 .sound-clip:hover .sound-listen, .sound-clip.selected .sound-listen { opacity: 1; }
 .sound-audition { width: calc(100% - var(--mw-margin)); margin: calc(var(--mw-margin) / 2); flex: none; }
 .sound-recording { color: var(--mw-danger); }
@@ -137,7 +137,7 @@
 
 .sound-overlay { position: absolute; inset: 28px 0 0; pointer-events: none; z-index: 1; }
 .sound-range-shade { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mw-accent) 14%, transparent); border-inline: 1px solid color-mix(in srgb, var(--mw-accent) 60%, transparent); }
-.sound-cursor { position: absolute; top: -28px; bottom: 0; width: 1px; background: var(--mw-accent); }
+.sound-cursor { position: absolute; top: -28px; bottom: 0; width: 2px; box-shadow: 0 0 2px black; background: var(--mw-accent); }
 .sound-cursor.playing { box-shadow: 0 0 6px var(--mw-accent); }
 
 /* Panels */

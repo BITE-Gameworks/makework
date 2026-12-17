@@ -12,7 +12,7 @@ import Skeleton from "../../../ui/Skeleton";
 import type { MenuEntry } from "../../../ui/contextMenu";
 import { tagColors } from "../../../ui/tagColors";
 import { saveBlob } from "../../../ui/saveBlob";
-import { exportWorkbook, importWorkbook, safeWorkbookName, type SheetFileFormat } from "./transfer";
+import { exportWorkbook, importSheets, safeWorkbookName, type SheetFileFormat } from "./transfer";
 import "../views.css";
 import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
@@ -292,15 +292,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const importFile = async (file: File) => {
     try {
-      const imported = importWorkbook(new Uint8Array(await file.arrayBuffer()), file.name, workbook.value.map((item) => item.name));
-      for (const incoming of imported) {
-        const { id } = await addSheet(api, context.channel.id, incoming.name);
-        for (let start = 0; start < incoming.cells.length; start += 400) {
-          await setCells(api, id, incoming.cells.slice(start, start + 400));
-        }
-      }
+      const id = await importSheets(api, context.channel.id, file, file.name);
       await workbook.refresh();
-      if (imported.length) setSelectedId(workbook.value.at(-imported.length)?.id);
+      if (id !== undefined) setSelectedId(id);
       setTransferOpen(null);
     } catch (e) {
       setError((e as Error).message);
@@ -801,12 +795,19 @@ export default function SheetsView(props: { context: ChannelContext }) {
     onCleanup(() => { resizeObserver.disconnect(); remove.remove(); redrawCursors = undefined; });
   });
 
-  let linkedTargetChecked = false;
+  let handledTarget: unknown;
   createEffect(() => {
-    if (!workbook.loaded) return;
-    if (linkedTargetChecked) return;
-    linkedTargetChecked = true;
     const target = context.target();
+    if (!workbook.loaded || !target || target === handledTarget) return;
+    if (target.kind === "sheet") {
+      const incoming = workbook.value.find((item) => item.id === Number(target.id));
+      if (!incoming) return;
+      handledTarget = target;
+      setSelectedId(incoming.id);
+      selectCell({ row: 0, col: 0 });
+      return;
+    }
+    handledTarget = target;
     const found = target?.kind === "cell" ? workbook.value.flatMap((item) => item.cells).find((cell) => cell.id === Number(target.id)) : undefined;
     if (found) { setSelectedId(found.sheet_id); selectCell({ row: found.row, col: found.col }); }
   });
@@ -1190,11 +1191,11 @@ export default function SheetsView(props: { context: ChannelContext }) {
                     if (e.key === "Escape") { setRenameText(item.name); renameInput.blur(); }
                   }} />
               </Show>
-              <button type="button" class="mw-sheets-lock-toggle mw-box" title={item.locked ? "Unlock sheet" : "Lock sheet"}
+              <button type="button" class="mw-sheets-lock-toggle mw-box" classList={{ locked: item.locked }} title={item.locked ? "Unlock sheet" : "Lock sheet"}
                 aria-label={item.locked ? `Unlock ${item.name}` : `Lock ${item.name}`}
                 disabled={item.locked ? !context.can("manage_channels") : !context.can("edit_content")}
                 onClick={() => void run(() => setSheet(api, item.id, { locked: !item.locked }))}>
-                <Icon name={item.locked ? "lock" : "unlock"} size={14} />
+                <Icon name={item.locked ? "lock" : "unlock"} size={16} />
               </button>
             </div>
           }</For>

@@ -15,6 +15,14 @@ import {
 import { createReading } from "../../../../src/plugins/builtin/dashboard/source";
 
 describe("dashboard", () => {
+  it("keeps board columns with zero counts until hidden", () => {
+    const widget = { ...newWidget(), group: "status" };
+    const rows = [{ status: "Done" }];
+    const labels = ["Doing", "Done"];
+    expect(summarize(rows, widget, labels)).toEqual([{ label: "Doing", value: 0 }, { label: "Done", value: 1 }]);
+    expect(summarize(rows, { ...widget, showEmpty: false }, labels)).toEqual([{ label: "Done", value: 1 }]);
+  });
+
   it("keeps source references, widget settings and position scoped to a channel", async () => {
     const declared = declaredManifestFromRow({ manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) });
     const backend = new MockBackend();

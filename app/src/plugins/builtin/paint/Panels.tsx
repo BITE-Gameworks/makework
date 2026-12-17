@@ -92,6 +92,7 @@ export function PaintPanels(props: {
         </For>
         <TabUnderline active={tab()} />
       </nav>
+      <div class="paint-hint" style={{ "overflow-wrap": "anywhere" }}>Active layer · <strong>{props.layers.find((l) => l.id === props.activeLayer)?.name ?? "None"}</strong></div>
       {/* All stay mounted, so a picture being made carries on while another tab is shown. */}
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "image"}>
         <Show when={masking()}><ToolSection hooks={props.tool} /></Show>

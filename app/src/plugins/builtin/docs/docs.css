@@ -243,6 +243,7 @@
 
 /* The editor fills its pane, alone or beside the preview. */
 .docs-editor-pane {
+  flex-direction: column;
   position: relative;
   display: flex;
 }

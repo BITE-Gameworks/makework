@@ -28,6 +28,11 @@ Each `.zip` holds a single `channel.json`, the format `core/channelArchive.ts` r
   and 3, matching `bots` in `preset.json`).
 - `content/<sha256>` holds the bytes of each file a row points at as `mwc:<sha256>` (pictures, the example plugins).
 - Row ids are unique within an archive.
+- Dashboard channel sources use the preset channel name in `config.channelId`. The importer replaces
+  it with the planned numeric id before loading the dashboard. The launch dashboard reads the roadmap
+  this way. Its website metrics come from a separate CSV snapshot.
+- The generator synthesizes the soundtrack as three mono PCM WAV files. Playback requires no network
+  connection. The welcome illustration is also available as a layered painting in sprites.
 - Text links to other preset channels as `makework://explore/<channel>`, or to a row in one as
   `makework://explore/<channel>/<kind>/<row id>` (archive ids, e.g. `/export/table:1`). `core/explorePreset.ts`
   picks the new ids before importing and writes these as real links.

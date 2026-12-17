@@ -78,6 +78,14 @@ export async function importExplorePreset(folder?: Folder): Promise<void> {
       if (!plan) continue;
       try {
         const archive = JSON.parse(strFromU8(plan.entries["channel.json"]).replace(placeholder, link)) as Archive;
+        for (const row of archive.tables.makework_dashboard_sources ?? []) {
+          const source = JSON.parse(String(row.config));
+          if (source.kind === "Channel") {
+            const target = planned.get(source.channelId);
+            if (!target) throw new Error("Unknown dashboard channel " + source.channelId);
+            row.config = JSON.stringify({ ...source, channelId: target.ids.channel });
+          }
+        }
         moveCalendars(archive);
         const file = new Blob([zipSync({ ...plan.entries, "channel.json": strToU8(JSON.stringify(archive)) })]);
         await importChannel(workspaceId, categoryId, file, plan.ids);

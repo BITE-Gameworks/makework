@@ -1,9 +1,11 @@
 import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
-import type { ChannelContext } from "../../types";
+import type { ChannelContext, DatasetCategories } from "../../types";
 import { feedUrl, records, selectPath, snapshot, type Source } from "./model";
 
 export interface Reading {
   raw: unknown;
+  categories?: DatasetCategories;
+  unfiltered?: ReturnType<typeof records>;
   rows: ReturnType<typeof records>;
   updated: Date;
 }
@@ -38,7 +40,8 @@ export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, 
       setBusy(true);
       try {
         let raw: unknown;
-        if (s.kind === "Channel") raw = await datasets!.read(s.channelId, s.key);
+        let categories: DatasetCategories | undefined;
+        if (s.kind === "Channel") raw = await datasets!.read(s.channelId, s.key, (values) => { categories = values; });
         else if (s.kind === "Live JSON") {
           controller = new AbortController();
           const headers = new Headers();
@@ -54,7 +57,7 @@ export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, 
         } else raw = snapshot(s);
         if (disposed || id !== request) return;
         const selected = selectPath(raw, s.path);
-        setData({ raw: selected, rows: records(selected), updated: new Date() });
+        setData({ raw: selected, categories, rows: records(selected), updated: new Date() });
         setError("");
       } catch (e) {
         if (!disposed && id === request) setError(reason(e));

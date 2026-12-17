@@ -86,9 +86,9 @@
 .db-empty p { line-height: 1.55; color: var(--mw-text-muted); }
 .db-editor {
   display: grid;
-  grid-template-columns: minmax(17em, 32%) minmax(0, 1fr);
+  grid-template-columns: minmax(21em, 40%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
-  width: min(100%, 90em);
+  width: min(100%, 114em);
   margin-inline: auto;
 }
 .db-editor footer { grid-column: 1 / -1; justify-content: flex-end; }

@@ -148,6 +148,7 @@ export async function importChannel(workspaceId: string, categoryId: number, fil
     const columns = ledger.manifest("members")!.tables.find((t) => t.name === "members_profiles")!.columns;
     ops.push({ ext: "members", table: "members_profiles", kind: "insert", id: newRowId(), values: pick(profile, columns) });
   }
+  const colors = new Set(archive.tables.design_colors?.map((row) => Number(row.id)));
   for (const table of manifest?.tables ?? []) {
     const rows = rewrite ? withLiveTextRewritten(table.name, archive.tables[table.name] ?? [], rewrite) : archive.tables[table.name] ?? [];
     for (const row of rows) {
@@ -159,6 +160,10 @@ export async function importChannel(workspaceId: string, categoryId: number, fil
           values[column] = renamed.get(Number(values[column])) ?? values[column];
         else if (rewrite && typeof values[column] === "string" && !(column === "data" && table.name in liveTextTables))
           values[column] = rewrite(values[column] as string);
+      }
+      if (table.name === "design_nodes" && colors.size && typeof values.props === "string" && values.props.includes('"ref"')) {
+        values.props = JSON.stringify(JSON.parse(values.props, (key, value) =>
+          key === "ref" && colors.has(value) ? renamed.get(value) ?? value : value));
       }
       ops.push({ ext: manifest!.name, table: table.name, kind: "insert", id: renamed.get(Number(row.id))!, values });
     }

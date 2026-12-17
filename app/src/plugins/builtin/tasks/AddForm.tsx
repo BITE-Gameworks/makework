@@ -37,6 +37,7 @@ export default function AddForm(props: {
         <Select label="Add as" value={props.kind.value} onChange={props.kind.onChange}
           options={[{ value: "task", label: "Task" }, { value: "issue", label: "Issue" }]} />
       )}
+      <button type="submit" class="mw-button primary mw-box" disabled={!text().trim()}>Add</button>
     </form>
   );
 }

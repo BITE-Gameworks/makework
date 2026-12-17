@@ -248,7 +248,9 @@ export default {
 
 - **File viewers:** declare them under `contributes.viewers` and implement them under `viewers` with the same id.
   The best match by `mimeTypes` (`"image/*"` wildcards work) or `extensions` opens the file; later plugins win, and
-  the user can switch with "Open with". A viewer gets an element and the file:
+  the user can switch with "Open with". The built-in CSV viewer shows a table (up to 500 rows and 50 columns)
+  and can switch to raw text. In Files, "Open in Sheets" imports a copy into a new sheet in a writable Sheets
+  channel. Editing that sheet leaves the CSV unchanged. A viewer gets an element and the file:
 
   ```js
   contributes: { viewers: [{ id: "csv", label: "Table", mimeTypes: ["text/csv"], extensions: ["csv"] }] },
@@ -367,11 +369,27 @@ subscriptions from the cleanup function returned by `start`. The `examples/plugi
 `node app/scripts/pack-plugin.mjs examples/plugins/bots examples/plugins/bots.mwp`, then install that package in
 Settings > Plugins before creating bots of those types.
 
+## Editing on desktop
+
+Docs offers Preview, Edit and Split. The Markdown toolbar formats the selected text. Heading and List
+work from the start of the line. An empty page has an Edit page button for people who can write.
+
+Design remembers collapsed inspector sections on this device. Linked colors follow the page palette.
+The website example links its text, backgrounds and accents in newly created Explore workspaces.
+
+Paint shows the active layer, image dimensions and the zoom relative to physical screen pixels.
+Use 1:1 for pixel inspection. Undo and redo follow the affected picture across open tabs. A wet stroke
+continues to move until it settles or another tool takes over. Undo finishes it and waits for the patch
+to be recorded. Multiple brush passes that share a running simulation form a single history entry.
+
 ## Paint effects
 
 A client plugin can export an `imageEffects` array alongside its manifest. Each entry needs a label and a synchronous
 `apply(image, amount, values)` function. The optional `category` groups filters in Paint's Effects tab. Reuse an existing
 category or supply your own. Uncategorised filters appear under Other.
+
+The Effects panel searches by name and remembers four recent choices on this device. Search results
+and recent choices use a small sample with the default parameters for effects without external inputs.
 
 Paint starts each preview with fresh ImageData for the selected rectangle on the active layer. Visible effects
 run from top to bottom on the same buffer. Edit its RGBA bytes in place. Each instance has independent controls.
@@ -435,6 +453,12 @@ left, open timelines as tabs, and panels on the right. Import audio, drop files 
 microphone, or search Freesound in the Find panel through a configured user server. A Freesound result is stored as
 its high-quality MP3 preview with its creator, license and source URL.
 
+Pause keeps the playhead position, including inside a loop. Stop returns to the start of the range
+when looping and to zero otherwise. The ruler switches between time and beats independently of snapping.
+The height slider and waveform magnification change the display only. The track meters show individual
+levels and the output clip indicator stays on until cleared. Export can normalize each rendered file
+independently to 99% peak.
+
 A timeline holds tracks of regions. Drag a sound from the library onto a track, or below the last track for a new
 one. Drag a region to move it (Alt copies, and it can move between tracks), its edges to trim, and the dots at its
 top corners to fade. Drag on the ruler to select a range, which loops with L, exports on its own, or is deleted
@@ -460,7 +484,7 @@ sounds used and warns about sounds whose license rules out commercial use.
 
 ### Dashboard
 
-Start in Sources. Choose a Tasks board or Git repository, paste or import a JSON
+Start in Sources. Choose Tasks, Git, Sheets or Objects, paste or import a JSON
 or CSV snapshot, or enter an HTTPS JSON endpoint. For nested JSON, set the
 path to a collection such as `results.items`. CSV uses the first row as headings.
 Snapshots are shared with dashboard readers. An external feed must permit browser
@@ -471,7 +495,13 @@ shared settings. A change of address or authentication method requires a new
 connection. The endpoint must allow the selected request header. Disconnect to
 forget the token. Hiding the view pauses requests.
 
-In Metrics, add a widget and choose a source. To track repository activity,
+Sheets contributes grid rows with the first row as headings, calculated values, sheet name and row
+number. Filter by Sheet to work with one grid. Objects contributes one row per object with its type,
+key and field values. Linked objects and files appear by name.
+
+In Metrics, add a widget and choose a source. Suggested widgets use the available fields.
+Grouped counts can show empty categories, including empty board columns, object types and
+sheets. Turn off Show empty categories to hide them. To track repository activity,
 choose a line, group commits by date and select Count. For failed tests, supply a
 CI feed with date and failure count fields, group by date and sum the failures.
 Git provides commit history, not test outcomes. Values plots individual rows.
@@ -498,5 +528,6 @@ Remove or reconnect dependent widgets before deleting their source.
 
 A plugin can contribute `ClientPlugin.datasets`, keyed by channel type and then
 stable dataset key. Each provider has a label and a `read(LinkContext)` function
-returning an array of records with scalar fields. Clients use the optional
+returning an array of records with scalar fields. An optional second argument is a callback
+for reporting category names by field, including categories with no records. Clients use the optional
 `ChannelContext.datasets` interface to list, watch and read visible datasets.

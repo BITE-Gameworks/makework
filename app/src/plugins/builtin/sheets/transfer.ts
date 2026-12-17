@@ -1,5 +1,6 @@
 import * as XLSX from "@e965/xlsx";
-import type { WorkbookSheet } from "./data";
+import type { PluginClient } from "../../../api/client";
+import { addSheet, setCells, tables, type WorkbookSheet } from "./data";
 
 export interface ImportedSheet {
   name: string;
@@ -12,6 +13,21 @@ const maxImportBytes = 25 * 1024 * 1024;
 const maxImportCells = 50_000;
 const maxImportRows = 100_000;
 const maxImportCols = 1_000;
+
+export async function importSheets(api: PluginClient, channelId: number, file: Blob, name: string) {
+  if (file.size > maxImportBytes) throw new Error("Import files must be 25 MB or smaller.");
+  const sheets = await api.read(tables.sheets, { channel_id: channelId });
+  const imported = importWorkbook(new Uint8Array(await file.arrayBuffer()), name, sheets.map((row) => String(row.name)));
+  let firstId: number | undefined;
+  for (const incoming of imported) {
+    const { id } = await addSheet(api, channelId, incoming.name);
+    firstId ??= id;
+    for (let start = 0; start < incoming.cells.length; start += 400) {
+      await setCells(api, id, incoming.cells.slice(start, start + 400));
+    }
+  }
+  return firstId;
+}
 
 export function importWorkbook(bytes: Uint8Array, fileName: string, existingNames: string[]): ImportedSheet[] {
   if (bytes.byteLength > maxImportBytes) throw new Error("Import files must be 25 MB or smaller.");
@@ -31,7 +47,7 @@ export function importWorkbook(bytes: Uint8Array, fileName: string, existingName
     totalCells += area;
     if (totalCells > maxImportCells)
       throw new Error(`The workbook exceeds the import limit of ${maxImportCells.toLocaleString()} cells.`);
-    const name = uniqueSheetName(sourceName || fileName.replace(/\.[^.]+$/, ""), names);
+    const name = uniqueSheetName(/\.csv$/i.test(fileName) ? fileName.slice(0, -4) : sourceName, names);
     const cells: ImportedSheet["cells"] = [];
     for (let row = range.s.r; row <= range.e.r; row++) {
       for (let col = range.s.c; col <= range.e.c; col++) {

@@ -18,6 +18,11 @@ export interface CommitLabel {
 
 export type CommitMark = "incoming" | "outgoing" | null;
 
+function commitDate(iso: string) {
+  const date = new Date(iso);
+  return Date.now() - date.getTime() >= 365 * 86400000 ? date.toLocaleDateString() : relativeTime(iso);
+}
+
 export default function CommitList(props: {
   rows: Commit[];
   labelsOf: (sha: string) => CommitLabel[];
@@ -58,7 +63,7 @@ export default function CommitList(props: {
                   {c.message.split("\n")[0]}
                 </span>
                 <span class="git-author muted">{c.authorName}</span>
-                <span class="git-date muted" title={new Date(c.authoredAt).toLocaleString()}>{relativeTime(c.authoredAt)}</span>
+                <span class="git-date muted" title={new Date(c.authoredAt).toLocaleString()}>{commitDate(c.authoredAt)}</span>
               </button>
             </li>
           );

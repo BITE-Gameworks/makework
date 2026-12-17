@@ -132,7 +132,7 @@ export function EffectsChain(props: {
       <Show when={props.effects.length} fallback={<p class="sound-hint">No effects yet.</p>}>
         <p class="sound-hint">Effects run from top to bottom.</p>
         <StackList items={props.effects} selected={index()} disabled={props.disabled} visible={(e) => e.on}
-          label={(e) => kindOf(e.type)!.label + (props.live && isSampleEffectType(e.type) ? " (regions only, off here)" : "")} onSelect={setSelected}
+          label={(e) => kindOf(e.type)!.label + (e.on ? "" : " (bypassed)") + (props.live && isSampleEffectType(e.type) ? " (regions only, off here)" : "")} onSelect={setSelected}
           onToggle={(i) => change(i, { on: !props.effects[i]!.on }, kindOf(props.effects[i]!.type)!.label)}
           onRemove={(i) => props.onChange(props.effects.filter((_, j) => j !== i), "Remove effect")} onMove={move} />
         <Show when={current()}>{(e) => {
@@ -182,6 +182,9 @@ function ClipPanel(props: Props) {
   return (
     <Show when={props.regions.length} fallback={<p class="sound-hint">Select a region on the timeline. Drag sounds from the library onto a track to add them.</p>}>
       <Section title={one() ? props.clips.get(one()!.clipId)?.name ?? "Region" : `${props.regions.length} regions`}>
+        <Show when={one() && props.mix().buffers.get(one()!.clipId)}>{(audio) =>
+          <p class="sound-hint">Playback {audio().sampleRate / 1000} kHz · {audio().numberOfChannels === 1 ? "Mono" : audio().numberOfChannels + " channels"} · {one()!.effects.some((e) => e.on) ? "Processed region" : "Source audio"}</p>}
+        </Show>
         <Show when={one() && props.clips.get(one()!.clipId)?.credit}><p class="sound-credit">{props.clips.get(one()!.clipId)!.credit}</p></Show>
         <div class="sound-buttons">
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.split}><Icon name="flip-h" size={14} />Split</button>
@@ -389,7 +392,17 @@ function ExportSections(props: Props) {
     setBusy(label);
     try { await work(); } catch (e) { props.onError(e); } finally { setBusy(""); }
   }
-  const renderMix = (only?: number) => render(props.mix(), span().from, span().to, { only, tail: tail(), mono: mono(), rate: rate() });
+  const [normalize, setNormalize] = createSignal(false);
+  const renderMix = async (only?: number) => {
+    const output = await render(props.mix(), span().from, span().to, { only, tail: tail(), mono: mono(), rate: rate() });
+    if (normalize()) {
+      const channels = Array.from({ length: output.numberOfChannels }, (_, i) => output.getChannelData(i));
+      let peak = 0;
+      for (const data of channels) for (const v of data) peak = Math.max(peak, Math.abs(v));
+      if (peak) for (const data of channels) for (let i = 0; i < data.length; i++) data[i] = data[i]! * 0.99 / peak;
+    }
+    return output;
+  };
   const trackName = (id: number) => props.mix().tracks.find((t) => t.id === id)?.name ?? "Track";
   const used = () => props.mix().tracks.filter((t) => props.mix().regions.some((r) => r.trackId === t.id));
   const usedClips = () => [...new Set(props.mix().regions.map((r) => r.clipId))].map((id) => props.clips.get(id)).filter((c): c is Clip => !!c);
@@ -427,6 +440,7 @@ function ExportSections(props: Props) {
       <Select label="Channels" value={mono() ? "mono" : "stereo"} onChange={(v) => setMono(v === "mono")}
         options={[{ value: "stereo", label: "Stereo" }, { value: "mono", label: "Mono (mixed down)" }]} />
       <Select label="Sample rate" value={rate()} onChange={setRate} options={exportRates.map((r) => ({ value: r, label: `${r / 1000} kHz` }))} />
+      <label class="sound-check"><input type="checkbox" checked={normalize()} onChange={(e) => setNormalize(e.currentTarget.checked)} />Normalize each export to 99% peak</label>
       <label class="sound-check"><input type="checkbox" checked={tail()} onChange={(e) => setTail(e.currentTarget.checked)} />Let echoes and reverb ring out</label>
       <p class="sound-hint">{formatTime(span().from)} to {formatTime(span().to)}, {mono() ? "mono" : "stereo"} {rate() / 1000} kHz.</p>
       <Show when={missing()}><p class="sound-warning">Some sounds haven't loaded on this device yet and would be silent.</p></Show>
@@ -440,7 +454,7 @@ function ExportSections(props: Props) {
       }} />
       <Button label="Save mix to library" icon="add" title="Add the mix as a sound in this channel" run={async () => {
         const out = await renderMix();
-        await props.sound.addClip(new File([encodeWav(out, 16)], `${base()} mix.wav`, { type: "audio/wav" }), { text: credits().join("; ") }, out.duration);
+        await props.sound.addClip(new File([encodeWav(out, 16)], base() + (which() === "range" && props.range ? " range mix.wav" : " mix.wav"), { type: "audio/wav" }), { text: credits().join("; ") }, out.duration);
         props.onNotice("Saved the mix to the library");
       }} />
       <Button label="Download timeline file" icon="columns" title="Tracks, regions, effects and credits as JSON, for tools and game engines" run={async () => saveBlob(timelineFile(), `${base()}.timeline.json`)} />

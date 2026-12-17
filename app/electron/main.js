@@ -1684,9 +1684,15 @@ let ptyModule;
 const loadPty = () => (ptyModule ??= import("@lydell/node-pty").then((m) => m.default ?? m, (e) => { console.warn("No terminals:", e.message); return null; }));
 const commandApproval = createCommandApproval({
   file: path.join(app.getPath("userData"), "approved-commands.json"),
-  ask: ({ event, message, detail, confirm }) => dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-    type: "warning", buttons: [confirm, "Cancel"], defaultId: 1, cancelId: 1, noLink: true, message, detail,
-  }).then(({ response }) => response === 0),
+  ask: async ({ event, message, detail, confirm, remember }) => {
+    const buttons = remember ? [`${confirm} once`, remember, "Cancel"] : [confirm, "Cancel"];
+    const cancelId = buttons.length - 1;
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+      type: "warning", buttons, defaultId: cancelId, cancelId, noLink: true, message, detail,
+    });
+    if (remember && response === 0) return "once";
+    return response === cancelId - 1;
+  },
 });
 const approvalFor = (event) => ({ require: (what, question) => commandApproval.require(what, { ...question, event }) });
 const codeTools = createCodeTools({
@@ -1714,16 +1720,21 @@ ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
 ipcMain.on("lsp:stop", (_event, id) => codeTools.stopServer(id));
-// `workspaceName`: a workspace console, in the workspace's readable folder instead of a channel's run folder.
-ipcMain.handle("term:start", async (event, options) => {
-  const { workspaceId, channelId, command, shell, workspaceName } = options ?? {};
-  const run = typeof command === "string" && command.trim();
-  const inWorkspace = typeof workspaceName === "string";
-  await approvalFor(event).require(["terminal", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run || null], run
-    ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}`, confirm: "Run" }
+function approveTerminal(event, { workspaceId, channelId, command, shell }, inWorkspace) {
+  const run = typeof command === "string" && command.trim() ? command : null;
+  const scope = inWorkspace ? "workspace" : "channel";
+  const remember = `Always allow in this ${scope}`;
+  return approvalFor(event).require(["terminal-v2", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run], run
+    ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}\n\nAlways allow applies even if another member changes the files this command runs.`, confirm: "Run", remember }
     : inWorkspace
-      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open" }
-      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open" });
+      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open", remember }
+      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open", remember });
+}
+
+ipcMain.handle("term:start", async (event, options) => {
+  const { workspaceId, workspaceName } = options;
+  const inWorkspace = typeof workspaceName === "string";
+  await approveTerminal(event, options, inWorkspace);
   let folder;
   if (inWorkspace) {
     folder = await mirrorBase(workspaceId, workspaceName);
@@ -1736,7 +1747,8 @@ ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));
 ipcMain.on("term:kill", (_event, id) => codeTools.killTerminal(id));
-ipcMain.handle("term:restart", (_event, id) => codeTools.restartTerminal(Number(id)));
+ipcMain.handle("term:restart", (event, id) => codeTools.restartTerminal(Number(id),
+  (options) => approveTerminal(event, options, !!options.folder)));
 // Closing a terminal for good also closes its window, if it has one.
 ipcMain.on("term:close", (_event, id) => {
   codeTools.closeTerminal(Number(id));

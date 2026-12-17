@@ -878,3 +878,10 @@ number raised by one per released change. The pack script and the built-in packa
 refuse other forms. The app still compares older dotted versions, and the first whole number
 of every plugin is one above its old major version, so `2` replaces every `1.x.y` already
 registered in a workspace and older apps, which compare the parts, agree.
+
+## 0087 Terminal approval is explicit about future runs
+
+A shared script can change without its command changing. The desktop asks whether to run once
+or remember the command for this channel and shell. Earlier terminal approvals came from a
+prompt that never mentioned future runs, so they do not count as consent to remember the choice.
+The main process checks reruns against the original terminal options before stopping the process.

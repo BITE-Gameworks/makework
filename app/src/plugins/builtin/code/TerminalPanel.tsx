@@ -89,7 +89,8 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
             </button>
           }</For>
         </div>
-        <Show when={active()?.command && !active()?.away}>
+        <Show when={active()?.starting}><span class="muted" role="status">Waiting to start…</span></Show>
+        <Show when={active()?.command && !active()?.away && !active()?.starting}>
           <Show when={active()?.running} fallback={
             <button class="icon-button" title="Run again" aria-label="Run again" onClick={() => void rerun(props.place, active()!.key)}><Icon name="refresh" /></button>
           }>

@@ -123,15 +123,15 @@ export const audible = (tracks: Track[]) => {
 
 // Schedules timeline seconds [from, to) to start at the context's `at`, into `output`. Regions stop at `to`, and
 // effects' oscillators once the tails have rung out. Returns every source it started.
-export function scheduleMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, only?: number) {
+export function scheduleMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, only?: number, meters?: Map<number, AnalyserNode>) {
   const sources: AudioScheduledSourceNode[] = [];
-  collectSources(sources, () => buildMix(context, output, mix, from, to, at, sources, only));
+  collectSources(sources, () => buildMix(context, output, mix, from, to, at, sources, only, meters));
   const done = at + to - from + mixTail(mix) + 0.5;
   for (const s of sources) if (s instanceof OscillatorNode) s.stop(done);
   return sources;
 }
 
-function buildMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, sources: AudioScheduledSourceNode[], only?: number) {
+function buildMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, sources: AudioScheduledSourceNode[], only?: number, meters?: Map<number, AnalyserNode>) {
   const master = context.createGain();
   master.gain.value = only === undefined ? mix.timeline.gain : 1;
   const masterIn = context.createGain();
@@ -146,6 +146,11 @@ function buildMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: 
     const pan = context.createStereoPanner();
     pan.pan.value = track.pan;
     connectEffects(context, input, track.effects).connect(gain).connect(pan).connect(masterIn);
+    if (meters) {
+      const meter = meters.get(track.id) ?? Object.assign(context.createAnalyser(), { fftSize: 1024 });
+      meters.set(track.id, meter);
+      pan.connect(meter);
+    }
     for (const r of mix.regions) {
       const clip = mix.buffers.get(r.clipId);
       const begin = Math.max(r.start, from);
@@ -196,6 +201,8 @@ export class Player {
   private sources = new Set<AudioScheduledSourceNode>();
   private timer = 0;
   private startedAt = 0;
+  private meters = new Map<number, AnalyserNode>();
+  private samples = new Float32Array(1024);
   private from = 0;
   private loop: { from: number; to: number } | null = null;
   playing = false;
@@ -209,7 +216,7 @@ export class Player {
     return elapsed < first ? this.from + elapsed : this.loop.from + ((elapsed - first) % span);
   }
 
-  async play(mix: Mix, from: number, to: number, loop = false) {
+  async play(mix: Mix, from: number, to: number, loop = false, loopStart = from) {
     this.stop();
     this.context ??= new AudioContext({ sampleRate, latencyHint: "interactive" });
     const context = this.context;
@@ -222,10 +229,10 @@ export class Player {
     bus.connect(this.analyser);
     this.bus = bus;
     const at = context.currentTime + 0.03;
-    this.keep(scheduleMix(context, bus, mix, from, to, at));
+    this.keep(scheduleMix(context, bus, mix, from, to, at, undefined, this.meters));
     this.startedAt = at;
     this.from = from;
-    this.loop = loop ? { from, to } : null;
+    this.loop = loop ? { from: loopStart, to } : null;
     this.playing = true;
     if (!loop) return;
     let next = at + to - from;
@@ -233,8 +240,8 @@ export class Player {
     this.timer = window.setInterval(() => {
       if (this.bus !== bus) return;
       while (next - context.currentTime < 1) {
-        this.keep(scheduleMix(context, bus, mix, from, to, next));
-        next += to - from;
+        this.keep(scheduleMix(context, bus, mix, loopStart, to, next, undefined, this.meters));
+        next += to - loopStart;
       }
     }, 250);
   }
@@ -262,6 +269,7 @@ export class Player {
       this.sources = new Set();
       setTimeout(() => bus.disconnect(), 60);
     }
+    this.meters.clear();
     this.bus = undefined;
     this.loop = null;
     this.playing = false;
@@ -274,10 +282,11 @@ export class Player {
     this.analyser = undefined;
   }
 
-  level() {
-    if (!this.analyser || !this.playing) return 0;
-    const data = new Float32Array(this.analyser.fftSize);
-    this.analyser.getFloatTimeDomainData(data);
+  level(track?: number) {
+    const meter = track === undefined ? this.analyser : this.meters.get(track);
+    if (!meter || !this.playing) return 0;
+    const data = this.samples;
+    meter.getFloatTimeDomainData(data);
     return data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
   }
 }

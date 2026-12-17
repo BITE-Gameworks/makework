@@ -623,6 +623,7 @@ export default function DesignView(props: { context: ChannelContext }) {
               <TabUnderline active={ed.panelTab()} />
             </nav>
             <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} />}>
+              <p class="design-hint"><strong>Prototype mode</strong> · Select a layer to connect it to a destination frame. Use Play to test interactions.</p>
               <PrototypePanel editor={ed} onPlay={(frame) => play(frame)} />
             </Show>
           </div>

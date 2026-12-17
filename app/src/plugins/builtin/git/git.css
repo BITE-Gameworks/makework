@@ -176,7 +176,7 @@
 .git-commit-line {
   display: grid;
   /* Fixed author and date columns, right-aligned, so names and dates form straight edges. */
-  grid-template-columns: auto auto minmax(0, 1fr) 150px 84px;
+  grid-template-columns: auto auto minmax(0, 1fr) 150px 12ch;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -223,7 +223,8 @@
 /* Branch names on the commits they point at, in their lane's color. */
 .git-label {
   display: inline-block;
-  margin-right: 6px;
+  background: color-mix(in srgb, var(--lane-color) 14%, transparent);
+  margin-right: 10px;
   padding: 0 6px;
   border: var(--mw-border-width) solid var(--lane-color);
   color: var(--lane-color);
@@ -304,6 +305,7 @@
 .git-c7 { --lane-color: oklch(from var(--mw-accent) l max(c, 0.12) calc(h + 329)); }
 
 .git-graph {
+  margin-right: 6px;
   display: block;
   flex: none;
   overflow: visible;

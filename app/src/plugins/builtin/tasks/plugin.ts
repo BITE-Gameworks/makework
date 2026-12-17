@@ -22,9 +22,11 @@ export const tasksCore: ClientPlugin = {
     tasks: {
       work: {
         label: "Tasks and issues",
-        async read({ api, channel, users }) {
+        async read({ api, channel, users }, categories) {
           const where = { channel_id: channel.id };
           const [tasks, columns] = await Promise.all([api.read("tasks_tasks", where), api.read("tasks_columns", where)]);
+          categories?.({ status: columns.filter((c) => !c.deleted).sort((a, b) => Number(a.position) - Number(b.position))
+            .map((c) => decodeEmoji(String(c.name))) });
           const names = new Map(columns.map((c) => [c.id, decodeEmoji(String(c.name))]));
           return tasks.filter((t) => !t.deleted).map((t) => ({
             title: decodeEmoji(String(t.title)), kind: String(t.kind || "task"),

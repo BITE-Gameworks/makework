@@ -21,6 +21,8 @@ import { resolveDeclared } from "../../src/system/declared";
 import type { ClientPlugin } from "../../src/plugins/types";
 import bookmarksManifest from "../../src/plugins/builtin/bookmarks/manifest.json";
 import objectsManifest from "../../src/plugins/builtin/objects/manifest.json";
+import dashboardManifest from "../../src/plugins/builtin/dashboard/manifest.json";
+import soundManifest from "../../src/plugins/builtin/sound/manifest.json";
 import paintManifest from "../../src/plugins/builtin/paint/manifest.json";
 import { personColumns } from "../../src/p2p/people";
 import preset from "../../src/presets/explore/preset.json";
@@ -29,7 +31,7 @@ const manifests: Record<string, MockManifest> = {
   chat: chat.manifest, docs: docs.manifest, tasks: tasks.manifest, voice: voice.manifest,
   browser: browser.manifest, design: design.manifest, diagram: diagram.manifest, files: files.manifest, git: git.manifest,
   sheets: sheets.manifest,
-  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest].map((manifest) => {
+  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest, dashboardManifest, soundManifest].map((manifest) => {
     const declared = resolveDeclared({ manifest } as unknown as ClientPlugin);
     return [declared.name, { ...declared, description: "" } as MockManifest];
   })),
@@ -125,6 +127,21 @@ describe("Explore MakeWork preset", () => {
           const rows = Object.values((await read(target!.file)).tables).flat();
           expect(rows.some((row) => row.id === Number(id)), `${channel.name} links to a missing row ${id} in ${name}`).toBe(true);
         }
+      }
+    }
+  });
+
+  it("connects dashboard widgets to the example sources and channels", async () => {
+    for (const channel of channels.filter((c) => c.type === "dashboard")) {
+      const { tables } = await read(channel.file);
+      const sources = tables.makework_dashboard_sources!;
+      for (const source of sources) {
+        const config = JSON.parse(String(source.config));
+        if (config.kind === "Channel") expect(channels.some((c) => c.name === config.channelId)).toBe(true);
+      }
+      for (const widget of tables.makework_dashboard_widgets!) {
+        const config = JSON.parse(String(widget.config));
+        expect(sources.some((s) => s.uid === config.source)).toBe(true);
       }
     }
   });

@@ -1098,7 +1098,8 @@ function History(props: {
           </button>
           <For each={ordered()} fallback={
             <div class="view-note">
-              <p>{props.repo.provider === "local" ? "This history hasn't been imported yet." : `Nothing from ${props.repo.host} here yet.`}</p>
+              <p>Import branches to browse commits and changes with your workspace.</p>
+              <Show when={props.onClone && !props.copy}><p>Clone to this computer to edit files, commit and push.</p></Show>
               <button class="mw-button mw-box" disabled={!ctx.can("edit_content")} onClick={() => props.onUpdate()}><Icon name="refresh" /> Import branches</button>
             </div>
           }>

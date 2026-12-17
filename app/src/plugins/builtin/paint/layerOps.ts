@@ -68,7 +68,11 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
   const duplicate = async () => {
     const l = owner();
     if (!l) return;
-    const ids = await copyOf(l, `${l.name} copy`, aboveRun(l), l.parentId);
+    const names = new Set(layers().map((item) => item.name));
+    const base = l.name.replace(/ copy(?: \d+)?$/, "") + " copy";
+    let name = base;
+    for (let i = 2; names.has(name); i++) name = base + " " + i;
+    const ids = await copyOf(l, name, aboveRun(l), l.parentId);
     onActiveLayer(ids[0]!);
     edited();
     record("Duplicate layer", () => removeLayers(api, ids), () => removeLayers(api, ids, false));

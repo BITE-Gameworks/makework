@@ -474,6 +474,7 @@
 }
 
 .diagram-clear-background {
+  color: var(--mw-warning);
   justify-self: stretch;
   min-height: 30px;
 }

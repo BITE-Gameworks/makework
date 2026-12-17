@@ -173,9 +173,36 @@ export function EffectsSection(props: {
     updateStack(items, active >= 0 ? active : Math.max(0, Math.min(index, items.length - 1)));
   };
   const categories = createMemo(() => [...new Set((props.effects ?? []).map((effect) => effect.category ?? "Other"))]);
+  const [search, setSearch] = createSignal("");
+  const [recent, setRecent] = createSignal(readJson<string[]>("paint.recentEffects", []));
+  const sample = (canvas: HTMLCanvasElement, effect: ImageEffect) => {
+    const ctx = canvas.getContext("2d")!;
+    const gradient = ctx.createLinearGradient(0, 0, 48, 24);
+    gradient.addColorStop(0, "#172741");
+    gradient.addColorStop(1, "#ec9074");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 48, 24);
+    ctx.fillStyle = "#fff4c3";
+    ctx.beginPath();
+    ctx.arc(32, 11, 7, 0, Math.PI * 2);
+    ctx.fill();
+    if (effect.parameters?.some((p) => p.type === "layer" || p.type === "palette")) {
+      canvas.hidden = true;
+      return;
+    }
+    const image = ctx.getImageData(0, 0, 48, 24);
+    try {
+      effect.apply(image, 0.5, Object.fromEntries((effect.parameters ?? []).map((p) => [p.key, p.default])));
+      ctx.putImageData(image, 0, 0);
+    } catch {
+      canvas.hidden = true;
+    }
+  };
+  const effectKey = (e: ImageEffect) => JSON.stringify([e.category, e.label]);
   const visible = createMemo(() => (props.effects ?? []).filter((effect) =>
-    category() === "All" || (effect.category ?? "Other") === category()));
+    (category() === "All" || (effect.category ?? "Other") === category()) && effect.label.toLowerCase().includes(search().trim().toLowerCase())));
   const choose = (effect: ImageEffect) => {
+    writeJson("paint.recentEffects", setRecent([effectKey(effect), ...recent().filter((key) => key !== effectKey(effect))].slice(0, 4)));
     const values = Object.fromEntries((effect.parameters ?? []).map((p) => [p.key, p.default]));
     updateStack([...stack(), { label: effect.label, category: effect.category, values, amount: 0.5, visible: true }], stack().length);
   };
@@ -209,6 +236,14 @@ export function EffectsSection(props: {
           <Select label="Category" value={category()} disabled={busy()}
             options={[{ value: "All", label: "All effects" }, ...categories().map((label) => ({ label, value: label }))]}
             onChange={setCategory} />
+          <input type="search" aria-label="Search effects" placeholder="Search effects" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
+          <div>
+            <Show when={!search() && recent().length}><small>Recently used</small></Show>
+            <For each={search() ? visible().slice(0, 6) : recent().flatMap((key) => visible().filter((e) => effectKey(e) === key))}>
+              {(effect) => <button class="mw-button mw-box" disabled={busy() || props.disabled} title={effect.category} onClick={() => choose(effect)}><canvas width="48" height="24" aria-hidden="true" ref={(canvas) => sample(canvas, effect)} />{effect.label}</button>}
+            </For>
+            <Show when={!visible().length}>No matching effects</Show>
+          </div>
           <Select label="Effect" placeholder="Add effect" value={-1}
             disabled={busy() || props.disabled} options={visible().map(({ label }, value) => ({ label, value }))}
             onChange={(value) => choose(visible()[value]!)} />
@@ -264,7 +299,7 @@ export function EffectsSection(props: {
           <Show when={missing()}><p class="paint-hint">Choose a valid input or remove unavailable effects to preview this stack.</p></Show>
           <div class="design-paint">
             <button class="mw-button primary mw-box design-grow" disabled={props.disabled || busy() || !props.adjust.effectReady()}
-              onClick={() => void apply().catch(props.fail)}>Apply</button>
+              onClick={() => void apply().catch(props.fail)}>{busy() ? "Applying…" : !props.disabled && !missing() && stack().some((s) => s.visible) && !props.adjust.effectReady() ? "Preparing preview…" : "Apply"}</button>
             <button class="mw-button mw-box" disabled={busy() || !stack().length} onClick={reset}>Reset</button>
           </div>
           <Show when={props.adjust.progress() !== null}>

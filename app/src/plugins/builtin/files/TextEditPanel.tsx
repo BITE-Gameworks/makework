@@ -73,6 +73,7 @@ export default function TextEditPanel(props: { context: ChannelContext; entry: E
 
   return <div class="code-plain" role="presentation" onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && props.onClose()}>
     <div class="code-plain-bar">
+      <strong class="accent">Editing</strong>
       <span class="code-plain-name">{name}</span>
       <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
       <button class="mw-button primary mw-box" disabled={!dirty() || saving() || !ctx.can("edit_content")} onClick={() => void save()}>{saving() ? "Saving…" : dirty() ? "Save" : "Saved"}</button>

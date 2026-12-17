@@ -40,7 +40,7 @@ function dashboardData(ctx: HomeCardContext | ChannelContext) {
       const data = feed.data();
       if (!data) return;
       const rows = applyFilters(data.rows, filters());
-      return rows === data.rows ? data : { ...data, rows, raw: rows };
+      return rows === data.rows ? data : { ...data, rows, raw: rows, unfiltered: data.rows };
     });
     return {
       get id() { return entry.id; },
@@ -121,7 +121,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
     if (!uid) { navigate("Sources"); addSource(); return; }
     const dataset = datasets().find((d) => d.uid === uid);
     const first = dataset?.feed.data()?.rows[0] ?? {};
-    const column = Object.keys(first).find((k) => ["status", "date", "category", "kind"].includes(k)) ?? Object.keys(first)[0];
+    const column = ["status", "type", "date", "category", "sheet", "kind"].find((k) => Object.hasOwn(first, k)) ?? Object.keys(first)[0];
     setEdit({ kind: "widget", draft: { ...newWidget(), source: uid, group: column || "" } });
   };
   async function run(action: () => Promise<void>) {

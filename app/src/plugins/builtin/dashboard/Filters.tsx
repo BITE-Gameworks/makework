@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import Select from "../../../ui/Select";
 import { Icon } from "../../../theme/icons";
 import type { Dataset } from "./Editors";
-import { cell, display, fields, noFilters, type Filters } from "./model";
+import { cell, display, fieldLabel, fields, noFilters, type Filters } from "./model";
 
 export default function DashboardFilters(props: { datasets: Dataset[]; filters: Filters; change: (value: Filters) => void }) {
   const [expanded, setExpanded] = createSignal(false);
@@ -32,12 +32,12 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
       </button>
       <For each={f().rules}>{(rule) =>
         <button class="mw-button mw-box" onClick={() => update({ rules: f().rules.filter((r) => r !== rule) })}>
-          {rule.field} · {rule.value || "(empty)"} <Icon name="close" size={14} />
+          {fieldLabel(rule.field)} · {rule.value || "(empty)"} <Icon name="close" size={14} />
         </button>
       }</For>
       <Show when={f().date && (f().from || f().to)}>
         <button class="mw-button mw-box" onClick={() => update({ from: "", to: "" })}>
-          {f().date} · {f().from || "Start"} to {f().to || "Latest"} <Icon name="close" size={14} />
+          {fieldLabel(f().date)} · {f().from || "Start"} to {f().to || "Latest"} <Icon name="close" size={14} />
         </button>
       </Show>
       <Show when={count()}><button class="mw-button mw-box" onClick={() => props.change(noFilters())}>Reset</button></Show>
@@ -45,7 +45,7 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
     <Show when={expanded()}>
       <div class="db-filter-fields mw-fade-in">
         <Show when={dates().length}>
-          <Select label="Date field" value={f().date} placeholder="Date field" options={dates().map((value) => ({ value, label: value }))}
+          <Select label="Date field" value={f().date} placeholder="Date field" options={dates().map((value) => ({ value, label: fieldLabel(value) }))}
             onChange={(date) => update({ date })} />
           <Show when={f().date}>
             <input class="mw-input mw-box" type="date" aria-label="From" value={f().from} max={f().to} onInput={(e) => update({ from: e.currentTarget.value })} />
@@ -54,7 +54,7 @@ export default function DashboardFilters(props: { datasets: Dataset[]; filters: 
           </Show>
         </Show>
         <Select label="Filter field" value={field()} placeholder="Filter by field" search
-          options={columns().map((value) => ({ value, label: value }))} onChange={setField} />
+          options={columns().map((value) => ({ value, label: fieldLabel(value) }))} onChange={setField} />
         <Show when={field()}>
           <Select label="Filter value" value={null} search placeholder="Choose value"
             options={choices().map((value) => ({ value, label: value || "(empty)" }))}

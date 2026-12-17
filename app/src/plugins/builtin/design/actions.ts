@@ -201,6 +201,17 @@ export async function duplicate(ed: Editor) {
   const ids = ed.topSelected();
   if (ids.length === 0) return;
   const nodes = serialize(ed, ids);
+  const names = new Set(ed.live.value.map((n) => n.name));
+  for (const node of nodes) {
+    if (node.parent_ref !== undefined) continue;
+    const base = node.name.replace(/ \d+$/, "");
+    let number = Number(node.name.match(/ (\d+)$/)?.[1] ?? 1);
+    if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER - names.size) number = 1;
+    const prefix = base === node.name && !base.endsWith(" copy") ? base + " copy" : base;
+    node.name = base === node.name ? prefix : node.name;
+    while (names.has(node.name)) node.name = prefix + " " + ++number;
+    names.add(node.name);
+  }
   const allFrames = ids.every((id) => ed.node(id)!.parentId === null && ed.node(id)!.kind === "frame");
   const right = union(ed.children(null).map(ed.worldBounds))?.right ?? 0;
   const left = ed.selectionBounds()!.left;
