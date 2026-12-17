@@ -32,6 +32,8 @@ Other people and agents may be working in the same checkout at the same time. Ei
   both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
   "Performance reports".
 - Keep checks light for visual work: make sure it builds and renders, then leave the look to a person.
+- Don't commit until told to: changes are reviewed first. When doing tasks, leave the work uncommitted and say so on the
+  task instead of naming a commit.
 - Commit messages say what changed and why. Don't add generated files (performance reports in `app/perf/` excepted), local settings or build output.
 - When a decision with real alternatives is made, add a section to `docs/decisions.md`. When behavior described in
   `docs/` changes, change the doc in the same commit.
