@@ -54,6 +54,14 @@ function blend(context: BaseAudioContext, amount: number, wet: (input: AudioNode
   return { input, output };
 }
 
+// Oscillators started while a graph is built, so its owner can stop them (they never end on their own).
+let started: AudioScheduledSourceNode[] | null = null;
+export function collectSources<T>(list: AudioScheduledSourceNode[], build: () => T): T {
+  const outer = started;
+  started = list;
+  try { return build(); } finally { started = outer; }
+}
+
 function lfo(context: BaseAudioContext, rate: number, depth: number, target: AudioParam) {
   const osc = context.createOscillator();
   const amount = context.createGain();
@@ -61,6 +69,7 @@ function lfo(context: BaseAudioContext, rate: number, depth: number, target: Aud
   amount.gain.value = depth;
   osc.connect(amount).connect(target);
   osc.start();
+  started?.push(osc);
 }
 
 function impulse(context: BaseAudioContext, seconds: number, decay: number, brightness: number) {
@@ -327,6 +336,7 @@ export const effectKinds: EffectKind[] = [
 export const effectGroups = [...new Set(effectKinds.map((k) => k.group))];
 export const kindOf = (type: string) => effectKinds.find((k) => k.type === type);
 export const isSampleEffect = (k: EffectKind): k is SampleEffect => "samples" in k;
+export const isSampleEffectType = (type: string) => { const kind = kindOf(type); return !!kind && isSampleEffect(kind); };
 
 export function newEffect(type: string): Effect {
   const kind = kindOf(type)!;

@@ -11,10 +11,9 @@ import type { ChannelContext, MenuEntry } from "../../types";
 import TabClose from "../code/TabClose";
 import { createSound } from "./data";
 import { decode } from "./engine";
-import { formatSize, formatTime, type Clip } from "./model";
+import { clipDrag, formatSize, formatTime, isFreesoundPreview, type Clip } from "./model";
 import TimelineEditor from "./Timeline";
 
-export const clipDrag = "application/x-makework-sound-clip";
 export type Search = (query: string, page: number) => ReturnType<typeof searchSounds>;
 
 export default function SoundView(props: { context: ChannelContext; search?: Search }) {
@@ -59,21 +58,24 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   let player: HTMLAudioElement | undefined;
 
   async function importFiles(list: File[]) {
-    for (const file of list) {
-      if (!file.type.startsWith("audio/") && !/\.(wav|mp3|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) continue;
+    const audio = list.filter((file) => file.type.startsWith("audio/") || /\.(wav|mp3|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name));
+    for (const file of audio) {
       let duration = 0;
       try { duration = (await decode(file)).duration; } catch { /* stored anyway; decoding is tried again on use */ }
-      await sound.addClip(file, "", duration);
+      await sound.addClip(file, {}, duration);
     }
-    setNotice(list.length === 1 ? `Added ${list[0]!.name}` : `Added ${list.length} sounds`);
+    const skipped = list.length - audio.length;
+    const added = audio.length === 1 ? `Added ${audio[0]!.name}` : audio.length ? `Added ${audio.length} sounds` : "No sounds added";
+    setNotice(skipped ? `${added}. Skipped ${skipped} ${skipped === 1 ? "file that isn't" : "files that aren't"} audio.` : added);
   }
 
   async function addFound(r: SoundResult) {
-    const url = r.previews["preview-hq-mp3"]!;
+    const url = r.previews["preview-hq-mp3"] ?? "";
+    if (!isFreesoundPreview(url)) throw new Error("That result has no Freesound preview.");
     const response = await fetch(url);
     if (!response.ok) throw new Error("Could not download the preview.");
     const file = new File([await response.blob()], r.name.replace(/\.[a-z0-9]+$/i, "") + ".mp3", { type: "audio/mpeg" });
-    const id = await sound.addClip(file, [r.username, r.license, r.url].join(" · "), r.duration);
+    const id = await sound.addClip(file, { text: [r.username, r.license, r.url].join(" · "), author: r.username, license: r.license, source: r.url }, r.duration);
     setNotice(`Added ${r.name}`);
     return id;
   }
@@ -154,7 +156,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
               onClick={() => openTimeline(t.id)} onContextMenu={(e) => timelineMenu(e, t.id)} onDblClick={() => canEdit() && setRenaming(`timeline:${t.id}`)}>
               <Icon name="columns" size={15} />
               <Show when={renaming() === `timeline:${t.id}`} fallback={<span class="code-tree-name">{t.name}</span>}>
-                <RenameInput value={t.name} commit={(name) => sound.setTimeline(t.id, { name }, "Rename timeline")} />
+                <RenameInput value={t.name} commit={async (name) => void await sound.setTimeline(t.id, { name }, "Rename timeline")} />
               </Show>
             </div>
           }</For>
@@ -188,7 +190,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
               <Show when={renaming() === `clip:${clip.id}`} fallback={
                 <span class="code-tree-name sound-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}</small></span>
               }>
-                <RenameInput value={clip.name} commit={(name) => sound.renameClip(clip.id, name)} />
+                <RenameInput value={clip.name} commit={async (name) => void await sound.renameClip(clip.id, name)} />
               </Show>
             </div>
           }</For>

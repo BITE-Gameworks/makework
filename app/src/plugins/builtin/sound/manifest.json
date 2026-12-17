@@ -9,24 +9,24 @@
     "tables": {
       "makework_sound_clips": {
         "channel": true,
-        "columns": { "name": "text", "url": "text", "credit": "text", "mime": "text", "size": "integer", "duration": "real" }
+        "columns": { "name": "text", "url": "text", "credit": "text", "author": "text", "license": "text", "source": "text", "mime": "text", "size": "integer", "duration": "real", "deleted": "bool" }
       },
       "makework_sound_timelines": {
         "channel": true,
-        "columns": { "name": "text", "bpm": "real", "gain": "real", "effects": "json" }
+        "columns": { "name": "text", "bpm": "real", "gain": "real", "effects": "json", "deleted": "bool" }
       },
       "makework_sound_tracks": {
         "channel": true,
         "columns": {
           "timeline_id": "integer", "name": "text", "position": "real", "gain": "real", "pan": "real",
-          "mute": "integer", "solo": "integer", "mono": "integer", "color": "text", "effects": "json"
+          "mute": "integer", "solo": "integer", "mono": "integer", "color": "text", "effects": "json", "deleted": "bool"
         }
       },
       "makework_sound_regions": {
         "channel": true,
         "columns": {
           "timeline_id": "integer", "track_id": "integer", "clip_id": "integer", "start": "real", "offset": "real",
-          "length": "real", "gain": "real", "fade_in": "real", "fade_out": "real", "rate": "real", "effects": "json"
+          "length": "real", "gain": "real", "fade_in": "real", "fade_out": "real", "rate": "real", "effects": "json", "deleted": "bool"
         }
       }
     }

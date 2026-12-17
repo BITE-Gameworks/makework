@@ -1,13 +1,48 @@
 // The channel's clips and timelines as reactive lists, and changes to them that can be undone.
+// Each action is one commit and one undo step. Deleting only marks rows, so undo and redo keep every id.
 import { createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import type { ApiValue } from "../../../api/types";
+import { Changes } from "../../batch";
 import type { ChannelContext } from "../../types";
 import {
-  regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColors, trackColumns,
+  isDeleted, regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColors, trackColumns,
   type Clip, type Region, type Timeline, type Track,
 } from "./model";
 
-type Columns = Record<string, string | number>;
+type Columns = Record<string, ApiValue>;
+type Ref = ReturnType<Changes["insert"]>;
+type Table = (typeof tables)[keyof typeof tables];
+type ListKey = "clips" | "timelines" | "tracks" | "regions";
+
+const listOf: Record<Table, ListKey> = {
+  [tables.clips]: "clips", [tables.timelines]: "timelines", [tables.tracks]: "tracks", [tables.regions]: "regions",
+};
+
+export interface ClipCredit { author?: string; license?: string; source?: string }
+
+// The changes of one action, collected before they are sent.
+export class Draft {
+  readonly changes = new Changes();
+  readonly inserts: { table: Table; ref: Ref }[] = [];
+  readonly updates: { table: Table; id: number; before: Columns; after: Columns }[] = [];
+  constructor(private readonly before: (table: Table, id: number) => Columns, private readonly where: Columns) {}
+
+  // Values may hold another insert's ref, such as a region on a new track.
+  insert(table: Table, values: Record<string, ApiValue | Ref>): Ref {
+    const ref = this.changes.insert(table, { ...this.where, ...values });
+    this.inserts.push({ table, ref });
+    return ref;
+  }
+  update(table: Table, id: number, after: Columns) {
+    const old = this.before(table, id);
+    this.updates.push({ table, id, after, before: Object.fromEntries(Object.keys(after).map((k) => [k, old[k] ?? null])) });
+    this.changes.update(table, after, { id });
+  }
+  remove(table: Table, id: number) {
+    this.update(table, id, { deleted: true });
+  }
+}
 
 export function createSound(ctx: ChannelContext) {
   const { api, channel, history } = ctx;
@@ -19,121 +54,134 @@ export function createSound(ctx: ChannelContext) {
   async function load() {
     const current = ++revision;
     const [clips, timelines, tracks, regions] = await Promise.all(
-      [tables.clips, tables.timelines, tables.tracks, tables.regions].map((t) => api.read(t, where)));
+      [tables.clips, tables.timelines, tables.tracks, tables.regions].map(async (t) => (await api.read(t, where)).filter((r) => !isDeleted(r))));
     if (current !== revision) return;
     setState("clips", reconcile(clips!.map(toClip).sort((a, b) => b.id - a.id), { key: "id" }));
     setState("timelines", reconcile(timelines!.map(toTimeline).sort((a, b) => a.id - b.id), { key: "id" }));
     setState("tracks", reconcile(tracks!.map(toTrack).sort((a, b) => a.position - b.position || a.id - b.id), { key: "id" }));
     setState("regions", reconcile(regions!.map(toRegion), { key: "id" }));
+    for (const key of [...previewed.keys()]) if (!pending.has(key)) previewed.delete(key);
     setLoaded(true);
   }
   void load();
   onCleanup(api.onEvent(() => void load()));
 
-  // Rows as they were, for undo: changed columns only.
-  function rowColumns(table: string, id: number): Columns {
-    if (table === tables.regions) return regionColumns(state.regions.find((r) => r.id === id) ?? {});
-    if (table === tables.tracks) return trackColumns(state.tracks.find((t) => t.id === id) ?? {});
-    if (table === tables.timelines) return timelineColumns(state.timelines.find((t) => t.id === id) ?? {});
-    return {};
+  // Rows shown with values that aren't saved yet (a slider being dragged), and their saved columns for undo.
+  const previewed = new Map<string, Columns>();
+  const pending = new Set<string>();
+  const columnsOf = (table: Table, row: object): Columns =>
+    table === tables.regions ? regionColumns(row as Region) : table === tables.tracks ? trackColumns(row as Track)
+      : table === tables.timelines ? timelineColumns(row as Timeline) : { ...(row as Columns) };
+  function savedColumns(table: Table, id: number): Columns {
+    const key = `${table}:${id}`;
+    if (previewed.has(key)) return previewed.get(key)!;
+    const row = (state[listOf[table]] as { id: number }[]).find((r) => r.id === id);
+    return { deleted: false, ...(row ? columnsOf(table, row) : {}) };
+  }
+  function preview<T extends { id: number }>(table: Table, id: number, values: Partial<T>) {
+    const key = `${table}:${id}`;
+    if (!previewed.has(key)) previewed.set(key, savedColumns(table, id));
+    pending.add(key);
+    setState(listOf[table] as "regions", (r) => r.id === id, values as Partial<Region>);
   }
 
-  async function update(table: string, changes: { id: number; values: Columns }[], label: string, icon = "rename") {
-    const before = changes.map(({ id, values }) => {
-      const old = rowColumns(table, id);
-      return { id, values: Object.fromEntries(Object.keys(values).map((k) => [k, old[k]!])) };
-    });
-    const apply = async (list: { id: number; values: Columns }[]) => {
-      await Promise.all(list.map(({ id, values }) => api.update(table, values, { id })));
+  // Drops values shown but not saved.
+  async function endPreview() {
+    pending.clear();
+    previewed.clear();
+    await load();
+  }
+
+  // Runs an action as one commit and records it as one undo step. Returns the ids its inserts got.
+  async function act(label: string, icon: string, build: (d: Draft) => void): Promise<number[]> {
+    const draft = new Draft(savedColumns, where);
+    build(draft);
+    if (!draft.inserts.length && !draft.updates.length) return [];
+    let ids: (number | null)[];
+    try { ids = await draft.changes.send(api); }
+    finally {
+      for (const u of draft.updates) pending.delete(`${u.table}:${u.id}`);
+    }
+    for (const u of draft.updates) previewed.delete(`${u.table}:${u.id}`);
+    await load();
+    const inserted = draft.inserts.map((i) => ({ table: i.table, id: ids[i.ref.$id]! }));
+    const apply = async (undo: boolean) => {
+      const c = new Changes();
+      const updates = undo ? [...draft.updates].reverse() : draft.updates;
+      for (const i of inserted) c.update(i.table, { deleted: undo }, { id: i.id });
+      for (const u of updates) c.update(u.table, undo ? u.before : u.after, { id: u.id });
+      await c.send(api);
       await load();
     };
-    await apply(changes);
-    history.push({ label, icon, undo: () => apply(before), redo: () => apply(changes) });
-  }
-
-  async function insert(table: string, values: Columns[], label: string, icon = "add") {
-    let ids = await Promise.all(values.map((v) => api.insert(table, { ...where, ...v })));
-    await load();
-    history.push({
-      label, icon,
-      undo: async () => { await Promise.all(ids.map((id) => api.delete(table, { id }))); await load(); },
-      redo: async () => { ids = await Promise.all(values.map((v) => api.insert(table, { ...where, ...v }))); await load(); },
-    });
-    return ids;
-  }
-
-  async function remove(table: string, rows: { id: number; values: Columns }[], label: string) {
-    let ids = rows.map((r) => r.id);
-    await Promise.all(ids.map((id) => api.delete(table, { id })));
-    await load();
-    history.push({
-      label, icon: "delete",
-      undo: async () => { ids = await Promise.all(rows.map((r) => api.insert(table, { ...where, ...r.values }))); await load(); },
-      redo: async () => { await Promise.all(ids.map((id) => api.delete(table, { id }))); await load(); },
-    });
+    history.push({ label, icon, undo: () => apply(true), redo: () => apply(false) });
+    return inserted.map((i) => i.id);
   }
 
   const tracksOf = (timelineId: number) => state.tracks.filter((t) => t.timelineId === timelineId);
   const regionsOf = (timelineId: number) => state.regions.filter((r) => r.timelineId === timelineId);
+  const regionValues = (r: Omit<Region, "id">) => regionColumns(r);
 
   return {
-    state, loaded, load, tracksOf, regionsOf,
+    state, loaded, load, tracksOf, regionsOf, act, endPreview,
 
-    async addClip(file: File, credit = "", duration = 0) {
+    async addClip(file: File, credit: ClipCredit & { text?: string } = {}, duration = 0) {
       return ctx.files!.upload(file, async ({ url, name, mime, size }) => {
-        const id = await api.insert(tables.clips, { ...where, url, name, mime, size, credit, duration });
-        await load();
-        return id;
+        const [id] = await act("Add sound", "add", (d) => void d.insert(tables.clips, {
+          url, name, mime, size, duration, credit: credit.text ?? "", author: credit.author ?? "", license: credit.license ?? "", source: credit.source ?? "",
+        }));
+        return id!;
       });
     },
-    async renameClip(id: number, name: string) {
-      await api.update(tables.clips, { name }, { id });
-      await load();
-    },
+    renameClip: (id: number, name: string) => act("Rename sound", "rename", (d) => d.update(tables.clips, id, { name })),
     async deleteClip(id: number) {
       if (state.regions.some((r) => r.clipId === id)) throw new Error("Remove this sound from the timelines that use it first.");
-      await api.delete(tables.clips, { id });
-      await load();
+      await act("Delete sound", "delete", (d) => d.remove(tables.clips, id));
     },
 
     async addTimeline(name: string) {
-      const id = await api.insert(tables.timelines, { ...where, name, bpm: 120, gain: 1, effects: "[]" });
-      await api.insert(tables.tracks, { ...where, ...trackColumns(newTrack(id, 0)) });
-      await load();
-      return id;
+      const [id] = await act("Add timeline", "add", (d) => {
+        const timeline = d.insert(tables.timelines, { name, bpm: 120, gain: 1, effects: "[]" });
+        d.insert(tables.tracks, { ...trackColumns(newTrack(0, 0)), timeline_id: timeline });
+      });
+      return id!;
     },
-    async deleteTimeline(id: number) {
-      await Promise.all([
-        ...regionsOf(id).map((r) => api.delete(tables.regions, { id: r.id })),
-        ...tracksOf(id).map((t) => api.delete(tables.tracks, { id: t.id })),
-      ]);
-      await api.delete(tables.timelines, { id });
-      await load();
-    },
+    deleteTimeline: (id: number) => act("Delete timeline", "delete", (d) => {
+      for (const r of regionsOf(id)) d.remove(tables.regions, r.id);
+      for (const t of tracksOf(id)) d.remove(tables.tracks, t.id);
+      d.remove(tables.timelines, id);
+    }),
     setTimeline: (id: number, values: Partial<Timeline>, label = "Change timeline") =>
-      update(tables.timelines, [{ id, values: timelineColumns(values) }], label),
+      act(label, "rename", (d) => d.update(tables.timelines, id, timelineColumns(values))),
+    previewTimeline: (id: number, values: Partial<Timeline>) => preview(tables.timelines, id, values),
 
-    async addTrack(timelineId: number, values: Partial<Track> = {}) {
-      const list = tracksOf(timelineId);
-      const track = { ...newTrack(timelineId, list.length), position: (list.at(-1)?.position ?? 0) + 1, ...values };
-      return (await insert(tables.tracks, [trackColumns(track)], "Add track"))[0]!;
-    },
+    addTrack: async (timelineId: number) =>
+      (await act("Add track", "add", (d) => void d.insert(tables.tracks, trackColumns(nextTrack(timelineId)))))[0]!,
+    // Inserts a track in a draft, for actions that put regions on it.
+    draftTrack: (d: Draft, timelineId: number) => d.insert(tables.tracks, trackColumns(nextTrack(timelineId))),
     setTrack: (id: number, values: Partial<Track>, label = "Change track") =>
-      update(tables.tracks, [{ id, values: trackColumns(values) }], label),
-    async deleteTrack(id: number) {
-      const regions = state.regions.filter((r) => r.trackId === id);
-      if (regions.length) await remove(tables.regions, regions.map((r) => ({ id: r.id, values: regionColumns(r) })), "Delete regions");
-      const t = state.tracks.find((x) => x.id === id);
-      if (t) await remove(tables.tracks, [{ id, values: trackColumns(t) }], "Delete track");
-    },
+      act(label, "rename", (d) => d.update(tables.tracks, id, trackColumns(values))),
+    previewTrack: (id: number, values: Partial<Track>) => preview(tables.tracks, id, values),
+    setTracks: (changes: { id: number; values: Partial<Track> }[], label: string) =>
+      act(label, "rename", (d) => { for (const c of changes) d.update(tables.tracks, c.id, trackColumns(c.values)); }),
+    deleteTrack: (id: number) => act("Delete track", "delete", (d) => {
+      for (const r of state.regions.filter((x) => x.trackId === id)) d.remove(tables.regions, r.id);
+      d.remove(tables.tracks, id);
+    }),
 
     addRegions: (regions: Omit<Region, "id">[], label = "Add sound") =>
-      insert(tables.regions, regions.map((r) => regionColumns(r)), label),
-    setRegions: (changes: { id: number; values: Partial<Region> }[], label = "Edit regions", icon?: string) =>
-      update(tables.regions, changes.map((c) => ({ id: c.id, values: regionColumns(c.values) })), label, icon),
-    deleteRegions: (ids: number[]) =>
-      remove(tables.regions, state.regions.filter((r) => ids.includes(r.id)).map((r) => ({ id: r.id, values: regionColumns(r) })), "Delete regions"),
+      act(label, "add", (d) => { for (const r of regions) d.insert(tables.regions, regionValues(r)); }),
+    draftRegion: (d: Draft, r: Omit<Region, "id" | "trackId">, trackId: number | Ref) =>
+      d.insert(tables.regions, { ...regionValues({ ...r, trackId: 0 }), track_id: trackId }),
+    setRegions: (changes: { id: number; values: Partial<Region> }[], label = "Edit regions", icon = "rename") =>
+      act(label, icon, (d) => { for (const c of changes) d.update(tables.regions, c.id, regionColumns(c.values)); }),
+    previewRegions: (changes: { id: number; values: Partial<Region> }[]) => { for (const c of changes) preview(tables.regions, c.id, c.values); },
+    deleteRegions: (ids: number[]) => act("Delete regions", "delete", (d) => { for (const id of ids) d.remove(tables.regions, id); }),
   };
+
+  function nextTrack(timelineId: number) {
+    const list = tracksOf(timelineId);
+    return { ...newTrack(timelineId, list.length), position: (list.at(-1)?.position ?? -1) + 1 };
+  }
 }
 
 export type Sound = ReturnType<typeof createSound>;

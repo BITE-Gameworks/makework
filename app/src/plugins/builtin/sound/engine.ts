@@ -1,6 +1,6 @@
 // Decoding, the mix graph and rendering. Playback and export build the same graph, on a live or an offline context.
-import { applySampleEffects, connectEffects, effectsTail, type Effect } from "./effects";
-import type { Region, Timeline, Track } from "./model";
+import { applySampleEffects, collectSources, connectEffects, effectsTail, isSampleEffectType, type Effect } from "./effects";
+import { levelAt, levelPoints, type Region, type Timeline, type Track } from "./model";
 
 export const sampleRate = 44100;
 const peakBlock = 256;
@@ -82,24 +82,31 @@ export function drawPeaks(canvas: HTMLCanvasElement, peaks: Peaks, from: number,
   }
 }
 
-// The clip with its region's sample effects applied, cached by clip and effect settings.
+// The part of the clip a region plays, with its sample effects applied, cached by clip, part and settings.
+// Without sample effects it is the clip itself, played from the region's offset.
 const processed = new WeakMap<AudioBuffer, Map<string, AudioBuffer>>();
-export function withSampleEffects(buffer: AudioBuffer, effects: Effect[]): AudioBuffer {
-  const key = JSON.stringify(effects.filter((e) => e.on));
+const cacheSize = 32;
+export function regionSource(buffer: AudioBuffer, r: Pick<Region, "offset" | "length" | "rate" | "effects">): { buffer: AudioBuffer; offset: number } {
+  const active = r.effects.filter((e) => e.on && isSampleEffectType(e.type));
+  if (!active.length) return { buffer, offset: r.offset };
+  const from = Math.max(0, Math.floor(r.offset * buffer.sampleRate));
+  const to = Math.min(buffer.length, Math.max(from + 1, Math.ceil((r.offset + r.length * r.rate) * buffer.sampleRate)));
+  const key = `${from}:${to}:${JSON.stringify(active)}`;
   let cache = processed.get(buffer);
   if (!cache) processed.set(buffer, (cache = new Map()));
   const hit = cache.get(key);
-  if (hit) return hit;
-  const data = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
-  const out = applySampleEffects(data, effects, buffer.sampleRate);
-  let result = buffer;
-  if (out !== data) {
-    result = new AudioBuffer({ numberOfChannels: out.length, length: out[0]!.length, sampleRate: buffer.sampleRate });
-    out.forEach((ch, c) => result.copyToChannel(ch as Float32Array<ArrayBuffer>, c));
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return { buffer: hit, offset: 0 };
   }
-  if (cache.size > 8) cache.delete(cache.keys().next().value!);
+  const data = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c).slice(from, to));
+  const out = applySampleEffects(data, active, buffer.sampleRate);
+  const result = new AudioBuffer({ numberOfChannels: out.length, length: out[0]!.length, sampleRate: buffer.sampleRate });
+  out.forEach((ch, c) => result.copyToChannel(ch as Float32Array<ArrayBuffer>, c));
+  if (cache.size >= cacheSize) cache.delete(cache.keys().next().value!);
   cache.set(key, result);
-  return result;
+  return { buffer: result, offset: 0 };
 }
 
 export interface Mix {
@@ -114,8 +121,17 @@ export const audible = (tracks: Track[]) => {
   return new Set(tracks.filter((t) => (solo ? t.solo : !t.mute)).map((t) => t.id));
 };
 
-// Schedules timeline seconds [from, to) to start at the context's `at`, into `output`.
+// Schedules timeline seconds [from, to) to start at the context's `at`, into `output`. Regions stop at `to`, and
+// effects' oscillators once the tails have rung out. Returns every source it started.
 export function scheduleMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, only?: number) {
+  const sources: AudioScheduledSourceNode[] = [];
+  collectSources(sources, () => buildMix(context, output, mix, from, to, at, sources, only));
+  const done = at + to - from + mixTail(mix) + 0.5;
+  for (const s of sources) if (s instanceof OscillatorNode) s.stop(done);
+  return sources;
+}
+
+function buildMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: number, to: number, at: number, sources: AudioScheduledSourceNode[], only?: number) {
   const master = context.createGain();
   master.gain.value = only === undefined ? mix.timeline.gain : 1;
   const masterIn = context.createGain();
@@ -131,33 +147,29 @@ export function scheduleMix(context: BaseAudioContext, output: AudioNode, mix: M
     pan.pan.value = track.pan;
     connectEffects(context, input, track.effects).connect(gain).connect(pan).connect(masterIn);
     for (const r of mix.regions) {
-      const buffer = mix.buffers.get(r.clipId);
-      if (r.trackId !== track.id || !buffer || r.start >= to || r.start + r.length <= from) continue;
+      const clip = mix.buffers.get(r.clipId);
+      const begin = Math.max(r.start, from);
+      const end = Math.min(r.start + r.length, to);
+      if (r.trackId !== track.id || !clip || end <= begin) continue;
+      const { buffer, offset } = regionSource(clip, r);
       const source = context.createBufferSource();
-      source.buffer = withSampleEffects(buffer, r.effects);
+      source.buffer = buffer;
       source.playbackRate.value = r.rate;
       const level = context.createGain();
-      fades(level.gain, r, at - from);
+      setLevel(level.gain, r, from, at);
       connectEffects(context, source.connect(level), r.effects).connect(input);
-      const skip = Math.max(0, from - r.start);
-      source.start(at + Math.max(0, r.start - from), r.offset + skip * r.rate, (r.length - skip) * r.rate);
+      source.start(at + begin - from, offset + (begin - r.start) * r.rate, (end - begin) * r.rate);
+      sources.push(source);
     }
   }
-  return master;
 }
 
-// Region gain with its fades, in context time (`shift` turns timeline seconds into context seconds).
-function fades(param: AudioParam, r: Region, shift: number) {
-  const start = r.start + shift;
-  const end = start + r.length;
-  const fadeIn = Math.min(r.fadeIn, r.length);
-  const fadeOut = Math.min(r.fadeOut, r.length - fadeIn);
-  param.setValueAtTime(fadeIn > 0 ? 0 : r.gain, Math.max(0, start));
-  if (fadeIn > 0) param.linearRampToValueAtTime(r.gain, Math.max(0, start + fadeIn));
-  if (fadeOut > 0) {
-    param.setValueAtTime(r.gain, Math.max(0, end - fadeOut));
-    param.linearRampToValueAtTime(0, Math.max(0, end));
-  }
+// Region gain with its fades, from timeline second `from` played at context time `at`.
+function setLevel(param: AudioParam, r: Region, from: number, at: number) {
+  const points = levelPoints(r);
+  const begin = Math.max(from, r.start);
+  param.setValueAtTime(levelAt(points, begin), at + begin - from);
+  for (const [t, v] of points) if (t > begin) param.linearRampToValueAtTime(v, at + t - from);
 }
 
 export function mixTail(mix: Mix) {
@@ -165,47 +177,101 @@ export function mixTail(mix: Mix) {
   return Math.min(30, longest(mix.regions.map((r) => r.effects)) + longest(mix.tracks.map((t) => t.effects)) + effectsTail(mix.timeline.effects));
 }
 
-export async function render(mix: Mix, from: number, to: number, options: { only?: number; tail?: boolean; mono?: boolean } = {}) {
+export const exportRates = [44100, 48000] as const;
+
+export async function render(mix: Mix, from: number, to: number, options: { only?: number; tail?: boolean; mono?: boolean; rate?: number } = {}) {
+  const rate = options.rate ?? sampleRate;
   const seconds = Math.max(0.05, to - from + (options.tail === false ? 0 : mixTail(mix)));
-  const context = new OfflineAudioContext(options.mono ? 1 : 2, Math.ceil(seconds * sampleRate), sampleRate);
+  const context = new OfflineAudioContext(options.mono ? 1 : 2, Math.ceil(seconds * rate), rate);
   scheduleMix(context, context.destination, mix, from, to, 0, options.only);
   return context.startRendering();
 }
 
-// Live playback of a mix from a position, with an analyser for the level meter. Each play gets its own context,
-// so oscillators inside effects stop with it.
+// Live playback on one context for the view's life. Each play builds its graph into its own bus, which a stop
+// disconnects; loops schedule the next pass ahead of time, so they run on without gaps.
 export class Player {
   private context?: AudioContext;
   private analyser?: AnalyserNode;
+  private bus?: GainNode;
+  private sources = new Set<AudioScheduledSourceNode>();
+  private timer = 0;
   private startedAt = 0;
   private from = 0;
+  private loop: { from: number; to: number } | null = null;
   playing = false;
 
   position() {
-    return this.playing && this.context ? this.from + this.context.currentTime - this.startedAt : this.from;
+    if (!this.playing || !this.context) return this.from;
+    const elapsed = Math.max(0, this.context.currentTime - this.startedAt);
+    if (!this.loop) return this.from + elapsed;
+    const span = this.loop.to - this.loop.from;
+    const first = this.loop.to - this.from;
+    return elapsed < first ? this.from + elapsed : this.loop.from + ((elapsed - first) % span);
   }
 
-  async play(mix: Mix, from: number, to: number) {
+  async play(mix: Mix, from: number, to: number, loop = false) {
     this.stop();
-    const context = new AudioContext({ sampleRate, latencyHint: "interactive" });
-    this.context = context;
+    this.context ??= new AudioContext({ sampleRate, latencyHint: "interactive" });
+    const context = this.context;
     if (context.state === "suspended") await context.resume();
-    this.analyser = Object.assign(context.createAnalyser(), { fftSize: 1024 });
-    this.analyser.connect(context.destination);
+    if (!this.analyser) {
+      this.analyser = Object.assign(context.createAnalyser(), { fftSize: 1024 });
+      this.analyser.connect(context.destination);
+    }
+    const bus = context.createGain();
+    bus.connect(this.analyser);
+    this.bus = bus;
     const at = context.currentTime + 0.03;
-    scheduleMix(context, this.analyser, mix, from, to, at);
+    this.keep(scheduleMix(context, bus, mix, from, to, at));
     this.startedAt = at;
     this.from = from;
+    this.loop = loop ? { from, to } : null;
     this.playing = true;
+    if (!loop) return;
+    let next = at + to - from;
+    // Passes are scheduled a second ahead on a timer, which keeps running in a hidden window.
+    this.timer = window.setInterval(() => {
+      if (this.bus !== bus) return;
+      while (next - context.currentTime < 1) {
+        this.keep(scheduleMix(context, bus, mix, from, to, next));
+        next += to - from;
+      }
+    }, 250);
+  }
+
+  // Sources still to play or playing, so a stop can end them; each leaves the list when it ends.
+  private keep(list: AudioScheduledSourceNode[]) {
+    for (const s of list) {
+      this.sources.add(s);
+      s.addEventListener("ended", () => this.sources.delete(s), { once: true });
+    }
   }
 
   stop(at?: number) {
     if (this.playing) this.from = at ?? this.position();
     else if (at !== undefined) this.from = at;
+    clearInterval(this.timer);
+    if (this.bus && this.context) {
+      // A short fade avoids a click; then the old graph's sources stop and it is let go.
+      const bus = this.bus;
+      const end = this.context.currentTime + 0.03;
+      bus.gain.setTargetAtTime(0, this.context.currentTime, 0.005);
+      for (const s of this.sources) {
+        try { s.stop(end); } catch { /* already stopped */ }
+      }
+      this.sources = new Set();
+      setTimeout(() => bus.disconnect(), 60);
+    }
+    this.bus = undefined;
+    this.loop = null;
+    this.playing = false;
+  }
+
+  close() {
+    this.stop();
     void this.context?.close();
     this.context = undefined;
     this.analyser = undefined;
-    this.playing = false;
   }
 
   level() {

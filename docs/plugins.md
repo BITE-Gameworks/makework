@@ -439,16 +439,22 @@ top corners to fade. Drag on the ruler to select a range, which loops with L, ex
 from every track with Shift+Delete. S splits at the cursor. Snapping follows the tempo's bars and beats, the cursor
 and other regions' edges; Shift ignores it.
 
-Regions have volume, fades, speed (pitch follows) and an effect chain; tracks have volume, pan, mute, solo, stereo or mono (channels mixed down) and an
-effect chain; the Mix panel has the master volume and chain. Effects cover level (amplify, normalize, compressor,
-limiter, gate, tremolo), filters (low, high and band pass, notch, 3-band EQ, telephone, filter sweep), space (echo,
-ping-pong, reverb, chorus, flanger, phaser, stereo width), character (distortion, bitcrusher, ring modulator, robot)
-and edits (reverse, invert, mono, swap channels, stutter, DC offset). Playback and export build the same Web Audio
-graph, so they sound the same, and changes are heard while playing.
+Regions have volume, fades, speed (pitch follows) and an effect chain; tracks have volume, pan, mute, solo, stereo or
+mono (channels mixed down) and an effect chain; the Mix panel has the master volume and chain. Effects cover level
+(amplify, normalize, compressor, limiter, gate, tremolo), filters (low, high and band pass, notch, 3-band EQ,
+telephone, filter sweep), space (echo, ping-pong, reverb, chorus, flanger, phaser, stereo width), character
+(distortion, bitcrusher, ring modulator, robot) and edits (reverse, invert, mono, swap channels, stutter, DC offset).
+Normalize, gate, bitcrusher, ring modulator, robot and the edits change a region's own samples, so they are offered
+for regions only. Playback and export build the same Web Audio graph, so they sound the same: playback lets echoes
+and reverb ring out at the end, loops run on without gaps, and sliders are heard and shown while they are dragged.
+Each action (a split, a cut, a drop onto a new track) is one undo step; deleted timelines, tracks, regions and sounds
+come back with undo.
 
-The download button over the timeline saves the mix as WAV. The Export section of the Mix panel renders the whole timeline or the selected range as WAV (16 or 24-bit, or 32-bit float), one WAV per track or a single track, in stereo or mono,
-(stems), a new sound in the library, or a `.timeline.json` with tracks, regions, effects and credits for tools and
-game engines, and lists the credits of the sounds used.
+The download button over the timeline saves the mix as WAV. The Export section of the Mix panel renders the whole
+timeline or the selected range as WAV (16 or 24-bit, or 32-bit float, at 44.1 or 48 kHz), in stereo or mono, as one
+mix, one WAV per track (stems) or a single track, a new sound in the library, or a `.timeline.json` with tracks,
+regions, effects and credits (creator, license and source) for tools and game engines. It lists the credits of the
+sounds used and warns about sounds whose license rules out commercial use.
 
 ### Dashboard
 

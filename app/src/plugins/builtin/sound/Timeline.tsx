@@ -9,15 +9,16 @@ import type { ChannelContext } from "../../types";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { NumberField } from "../design/fields";
 import type { Sound } from "./data";
+import { regionColumns, tables } from "./model";
 import { encodeWav } from "./effects";
 import { saveBlob } from "../../../ui/saveBlob";
-import { Player, decode, render, drawPeaks, peaksOf, type Mix, type Peaks } from "./engine";
-import { formatTime, regionEnd, timelineEnd, type Region, type Timeline, type Track } from "./model";
+import { Player, decode, mixTail, render, drawPeaks, peaksOf, type Mix, type Peaks } from "./engine";
+import { clipDrag, cutTime, formatTime, regionEnd, splitRegion, timelineEnd, type Region, type Timeline, type Track } from "./model";
 import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
 import { soundHints, soundKeymap } from "./keys";
 import SoundPanels, { type PanelTab } from "./Panels";
-import { clipDrag, type Search } from "./SoundView";
+import type { Search } from "./SoundView";
 import type { SoundResult } from "../../../core/userServer";
 
 const headerWidth = 188;
@@ -73,7 +74,7 @@ export default function TimelineEditor(props: TimelineProps) {
   const [viewWidth, setViewWidth] = createSignal(800);
 
   const end = createMemo(() => timelineEnd(regions()));
-  const length = createMemo(() => Math.max(end() + 20, (viewWidth() - headerWidth) / zoom(), 30));
+  const length = createMemo(() => Math.max(end() + 20, viewWidth() / zoom(), 30));
   const beat = () => 60 / (props.timeline.bpm || 120);
   const step = () => (grid() === -1 ? 1 : grid() * beat());
   const x = (t: number) => t * zoom();
@@ -110,10 +111,13 @@ export default function TimelineEditor(props: TimelineProps) {
     return buffer;
   }
 
-  const mix = createMemo<Mix>(() => {
+  // A new mix only when something heard changed, so reloads that change nothing don't restart playback.
+  const mix = createMemo<Mix & { key: string }>((previous) => {
     const map = new Map<number, AudioBuffer>();
     for (const [k, v] of Object.entries(buffers)) if (v !== "error") map.set(Number(k), v);
-    return { timeline: props.timeline, tracks: tracks(), regions: regions(), buffers: map };
+    const { timeline, tracks: list, regions: parts } = { timeline: { ...props.timeline }, tracks: tracks().map((t) => ({ ...t })), regions: regions().map((r) => ({ ...r })) };
+    const key = JSON.stringify([timeline, list, parts, [...map.keys()]]);
+    return previous?.key === key ? previous : { timeline, tracks: list, regions: parts, buffers: map, key };
   });
 
   // The regions as shown, with a drag in progress applied.
@@ -163,28 +167,24 @@ export default function TimelineEditor(props: TimelineProps) {
   const player = new Player();
   let frame = 0;
   let follow = true;
-  const playRange = () => {
-    const r = range();
-    return loop() && r ? r : { from: cursor(), to: end() };
-  };
   async function play(from = untrack(() => range() && loop() ? range()!.from : cursor())) {
     const missing = regions().find((r) => !buffers[r.clipId]);
     if (missing) props.onNotice("Some sounds are still loading and will be silent.");
-    await player.play(mix(), from, Math.max(from + 0.1, loop() && range() ? range()!.to : end() + 0.5));
+    const looping = untrack(() => loop() && !!range());
+    const to = looping ? range()!.to : Math.max(end(), 0.1);
+    await player.play(mix(), Math.min(from, to - 0.05), Math.max(from + 0.05, to), looping);
     setPlaying(true);
     follow = true;
     cancelAnimationFrame(frame);
     const tick = () => {
       const t = player.position();
-      const r = playRange();
       setLevel(player.level());
-      if (loop() && range() && t >= r.to) { void play(r.from); return; }
-      if (!loop() && t >= Math.max(end(), 0.1) + 0.5) { stop(); setCursor(0); return; }
+      if (!looping && t >= Math.max(end(), 0.1) + mixTail(mix()) + 0.2) { stop(); setCursor(0); return; }
       setCursor(t);
       if (follow && scroller) {
-        const px = headerWidth + x(t);
+        const px = x(t);
         const view = scroller.scrollLeft + scroller.clientWidth;
-        if (px > view - 40 || px < scroller.scrollLeft + headerWidth) scroller.scrollLeft = px - headerWidth - 40;
+        if (px > view - 40 || px < scroller.scrollLeft) scroller.scrollLeft = px - 40;
       }
       frame = requestAnimationFrame(tick);
     };
@@ -204,34 +204,38 @@ export default function TimelineEditor(props: TimelineProps) {
     clearTimeout(restart);
     restart = window.setTimeout(() => void play(player.position()).catch(fail), 120);
   }, { defer: true }));
-  onCleanup(() => { stop(); clearTimeout(restart); });
+  createEffect(on(() => loop() && range(), () => { if (untrack(playing)) void play().catch(fail); }, { defer: true }));
+  onCleanup(() => { stop(); player.close(); clearTimeout(restart); });
 
   // Editing.
   const selectedRegions = () => regions().filter((r) => selected().includes(r.id));
+  // `trackId` null puts the sound on a new track.
   async function addClipAt(clipId: number, trackId: number | null, time: number) {
     const buffer = await bufferFor(clipId);
-    let track = trackId ?? tracks().at(-1)?.id ?? null;
-    if (track === null || trackId === null) track = await sound.addTrack(id);
-    const [regionId] = await sound.addRegions([{
-      timelineId: id, trackId: track, clipId, start: Math.max(0, snap(time)), offset: 0, length: buffer.duration,
-      gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [],
-    }]);
+    const region = { timelineId: id, clipId, start: Math.max(0, snap(time)), offset: 0, length: buffer.duration, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [] };
+    const ids = await sound.act("Add sound", "add", (d) => {
+      const track = trackId ?? sound.draftTrack(d, id);
+      sound.draftRegion(d, region, track);
+    });
+    const regionId = ids.at(-1);
     if (regionId) setSelected([regionId]);
-    setActiveTrack(track);
+    setActiveTrack(trackId ?? ids[0] ?? null);
   }
   async function split(at = cursor()) {
-    // Copies: the store's rows change under us once the first half is saved.
-    const targets = (selected().length ? selectedRegions() : regions().filter((r) => r.trackId === activeTrack()))
-      .filter((r) => at > r.start + 0.005 && at < regionEnd(r) - 0.005).map((r) => ({ ...r }));
-    if (!targets.length) return props.onNotice("Put the cursor inside a selected region to split it.");
-    await sound.setRegions(targets.map((r) => ({ id: r.id, values: { length: at - r.start, fadeOut: 0 } })), "Split", "flip-h");
-    const ids = await sound.addRegions(targets.map((r) => ({
-      ...r, start: at, offset: r.offset + (at - r.start) * r.rate, length: regionEnd(r) - at, fadeIn: 0,
-    })), "Split");
+    const candidates = selected().length ? selectedRegions() : regions().filter((r) => r.trackId === activeTrack());
+    const parts = candidates.map((r) => ({ id: r.id, halves: splitRegion({ ...r }, at) })).filter((p) => p.halves);
+    if (!parts.length) return props.onNotice("Put the cursor inside a selected region to split it.");
+    const ids = await sound.act("Split", "flip-h", (d) => {
+      for (const { id: regionId, halves } of parts) {
+        const [first, { id: _, trackId, ...second }] = halves!;
+        d.update(tables.regions, regionId, regionColumns(first));
+        sound.draftRegion(d, second, trackId);
+      }
+    });
     setSelected(ids);
   }
   async function duplicate() {
-    const list = selectedRegions().map((r) => ({ ...r }));
+    const list = selectedRegions().map(({ id: _, ...r }) => ({ ...r }));
     if (!list.length) return;
     const span = Math.max(...list.map(regionEnd)) - Math.min(...list.map((r) => r.start));
     setSelected(await sound.addRegions(list.map((r) => ({ ...r, start: r.start + span })), "Duplicate"));
@@ -246,24 +250,12 @@ export default function TimelineEditor(props: TimelineProps) {
   async function rippleDelete() {
     const r = range();
     if (!r) return props.onNotice("Select a time range on the ruler first.");
-    const cut = r.to - r.from;
-    const changes: { id: number; values: Partial<Region> }[] = [];
-    const removed: number[] = [];
-    const added: Omit<Region, "id">[] = [];
-    for (const g of regions().map((r) => ({ ...r }))) {
-      const e = regionEnd(g);
-      if (e <= r.from) continue;
-      if (g.start >= r.to) changes.push({ id: g.id, values: { start: g.start - cut } });
-      else if (g.start >= r.from && e <= r.to) removed.push(g.id);
-      else if (g.start < r.from && e > r.to) {
-        changes.push({ id: g.id, values: { length: r.from - g.start, fadeOut: 0 } });
-        added.push({ ...g, start: r.from, offset: g.offset + (r.to - g.start) * g.rate, length: e - r.to, fadeIn: 0 });
-      } else if (g.start < r.from) changes.push({ id: g.id, values: { length: r.from - g.start } });
-      else changes.push({ id: g.id, values: { start: r.from, offset: g.offset + (r.to - g.start) * g.rate, length: e - r.to } });
-    }
-    if (changes.length) await sound.setRegions(changes, "Delete time");
-    if (removed.length) await sound.deleteRegions(removed);
-    if (added.length) await sound.addRegions(added, "Delete time");
+    const { changes, removed, added } = cutTime(regions().map((g) => ({ ...g })), r.from, r.to);
+    await sound.act("Delete time", "remove", (d) => {
+      for (const c of changes) d.update(tables.regions, c.id, regionColumns(c.values));
+      for (const regionId of removed) d.remove(tables.regions, regionId);
+      for (const { trackId, ...g } of added) sound.draftRegion(d, g, trackId);
+    });
     setRange(null);
     setCursor(r.from);
   }
@@ -282,20 +274,26 @@ export default function TimelineEditor(props: TimelineProps) {
     void sound.setRegions(list.map((r) => ({ id: r.id, values: { start: Math.max(0, r.start + by) } })), "Nudge").catch(fail);
   }
 
+  let editor: HTMLDivElement | undefined;
+
   // Pointer work on a region: edges trim, top corners fade, the rest moves (Alt copies).
   function regionDown(e: PointerEvent, r: Region) {
     if (e.button !== 0) return;
     e.stopPropagation();
+    e.preventDefault();
+    editor?.focus({ preventScroll: true });
     const el = e.currentTarget as HTMLElement;
     const box = el.getBoundingClientRect();
     const px = e.clientX - box.left;
     const py = e.clientY - box.top;
     const edge = Math.min(8, box.width / 4);
+    const reach = Math.min(8, box.width / 6);
     const fadeInX = x(r.fadeIn);
     const fadeOutX = box.width - x(r.fadeOut);
+    const nearIn = Math.abs(px - fadeInX);
+    const nearOut = Math.abs(px - fadeOutX);
     const mode: DragMode = !canEdit() ? "move"
-      : py < 12 && Math.abs(px - fadeInX) < 8 ? "fade-in"
-      : py < 12 && Math.abs(px - fadeOutX) < 8 ? "fade-out"
+      : py < 12 && Math.min(nearIn, nearOut) < reach ? (nearIn <= nearOut ? "fade-in" : "fade-out")
       : px < edge ? "trim-start" : px > box.width - edge ? "trim-end"
       : e.ctrlKey && e.shiftKey ? "gain" : "move";
     const ids = selected().includes(r.id) && mode === "move" ? selected() : [r.id];
@@ -304,7 +302,6 @@ export default function TimelineEditor(props: TimelineProps) {
     setActiveTrack(r.trackId);
     if (tab() !== "clip" && tab() !== "track") setTab("clip");
     if (!canEdit()) return;
-    el.setPointerCapture(e.pointerId);
     const x0 = e.clientX;
     const y0 = e.clientY;
     const startEdge = mode === "trim-end" ? regionEnd(r) : mode === "fade-out" ? regionEnd(r) - r.fadeOut : mode === "fade-in" ? r.start + r.fadeIn : r.start;
@@ -319,10 +316,11 @@ export default function TimelineEditor(props: TimelineProps) {
         tracks: mode === "move" ? Math.round((m.clientY - y0) / trackHeight) : 0, value: (y0 - m.clientY) / 4,
       });
     };
+    // On the window: a region moved to another track is drawn by a new element.
     const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       const d = drag();
       setDrag(null);
       if (!d || !moved) return;
@@ -334,14 +332,16 @@ export default function TimelineEditor(props: TimelineProps) {
         : sound.setRegions(after.map((g) => ({ id: g.id, values: g })), labels[d.mode]);
       void work.catch(fail);
     };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   // Dragging on the ruler or empty lane space places the cursor and selects a time range.
   function timeDown(e: PointerEvent, trackId?: number) {
     if (e.button !== 0) return;
+    e.preventDefault();
+    editor?.focus({ preventScroll: true });
     const el = e.currentTarget as HTMLElement;
     const left = () => el.getBoundingClientRect().left;
     const at = (clientX: number) => Math.max(0, (clientX - left()) / zoom());
@@ -368,11 +368,13 @@ export default function TimelineEditor(props: TimelineProps) {
     const types = e.dataTransfer?.types ?? [];
     if (!canEdit() || (!types.includes(clipDrag) && !types.includes("Files"))) return;
     e.preventDefault();
+    editor?.focus({ preventScroll: true });
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setDropAt({ track: trackId, time: snap(Math.max(0, (e.clientX - box.left) / zoom())) });
   }
   function laneDrop(e: DragEvent, trackId: number | null) {
     e.preventDefault();
+    editor?.focus({ preventScroll: true });
     const at = dropAt();
     setDropAt(null);
     if (!at || !canEdit()) return;
@@ -393,15 +395,16 @@ export default function TimelineEditor(props: TimelineProps) {
 
   // Zoom keeps the time under the pointer (or the cursor) in place.
   let scroller: HTMLDivElement | undefined;
+  let heads: HTMLDivElement | undefined;
   function zoomTo(value: number, anchorX?: number) {
     if (!scroller) return setZoom(value);
     const z = Math.max(minZoom, Math.min(maxZoom, value));
-    const ax = anchorX ?? Math.max(0, headerWidth + x(cursor()) - scroller.scrollLeft);
-    const t = (scroller.scrollLeft + ax - headerWidth) / zoom();
+    const ax = anchorX ?? Math.max(0, x(cursor()) - scroller.scrollLeft);
+    const t = (scroller.scrollLeft + ax) / zoom();
     setZoom(z);
-    scroller.scrollLeft = Math.max(0, t * z + headerWidth - ax);
+    scroller.scrollLeft = Math.max(0, t * z - ax);
   }
-  const fit = () => scroller && setZoom(Math.max(minZoom, Math.min(maxZoom, (scroller.clientWidth - headerWidth - 40) / Math.max(1, end()))));
+  const fit = () => scroller && setZoom(Math.max(minZoom, Math.min(maxZoom, (scroller.clientWidth - 40) / Math.max(1, end()))));
   onMount(() => {
     const observer = new ResizeObserver(() => scroller && setViewWidth(scroller.clientWidth));
     if (scroller) observer.observe(scroller);
@@ -429,6 +432,7 @@ export default function TimelineEditor(props: TimelineProps) {
     const action = soundKeymap.find(e);
     if (!action || !actions[action]) return;
     e.preventDefault();
+    editor?.focus({ preventScroll: true });
     actions[action]();
   }
 
@@ -446,11 +450,19 @@ export default function TimelineEditor(props: TimelineProps) {
     return { list, minor: every * unit / (beats ? 4 : 5) };
   });
 
-  const regionsOn = (trackId: number) => shown().filter((r) => r.trackId === trackId);
+  // Lanes list region ids, so an element stays while its region is dragged or edited.
+  const shownById = createMemo(() => new Map(shown().map((r) => [r.id, r])));
+  const laneIds = createMemo(() => {
+    const lanes = new Map<number, number[]>();
+    for (const r of shown()) lanes.set(r.trackId, [...(lanes.get(r.trackId) ?? []), r.id]);
+    return lanes;
+  });
+  const noIds: number[] = [];
+  const regionsOn = (trackId: number) => laneIds().get(trackId) ?? noIds;
   const activeTrackRow = () => tracks().find((t) => t.id === activeTrack()) ?? null;
 
   return (
-    <div class="sound-editor" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div ref={editor} class="sound-editor" tabIndex={-1} onKeyDown={onKeyDown}>
       <div class="sound-options sound-transport">
         <button class="icon-button" title="Back to start (Home)" aria-label="Back to start" onClick={() => { setCursor(0); player.stop(0); if (playing()) void play(0); }}><Icon name="back" /></button>
         <button class="mw-button primary mw-box sound-play" title="Play or pause (Space)" onClick={toggle}>
@@ -483,41 +495,45 @@ export default function TimelineEditor(props: TimelineProps) {
         <PaneButton panes={panes} pane="panels" icon="design-effects" label="Panels" side="right" />
       </div>
       <div class="sound-body">
-        <div class="sound-main">
-          <div class="sound-scroll mw-scroll-fade" ref={scroller} onScroll={() => (follow = false)}
+        <div class="sound-main" style={{ "--header": `${headerWidth}px`, "--track": `${trackHeight}px` }}>
+          <div class="sound-heads">
+            <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button></div>
+            <div class="sound-head-list" ref={heads} onWheel={(e) => { if (scroller && !e.ctrlKey && !e.metaKey) scroller.scrollTop += e.deltaY; }}>
+              <For each={tracks()}>{(track) =>
+                <TrackHead track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
+                  onSelect={() => { setActiveTrack(track.id); setTab("track"); }} />
+              }</For>
+              <div class="sound-new-track-head" />
+            </div>
+          </div>
+          <div class="sound-scroll mw-scroll-fade" ref={scroller} onScroll={() => { follow = false; if (heads && scroller) heads.scrollTop = scroller.scrollTop; }}
             onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom() * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - scroller!.getBoundingClientRect().left); } }}>
-            <div class="sound-grid-area" style={{ width: `${headerWidth + x(length())}px`, "--header": `${headerWidth}px`, "--track": `${trackHeight}px` }}>
-              <div class="sound-ruler-row">
-                <div class="sound-corner"><button class="mw-button mw-box" disabled={!canEdit()} onClick={() => void sound.addTrack(id).then(setActiveTrack).catch(fail)}><Icon name="add" size={15} />Track</button></div>
-                <div class="sound-ruler" onPointerDown={(e) => timeDown(e)} style={{ "--minor": `${x(ticks().minor)}px` }}>
-                  <For each={ticks().list}>{(tick) => <span class="sound-tick" style={{ left: `${x(tick.t)}px` }}>{tick.label}</span>}</For>
-                  <Show when={range()}>{(r) => <div class="sound-ruler-range" classList={{ loop: loop() }} style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
-                  <div class="sound-ruler-cursor" style={{ left: `${x(cursor())}px` }} />
-                </div>
+            <div class="sound-grid-area" style={{ width: `${x(length())}px` }}>
+              <div class="sound-ruler" onPointerDown={(e) => timeDown(e)} style={{ "--minor": `${x(ticks().minor)}px` }}>
+                <For each={ticks().list}>{(tick) => <span class="sound-tick" style={{ left: `${x(tick.t)}px` }}>{tick.label}</span>}</For>
+                <Show when={range()}>{(r) => <div class="sound-ruler-range" classList={{ loop: loop() }} style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
+                <div class="sound-ruler-cursor" style={{ left: `${x(cursor())}px` }} />
               </div>
               <For each={tracks()}>{(track) =>
-                <TrackRow track={track} active={activeTrack() === track.id} canEdit={canEdit()} sound={sound} onError={fail}
-                  onSelect={() => { setActiveTrack(track.id); setTab("track"); }}>
-                  <div class="sound-lane" classList={{ drop: dropAt()?.track === track.id }}
-                    onPointerDown={(e) => timeDown(e, track.id)} onDragOver={(e) => laneDragOver(e, track.id)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, track.id)}>
-                    <For each={regionsOn(track.id)}>{(r) => {
-                      const clip = () => clipById().get(r.clipId);
-                      return <RegionBox region={r} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
-                        peaks={(peakVersion(), peaks.get(r.clipId))} failed={buffers[r.clipId] === "error"} selected={selected().includes(r.id) || r.id < 0}
-                        ghost={r.id < 0} muted={track.mute} onPointerDown={(e) => regionDown(e, r)}
-                        onDblClick={() => { setCursor(r.start); setRange({ from: r.start, to: regionEnd(r) }); }} />;
-                    }}</For>
-                    <Show when={dropAt()?.track === track.id}><div class="sound-drop-mark" style={{ left: `${x(dropAt()!.time)}px` }} /></Show>
-                  </div>
-                </TrackRow>
+                <div class="sound-track sound-lane" classList={{ drop: dropAt()?.track === track.id, muted: track.mute }} style={{ "--color": track.color }}
+                  onPointerDown={(e) => timeDown(e, track.id)} onDragOver={(e) => laneDragOver(e, track.id)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, track.id)}>
+                  <For each={regionsOn(track.id)}>{(regionId) => <Show when={shownById().get(regionId)}>{(r) => {
+                    const clip = () => clipById().get(r().clipId);
+                    return <RegionBox region={r()} zoom={zoom()} color={track.color} mono={track.mono} name={clip()?.name ?? "Missing sound"}
+                      peaks={(peakVersion(), peaks.get(r().clipId))} failed={buffers[r().clipId] === "error"} selected={selected().includes(regionId) || regionId < 0}
+                      ghost={regionId < 0} muted={track.mute} onPointerDown={(e) => { const found = regions().find((g) => g.id === regionId); if (found) regionDown(e, found); }}
+                      onDblClick={() => { setCursor(r().start); setRange({ from: r().start, to: regionEnd(r()) }); }} />;
+                  }}</Show>}</For>
+                  <Show when={dropAt()?.track === track.id}><div class="sound-drop-mark" style={{ left: `${x(dropAt()!.time)}px` }} /></Show>
+                </div>
               }</For>
               <div class="sound-new-track" classList={{ drop: !!dropAt() && dropAt()!.track === null }}
                 onDragOver={(e) => laneDragOver(e, null)} onDragLeave={() => setDropAt(null)} onDrop={(e) => laneDrop(e, null)}>
                 <span>{tracks().length ? "Drop a sound here for a new track" : "Drop a sound here to start"}</span>
               </div>
               <div class="sound-overlay" aria-hidden="true">
-                <Show when={range()}>{(r) => <div class="sound-range-shade" style={{ left: `${headerWidth + x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
-                <div class="sound-cursor" classList={{ playing: playing() }} style={{ left: `${headerWidth + x(cursor())}px` }} />
+                <Show when={range()}>{(r) => <div class="sound-range-shade" style={{ left: `${x(r().from)}px`, width: `${x(r().to - r().from)}px` }} />}</Show>
+                <div class="sound-cursor" classList={{ playing: playing() }} style={{ left: `${x(cursor())}px` }} />
               </div>
             </div>
           </div>
@@ -534,13 +550,12 @@ export default function TimelineEditor(props: TimelineProps) {
   );
 }
 
-function TrackRow(props: { track: Track; active: boolean; canEdit: boolean; sound: Sound; onSelect(): void; onError(e: unknown): void; children: unknown }) {
+function TrackHead(props: { track: Track; active: boolean; canEdit: boolean; sound: Sound; onSelect(): void; onError(e: unknown): void }) {
   const t = () => props.track;
   const set = (values: Partial<Track>, label: string) => void props.sound.setTrack(t().id, values, label).catch(props.onError);
   const [name, setName] = createSignal(false);
   return (
-    <div class="sound-track" classList={{ active: props.active, muted: t().mute }} style={{ "--color": t().color }}>
-      <div class="sound-track-head" onPointerDown={props.onSelect}>
+    <div class="sound-track-head" classList={{ active: props.active }} style={{ "--color": t().color }} onPointerDown={props.onSelect}>
         <span class="sound-track-color" />
         <Show when={name()} fallback={<strong class="sound-track-name" onDblClick={() => props.canEdit && setName(true)} title="Double-click to rename">{t().name}</strong>}>
           <input class="code-rename" value={t().name} aria-label="Track name" ref={(el) => requestAnimationFrame(() => el.select())}
@@ -557,16 +572,16 @@ function TrackRow(props: { track: Track; active: boolean; canEdit: boolean; soun
         <label class="sound-mini" title="Track volume">
           <Icon name="volume" size={13} />
           <input type="range" min="0" max="2" step="0.01" value={t().gain} disabled={!props.canEdit} aria-label="Track volume"
+            onInput={(e) => props.sound.previewTrack(t().id, { gain: e.currentTarget.valueAsNumber })}
             onChange={(e) => set({ gain: e.currentTarget.valueAsNumber }, "Track volume")} />
         </label>
         <label class="sound-mini" title="Pan">
           <small>L</small>
           <input type="range" min="-1" max="1" step="0.02" value={t().pan} disabled={!props.canEdit} aria-label="Pan"
+            onInput={(e) => props.sound.previewTrack(t().id, { pan: e.currentTarget.valueAsNumber })}
             onChange={(e) => set({ pan: e.currentTarget.valueAsNumber }, "Pan")} onDblClick={() => set({ pan: 0 }, "Pan")} />
           <small>R</small>
         </label>
-      </div>
-      {props.children as never}
     </div>
   );
 }
@@ -584,9 +599,7 @@ function RegionBox(props: {
     width();
     const { offset, length, rate, gain } = r();
     if (!p) return;
-    const duration = (p.min[0]!.length * p.block) / p.rate;
-    const from = reversed() ? duration - offset - length * rate : offset;
-    drawPeaks(canvas, p, from, from + length * rate, getComputedStyle(canvas).color, gain, props.mono || r().effects.some((e) => e.on && e.type === "mono"));
+    drawPeaks(canvas, p, offset, offset + length * rate, getComputedStyle(canvas).color, gain, props.mono || r().effects.some((e) => e.on && e.type === "mono"));
     if (reversed()) canvas.style.transform = "scaleX(-1)"; else canvas.style.transform = "";
   });
   const fadePath = (w: number, h: number) => {
