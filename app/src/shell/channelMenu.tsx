@@ -15,7 +15,7 @@ import { Icon, type IconName } from "../theme/icons";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { closeContextMenu } from "../ui/contextMenu";
 import { saveBlob } from "../ui/download";
-import { isStarred, isUnread, markRead, toggleStar } from "../core/sidebar";
+import { homeChoice, isStarred, isUnread, markRead, setHomeChoice, toggleStar } from "../core/sidebar";
 import { setSidePanel } from "../core/ui";
 import type { MenuEntry } from "../ui/contextMenu";
 import { playSound } from "../theme/sounds";
@@ -43,6 +43,17 @@ function folderEntry(workspaceId: string, channel: Channel): MenuEntry[] {
     : desktop?.mirror && sync?.openFolder && diskLayoutFor(channel.type) ? () => sync.openFolder!(channel.id)
       : null;
   return open ? [{ label: "Open in file browser", icon: "folder", action: open }] : [];
+}
+
+// Pinning to and hiding from the new tab, in the channel's menu and on its new tab cards.
+export function homeEntries(workspaceId: string, channelId: number): MenuEntry[] {
+  const choice = homeChoice(workspaceId, channelId);
+  return [
+    { label: choice === "pinned" ? "Unpin from new tab" : "Pin to new tab", icon: choice === "pinned" ? "unpin" : "pin",
+      action: () => setHomeChoice(workspaceId, channelId, "pinned") },
+    ...choice === "pinned" ? [] : [{ label: choice === "hidden" ? "Show on new tab" : "Hide from new tab", icon: choice === "hidden" ? "visible" : "hidden",
+      action: () => setHomeChoice(workspaceId, channelId, "hidden") } as MenuEntry],
+  ];
 }
 
 // Right-click menu of a channel in the channel bar.
@@ -87,6 +98,7 @@ export function channelMenu(workspaceId: string, channel: Channel, renaming = fa
     "separator",
     { label: starred ? "Unstar" : "Star", icon: "star", action: () => toggleStar(workspaceId, channel.id) },
     { label: "Mark as read", icon: "check", disabled: !isUnread(workspaceId, channel.id), action: () => markRead(workspaceId, channel.id) },
+    ...homeEntries(workspaceId, channel.id),
     "separator",
     { label: "Copy link", icon: "link", action: () => copyLink(linkUrl({ workspaceId, channelId: channel.id })) },
     { label: "Copy name", icon: "copy", action: () => void copyText(path) },

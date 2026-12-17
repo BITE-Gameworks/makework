@@ -75,6 +75,20 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
   };
   const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
+  // A session's stream of server messages, so agents refetch tools when a Coder starts, stops or changes permissions.
+  function openStream(session, response) {
+    session.stream?.end();
+    response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    response.write(": open\n\n");
+    session.stream = response;
+    response.on("close", () => { if (session.stream === response) session.stream = null; });
+  }
+  function toolsChanged(workspaceId) {
+    const message = JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    for (const session of sessions.values())
+      if (session.workspaceId === workspaceId) session.stream?.write(`event: message\ndata: ${message}\n\n`);
+  }
+
   async function readBody(request) {
     let size = 0;
     const chunks = [];
@@ -101,9 +115,11 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     const now = Date.now();
     if (sessionId && (!session || session.workspaceId !== workspaceId || now - session.at > sessionIdleMs)) return send(response, 404);
     if (request.method === "DELETE" && session) {
+      session.stream?.end();
       sessions.delete(sessionId);
       return send(response, 204);
     }
+    if (request.method === "GET" && session) return openStream(session, response);
     if (request.method !== "POST") return send(response, 405);
     if (session) session.at = now;
     let message;
@@ -142,7 +158,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       const asked = params?.protocolVersion;
       return ok({
         protocolVersion: protocolVersions.includes(asked) ? asked : protocolVersions[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: true } },
         serverInfo: { name: serverName, version },
         instructions: coders.length ? entry.instructions + "\nHosted Coders:\n" + roster() : entry?.instructions ?? "The workspace's coding agent bot isn't running in MakeWork right now.",
       });
@@ -218,20 +234,26 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         await start();
         served.set(workspaceId, { target, coders, instructions: String(instructions ?? "") });
         await writeConfig(folder, workspaceId, await tokenFor(workspaceId));
+        toolsChanged(workspaceId);
       });
     },
     stop(target, workspaceId, folder) {
       return enqueue(async () => {
         if (served.get(workspaceId)?.target !== target) return;
         served.delete(workspaceId);
+        toolsChanged(workspaceId);
         await removeConfig(folder);
       });
     },
     // A page gone (closed, reloaded): its workspaces aren't served until its bots start again.
     dropTarget(target) {
-      for (const [workspaceId, entry] of served) if (entry.target === target) served.delete(workspaceId);
+      for (const [workspaceId, entry] of served) if (entry.target === target) {
+        served.delete(workspaceId);
+        toolsChanged(workspaceId);
+      }
     },
     close() {
+      for (const session of sessions.values()) session.stream?.end();
       sessions.clear();
       server?.close();
       server = null;

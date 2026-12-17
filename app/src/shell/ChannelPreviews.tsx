@@ -12,7 +12,7 @@ import { Icon } from "../theme/icons";
 import Markdown from "../markdown/Markdown";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
-import type { HomeCard } from "./HomeCards";
+import { HomeCardActions, type HomeCard } from "./HomeCards";
 
 interface Group {
   id: number;
@@ -47,6 +47,7 @@ export function previewCards(source: ReturnType<typeof previewSources>[number]) 
   const { workspaceId, provider, groups } = source;
   return mapArray(() => groups.value.filter((g) => g.items.length), (group): HomeCard => ({
     get label() { return group.label; },
+    channel: { workspaceId, id: group.id },
     render: () => <Preview group={group} workspaceId={workspaceId} icon={provider.icon} label={provider.label} refresh={groups.refresh} />,
   }));
 }
@@ -59,15 +60,18 @@ function Preview(props: { group: Group; workspaceId: string; icon: string; label
   return <div class="view home-previews">
     <header class="view-header">
       <h2 class="view-title"><Icon name={props.icon} />{props.label} · {group.items.length}</h2>
-      <button class="icon-button" title="Refresh" aria-label="Refresh" onClick={props.refresh}><Icon name="refresh" /></button>
+      <div class="home-card-actions">
+        <button class="icon-button" title="Refresh" aria-label="Refresh" onClick={props.refresh}><Icon name="refresh" size={14} /></button>
+        <HomeCardActions workspaceId={props.workspaceId} channelId={group.id} />
+        <button class="icon-button" onClick={() => open()} title="Open channel" aria-label={"Open " + group.label}>
+          <Icon name="open-external" size={14} />
+        </button>
+      </div>
     </header>
     <div class="home-source">
       <Disclosure open={expanded()} onToggle={() => setExpanded(!expanded())}>
         <strong>{group.label}</strong><small class="muted">{workspaces.byId[props.workspaceId]?.info.name}</small>
       </Disclosure>
-      <button class="icon-button" onClick={() => open()} title="Open channel" aria-label={"Open " + group.label}>
-        <Icon name="open-external" size={14} />
-      </button>
     </div>
     <div class="home-feed mw-scroll-fade" classList={{ folded: !expanded() }} inert={!expanded()}>
       <For each={group.items.slice(0, limit())}>{(item) => {

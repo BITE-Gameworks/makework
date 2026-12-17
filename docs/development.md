@@ -123,12 +123,23 @@ npm run bump_version -- major    # 1.2.8 -> 2.0.0
 
 To release, push a tag with the current version (`git tag v1.2.7 && git push origin v1.2.7`).
 `.github/workflows/release.yml` builds every package on GitHub's Linux, Windows and macOS runners (macOS for Intel and
-Apple Silicon) and the APK, and puts them in a draft release with the node (`makework-node-linux-x64.tar.gz`,
-`makework-node-linux-arm64.tar.gz` and `makework-node.tar.gz` for other systems), the AI Node
-(`makework-ai-linux-x64.tar.gz` and so on, `docs/ai.md`), the servers
-(`makework-user-server.tar.gz`, `makework-turn-server.tar.gz`, without MakeWork's own settings, with their `setup.mjs`)
-and `latest.json`.
-Started by hand from the Actions tab, it keeps the files as the run's artifacts. The desktop builds take Google's
+Apple Silicon) and the APK, and puts them in a draft release with `latest.json`.
+
+The node, the AI Node and the servers are released on their own, only when they changed (decision 0088).
+`npm run release_parts` in `app/` lists which changed since their last release. Each has a tag and workflow:
+
+| Part | Tag | Version | Files |
+| --- | --- | --- | --- |
+| Node | `node-v1.2.7` | the app version of the tagged commit | `makework-node-linux-x64.tar.gz`, `-linux-arm64.tar.gz`, `makework-node.tar.gz` for other systems |
+| AI Node | `ai-node-v1.2.7` | the app version of the tagged commit | `makework-ai-linux-x64.tar.gz` and so on (`docs/ai.md`) |
+| User server | `user-server-v1.5.0` | `serverVersion` in `user-server/worker.js` | `makework-user-server.tar.gz` |
+| TURN server | `turn-server-v1.2.7` | the app version of the tagged commit | `makework-turn-server.tar.gz` |
+
+`node-release.yml`, `ai-node-release.yml` and `server-release.yml` refuse a tag that doesn't match, and put the files
+in a draft release that is never marked as the latest (the app's is). The servers come without MakeWork's own
+settings, with their `setup.mjs`. The homepage's download page links each part to its newest published release and
+lists the older ones (`update_live_version` in the hosting repository).
+Started by hand from the Actions tab, a release workflow keeps the files as the run's artifacts. The desktop builds take Google's
 desktop OAuth client secret from the repository secret `GOOGLE_DESKTOP_CLIENT_SECRET` (locally:
 `VITE_GOOGLE_DESKTOP_CLIENT_SECRET` in `app/.env.local`); without it they offer no Google sign-in. Desktop apps read `latest.json` at
 start and every 6 hours and offer an update when it names a newer version, so publish it after the packages.

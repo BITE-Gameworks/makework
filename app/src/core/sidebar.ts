@@ -8,9 +8,12 @@ type PerServer = Record<string, number[]>;
 
 const starredKey = "mw.sidebar.starred";
 const collapsedKey = "mw.sidebar.collapsed";
+const homeKey = "mw.newtab.channels";
 
 const [starred, setStarred] = createSignal<PerServer>(readJson(starredKey, {}));
 const [collapsed, setCollapsed] = createSignal<PerServer>(readJson(collapsedKey, {}));
+// Channels pinned to or hidden from the new tab.
+const [home, setHome] = createSignal<{ pinned: PerServer; hidden: PerServer }>(readJson(homeKey, { pinned: {}, hidden: {} }));
 const [unread, setUnread] = createSignal<PerServer>({});
 // Unread mentions of the signed-in user, per workspace and channel.
 const [mentions, setMentions] = createSignal<Record<string, Record<number, number>>>({});
@@ -26,6 +29,23 @@ export function isStarred(workspaceId: string, channelId: number): boolean {
 export function toggleStar(workspaceId: string, channelId: number): void {
   setStarred((all) => ({ ...all, [workspaceId]: toggle(all[workspaceId] ?? [], channelId) }));
   writeJson(starredKey, starred());
+}
+
+export function homeChoice(workspaceId: string, channelId: number): "pinned" | "hidden" | null {
+  const { pinned, hidden } = home();
+  return pinned[workspaceId]?.includes(channelId) ? "pinned" : hidden[workspaceId]?.includes(channelId) ? "hidden" : null;
+}
+
+// Pinning a hidden channel unhides it, and the other way round; choosing the current one clears it.
+export function setHomeChoice(workspaceId: string, channelId: number, choice: "pinned" | "hidden"): void {
+  const current = homeChoice(workspaceId, channelId);
+  setHome((all) => {
+    const without = (list: PerServer) => ({ ...list, [workspaceId]: (list[workspaceId] ?? []).filter((id) => id !== channelId) });
+    const next = { pinned: without(all.pinned), hidden: without(all.hidden) };
+    if (current !== choice) next[choice][workspaceId].push(channelId);
+    return next;
+  });
+  writeJson(homeKey, home());
 }
 
 export function isCollapsed(workspaceId: string, categoryId: number): boolean {

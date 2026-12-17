@@ -26,6 +26,7 @@
     "pack:node": "node scripts/pack-node.mjs",
     "preview": "vite preview",
     "lint": "node scripts/lint.mjs",
+    "release_parts": "node scripts/release-parts.mjs",
     "bump_version": "node scripts/bump_version.mjs",
     "show-version": "node -p \"require('./package.json').version\"",
     "pack-servers": "node scripts/pack-servers.mjs",

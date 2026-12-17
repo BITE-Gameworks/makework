@@ -122,7 +122,7 @@ export interface DesktopBridge {
   // Closing to the tray, starting with the computer (installed builds only: `startupAvailable`) and the graphics card.
   background?: {
     get(): Promise<BackgroundSettings>;
-    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics" | "seeThrough">>): Promise<BackgroundSettings>;
+    set(changes: Partial<Pick<BackgroundSettings, "closeToTray" | "launchAtStartup" | "gpu" | "aiGraphics" | "seeThrough" | "displayServer">>): Promise<BackgroundSettings>;
   };
   // Whether the computer runs on battery, from the system's power source (core/power.ts). `noteBattery`: the page saw
   // a battery (below full charge), for the "auto" graphics choice. Undefined in older desktop builds.
@@ -503,7 +503,13 @@ export interface BackgroundSettings {
   seeThrough?: boolean;
   seeThroughAvailable?: boolean;
   seeThroughRestart?: boolean;
+  // Wayland or XWayland on Linux; available only in a Wayland session with XWayland. Missing in older desktop builds.
+  displayServer?: DisplayServerChoice;
+  displayServerAvailable?: boolean;
+  displayServerRestart?: boolean;
 }
+
+export type DisplayServerChoice = "auto" | "wayland" | "x11";
 
 export type AiGraphicsChoice = "auto" | "normal" | "none";
 

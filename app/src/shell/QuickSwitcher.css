@@ -188,3 +188,4 @@
   background: var(--mw-darker);
   overflow-wrap: anywhere;
 }
+.home-card-actions { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; flex: none; }

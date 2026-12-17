@@ -433,6 +433,12 @@ Go to, assignments and mentions appear in a grid. Each channel with matching
 items gets its own card. Folding its list preserves the card's footprint. Narrow
 screens show a swipeable row with a tab for each card.
 
+Not every channel gets a card. Pinned channels come first, then the open workspace's. Hidden channels are left out,
+and so are channels whose content didn't change in the past week (`core/channelActivity.ts`, from the signed log;
+workspaces without a log on the device show all). Other workspaces only show when they were ready as the tab opened,
+so cards don't appear while someone reads. Pin and hide from a card's menu or the channel's right-click menu (kept
+on the device, `core/sidebar.ts`); Show all in Go to lists the rest.
+
 `ClientPlugin.preview` is keyed by channel type. Each provider supplies a label,
 icon and an `items` function receiving an `OverviewContext` and returning a
 promise of `PreviewItem[]` in display order. Use `context.rows` for grouped reads.

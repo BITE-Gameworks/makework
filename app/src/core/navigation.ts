@@ -43,6 +43,8 @@ const [recent, setRecent] = createSignal<Location[]>(readJson<Location[]>(recent
 const [closedTabs, setClosedTabs] = createSignal<Location[]>([]);
 // Where the member went last, the current place left out (the quick switcher lists them).
 export const recentPlaces = () => recent().filter((l) => l.workspaceId !== current()?.workspaceId || l.channelId !== current()?.channelId);
+// The workspace the member is in, or was in last (a new tab has no place of its own).
+export const lastWorkspaceId = () => current()?.workspaceId ?? recent()[0]?.workspaceId;
 export const closedTabCount = () => closedTabs().length;
 
 export { tabs, activeTabId };

@@ -1,10 +1,13 @@
 // Packs the user server and TURN server for people to run on their own Cloudflare account, into
-// dist-servers/makework-user-server.tar.gz and makework-turn-server.tar.gz (release.yml). The configs in the repo are
+// dist-servers/makework-user-server.tar.gz and makework-turn-server.tar.gz (server-release.yml). Each is released on
+// its own: `--only user-server` or `--only turn-server` packs one, and `--version` names its version (the app's when
+// left out). The user server's is the one its worker reports; the TURN server has none of its own and takes the app's. The configs in the repo are
 // MakeWork's own deployment, so what is ours comes out, and packing fails if any of it would stay. In the READMEs,
 // everything from "## With the source" on stays behind. Each gets the guided setup (scripts/server-setup.mjs) as
 // setup.mjs, and a package.json naming the server and pinning wrangler.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { isMain } from "./isMain.mjs";
 
 // The wrangler a download's setup.mjs installs and runs.
@@ -55,7 +58,19 @@ const repo = new URL("../../", import.meta.url);
 const app = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const output = new URL("../dist-servers/", import.meta.url);
 
-function pack(folder, name, extras) {
+const parts = {
+  "user-server": { folder: "user-server", name: "makework-user-server", extras: ["migrations"] },
+  "turn-server": { folder: "turn-worker", name: "makework-turn-server", extras: [] },
+};
+
+// The user server reports its version to the app, so a release of it must carry the same number.
+function checkUserServerVersion(version) {
+  const worker = readFileSync(new URL("user-server/worker.js", repo), "utf8");
+  const reported = /^const serverVersion = "([^"]+)";$/m.exec(worker)?.[1];
+  if (reported !== version) throw new Error(`user-server/worker.js reports ${reported}, but this release is ${version}.`);
+}
+
+function pack(folder, name, extras, version) {
   const stage = new URL(`${name}/`, output);
   mkdirSync(stage, { recursive: true });
   const source = new URL(`${folder}/`, repo);
@@ -64,13 +79,20 @@ function pack(folder, name, extras) {
   writeFileSync(new URL("wrangler.toml", stage), publicConfig(readFileSync(new URL("wrangler.toml", source), "utf8")));
   writeFileSync(new URL("README.md", stage), publicReadme(readFileSync(new URL("README.md", source), "utf8")));
   cpSync(new URL("server-setup.mjs", import.meta.url), new URL("setup.mjs", stage));
-  writeFileSync(new URL("package.json", stage), `${JSON.stringify(serverPackage(name, app.version), null, 2)}\n`);
+  writeFileSync(new URL("package.json", stage), `${JSON.stringify(serverPackage(name, version), null, 2)}\n`);
   execFileSync("tar", ["-czf", `${name}.tar.gz`, name], { cwd: output });
   console.log(`dist-servers/${name}.tar.gz`);
 }
 
 if (isMain(import.meta.url)) {
+  const { values: args } = parseArgs({ options: { only: { type: "string" }, version: { type: "string" } } });
+  if (args.only && !parts[args.only]) throw new Error(`--only takes ${Object.keys(parts).join(" or ")}.`);
+  const version = args.version ?? app.version;
   rmSync(output, { recursive: true, force: true });
-  pack("user-server", "makework-user-server", ["migrations"]);
-  pack("turn-worker", "makework-turn-server", []);
+  for (const [id, part] of Object.entries(parts)) {
+    if (args.only && args.only !== id) continue;
+    if (id === "user-server" && args.version) checkUserServerVersion(version);
+    if (id === "turn-server" && version !== app.version) throw new Error(`Tag the commit whose app version is ${version}.`);
+    pack(part.folder, part.name, part.extras, version);
+  }
 }
