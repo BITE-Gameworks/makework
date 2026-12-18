@@ -2126,13 +2126,15 @@ button:disabled {
   margin: calc(var(--mw-margin) / 2) 0;
 }
 
-/* The name with its kind (and address) under it. */
+/* The name with its kind (and address) under it. Names from a computer's hostname can be long with nothing to break
+   at, so they wrap anywhere. */
 .ai-source-title {
   display: flex;
   flex-direction: column;
   gap: 2px;
   flex: 1 1 14em;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ai-source-name {
@@ -2143,9 +2145,10 @@ button:disabled {
   flex: 1 1 18em;
 }
 
-/* Check and Remove at the card's right end. */
+/* Check and Remove at the card's right end, kept whole. */
 .ai-source-buttons {
   display: flex;
+  flex: none;
   gap: calc(var(--mw-margin) / 2);
   margin-left: auto;
 }
@@ -2247,9 +2250,13 @@ button:disabled {
   align-items: center;
 }
 
+/* Node names can be a computer's long hostname with nothing to break at: they wrap in their column rather than run
+   under the control beside them. */
 .ai-role-label {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ai-role-label .hint {

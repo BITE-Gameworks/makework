@@ -1,0 +1,23 @@
+# The AI Node on a server (README.md, "On a server with Docker"). Models run in containers it starts beside this one,
+# each given the graphics cards its build reaches.
+services:
+  makework-ai:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: makework-ai
+    restart: unless-stopped
+    # Host networking: the model containers listen on this computer's 127.0.0.1, and other computers find the AI Node
+    # by multicast.
+    network_mode: host
+    environment:
+      MAKEWORK_AI_DATA: ${MAKEWORK_AI_DATA:-/srv/makework-ai}
+    volumes:
+      # The same path inside and out: the engine mounts its models folder into the model containers by this path.
+      - ${MAKEWORK_AI_DATA:-/srv/makework-ai}:${MAKEWORK_AI_DATA:-/srv/makework-ai}
+      # Rootless Podman: DOCKER_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    security_opt:
+      - label=disable
+    # It stops the model containers before it goes.
+    stop_grace_period: 30s

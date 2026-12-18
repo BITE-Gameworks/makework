@@ -6,6 +6,8 @@ import { join } from "node:path";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
 import type { LlamaInstall } from "./llama";
+import type { SplitMode } from "./placement";
+import type { RuntimeKind } from "./runtime";
 import type { SdInstall } from "./sdcpp";
 
 // The port the app looks for an AI Node at on its own computer.
@@ -27,7 +29,12 @@ export interface InstalledModel {
   license: string | null;
   // Started with the AI Node.
   autostart: boolean;
+  // How it spreads over several graphics cards; missing: "layer".
+  splitMode?: SplitMode;
 }
+
+// A container image the AI Node runs (docs/ai.md, Docker), with the build it holds and the kind of cards it reaches.
+export interface DockerImage { image: string; build: string; backend: string }
 
 // An image model (docs/ai.md, Image models): a checkpoint, or a LoRA that goes with checkpoints of its family.
 export interface ImageModel {
@@ -72,6 +79,10 @@ export interface AiNodeConfig {
   idleMinutes?: number;
   llama?: LlamaInstall;
   sdcpp?: SdInstall;
+  // Models run in Docker containers, from these images; missing: as programs on this computer.
+  runtime?: RuntimeKind;
+  llamaImage?: DockerImage;
+  sdImage?: DockerImage;
   models: InstalledModel[];
   images: ImageModel[];
 }
@@ -105,6 +116,9 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     ...(stored.idleMinutes !== undefined ? { idleMinutes: stored.idleMinutes } : {}),
     ...(stored.llama ? { llama: stored.llama } : {}),
     ...(stored.sdcpp ? { sdcpp: stored.sdcpp } : {}),
+    ...(stored.runtime === "docker" ? { runtime: stored.runtime } : {}),
+    ...(stored.llamaImage ? { llamaImage: stored.llamaImage } : {}),
+    ...(stored.sdImage ? { sdImage: stored.sdImage } : {}),
     models: stored.models ?? [],
     images: stored.images ?? [],
   };

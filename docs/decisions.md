@@ -911,3 +911,17 @@ submodule's folder as it is, so nothing in it can be lost. The app now runs them
 other way, updating each submodule to the recorded commit on every pull or switch, could move a submodule off commits
 of its own that are on no branch, and checking that first would mean refusing in exactly the case this fixes. A
 submodule stays where it is until someone commits its new commit in the repository or moves it in the submodule.
+
+## 0090 The AI Node can run its models in Docker, from the projects' own images
+
+On servers with several graphics cards models used one card, or cards of one maker, and AMD cards on Linux had only
+Vulkan, since llama.cpp makes no ROCm release to download. llama.cpp and stable-diffusion.cpp publish container images
+for CUDA, ROCm and Vulkan, so the AI Node can start a model in the image for the cards, with them as devices, and stay
+the layer that pairs, routes and manages. Building llama.cpp on the server for its exact cards would match them more
+closely, but takes a compiler, the CUDA or ROCm toolkit and many minutes per update, on machines that are often only
+meant to run models; the projects' images are tested builds, and switching or updating one is a pull. Running models as
+programs stays the default, for desktops and for Windows and macOS. vLLM and other Python servers could come later as
+images of their own beside these.
+
+Whatever runs them, one model spreads over every card its build reaches, by what each has free, as that is what several
+cards are for. A mix of makers takes Vulkan, the one build that reaches them all, over CUDA or ROCm on some of them.

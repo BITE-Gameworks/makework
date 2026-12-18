@@ -22,7 +22,7 @@ describe("AI Node server", () => {
     servers.push(upstream);
     const upstreamPort = Number(new URL(await listen(upstream)).port);
     const config = { name: "Box", pairCode: "ABCD2345", devices: [] } as unknown as AiNodeConfig;
-    const run = { port: upstreamPort, url: `http://127.0.0.1:${upstreamPort}`, settings: { id: "small" } };
+    const run = { host: "127.0.0.1", port: upstreamPort, url: `http://127.0.0.1:${upstreamPort}`, settings: { id: "small" } };
     const service = {
       version: "1", settings: () => config,
       change: async (edit: (c: AiNodeConfig) => void) => edit(config),

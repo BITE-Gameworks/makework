@@ -253,7 +253,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       }) : runs.length === 1 ? runs[0] : null;
       if (!run) throw new HttpError(404, model ? `There is no model ${model} on this AI Node.` : "Name a model.");
       service.used(run.settings.id);
-      forward("127.0.0.1", run.port, path, "POST", body, response, stopWhenGone);
+      forward(run.host, run.port, path, "POST", body, response, stopWhenGone);
       return;
     }
 
@@ -333,7 +333,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (path === "/api/status" && method === "GET") return send(response, 200, { ...service.status(), others: await otherModels() });
     if (path === "/api/hardware" && method === "POST") return send(response, 200, await service.refreshHardware());
     if (path === "/api/models/stop-all" && method === "POST") {
-      service.stopAll();
+      await service.stopAll();
       return send(response, 200, {});
     }
     if (path === "/api/llama/remove" && method === "POST") {
@@ -380,6 +380,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
         if (typeof body.name === "string" && body.name.trim()) c.name = body.name.trim().slice(0, 80);
       });
       if (typeof body.civitaiKey === "string") await service.setCivitaiKey(body.civitaiKey);
+      if (body.runtime === "docker" || body.runtime === "local") await service.setRuntime(body.runtime);
       const memory = (value: unknown) => (value === null ? null : typeof value === "number" && Number.isFinite(value) ? value : undefined);
       await service.setMemory({ graphicsBudget: memory(body.graphicsBudget), idleMinutes: memory(body.idleMinutes) });
       return send(response, 200, {});
@@ -412,13 +413,14 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (model) {
       const id = decodeURIComponent(model[1]);
       if (model[2] === "start" && method === "POST") await service.start(id);
-      else if (model[2] === "stop" && method === "POST") service.stop(id);
+      else if (model[2] === "stop" && method === "POST") await service.stop(id);
       else if (!model[2] && method === "DELETE") await service.remove(id);
       else if (!model[2] && method === "POST") {
         const body = await json(request);
         await service.update(id, {
           ...(typeof body.context === "number" ? { context: body.context } : {}),
           ...(typeof body.autostart === "boolean" ? { autostart: body.autostart } : {}),
+          ...(body.splitMode === "layer" || body.splitMode === "row" ? { splitMode: body.splitMode } : {}),
         });
       } else throw new HttpError(405, "Not allowed.");
       return send(response, 200, {});

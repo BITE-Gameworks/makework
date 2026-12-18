@@ -1,0 +1,11 @@
+# With NVIDIA cards: lets the AI Node see them (nvidia-smi) to pick the CUDA image and share models out by free memory.
+# Needs the NVIDIA Container Toolkit. In this folder: docker compose -f compose.yml -f compose.nvidia.yml up -d --build
+services:
+  makework-ai:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]

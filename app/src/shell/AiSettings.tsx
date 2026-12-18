@@ -288,8 +288,13 @@ function AddAiNode(props: { onAdded: () => void }) {
           <For each={list().filter((n) => !added(n.url))} fallback={<p class="hint">No AI Node answered. It is found only when started with --lan.</p>}>
             {(node) => (
               <div class="ai-source-actions">
-                <span>{node.name} <span class="hint">{node.url}</span></span>
-                <button class="mw-button mw-box" onClick={() => { setAddress(node.url); setPairing(true); }}>Pair with its code</button>
+                <span class="ai-source-title">
+                  <span>{node.name}</span>
+                  <span class="hint">{node.url}</span>
+                </span>
+                <span class="ai-source-buttons">
+                  <button class="mw-button mw-box" onClick={() => { setAddress(node.url); setPairing(true); }}>Pair with its code</button>
+                </span>
               </div>
             )}
           </For>

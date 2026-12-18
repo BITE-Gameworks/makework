@@ -180,11 +180,11 @@ when it starts). The AI Node's page opens that folder in the desktop app when th
 
 | Command | Does |
 |---|---|
-| `start [--port 41434] [--lan \| --no-lan] [--name NAME]` | Runs it and prints the pairing code. Options are kept. |
+| `start [--port 41434] [--lan \| --no-lan] [--name NAME] [--runtime local \| docker]` | Runs it and prints the pairing code. Options are kept. |
 | `code [--new]` | Prints the pairing code. |
 | `token <name>` | Pairs a node or another program by hand and prints its token. |
 | `devices`, `forget <name>` | The paired devices; unpairing one stops its token at once. |
-| `hardware` | What it found to run models on. |
+| `hardware` | What it found to run models on: each card, and the build that reaches them here and in Docker. |
 
 **Run AI on this computer** (Settings > AI, desktop app) runs the same program inside the app instead: on the app's
 own Node.js (Electron as Node), from `dist-ainode/` beside the app's archive, while the app runs (hidden in the tray
@@ -233,7 +233,9 @@ HTTP on a network the user is on, and a token fits every OpenAI-compatible clien
 ### Hardware
 
 At start and on **Check again** it reads the graphics cards (NVIDIA through `nvidia-smi`, AMD and Intel on Linux from
-the kernel, others on Windows from the system), RAM, CPU features and free disk. For each quantization of a model it
+the kernel, others on Windows from the system), RAM, CPU features and free disk. Each card is kept apart, with its
+memory, its slot, its device file and AMD's chip name (from the kernel's compute topology), so models can spread over
+several cards and containers can be given them (Docker, below). For each quantization of a model it
 shows **fits on the graphics card**, **runs partly on the CPU (slower)** or **too large**: the file plus the KV cache
 for the context, against the graphics memory free now (the desktop and running models take some) and then RAM. The
 model's layer count and attention sizes come from the GGUF file's header, read from Hugging Face with range requests
@@ -259,7 +261,8 @@ kind (chat, sees pictures, embeddings) and source (Hugging Face for now), with t
 **Install** on that page takes the newest stable llama.cpp version (its builds are numbered prereleases; a stable
 version names its build in `nightly-tag.txt`) in the build for the hardware: CUDA when the NVIDIA driver supports it
 (13.5 builds need a driver for 13.5; older drivers get 12.x), Vulkan for other graphics cards, Metal on Apple silicon,
-else the CPU build. CUDA builds come with the CUDA runtime's libraries, a second archive unpacked beside them. A
+else the CPU build. A mix of makers takes Vulkan, which reaches all of them, where CUDA would leave the others idle. CUDA
+builds come with the CUDA runtime's libraries, a second archive unpacked beside them. A
 `llama-server` on the PATH is used until one is installed. **Remove** deletes the installed one and stops running
 models; the models stay.
 
@@ -290,11 +293,50 @@ the AI Node) opens gated models. Each model runs as its own `llama-server` on lo
   layers on it instead); changed per model;
 - the cache at 8 bits instead of 16, about half the memory (keys and values with CUDA and Metal, which have flash
   attention; keys only elsewhere);
-- as many layers on the graphics card as fit;
+- as many layers on the graphics cards as fit, spread over all of them (Several graphics cards, below);
 - embedding models (by their Hugging Face task, or "embed" in the name) with `--embeddings`.
 
 Models start from its page, with the AI Node when **Start with the AI Node** is on, or when a request asks for one. A request a client stops (it
 closes the connection) stops on the model's server too.
+
+### Docker
+
+On a server the AI Node can run its models in Docker containers instead of as programs (decision 0090): **Running
+models** on its page (Linux), or `start --runtime docker`. The AI Node stays the layer the app and nodes talk to:
+pairing, tokens, routes, downloads and the page are the same, and it starts and stops the containers through the
+engine's API on its socket (`ainode/docker.ts`; no `docker` program needed). Podman's socket answers the same API, the
+rootless one included. Without either the page says why (none found, or a socket this user may not open).
+
+- **Images** (`ainode/containers.ts`): llama.cpp's own (`ghcr.io/ggml-org/llama.cpp`) in the build for the cards:
+  `server-cuda13` or `server-cuda12` when every card is NVIDIA's and the driver has CUDA 12.8, `server-rocm` when every
+  card is an AMD chip its ROCm build has (RDNA 2 to 4 and the Instinct cards), else `server-vulkan`, or `server` with no
+  card. Images are made every few builds: **Get its image** takes the newest one up to the stable version, and **Update**
+  a newer one, removing the one it replaced. stable-diffusion.cpp's images follow its main branch (`master-cuda` or
+  `master-vulkan`; it makes no ROCm image).
+- **Containers:** one per running text model and one for images, named and labelled for this AI Node's data folder.
+  Those left by an AI Node that didn't stop are removed when it starts. The models folder is mounted read-only, the
+  server's port is published on 127.0.0.1 only, and the cards go in as devices: NVIDIA cards by index (through the
+  NVIDIA Container Toolkit), others by their `/dev/dri` render files, and `/dev/kfd` for ROCm. Nothing runs privileged;
+  SELinux labels are turned off for the containers alone, so they may open the cards and the models folder.
+- **Stopping:** stopping a model stops its container; quitting the AI Node stops them all first.
+- **The AI Node in a container too:** the Linux download has `docker/compose.yml`. Host networking lets it reach the
+  models' ports and be found on the network; its data folder is mounted at the same path inside and out, since the
+  engine mounts the models into the other containers by this computer's paths.
+
+### Several graphics cards
+
+One model spreads over every card its build reaches (`ainode/placement.ts`). Before a model starts, llama.cpp lists the
+cards it sees (`--list-devices`, in the model's container in Docker), with what each has free. Each card with room
+takes a share of the layers in proportion to its free memory (or to its part of **Plan models for**), less a margin
+per card for llama.cpp's own buffers; the rest runs on the processor. The server is started with the cards by name
+(`--device`), the shares (`--tensor-split`) and the layers (`-ngl`). Its page lists the cards llama.cpp saw and the
+models on each, and warns when this computer has cards but llama.cpp saw none (an NVIDIA card in Docker without the
+Container Toolkit).
+
+How a model spreads is set per model, from its next start, once there are several cards: **Cards take turns** (the
+default) gives each card whole layers, which work one after another; **Cards work together** shares every layer out
+(llama.cpp's row split), faster on cards linked well and only with CUDA and ROCm. Image models run on one card, the one
+with the most free memory; their fit is reckoned against it.
 
 ### Other servers
 
@@ -315,6 +357,8 @@ card (with the CUDA runtime's archive beside it), Metal on Apple silicon, Vulkan
 CUDA build for Linux; Vulkan on an NVIDIA card makes a 512 by 512 SD 1.5 image in about 10 seconds on an RTX 3070
 Ti), else the CPU build. Its releases are zip files: Linux's are unpacked in memory (GNU tar can't read zip), others
 with `tar`.
+
+In Docker it runs from its image instead, with the card that has the most free memory.
 
 One `sd-server` runs for every image model, started by the first request and stopped when unused like text models.
 It loads the model each job names (a recipe and its files, inside `<data>/models/image`) and keeps it until another is

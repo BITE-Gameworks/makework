@@ -1,18 +1,23 @@
 // What the AI Node does (docs/ai.md, AI Node): its models from Hugging Face, downloads, llama.cpp and the servers it
-// runs. server.ts puts this on the network.
+// runs, as programs here or in Docker containers. server.ts puts this on the network.
 import { unwatchFile, watchFile } from "node:fs";
 import { rename, rm, stat } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
 import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
-import { cacheBytes, detectHardware, fitOf, graphicsMemory, type Fit, type Hardware, memoryNeed } from "./hardware";
+import { cacheBytes, cardsFor, detectHardware, fitOf, graphicsMemory, oneCard, pickBackend, type Backend, type Fit, type Hardware, memoryNeed } from "./hardware";
+import { cardAccess, containerName, dockerBackend, imageBuild, insidePath, llamaRepo, llamaVariant, modelsInside, ownLabel, ownTag, portInside,
+  registryTags, sdImage } from "./containers";
+import { Docker, findDocker, type ContainerPlan } from "./docker";
+import { parseDevices, placeModel, splitModes, type Device, type Placement, type SplitMode } from "./placement";
+import { launchProcess, runToEnd, type Launched, type RuntimeKind } from "./runtime";
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
 import { modelFolders, moveToModelFolders } from "./layout";
 import { basesOfFamily, familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
-import { findFile, foundLlama, freePort, installLlama, LlamaRun, type RunState } from "./llama";
-import { installSd, jobRequest, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
+import { findFile, foundLlama, freePort, installLlama, LlamaRun, serverArgs, stableBuild, type RunSettings, type RunState } from "./llama";
+import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
 import { upscalers } from "./upscalers";
 import { AiNodeSegmenter } from "./segment";
 
@@ -41,6 +46,20 @@ export interface ModelView extends InstalledModel {
   state: RunState | "stopped";
   error: string | null;
   fit: Fit | null;
+  // The cards it runs on, as llama.cpp names them; empty on the processor only, missing while stopped or left to llama.cpp.
+  cards?: string[];
+}
+
+// How models run: as programs here, or in Docker (with the engine found, or why not). `devices`: the cards llama.cpp
+// listed when a model last started; `cardProblem`: why it saw none when this computer has some.
+export interface RuntimeView {
+  kind: RuntimeKind;
+  engine: string | null;
+  problem: string | null;
+  backend: Backend;
+  splitModes: SplitMode[];
+  devices: Device[] | null;
+  cardProblem: string | null;
 }
 
 export interface Status {
@@ -60,6 +79,7 @@ export interface Status {
   hasCivitaiKey: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
+  runtime: RuntimeView;
 }
 
 const contexts = [32768, 16384, 8192, 4096];
@@ -239,8 +259,17 @@ export class AiNodeService {
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly folders: ReturnType<typeof modelFolders>;
+  // Docker, when models run in containers; else why it can't be used.
+  private docker: Docker | null = null;
+  private dockerProblem: string | null = null;
+  // This AI Node's containers carry this label value.
+  private readonly tag: string;
+  private devices: Device[] | null = null;
+  private cardProblem: string | null = null;
+  private readonly starting = new Map<string, Promise<void>>();
 
   constructor(readonly dir: string, readonly version: string) {
+    this.tag = ownTag(dir);
     this.folders = modelFolders(dir);
     this.segmenter = new AiNodeSegmenter(this.folders.segment, (job) => this.downloads.set("segment-anything", job), () => this.downloads.delete("segment-anything"));
   }
@@ -265,24 +294,71 @@ export class AiNodeService {
     });
     this.hardware = await detectHardware(this.dir);
     this.found = await foundLlama();
+    await this.connectRuntime();
     for (const model of this.config.models.filter((m) => m.autostart)) await this.start(model.id).catch(() => {});
     this.idleTimer = setInterval(() => this.stopIdle(), 30_000);
   }
 
-  // The hardware to plan models against: with graphics memory set aside, that less what running models take.
-  private planned(): Hardware {
-    const budget = this.config.graphicsBudget;
-    if (!budget) return this.hardware;
-    const running = [...this.runs.values()].reduce((sum, r) =>
-      sum + memoryNeed(r.settings.size, r.settings.info ? cacheBytes(this.hardware, r.settings.info, r.settings.context) : 0), 0);
-    return { ...this.hardware, aiMemory: Math.max(0, budget - running) };
+  // Finds Docker when models run in containers, and removes the containers an AI Node that stopped left behind.
+  private async connectRuntime(): Promise<void> {
+    this.docker = null;
+    this.dockerProblem = null;
+    this.devices = null;
+    this.cardProblem = null;
+    if (this.config.runtime !== "docker") return;
+    const { engine, problem } = await findDocker();
+    if (!engine) {
+      this.dockerProblem = problem;
+      return;
+    }
+    this.docker = new Docker(engine);
+    for (const id of await this.docker.containers(ownLabel, this.tag).catch((): string[] => [])) await this.docker.remove(id).catch(() => {});
   }
 
-  // The hardware to start a model with: the budget, but never more than the card has free now (other programs use it too).
+  private needDocker(): Docker {
+    if (!this.docker) throw new Error(this.dockerProblem ?? "Docker isn't reachable.");
+    return this.docker;
+  }
+
+  // The build text models run with: the image's in Docker, else the installed release's (a llama-server found on the
+  // PATH: the one llama.cpp's releases would give this computer).
+  private backend(): Backend {
+    if (this.config.runtime === "docker") return (this.config.llamaImage?.backend as Backend | undefined) ?? dockerBackend(this.hardware);
+    const installed = this.config.llama?.backend ?? "";
+    if (/cuda/.test(installed)) return "cuda";
+    if (/vulkan/.test(installed)) return "vulkan";
+    if (/macos-arm64/.test(installed)) return "metal";
+    return installed ? "cpu" : pickBackend(this.hardware);
+  }
+
+  // The same for image models, which run on one card.
+  private imageBackend(): Backend {
+    if (this.config.runtime === "docker") return sdImage(this.hardware).backend;
+    const backend = this.config.sdcpp?.backend ?? sdBackend(this.hardware);
+    return backend.startsWith("cuda") ? "cuda" : backend === "metal" ? "metal" : backend === "vulkan" ? "vulkan" : "cpu";
+  }
+
+  // The hardware to plan models against, with the cards their build reaches: with graphics memory set aside, that
+  // less what running models take.
+  private planned(): Hardware {
+    const hardware = { ...this.hardware, backend: this.backend() };
+    const budget = this.config.graphicsBudget;
+    if (!budget) return hardware;
+    const running = [...this.runs.values()].reduce((sum, r) =>
+      sum + memoryNeed(r.settings.size, r.settings.info ? cacheBytes(hardware, r.settings.info, r.settings.context) : 0), 0);
+    return { ...hardware, aiMemory: Math.max(0, budget - running) };
+  }
+
+  // The hardware to start a model with: the budget, but never more than the cards have free now (other programs use it too).
   private launching(): Hardware {
     const planned = this.planned();
     if (planned.aiMemory === undefined) return planned;
-    return { ...planned, aiMemory: Math.min(planned.aiMemory, graphicsMemory(this.hardware)) };
+    return { ...planned, aiMemory: Math.min(planned.aiMemory, graphicsMemory({ ...this.hardware, backend: planned.backend })) };
+  }
+
+  // The hardware image models are planned against: the card with the most free that stable-diffusion.cpp reaches.
+  private forImages(): Hardware {
+    return oneCard({ ...this.planned(), backend: this.imageBackend() });
   }
 
   // A request went to `id` now.
@@ -296,9 +372,9 @@ export class AiNodeService {
     if (!minutes) return;
     for (const [id, run] of this.runs) {
       if (run.state !== "ready") continue;
-      if (Date.now() - (this.lastUsed.get(id) ?? 0) > minutes * 60_000) this.stop(id);
+      if (Date.now() - (this.lastUsed.get(id) ?? 0) > minutes * 60_000) void this.stop(id);
     }
-    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > minutes * 60_000) this.stopSd();
+    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > minutes * 60_000) void this.stopSd();
     if (this.segmenter.loaded && Date.now() - this.segmenter.used > minutes * 60_000) this.segmenter.unload();
   }
 
@@ -327,10 +403,23 @@ export class AiNodeService {
     });
   }
 
-  stopAll(): void {
-    for (const id of [...this.runs.keys()]) this.stop(id);
-    this.stopSd();
+  stopAll(): Promise<void> {
+    const stopping = [...this.runs.keys()].map((id) => this.stop(id));
+    stopping.push(this.stopSd());
     this.segmenter.unload();
+    return Promise.all(stopping).then(() => {});
+  }
+
+  // Runs models as programs here or in Docker containers; the running ones stop first.
+  async setRuntime(kind: RuntimeKind): Promise<void> {
+    if (kind === (this.config.runtime ?? "local")) return;
+    await this.stopAll();
+    await this.change((c) => {
+      if (kind === "docker") c.runtime = "docker";
+      else delete c.runtime;
+    });
+    this.recommendations = null;
+    await this.connectRuntime();
   }
 
   settings(): AiNodeConfig {
@@ -360,17 +449,18 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
-    this.stopAll();
+    void this.stopAll();
   }
 
-  close(): void {
+  // Stops everything it runs; containers are given a few seconds to go.
+  async close(): Promise<void> {
     unwatchFile(join(this.dir, "ai-node.json"));
     if (this.idleTimer) clearInterval(this.idleTimer);
-    for (const run of this.runs.values()) run.stop();
-    this.sd?.stop();
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
+    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop()]);
+    await Promise.race([stopping, new Promise((done) => setTimeout(done, 10_000))]);
   }
 
   private llamaServer(): string | null {
@@ -387,7 +477,9 @@ export class AiNodeService {
 
   status(): Status {
     if (!this.away) this.refreshSoon();
-    const llama = this.config.llama ?? (this.found ? { build: null, backend: null, server: this.found } : null);
+    const docker = this.config.runtime === "docker";
+    const image = (i: { image: string; build: string; backend: string } | undefined) => (i ? { build: i.build, backend: `${i.backend}, in Docker`, server: i.image } : null);
+    const llama = docker ? image(this.config.llamaImage) : this.config.llama ?? (this.found ? { build: null, backend: null, server: this.found } : null);
     return {
       name: this.config.name,
       version: this.version,
@@ -402,11 +494,12 @@ export class AiNodeService {
           state: run?.state ?? "stopped",
           error: run?.error ?? null,
           // A running model's memory already counts as taken.
-          fit: m.info && !run ? fitOf(this.planned(), m.size, cacheBytes(this.hardware, m.info, m.context)) : null,
+          fit: m.info && !run ? fitOf(this.planned(), m.size, cacheBytes(this.planned(), m.info, m.context)) : null,
+          ...(run?.placement !== undefined ? { cards: run.placement?.devices.map((d) => d.name) ?? [] } : {}),
         };
       }),
       hasHfToken: !!this.config.hfToken,
-      sdcpp: this.config.sdcpp ? { build: this.config.sdcpp.build, backend: this.config.sdcpp.backend } : null,
+      sdcpp: docker ? image(this.config.sdImage) : this.config.sdcpp ? { build: this.config.sdcpp.build, backend: this.config.sdcpp.backend } : null,
       sdInstall: this.sdInstall && { text: this.sdInstall.text, done: this.sdInstall.done, total: this.sdInstall.total, error: this.sdInstall.error },
       sdState: this.sd?.state ?? "stopped",
       sdError: this.sd?.error ?? null,
@@ -414,6 +507,15 @@ export class AiNodeService {
       hasCivitaiKey: !!this.config.civitaiKey,
       graphicsBudget: this.config.graphicsBudget ?? null,
       idleMinutes: this.config.idleMinutes ?? defaultIdleMinutes,
+      runtime: {
+        kind: docker ? "docker" : "local",
+        engine: this.docker ? `${this.docker.engine.engine === "podman" ? "Podman" : "Docker"} ${this.docker.engine.version}`.trim() : null,
+        problem: docker ? this.dockerProblem : null,
+        backend: this.backend(),
+        splitModes: splitModes(this.backend()),
+        devices: this.devices,
+        cardProblem: this.cardProblem,
+      },
     };
   }
 
@@ -426,15 +528,34 @@ export class AiNodeService {
     if (this.install && !this.install.error) return;
     const job = { text: "Looking for the newest llama.cpp", done: 0, total: null as number | null, error: null as string | null, stop: new AbortController() };
     this.install = job;
-    void installLlama(this.dir, this.hardware, (text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal)
-      .then(async (llama) => {
-        await this.change((c) => {
-          c.llama = llama;
-        });
-        if (this.install === job) this.install = null;
-      }, (e: Error) => {
-        job.error = e.message;
-      });
+    const onProgress = (text: string, done: number, total: number | null) => Object.assign(job, { text, done, total });
+    const installing = this.config.runtime === "docker"
+      ? this.pullLlama(onProgress, job.stop.signal)
+      : installLlama(this.dir, this.hardware, onProgress, job.stop.signal).then((llama) => this.change((c) => {
+        c.llama = llama;
+      }));
+    void installing.then(() => {
+      if (this.install === job) this.install = null;
+    }, (e: Error) => {
+      job.error = job.stop.signal.aborted ? "Stopped." : e.message;
+    });
+  }
+
+  // Gets llama.cpp's image for this computer's cards: the newest made up to its stable version. The image it replaces
+  // goes, unless a running model still uses it.
+  private async pullLlama(onProgress: (text: string, done: number, total: number | null) => void, signal: AbortSignal): Promise<void> {
+    const docker = this.needDocker();
+    const backend = dockerBackend(this.hardware);
+    const variant = llamaVariant(backend, this.hardware);
+    const build = imageBuild(await registryTags(`${variant}-b`), variant, await stableBuild());
+    if (!build) throw new Error(`llama.cpp has no ${variant} image.`);
+    const image = `${llamaRepo}:${variant}-${build}`;
+    await docker.pull(image, (done, total) => onProgress(`llama.cpp ${variant}-${build}`, done, total), signal);
+    const old = this.config.llamaImage;
+    await this.change((c) => {
+      c.llamaImage = { image, build, backend };
+    });
+    if (old && old.image !== image) await docker.removeImage(old.image).catch(() => {});
   }
 
   private filesOf(repo: string): Promise<HfChoice[]> {
@@ -477,13 +598,13 @@ export class AiNodeService {
 
   // The text encoders and VAEs on this AI Node already, by path.
   private async partsHere(): Promise<Set<string>> {
-    const paths = [...new Set(severalFiles.flatMap((f) => partsFor(this.planned(), f).map((p) => p.path)))];
+    const paths = [...new Set(severalFiles.flatMap((f) => partsFor(this.forImages(), f).map((p) => p.path)))];
     const here = await Promise.all(paths.map((path) => exists(join(this.folders.image, path))));
     return new Set(paths.filter((_, i) => here[i]));
   }
 
   private async fromHuggingFace(repo: HfImageRepo, have: Set<string>): Promise<ImageSummary> {
-    const hardware = this.planned();
+    const hardware = this.forImages();
     const { family, choices, unsupported } = await this.hfImageChoices(repo);
     const base = family?.bases[0] ?? repo.baseModels[0] ?? "";
     const versions = unsupported || !family
@@ -513,7 +634,7 @@ export class AiNodeService {
     // Those that run here first, each site's in its own order.
     const runs = (m: ImageSummary) => Number(m.versions.some((v) => !v.unsupported));
     const have = await this.partsHere();
-    const found = [...civitai.map((m) => fromCivitai(this.planned(), m, have)), ...hf];
+    const found = [...civitai.map((m) => fromCivitai(this.forImages(), m, have)), ...hf];
     // A Civitai model has versions for other bases too: only those for the family's bases stay.
     const fitting = baseModels
       ? found.map((m) => ({ ...m, versions: m.versions.filter((v) => baseModels.includes(v.baseModel)) })).filter((m) => m.versions.length)
@@ -560,7 +681,7 @@ export class AiNodeService {
         Promise.all(recommendedBases.map((bases) => ask("checkpoint", bases))),
         Promise.all(recommendedBases.map((bases) => ask("lora", bases))),
       ]);
-      const hardware = this.planned();
+      const hardware = this.forImages();
       const runs = (m: ImageSummary) => m.versions.some((v) => v.fit && v.fit !== "too-large");
       const onCard = (m: ImageSummary) => m.versions.some((v) => v.fit === "gpu");
       const have = await this.partsHere();
@@ -605,11 +726,22 @@ export class AiNodeService {
     return list;
   }
 
-  // Removes the llama.cpp this AI Node installed (one found on the PATH stays), stopping the models it runs.
+  // Removes the llama.cpp this AI Node installed (one found on the PATH stays), or its image in Docker, stopping the
+  // models it runs.
   async removeLlama(): Promise<void> {
+    if (this.config.runtime === "docker") {
+      const image = this.config.llamaImage;
+      if (!image) return;
+      await Promise.all([...this.runs.keys()].map((id) => this.stop(id)));
+      await this.change((c) => {
+        delete c.llamaImage;
+      });
+      await this.needDocker().removeImage(image.image);
+      return;
+    }
     const llama = this.config.llama;
     if (!llama) return;
-    for (const id of [...this.runs.keys()]) this.stop(id);
+    await Promise.all([...this.runs.keys()].map((id) => this.stop(id)));
     const folder = join(this.dir, "llama.cpp", `${llama.build}-${llama.backend}`);
     await this.change((c) => {
       delete c.llama;
@@ -639,7 +771,7 @@ export class AiNodeService {
           quant: c.quant,
           size: c.size,
           context,
-          fit: info ? fitOf(this.planned(), c.size, cacheBytes(this.hardware, info, context)) : fitOf(this.planned(), c.size, 0),
+          fit: info ? fitOf(this.planned(), c.size, cacheBytes(this.planned(), info, context)) : fitOf(this.planned(), c.size, 0),
           installed: this.config.models.some((m) => m.repo === repo && m.quant === c.quant),
         };
       }),
@@ -700,40 +832,91 @@ export class AiNodeService {
     return model;
   }
 
-  async start(id: string): Promise<void> {
+  // Starts a model's server on the cards its build reaches (docs/ai.md, Several graphics cards). Two requests for a
+  // model that is starting wait for the same start.
+  start(id: string): Promise<void> {
+    const running = this.starting.get(id);
+    if (running) return running;
+    const starting = this.launch(id).finally(() => this.starting.delete(id));
+    this.starting.set(id, starting);
+    return starting;
+  }
+
+  private async launch(id: string): Promise<void> {
     const model = this.model(id);
-    const binary = this.llamaServer();
-    if (!binary) throw new Error("Install llama.cpp first.");
     const current = this.runs.get(id);
     if (current && current.state !== "failed") return;
-    current?.stop();
-    // Layers go to the card by what's free now, not when the AI Node started.
+    await current?.stop();
+    const docker = this.config.runtime === "docker";
+    const binary = docker ? null : this.llamaServer();
+    if (docker && !this.config.llamaImage) throw new Error("Get llama.cpp's image first.");
+    if (!docker && !binary) throw new Error("Install llama.cpp first.");
+    // Layers go to the cards by what's free now, not when the AI Node started.
     this.hardware = await detectHardware(this.dir);
-    const modelsDir = this.folders.text;
-    const run = new LlamaRun(binary, {
-      id, files: model.files.map((f) => join(modelsDir, f)), mmproj: model.mmproj ? join(modelsDir, model.mmproj) : null,
-      context: model.context, embeddings: model.embeddings, sampling: samplingFor([model.sampling, model.info?.sampling], model.repo, model.info?.name), info: model.info, size: model.size,
-    }, this.launching(), await freePort(), () => {});
-    this.runs.set(id, run);
+    const hardware = this.launching();
+    const settings = (path: (file: string) => string): RunSettings => ({
+      id, files: model.files.map(path), mmproj: model.mmproj ? path(model.mmproj) : null, context: model.context, embeddings: model.embeddings,
+      sampling: samplingFor([model.sampling, model.info?.sampling], model.repo, model.info?.name), info: model.info, size: model.size,
+    });
+    const access = cardAccess(cardsFor(hardware, hardware.backend!), hardware.backend!);
+    const plan = (name: string, cmd: string[], port: number | null): ContainerPlan => ({
+      name, image: this.config.llamaImage!.image, cmd, env: access.env, labels: { [ownLabel]: this.tag }, mounts: [[this.folders.text, modelsInside]],
+      nvidia: access.nvidia, devices: access.devices, port, containerPort: portInside,
+    });
+    const listed = docker
+      ? await this.needDocker().runToEnd(plan(containerName(this.tag, `${id}-cards`), ["--list-devices"], null))
+      : await runToEnd(binary!, ["--list-devices"]);
+    const placement = this.place(listed, model, hardware);
+    const port = await freePort();
+    let server: Launched;
+    if (docker) {
+      const args = serverArgs(settings(insidePath), hardware, { host: "0.0.0.0", port: portInside, placement });
+      server = await this.needDocker().launch(plan(containerName(this.tag, id), args, port));
+    } else {
+      const args = serverArgs(settings((f) => join(this.folders.text, f)), hardware, { host: "127.0.0.1", port, placement });
+      server = launchProcess(binary!, args, port);
+    }
+    this.runs.set(id, new LlamaRun(server, settings((f) => f), placement, () => {}));
   }
 
-  stop(id: string): void {
-    this.runs.get(id)?.stop();
+  // Where a model goes on the cards llama.cpp listed (`--list-devices` output): undefined when this build can't list
+  // them, so llama.cpp places it itself.
+  private place(listed: string, model: InstalledModel, hardware: Hardware): Placement | null | undefined {
+    if (!/Available devices/.test(listed)) return undefined;
+    const devices = parseDevices(listed);
+    this.devices = devices;
+    const reached = cardsFor(hardware, hardware.backend!).length;
+    this.cardProblem = reached && !devices.length
+      ? hardware.backend === "cuda" || cardsFor(hardware, "vulkan").some((g) => g.vendor === "nvidia")
+        ? "llama.cpp sees none of the graphics cards, so models run on the processor. In Docker, NVIDIA cards need the NVIDIA Container Toolkit."
+        : "llama.cpp sees none of the graphics cards, so models run on the processor."
+      : null;
+    const mode = model.splitMode === "row" && splitModes(hardware.backend!).includes("row") ? "row" : "layer";
+    const cache = model.info ? cacheBytes(hardware, model.info, model.context) : 0;
+    return placeModel(devices, { fileBytes: model.size, cacheBytes: cache, layers: model.info?.layers ?? 0 },
+      { budget: hardware.aiMemory ?? null, mode });
+  }
+
+  stop(id: string): Promise<void> {
+    const run = this.runs.get(id);
     this.runs.delete(id);
     this.lastUsed.delete(id);
+    return run?.stop() ?? Promise.resolve();
   }
 
-  async update(id: string, change: { context?: number; autostart?: boolean }): Promise<void> {
+  async update(id: string, change: { context?: number; autostart?: boolean; splitMode?: SplitMode }): Promise<void> {
     const model = this.model(id);
     await this.change(() => {
       if (change.context !== undefined) model.context = Math.max(512, Math.min(1_048_576, Math.round(change.context)));
       if (change.autostart !== undefined) model.autostart = change.autostart;
+      if (change.splitMode === "row") model.splitMode = "row";
+      else if (change.splitMode === "layer") delete model.splitMode;
     });
   }
 
   async remove(id: string): Promise<void> {
     const model = this.model(id);
-    this.stop(id);
+    await this.stop(id);
     await this.change((c) => {
       c.models = c.models.filter((m) => m.id !== id);
     });
@@ -759,9 +942,17 @@ export class AiNodeService {
     if (this.sdInstall && !this.sdInstall.error) return;
     const job = { text: "Looking for the newest stable-diffusion.cpp", done: 0, total: null as number | null, error: null as string | null, stop: new AbortController() };
     this.sdInstall = job;
+    if (this.config.runtime === "docker") {
+      void this.pullSd((text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal).then(() => {
+        if (this.sdInstall === job) this.sdInstall = null;
+      }, (e: Error) => {
+        job.error = job.stop.signal.aborted ? "Stopped." : e.message;
+      });
+      return;
+    }
     void installSd(this.dir, this.hardware, (text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal)
       .then(async (sdcpp) => {
-        this.stopSd();
+        await this.stopSd();
         const old = this.config.sdcpp;
         await this.change((c) => {
           c.sdcpp = sdcpp;
@@ -774,33 +965,80 @@ export class AiNodeService {
       });
   }
 
+  // Gets stable-diffusion.cpp's image for this computer's cards. Its images follow its main branch, so the build is the
+  // image's own id.
+  private async pullSd(onProgress: (text: string, done: number, total: number | null) => void, signal: AbortSignal): Promise<void> {
+    const docker = this.needDocker();
+    const { backend, image } = sdImage(this.hardware);
+    await docker.pull(image, (done, total) => onProgress(`stable-diffusion.cpp ${image.split(":").pop()}`, done, total), signal);
+    const id = await docker.imageId(image);
+    await this.stopSd();
+    await this.change((c) => {
+      c.sdImage = { image, build: (id ?? "").replace(/^sha256:/, "").slice(0, 12), backend };
+    });
+  }
+
   async removeSd(): Promise<void> {
+    if (this.config.runtime === "docker") {
+      const image = this.config.sdImage;
+      if (!image) return;
+      await this.stopSd();
+      await this.change((c) => {
+        delete c.sdImage;
+      });
+      await this.needDocker().removeImage(image.image);
+      return;
+    }
     const sdcpp = this.config.sdcpp;
     if (!sdcpp) return;
-    this.stopSd();
+    await this.stopSd();
     await this.change((c) => {
       delete c.sdcpp;
     });
     await rm(join(this.dir, "sd.cpp", `${sdcpp.build}-${sdcpp.backend}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
-  stopSd(): void {
-    this.sd?.stop();
+  stopSd(): Promise<void> {
+    const run = this.sd;
     this.sd = null;
+    return run?.stop() ?? Promise.resolve();
   }
 
-  // The running sd-server, started first when it isn't.
+  // The running sd-server, started first when it isn't. In Docker it gets the card with the most free memory of
+  // those its image reaches (it can't spread over several).
+  private sdStarting: Promise<SdRun> | null = null;
   private async ensureSd(): Promise<SdRun> {
-    const binary = this.config.sdcpp?.server;
-    if (!binary) throw new Error("Install stable-diffusion.cpp first.");
     if (!this.sd || this.sd.state === "failed") {
-      this.sd?.stop();
-      this.sd = new SdRun(binary, this.folders.image, await freePort(), () => {});
+      this.sdStarting ??= this.launchSd().finally(() => (this.sdStarting = null));
+      this.sd = await this.sdStarting;
     }
     const run = this.sd;
     while (run.state === "loading") await new Promise((done) => setTimeout(done, 200));
     if (run.state === "failed") throw new Error(run.error ?? "sd-server failed to start.");
     return run;
+  }
+
+  private async launchSd(): Promise<SdRun> {
+    await this.sd?.stop();
+    const port = await freePort();
+    if (this.config.runtime !== "docker") {
+      const binary = this.config.sdcpp?.server;
+      if (!binary) throw new Error("Install stable-diffusion.cpp first.");
+      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image), port, { cwd: dirname(binary) }), this.folders.image, () => {});
+    }
+    const image = this.config.sdImage;
+    if (!image) throw new Error("Get stable-diffusion.cpp's image first.");
+    this.hardware = await detectHardware(this.dir);
+    const backend = image.backend as Backend;
+    const free = (g: { free: number | null; memory: number }) => g.free ?? g.memory;
+    const best = cardsFor(this.hardware, backend).toSorted((a, b) => free(b) - free(a)).slice(0, 1);
+    const access = cardAccess(best, backend);
+    const server = await this.needDocker().launch({
+      name: containerName(this.tag, "images"), image: image.image, entrypoint: ["/sd-server"], cmd: sdArgs("0.0.0.0", portInside, modelsInside),
+      env: access.env, labels: { [ownLabel]: this.tag }, mounts: [[this.folders.image, modelsInside]], nvidia: access.nvidia, devices: access.devices,
+      port, containerPort: portInside,
+    });
+    return new SdRun(server, modelsInside, () => {});
   }
 
   setCivitaiKey(key: string): Promise<void> {
@@ -869,7 +1107,7 @@ export class AiNodeService {
   private downloadImage(id: string, text: string,
     main: { url: string; path: string; size: number; sha256: string | null; token?: string | null; refused?: string },
     several: SeveralFiles | null, make: (path: string, parts: Record<string, string> | null) => ImageModel): string {
-    const parts = several ? partsFor(this.planned(), several) : [];
+    const parts = several ? partsFor(this.forImages(), several) : [];
     const job = { text, done: 0, total: main.size as number | null, error: null as string | null, stop: new AbortController() };
     this.downloads.set(id, job);
     void (async () => {
@@ -1002,7 +1240,7 @@ export class AiNodeService {
     const run = await this.ensureSd();
     this.sdUsed = Date.now();
     try {
-      const [out] = await run.script(upscaleScript(file), { input: image }, signal, onProgress);
+      const [out] = await run.script(upscaleScript(run.inside(relative(this.folders.image, file))), { input: image }, signal, onProgress);
       if (!out) throw new Error("The upscaler gave no picture.");
       return out;
     } finally {
