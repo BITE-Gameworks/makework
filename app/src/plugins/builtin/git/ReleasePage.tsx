@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createResource, createSignal, onCleanup } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { desktop, desktopError, type BuildCollect, type BuildPlan, type LocalFile } from "../../../core/desktop";
@@ -144,10 +145,10 @@ export default function ReleasePage(props: {
             <Show when={props.host.drafts || props.host.prereleases}>
               <div class="git-release-checks">
                 <Show when={props.host.drafts}>
-                  <label class="git-check"><input type="checkbox" checked={draft()} onChange={(e) => setDraft(e.currentTarget.checked)} /> Keep as a draft</label>
+                  <Checkbox class="git-check" checked={draft()} onChange={(on) => setDraft(on)} label="Keep as a draft" />
                 </Show>
                 <Show when={props.host.prereleases}>
-                  <label class="git-check"><input type="checkbox" checked={prerelease()} onChange={(e) => setPrerelease(e.currentTarget.checked)} /> Pre-release</label>
+                  <Checkbox class="git-check" checked={prerelease()} onChange={(on) => setPrerelease(on)} label="Pre-release" />
                 </Show>
               </div>
             </Show>

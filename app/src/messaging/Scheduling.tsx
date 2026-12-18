@@ -1,4 +1,5 @@
 // Sending later from the message box: the clock button with its times, and the messages waiting to go.
+import Notice from "../ui/Notice";
 import { For, Show, createSignal } from "solid-js";
 import { userMessage } from "../api/client";
 import { formatWhen, localDateTimeInput, now } from "../core/time";
@@ -102,7 +103,7 @@ export function ScheduledList(props: { place: string; onEdit: (text: string) => 
           </li>
         )}</For>
       </ul>
-      <Show when={error()}><p class="warning chat-composer-error">{error()}</p></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
     </Show>
   );
 }

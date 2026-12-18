@@ -178,6 +178,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
-  font-weight: normal;
+  font-size: var(--mw-text-small);
+  font-weight: 400;
 }

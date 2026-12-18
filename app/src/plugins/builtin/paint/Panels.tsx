@@ -92,7 +92,7 @@ export function PaintPanels(props: {
         </For>
         <TabUnderline active={tab()} />
       </nav>
-      <div class="paint-hint" style={{ "overflow-wrap": "anywhere" }}>Active layer · <strong>{props.layers.find((l) => l.id === props.activeLayer)?.name ?? "None"}</strong></div>
+      <div class="paint-hint paint-active-layer">Active layer · <strong>{props.layers.find((l) => l.id === props.activeLayer)?.name ?? "None"}</strong></div>
       {/* All stay mounted, so a picture being made carries on while another tab is shown. */}
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "image"}>
         <Show when={masking()}><ToolSection hooks={props.tool} /></Show>
@@ -291,7 +291,7 @@ function BrushSection(props: PanelProps) {
       <div class="paint-brush-list" role="listbox" aria-label="Brushes">
         <For each={props.brushes.filter((b) => isPixelTip(b.settings) === props.file.pixelArt || b.key === current().key)}>
           {(b) => (
-            <button class="paint-brush-item" classList={{ on: b.key === current().key }} role="option" aria-selected={b.key === current().key}
+            <button class="mw-list-row paint-brush-item" classList={{ on: b.key === current().key }} role="option" aria-selected={b.key === current().key}
               title={b.name} onClick={() => choose(b.key)}>
               <BrushPreview brush={b} />
               <span>{b.name}</span>
@@ -304,7 +304,7 @@ function BrushSection(props: PanelProps) {
       </button>
       <Show when={open()}>
         <Show when={installed()} fallback={
-          <p class="design-hint">Built-in brush tips are read-only. <button class="paint-link" disabled={!props.canEdit} onClick={() => void copy().catch(props.fail)}>Make a copy</button> to change one.</p>
+          <p class="design-hint">Built-in brush tips are read-only. <button class="mw-link-button paint-link" disabled={!props.canEdit} onClick={() => void copy().catch(props.fail)}>Make a copy</button> to change one.</p>
         }>
           <BrushSettingsFields settings={current().settings} disabled={!props.canEdit} onChange={change} />
         </Show>

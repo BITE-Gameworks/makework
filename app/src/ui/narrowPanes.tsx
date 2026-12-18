@@ -46,7 +46,8 @@ export function createPanes<T extends string>(view = "", options: { content?: ()
     return box ? snapshot(box) : null;
   };
   const slide = (el: HTMLElement, from: number, to: number, width: number) => {
-    const kids = [...el.children] as HTMLElement[];
+    // Not the ones laid over the pane, such as a resize handle: they don't reflow, and would fill it.
+    const kids = ([...el.children] as HTMLElement[]).filter((kid) => getComputedStyle(kid).position !== "absolute");
     for (const kid of kids) kid.style.minWidth = `${width}px`;
     el.style.overflow = "hidden";
     const done = () => {

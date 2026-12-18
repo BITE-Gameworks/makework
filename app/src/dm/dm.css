@@ -15,7 +15,7 @@
 
 .dm-note {
   margin: 0 0 6px;
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .dm-list {
@@ -31,10 +31,6 @@
   align-items: center;
   gap: 8px;
   padding: 4px 6px;
-  border: var(--mw-border-width) solid transparent;
-  color: var(--mw-text-muted);
-  text-align: left;
-  transition: border-color var(--mw-duration) var(--mw-ease), background-color var(--mw-duration) var(--mw-ease);
 }
 
 /* Only where hovering is real: touch screens put :hover on whatever a finger touches, even while it scrolls. */
@@ -43,11 +39,6 @@
     background: var(--mw-dark);
     color: var(--mw-text);
   }
-}
-
-.dm-row.active {
-  border-color: var(--mw-accent);
-  color: var(--mw-text);
 }
 
 .dm-row.unread .dm-row-name {
@@ -77,13 +68,13 @@
 
 .dm-row-last {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .dm-handle {
   margin-left: 6px;
   color: var(--mw-text-disabled);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .dm-status {
@@ -91,7 +82,7 @@
 }
 
 .dm-retry {
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   color: var(--mw-warning);
 }
 

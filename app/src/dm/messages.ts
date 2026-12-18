@@ -9,6 +9,7 @@
 // The main window runs all of this. A view window showing a conversation (decision 0031) opens no rooms and polls
 // nothing: it shows what this device stored and what the main window tells it, and asks the main window to act
 // (dm/windows.ts).
+import { withoutQuotes } from "../messaging/quotes";
 import { batch, createEffect, createRoot, createSignal, getOwner, runWithOwner } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { account, accountAgreementKey, accountKey, missingKeyAdvice } from "../core/account";
@@ -769,7 +770,7 @@ function isLooking(peer: string): boolean {
 }
 
 function preview(message: DmMessage): string {
-  const text = message.text.replace(/\s+/g, " ").trim();
+  const text = withoutQuotes(message.text).replace(/\s+/g, " ").trim();
   if (text) return text.slice(0, 120);
   const n = message.attachments.length;
   return n === 1 ? message.attachments[0].name : `${n} files`;

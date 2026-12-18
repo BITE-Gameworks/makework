@@ -17,7 +17,7 @@ export const gitOverview: OverviewProvider = async (context) => {
   return {
     content: [
       { title: "Repositories", items: repos.map((r) => ({ title: String(r.sub_path || r.path || r.url), icon: "channel-git" })) },
-      { title: "Branches", items: branches.map((b) => ({ title: String(b.name), icon: "channel-git" })) },
+      { title: "Branches", items: branches.map((b) => ({ title: String(b.name), icon: "git-branch" })) },
       { title: "Latest commits", items: commits.slice(0, 20).map(commit) },
       { title: "Build configurations", items: builds.map((b) => ({ title: String(b.name), icon: "box" })) },
     ],

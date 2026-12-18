@@ -1,4 +1,5 @@
 // Edits a text or code file of a files channel in the code editor; saving gives the file new content.
+import Notice from "../../../ui/Notice";
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { contentBlob } from "../../../core/content";
@@ -75,10 +76,10 @@ export default function TextEditPanel(props: { context: ChannelContext; entry: E
     <div class="code-plain-bar">
       <strong class="accent">Editing</strong>
       <span class="code-plain-name">{name}</span>
-      <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
       <button class="mw-button primary mw-box" disabled={!dirty() || saving() || !ctx.can("edit_content")} onClick={() => void save()}>{saving() ? "Saving…" : dirty() ? "Save" : "Saved"}</button>
       <button class="icon-button accent" title="Close editor" aria-label="Close editor" onClick={props.onClose}><Icon name="close" size={22} /></button>
     </div>
+    <Notice message={error()} onDismiss={() => setError("")} />
     <div class="code-editor-host">
       <div class="code-monaco" ref={host} />
       <Show when={!ready()}><div class="code-overlay"><Skeleton kind="document" header={false} /></div></Show>

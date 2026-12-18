@@ -1,4 +1,5 @@
 // The Properties panel's rig parts: the picked bone, a rigged frame, and which bone selected layers follow.
+import { Checkbox } from "../../../ui/Checkbox";
 import { Show, createEffect, createSignal, on } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
@@ -108,10 +109,7 @@ export default function RigSection(props: { editor: Editor; view: RigView }) {
             <Show when={group()}>
               {(g) => (
                 <Section title="States">
-                  <label class="design-check" title="Its layers are states, such as mouth shapes: one shows at a time, and animations and parameters switch between them">
-                    <input type="checkbox" checked={g().props.states} disabled={!ed.canEdit()} onChange={(e) => setStates(ed, g().id, e.currentTarget.checked)} />
-                    Show one layer at a time
-                  </label>
+                  <Checkbox class="design-check" title="Its layers are states, such as mouth shapes: one shows at a time, and animations and parameters switch between them" checked={g().props.states} disabled={!ed.canEdit()} onChange={(on) => setStates(ed, g().id, on)} label="Show one layer at a time" />
                   <Show when={g().props.states}>
                     <div class="design-select-row" title="The state shown when no animation or parameter switches it">
                       <span class="design-field-label">Shows</span>
@@ -196,10 +194,7 @@ export default function RigSection(props: { editor: Editor; view: RigView }) {
                         {busy() ?? "Cut into parts by bone"}
                       </button>
                     </div>
-                    <label class="design-check" title="Dark outlines go with the smaller part they ring (an arm's outline with the arm)">
-                      <input type="checkbox" checked={outlines()} onChange={(e) => setOutlines(e.currentTarget.checked)} />
-                      Keep outlines with their parts
-                    </label>
+                    <Checkbox class="design-check" title="Dark outlines go with the smaller part they ring (an arm's outline with the arm)" checked={outlines()} onChange={(on) => setOutlines(on)} label="Keep outlines with their parts" />
                     <div class="design-select-row" title="What goes where a part was behind others, so no gap shows when they turn">
                       <span class="design-field-label">Hidden</span>
                       <Select<"none" | "colors" | "ai"> class="design-grow" label="Hidden areas" value={fill()} onChange={setFill} options={[

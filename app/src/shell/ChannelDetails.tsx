@@ -95,7 +95,7 @@ export default function ChannelDetails(props: { workspaceId: string; channel: Ch
             <For each={inCall().filter((p) => !isNode(props.workspaceId, p.userId))} fallback={<li class="hint">Nobody is here right now.</li>}>
               {(p) => (
                 <li class="mw-fade-in">
-                  <button type="button" class="info-person mw-box" onClick={(e) => openContextMenu(e, userMenu(props.workspaceId, p.userId))}
+                  <button type="button" class="mw-list-row info-person mw-box" onClick={(e) => openContextMenu(e, userMenu(props.workspaceId, p.userId))}
                     onContextMenu={(e) => openContextMenu(e, userMenu(props.workspaceId, p.userId))}>
                     <Avatar user={member(props.workspaceId, p.userId)} size={24} />
                     <SpeakerName workspaceId={props.workspaceId} userId={p.userId} />

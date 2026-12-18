@@ -7,7 +7,7 @@
   border: calc(var(--mw-border-width) * 2) dashed var(--mw-accent);
   background: color-mix(in srgb, var(--mw-light) 80%, transparent);
   color: var(--mw-accent);
-  font-size: 1.3em;
+  font-size: var(--mw-text-title);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--mw-duration) var(--mw-ease);

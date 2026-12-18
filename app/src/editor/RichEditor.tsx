@@ -2,6 +2,7 @@
 // markdown still works). Toolbar and shortcuts for bold, italic, strike, code, links, lists, quotes and
 // code blocks; "- ", "1. ", "> " and "```" start blocks; # opens the link picker for channels and objects, $ for exports,
 // @ the member picker. The markdown button swaps to a plain text box showing the markdown itself.
+import { isQuoteLabel, privateQuotePrefix } from "../messaging/quotes";
 import { contentUrl } from "../core/content";
 import { narrow } from "../core/ui";
 import { For, Show, createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
@@ -24,7 +25,12 @@ export interface EditorApi {
   setMarkdown(markdown: string): void;
   insertText(text: string): void;
   insertLink(url: string, title?: string): void;
+  // An embedded link at the caret, kept as `![label](url)`: a quoted message. `text` shows in the chip.
+  insertEmbed(url: string, label: string, text: string): void;
 }
+
+// What quote chips show for links that can't be resolved here, by link.
+const quoteText = new Map<string, string>();
 
 // Markdown of an image stored in the app.
 const storedImage = /!\[[^\]\n]*\]\(mwc:[^\s)]+\)/;
@@ -87,21 +93,31 @@ export default function RichEditor(props: {
     span.className = "mw-link-chip mw-box";
     span.contentEditable = "false";
     span.dataset.href = url;
-    if (embed) span.dataset.embed = "image";
+    if (embed) {
+      span.dataset.embed = "image";
+      span.dataset.label = label;
+    }
+    const quote = isQuoteLabel(label);
+    if (quote) span.classList.add("mw-quote-chip");
     const icon = document.createElement("span");
     icon.className = "mw-icon";
     const text = document.createElement("span");
     text.className = "mw-link-chip-title";
-    text.textContent = label || "...";
+    text.textContent = quote ? quoteText.get(url) ?? label : label || "...";
     span.append(icon, text);
+    // Private message links mean nothing outside their conversation: the chip keeps the text it was made with.
+    if (url.startsWith(privateQuotePrefix)) {
+      icon.style.setProperty("--mw-icon", `url("${iconUrl("replied-to")}")`);
+      return span;
+    }
     // Shows the object's current name; disposed with the editor content.
     createRoot((dispose) => {
       chipRoots.add(dispose);
       const info = resolveLink(url);
       const update = () => {
         const i = info();
-        icon.style.setProperty("--mw-icon", `url("${iconUrl(i?.icon ?? "channel-other")}")`);
-        if (i && !i.missing) text.textContent = i.title;
+        icon.style.setProperty("--mw-icon", `url("${iconUrl(quote ? "replied-to" : i?.icon ?? "channel-other")}")`);
+        if (i && !i.missing && !(quote && quoteText.has(url))) text.textContent = quote ? `${label === "Reply" ? "Replying to" : "Forwarding"} ${i.title}` : i.title;
         span.classList.toggle("missing", !!i?.missing);
       };
       createRenderEffect(update);
@@ -268,6 +284,34 @@ export default function RichEditor(props: {
     const after = document.createRange();
     after.setStart(space, 1);
     sel.addRange(after);
+  };
+
+  const insertEmbed = (url: string, label: string, text: string) => {
+    quoteText.set(url, text);
+    if (markdownMode()) {
+      raw.focus();
+      document.execCommand("insertText", false, `![${label}](${url}) `);
+      changed();
+      return;
+    }
+    const caret = selectionInside() ?? (lastCaret && root.contains(lastCaret.startContainer) ? lastCaret : null) ?? endOfText();
+    root.focus();
+    insertNodeAtCaret(chip(url, label, true), caret);
+    changed();
+  };
+  // Where the caret last was in the text: a click on Reply elsewhere takes the focus, and the quote goes there.
+  let lastCaret: Range | null = null;
+  const keepCaret = () => {
+    const range = selectionInside();
+    if (range) lastCaret = range.cloneRange();
+  };
+  document.addEventListener("selectionchange", keepCaret);
+  onCleanup(() => document.removeEventListener("selectionchange", keepCaret));
+  const endOfText = () => {
+    const range = document.createRange();
+    range.selectNodeContents(root.lastElementChild ?? root);
+    range.collapse(false);
+    return range;
   };
 
   const insertLink = (pasted: string, title = "") => {
@@ -533,6 +577,7 @@ export default function RichEditor(props: {
         changed();
       },
       insertLink,
+      insertEmbed,
     });
   });
   onCleanup(disposeChips);

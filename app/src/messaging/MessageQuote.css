@@ -1,0 +1,60 @@
+.mw-message-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: fit-content;
+  max-width: min(100%, 42em);
+  margin: 2px 0 4px;
+  padding: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
+  border: 0;
+  border-left: 3px solid var(--mw-text-muted);
+  background: color-mix(in srgb, var(--mw-darker) 60%, transparent);
+  color: var(--mw-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--mw-duration) var(--mw-ease);
+}
+
+.mw-message-quote:disabled {
+  cursor: default;
+}
+
+.mw-message-quote.missing {
+  color: var(--mw-text-muted);
+}
+
+@media (hover: hover) {
+  .mw-message-quote:enabled:hover {
+    border-left-color: var(--mw-accent);
+  }
+}
+
+.mw-message-quote-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--mw-text-small);
+  color: var(--mw-text-muted);
+}
+
+.mw-message-quote-head b {
+  color: var(--mw-text);
+  white-space: nowrap;
+}
+
+/* The start of the message: a few lines, the rest cut off. */
+.mw-message-quote-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--mw-text-small);
+  color: var(--mw-text-muted);
+}
+
+.mw-message-quote-body > * {
+  margin-block: 0;
+}
+

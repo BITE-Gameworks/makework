@@ -1,4 +1,5 @@
 import { For, Show, createEffect, on, createMemo, createSignal, onCleanup } from "solid-js";
+import Notice from "../../../ui/Notice";
 import type { ChannelContext } from "../../types";
 import { Icon } from "../../../theme/icons";
 import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } from "./formula";
@@ -836,7 +837,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
           {(current) => <>
             <ModeSwitch value={current().mode} options={[
               { value: "grid", label: "Table", icon: "channel-table" },
-              { value: "calendar", label: "Calendar", icon: "channel-stats" },
+              { value: "calendar", label: "Calendar", icon: "calendar" },
             ]} disabled={!canEditSheet()} onChange={(mode) => void run(() => setSheet(api, current().id, { mode }))} label="Sheet type" />
             <div class="view-tools mw-box">
               <For each={[
@@ -967,7 +968,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <Show when={workbook.error}>
         <div class="mw-sheets-error">{String(workbook.error)}</div>
       </Show>
-      <Show when={error()}><div class="mw-sheets-error" role="status">{error()}</div></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <Show when={sheet()?.mode === "calendar"} fallback={
         <Show when={sheet()} fallback={<Skeleton kind="grid" header={false} />}>
         {(current) => <div class="mw-sheets-scroller" role="region" aria-label="Sheet cells" ref={(el) => { scroller = el; setScrollerElement(el); }} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}

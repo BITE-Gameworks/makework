@@ -261,6 +261,10 @@ export interface ChannelContext {
   // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
   // Optional: older apps have none, so packages check for it.
   ai?: ChannelAi;
+  // Draws the workspace's conversation for this channel (ClientPlugin.conversation), for views that show one beside
+  // their own. Missing when no plugin offers it, and in channels of the type that offers it. With `host`, the side
+  // panels it opens (search, threads) go there instead of the app's side panel.
+  conversation?: (host?: SidePanelHost) => Mount;
 }
 
 // AI for a channel's view (docs/ai.md). `on` is reactive: a view shows its AI parts only while their kind is on.
@@ -394,6 +398,9 @@ export interface ShareTarget {
 export interface LinkProvider {
   resolve?(target: LinkTarget, context: LinkContext): Promise<LinkInfo | null>;
   search?(query: string, context: LinkContext): Promise<LinkResult[]>;
+  // Draws the linked thing as it is now, kept up to date, where markdown embeds the link (`![label](link)`): a quoted
+  // or forwarded message. Without it, such a link shows as a link chip.
+  embed?(target: LinkTarget, context: LinkContext, label: string): Mount | null;
 }
 
 // Lets other channels connect to a channel type's channels and mention what is newest in them: a task board and the
@@ -471,6 +478,14 @@ export type OverviewProvider = (context: OverviewContext) => Promise<ChannelOver
 
 // Renders into the element; the returned function is called on unmount.
 export type Mount = (element: HTMLElement) => void | (() => void);
+
+// Where a view hosting another one shows the side panels that one opens (ChannelContext.conversation).
+export interface SidePanelHost {
+  open(title: string, mount: Mount, key?: string): void;
+  toggle(key: string, title: string, mount: Mount): void;
+  isOpen(key: string): boolean;
+  close(): void;
+}
 export type ChannelView = (element: HTMLElement, context: ChannelContext) => void | (() => void);
 
 export interface FileContext {
@@ -661,6 +676,9 @@ export interface ClientPlugin {
   channelViews?: Record<string, ChannelView>;   // by channel type id
   viewers?: Record<string, FileViewer>;         // by viewer id
   links?: Record<string, LinkProvider>;         // by channel type id
+  // A conversation any channel can show beside its own view (a voice channel's chat), kept under that channel's id.
+  // `type` is the channel type whose API the view uses. The newest enabled plugin's is used.
+  conversation?: { type: string; view: ChannelView };
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id

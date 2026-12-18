@@ -68,8 +68,8 @@ export default function RegisterForm(props: { onSubmit: (input: RegisterInput) =
             ref={focusWhenShown} />
         </Field>
         <button class="mw-button primary mw-box auth-submit" type="submit" disabled={working() || code().length !== 6}>Create account</button>
-        <button type="button" class="auth-link auth-forgot" disabled={working()} onClick={() => void attempt(() => sendSignUpCode(email()))}>Send a new code</button>
-        <button type="button" class="auth-link auth-forgot" onClick={() => setConfirming(false)}>Change details</button>
+        <button type="button" class="mw-link-button auth-link auth-forgot" disabled={working()} onClick={() => void attempt(() => sendSignUpCode(email()))}>Send a new code</button>
+        <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => setConfirming(false)}>Change details</button>
       </Show>
       <Show when={!confirming()}>
         <Field label="Email">

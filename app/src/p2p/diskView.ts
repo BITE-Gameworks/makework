@@ -168,6 +168,8 @@ export function guideEntries(workspaceName: string, views: DiskChannelView[]): D
     "  did, are left out: leave those alone unless asked.",
     "- When the board is connected to a version control channel, the answer names it. Do the work in that repository's",
     "  local folder (`git_local_folder`), follow its own AGENTS.md, and don't touch changes you didn't make.",
+    "- Read each one with `tasks_read` before starting, comments included: members often add details, screenshots and",
+    "  more problems there after the description was written. Look at attached images too, and handle every point.",
     "- When you start on one, move the task to the board's column for work in progress (Doing), or set the issue to",
     "  In progress (`tasks_move` does both). Start one only when you get to it.",
     "- A fix you could verify (tests, a build, a check you ran): move the task to a done column, or set the issue to",

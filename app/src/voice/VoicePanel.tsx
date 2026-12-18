@@ -1,5 +1,6 @@
 // The box at the bottom left, floating over both bars: your avatar with the settings button under it, growing into
 // the call panel while in a call (mockup stream.png). Avatar and settings stay put while the box grows around them.
+import Notice from "../ui/Notice";
 import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { account } from "../core/account";
 import { member, myId } from "../core/members";
@@ -16,7 +17,7 @@ import { openContextMenu } from "../ui/contextMenu";
 import { CameraButton, HangUpButton, HeadsetButton, MicButton, ScreenButton } from "./Controls";
 import MicMeter from "./MicMeter";
 import Collapse from "../ui/Collapse";
-import { call, callConnecting, callConnectingLong, level, speakingSelf, voiceError, type Call } from "./state";
+import { call, callConnecting, callConnectingLong, level, speakingSelf, voiceError, clearVoiceError, type Call } from "./state";
 import "./voice.css";
 import { handleOf } from "../core/userServer";
 
@@ -90,7 +91,7 @@ export default function VoicePanel() {
               </div>
             </div>
             <div class="voice-panel-call">
-              <Show when={voiceError()}><p class="voice-error warning">{voiceError()}</p></Show>
+              <Notice message={voiceError()} onDismiss={clearVoiceError} />
               <Collapse open={callConnecting()}>
                 <p class="voice-panel-connecting" role="status" aria-live="polite">
                   <span class="mw-spinner" />

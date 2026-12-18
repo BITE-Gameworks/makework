@@ -158,9 +158,21 @@ export default {
     example: {   // channel type
       async resolve({ kind, id }, context) { return { title: "Buy milk", icon: "file" }; },   // or null if gone
       async search(query, context) { return [{ kind: "note", id: 1, title: "Buy milk" }]; },  // query is lowercase
+      // Optional: draws the object where markdown embeds its link (`![label](makework://...)`), kept up to date, and
+      // returns cleanup. Without it, an embedded link shows as a chip. Chat draws messages this way (replies, forwards).
+      embed({ kind, id }, context, label) { return (element) => { element.textContent = "Buy milk"; }; },
     },
   },
   ```
+
+  Chat replies and forwards are such embeds anywhere in a message's text, each drawn where it stands:
+  `![Reply](<message link>)` or `![Forwarded](<message link>)` (`messaging/quotes.ts`). They show the quoted message as it is now, so they follow its
+  edits; private messages use `makework://dm/message/<id>`, drawn from the conversation on the device.
+
+- **Conversations in any channel:** one plugin can offer a conversation that other channel types show beside their
+  own view (a voice channel's chat): `conversation: { type: "chat", view }`. The host gives other views
+  `context.conversation(host?)`, a mount drawing that view with the channel's context and the API of `type`, kept
+  under the channel's own id. A `SidePanelHost` takes the side panels it opens (search, threads) into the hosting view. Links into such a channel are also resolved and embedded by the conversation type's `links`.
 
 - **Connected channels:** a channel can be connected to another one and mention what is newest there, without either
   plugin knowing the other. A task board is connected to the version control channel its work happens in this way. The

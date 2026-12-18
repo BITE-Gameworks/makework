@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import type { SearchHit } from "../plugins/types";
+import { Portal } from "solid-js/web";
 import { Icon } from "../theme/icons";
 import { focusWhenShown } from "../ui/focus";
 
@@ -79,7 +80,9 @@ export default function LinkPicker(props: {
     ...(above() ? { bottom: `${innerHeight - props.at.top + 4}px` } : { top: `${props.at.bottom + 4}px` }),
   });
 
+  // On the page itself: a message box that clips or transforms would cut a fixed box off.
   return (
+    <Portal>
     <div class="mw-link-picker mw-box mw-fade-in" role="presentation" style={style()} onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()}>
       <Show when={props.query === undefined}>
         <input class="mw-input mw-box" placeholder="Search, or paste a web address" value={own()} ref={focusWhenShown}
@@ -106,5 +109,6 @@ export default function LinkPicker(props: {
         </Show>
       </ul>
     </div>
+    </Portal>
   );
 }

@@ -1,4 +1,5 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { EventType, Replayer, type eventWithTime } from "rrweb";
 import { canInChannel } from "../../../core/workspaces";
 import { desktop, browserPartitionFor, type BrowserVideo, type ProxiedResource } from "../../../core/desktop";
@@ -1283,9 +1284,7 @@ export default function BrowserView(props: { context: ChannelContext }) {
           <For each={notes()}>{(note) => <p class="warning">{note}</p>}</For>
         </div>
       </Show>
-      <Show when={extensionError()}>
-        <div class="browser-notes mw-fade-in"><p class="warning">{extensionError()}</p></div>
-      </Show>
+      <Notice message={extensionError()} onDismiss={() => setExtensionError("")} />
       <Show when={crashed()}>
         <div class="browser-notes mw-fade-in">
           <p class="warning">This page stopped working.{" "}

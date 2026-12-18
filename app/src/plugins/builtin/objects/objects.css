@@ -1,16 +1,3 @@
-.objects-search {
-  display: flex;
-  flex: 1 1 16em;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--mw-text-muted);
-}
-
-.objects-search input {
-  flex: 1;
-}
-
 .objects-body {
   position: relative;
   display: flex;
@@ -41,16 +28,6 @@
   gap: 8px;
   width: 100%;
   padding: 5px var(--mw-margin);
-  border: none;
-  background: none;
-  color: var(--mw-text-muted);
-  text-align: left;
-  transition: background var(--mw-duration) var(--mw-ease), color var(--mw-duration) var(--mw-ease);
-}
-
-.objects-type.active {
-  background: var(--mw-darker);
-  color: var(--mw-text);
 }
 
 @media (hover: hover) {
@@ -69,7 +46,7 @@
 
 .objects-count {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 /* A type's icon from the icon search, tinted with the type's color. */
@@ -102,6 +79,11 @@
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
   padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+/* The name field, type picker and Add button share one height. */
+.objects-new-object {
+  align-items: stretch;
 }
 
 .objects-new-type input,
@@ -210,7 +192,7 @@
 .objects-key {
   color: var(--mw-text-muted);
   font-family: var(--mw-font-mono, monospace);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   max-width: 16em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -266,7 +248,7 @@
 }
 
 .objects-editor-name {
-  font-size: 1.15em;
+  font-size: var(--mw-text-large);
 }
 
 .objects-editor-key,
@@ -275,7 +257,7 @@
   flex-direction: column;
   gap: 2px;
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .objects-editor-key input {
@@ -301,7 +283,7 @@
 
 .objects-editor-label {
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   overflow-wrap: anywhere;
 }
 
@@ -350,7 +332,7 @@
 
 .objects-chip-detail {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .objects-backlinks {
@@ -362,7 +344,7 @@
 .objects-meta {
   margin: 0;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .objects-fields {
@@ -492,10 +474,6 @@
   }
 }
 
-.objects-layout {
-  min-width: 7.5em;
-}
-
 /* ---- files dragged in from outside */
 
 .objects-main.drop-here,
@@ -577,7 +555,7 @@
 
 .objects-card-field dt {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .objects-card-field dd {

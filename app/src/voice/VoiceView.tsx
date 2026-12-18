@@ -1,14 +1,20 @@
 // The main view of a voice channel: join screen, or the stage with shared screen, tiles and controls.
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
+import Notice from "../ui/Notice";
+import { createPanes } from "../ui/narrowPanes";
+import ResizeHandle from "../ui/ResizeHandle";
+import { readJson, writeJson } from "../core/storage";
+import { narrow } from "../core/ui";
+import MountPoint from "../plugins/MountPoint";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, untrack, type JSX } from "solid-js";
 import { member, myId } from "../core/members";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import { openContextMenu } from "../ui/contextMenu";
 import { userMenu } from "../shell/userMenu";
-import type { ChannelContext } from "../plugins/types";
+import type { ChannelContext, Mount, SidePanelHost } from "../plugins/types";
 import { CameraButton, HangUpButton, HeadsetButton, MicButton, ScreenButton } from "./Controls";
 import {
-  call, callConnecting, callConnectingLong, cameraStream, deafened, isInCall, isSoundOnly, isSpeaking, sharedSoundAnalyser, joinVoice, participants, screenStream, sharingLabel, voiceError,
+  call, callConnecting, callConnectingLong, cameraStream, deafened, isInCall, isSoundOnly, isSpeaking, sharedSoundAnalyser, joinVoice, participants, screenStream, sharingLabel, voiceError, clearVoiceError,
   type Participant,
 } from "./state";
 import { canCarryMedia, remoteStream, watchPicture } from "./media";
@@ -19,7 +25,6 @@ import SoundVisualizer, { bassSwell, centerSize } from "./SoundVisualizer";
 import VoiceState from "./VoiceState";
 import Popover from "../ui/Popover";
 import "./voice.css";
-import { setSidePanel } from "../core/ui";
 import Diagnostics from "./Diagnostics";
 import { createParties, hasStarted, partyLinkKind, type Party } from "../watch/data";
 import PartyPlayer from "../watch/PartyPlayer";
@@ -46,33 +51,111 @@ export default function VoiceView(props: { context: ChannelContext }) {
     setJoining(false);
   };
 
-  return (
-    <Show when={isInCall(workspaceId, channelId)} fallback={
-      <div class="voice-lobby mw-fade-only">
-        <h2>{props.context.channel.name}</h2>
-        <div class="voice-tiles">
-          <For each={people()} fallback={<p class="muted">Nobody is here yet.</p>}>
-            {(p) => <Tile workspaceId={workspaceId} participant={p} />}
-          </For>
-        </div>
-        <Show when={party()}>
-          {(p) => <p class="voice-party-note"><Icon name="watch-party" /> Watch party: <b>{p().title}</b></p>}
-        </Show>
-        <Show when={call()}>
-          <p class="muted">Joining moves you out of your current call.</p>
-        </Show>
-        <button class="mw-button primary mw-box voice-join" disabled={joining()} onClick={() => void join()}>
-          <Show when={joining()} fallback={<><Icon name="channel-voice" /> Join voice</>}>
-            <span class="mw-spinner" /> Joining…
-          </Show>
+  // The channel's own chat (ChannelContext.conversation) in a pane on the right, folded away by its button.
+  const panes = createPanes<"chat">("voice");
+  // The sidebar shows the channel's chat, a panel the chat opened (search, a thread), or the call's diagnostics.
+  type Side = "chat" | "panel" | "diagnostics";
+  const [side, setSide] = createSignal<Side>(props.context.conversation ? "chat" : "diagnostics");
+  const [panel, setPanel] = createSignal<{ title: string; mount: Mount; key?: string } | null>(null);
+  const sideShown = () => (narrow() ? panes.open() === "chat" : !panes.isCollapsed("chat"));
+  const hideSide = () => (narrow() ? panes.toggle("chat") : panes.toggleCollapsed("chat"));
+  const showSide = (view: Side) => {
+    setSide(view);
+    panes.reveal("chat");
+  };
+  const host: SidePanelHost = {
+    open: (title, mount, key) => {
+      setPanel({ title, mount, key });
+      showSide("panel");
+    },
+    toggle: (key, title, mount) => (host.isOpen(key) ? host.close() : host.open(title, mount, key)),
+    isOpen: (key) => sideShown() && side() === "panel" && panel()?.key === key,
+    close: () => {
+      setPanel(null);
+      setSide("chat");
+    },
+  };
+  const chatMount = props.context.conversation?.(host);
+  // The chat's own button shows and hides the sidebar; diagnostics opens in it, or goes back to the chat.
+  const chatOn = () => sideShown() && side() !== "diagnostics";
+  const diagnosticsOn = () => sideShown() && side() === "diagnostics";
+  const chatToggle = () => (
+    <div class="view-tools mw-box voice-side-buttons">
+      <Show when={chatMount}>
+        <button class="icon-button" classList={{ on: chatOn() }} title={chatOn() ? "Hide chat" : "Show chat"} aria-label="Chat"
+          aria-expanded={chatOn()} onClick={() => (chatOn() ? hideSide() : showSide(panel() ? "panel" : "chat"))}>
+          <Icon name={chatOn() ? "panel-close" : "panel-open"} />
         </button>
-        <Show when={voiceError()}><p class="warning">{voiceError()}</p></Show>
+      </Show>
+      <Show when={isInCall(workspaceId, channelId)}>
+        <button class="icon-button" classList={{ on: diagnosticsOn() }} title={diagnosticsOn() ? "Hide call diagnostics" : "Show call diagnostics"}
+          aria-label="Call diagnostics" aria-expanded={diagnosticsOn()}
+          onClick={() => (diagnosticsOn() ? (chatMount ? setSide("chat") : hideSide()) : showSide("diagnostics"))}>
+          <Icon name="info" />
+        </button>
+      </Show>
+    </div>
+  );
+  const [chatWidth, setChatWidth] = createSignal(readJson<number | null>(chatWidthKey, null));
+  return (
+    <div class="voice-view">
+      <div class="voice-view-main">
+        <Show when={isInCall(workspaceId, channelId)} fallback={
+          <div class="voice-lobby mw-fade-only">
+            <h2>{props.context.channel.name}</h2>
+            <div class="voice-tiles">
+              <For each={people()} fallback={<p class="muted">Nobody is here yet.</p>}>
+                {(p) => <Tile workspaceId={workspaceId} participant={p} />}
+              </For>
+            </div>
+            <Show when={party()}>
+              {(p) => <p class="voice-party-note"><Icon name="watch-party" /> Watch party: <b>{p().title}</b></p>}
+            </Show>
+            <Show when={call()}>
+              <p class="muted">Joining moves you out of your current call.</p>
+            </Show>
+            <button class="mw-button primary mw-box voice-join" disabled={joining()} onClick={() => void join()}>
+              <Show when={joining()} fallback={<><Icon name="channel-voice" /> Join voice</>}>
+                <span class="mw-spinner" /> Joining…
+              </Show>
+            </button>
+            <Notice message={voiceError()} onDismiss={clearVoiceError} />
+          </div>
+        }>
+          <Stage context={props.context} workspaceId={workspaceId} channelId={channelId} people={people()} active={props.context.active()} party={party()}
+            tools={chatToggle()} />
+        </Show>
+        <Show when={!isInCall(workspaceId, channelId) && chatMount}><div class="voice-chat-toggle">{chatToggle()}</div></Show>
       </div>
-    }>
-      <Stage context={props.context} workspaceId={workspaceId} channelId={channelId} people={people()} active={props.context.active()} party={party()} />
-    </Show>
+      <Show when={chatMount || isInCall(workspaceId, channelId)}>
+          <aside class="voice-chat" ref={panes.ref("chat")} classList={panes.classes("chat", "right")}
+            style={{ width: !narrow() && chatWidth() ? `${chatWidth()}px` : undefined }}>
+            <Show when={!narrow()}>
+              <ResizeHandle edge="left" label="Resize chat"
+                setWidth={(w) => setChatWidth(w === null ? null : Math.max(240, Math.min(w, window.innerWidth * 0.6)))}
+                save={() => writeJson(chatWidthKey, chatWidth())} />
+            </Show>
+            {/* The chat stays mounted while another view shows, keeping its place. */}
+            <Show when={chatMount}>{(mount) => <div class="voice-side-view" hidden={side() !== "chat"}><MountPoint mount={mount()} /></div>}</Show>
+            <Show when={side() === "panel" && panel()} keyed>{(p) => (
+              <div class="voice-side-view">
+                <header class="view-header">
+                  <button class="icon-button" title="Back to the chat" aria-label="Back to the chat" onClick={host.close}><Icon name="back" /></button>
+                  <h2 class="view-title">{p.title}</h2>
+                </header>
+                <MountPoint mount={p.mount} />
+              </div>
+            )}</Show>
+            <Show when={side() === "diagnostics"}>
+              <div class="voice-side-view voice-diagnostics-side mw-scroll-fade"><Diagnostics workspaceId={workspaceId} /></div>
+            </Show>
+          </aside>
+      </Show>
+    </div>
   );
 }
+
+const chatWidthKey = "mw.voice.chatWidth";
 
 // A camera or shared screen in the call.
 interface Feed {
@@ -86,7 +169,8 @@ interface Feed {
 }
 
 // `active`: the call's view is the one shown (a kept view stays mounted while another channel is open).
-function Stage(props: { context: ChannelContext; workspaceId: string; channelId: number; people: Participant[]; active: boolean; party: Party | undefined }) {
+// `tools`: buttons from the view around it, at the end of the header.
+function Stage(props: { context: ChannelContext; workspaceId: string; channelId: number; people: Participant[]; active: boolean; party: Party | undefined; tools?: JSX.Element }) {
   const me = () => myId(props.workspaceId);
   const name = (userId: number) => member(props.workspaceId, userId).displayName;
   const feeds = createMemo((): Feed[] => props.people.flatMap((p) => {
@@ -218,6 +302,7 @@ function Stage(props: { context: ChannelContext; workspaceId: string; channelId:
             )}
           </For>
         </div>
+        {props.tools}
       </header>
 
       <div class="voice-stage-main">
@@ -255,10 +340,6 @@ function Stage(props: { context: ChannelContext; workspaceId: string; channelId:
         <ScreenButton />
         <MicButton />
         <HeadsetButton />
-        <button class="mw-button mw-box" title="Call diagnostics" aria-label="Call diagnostics"
-          onClick={() => setSidePanel({ title: "Call diagnostics", render: () => <Diagnostics workspaceId={props.workspaceId} /> })}>
-          <Icon name="info" />
-        </button>
         <HangUpButton wide />
       </div>
     </div>

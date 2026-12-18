@@ -9,5 +9,5 @@
   margin: 0;
   padding: 8px var(--mw-margin) 12px;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }

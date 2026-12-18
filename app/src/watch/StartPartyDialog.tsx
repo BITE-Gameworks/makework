@@ -89,7 +89,7 @@ export default function StartPartyDialog(props: {
               {(v) => (
                 <li>
                   <label>
-                    <input type="checkbox" checked={picked().includes(v.fileId)} onChange={(e) => toggle(v.fileId, e.currentTarget.checked)} />
+                    <input /* lint-allow: a card row with name and size */ type="checkbox" checked={picked().includes(v.fileId)} onChange={(e) => toggle(v.fileId, e.currentTarget.checked)} />
                     <span class="watch-card-name">{v.name}</span>
                     <span class="muted">{formatBytes(v.size)}</span>
                   </label>

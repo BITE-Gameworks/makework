@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createMemo } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import { autoGrow } from "../../../ui/autoGrow";
 import Combobox from "../../../ui/Combobox";
@@ -46,8 +47,8 @@ export default function ValueInput(props: {
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
       </Match>
       <Match when={props.field.kind === "bool"}>
-        <input type="checkbox" class="objects-check" aria-label={label()} disabled={props.disabled} checked={shown() === true}
-          onChange={(e) => props.onValue(e.currentTarget.checked)} />
+        <Checkbox class="objects-check" aria-label={label()} disabled={props.disabled} checked={shown() === true}
+          onChange={(on) => props.onValue(on)} />
       </Match>
       <Match when={props.field.kind === "choice"}>
         <Select label={label()} disabled={props.disabled} value={String(shown())}

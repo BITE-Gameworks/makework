@@ -25,9 +25,9 @@
   line-height: 1.25;
 }
 
-.md h1 { font-size: 1.7em; color: var(--mw-accent); }
-.md h2 { font-size: 1.4em; }
-.md h3 { font-size: 1.2em; }
+.md h1 { font-size: 1.7em; color: var(--mw-accent); } /* lint-allow: display size */
+.md h2 { font-size: var(--mw-text-title); }
+.md h3 { font-size: var(--mw-text-large); }
 .md h4, .md h5, .md h6 { font-size: 1em; }
 
 .md h1,
@@ -80,7 +80,7 @@
   padding: 0 4px;
   border-radius: var(--mw-radius);
   background: var(--mw-darker);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .md-mention {
@@ -112,7 +112,7 @@
   padding: 6px 8px;
   overflow-x: auto;
   background: var(--mw-darker);
-  font-size: 0.95em;
+  font-size: var(--mw-text-base);
   line-height: 1.35;
 }
 
@@ -165,7 +165,7 @@
   background: var(--mw-darker);
   color: var(--mw-text-muted);
   font: inherit;
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .md-image-ask {

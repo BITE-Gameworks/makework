@@ -920,3 +920,12 @@ store of their own. A credential's secret can be sent anywhere by the code that 
 plugins (built in, or signed by MakeWork) get it without asking; any other plugin asks the member once per credential
 and device. Members who don't hold a credential see the last result a holder fetched, kept in the channel, rather than
 results that stay on each device.
+
+## 0090 Replies and forwards are embedded message links in the text
+
+Replying to a message (and forwarding one) could have been a new `reply_to` column on chat messages, which every member
+syncs: that needs a policy rule and a higher log version, so older apps would refuse such messages. Instead the
+message's markdown holds embedded links to the quoted messages wherever they were put (`![Reply](link)`, `![Forwarded](link)`), drawn
+by the chat plugin's `LinkProvider.embed` from the message as it is now. Nothing in the data changes, quotes follow
+edits, one message can reply to several, the same works in private messages and anywhere markdown is shown, and older
+apps show plain link chips.

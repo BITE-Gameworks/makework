@@ -43,7 +43,7 @@
   border-radius: var(--mw-radius);
   background: var(--mw-accent);
   color: var(--mw-accent-text);
-  font-size: 0.75em;
+  font-size: var(--mw-text-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   transform: translate(-50%, 8px);

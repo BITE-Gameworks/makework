@@ -1,5 +1,6 @@
 // A workspace's settings: overview, roles, members and bans, invite. Controls the signed-in user may not use are
 // disabled; every member's policy refuses those changes anyway.
+import SearchField from "../ui/SearchField";
 import { aiEnabled, aiOn } from "../core/ai";
 import { WorkspaceAiSettings } from "./AiSettings";
 import { showToast } from "../core/notices";
@@ -312,11 +313,7 @@ function Bots(props: { workspaceId: string }) {
                 <div class="bot-permissions">
                   <span class="hint">This bot asks to:</span>
                   <For each={wanted()}>{(permission) =>
-                    <label class="bot-permission">
-                      <input type="checkbox" checked={!declined().includes(permission)}
-                        onChange={(e) => setDeclined((old) => e.currentTarget.checked ? old.filter((p) => p !== permission) : [...old, permission])} />
-                      <span>{botPermissionLabel(permission)}</span>
-                    </label>
+                    <Checkbox class="bot-permission" checked={!declined().includes(permission)} onChange={(on) => setDeclined((old) => on ? old.filter((p) => p !== permission) : [...old, permission])}><span>{botPermissionLabel(permission)}</span></Checkbox>
                   }</For>
                   <span class="hint">Anything you uncheck is refused, and the commands that need it say so.</span>
                 </div>
@@ -328,7 +325,7 @@ function Bots(props: { workspaceId: string }) {
             <For each={ordered()}>{({ row, child }) => {
               const who = () => member(props.workspaceId, Number(row.user_id));
               return (
-                <button class="bot-list-item mw-box" classList={{ selected: selectedId() === Number(row.id), child }}
+                <button class="mw-list-row bot-list-item mw-box" classList={{ selected: selectedId() === Number(row.id), child }}
                   onClick={() => setSelectedId(Number(row.id))}
                   onContextMenu={(event) => openContextMenu(event, userMenu(props.workspaceId, Number(row.user_id)))}>
                   <Avatar user={who()} size={32} />
@@ -623,7 +620,7 @@ function Channels(props: { workspaceId: string }) {
           <For each={server()?.allCategories ?? []}>
             {(category) => (
               <>
-                <button class="roles-item mw-box" classList={{ selected: isShown("category", category.id) }}
+                <button class="mw-choice roles-item mw-box" classList={{ selected: isShown("category", category.id) }}
                   onClick={() => setPicked({ target: "category", id: category.id })}>
                   <Icon name="folder" />
                   <span class="roles-item-name">{category.name}</span>
@@ -631,7 +628,7 @@ function Channels(props: { workspaceId: string }) {
                 </button>
                 <For each={(server()?.allChannels ?? []).filter((c) => c.categoryId === category.id)}>
                   {(channel) => (
-                    <button class="roles-item access-channel mw-box" classList={{ selected: isShown("channel", channel.id) }}
+                    <button class="mw-choice roles-item access-channel mw-box" classList={{ selected: isShown("channel", channel.id) }}
                       onClick={() => setPicked({ target: "channel", id: channel.id })}>
                       <Icon name={channelType(channel.type).icon} />
                       <span class="roles-item-name">{channel.name}</span>
@@ -680,7 +677,7 @@ function Roles(props: { workspaceId: string }) {
         <div class="roles-list">
           <For each={list()}>
             {(role) => (
-              <button class="roles-item mw-box" classList={{ selected: selected()?.id === role.id }} onClick={() => setSelectedId(role.id)}>
+              <button class="mw-choice roles-item mw-box" classList={{ selected: selected()?.id === role.id }} onClick={() => setSelectedId(role.id)}>
                 <span class="role-dot" style={{ background: String(role.color || "var(--mw-text-disabled)") }} />
                 <span class="roles-item-name">{role.everyone ? "@everyone" : String(role.name)}</span>
               </button>
@@ -755,11 +752,7 @@ function RoleEditor(props: {
           <span>Color</span>
           <ColorSwatches colors={avatarColors} label="Role color" none value={String(props.role.color ?? "")} disabled={!props.editable} onPick={(color) => void edit({ color })} />
         </div>
-        <label class="role-check">
-          <input type="checkbox" checked={!!props.role.mentionable} disabled={!props.editable}
-            onChange={(e) => void edit({ mentionable: e.currentTarget.checked })} />
-          <span>Anyone can mention this role</span>
-        </label>
+        <Checkbox class="role-check" checked={!!props.role.mentionable} disabled={!props.editable} onChange={(on) => void edit({ mentionable: on })}><span>Anyone can mention this role</span></Checkbox>
       </Show>
       <h3>Channels</h3>
       <label class="account-field">
@@ -780,7 +773,7 @@ function RoleEditor(props: {
           const blocked = () => !props.editable || (!permissions().has(permission) && !props.mine.has(permission));
           return (
             <label class="role-check" classList={{ disabled: blocked() }}>
-              <input type="checkbox" checked={permissions().has(permission)} disabled={blocked()}
+              <input /* lint-allow: a row with its own label and detail */ type="checkbox" checked={permissions().has(permission)} disabled={blocked()}
                 onChange={(e) => toggle(permission, e.currentTarget.checked)} />
               <span>
                 {permissionInfo[permission].label}
@@ -841,8 +834,8 @@ function MemberList(props: { workspaceId: string; heading?: boolean; bots?: bool
     <>
       <Show when={props.heading}><h2>Members ({everyone().length.toLocaleString()})</h2></Show>
       <div class="workspace-member-filters">
-        <input class="mw-input mw-box workspace-member-search" type="search" value={query()} placeholder="Find a member" aria-label="Find a member"
-          onInput={(e) => { setQuery(e.currentTarget.value); setShown(memberPage); }} />
+        <SearchField class="workspace-member-search" value={query()} placeholder="Find a member" label="Find a member"
+          onInput={(value) => { setQuery(value); setShown(memberPage); }} />
         <Show when={roles().length > 0}>
           <Select label="Show members with a role" value={chosenRole()} onChange={(id) => { setRole(id); setShown(memberPage); }}
             options={[{ value: 0, label: "All roles" }, ...roles().map((r) => ({ value: r.id, label: String(r.name) }))]} />
@@ -982,7 +975,7 @@ function MemberRow(props: { workspaceId: string; userId: number; run: (action: (
               <span class="role-dot" style={{ background: String(role.color || "var(--mw-text-disabled)") }} />
               {String(role.name)}
               <Show when={can(props.workspaceId, "manage_roles") && (role.guest === true || Number(role.position) < me().highest)}>
-                <button class="role-chip-remove" title={role.guest === true ? "Make full member (they get the older chat too)" : `Take ${String(role.name)} away`}
+                <button class="mw-chip-remove role-chip-remove" title={role.guest === true ? "Make full member (they get the older chat too)" : `Take ${String(role.name)} away`}
                   aria-label={role.guest === true ? "Make full member" : `Remove role ${String(role.name)}`}
                   onClick={() => void (role.guest === true ? promote() : assign(role.id, true))}><Icon name="close" size={12} /></button>
               </Show>
@@ -1189,14 +1182,7 @@ function Invite(props: { workspaceId: string }) {
             </div>
 
             <div class="invite-field">
-              <label class="settings-check">
-                <input
-                  type="checkbox"
-                  checked={onPages()}
-                  onChange={(e) => setOnPages(e.currentTarget.checked)}
-                />
-                Show on the nodes' invite pages
-              </label>
+              <Checkbox class="settings-check" checked={onPages()} onChange={setOnPages} label="Show on the nodes' invite pages" />
               <p class="hint">
                 Anyone who opens one of this workspace's node pages can copy it,
                 and every manager can copy it here.
@@ -1204,10 +1190,7 @@ function Invite(props: { workspaceId: string }) {
             </div>
 
             <div class="invite-field">
-              <label class="settings-check">
-                <input type="checkbox" checked={asGuest()} onChange={(e) => setAsGuest(e.currentTarget.checked)} />
-                Guest invite
-              </label>
+              <Checkbox class="settings-check" checked={asGuest()} onChange={(on) => setAsGuest(on)} label="Guest invite" />
               <p class="hint">
                 People who join with it get the Guest role instead of @everyone's permissions and can't read chat from
                 before they joined. Members with Manage roles can make them full members later.
@@ -1464,10 +1447,7 @@ function History(props: { workspaceId: string }) {
             <Select<HistoryKind | ""> label="Kind of change" value={kind() ?? ""}
               options={[{ value: "", label: "All changes" }, ...historyKinds.map((k) => ({ value: k.id, label: k.label }))]}
               onChange={(k) => { setKind(k || null); setShown(historyPage); }} />
-            <label class="role-check">
-              <input type="checkbox" checked={refusedOnly()} onChange={(e) => setRefusedOnly(e.currentTarget.checked)} />
-              <span>Only refused</span>
-            </label>
+            <Checkbox class="role-check" checked={refusedOnly()} onChange={(on) => setRefusedOnly(on)}><span>Only refused</span></Checkbox>
           </div>
           <Show when={undoError()}><p class="warning">{undoError()}</p></Show>
           <Show when={revertError()}><p class="warning">{revertError()}</p></Show>
@@ -1531,11 +1511,7 @@ function History(props: { workspaceId: string }) {
           <Show when={latestSnapshot()?.ref.archiveContent && archiveId() !== null}>
             <div class="history-archive">
               <p class="hint">Older history is archived with this snapshot. Import the archive to browse or search it.</p>
-              <label class="role-check">
-                <input type="checkbox" checked={isSynced(props.workspaceId, { kind: "archive", id: archiveId()! })}
-                  onChange={(event) => setSynced(props.workspaceId, { kind: "archive", id: archiveId()! }, event.currentTarget.checked)} />
-                <span>Keep the archive on this device</span>
-              </label>
+              <Checkbox class="role-check" checked={isSynced(props.workspaceId, { kind: "archive", id: archiveId()! })} onChange={(on) => setSynced(props.workspaceId, { kind: "archive", id: archiveId()! }, on)}><span>Keep the archive on this device</span></Checkbox>
               <button class="mw-button mw-box" onClick={() => void runArchive(async () => {
                 const archive = latestSnapshot()?.ref.archiveContent;
                 if (!archive) throw new Error("The workspace has no history archive.");

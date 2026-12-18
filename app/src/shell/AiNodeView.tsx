@@ -1,5 +1,6 @@
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, llama.cpp, its models,
 // and models to get from Hugging Face, with how each would run there; stable-diffusion.cpp and image models from Civitai.
+import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
@@ -272,8 +273,8 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     <section class="ai-node-column">
       <h3>Get models</h3>
       <div class="ai-node-row">
-        <input class="mw-input mw-box ai-node-search" type="search" aria-label="Search models" placeholder={placeholder()}
-          value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && void search()} />
+        <SearchField class="ai-node-search" label="Search models" placeholder={placeholder()}
+          value={query()} onInput={setQuery} onKeyDown={(e) => e.key === "Enter" && void search()} />
         <button class="mw-button mw-box" onClick={() => void search()}>Search</button>
         <Show when={searching()}><span class="mw-spinner" aria-label="Searching" /></Show>
       </div>

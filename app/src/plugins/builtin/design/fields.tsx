@@ -146,7 +146,7 @@ export function Section(props: { title: string; children: JSX.Element; actions?:
     <section class="design-section" data-section={props.title}>
       <header class="design-section-title"><button class="design-disclosure" aria-expanded={!closed()} onClick={() => {
         writeJson(key, setClosed(!closed()));
-      }}>{closed() ? "+" : "−"} {props.title}</button>{props.actions}</header>
+      }}><Icon name={closed() ? "collapsed" : "expanded"} size={14} />{props.title}</button>{props.actions}</header>
       <div class="design-section-body" style={{ display: closed() ? "none" : "contents" }}>{props.children}</div>
     </section>
   );

@@ -1,4 +1,5 @@
 import { Show, createSignal } from "solid-js";
+import { Checkbox } from "../ui/Checkbox";
 import { setShareLocation, shareLocation } from "../core/locationSharing";
 import { account, avatarColors, renameAccount, updateProfile, type Account } from "../core/account";
 import { onlineStatus, setOnlineStatus } from "../core/onlineStatus";
@@ -101,14 +102,8 @@ export default function ProfileSettings() {
             </label>
             <Show when={statusError()}><p class="warning">{statusError()}</p></Show>
             <p class="hint">Away appears after 15 minutes without input. Do not disturb mutes notifications and sounds, including calls.</p>
-            <label class="settings-check">
-              <input type="checkbox" checked={sendTyping()} onChange={(e) => setSendTyping(e.currentTarget.checked)} />
-              Show others when I'm typing
-            </label>
-            <label class="settings-check">
-              <input type="checkbox" checked={shareLocation()} onChange={(e) => setShareLocation(e.currentTarget.checked)} />
-              Show my rough location to workspace admins
-            </label>
+            <Checkbox class="settings-check" checked={sendTyping()} onChange={(on) => setSendTyping(on)} label="Show others when I'm typing" />
+            <Checkbox class="settings-check" checked={shareLocation()} onChange={(on) => setShareLocation(on)} label="Show my rough location to workspace admins" />
             <p class="hint">
               People who manage a workspace's nodes then see on a globe roughly where you are (from your time zone).
               Off, they still see which node you use and whom you are connected to on the Nodes page, but not where

@@ -2,6 +2,7 @@
 // (div), lists, quotes and code blocks; chips stand for makework:// links and for member mentions (`<@id>`, made
 // with the url "mention:<id>"). Built with createElement and
 // text nodes only, never innerHTML, so text can't inject markup.
+import { isQuoteLabel } from "../messaging/quotes";
 import { parseBlocks, type Block } from "../markdown/parse";
 import { appLink, isLink, parseLink } from "../core/links";
 import { trimStart } from "../core/text";
@@ -35,7 +36,7 @@ export function inlineNodes(text: string, chip: MakeChip): Node[] {
     else if (link) {
       const [, image, label, href] = /^(!?)\[([^\]]*)\]\(([^)\s]+)\)$/.exec(link)!;
       if (href.startsWith("mwc:")) out.push(chip(href, label, true));
-      else if (isLink(href)) out.push(chip(appLink(href), label, image === "!" && parseLink(href)?.target?.kind === "export"));
+      else if (isLink(href)) out.push(chip(appLink(href), label, image === "!" && (parseLink(href)?.target?.kind === "export" || isQuoteLabel(label))));
       else {
         const a = el("a", inlineNodes(label || href, chip));
         a.setAttribute("href", href);

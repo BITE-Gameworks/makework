@@ -118,7 +118,7 @@
   min-width: max-content;
   padding: 8px 0;
   font-family: var(--mw-font-code);
-  font-size: 0.95em;
+  font-size: var(--mw-text-base);
   line-height: 1.45;
 }
 
@@ -183,7 +183,7 @@
   max-width: 860px;
   margin: 0 auto;
   padding: 16px 32px 48px;
-  font-size: 1.05em;
+  font-size: var(--mw-text-base);
   line-height: 1.6;
 }
 

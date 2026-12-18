@@ -305,7 +305,7 @@ function AiNodeSetup() {
   const [open, setOpen] = createSignal(false);
   return (
     <div>
-      <Disclosure class="node-help-toggle" open={open()} onToggle={() => setOpen(!open())}>How to run one on another computer?</Disclosure>
+      <Disclosure class="mw-link-button node-help-toggle" open={open()} onToggle={() => setOpen(!open())}>How to run one on another computer?</Disclosure>
       <Collapse open={open()}>
         <ol class="node-steps">
           <li>

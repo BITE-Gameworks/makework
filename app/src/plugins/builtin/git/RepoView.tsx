@@ -1,4 +1,5 @@
 // One repository of a version control channel: the main one, or one of its submodules (`sub`, chosen in GitView).
+import { Checkbox } from "../../../ui/Checkbox";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { openChannel } from "../../../core/navigation";
@@ -592,7 +593,7 @@ export default function RepoView(props: {
         ...(githubHere() && githubSignInReady() === true ? (githubUser()
           ? [{ label: `Signed in to GitHub as ${githubUser()}`, icon: "check", disabled: true, action: () => {} },
               { label: "Sign out of GitHub here", icon: "close", action: () => void forgetConnection("github.com").catch((e) => setError(userMessage(e))) }]
-          : [{ label: "Sign in to GitHub...", icon: "channel-git",
+          : [{ label: "Sign in to GitHub...", icon: "enter",
               action: () => setSigningIn({ host: "github.com", reason: "Sign in to GitHub for this repository (MakeWork's own connection).", add: true }) }])
           : []),
         ...(connectionHost() ? [connectionMenu(connectionHost()!)] : []),
@@ -966,17 +967,10 @@ function Setup(props: {
                 <input class="mw-input mw-box" placeholder="e.g. Work" value={name()} onInput={(e) => setName(e.currentTarget.value)} disabled={!allowed()} />
               </label>
             </Collapse>
-            <label class="git-check">
-              <input type="checkbox" checked={remember()} disabled={storage() === "none"} onChange={(e) => setRemember(e.currentTarget.checked)} />
-              {storage() === "none" ? "Can't remember it: this system has no keychain" : storage() === "plain"
-                ? "Remember it in this browser (not encrypted) for other channels" : "Remember it on this device (encrypted) for other channels"}
-            </label>
+            <Checkbox class="git-check" checked={remember()} disabled={storage() === "none"} onChange={(on) => setRemember(on)} label={`${storage() === "none" ? "Can't remember it: this system has no keychain" : storage() === "plain" ? "Remember it in this browser (not encrypted) for other channels" : "Remember it on this device (encrypted) for other channels"}`} />
           </div>
         </Collapse>
-        <label class="git-check">
-          <input type="checkbox" checked={submodules()} disabled={!allowed()} onChange={(e) => setSubmodules(e.currentTarget.checked)} />
-          Also import its submodules
-        </label>
+        <Checkbox class="git-check" checked={submodules()} disabled={!allowed()} onChange={(on) => setSubmodules(on)} label="Also import its submodules" />
         <div class="git-setup-buttons">
           <button class="mw-button mw-box accent" type="submit" disabled={props.busy || !parsed() || !allowed() || (cloning && !target())}>
             {cloning ? "Clone and import" : "Import"}
@@ -1066,7 +1060,7 @@ function History(props: {
         <span class="git-source-text">
           <Show when={props.repo.subPath && props.main}>
             Submodule <code>{props.repo.subPath}</code> of{" "}
-            <button class="git-source-link" onClick={() => props.onShow("")}>{repoName(props.main!)}</button>
+            <button class="mw-link-button git-source-link" onClick={() => props.onShow("")}>{repoName(props.main!)}</button>
             <Show when={props.repo.pinned}>, pinned at <code>{props.repo.pinned.slice(0, 7)}</code></Show>
             {" · "}
           </Show>
@@ -1098,8 +1092,8 @@ function History(props: {
       </p>
       <div class="git-columns">
         <nav class="git-branches mw-box mw-scroll-fade" aria-label="Branches">
-          <button class="git-branch" classList={{ active: branch() === null }} onClick={() => setBranch(null)}>
-            <Icon name="channel-git" /> <span class="git-branch-name">All branches</span>
+          <button class="mw-choice git-branch" classList={{ active: branch() === null }} onClick={() => setBranch(null)}>
+            <Icon name="git-branch" /> <span class="git-branch-name">All branches</span>
           </button>
           <For each={ordered()} fallback={
             <div class="view-note">
@@ -1109,8 +1103,8 @@ function History(props: {
             </div>
           }>
             {(b) => (
-              <button class="git-branch" classList={{ active: b.name === branch() }} onClick={() => setBranch(b.name)} title={b.head}>
-                <Icon name="channel-git" />
+              <button class="mw-choice git-branch" classList={{ active: b.name === branch() }} onClick={() => setBranch(b.name)} title={b.head}>
+                <Icon name="git-branch" />
                 <span class="git-branch-name">{b.name}</span>
                 <Show when={b.name === props.repo.defaultBranch}><span class="git-default muted">default</span></Show>
               </button>

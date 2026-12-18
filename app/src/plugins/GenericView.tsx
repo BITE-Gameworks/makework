@@ -140,7 +140,7 @@ function ArgsForm(props: { args: ArgInfo[]; submitLabel: string; run: (values: R
 function ArgInput(props: { type: ColumnType; required: boolean; onChange: (value: ApiValue) => void }) {
   switch (props.type) {
     case "bool":
-      return <input type="checkbox" onChange={(e) => props.onChange(e.currentTarget.checked)} />;
+      return <input /* lint-allow: a form field read on submit */ type="checkbox" onChange={(e) => props.onChange(e.currentTarget.checked)} />;
     case "int":
     case "bigint":
     case "decimal":

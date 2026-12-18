@@ -89,8 +89,21 @@ export function channelViewFor(type: string): { view: ChannelView; plugin: Plugi
   return plugin && { view: plugin.channelViews![type], plugin: plugin.manifest };
 }
 
+export function conversationView(): { type: string; view: ChannelView } | undefined {
+  return enabled().reverse().find((p) => p.conversation)?.conversation;
+}
+
 export function linkProviderFor(type: string): LinkProvider | undefined {
   return enabled().reverse().find((p) => p.links?.[type])?.links?.[type];
+}
+
+// What can name and draw links into a channel: its own type's links, then those of the conversation every channel
+// can hold (ClientPlugin.conversation), each with the channel type whose API it reads through.
+export function linkProvidersIn(type: string): { provider: LinkProvider; apiType: string }[] {
+  const own = linkProviderFor(type);
+  const talk = conversationView();
+  const shared = talk && talk.type !== type ? linkProviderFor(talk.type) : undefined;
+  return [...(own ? [{ provider: own, apiType: type }] : []), ...(shared ? [{ provider: shared, apiType: talk!.type }] : [])];
 }
 
 export function imageEffects() {

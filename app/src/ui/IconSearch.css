@@ -11,8 +11,8 @@
   margin: 0;
 }
 
-/* The channel bar's search box stretches along its row; here the row is a column. */
-.icon-search .channel-search {
+/* Search fields stretch along a row; here the row is a column. */
+.icon-search .mw-search {
   flex: none;
 }
 
@@ -28,10 +28,6 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  background: var(--mw-dark);
-  border: var(--mw-border-width) solid transparent;
-  color: var(--mw-text);
-  cursor: pointer;
 }
 
 .icon-search-result.draggable {
@@ -47,7 +43,7 @@
   flex: none;
   max-height: 30%;
   overflow-y: auto;
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .icon-search-licenses ul {

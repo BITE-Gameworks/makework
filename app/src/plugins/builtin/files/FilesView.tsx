@@ -1,4 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import ModeSwitch from "../../../ui/ModeSwitch";
+import SearchField from "../../../ui/SearchField";
 import Skeleton from "../../../ui/Skeleton";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
@@ -62,7 +64,9 @@ export default function FilesView(props: { context: ChannelContext }) {
   const tree = createMemo(() => (isList()
     ? treeRows(listing.value.entries, new Map(inside.value.map((f) => [f.id, f.entries])), (id) => openFolders().has(id)) : []));
   const depths = createMemo(() => new Map(tree().map((row) => [row.entry.id, row.depth])));
-  const listed = createMemo(() => (isList() ? tree().map((row) => row.entry) : listing.value.entries));
+  const [query, setQuery] = createSignal("");
+  const matches = (entry: Entry) => entry.name.toLowerCase().includes(query().trim().toLowerCase());
+  const listed = createMemo(() => (isList() ? tree().map((row) => row.entry) : listing.value.entries).filter(matches));
   const treeStop = createTreeStop(() => tree().map((row) => row.entry.id), () => null);
   // What is picked in the list: new things go in that folder, or beside that file. Without one, in the folder shown.
   const [picked, setPicked] = createSignal<number | null>(null);
@@ -91,8 +95,8 @@ export default function FilesView(props: { context: ChannelContext }) {
   const [namingFile, setNamingFile] = createSignal(false);
   let picker!: HTMLInputElement;
   // A path wider than the screen scrolls; the folder you are in stays in view.
-  let crumbs!: HTMLElement;
-  createEffect(on(() => listing.value.path.length, () => queueMicrotask(() => (crumbs.scrollLeft = crumbs.scrollWidth))));
+  let crumbs: HTMLElement | undefined;
+  createEffect(on(() => listing.value.path.length, () => queueMicrotask(() => crumbs && (crumbs.scrollLeft = crumbs.scrollWidth))));
   let folderPicker!: HTMLInputElement;
 
   createEffect(() => rememberFolder(key, folder()));
@@ -358,22 +362,25 @@ export default function FilesView(props: { context: ChannelContext }) {
   return (
     <div class="view files" ref={root} {...drop.on} onDragOver={onDragOver}>
       <header class="view-header">
-        <nav class="view-title files-path mw-scroll-fade-x" aria-label="Folder path" ref={crumbs}>
-          <button class="files-crumb" classList={{ current: folder() === null }} data-folder="" onClick={() => setFolder(null)} {...dropTarget(() => null)}>
-            <Icon name="channel-files" /> {ctx.channel.name}
-          </button>
-          <For each={listing.value.path}>
-            {(p) => (
-              <>
-                <span class="files-crumb-sep">/</span>
-                <button class="files-crumb mw-fade-in" classList={{ current: p.id === folder() }} data-folder={p.id} onClick={() => setFolder(p.id)}
-                  {...dropTarget(() => p.id)}>
-                  {p.name}
-                </button>
-              </>
-            )}
-          </For>
-        </nav>
+        <Show when={listing.value.path.length}>
+          <nav class="view-title files-path mw-scroll-fade-x" aria-label="Folder path" ref={crumbs}>
+            <button class="files-crumb" classList={{ current: folder() === null }} title="Top folder" aria-label="Top folder" data-folder="" onClick={() => setFolder(null)} {...dropTarget(() => null)}>
+              <Icon name="channel-files" />
+            </button>
+            <For each={listing.value.path}>
+              {(p) => (
+                <>
+                  <span class="files-crumb-sep">/</span>
+                  <button class="files-crumb mw-fade-in" classList={{ current: p.id === folder() }} data-folder={p.id} onClick={() => setFolder(p.id)}
+                    {...dropTarget(() => p.id)}>
+                    {p.name}
+                  </button>
+                </>
+              )}
+            </For>
+          </nav>
+        </Show>
+        <SearchField value={query()} onInput={setQuery} placeholder="Filter this folder" label="Filter files" />
         <div class="view-tools mw-box">
           <button class="icon-button" title="Up one folder" aria-label="Up one folder" disabled={folder() === null}
             onClick={() => setFolder(listing.value.path.at(-2)?.id ?? null)}>
@@ -391,16 +398,8 @@ export default function FilesView(props: { context: ChannelContext }) {
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
-        <div class="view-tools mw-box" role="group" aria-label="Layout">
-          <For each={layouts}>
-            {(l) => (
-              <button class="icon-button" classList={{ on: layout() === l.id }} title={l.label} aria-label={l.label} aria-pressed={layout() === l.id}
-                onClick={() => { setLayout(l.id); saveLayout(l.id); }}>
-                <Icon name={l.icon} />
-              </button>
-            )}
-          </For>
-        </div>
+        <ModeSwitch icons label="Layout" value={layout()} options={layouts.map((l) => ({ value: l.id, label: l.label, icon: l.icon }))}
+          onChange={(id) => { setLayout(id); saveLayout(id); }} />
         <Show when={ctx.can("manage_nodes")}>
           <div class="view-tools mw-box">
             <button class="icon-button" classList={{ on: showHosting() }} title="Show hosting" aria-label="Show hosting" onClick={() => setShowHosting(!showHosting())}>
@@ -620,7 +619,7 @@ function EntryItem(props: {
       }}
       {...props.drop}>
       <Show when={tree()?.open !== undefined}>
-        <button class="files-toggle" classList={{ expanded: tree()?.open }} tabIndex={-1} aria-label={tree()?.open ? "Collapse" : "Expand"}
+        <button class="mw-tree-toggle files-toggle" classList={{ expanded: tree()?.open }} tabIndex={-1} aria-label={tree()?.open ? "Collapse" : "Expand"}
           onClick={() => tree()?.onToggle()}>
           <Icon name="collapsed" size={12} />
         </button>

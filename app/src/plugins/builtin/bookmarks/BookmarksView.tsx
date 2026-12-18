@@ -1,4 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import ModeSwitch from "../../../ui/ModeSwitch";
+import SearchField from "../../../ui/SearchField";
 import { detailedMessage, userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { copyLink } from "../../../core/linkText";
@@ -13,7 +15,6 @@ import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { createProgressive } from "../../../ui/progressive";
 import ResizeHandle from "../../../ui/ResizeHandle";
-import Select from "../../../ui/Select";
 import { TagChip } from "../../../ui/TagChip";
 import { tagColors } from "../../../ui/tagColors";
 import type { ChannelContext, MenuEntry } from "../../types";
@@ -503,7 +504,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           }}
           onBlur={(e) => rename(key, e.currentTarget.value)} />
       }>
-        <button type="button" class="bookmarks-section" classList={{ active: sectionKey(section()) === key, "drop-here": dropOn() === key }}
+        <button type="button" class="mw-list-row bookmarks-section" classList={{ active: sectionKey(section()) === key, "drop-here": dropOn() === key }}
           onClick={() => { setSection(p.section); panes.close(); }} onContextMenu={p.onContextMenu} {...(p.drop ?? {})}>
           <Icon name={p.icon} size={14} />
           <span class="bookmarks-section-name">{p.label}</span>
@@ -517,11 +518,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     <div class="view bookmarks-view">
       <header class="view-header">
         <PaneButton panes={panes} pane="side" icon="view-list" label="Lists and tags" />
-        <div class="bookmarks-search">
-          <Icon name="search" size={16} />
-          <input class="mw-input mw-box view-input" type="search" placeholder="Search, or filter like #tag is:starred site:example.com"
-            aria-label="Search bookmarks" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-        </div>
+        <SearchField value={query()} onInput={setQuery} placeholder="Search, or filter like #tag is:starred site:example.com" label="Search bookmarks" />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
@@ -548,9 +545,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
               title="Let the model suggest new tags too; they are made only when you approve them" />
           </div>
         </Show>
-        <div class="view-tools mw-box">
-          <Select label="View" value={layout()} options={layoutOptions} onChange={setLayout} />
-        </div>
+        <ModeSwitch icons label="Layout" value={layout()} options={layoutOptions} onChange={setLayout} />
         <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>

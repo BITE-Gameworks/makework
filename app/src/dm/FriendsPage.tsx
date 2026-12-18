@@ -1,4 +1,5 @@
 // The private messages home: add friends, answer requests, and the friends and blocked lists (dm/friends.ts).
+import { Checkbox } from "../ui/Checkbox";
 import { For, Show, createSignal, type JSX } from "solid-js";
 import { handleOf, type PublicAccount } from "../core/userServer";
 import { Icon } from "../theme/icons";
@@ -75,14 +76,11 @@ export function StrangersSetting() {
   const [error, setError] = createSignal("");
   return (
     <div class="friends-setting">
-      <label>
-        <input type="checkbox" checked={allowsStrangers()} disabled={!relations()} onChange={(e) => {
-          const allow = e.currentTarget.checked;
+      <Checkbox checked={allowsStrangers()} disabled={!relations()} onChange={(on) => {
+          const allow = on;
           setError("");
           setAllowStrangers(allow).catch((err) => setError(err instanceof Error ? err.message : String(err)));
-        }} />
-        Allow messages from people who aren't my friends
-      </label>
+        }} label="Allow messages from people who aren't my friends" />
       <Show when={error()}><p class="warning">{error()}</p></Show>
     </div>
   );

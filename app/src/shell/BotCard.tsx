@@ -160,14 +160,10 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
             <Show when={field.type === "channels"}>
               <div class="bot-channels mw-scroll-fade">
                 <For each={channelOptions(field.channelType)}>{(option) =>
-                  <label class="bot-permission">
-                    <input type="checkbox" checked={channelsOf(config(), key).includes(Number(option.value))}
-                      onChange={(e) => {
+                  <Checkbox class="bot-permission" checked={channelsOf(config(), key).includes(Number(option.value))} onChange={(on) => {
                         const rest = channelsOf(config(), key).filter((id) => id !== Number(option.value));
-                        set(key, e.currentTarget.checked ? [...rest, Number(option.value)] : rest);
-                      }} />
-                    <span>{option.label}</span>
-                  </label>
+                        set(key, on ? [...rest, Number(option.value)] : rest);
+                      }}><span>{option.label}</span></Checkbox>
                 }</For>
               </div>
               <span class="hint">{channelsOf(config(), key).length ? "Only the channels checked." : "Any channel the bot can see."}</span>

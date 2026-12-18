@@ -3,6 +3,7 @@
 // checks it out, starts a new branch from it, merges it in either direction, publishes, pushes or deletes it; every
 // change goes through electron/gitOps.js and its checks (never forced, merges only when a dry run is clean).
 // Right-clicking a commit reverts the current branch to it with a new commit (nothing in the history is rewritten).
+import { Checkbox } from "../../../ui/Checkbox";
 import { copyText } from "../../../core/clipboard";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { GitLocalBranch } from "../../../core/desktop";
@@ -185,7 +186,7 @@ export default function LocalHistory(props: {
           <span>New branch from <code>{creating()?.label}</code></span>
           <input class="mw-input mw-box" placeholder="feature/my-change" value={newName()} onInput={(e) => setNewName(e.currentTarget.value)}
             ref={(el) => queueMicrotask(() => creating() && el.focus())} />
-          <label class="git-check"><input type="checkbox" checked={checkout()} onChange={(e) => setCheckout(e.currentTarget.checked)} /> Check it out</label>
+          <Checkbox class="git-check" checked={checkout()} onChange={(on) => setCheckout(on)} label="Check it out" />
           <button class="mw-button mw-box accent" type="submit" disabled={!newName().trim()}>Create</button>
           <button class="mw-button mw-box" type="button" onClick={() => setCreating(null)}>Cancel</button>
         </form>
@@ -195,7 +196,7 @@ export default function LocalHistory(props: {
           <h4 class="git-branch-section">Local</h4>
           <For each={wc.branches()?.branches ?? []} fallback={<p class="view-note">No branches yet.</p>}>
             {(b) => (
-              <button class="git-branch" classList={{ active: b.name === wc.branches()?.current }} title={`${b.name} (right-click for actions)`}
+              <button class="mw-choice git-branch" classList={{ active: b.name === wc.branches()?.current }} title={`${b.name} (right-click for actions)`}
                 onClick={() => select(b.head)} onContextMenu={(e) => { e.preventDefault(); branchMenu(e, b.name, "local"); }}>
                 <Icon name={b.name === wc.branches()?.current ? "check" : "channel-git"} />
                 <span class="git-branch-name">{b.name}</span>
@@ -206,7 +207,7 @@ export default function LocalHistory(props: {
           <h4 class="git-branch-section">origin</h4>
           <For each={wc.branches()?.remotes ?? []} fallback={<p class="view-note">Nothing fetched yet.</p>}>
             {(r) => (
-              <button class="git-branch" title={`${r.name} (right-click for actions)`} onClick={() => select(r.head)}
+              <button class="mw-choice git-branch" title={`${r.name} (right-click for actions)`} onClick={() => select(r.head)}
                 onContextMenu={(e) => { e.preventDefault(); branchMenu(e, r.name, "remote"); }}>
                 <Icon name="link" />
                 <span class="git-branch-name">{r.name}</span>

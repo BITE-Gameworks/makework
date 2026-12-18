@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, mapArray, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { Icon } from "../../../theme/icons";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import HistoryControls from "../../../ui/HistoryControls";
@@ -112,7 +113,7 @@ export function metricsCard(context: HomeCardContext) {
 }
 
 function Metrics(props: { context: HomeCardContext }) {
-  const { sources, widgets, datasets, filters, setFilters } = dashboardData(props.context);
+  const { sources, widgets, datasets } = dashboardData(props.context);
   const error = () => sources.error || widgets.error;
   return <div class="dashboard db-preview">
     <Switch>
@@ -125,7 +126,6 @@ function Metrics(props: { context: HomeCardContext }) {
         </div>
       </Match>
       <Match when={true}>
-        <DashboardFilters datasets={datasets()} filters={filters()} change={setFilters} />
         <div class="db-grid">
           <For each={widgets.value}>{(tile) => {
             const w = () => tile.config;
@@ -289,13 +289,14 @@ export default function Dashboard(props: { context: ChannelContext }) {
     void widgets.refresh();
     datasets().forEach((d) => d.feed.refresh());
   };
+  const [dismissed, setDismissed] = createSignal("");
   const issue = () => error() || (sources.error || widgets.error ? reason(sources.error || widgets.error) : "");
   const showGrid = () => page() === "Metrics" && !!widgets.value.length;
   return <div class="view dashboard">
     <header class="view-header">
       <ModeSwitch label="Dashboard page" value={page()} onChange={navigate} options={[
         { value: "Metrics", label: "Metrics", icon: "metrics" },
-        { value: "Sources", label: "Sources", icon: "channel-table" },
+        { value: "Sources", label: "Sources", icon: "data-source" },
       ]} />
       <Show when={edit()}><strong>{edit()?.id ? "Edit" : "New"} {edit()?.kind}</strong></Show>
       <Show when={!edit()}>
@@ -317,7 +318,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
         </div>
       </Show>
     </header>
-    <Show when={issue()}><p role="alert" class="view-error">{issue()}</p></Show>
+    <Notice message={issue() === dismissed() ? "" : issue()} onDismiss={() => { setDismissed(issue()); setError(""); }} />
     <Show when={edit()} keyed fallback={
       <Switch>
         <Match when={!sources.loaded && !sources.error || !widgets.loaded && !widgets.error}><p class="view-note">Loading dashboard…</p></Match>
@@ -325,7 +326,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
           <div class="db-sources">
             <For each={datasets()} fallback={
               <div class="db-empty mw-fade-in">
-                <Icon name="channel-table" size={36} />
+                <Icon name="data-source" size={36} />
                 <h2>Where is your data?</h2>
                 <p>Connect a channel, import a snapshot or follow a live feed. Then build widgets in Metrics.</p>
                 <button class="mw-button primary mw-box" onClick={addSource}><Icon name="add" />Add first source</button>

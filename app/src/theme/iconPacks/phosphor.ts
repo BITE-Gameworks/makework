@@ -9,7 +9,8 @@ import i_channel_voice from "@phosphor-icons/core/assets/light/microphone-light.
 import i_channel_git from "@phosphor-icons/core/assets/light/git-branch-light.svg?raw";
 import i_channel_files from "@phosphor-icons/core/assets/light/folder-light.svg?raw";
 import i_channel_tasks from "@phosphor-icons/core/assets/light/check-square-light.svg?raw";
-import i_channel_design from "@phosphor-icons/core/assets/light/pen-nib-light.svg?raw";
+import i_channel_design from "@phosphor-icons/core/assets/light/shapes-light.svg?raw";
+import i_design_pen from "@phosphor-icons/core/assets/light/pen-nib-light.svg?raw";
 import i_channel_docs from "@phosphor-icons/core/assets/light/book-open-light.svg?raw";
 import i_docs_page from "@phosphor-icons/core/assets/light/file-text-light.svg?raw";
 import i_channel_code from "@phosphor-icons/core/assets/light/code-light.svg?raw";
@@ -35,10 +36,10 @@ import i_volume_off from "@phosphor-icons/core/assets/light/speaker-slash-light.
 import i_admin from "@phosphor-icons/core/assets/light/wrench-light.svg?raw";
 import i_overview from "@phosphor-icons/core/assets/light/webhooks-logo-light.svg?raw";
 import i_camera from "@phosphor-icons/core/assets/light/video-camera-light.svg?raw";
-import i_screen_share from "@phosphor-icons/core/assets/light/monitor-light.svg?raw";
+import i_screen_share from "@phosphor-icons/core/assets/light/monitor-arrow-up-light.svg?raw";
 import i_mic_off from "@phosphor-icons/core/assets/light/microphone-slash-light.svg?raw";
 import i_headset from "@phosphor-icons/core/assets/light/headphones-light.svg?raw";
-import i_headset_off from "@phosphor-icons/core/assets/light/speaker-simple-slash-light.svg?raw";
+import i_headset_off from "@phosphor-icons/core/assets/light/ear-slash-light.svg?raw";
 import i_hang_up from "@phosphor-icons/core/assets/light/phone-disconnect-light.svg?raw";
 import i_close from "@phosphor-icons/core/assets/light/x-light.svg?raw";
 import i_add_reaction from "@phosphor-icons/core/assets/light/smiley-wink-light.svg?raw";
@@ -52,7 +53,7 @@ import i_window_minimize from "@phosphor-icons/core/assets/light/minus-light.svg
 import i_window_maximize from "@phosphor-icons/core/assets/light/square-light.svg?raw";
 import i_window_restore from "@phosphor-icons/core/assets/light/copy-light.svg?raw";
 import i_camera_off from "@phosphor-icons/core/assets/light/video-camera-slash-light.svg?raw";
-import i_screen_share_stop from "@phosphor-icons/core/assets/light/monitor-arrow-up-light.svg?raw";
+import i_screen_share_stop from "@phosphor-icons/core/assets/light/monitor-light.svg?raw";
 import i_fullscreen from "@phosphor-icons/core/assets/light/arrows-out-light.svg?raw";
 import i_fullscreen_exit from "@phosphor-icons/core/assets/light/arrows-in-light.svg?raw";
 import i_activity from "@phosphor-icons/core/assets/light/waveform-light.svg?raw";
@@ -60,7 +61,11 @@ import i_attach from "@phosphor-icons/core/assets/light/paperclip-light.svg?raw"
 import i_send from "@phosphor-icons/core/assets/light/paper-plane-right-light.svg?raw";
 import i_download from "@phosphor-icons/core/assets/light/download-simple-light.svg?raw";
 import i_emoji from "@phosphor-icons/core/assets/light/smiley-light.svg?raw";
+import i_git_repo from "@phosphor-icons/core/assets/light/git-merge-light.svg?raw";
+import i_data_source from "@phosphor-icons/core/assets/light/database-light.svg?raw";
+import i_calendar from "@phosphor-icons/core/assets/light/calendar-blank-light.svg?raw";
 import i_reply from "@phosphor-icons/core/assets/light/arrow-bend-up-left-light.svg?raw";
+import i_replied_to from "@phosphor-icons/core/assets/light/arrow-elbow-left-up-light.svg?raw";
 import i_check from "@phosphor-icons/core/assets/light/check-light.svg?raw";
 import i_menu_up from "@phosphor-icons/core/assets/light/caret-up-light.svg?raw";
 import i_zoom_in from "@phosphor-icons/core/assets/light/magnifying-glass-plus-light.svg?raw";
@@ -68,7 +73,7 @@ import i_zoom_out from "@phosphor-icons/core/assets/light/magnifying-glass-minus
 import i_storage from "@phosphor-icons/core/assets/light/hard-drives-light.svg?raw";
 import i_folder_add from "@phosphor-icons/core/assets/light/folder-plus-light.svg?raw";
 import i_folder_up from "@phosphor-icons/core/assets/light/folder-open-light.svg?raw";
-import i_folder_upload from "@phosphor-icons/core/assets/light/folder-simple-plus-light.svg?raw";
+import i_folder_upload from "@phosphor-icons/core/assets/light/tray-arrow-up-light.svg?raw";
 import i_refresh from "@phosphor-icons/core/assets/light/arrows-clockwise-light.svg?raw";
 import i_upload from "@phosphor-icons/core/assets/light/upload-simple-light.svg?raw";
 import i_delete from "@phosphor-icons/core/assets/light/trash-light.svg?raw";
@@ -214,7 +219,7 @@ const loaded: Record<string, string> = {
   "icons": i_icons,
   "channel-chat": i_channel_chat,
   "channel-voice": i_channel_voice,
-  "channel-git": i_channel_git,
+  "channel-git": i_git_repo,
   "channel-files": i_channel_files,
   "channel-tasks": i_channel_tasks,
   "channel-design": i_channel_design,
@@ -277,6 +282,10 @@ const loaded: Record<string, string> = {
   "download": i_download,
   "emoji": i_emoji,
   "reply": i_reply,
+  "git-branch": i_channel_git,
+  "data-source": i_data_source,
+  "calendar": i_calendar,
+  "replied-to": i_replied_to,
   "check": i_check,
   "menu-up": i_menu_up,
   "zoom-in": i_zoom_in,
@@ -360,7 +369,7 @@ const loaded: Record<string, string> = {
   "design-line": i_design_line,
   "design-text": i_design_text,
   "design-vector": i_design_vector,
-  "design-pen": i_channel_design,
+  "design-pen": i_design_pen,
   "design-pencil": i_design_pencil,
   "design-bone": i_design_bone,
   "design-animate": i_design_animate,

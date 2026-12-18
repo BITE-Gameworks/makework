@@ -1,4 +1,5 @@
 // The panels beside a timeline: the selected region, its track, the master mix, Freesound and export.
+import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
 import StackList from "../../../ui/StackList";
 import type { SoundResult } from "../../../core/userServer";
@@ -341,7 +342,7 @@ function FindPanel(props: Props) {
   const run = (work: Promise<unknown>) => void work.catch(props.onError);
   return <>
     <form class="sound-search" onSubmit={(e) => { e.preventDefault(); if (query.value.trim()) run(search(query.value.trim())); }}>
-      <input ref={query} type="search" class="mw-input mw-box" required maxLength={150} placeholder="Search Freesound" aria-label="Search Freesound" />
+      <input /* lint-allow: a form with its own Search button */ ref={query} type="search" class="mw-input mw-box" required maxLength={150} placeholder="Search Freesound" aria-label="Search Freesound" />
       <button class="icon-button" title="Search" aria-label="Search" disabled={busy()}><Icon name="search" /></button>
     </form>
     <Show when={!page()}>
@@ -440,8 +441,8 @@ function ExportSections(props: Props) {
       <Select label="Channels" value={mono() ? "mono" : "stereo"} onChange={(v) => setMono(v === "mono")}
         options={[{ value: "stereo", label: "Stereo" }, { value: "mono", label: "Mono (mixed down)" }]} />
       <Select label="Sample rate" value={rate()} onChange={setRate} options={exportRates.map((r) => ({ value: r, label: `${r / 1000} kHz` }))} />
-      <label class="sound-check"><input type="checkbox" checked={normalize()} onChange={(e) => setNormalize(e.currentTarget.checked)} />Normalize each export to 99% peak</label>
-      <label class="sound-check"><input type="checkbox" checked={tail()} onChange={(e) => setTail(e.currentTarget.checked)} />Let echoes and reverb ring out</label>
+      <Checkbox class="sound-check" checked={normalize()} onChange={(on) => setNormalize(on)} label="Normalize each export to 99% peak" />
+      <Checkbox class="sound-check" checked={tail()} onChange={(on) => setTail(on)} label="Let echoes and reverb ring out" />
       <p class="sound-hint">{formatTime(span().from)} to {formatTime(span().to)}, {mono() ? "mono" : "stereo"} {rate() / 1000} kHz.</p>
       <Show when={missing()}><p class="sound-warning">Some sounds haven't loaded on this device yet and would be silent.</p></Show>
     </Section>

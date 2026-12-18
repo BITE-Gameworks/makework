@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { createStore } from "solid-js/store";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
@@ -181,7 +182,7 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
             onChange={(measure) => set({ measure, value: w.value || numbers()[0] || "" })} /></label>
         </Show>
         <Show when={w.measure === "Count" && w.group && w.view !== "Number" && w.view !== "Scatter"}>
-          <label class="db-check"><input type="checkbox" checked={w.showEmpty} onChange={(e) => set("showEmpty", e.currentTarget.checked)} />Show empty categories</label>
+          <Checkbox class="db-check" checked={w.showEmpty} onChange={(on) => set("showEmpty", on)} label="Show empty categories" />
         </Show>
         <Show when={w.measure === "Percentile"}>
           <label>Percentile<input class="mw-input mw-box" type="number" min="0" max="100" step="0.1" value={w.percentile}
@@ -208,7 +209,7 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
               onChange={(split) => set({ split, series: [] })} /></label>
           </Show>
           <Show when={w.view === "Stacked area"}>
-            <label class="db-check"><input type="checkbox" checked={w.normalize} onChange={(e) => set("normalize", e.currentTarget.checked)} />Show shares of 100%</label>
+            <Checkbox class="db-check" checked={w.normalize} onChange={(on) => set("normalize", on)} label="Show shares of 100%" />
           </Show>
         </Show>
         <Show when={w.view !== "Stacked area" || !w.normalize}>

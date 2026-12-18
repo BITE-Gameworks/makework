@@ -1,6 +1,7 @@
 // A small working copy of the app for Settings > Appearance, built from the real pieces (server and channel bar
 // rows, chat messages, the message box, buttons, fields, call controls), so it shows the theme as the app uses it,
 // hover and click states included, and never falls behind the real look.
+import { Checkbox } from "../ui/Checkbox";
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import MessageComposer from "../messaging/MessageComposer";
 import MessageCard from "../messaging/MessageCard";
@@ -119,9 +120,9 @@ export default function ThemePreview(props: { colorLabels: Record<ColorKey, stri
                     open={overlay() === "workspace"} onToggle={() => setOverlay(overlay() === "workspace" ? null : "workspace")} />
                 </header>
                 <div class="channel-tools">
-                  <label class="channel-search mw-box">
-                    <input placeholder="Search channels..." aria-label="Search channels (preview)" />
-                    <Icon name="search" />
+                  <label class="channel-search mw-search mw-box">
+                    <Icon name="filter" size={16} />
+                    <input placeholder="Filter channels..." aria-label="Filter channels (preview)" />
                   </label>
                   <div class="history-buttons mw-box">
                     <button title="Back" aria-label="Back"><Icon name="back" /></button>
@@ -249,9 +250,7 @@ export default function ThemePreview(props: { colorLabels: Record<ColorKey, stri
           ]} />
         </div>
         <div class="row preview-inline">
-          <label class="voice-settings-check">
-            <input type="checkbox" checked={checked()} onChange={(e) => setChecked(e.currentTarget.checked)} /> Checkbox
-          </label>
+          <Checkbox class="voice-settings-check" checked={checked()} onChange={(on) => setChecked(on)} label="Checkbox" />
           <input type="range" min="0" max="100" value={Math.round(volume() * 100)} style={rangeFill(volume(), 0, 1)}
             aria-label="Slider (preview)" onInput={(e) => setVolume(Number(e.currentTarget.value) / 100)} />
           <a href="#preview" onClick={(e) => e.preventDefault()}>A link</a>

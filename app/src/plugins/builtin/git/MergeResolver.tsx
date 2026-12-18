@@ -242,7 +242,7 @@ export default function MergeResolver(props: {
                     const d = () => decisions[f.path];
                     const left = () => d()?.kind === "lines" ? (d() as { choices: unknown[] }).choices.filter((c) => !c).length : null;
                     return (
-                      <button class="git-branch git-merge-file" classList={{ active: selected()?.kind === "conflict" && selected()!.path === f.path }}
+                      <button class="mw-choice git-branch git-merge-file" classList={{ active: selected()?.kind === "conflict" && selected()!.path === f.path }}
                         title={`${f.path} (${versionsLabel(f, names())})`} onClick={() => setSelected({ kind: "conflict", path: f.path })}>
                         <span class="git-merge-file-state" classList={{ done: decided(d()), blocked: !!f.unsupported }}>
                           <Icon name={f.unsupported ? "info" : decided(d()) ? "check" : "file"} />
@@ -256,7 +256,7 @@ export default function MergeResolver(props: {
                   }}
                 </For>
                 <Show when={conflicts.value!.clean.length}>
-                  <button class="git-branch" aria-expanded={cleanOpen()} onClick={() => setCleanOpen(!cleanOpen())}>
+                  <button class="mw-choice git-branch" aria-expanded={cleanOpen()} onClick={() => setCleanOpen(!cleanOpen())}>
                     <Icon name={cleanOpen() ? "expanded" : "collapsed"} />
                     <span class="git-branch-name">
                       {conflicts.value!.clean.length === 1 ? "1 other file merges by itself" : `${conflicts.value!.clean.length} other files merge by themselves`}
@@ -265,7 +265,7 @@ export default function MergeResolver(props: {
                   <Collapse open={cleanOpen()}>
                     <For each={shownClean.shown()}>
                       {(path) => (
-                        <button class="git-file-name" classList={{ active: selected()?.kind === "clean" && selected()!.path === path }} title={path}
+                        <button class="mw-list-row git-file-name" classList={{ active: selected()?.kind === "clean" && selected()!.path === path }} title={path}
                           onClick={() => setSelected({ kind: "clean", path })}>{path}</button>
                       )}
                     </For>
@@ -511,7 +511,7 @@ function ConflictBlock(props: {
     return (
       <label class={`git-merge-cell ${side}`} classList={{ empty: text === null, shared: row.shared, off: text !== null && !edited() && !isPicked() }}>
         <Show when={text !== null}>
-          <input type="checkbox" checked={isPicked()} disabled={edited()}
+          <input /* lint-allow: a diff line picker */ type="checkbox" checked={isPicked()} disabled={edited()}
             onChange={() => props.setChoice(togglePick(rows(), props.choice ?? undefined, n, side))}
             aria-label={`Keep this line of ${side === "receiving" ? props.names.into : props.names.from}`} />
           <code><Code text={text!} /></code>

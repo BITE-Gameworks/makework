@@ -24,7 +24,7 @@ export default function PagesOverview(props: { context: ChannelContext; onOpen: 
         <p class="hint">No other page here links to these.</p>
         <For each={unlinked()}>
           {(page) => (
-            <button type="button" class="overview-item mw-box" title={page.name} onClick={() => props.onOpen(page.id)}>
+            <button type="button" class="mw-list-row overview-item mw-box" title={page.name} onClick={() => props.onOpen(page.id)}>
               <Icon name={page.icon} size={16} />
               <span class="overview-item-title">{page.name}</span>
               <span class="overview-item-detail">{page.subtitle}</span>

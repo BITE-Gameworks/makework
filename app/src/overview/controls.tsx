@@ -1,4 +1,5 @@
 // What a web (Web.tsx) shows and where its cards are, with the tools for it: a view puts the tools where it has room.
+import SearchField from "../ui/SearchField";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { holdsWords } from "../core/searchQuery";
 import { readJson, writeJson } from "../core/storage";
@@ -77,17 +78,15 @@ export function WebTools(props: { controls: WebControls; noun: string }) {
   const c = props.controls;
   return (
     <>
-      <label class="overview-find mw-box">
-        <Icon name="search" size={16} />
-        <input type="search" value={c.query()} placeholder={`Find a ${props.noun}`} aria-label={`Find a ${props.noun}`}
-          onInput={(e) => c.setQuery(e.currentTarget.value)}
+      <SearchField class="overview-find" value={c.query()} placeholder={`Find a ${props.noun}`} label={`Find a ${props.noun}`}
+          onInput={c.setQuery}
           onKeyDown={(e) => {
             if (e.key === "Enter") c.step(e.shiftKey ? -1 : 1);
             else if (e.key === "Escape" && c.query()) c.setQuery("");
             else return;
             e.preventDefault();
             e.stopPropagation();
-          }} />
+          }}>
         <Show when={c.query().trim()}>
           <span class="overview-found mw-fade-in" role="status">{c.found().length ? `${c.at() + 1} of ${c.found().length}` : "None"}</span>
           <For each={[[-1, "Previous", "collapsed"], [1, "Next", "collapsed"]] as const}>
@@ -97,7 +96,7 @@ export function WebTools(props: { controls: WebControls; noun: string }) {
             )}
           </For>
         </Show>
-      </label>
+      </SearchField>
       <Show when={c.kinds().length > 1}>
         <Select label={`Which ${props.noun}s to show`} value={c.kind()} onChange={c.setKind}
           options={[{ value: "", label: "All types", icon: "overview" }, ...c.kinds().map((k) => ({ value: k.id, label: k.label, icon: k.icon }))]} />

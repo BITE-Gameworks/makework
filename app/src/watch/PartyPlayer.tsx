@@ -3,6 +3,7 @@
 // into the party's row (for those who come later). The playing member with the lowest id leads: it answers members
 // who ask where the party is, and tells everyone where it is every few seconds so copies that drift get put back.
 // A member who doesn't have the video yet waits for it and then joins where the others are.
+import Notice from "../ui/Notice";
 import { Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { userMessage } from "../api/client";
 import { contentUrl, isLocal, transferBar } from "../core/content";
@@ -266,7 +267,7 @@ export default function PartyPlayer(props: { context: ChannelContext; party: Par
           setEndError("");
           void endParty(workspaceId, partyId).catch((e) => setEndError(userMessage(e)));
         }} onCancel={() => setConfirmEnd(false)} />
-      <Show when={endError()}><p class="warning mw-fade-in">{endError()}</p></Show>
+      <Notice message={endError()} onDismiss={() => setEndError("")} />
     </div>
   );
 }
