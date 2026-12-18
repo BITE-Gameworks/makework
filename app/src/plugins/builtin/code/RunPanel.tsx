@@ -1,5 +1,6 @@
 // The channel's run configurations: a name and a shell command each, shared with every member. Others' devices
 // ask before running a command after it was changed.
+import Notice from "../../../ui/Notice";
 import { For, Show, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
@@ -61,7 +62,7 @@ export default function RunPanel(props: {
             <div class="code-run-actions"><button class="mw-button primary mw-box" onClick={() => void add()}>Add</button></div>
           </div>
         </Show>
-        <Show when={error()}><p class="code-find-note warning">{error()}</p></Show>
+        <Notice message={error()} onDismiss={() => setError("")} />
       </div>
     </div>
   );

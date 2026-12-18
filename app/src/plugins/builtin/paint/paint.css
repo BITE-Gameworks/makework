@@ -38,7 +38,7 @@
 
 .paint-hint {
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .paint-body {
@@ -167,7 +167,7 @@
   min-width: 0;
   overflow: hidden;
   background: var(--mw-dark);
-  font-size: 0.9em;
+  font-size: var(--mw-text-base);
 }
 
 .paint-colors {
@@ -238,7 +238,7 @@
   height: 18px;
   padding: 0;
   border: var(--mw-border-width) solid var(--mw-darker);
-  border-radius: 3px;
+  border-radius: var(--mw-radius);
   color: var(--mw-text-muted);
   cursor: pointer;
 }
@@ -258,15 +258,6 @@
   margin-top: 6px;
 }
 
-.paint-link {
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--mw-accent);
-  font: inherit;
-  cursor: pointer;
-}
-
 .paint-brush-list {
   display: flex;
   flex-direction: column;
@@ -279,24 +270,10 @@
   align-items: center;
   gap: 8px;
   padding: 2px 4px;
-  border: none;
   border-radius: var(--mw-radius);
-  background: none;
-  color: var(--mw-text-muted);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .paint-brush-item:hover,
-.paint-brush-item.on {
-  color: var(--mw-text);
-}
-
-.paint-brush-item.on {
-  background: color-mix(in srgb, var(--mw-accent) 22%, transparent);
-}
-
 .paint-brush-preview {
   flex: none;
   width: 96px;
@@ -401,7 +378,7 @@
 
 .paint-label {
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .paint-brush-browser {
@@ -414,7 +391,7 @@
 .paint-browser-heading {
   margin: 8px 0 0;
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   font-weight: 400;
   text-transform: uppercase;
 }
@@ -467,7 +444,7 @@
   position: absolute;
   padding: 2px 6px;
   background: var(--mw-darker);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   pointer-events: none;
   transform: translate(-50%, calc(-100% - 12px));
 }
@@ -579,7 +556,7 @@
   border: var(--mw-border-width) solid var(--mw-border);
   background: none;
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   cursor: pointer;
 }
 
@@ -631,7 +608,7 @@
 
 .paint-generate-heading {
   margin: calc(var(--mw-margin) / 2) 0 0;
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   color: var(--mw-text-muted);
 }
 
@@ -714,7 +691,7 @@
 
 .paint-lora-card-base {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .paint-color-pair .primary {
@@ -766,7 +743,7 @@
 }
 
 .paint-prompt-buttons .mw-button {
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .paint-prompt-anchor {
@@ -817,7 +794,7 @@
 .paint-prompt-negative,
 .paint-prompt-meta {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -852,13 +829,13 @@
   background: var(--mw-darker);
   color: var(--mw-text);
   border: var(--mw-border-width) solid var(--mw-border);
-  font-size: 12px;
+  font-size: var(--mw-text-small);
   pointer-events: none;
   z-index: 2;
 }
 .paint-generating-bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: min(var(--mw-radius), 2px);
   overflow: hidden;
   background: var(--mw-dark);
 }
@@ -1135,7 +1112,7 @@
 .paint-tool-part {
   margin-top: 4px;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   font-weight: 600;
 }
 
@@ -1154,7 +1131,7 @@
   background: var(--mw-light);
   color: var(--mw-text-muted);
   font: inherit;
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   cursor: pointer;
 }
 
@@ -1237,4 +1214,34 @@
   align-items: center;
   justify-content: space-between;
   gap: calc(var(--mw-margin) / 2);
+}
+
+/* Recent or found effects, each with a sample of what it does. */
+.paint-effect-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10em, 1fr));
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.paint-effect-picks:empty {
+  display: none;
+}
+
+.paint-effect-pick {
+  justify-content: flex-start;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+  padding-left: 4px;
+  text-align: left;
+}
+
+.paint-effect-pick canvas {
+  flex: none;
+  width: 64px;
+  height: 32px;
+}
+
+.paint-active-layer {
+  padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0;
+  overflow-wrap: anywhere;
 }

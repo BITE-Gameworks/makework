@@ -92,17 +92,19 @@ export function initAppIcon(): void {
     if (desktop?.setIcon) {
       const setIcon = desktop.setIcon;
       const drawn = ++drawing;
-      // Windows shows the count over the taskbar button, on the icon without it (electron/main.js).
+      // Windows and Linux taskbars draw the count over the icon without it (electron/main.js); Windows needs the
+      // count drawn as an overlay picture.
+      const separate = (desktop.platform === "win32" || desktop.platform === "linux") && count > 0;
       const overlay = desktop.platform === "win32" && count > 0;
       void Promise.all([
         logoCanvas(svg, 256),
-        overlay ? logoCanvas(logoSvg(colors, 0, true), 256) : null,
+        separate ? logoCanvas(logoSvg(colors, 0, true), 256) : null,
         overlay ? logoCanvas(badgeSvg(colors, count), 32) : null,
       ])
         .then(([badged, plain, badge]) => {
           if (drawn !== drawing) return;
           const png = (canvas: HTMLCanvasElement) => canvas.toDataURL("image/png");
-          setIcon(png(badged), count, plain && badge ? { plain: png(plain), badge: png(badge) } : undefined);
+          setIcon(png(badged), count, plain ? { plain: png(plain), badge: badge ? png(badge) : undefined } : undefined);
         })
         .catch(() => {});
     }

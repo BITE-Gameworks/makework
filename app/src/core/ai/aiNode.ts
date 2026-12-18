@@ -7,7 +7,7 @@ import { localFetch } from "../localFetch";
 import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
 export type Fit = "gpu" | "partly" | "too-large";
-export interface AiNodeGpu { vendor: string; name: string; memory: number; free: number | null }
+export interface AiNodeGpu { vendor: string; name: string; memory: number; free: number | null; gfx?: string | null }
 export interface AiNodeHardware {
   platform: string;
   arch: string;
@@ -34,6 +34,24 @@ export interface AiNodeModel {
   state: "loading" | "ready" | "failed" | "stopped";
   error: string | null;
   fit: Fit | null;
+  // Older AI Nodes leave these out. `cards`: llama.cpp's names of the cards it runs on (empty: the processor only).
+  splitMode?: AiNodeSplitMode;
+  cards?: string[];
+}
+// How a model spreads over several cards: "layer", whole layers each, the cards taking turns; "row", sharing every layer.
+export type AiNodeSplitMode = "layer" | "row";
+// A graphics card as llama.cpp lists it ("Vulkan0").
+export interface AiNodeDevice { name: string; label: string; memory: number; free: number }
+// How an AI Node runs models: as programs on its computer, or in Docker containers.
+export interface AiNodeRuntime {
+  kind: "local" | "docker";
+  // "Docker 27.3.1" or "Podman 6.2.1" when found; `problem`: why Docker can't be used.
+  engine: string | null;
+  problem: string | null;
+  backend: string;
+  splitModes: AiNodeSplitMode[];
+  devices: AiNodeDevice[] | null;
+  cardProblem: string | null;
 }
 // A checkpoint or LoRA for stable-diffusion.cpp, from Civitai.
 export interface AiNodeImageModel {
@@ -87,6 +105,7 @@ export interface AiNodeStatus {
   hasCivitaiKey?: boolean;
   // Ollama and LM Studio on the AI Node's computer, when they run: their models are offered as "<id>/<model>".
   others?: { id: string; label: string; url: string; models: string[] }[];
+  runtime?: AiNodeRuntime;
 }
 export interface HfModel { id: string; downloads: number; likes: number; gated: boolean; pipeline: string | null; license: string | null }
 // A model in a list, with the quantization that suits this AI Node's computer (an estimate until opened).
@@ -134,6 +153,7 @@ export function aiNodeApi(source: AiSource) {
     removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
+    setRuntime: (runtime: AiNodeRuntime["kind"]) => go("/api/settings", { method: "POST", body: { runtime } }),
     stopAll: () => go("/api/models/stop-all", { method: "POST" }),
     search: (query: string) => go<ModelSummary[]>(`/api/hf/search?q=${encodeURIComponent(query)}`),
     recommended: () => go<ModelSummary[]>("/api/hf/recommended"),
@@ -143,7 +163,7 @@ export function aiNodeApi(source: AiSource) {
     dropDownload: (id: string) => go(`/api/downloads/${encodeURIComponent(id)}`, { method: "DELETE" }),
     start: (id: string) => go(`/api/models/${encodeURIComponent(id)}/start`, { method: "POST" }),
     stop: (id: string) => go(`/api/models/${encodeURIComponent(id)}/stop`, { method: "POST" }),
-    update: (id: string, change: { context?: number; autostart?: boolean }) => go(`/api/models/${encodeURIComponent(id)}`, { method: "POST", body: change }),
+    update: (id: string, change: { context?: number; autostart?: boolean; splitMode?: AiNodeSplitMode }) => go(`/api/models/${encodeURIComponent(id)}`, { method: "POST", body: change }),
     remove: (id: string) => go(`/api/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
   };
 }

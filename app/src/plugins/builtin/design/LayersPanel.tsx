@@ -159,7 +159,7 @@ export default function LayersPanel(props: { editor: Editor; onContextMenu: (e: 
                   if (d) finishDrop(d);
                 }}
                 onDragEnd={() => setDrop(null)}>
-                <button class="design-layer-toggle" classList={{ empty: !hasChildren(), open: expanded().has(id) }} tabIndex={-1}
+                <button class="mw-tree-toggle design-layer-toggle" classList={{ empty: !hasChildren(), open: expanded().has(id) }} tabIndex={-1}
                   aria-label={expanded().has(id) ? "Collapse" : "Expand"}
                   onClick={(e) => { e.stopPropagation(); if (hasChildren()) toggleOpen(id); }}>
                   <Icon name="collapsed" size={12} />

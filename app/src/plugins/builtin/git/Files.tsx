@@ -29,7 +29,7 @@ export default function Files(props: { folder: string; onCommit: (sha: string) =
       <section class="git-files-list mw-box" aria-label="Files">
         <div class="git-files-tools">
           <Select label="Branch" value={shownRev()} onChange={(v) => { setRev(v); setChosen(null); }}
-            options={(branches()?.branches ?? []).map((b) => ({ value: b.name, label: b.name, icon: "channel-git" }))} />
+            options={(branches()?.branches ?? []).map((b) => ({ value: b.name, label: b.name, icon: "git-branch" }))} />
           <input class="mw-input mw-box" placeholder="Filter files" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
         </div>
         <Show when={!files.error} fallback={<p class="view-error">{userMessage(files.error)}</p>}>
@@ -38,9 +38,9 @@ export default function Files(props: { folder: string; onCommit: (sha: string) =
               {(f) => (
                 <li>
                   <Show when={props.openSubmodule?.(f)} fallback={
-                    <button class="git-file-name" classList={{ active: chosen() === f }} onClick={() => setChosen(f)} title={f}>{f}</button>
+                    <button class="mw-list-row git-file-name" classList={{ active: chosen() === f }} onClick={() => setChosen(f)} title={f}>{f}</button>
                   }>
-                    {(open) => <button class="git-file-name" onClick={() => open()()} title={`Show the submodule ${f}`}><Icon name="folder" /> {f}</button>}
+                    {(open) => <button class="mw-list-row git-file-name" onClick={() => open()()} title={`Show the submodule ${f}`}><Icon name="folder" /> {f}</button>}
                   </Show>
                 </li>
               )}

@@ -1,5 +1,6 @@
 // The brush browser (a side panel): the built-in brushes and those installed in the channel, and installing more,
 // from image files and GIMP brushes, or from any icon found online, which becomes the brush's tip.
+import SearchField from "../../../ui/SearchField";
 import { addBrush, removeBrush } from "./data";
 import { For, Show, createSignal } from "solid-js";
 import { userMessage } from "../../../api/client";
@@ -129,8 +130,7 @@ export default function BrushBrowser(props: {
         <IconSearch canEdit={props.canEdit} pickLabel="Install" onPick={(name, svg) => void fromIcon(name, svg)}
           readOnlyHint="Installing brushes needs the Edit content permission." />
       }>
-        <input class="mw-input mw-box" type="search" placeholder="Find a brush" aria-label="Find a brush" value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)} />
+        <SearchField placeholder="Find a brush" label="Find a brush" value={query()} onInput={setQuery} />
         <h4 class="paint-browser-heading">Built in</h4>
         {grid(builtIn(), false)}
         <h4 class="paint-browser-heading">Installed in #{props.ctx.channel.name}</h4>

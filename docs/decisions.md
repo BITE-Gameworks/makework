@@ -899,3 +899,60 @@ version the same way. The user server already reports its own version to the app
 releases use that. App releases stay the GitHub "latest" release, which installed apps and the
 homepage read. A node must still be released when the app changes what older code refuses (a
 raised log version or a new policy rule), and `npm run release_parts` shows what changed.
+
+## 0089 Submodule folders never stop work in their repository
+
+A submodule at another commit than the one its repository records (after committing in it, or after a pull that
+records a newer one) or with changes inside counted as an uncommitted change of the repository around it. Pulls,
+merges, switches and reverts then asked to commit or stash first, though git's stash never holds submodules and the
+submodule itself could have nothing to commit. Git itself lets those go ahead without recursing, and leaves the
+submodule's folder as it is, so nothing in it can be lost. The app now runs them that way even when the user's
+`submodule.recurse` asks otherwise, and only a staged submodule commit stops them, as git's merge refuses one. The
+other way, updating each submodule to the recorded commit on every pull or switch, could move a submodule off commits
+of its own that are on no branch, and checking that first would mean refusing in exactly the case this fixes. A
+submodule stays where it is until someone commits its new commit in the repository or moves it in the submodule.
+
+## 0090 Plugins use workspace credentials, asking the member for plugins not by MakeWork
+
+The dashboard needed tokens for live feeds that every member doesn't have to type. Workspace credentials already keep
+secrets sealed to their holders, so plugin views read them by name through `ChannelContext.credentials` rather than a
+store of their own. A credential's secret can be sent anywhere by the code that reads it, so only MakeWork's own
+plugins (built in, or signed by MakeWork) get it without asking; any other plugin asks the member once per credential
+and device. Members who don't hold a credential see the last result a holder fetched, kept in the channel, rather than
+results that stay on each device.
+
+## 0090 Replies and forwards are embedded message links in the text
+
+Replying to a message (and forwarding one) could have been a new `reply_to` column on chat messages, which every member
+syncs: that needs a policy rule and a higher log version, so older apps would refuse such messages. Instead the
+message's markdown holds embedded links to the quoted messages wherever they were put (`![Reply](link)`, `![Forwarded](link)`), drawn
+by the chat plugin's `LinkProvider.embed` from the message as it is now. Nothing in the data changes, quotes follow
+edits, one message can reply to several, the same works in private messages and anywhere markdown is shown, and older
+apps show plain link chips.
+
+## 0091 The AI Node can run its models in Docker, from the projects' own images
+
+On servers with several graphics cards models used one card, or cards of one maker, and AMD cards on Linux had only
+Vulkan, since llama.cpp makes no ROCm release to download. llama.cpp and stable-diffusion.cpp publish container images
+for CUDA, ROCm and Vulkan, so the AI Node can start a model in the image for the cards, with them as devices, and stay
+the layer that pairs, routes and manages. Building llama.cpp on the server for its exact cards would match them more
+closely, but takes a compiler, the CUDA or ROCm toolkit and many minutes per update, on machines that are often only
+meant to run models; the projects' images are tested builds, and switching or updating one is a pull. Running models as
+programs stays the default, for desktops and for Windows and macOS. vLLM and other Python servers could come later as
+images of their own beside these.
+
+Whatever runs them, one model spreads over every card its build reaches, by what each has free, as that is what several
+cards are for. A mix of makers takes Vulkan, the one build that reaches them all, over CUDA or ROCm on some of them.
+
+## 0092 In Flatpak, terminals run on the computer itself, on a terminal of their own
+
+The Flatpak's sandbox has only its runtime's bash and sh, and none of the computer's programs, so its consoles, code
+terminals and Runs could use none of the computer's shells or tools. They now start on the host through flatpak-spawn,
+which needs the `--talk-name=org.freedesktop.Flatpak` permission: it lets the app run anything on the computer, which
+is what a console is for, and the app already has the home folder and every device. Started from node-pty's own
+terminal, the host shell got no controlling terminal (that terminal already belongs to a session in the sandbox), so
+it had no job control, Ctrl+C or `/dev/tty`; the host refuses to hand it over (`setsid --ctty`), and `script`, which
+would make a terminal on the host side, isn't installed everywhere (Fedora Atomic). So the app opens a terminal of its
+own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
+Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
+Language servers and git still run in the sandbox.

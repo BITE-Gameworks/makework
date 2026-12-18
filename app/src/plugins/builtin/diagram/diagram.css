@@ -78,22 +78,7 @@
 }
 
 .diagram-search {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: calc(var(--mw-margin) / 2);
-  padding: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
-  color: var(--mw-text-muted);
-}
-
-.diagram-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--mw-text);
-  font: inherit;
-  outline: none;
 }
 
 .diagram-library-items {
@@ -116,7 +101,7 @@
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   font-weight: 600;
 }
 
@@ -134,11 +119,6 @@
   gap: 2px;
   min-height: 56px;
   padding: 4px 2px;
-  border: var(--mw-border-width) solid transparent;
-  background: var(--mw-darker);
-  color: var(--mw-text);
-  text-align: center;
-  cursor: grab;
 }
 
 .diagram-library-item:hover:not(:disabled) {
@@ -146,16 +126,11 @@
 }
 
 /* The connector kind new connectors are drawn with. */
-.diagram-library-item.active {
-  border-color: var(--mw-accent);
-  color: var(--mw-accent);
-}
-
 /* The item's name, and under it what it is for. */
 .diagram-library-text {
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   line-height: 1.15;
 }
 
@@ -251,7 +226,7 @@
   margin: -5px;
   padding: 0;
   border: 1px solid var(--mw-light);
-  border-radius: 2px;
+  border-radius: min(var(--mw-radius), 2px);
   background: var(--mw-accent);
   cursor: move;
   pointer-events: auto;
@@ -282,7 +257,7 @@
 /* A multiplicity or role next to a connector's end (render.ts endLabelPoint places it). */
 .diagram-edge-label.end {
   dominant-baseline: central;
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .diagram-shape {
@@ -428,7 +403,7 @@
   cursor: pointer;
   pointer-events: auto;
   opacity: 0;
-  transition: opacity var(--mw-duration) var(--mw-ease) 450ms;
+  transition: opacity var(--mw-duration) var(--mw-ease) 450ms; /* lint-allow: a pause before it shows */
 }
 
 .diagram-shape.selected:hover .diagram-quick,
@@ -467,9 +442,6 @@
 }
 
 .diagram-grid-toggle {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--mw-margin) / 2);
   color: var(--mw-text-muted);
 }
 
@@ -560,7 +532,7 @@
   background: var(--mw-darker);
   color: var(--mw-text);
   font: inherit;
-  font-size: min(var(--shape-font-size), 13px);
+  font-size: min(var(--shape-font-size), 13px); /* lint-allow: display size */
 }
 
 /* The panel's rows: each a field with its marks, order and removal under it. */
@@ -572,7 +544,7 @@
 
 .diagram-rows-title {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   font-weight: 600;
 }
 
@@ -592,7 +564,7 @@
 .diagram-row-mark {
   min-height: 0;
   padding: 0 6px;
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .diagram-row-mark.active {

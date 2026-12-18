@@ -20,7 +20,7 @@ export interface McpServer {
   // A remote server's address, or a local program's command line.
   url?: string;
   command?: string;
-  // A credential in the bots plugin (Workspace settings > Bots > Credentials).
+  // A credential in the bots plugin (Workspace settings > Credentials).
   credential?: number;
   // The environment variable a program gets the key in; remote servers get it as "Authorization: Bearer".
   keyEnv?: string;

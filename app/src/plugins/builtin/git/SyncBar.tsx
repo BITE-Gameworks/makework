@@ -35,7 +35,7 @@ export default function SyncBar(props: { wc: WorkingCopy; onChanged: () => void;
   return (
     <div class="git-sync mw-box" aria-label="Sync with the remote">
       <span class="git-sync-branch" title="The branch checked out here">
-        <Icon name="channel-git" />{wc.branches()?.current ?? "no branch"}
+        <Icon name="git-branch" />{wc.branches()?.current ?? "no branch"}
       </span>
       <Show when={wc.stashes().length}>
         <button class="mw-button mw-box git-sync-stashes mw-fade-in" onClick={props.onStashes}

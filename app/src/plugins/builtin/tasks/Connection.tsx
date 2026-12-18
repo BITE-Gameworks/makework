@@ -1,5 +1,6 @@
 // The channel a board is connected to, such as the version control channel its work happens in: the button that picks
 // it, and the picker that mentions something from it (a commit).
+import SearchField from "../../../ui/SearchField";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { Icon } from "../../../theme/icons";
@@ -76,10 +77,8 @@ export function MentionPicker(props: {
     <Dialog open={props.open} title={`Mention a ${noun()}`} onClose={props.onClose}>
       <div class="tasks-mention">
         <div class="tasks-mention-tools">
-          <label class="tasks-search mw-box"><Icon name="search" size={14} />
-            <input type="search" ref={focusWhenShown} value={query()} placeholder={`Search ${noun()}s`} aria-label={`Search ${noun()}s`}
-              onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && list()[0] && pick(list()[0])} />
-          </label>
+          <SearchField ref={focusWhenShown} value={query()} onInput={setQuery} placeholder={`Search ${noun()}s`} label={`Search ${noun()}s`}
+            onKeyDown={(e) => e.key === "Enter" && list()[0] && pick(list()[0])} />
           <Show when={parts.latest}>
             {(from) => (
               <Select label={`Look in which ${from().noun}`} value={chosenPart()} onChange={setPart} search={from().names.length > 8}

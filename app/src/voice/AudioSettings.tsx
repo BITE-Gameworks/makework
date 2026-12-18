@@ -1,5 +1,6 @@
 // Settings > Audio: app sounds, call output, the microphone (input mode, push to talk key, noise suppression, input
 // sensitivity with a live meter, volume) and mention notifications.
+import { Checkbox } from "../ui/Checkbox";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { notificationPermission, notificationsOn, enableNotifications } from "../core/notifier";
 import { Icon } from "../theme/icons";
@@ -119,10 +120,7 @@ export default function AudioSettings() {
       <h3>Call volume</h3>
       <p class="hint">Everyone you hear in calls. Each member has their own volume too (right-click them).</p>
       <VolumeSlider label="Output volume" value={outputVolume()} onChange={setOutputVolume} />
-      <label class="voice-settings-check">
-        <input type="checkbox" checked={loudnessSafety()} onChange={(e) => setLoudnessSafety(e.currentTarget.checked)} />
-        Loudness safety
-      </label>
+      <Checkbox class="voice-settings-check" checked={loudnessSafety()} onChange={(on) => setLoudnessSafety(on)} label="Loudness safety" />
       <p class="hint">Volumes over 100% boost quiet sound only: someone you turned up for a quiet microphone can't blast loud music at you.</p>
 
       <h3>Input mode</h3>
@@ -137,10 +135,7 @@ export default function AudioSettings() {
       <Show when={!pushToTalk()}>
         <h3>Input sensitivity</h3>
         <p class="hint">How loud your voice has to be before others hear it. Quieter sound is not sent.</p>
-        <label class="voice-settings-check">
-          <input type="checkbox" checked={!manual()} onChange={(e) => setSensitivityDb(e.currentTarget.checked ? null : Math.round(Math.max(micDb(), -60) + 6))} />
-          Decide automatically from the room's noise
-        </label>
+        <Checkbox class="voice-settings-check" checked={!manual()} onChange={(on) => setSensitivityDb(on ? null : Math.round(Math.max(micDb(), -60) + 6))} label="Decide automatically from the room's noise" />
         <div class="voice-sensitivity" classList={{ manual: manual() }}>
           <div class="voice-sensitivity-meter mw-box" classList={{ speaking: speakingSelf() }}>
             <span class="voice-sensitivity-fill" style={{ transform: `scaleX(${Number.parseFloat(position(micDb())) / 100})` }} />
@@ -181,10 +176,7 @@ export default function AudioSettings() {
       <VolumeSlider label="Mic volume" value={micVolume()} onChange={setMicVolume} />
 
       <h3>Notifications</h3>
-      <label class="settings-check">
-        <input type="checkbox" checked={notificationsOn()} onChange={(e) => void enableNotifications(e.currentTarget.checked)} />
-        Desktop notifications when someone mentions you
-      </label>
+      <Checkbox class="settings-check" checked={notificationsOn()} onChange={(on) => void enableNotifications(on)} label="Desktop notifications when someone mentions you" />
       <Show when={notificationsOn() && (notificationPermission() === "denied" || notificationPermission() === "unsupported")}>
         <p class="hint warning mw-fade-in">
           {notificationPermission() === "unsupported"

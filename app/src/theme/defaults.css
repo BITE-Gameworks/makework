@@ -10,7 +10,7 @@
   }
 
   & :is(.channel-open, .tab) {
-    font-size: 0.96em;
+    font-size: var(--mw-text-base);
   }
 
   & :is(.view-tools, .settings-tab) {
@@ -107,8 +107,18 @@
     background: color-mix(in srgb, var(--mw-dark) 75%, var(--mw-darker));
   }
 
+  & .view-tools.mw-mode-switch {
+    gap: 0;
+  }
+
   & .view-tools > :is(.icon-button, .mw-button) {
     border-radius: calc(var(--mw-radius) - var(--mw-border-width));
+  }
+
+  /* A button and the checkbox that sets how it works read as one control. */
+  & .view-tools > :is(.icon-button, .mw-button):has(+ .mw-checkbox) {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
   }
 
   & .view-tools > .icon-button:not(.on, .accent, :disabled, [aria-pressed="true"], [aria-expanded="true"]) {

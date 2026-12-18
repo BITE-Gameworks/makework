@@ -27,7 +27,7 @@
   padding: 0 4px;
   border: 1px solid transparent;
   background: var(--mw-darker);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-reaction:hover {
@@ -72,7 +72,7 @@
   width: 30px;
   height: 28px;
   border-radius: var(--mw-radius);
-  font-size: 1.1em;
+  font-size: var(--mw-text-large);
   filter: grayscale(0.7);
   transition: filter var(--mw-duration) var(--mw-ease), background-color var(--mw-duration) var(--mw-ease);
 }
@@ -90,7 +90,7 @@
 .mw-emoji-scroll h4 {
   margin: 6px 2px 2px;
   color: var(--mw-text-disabled);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   font-weight: 500;
 }
 
@@ -103,7 +103,7 @@
 .mw-emoji-grid button {
   height: 34px;
   border-radius: var(--mw-radius);
-  font-size: 1.45em;
+  font-size: var(--mw-text-title);
   line-height: 1;
 }
 
@@ -119,11 +119,11 @@
   min-height: 26px;
   padding: 0 2px;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-emoji-preview {
-  font-size: 1.4em;
+  font-size: var(--mw-text-title);
 }
 
 .mw-emoji-image {
@@ -186,7 +186,7 @@
 
 .mw-emoji-form-pick small {
   color: var(--mw-text-muted);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-emoji-form-name {
@@ -202,7 +202,7 @@
 
 .mw-emoji-form-error {
   margin: 0;
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-emoji-form-upload {

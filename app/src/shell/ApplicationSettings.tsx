@@ -1,4 +1,5 @@
 import { For, Show, createResource, createSignal } from "solid-js";
+import { Checkbox } from "../ui/Checkbox";
 import { desktop, desktopError, type BackgroundSettings, type DisplayServerChoice, type GpuChoice } from "../core/desktop";
 import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from "../core/power";
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
@@ -43,10 +44,7 @@ export default function ApplicationSettings() {
         Scrolling stays smoother on a laptop and the battery lasts longer. Set for this device only.
       </p>
       <h3>Memory and graphics</h3>
-      <label class="settings-check">
-        <input type="checkbox" checked={lowMemory()} onChange={(e) => setLowMemory(e.currentTarget.checked)} />
-        Use less memory
-      </label>
+      <Checkbox class="settings-check" checked={lowMemory()} onChange={(on) => setLowMemory(on)} label="Use less memory" />
       <p class="hint">
         Closes workspaces 15 minutes after you last looked at them, and opens them one at a time to check for new
         messages, which light up as usual (mentions notify then): about every 15 minutes the ones you open most days,
@@ -56,10 +54,7 @@ export default function ApplicationSettings() {
       </p>
       <Show when={saved}>{(d) => <GraphicsSettings desktop={d()} />}</Show>
       <h3>AI</h3>
-      <label class="settings-check">
-        <input type="checkbox" checked={aiEnabled()} onChange={(e) => setAiEnabled(e.currentTarget.checked)} />
-        Use AI features (large language models, Stable Diffusion and the like)
-      </label>
+      <Checkbox class="settings-check" checked={aiEnabled()} onChange={(on) => setAiEnabled(on)} label="Use AI features (large language models, Stable Diffusion and the like)" />
       <p class="hint">
         Shows the AI settings here and in workspaces, and lets plugins and bots on this device use models. When off,
         nothing on this device sends anything to a model. Set for this device only.
@@ -69,10 +64,7 @@ export default function ApplicationSettings() {
           <For each={aiKinds}>
             {(kind) => (
               <>
-                <label class="settings-check">
-                  <input type="checkbox" checked={aiOn(kind.id)} onChange={(e) => setAiKindOn(kind.id, e.currentTarget.checked)} />
-                  {kind.label}
-                </label>
+                <Checkbox class="settings-check" checked={aiOn(kind.id)} onChange={(on) => setAiKindOn(kind.id, on)} label={`${kind.label}`} />
                 <p class="hint">{kind.hint}</p>
               </>
             )}
@@ -159,19 +151,12 @@ function DesktopSettings(props: { desktop: DesktopState }) {
       <Show when={settings()} fallback={<Show when={!settings.loading}><p class="hint">Restart the app to finish updating it.</p></Show>}>
         {(s) => (
           <>
-            <label class="settings-check">
-              <input type="checkbox" checked={s().closeToTray} onChange={(e) => void change({ closeToTray: e.currentTarget.checked })} />
-              Keep running in the tray when the window is closed
-            </label>
+            <Checkbox class="settings-check" checked={s().closeToTray} onChange={(on) => void change({ closeToTray: on })} label="Keep running in the tray when the window is closed" />
             <p class="hint">
               Calls, messages and downloads go on while the window is hidden. Quit from the tray icon's menu. When off,
               closing the window quits MakeWork.
             </p>
-            <label class="settings-check">
-              <input type="checkbox" checked={s().launchAtStartup} disabled={!s().startupAvailable}
-                onChange={(e) => void change({ launchAtStartup: e.currentTarget.checked })} />
-              Start MakeWork when the computer starts
-            </label>
+            <Checkbox class="settings-check" checked={s().launchAtStartup} disabled={!s().startupAvailable} onChange={(on) => void change({ launchAtStartup: on })} label="Start MakeWork when the computer starts" />
             <p class="hint">
               <Show when={s().startupAvailable} fallback="Only in the installed app.">
                 It starts in the tray when closing to the tray is on, else with its window open.

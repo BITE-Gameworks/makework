@@ -1,4 +1,6 @@
 // Types for electron/codeTools.js, which the main process runs as plain JavaScript (only what tests use).
+import type { HostTerminalOptions, HostTerminals } from "./hostTerminal.js";
+
 export function toolFailure(output: string): string;
 export function cmdArg(arg: string): string;
 
@@ -26,8 +28,10 @@ export function createCodeTools(deps: {
   spawn: (...args: never[]) => unknown;
   loadPty: () => Promise<unknown>;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  host?: Pick<HostTerminals, "shells"> & { terminal(options: HostTerminalOptions): unknown } | null;
 }): {
-  terminalShells(): string[];
+  terminalShells(): Promise<string[]>;
+  terminalsSandboxed(): Promise<boolean>;
   startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; cols: number; rows: number }): Promise<number>;
   adoptTerminal(sender: Page, id: number): TerminalState;
   restartTerminal(id: number, approve: (options: { command: string | null; folder?: string }) => Promise<void>): Promise<void>;

@@ -1,5 +1,6 @@
 // A view's shortcuts, to look up and rebind (core/keymap.ts): click + on an action, then press the keys, a drawing
 // pad's button, or a pen or mouse button. `hints` lists what can't be rebound (mouse gestures).
+import SearchField from "./SearchField";
 import { For, Show, createSignal, onCleanup } from "solid-js";
 import { chordLabel, eventChord, pointerChord, type Keymap } from "../core/keymap";
 import { Icon } from "../theme/icons";
@@ -67,8 +68,7 @@ export default function KeymapPanel(props: { keymaps: Keymap[]; hints?: [string,
 
   return (
     <div class="keymap-panel mw-scroll-fade">
-      <input class="mw-input mw-box" type="search" placeholder="Find a shortcut" aria-label="Find a shortcut" value={query()}
-        onInput={(e) => setQuery(e.currentTarget.value)} />
+      <SearchField placeholder="Find a shortcut" label="Find a shortcut" value={query()} onInput={setQuery} />
       <p class="keymap-note">Click + and press the keys, a drawing pad's button, or a pen or mouse button. Kept on this device.</p>
       <Show when={conflict()}>
         {(c) => (
@@ -99,12 +99,12 @@ export default function KeymapPanel(props: { keymaps: Keymap[]; hints?: [string,
                         {(chord) => (
                           <span class="keymap-chip mw-box">
                             {chordLabel(chord)}
-                            <button class="keymap-chip-remove" title={`Remove ${chordLabel(chord)}`} aria-label={`Remove ${chordLabel(chord)}`}
+                            <button class="mw-chip-remove keymap-chip-remove" title={`Remove ${chordLabel(chord)}`} aria-label={`Remove ${chordLabel(chord)}`}
                               onClick={() => map.set(a.id, map.keysOf(a.id).filter((k) => k !== chord))}><Icon name="close" size={10} /></button>
                           </span>
                         )}
                       </For>
-                      <button class="keymap-add mw-box" classList={{ waiting: waiting() }} aria-label={`Add a shortcut for ${a.label}`}
+                      <button class="mw-add-button keymap-add mw-box" classList={{ waiting: waiting() }} aria-label={`Add a shortcut for ${a.label}`}
                         title={waiting() ? "Press the keys or a button (Esc cancels)" : "Add a shortcut"}
                         onClick={() => setCapturing(waiting() ? null : { map, id: a.id })}>
                         {waiting() ? "Press..." : <Icon name="add" size={12} />}

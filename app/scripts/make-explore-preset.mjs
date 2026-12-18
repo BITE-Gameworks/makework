@@ -364,6 +364,15 @@ const general = () => archive("general", "chat", {
     message(8, `Link to anything in the workspace: the [roadmap](${link("roadmap")}), a [card on it](${link("roadmap", "/task/34")}), or a [diagram](${link("flows")}). Type \`#\` in the message box to search for one.`),
     message(9, "**Pinned** messages are kept in the channel's pin list, so they're easy to find again. This one is pinned."),
     message(10, "Drop files on the message box to share them, and use `:` to find an emoji :tada:"),
+    message(11, lines(
+      `![Reply](${link("general", "/message/7")})`,
+      "**Replies** quote the message they answer, like this one. Click the quote to jump to it. Press *Reply* on any message to make one.",
+    )),
+    message(12, lines(
+      `![Forwarded](${link("welcome", "/message/2")})`,
+      "**Forward...** in a message's menu sends it to another channel. This one came from #welcome.",
+    )),
+    message(13, `Voice channels have a chat too: join [lounge](${link("lounge")}) and press the chat button to talk in writing beside the call.`),
   ],
   chat_polls: [{ id: 20, message_id: 7, multiple: false }],
   chat_poll_options: [
@@ -965,6 +974,7 @@ const readingList = () => {
           "- Paste or drop a link, a picture or a saved .html page to add it.",
           "- Click a card for its details, tags and lists; click its title to read it.",
           "- Search with words, #tag, site: and is:starred.",
+          "- Click tags in the sidebar to combine them: click once to show what has a tag, again to leave it out. Try *inspiration* and *tools*.",
           `- In [research](${link("research")}), the Send button sends the open page here.`,
         ),
       }),
@@ -975,7 +985,7 @@ const readingList = () => {
       item(25, "image", { title: "Colors for the launch", file: pic.url, file_name: "sea-at-dusk.png", mime: pic.mime, thumb: pic.thumb, width: pic.width, height: pic.height }),
     ],
     makework_bookmarks_tags: [tag(1, "inspiration", "#8e4ec6"), tag(2, "docs", "#3e63dd"), tag(3, "tools", "#46a758")],
-    makework_bookmarks_item_tags: [tagged(22, 1), tagged(25, 1), tagged(23, 2), tagged(21, 3), tagged(24, 3)],
+    makework_bookmarks_item_tags: [tagged(22, 1), tagged(25, 1), tagged(24, 1), tagged(23, 2), tagged(23, 3), tagged(21, 3), tagged(24, 3)],
     makework_bookmarks_lists: [list(10, "Launch research", 1), list(11, "To read", 2)],
     makework_bookmarks_list_items: [listed(10, 22), listed(10, 24), listed(10, 25), listed(11, 23)],
   }, files);

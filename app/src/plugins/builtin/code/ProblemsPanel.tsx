@@ -31,7 +31,7 @@ export default function ProblemsPanel(props: {
           <>
             <div class="code-find-file code-problem-file"><Icon name="code-file" size={14} /><span>{group.path}</span></div>
             <For each={group.problems}>{(problem) =>
-              <button class="code-find-hit code-problem" disabled={!group.file} onClick={() => group.file && props.onOpen(group.file, problem.line, problem.column)}>
+              <button class="mw-list-row code-find-hit code-problem" disabled={!group.file} onClick={() => group.file && props.onOpen(group.file, problem.line, problem.column)}>
                 <span class="code-problem-line">
                   <Icon name={problem.severity === "error" ? "error" : problem.severity === "warning" ? "warning" : "info"} size={14} />
                   <span class={`code-problem-text ${problem.severity}`}>{problem.message}</span>

@@ -1,6 +1,8 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, mapArray, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { Icon } from "../../../theme/icons";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
+import HistoryControls from "../../../ui/HistoryControls";
 import ModeSwitch from "../../../ui/ModeSwitch";
 import { holdToDrag } from "../../../ui/touchDrag";
 import { createLive } from "../../live";
@@ -12,14 +14,26 @@ import { Connection } from "./Connection";
 import { Chart, DataTable } from "./Chart";
 import { SourceEditor, WidgetEditor } from "./Editors";
 import {
-  applyFilters, noFilters, movePosition, newSource, newWidget, sourceConfig, sourcesTable, widgetConfig, widgetsTable, type Source, type Widget,
+  applyFilters, noFilters, movePosition, newSource, newWidget, readingsTable, sourceConfig, sourcesTable, widgetConfig, widgetsTable, type Source, type Widget,
 } from "./model";
-import { createReading, reason } from "./source";
+import { createReading, reason, rememberConnected, wasConnected } from "./source";
 import css from "./dashboard.css?inline";
 import views from "../views.css?inline";
 
 type Edit = { id?: number } & ({ kind: "source"; draft: Source } | { kind: "widget"; draft: Widget });
 type Tile = { id: number; config: Widget; position: number };
+// Live results bigger than this aren't shared, and a feed's shared result changes at most this often.
+const maxSharedChars = 200000;
+const minShareMs = 10 * 60 * 1000;
+type Sizing = { id: number; start: number; width: number; height: number };
+
+// One grid column and one grid row as client px, gap included.
+function gridSteps(grid: HTMLElement) {
+  const style = getComputedStyle(grid);
+  const columns = style.gridTemplateColumns.split(" ").map(parseFloat);
+  const gap = parseFloat(style.columnGap) || 0;
+  return { column: (columns[0] || 1) + gap, row: (parseFloat(style.gridAutoRows) || 1) + (parseFloat(style.rowGap) || 0), count: columns.length };
+}
 
 function dashboardData(ctx: HomeCardContext | ChannelContext) {
   addStyle("makework-dashboard-style", views + css);
@@ -30,13 +44,50 @@ function dashboardData(ctx: HomeCardContext | ChannelContext) {
   const widgets = createLive<Tile[]>(api, [], () => ctx.channel.id, async () =>
     (await api.read(widgetsTable, where)).map((row) => ({ id: row.id, config: widgetConfig(row.config), position: Number(row.position) }))
       .sort((a, b) => a.position - b.position || a.id - b.id));
+  const readings = createLive(api, [], () => ctx.channel.id, async () =>
+    (await api.read(readingsTable, where)).map((row) => ({ id: row.id, uid: String(row.uid), data: String(row.data), updated: Number(row.updated) }))
+      .sort((a, b) => b.updated - a.updated));
   const [filters, setFilters] = createSignal(noFilters());
   const datasets = mapArray(() => sources.value, (entry) => {
     const [access, setAccess] = createSignal<{ key: string; token: string }>();
-    const key = () => entry.source.kind === "Live JSON" ? JSON.stringify([entry.uid, entry.source.auth, entry.source.text]) : "";
-    createEffect(on(key, () => setAccess(undefined), { defer: true }));
+    const key = () => entry.source.kind === "Live JSON"
+      ? JSON.stringify([entry.uid, entry.source.auth, entry.source.text, entry.source.credential]) : "";
+    const reconnect = () => entry.source.auth === "None" && !!key() && wasConnected(key());
+    createEffect(on(key, (current) => {
+      setAccess(reconnect() ? { key: current, token: "" } : undefined);
+      const name = entry.source.auth !== "None" && entry.source.credential;
+      const credentials = "credentials" in ctx ? ctx.credentials : undefined;
+      if (!current || !name || !credentials) return;
+      void credentials.secret(name).then((token) => {
+        if (token && key() === current) setAccess({ key: current, token });
+      }, () => {});
+    }));
     const connected = () => access()?.key === key();
-    const feed = createReading(ctx, () => entry.source, () => connected() && (access()?.token || true));
+    const sharedRow = () => readings.value.find((r) => r.uid === entry.uid);
+    const last = createMemo(() => {
+      const row = sharedRow();
+      if (!row) return;
+      try { return { raw: JSON.parse(row.data) as unknown, updated: new Date(row.updated) }; } catch { return; }
+    });
+    let sharing = false;
+    const keep = (raw: unknown, updated: Date) => {
+      const data = JSON.stringify(raw);
+      const row = sharedRow();
+      if (sharing || data.length > maxSharedChars || row && (row.data === data || updated.getTime() - row.updated < minShareMs)) return;
+      sharing = true;
+      const values = { data, updated: updated.getTime() };
+      void (row ? api.update(readingsTable, values, { id: row.id }) : api.insert(readingsTable, { ...where, uid: entry.uid, ...values }))
+        .catch(() => {}).finally(() => { sharing = false; });
+    };
+    const feed = createReading(ctx, () => entry.source, () => connected() && (access()?.token || true), { last, keep });
+    const connect = (token: string) => {
+      setAccess({ key: key(), token });
+      if (entry.source.auth === "None") rememberConnected(key(), true);
+    };
+    const disconnect = () => {
+      setAccess(undefined);
+      rememberConnected(key(), false);
+    };
     const reading = createMemo(() => {
       const data = feed.data();
       if (!data) return;
@@ -49,8 +100,8 @@ function dashboardData(ctx: HomeCardContext | ChannelContext) {
       get source() { return entry.source; },
       feed, reading, connected,
       connection: () => <Show when={key()} keyed>{(_key) =>
-        <Connection source={entry.source} connected={connected()} connect={(token) => setAccess({ key: key(), token })}
-          disconnect={() => setAccess(undefined)} />
+        <Connection source={entry.source} connected={connected()} connect={connect} disconnect={disconnect}
+          lastUpdated={feed.data()?.updated} />
       }</Show>,
     };
   });
@@ -62,7 +113,7 @@ export function metricsCard(context: HomeCardContext) {
 }
 
 function Metrics(props: { context: HomeCardContext }) {
-  const { sources, widgets, datasets, filters, setFilters } = dashboardData(props.context);
+  const { sources, widgets, datasets } = dashboardData(props.context);
   const error = () => sources.error || widgets.error;
   return <div class="dashboard db-preview">
     <Switch>
@@ -75,7 +126,6 @@ function Metrics(props: { context: HomeCardContext }) {
         </div>
       </Match>
       <Match when={true}>
-        <DashboardFilters datasets={datasets()} filters={filters()} change={setFilters} />
         <div class="db-grid">
           <For each={widgets.value}>{(tile) => {
             const w = () => tile.config;
@@ -115,6 +165,8 @@ export default function Dashboard(props: { context: ChannelContext }) {
   const [over, setOver] = createSignal<number>();
   const [fullscreen, setFullscreen] = createSignal<number>();
   const [layout, setLayout] = createSignal(false);
+  const [sizing, setSizing] = createSignal<Sizing>();
+  let grid!: HTMLDivElement;
   const [filtering, setFiltering] = createSignal(false);
   const close = () => { setEdit(undefined); setError(""); setConfirm(undefined); };
   const navigate = (next: "Sources" | "Metrics") => { close(); setTab(next); setFullscreen(undefined); };
@@ -126,7 +178,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
     const column = ["status", "type", "date", "category", "sheet", "kind"].find((k) => Object.hasOwn(first, k)) ?? Object.keys(first)[0];
     setEdit({ kind: "widget", draft: { ...newWidget(), source: uid, group: column || "" } });
   };
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>): Promise<void> {
     if (busy()) return;
     setBusy(true);
     setError("");
@@ -134,17 +186,34 @@ export default function Dashboard(props: { context: ChannelContext }) {
     catch (e) { setError(reason(e)); }
     finally { setBusy(false); }
   }
+  const reload = async () => { await Promise.all([sources.refresh(), widgets.refresh()]); };
+  // Undo steps for rows: a removed row comes back with a new id, so `row.id` follows it.
+  function record(label: string, undo: () => Promise<unknown>, redo: () => Promise<unknown>) {
+    ctx.history.push({ label, undo: () => undo().then(reload), redo: () => redo().then(reload) });
+  }
+  const setConfig = (table: string, id: number, config: string) => api.update(table, { config }, { id });
+  function recordInsert(label: string, table: string, values: Record<string, string | number>, row: { id: number }) {
+    record(label, () => api.delete(table, { id: row.id }), async () => { row.id = await api.insert(table, values); });
+  }
   function save(item: Edit, value: Widget | Source) {
     void run(async () => {
       const config = JSON.stringify(value);
       if (new Blob([config]).size > 600000) throw new Error("Snapshot too large. Use a smaller dataset or a live feed.");
+      const table = item.kind === "source" ? sourcesTable : widgetsTable;
+      const label = (item.id !== undefined ? "Edit " : "Add ") + item.kind;
       if (item.id !== undefined) {
-        const table = item.kind === "source" ? sourcesTable : widgetsTable;
-        if (!await api.update(table, { config }, { id: item.id })) throw new Error("This item is no longer available.");
-      } else if (item.kind === "source") {
-        await api.insert(sourcesTable, { ...where, uid: crypto.randomUUID(), config });
+        const id = item.id;
+        const before = item.kind === "source"
+          ? JSON.stringify(sources.value.find((s) => s.id === id)?.source)
+          : JSON.stringify(widgets.value.find((w) => w.id === id)?.config);
+        if (!await setConfig(table, id, config)) throw new Error("This item is no longer available.");
+        if (before) record(label, () => setConfig(table, id, before), () => setConfig(table, id, config));
       } else {
-        await api.insert(widgetsTable, { ...where, config, position: (widgets.value.at(-1)?.position ?? 0) + 1 });
+        const values = item.kind === "source"
+          ? { ...where, uid: crypto.randomUUID(), config }
+          : { ...where, config, position: (widgets.value.at(-1)?.position ?? 0) + 1 };
+        const row = { id: await api.insert(table, values) };
+        recordInsert(label, table, values, row);
       }
       if (item.kind === "source") await sources.refresh();
       else await widgets.refresh();
@@ -152,7 +221,13 @@ export default function Dashboard(props: { context: ChannelContext }) {
     });
   }
   const remove = (table: string, id: number) => void run(async () => {
+    const values = table === sourcesTable
+      ? (({ uid, source }) => ({ ...where, uid, config: JSON.stringify(source) }))(sources.value.find((s) => s.id === id)!)
+      : (({ config, position }) => ({ ...where, config: JSON.stringify(config), position }))(widgets.value.find((w) => w.id === id)!);
     await api.delete(table, { id });
+    const row = { id };
+    record(table === sourcesTable ? "Remove source" : "Remove widget",
+      async () => { row.id = await api.insert(table, values); }, () => api.delete(table, { id: row.id }));
     setConfirm(undefined);
     setFullscreen(undefined);
   });
@@ -160,8 +235,49 @@ export default function Dashboard(props: { context: ChannelContext }) {
     const from = widgets.value.findIndex((w) => w.id === id);
     if (from < 0 || from === to || to < 0 || to >= widgets.value.length) return;
     const position = movePosition(widgets.value, from, to);
-    void run(async () => { await api.update(widgetsTable, { position }, { id }); });
+    const before = widgets.value[from].position;
+    void run(async () => {
+      await api.update(widgetsTable, { position }, { id });
+      record("Move widget", () => api.update(widgetsTable, { position: before }, { id }), () => api.update(widgetsTable, { position }, { id }));
+      await widgets.refresh();
+    });
   };
+  function resize(e: PointerEvent, tile: Tile, edges: { right?: boolean; bottom?: boolean }) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget as HTMLElement;
+    const steps = gridSteps(grid);
+    if (steps.count < 12) return;
+    const from = { x: e.clientX, y: e.clientY, ...tile.config };
+    const box = handle.closest<HTMLElement>("[data-tile]")!.getBoundingClientRect();
+    const gridBox = grid.getBoundingClientRect();
+    const firstColumn = from.start || Math.round((box.left - gridBox.left - parseFloat(getComputedStyle(grid).paddingLeft)) / steps.column) + 1;
+    handle.setPointerCapture(e.pointerId);
+    const update = (ev: PointerEvent) => {
+      const width = edges.right ? Math.max(2, Math.min(13 - firstColumn, from.width + Math.round((ev.clientX - from.x) / steps.column))) : from.width;
+      const height = edges.bottom ? Math.max(2, Math.min(12, from.height + Math.round((ev.clientY - from.y) / steps.row))) : from.height;
+      setSizing({ id: tile.id, start: from.start, width, height });
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", update);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      const size = sizing();
+      if (!size || size.width === from.width && size.height === from.height) return void setSizing(undefined);
+      const config = JSON.stringify({ ...tile.config, width: size.width, height: size.height });
+      const before = JSON.stringify(tile.config);
+      const id = tile.id;
+      void run(async () => {
+        await setConfig(widgetsTable, id, config);
+        record("Resize widget", () => setConfig(widgetsTable, id, before), () => setConfig(widgetsTable, id, config));
+        await widgets.refresh();
+      }).finally(() => setSizing(undefined));
+    };
+    handle.addEventListener("pointermove", update);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
   function stopDrag() { setDrag(undefined); setOver(undefined); }
   function drop(target: number | undefined) {
     const id = drag();
@@ -173,13 +289,14 @@ export default function Dashboard(props: { context: ChannelContext }) {
     void widgets.refresh();
     datasets().forEach((d) => d.feed.refresh());
   };
+  const [dismissed, setDismissed] = createSignal("");
   const issue = () => error() || (sources.error || widgets.error ? reason(sources.error || widgets.error) : "");
   const showGrid = () => page() === "Metrics" && !!widgets.value.length;
   return <div class="view dashboard">
     <header class="view-header">
       <ModeSwitch label="Dashboard page" value={page()} onChange={navigate} options={[
         { value: "Metrics", label: "Metrics", icon: "metrics" },
-        { value: "Sources", label: "Sources", icon: "channel-table" },
+        { value: "Sources", label: "Sources", icon: "data-source" },
       ]} />
       <Show when={edit()}><strong>{edit()?.id ? "Edit" : "New"} {edit()?.kind}</strong></Show>
       <Show when={!edit()}>
@@ -196,9 +313,12 @@ export default function Dashboard(props: { context: ChannelContext }) {
             aria-label={page() === "Sources" || !datasets().length ? "Add source" : "Add widget"}
             onClick={() => page() === "Sources" || !datasets().length ? addSource() : addWidget()}><Icon name="add" /></button>
         </div>
+        <div class="view-tools view-history mw-box">
+          <HistoryControls history={ctx.history} onError={(e) => setError(reason(e))} />
+        </div>
       </Show>
     </header>
-    <Show when={issue()}><p role="alert" class="view-error">{issue()}</p></Show>
+    <Notice message={issue() === dismissed() ? "" : issue()} onDismiss={() => { setDismissed(issue()); setError(""); }} />
     <Show when={edit()} keyed fallback={
       <Switch>
         <Match when={!sources.loaded && !sources.error || !widgets.loaded && !widgets.error}><p class="view-note">Loading dashboard…</p></Match>
@@ -206,7 +326,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
           <div class="db-sources">
             <For each={datasets()} fallback={
               <div class="db-empty mw-fade-in">
-                <Icon name="channel-table" size={36} />
+                <Icon name="data-source" size={36} />
                 <h2>Where is your data?</h2>
                 <p>Connect a channel, import a snapshot or follow a live feed. Then build widgets in Metrics.</p>
                 <button class="mw-button primary mw-box" onClick={addSource}><Icon name="add" />Add first source</button>
@@ -256,10 +376,11 @@ export default function Dashboard(props: { context: ChannelContext }) {
         </Match>
         <Match when={true}>
           <DashboardFilters datasets={datasets()} filters={filters()} change={setFilters} expanded={filtering()} />
-          <Show when={layout()}><small class="db-hint">Drag by the grip or use the arrows to reorder. Edit a widget to set its size and starting column.</small></Show>
-          <div class="db-grid" classList={{ focused: widgets.value.some((w) => w.id === fullscreen()) }}>
+          <Show when={layout()}><small class="db-hint">Drag a widget by its grip to move it. Drag its right or bottom edge, or its corner, to resize it.</small></Show>
+          <div ref={grid} class="db-grid" classList={{ focused: widgets.value.some((w) => w.id === fullscreen()) }}>
             <For each={widgets.value}>{(tile, index) => {
               const w = () => tile.config;
+              const size = () => sizing()?.id === tile.id ? sizing()! : w();
               const dataset = createMemo(() => datasets().find((d) => d.uid === w().source));
               const feed = () => dataset()?.feed;
               const target = (x: number, y: number) => Number(document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-tile]")?.dataset.tile);
@@ -267,17 +388,33 @@ export default function Dashboard(props: { context: ChannelContext }) {
               onMount(() => onCleanup(holdToDrag(grip, {
                 start: () => setDrag(tile.id), move: (x, y) => setOver(target(x, y)), drop: (x, y) => drop(target(x, y)), cancel: stopDrag,
               })));
+              // Touch picks a widget up with holdToDrag; a mouse or pen drags it at once.
+              const pointerDrag = (e: PointerEvent) => {
+                if (e.pointerType === "touch" || e.button !== 0) return;
+                e.preventDefault();
+                grip.setPointerCapture(e.pointerId);
+                setDrag(tile.id);
+                const follow = (ev: PointerEvent) => setOver(target(ev.clientX, ev.clientY));
+                const end = (ev: PointerEvent) => {
+                  grip.removeEventListener("pointermove", follow);
+                  grip.removeEventListener("pointerup", end);
+                  grip.removeEventListener("pointercancel", end);
+                  if (ev.type === "pointerup") drop(target(ev.clientX, ev.clientY));
+                  else stopDrag();
+                };
+                grip.addEventListener("pointermove", follow);
+                grip.addEventListener("pointerup", end);
+                grip.addEventListener("pointercancel", end);
+              };
               return <section class="db-tile mw-box mw-fade-in" data-tile={tile.id}
-                classList={{ target: over() === tile.id, large: fullscreen() === tile.id }}
-                style={{ "--column": w().start || "auto", "--width": w().width, "--height": w().height }}
-                onDragOver={(e) => { if (drag()) { e.preventDefault(); setOver(tile.id); } }}
-                onDrop={(e) => { if (drag()) { e.preventDefault(); drop(tile.id); } }}>
+                classList={{ target: over() === tile.id && drag() !== tile.id, dragging: drag() === tile.id, large: fullscreen() === tile.id, arranging: layout() }}
+                style={{ "--column": size().start || "auto", "--width": size().width, "--height": size().height }}>
                 <div class="db-strip">
                   <div class="db-name"><strong title={w().title}>{w().title}</strong>
                     <small>{dataset()?.source.name || "Missing source"} · {w().view}</small></div>
                   <div class="db-actions">
-                    <button hidden={!layout()} ref={grip} class="icon-button db-grip" draggable title="Drag to reorder" aria-label="Drag to reorder"
-                      onDragStart={(e) => { setDrag(tile.id); e.dataTransfer?.setData("text/plain", w().title); }} onDragEnd={stopDrag}><Icon name="grip" /></button>
+                    <button hidden={!layout()} ref={grip} class="icon-button db-grip" title="Drag to move" aria-label="Drag to move"
+                      onPointerDown={pointerDrag}><Icon name="grip" /></button>
                     <Show when={layout()} fallback={
                       <button class="icon-button" title={fullscreen() === tile.id ? "Restore grid" : "Expand"} aria-label="Toggle expanded view"
                         onClick={() => setFullscreen(fullscreen() === tile.id ? undefined : tile.id)}>
@@ -300,6 +437,11 @@ export default function Dashboard(props: { context: ChannelContext }) {
                     <button class="mw-button mw-box" onClick={() => navigate("Sources")}>Check source</button>
                   </Show>
                 }>{(data) => <Chart data={data()} widget={w()} />}</Show>
+                <Show when={layout() && fullscreen() !== tile.id}>
+                  <div class="db-resize right" title="Drag to resize" onPointerDown={(e) => resize(e, tile, { right: true })} />
+                  <div class="db-resize bottom" title="Drag to resize" onPointerDown={(e) => resize(e, tile, { bottom: true })} />
+                  <div class="db-resize corner" title="Drag to resize" onPointerDown={(e) => resize(e, tile, { right: true, bottom: true })} />
+                </Show>
               </section>;
             }}</For>
           </div>

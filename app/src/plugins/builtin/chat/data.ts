@@ -1,4 +1,5 @@
 import type { Accessor } from "solid-js";
+import { withoutQuotes } from "../../../messaging/quotes";
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
@@ -178,7 +179,7 @@ export async function listMessages(api: PluginClient, channelId: number): Promis
 
 // One line of plain text from a message, for link titles.
 export function snippet(body: string, length = 60): string {
-  const text = decodeEmoji(body).replace(/```[\s\S]*?(```|$)/g, " code ").replace(/\[([^\][]*)\]\([^)]*\)/g, "$1")
+  const text = decodeEmoji(withoutQuotes(body)).replace(/```[\s\S]*?(```|$)/g, " code ").replace(/\[([^\][]*)\]\([^)]*\)/g, "$1")
     .replace(/[*_~`>#|]/g, "").replace(/\s+/g, " ").trim();
   return text.length > length ? `${text.slice(0, length - 1)}...` : text || "(no text)";
 }

@@ -35,6 +35,11 @@ paths.
   with git's plain checkout so a repository's own `update` command never runs) and puts each one that is on no branch
   on its branch, made at its commit or switched to only when it is at that commit, so no file changes. Opening a
   channel and importing do it; the background watch only reads.
+- Work in a repository never touches its submodules' folders: switching branches and reverting pass
+  `--no-recurse-submodules`, merges don't recurse, and fetch and push pass `--recurse-submodules=no`, whatever the
+  user's `submodule.recurse` (decision 0089). So a submodule that is at another commit than the one recorded, or has
+  changes inside, doesn't stop a pull, merge, switch or revert (`blockingPaths`, also `git:status`'s `blocking`); only
+  a staged submodule commit does. A stash can't hold a submodule, so stashing leaves them out.
 - A channel without a working copy here, or whose folder is gone, gets the copies of its repository already on this
   computer (decision 0057): `git:local-copies` looks at the folders in `git-folders.json` and the plain folders directly
   in `~/MakeWork/Repositories`, and returns each repository's top folder with its origin; the page matches the origin.
@@ -57,7 +62,8 @@ The first run after upgrading asks again because earlier prompts did not explain
   workspace's readable folder. Main resolves that folder from the workspace's name (`term:start` with
   `workspaceName`); the page never names a path. Its shells keep running while other views are open.
   The console toolbar selects a shell found on this device or the system default. The choice applies to new
-  consoles in this workspace on this device and leaves code channel terminals alone.
+  consoles in this workspace on this device and leaves code channel terminals alone. In the Flatpak those are the
+  computer's shells and its user's login shell (Linux, below).
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
   there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
   `about` (`DiskLayout`). Files outside `channels/` are not synced.
@@ -81,7 +87,12 @@ The first run after upgrading asks again because earlier prompts did not explain
   they run as a "Manager" client, which WirePlumber lets link other apps' streams. Sandboxed apps report process ids
   from inside their sandbox, so inside Flatpak the app's own playback is told by its app id, not its process ids.
 - Flatpak: `FLATPAK_ID` is set inside; its profile is under `~/.var/app/com.makework.app/`. The runtime has no git, so
-  the bundle builds git itself (`build.flatpak` in `package.json`). Building it on Ubuntu 24.04 needs
+  the bundle builds git itself (`build.flatpak` in `package.json`). Consoles, code terminals and Runs start on the
+  computer itself, not in the sandbox (which has only bash and sh): `flatpak-spawn --host` (the
+  `--talk-name=org.freedesktop.Flatpak` permission) on a terminal the app opens for each, so the host makes it the
+  shell's controlling terminal (`electron/hostTerminal.js`, decision 0092). The shell list and the default (the user's
+  login shell) are asked of the host; folders under the home folder have the same path there. Without the permission
+  they stay in the sandbox and the console says so. Language servers and git still run in the sandbox. Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.
 - See-through windows (Settings > Appearance, themes with `glass`) show the desktop sharp. On KDE, X11 windows get it
   blurred (`blurBehind` in `electron/background.js`, needs `xprop`); under Wayland, `"blurThroughXWayland": true` in

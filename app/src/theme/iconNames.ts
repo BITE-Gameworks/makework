@@ -1,9 +1,10 @@
 import { paintReservoir, paintDynamics, paintImpasto } from "./paintModifiers";
 import { paintWet } from "./paintWet";
+import { sendIcon } from "./sendIcon";
 // The app's own icons (Lucide and a few drawn here) by name, without the theme's icon packs (theme/icons.tsx), so
 // plugin packages can draw them.
 import {
-  AudioLines, Check, ChevronUp, ZoomIn, ZoomOut, Download, Expand, MonitorX, Paperclip, Reply, SendHorizontal, Smile, VideoOff, CloudOff,
+  AudioLines, Check, ChevronUp, ZoomIn, ZoomOut, Download, Expand, MonitorX, Paperclip, Reply, CornerLeftUp, Smile, VideoOff, CloudOff,
   Bot, Box, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Copy, File, Folder, GitBranch,
   HeadphoneOff, Headphones, Image, Info, Mic, MicOff, Minus, Monitor, PenTool, PhoneOff, Plus, Search, Settings,
   Shuffle, SmilePlus, Square, SquareCheckBig, Star, Table, Video, Wrench, X,
@@ -19,6 +20,7 @@ import {
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Droplets,
   Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
   CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal, Funnel,
+  FolderGit2, Database, Calendar, Shapes,
 } from "lucide-static";
 import metrics from "@material-symbols/svg-400/rounded/bar_chart.svg?raw";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
@@ -49,10 +51,11 @@ const diagramChannel = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 
 export const lucide = {
   "channel-chat": textChannel,
   "channel-voice": Mic,
-  "channel-git": GitBranch,
+  "channel-git": FolderGit2,
+  "git-branch": GitBranch,
   "channel-files": Folder,
   "channel-tasks": SquareCheckBig,
-  "channel-design": PenTool,
+  "channel-design": Shapes,
   "channel-diagram": diagramChannel,
   "channel-objects": Boxes,
   "channel-docs": BookOpen,
@@ -104,6 +107,9 @@ export const lucide = {
   "channel-stats": ChartColumn,
   metrics,
   "channel-table": Table,
+  // Where a dashboard's data comes from; not the sheets channel icon.
+  "data-source": Database,
+  calendar: Calendar,
   "channel-artboard": Images,
   "channel-browser": Globe,
   "channel-other": File,
@@ -149,13 +155,15 @@ export const lucide = {
   "fullscreen-exit": Shrink,
   activity: AudioLines,
   attach: Paperclip,
-  send: SendHorizontal,
+  send: sendIcon,
   "share-to": shareTo,
   filter: Funnel,
   download: Download,
   "cloud-off": CloudOff,
   emoji: Smile,
   reply: Reply,
+  // A reply's quote: the arrow points up at the message replied to.
+  "replied-to": CornerLeftUp,
   check: Check,
   "menu-up": ChevronUp,
   "zoom-in": ZoomIn,

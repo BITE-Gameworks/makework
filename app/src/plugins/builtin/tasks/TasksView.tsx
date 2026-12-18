@@ -1,4 +1,5 @@
 import { copyText } from "../../../core/clipboard";
+import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import Notice from "../../../ui/Notice";
 import Skeleton from "../../../ui/Skeleton";
@@ -18,7 +19,7 @@ import HostReactions from "../../HostReactions";
 import { solidMount } from "../../solid";
 import type { ChannelContext, EditorHandle, MenuEntry } from "../../types";
 import {
-  addComment, archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadMode, openDependencies, reactToTask, saveAutoAssign,
+  addComment, archivePage, createArchive, createBoard, getTask, issueStatuses, loadAutoAssign, loadCollapsed, loadMode, saveCollapsed, openDependencies, reactToTask, saveAutoAssign,
   savedFilter, saveFilter, saveMode, severities, tagColors, unfinishedDependencies, type Board, type Column, type Tag, type Task,
 } from "./data";
 import { Activity } from "./Activity";
@@ -36,6 +37,7 @@ import HostEditor from "../../HostEditor";
 import { pasteImages } from "./pasteImages";
 import ModeSwitch from "../../../ui/ModeSwitch";
 import Select from "../../../ui/Select";
+import SearchField from "../../../ui/SearchField";
 import Dialog from "../../../ui/Dialog";
 import { focusWhenShown } from "../../../ui/focus";
 import "../views.css";
@@ -183,6 +185,23 @@ export default function TasksView(props: { context: ChannelContext }) {
       return <TaskEditor context={ctx} board={board.value} task={() => findTask(id)} run={run} actions={actions} connection={connection} onOpen={(other) => showTask(other)} />;
     }), `task:${id}`);
   };
+  // The side panel button reopens the last task shown, or the first one in view.
+  const [lastTask, setLastTask] = createSignal<number | null>(null);
+  createEffect(() => {
+    const id = openTask();
+    if (id !== null) setLastTask(id);
+  });
+  const panelTask = () => {
+    const last = lastTask();
+    if (last !== null && findTask(last)) return last;
+    const items = mode() === "tasks" ? board.value.tasks : board.value.issues;
+    return items.find(shown)?.id ?? null;
+  };
+  const toggleTaskPanel = () => {
+    if (openTask() !== null) return ctx.closeSidePanel();
+    const id = panelTask();
+    if (id !== null) showTask(id);
+  };
   const findTask = (id: number) => board.value.tasks.find((t) => t.id === id) ?? board.value.issues.find((t) => t.id === id);
 
   // Which task we have open, so others see it highlighted in our color.
@@ -304,9 +323,21 @@ export default function TasksView(props: { context: ChannelContext }) {
     { label: "Delete", icon: "delete", danger: true, action: () => void actions.remove(task) },
   ];
 
+  const [collapsed, setCollapsed] = createSignal(loadCollapsed(ctx.workspace.id, ctx.channel.id));
+  const toggleCollapsed = (id: number) => {
+    const next = new Set(collapsed());
+    if (!next.delete(id)) next.add(id);
+    setCollapsed(next);
+    saveCollapsed(ctx.workspace.id, ctx.channel.id, next);
+  };
+  // Same track shape either way, so the width change animates.
+  const boardColumns = () => [...board.value.columns.map((c) => (collapsed().has(c.id) ? "minmax(44px, 0fr)" : "minmax(240px, 1fr)")), "auto"].join(" ");
+
   const columnMenu = (column: Column, index: number, rename: () => void): MenuEntry[] => {
     const cols = board.value.columns;
     return [
+      { label: collapsed().has(column.id) ? "Expand column" : "Collapse column", icon: collapsed().has(column.id) ? "panel-open" : "panel-close",
+        action: () => toggleCollapsed(column.id) },
       { label: "Rename", icon: "rename", action: rename },
       { label: column.isDone ? "Tasks here are not done" : "Tasks here are done", icon: "check",
         action: () => void actions.editColumn(column, { ...column, isDone: !column.isDone }) },
@@ -335,19 +366,12 @@ export default function TasksView(props: { context: ChannelContext }) {
             { value: "tasks", label: "Tasks", icon: "channel-tasks" },
             { value: "issues", label: "Issues", icon: "info" },
           ]} />
-        <label class="tasks-search mw-box"><Icon name="search" size={14} />
-          <input type="search" value={query()} placeholder={mode() === "tasks" ? "Search tasks" : "Search issues"} aria-label="Search"
-            onInput={(e) => setQuery(e.currentTarget.value)} />
-        </label>
+        <SearchField value={query()} onInput={setQuery} placeholder={mode() === "tasks" ? "Search tasks" : "Search issues"} label="Search" />
         <TagBar context={ctx} tags={board.value.tags} filter={filter()} setFilter={setFilter} actions={actions} />
-        <label class="tasks-auto-assign" title="New tasks, and tasks with no assignee moved to a done column, are assigned to you">
-          <input type="checkbox" checked={autoAssign()}
-            onChange={(e) => {
-              setAutoAssign(e.currentTarget.checked);
-              saveAutoAssign(ctx.workspace.id, ctx.channel.id, e.currentTarget.checked);
-            }} />
-          Auto assign self
-        </label>
+        <Checkbox class="tasks-auto-assign" title="New tasks, and tasks with no assignee moved to a done column, are assigned to you" checked={autoAssign()} onChange={(on) => {
+              setAutoAssign(on);
+              saveAutoAssign(ctx.workspace.id, ctx.channel.id, on);
+            }} label="Auto assign self" />
         <Show when={(mode() === "tasks" ? board.value.archived : board.value.archivedIssues) > 0 || archiveOpen()}>
           <button class="tasks-archive-button mw-fade-in" classList={{ open: archiveOpen() }} aria-pressed={archiveOpen()}
             title={mode() === "tasks" ? "Older done tasks, off the board" : "Resolved issues, off the list"} onClick={toggleArchive}>
@@ -357,6 +381,13 @@ export default function TasksView(props: { context: ChannelContext }) {
         <ConnectionButton context={ctx} connection={connection} />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
+        </div>
+        <div class="view-tools view-panes mw-box">
+          <button class="icon-button" classList={{ on: openTask() !== null }} aria-expanded={openTask() !== null}
+            title={openTask() !== null ? "Hide details" : "Show details"} aria-label="Details"
+            disabled={openTask() === null && panelTask() === null} onClick={toggleTaskPanel}>
+            <Icon name={openTask() !== null ? "panel-close" : "panel-open"} />
+          </button>
         </div>
       </header>
       <Notice message={error()} onDismiss={() => setError("")} />
@@ -374,7 +405,7 @@ export default function TasksView(props: { context: ChannelContext }) {
               return added;
             }} />
         }>
-        <div class="tasks-board" style={{ "--columns": board.value.columns.length }}>
+        <div class="tasks-board" style={{ "grid-template-columns": boardColumns() }}>
           <For each={board.value.columns}>
             {(column, index) => {
               const list = () => board.value.tasks.filter((t) => t.columnId === column.id);
@@ -395,52 +426,66 @@ export default function TasksView(props: { context: ChannelContext }) {
                     if (id && dropAt()) e.preventDefault();
                     dropTask(id);
                   }}>
-                  <header class="tasks-column-header" onContextMenu={(e) => ctx.openContextMenu(e, columnMenu(column, index(), () => setRenaming(true)))}
-                    onDblClick={() => setRenaming(true)}>
-                    <span class="tasks-status" classList={{ done: column.isDone }} title={column.isDone ? "Tasks here are done" : undefined} />
-                    <Show when={!renaming()} fallback={
-                      <NameInput value={decodeEmoji(column.name)} label="Column name" onDone={(name) => {
-                        setRenaming(false);
-                        if (name && name !== decodeEmoji(column.name)) void actions.editColumn(column, { ...column, name });
-                      }} />
-                    }>
+                  <Show when={!collapsed().has(column.id)} fallback={
+                    <button class="tasks-collapsed-column mw-fade-in" title={`Expand ${decodeEmoji(column.name)}`}
+                      onClick={() => toggleCollapsed(column.id)} onContextMenu={(e) => ctx.openContextMenu(e, columnMenu(column, index(), () => { toggleCollapsed(column.id); setRenaming(true); }))}>
+                      <span class="tasks-status" classList={{ done: column.isDone }} />
                       <span class="tasks-column-name">{decodeEmoji(column.name)}</span>
+                      <span class="tasks-count">{list().length}</span>
+                    </button>
+                  }>
+                  <div class="tasks-column-body mw-fade-in">
+                    <header class="tasks-column-header" onContextMenu={(e) => ctx.openContextMenu(e, columnMenu(column, index(), () => setRenaming(true)))}
+                      onDblClick={() => setRenaming(true)}>
+                      <span class="tasks-status" classList={{ done: column.isDone }} title={column.isDone ? "Tasks here are done" : undefined} />
+                      <Show when={!renaming()} fallback={
+                        <NameInput value={decodeEmoji(column.name)} label="Column name" onDone={(name) => {
+                          setRenaming(false);
+                          if (name && name !== decodeEmoji(column.name)) void actions.editColumn(column, { ...column, name });
+                        }} />
+                      }>
+                        <span class="tasks-column-name">{decodeEmoji(column.name)}</span>
+                      </Show>
+                      <span class="tasks-count">{filter().length ? `${visible().length}/${list().length}` : list().length}</span>
+                      <button class="icon-button" title={`Add to ${decodeEmoji(column.name)}`} aria-label="Add task" onClick={() => setAdding(!adding())}>
+                        <Icon name="add" />
+                      </button>
+                      <button class="icon-button" title="Collapse column" aria-label="Collapse column" onClick={() => toggleCollapsed(column.id)}>
+                        <Icon name="panel-close" />
+                      </button>
+                      <button class="icon-button" title="Column options" aria-label="Column options"
+                        onClick={(e) => ctx.openContextMenu(e, columnMenu(column, index(), () => setRenaming(true)))}>
+                        <Icon name="more" />
+                      </button>
+                    </header>
+                    <Collapse open={adding()}>
+                      <AddForm active={adding()} placeholder="New task, Enter to add" onDone={() => setAdding(false)}
+                        onAdd={(title, kind) => addItem(title, kind, column.id)} kind={{ value: addKind(), onChange: setAddKind }} />
+                    </Collapse>
+                    <ul class="tasks-cards mw-scroll-fade">
+                      <For each={visible()}>
+                        {(task) => (
+                          <TaskCard context={ctx} task={task} tags={board.value.tags} selected={openTask() === task.id} viewers={viewersOf(task.id)}
+                            canFinish={!!doneColumn()} waiting={openDependencies(board.value, task)} done={doneColumn()?.id === task.columnId || column.isDone}
+                            dropBefore={dropAt()?.beforeId === task.id && dropAt()?.columnId === column.id}
+                            dragging={dragging() === task.id}
+                            ref={(el) => {
+                              cards.set(task.id, el);
+                              onCleanup(() => cards.get(task.id) === el && cards.delete(task.id));
+                            }}
+                            onOpen={() => showTask(task.id, true)}
+                            onMenu={(e) => ctx.openContextMenu(e, taskMenu(task))}
+                            onToggleDone={() => toggleDone(task)}
+                            onDragStart={() => setDragging(task.id)}
+                            onDragEnd={endDrag}
+                            touchDrag={touchDrag(task)} />
+                        )}
+                      </For>
+                    </ul>
+                    <Show when={visible().length === 0 && !adding()}>
+                      <p class="tasks-empty mw-fade-in">{list().length ? "No tasks with these tags." : "Nothing here."}</p>
                     </Show>
-                    <span class="tasks-count">{filter().length ? `${visible().length}/${list().length}` : list().length}</span>
-                    <button class="icon-button" title={`Add to ${decodeEmoji(column.name)}`} aria-label="Add task" onClick={() => setAdding(!adding())}>
-                      <Icon name="add" />
-                    </button>
-                    <button class="icon-button" title="Column options" aria-label="Column options"
-                      onClick={(e) => ctx.openContextMenu(e, columnMenu(column, index(), () => setRenaming(true)))}>
-                      <Icon name="more" />
-                    </button>
-                  </header>
-                  <Collapse open={adding()}>
-                    <AddForm active={adding()} placeholder="New task, Enter to add" onDone={() => setAdding(false)}
-                      onAdd={(title, kind) => addItem(title, kind, column.id)} kind={{ value: addKind(), onChange: setAddKind }} />
-                  </Collapse>
-                  <ul class="tasks-cards mw-scroll-fade">
-                    <For each={visible()}>
-                      {(task) => (
-                        <TaskCard context={ctx} task={task} tags={board.value.tags} selected={openTask() === task.id} viewers={viewersOf(task.id)}
-                          canFinish={!!doneColumn()} waiting={openDependencies(board.value, task)} done={doneColumn()?.id === task.columnId || column.isDone}
-                          dropBefore={dropAt()?.beforeId === task.id && dropAt()?.columnId === column.id}
-                          dragging={dragging() === task.id}
-                          ref={(el) => {
-                            cards.set(task.id, el);
-                            onCleanup(() => cards.get(task.id) === el && cards.delete(task.id));
-                          }}
-                          onOpen={() => showTask(task.id, true)}
-                          onMenu={(e) => ctx.openContextMenu(e, taskMenu(task))}
-                          onToggleDone={() => toggleDone(task)}
-                          onDragStart={() => setDragging(task.id)}
-                          onDragEnd={endDrag}
-                          touchDrag={touchDrag(task)} />
-                      )}
-                    </For>
-                  </ul>
-                  <Show when={visible().length === 0 && !adding()}>
-                    <p class="tasks-empty mw-fade-in">{list().length ? "No tasks with these tags." : "Nothing here."}</p>
+                  </div>
                   </Show>
                 </section>
               );

@@ -165,6 +165,10 @@ export function stashMessage(r: GitStashResult, doing: "stash" | "restore"): Act
     : { kind: "ok", text: `Restored ${plural(r.files.length, "file")} from the stash.` };
   switch (r.reason) {
     case "nothing": return { kind: "info", text: "There are no changes to stash." };
+    case "submodules": return {
+      kind: "info", list: r.files,
+      text: "Only submodules have changes, and a stash can't hold them. Commit them here to record the commit each is at, or commit or stash inside the submodule:",
+    };
     case "uncommitted": return { kind: "error", text: "Not restored: these files have changes here that the stash would write over. Commit or stash them first:", list: r.files };
     case "untracked": return { kind: "error", text: "Not restored: these files are already here and would be written over. Move them away first:", list: r.files };
     case "conflicts": return {

@@ -70,3 +70,15 @@ export function setLauncherIcon(png) {
   clearTimeout(timer);
   timer = setTimeout(() => void apply(wanted).catch((e) => console.warn("Launcher icon not updated", e)), 800);
 }
+
+// The count over the taskbar icon, through the launcher entry D-Bus signal that KDE, Plank and GNOME's
+// docks read. Electron's setBadgeCount sends it only under Unity.
+let lastCount = -1;
+export function setLauncherCount(count) {
+  if (process.platform !== "linux" || count === lastCount) return;
+  lastCount = count;
+  const child = spawn("gdbus", ["emit", "--session", "--object-path", "/com/canonical/unity/launcherentry/makework",
+    "--signal", "com.canonical.Unity.LauncherEntry.Update", `application://${fileName}`,
+    `{'count': <int64 ${count}>, 'count-visible': <${count > 0}>}`], { stdio: "ignore" });
+  child.on("error", () => {});
+}

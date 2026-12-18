@@ -52,7 +52,7 @@
 .info-title {
   margin: 0;
   overflow: hidden;
-  font-size: 1.25em;
+  font-size: var(--mw-text-title);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -60,7 +60,7 @@
 
 .info-subtitle {
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .info-row {
@@ -90,7 +90,7 @@
 .info-section h3 {
   margin: 0;
   color: var(--mw-text-disabled);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -125,10 +125,5 @@
   width: calc(100% + 8px);
   padding: 2px 4px;
   margin: 0 -4px;
-  text-align: start;
-  cursor: pointer;
 }
 
-.info-person:hover {
-  background: var(--mw-light);
-}

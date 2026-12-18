@@ -18,7 +18,7 @@ function PropertyRow(props: { label: string; icon: string; chips: JSX.Element; p
       <div class="task-prop-value">
         {props.chips}
         <div class="mw-popover-anchor">
-          <button class="task-prop-add" classList={{ open: open() }} aria-expanded={open()} aria-label={`Add to ${props.label}`}
+          <button class="mw-add-button task-prop-add" classList={{ open: open() }} aria-expanded={open()} aria-label={`Add to ${props.label}`}
             title={`Add to ${props.label}`} onClick={() => setOpen(!open())}>
             <Icon name="add" size={13} />{props.empty && <> Add</>}
           </button>
@@ -39,7 +39,7 @@ export function AssigneesProperty(props: { context: ChannelContext; task: Task; 
     <PropertyRow label="Assignees" icon="assignee" empty={props.task.assigneeIds.length === 0}
       quick={
         <Show when={me() !== null && !props.task.assigneeIds.includes(me()!)}>
-          <button class="task-prop-add" title="Assign this to yourself" onClick={() => void props.actions.assign(props.task, me()!, true)}>
+          <button class="mw-add-button task-prop-add" title="Assign this to yourself" onClick={() => void props.actions.assign(props.task, me()!, true)}>
             <Icon name="assignee" size={13} /> Assign me
           </button>
         </Show>
@@ -50,7 +50,7 @@ export function AssigneesProperty(props: { context: ChannelContext; task: Task; 
             <span class="task-person mw-box mw-fade-in" onContextMenu={(e) => ctx.openUserMenu(e, id)}>
               <Avatar user={ctx.users.get(id)} size={16} />
               {ctx.users.get(id).displayName}
-              <button class="tag-chip-remove" aria-label={`Unassign ${ctx.users.get(id).displayName}`} onClick={() => void props.actions.assign(props.task, id, false)}>
+              <button class="mw-chip-remove tag-chip-remove" aria-label={`Unassign ${ctx.users.get(id).displayName}`} onClick={() => void props.actions.assign(props.task, id, false)}>
                 <Icon name="close" size={12} />
               </button>
             </span>
@@ -84,14 +84,14 @@ export function TagsProperty(props: { task: Task; tags: Tag[]; actions: TaskActi
           <div class="task-prop-options">
             <For each={props.tags.filter((t) => t.name.includes(name()))}>
               {(tag) => (
-                <button class="task-prop-option" onClick={() => void props.actions.toggleTag(props.task, tag)}>
+                <button class="mw-list-row task-prop-option" onClick={() => void props.actions.toggleTag(props.task, tag)}>
                   <span class="task-prop-dot" style={{ background: tag.color }} /> #{tag.name}
                   <Show when={props.task.tagIds.includes(tag.id)}><Icon name="check" size={13} /></Show>
                 </button>
               )}
             </For>
             <Show when={name() && !props.tags.some((t) => t.name === name())}>
-              <button class="task-prop-option" onClick={() => void add()}><Icon name="add" size={13} /> Create #{name()}</button>
+              <button class="mw-list-row task-prop-option" onClick={() => void add()}><Icon name="add" size={13} /> Create #{name()}</button>
             </Show>
           </div>
         </>
@@ -125,7 +125,7 @@ export function DependenciesProperty(props: {
                   <>
                     <Icon name={icon(other())} size={13} />
                     <button class="task-dependency-title" title="Open" onClick={() => props.onOpen(other().id)}>{other().title}</button>
-                    <button class="tag-chip-remove" aria-label={`Remove ${other().title}`} onClick={() => void link(other(), false)}>
+                    <button class="mw-chip-remove tag-chip-remove" aria-label={`Remove ${other().title}`} onClick={() => void link(other(), false)}>
                       <Icon name="close" size={12} />
                     </button>
                   </>
@@ -142,7 +142,7 @@ export function DependenciesProperty(props: {
           <div class="task-prop-options">
             <For each={options()} fallback={<span class="muted">No match.</span>}>
               {(other) => (
-                <button class="task-prop-option" onClick={() => void link(other, true)}>
+                <button class="mw-list-row task-prop-option" onClick={() => void link(other, true)}>
                   <Icon name={icon(other)} size={13} /> <span class="task-prop-text">{other.title}</span>
                 </button>
               )}

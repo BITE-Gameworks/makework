@@ -1,4 +1,5 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import Notice from "../../../ui/Notice";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
 import { codeKeymap } from "./keys";
@@ -847,7 +848,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         <Show when={previewKind() && !missing() && !unsupported()}>
           <button class="icon-button" classList={{ on: previewing() }} aria-pressed={previewing()}
             title={previewing() ? "Show the code" : previewKind() === "svg" ? "Show the picture" : "Show the rendered document"}
-            aria-label="Preview" onClick={() => setPreviewing(!previewing())}><Icon name="view" /></button>
+            aria-label="Preview" onClick={() => setPreviewing(!previewing())}><Icon name="docs-preview" /></button>
         </Show>
         <HistoryControls history={ctx.history} onError={fail} />
         <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} />
@@ -892,6 +893,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       <Show when={tools && panelShown(place) && (terminals[place]?.length ?? 0) > 0}>
         <TerminalPanel place={place} onNew={newTerminal} />
       </Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
       <div class="code-status">
         <button class="code-problems-button" classList={{ on: problemsOpen() }} title="Problems" aria-label="Problems" onClick={toggleProblems}>
           <Icon name="error" size={14} /><span>{count("error")}</span><Icon name="warning" size={14} /><span>{count("warning")}</span>
@@ -904,7 +906,6 @@ export default function CodeView(props: { context: ChannelContext }) {
         <Show when={!canEdit()}><span>Read only</span></Show>
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>
-        <Show when={error()}><span class="code-error" title={error()}>{error()}</span></Show>
       </div>
     </main>
     <DropHint show={fileDrop.over() && canEdit()} label="Drop files, folders or a .zip to add them" />

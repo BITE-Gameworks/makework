@@ -60,7 +60,11 @@ import i_attach from "@material-symbols/svg-400/sharp/attach_file.svg?raw";
 import i_send from "@material-symbols/svg-400/sharp/send.svg?raw";
 import i_download from "@material-symbols/svg-400/sharp/download.svg?raw";
 import i_emoji from "@material-symbols/svg-400/sharp/mood.svg?raw";
+import i_git_branch from "@material-symbols/svg-400/sharp/fork_right.svg?raw";
+import i_data_source from "@material-symbols/svg-400/sharp/database.svg?raw";
+import i_calendar from "@material-symbols/svg-400/sharp/calendar_month.svg?raw";
 import i_reply from "@material-symbols/svg-400/sharp/reply.svg?raw";
+import i_replied_to from "@material-symbols/svg-400/sharp/north_west.svg?raw";
 import i_check from "@material-symbols/svg-400/sharp/check.svg?raw";
 import i_menu_up from "@material-symbols/svg-400/sharp/keyboard_arrow_up.svg?raw";
 import i_zoom_in from "@material-symbols/svg-400/sharp/zoom_in.svg?raw";
@@ -151,7 +155,7 @@ import i_help from "@material-symbols/svg-400/sharp/help.svg?raw";
 import i_keyboard from "@material-symbols/svg-400/sharp/keyboard.svg?raw";
 import i_panel_close from "@material-symbols/svg-400/sharp/right_panel_close.svg?raw";
 import i_panel_open from "@material-symbols/svg-400/sharp/right_panel_open.svg?raw";
-import i_channel_paint from "@material-symbols/svg-400/sharp/palette.svg?raw";
+import i_channel_paint from "@material-symbols/svg-400/sharp/draw.svg?raw";
 import i_paint_brush from "@material-symbols/svg-400/sharp/brush.svg?raw";
 import i_paint_eraser from "@material-symbols/svg-400/sharp/ink_eraser.svg?raw";
 import i_paint_bucket from "@material-symbols/svg-400/sharp/format_color_fill.svg?raw";
@@ -283,6 +287,10 @@ export const icons: Record<string, string> = {
   "download": i_download,
   "emoji": i_emoji,
   "reply": i_reply,
+  "git-branch": i_git_branch,
+  "data-source": i_data_source,
+  "calendar": i_calendar,
+  "replied-to": i_replied_to,
   "check": i_check,
   "menu-up": i_menu_up,
   "zoom-in": i_zoom_in,

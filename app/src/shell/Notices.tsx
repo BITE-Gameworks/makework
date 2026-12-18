@@ -28,7 +28,7 @@ export default function Notices() {
               <For each={notice.actions ?? [{ label: "OK", run: () => {} }]}>
                 {(action) => (
                   <button class="mw-button mw-box" onClick={() => {
-                    dismissNotice(notice.id);
+                    dismissNotice(notice.id, true);
                     action.run();
                   }}>{action.label}</button>
                 )}

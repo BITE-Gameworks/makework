@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   blame, branches, checkPath, cloneRepo, commit, createBranch, credentialName, createGit, deleteBranch, fetchRemote, findCopies, graph, listFiles, mergeBranch,
   mergeConflicts, mergeCurrentInto, mergeDiff, mergeFile, mergeRemote, mergeResolved, push, pushCheck, remoteEnv, remoteHost, restoreCommit, showCommit, stashConflicts, stashDelete, stashList, stashPush, stashResolved, stashRestore, status, attachBranch, prepareSubmodules, submodules, switchBranch, withCredentials,
-  applyPatch, discardFiles, workingDiff,
+  applyPatch, blockingPaths, discardFiles, workingDiff,
 } from "../../electron/gitOps.js";
 import { pickedPatch } from "../../src/plugins/builtin/git/diff";
 
@@ -1083,9 +1083,75 @@ describe("submodules", () => {
     sh(tool, "add", ".");
     sh(tool, "commit", "-q", "-m", "More");
     write(a, "a.txt", "changed\n");
-    expect((await status(git, a)).map((f) => [f.path, f.kind, f.submodule ?? false])).toEqual([["a.txt", "modified", false], ["tool", "modified", true]]);
+    expect((await status(git, a)).map((f) => [f.path, f.kind, f.submodule ?? false])).toEqual([
+      ["a.txt", "modified", false], ["tool", "modified", { commit: true, changes: false, untracked: false }],
+    ]);
     await commitAll(a, "Move tool");
     expect((await submodules(git, a))[0].pinned).toBe(head(tool));
+  });
+
+  // A's submodule `tool` at a commit of its own, with an edit and a new file inside: changed only in its folder.
+  function busySubmodule() {
+    const tool = path.join(a, "tool");
+    write(tool, "mine.txt", "mine\n");
+    sh(tool, "add", ".");
+    sh(tool, "commit", "-q", "-m", "Mine");
+    write(tool, "lib.txt", "edited\n");
+    write(tool, "new.txt", "new\n");
+    return { tool, own: head(tool) };
+  }
+  const unchanged = (tool: string, own: string) => {
+    expect(head(tool)).toBe(own);
+    expect(read(tool, "lib.txt")).toBe("edited\n");
+    expect(read(tool, "new.txt")).toBe("new\n");
+  };
+
+  it("doesn't let changes in a submodule's folder stop a pull, merge or switch, and never touches that folder", async () => {
+    const { lib } = addSubmodule("tool");
+    sh(a, "push", "-q", "origin", "main");
+    sh(a, "branch", "before");
+    // B records a newer commit of the library for it, and pushes.
+    sh(b, "pull", "-q");
+    write(lib, "lib.txt", "lib two\n");
+    sh(lib, "commit", "-q", "-am", "Library two");
+    sh(b, "update-index", "--cacheinfo", `160000,${head(lib)},tool`);
+    sh(b, "commit", "-q", "-m", "Newer tool");
+    sh(b, "push", "-q", "origin", "main");
+    // Even with the user's config asking to recurse into submodules.
+    sh(a, "config", "submodule.recurse", "true");
+    const { tool, own } = busySubmodule();
+    const changes = await status(git, a);
+    expect(changes).toEqual([{ path: "tool", kind: "modified", staged: false, submodule: { commit: true, changes: true, untracked: true } }]);
+    expect(blockingPaths(changes)).toEqual([]);
+    expect((await pushCheck(git, a)).uncommitted).toEqual([]);
+
+    expect(await mergeRemote(git, a)).toMatchObject({ ok: true, merged: 1 });
+    expect(sh(a, "rev-parse", "HEAD:tool")).toBe(head(lib));
+    unchanged(tool, own);
+    expect(await switchBranch(git, a, "before")).toBe("before");
+    unchanged(tool, own);
+    expect(await mergeBranch(git, a, "main")).toMatchObject({ ok: true, fastForward: true });
+    unchanged(tool, own);
+  });
+
+  it("still waits for a submodule commit that is staged", async () => {
+    addSubmodule("tool");
+    sh(a, "branch", "other");
+    busySubmodule();
+    sh(a, "add", "tool");
+    expect(blockingPaths(await status(git, a))).toEqual(["tool"]);
+    await expect(switchBranch(git, a, "other")).rejects.toThrow(/Commit your changes first/);
+  });
+
+  it("stashes everything but submodules, which a stash can't hold", async () => {
+    addSubmodule("tool");
+    const { tool, own } = busySubmodule();
+    expect(await stashPush(git, a)).toEqual({ ok: false, reason: "submodules", files: ["tool"] });
+    await expect(stashPush(git, a, { paths: ["tool"] })).rejects.toThrow(/tool is a submodule/);
+    write(a, "a.txt", "changed\n");
+    expect(await stashPush(git, a)).toMatchObject({ ok: true, files: ["a.txt"] });
+    expect((await status(git, a)).map((f) => f.path)).toEqual(["tool"]);
+    unchanged(tool, own);
   });
 });
 

@@ -1,4 +1,6 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import ModeSwitch from "../../../ui/ModeSwitch";
+import SearchField from "../../../ui/SearchField";
 import { detailedMessage, userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { copyLink } from "../../../core/linkText";
@@ -13,14 +15,15 @@ import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { createProgressive } from "../../../ui/progressive";
 import ResizeHandle from "../../../ui/ResizeHandle";
-import Select from "../../../ui/Select";
+import { opensFrom } from "../../../ui/Popover";
+import { focusWhenShown } from "../../../ui/focus";
 import { TagChip } from "../../../ui/TagChip";
 import { tagColors } from "../../../ui/tagColors";
 import type { ChannelContext, MenuEntry } from "../../types";
 import { BookmarkCard, dragType, type BookmarkActions } from "./BookmarkCard";
 import BookmarkPanel, { type PanelActions } from "./BookmarkPanel";
 import {
-  addList, addLink, addNote, addPicture, createLibrary, editBookmark, editTag, removeBookmarks, removeList, removeTag, renameList,
+  addList, addLink, addNote, addPicture, addTag, createLibrary, editBookmark, editTag, removeBookmarks, removeList, removeTag, renameList,
   restoreBookmarks, restoreList, restoreTag, setInList, setPreview, setSaved, setTags, tagByNames, type BookmarkEdit,
 } from "./data";
 import { asksArchived, displayTitle, linkFrom, live, matcher, tables, type Bookmark, type BookList, type Tag } from "./model";
@@ -56,7 +59,18 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const canEdit = () => ctx.can("edit_content");
   let items: HTMLDivElement | undefined;
   const panes = createPanes<"side" | "detail">("bookmarks", { content: () => items });
-  const [section, setSection] = createSignal<Section>({ kind: "all" });
+  const [section, setSection] = createSignal<Exclude<Section, { kind: "tag" }>>({ kind: "all" });
+  const [tagFilter, setTagFilter] = createSignal<number[]>([]);
+  const chooseSection = (next: Section) => {
+    if (next.kind !== "tag") {
+      setSection(next);
+      if (next.kind === "all") setTagFilter([]);
+      return;
+    }
+    const id = next.id;
+    const others = tagFilter().filter((x) => Math.abs(x) !== id);
+    setTagFilter(tagFilter().includes(id) ? [...others, -id] : tagFilter().includes(-id) ? others : [...others, id]);
+  };
   const [query, setQuery] = createSignal("");
   const [addedId, setAddedId] = createSignal<number>();
   const [typed, setTyped] = createSignal("");
@@ -68,7 +82,6 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const [saving, setSaving] = createSignal<number[]>([]);
   const [error, setError] = createSignal("");
   const [dropOn, setDropOn] = createSignal<string | null>(null);
-  const [newList, setNewList] = createSignal<string | null>(null);
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [coloring, setColoring] = createSignal<number | null>(null);
   createEffect(on(layout, (l) => rememberLayout(place, l), { defer: true }));
@@ -90,12 +103,13 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   const sectionKey = (s: Section) => ("id" in s ? `${s.kind}:${s.id}` : s.kind);
   const listed = createMemo(() => {
     const s = section();
+    const filters = tagFilter();
     const matches = matcher(data(), query());
     const showArchived = s.kind === "archive" || s.kind === "list" || asksArchived(query());
     return data().items.filter((b) => (s.kind === "archive" ? b.archived : showArchived || !b.archived)
       && (s.kind !== "favorites" || b.favorite)
       && (s.kind !== "list" || b.listIds.includes(s.id))
-      && (s.kind !== "tag" || b.tagIds.includes(s.id))
+      && filters.every((id) => b.tagIds.includes(Math.abs(id)) === (id > 0))
       && matches(b));
   });
   const hiddenAddition = createMemo(() => {
@@ -103,18 +117,21 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     if (id === undefined || !byId().has(id) || byId().get(id)?.archived) return;
     return listed().some((b) => b.id === id) ? undefined : id;
   });
-  createEffect(on([query, section], () => setAddedId(undefined), { defer: true }));
+  createEffect(on([query, section, tagFilter], () => setAddedId(undefined), { defer: true }));
   const shown = createProgressive(listed, { from: "start", first: 60, key: () => sectionKey(section()) });
   const sectionTitle = () => {
     const s = section();
     if (s.kind === "list") return data().lists.find((l) => l.id === s.id)?.name ?? "List";
-    if (s.kind === "tag") return `#${tagsById().get(s.id)?.name ?? ""}`;
+    if (s.kind === "all" && tagFilter().length)
+      return tagFilter().map((id) => `${id < 0 ? "-" : ""}#${tagsById().get(Math.abs(id))?.name ?? ""}`).join(" ");
     return s.kind === "favorites" ? "Starred" : s.kind === "archive" ? "Archive" : "All bookmarks";
   };
   createEffect(() => {
     const s = section();
     if (!library.loaded) return;
-    if ((s.kind === "list" && !data().lists.some((l) => l.id === s.id)) || (s.kind === "tag" && !tagsById().has(s.id))) setSection({ kind: "all" });
+    if (s.kind === "list" && !data().lists.some((l) => l.id === s.id)) setSection({ kind: "all" });
+    const liveFilters = tagFilter().filter((id) => tagsById().has(Math.abs(id)));
+    if (liveFilters.length !== tagFilter().length) setTagFilter(liveFilters);
   });
 
   const run = (action: Promise<unknown>, message = userMessage): Promise<void> =>
@@ -244,8 +261,9 @@ export default function BookmarksView(props: { context: ChannelContext }) {
   // New bookmarks also go into the list or tag being looked at.
   const placeNew = async (id: number) => {
     const s = section();
+    const included = tagFilter().filter((tag) => tag > 0);
     if (s.kind === "list") await setInList(api, s.id, [id], true);
-    if (s.kind === "tag") await setTags(api, id, [s.id], true);
+    if (included.length) await setTags(api, id, included, true);
     if (s.kind === "favorites") await editBookmark(api, id, { favorite: true });
   };
   const addOne = (label: string, make: () => Promise<{ id: number }>) => run(make().then(async ({ id }) => {
@@ -436,14 +454,36 @@ export default function BookmarksView(props: { context: ChannelContext }) {
 
   // ---- lists and tags
 
-  const createList = (e: SubmitEvent) => {
-    e.preventDefault();
-    const name = (newList() ?? "").trim();
-    if (!name) return;
-    void run(addList(api, ctx.channel.id, name).then(({ id }) => {
-      setNewList(null);
-      setSection({ kind: "list", id });
-    }));
+  const SectionHeading = (p: { kind: "list" | "tag"; title: string }) => {
+    const [name, setName] = createSignal<string | null>(null);
+    const add = p.kind === "list" ? addList : addTag;
+    const create = (e: SubmitEvent) => {
+      e.preventDefault();
+      const value = name()?.trim();
+      if (!value) return;
+      void run(add(api, ctx.channel.id, value).then(({ id }) => {
+        setName(null);
+        chooseSection({ kind: p.kind, id });
+      }));
+    };
+    return <>
+      <div class="bookmarks-heading">
+        <span>{p.title}</span>
+        <Show when={canEdit()}>
+          <button class="icon-button" title={`New ${p.kind}`} aria-label={`New ${p.kind}`}
+            classList={{ on: name() !== null }} aria-expanded={name() !== null}
+            onClick={() => setName(name() === null ? "" : null)}><Icon name="add" size={14} /></button>
+        </Show>
+      </div>
+      <Show when={canEdit() && name() !== null}>
+        <form class="bookmarks-new-list" onSubmit={create}>
+          <input class="mw-input mw-box" placeholder={p.kind === "list" ? "List name" : "Tag name"}
+            aria-label={`New ${p.kind} name`} value={name() ?? ""} ref={focusWhenShown}
+            onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && setName(null)}
+            onBlur={(e) => !e.currentTarget.value.trim() && !(e.relatedTarget instanceof Element && e.relatedTarget.closest(".bookmarks-heading")) && setName(null)} />
+        </form>
+      </Show>
+    </>;
   };
   const listMenu = (e: MouseEvent, list: BookList) => {
     if (!canEdit()) return;
@@ -453,6 +493,15 @@ export default function BookmarksView(props: { context: ChannelContext }) {
       { label: "Delete the list", icon: "delete", danger: true,
         action: () => void edit(`delete the list ${list.name}`, () => removeList(api, list.id), () => restoreList(api, list.id)) },
     ]);
+  };
+  const dismissTagColors = (panel: HTMLDivElement, id: number) => {
+    const outside = (e: PointerEvent) => {
+      const target = e.target;
+      if (coloring() !== id || !(target instanceof Element)) return;
+      if (!panel.contains(target) && !opensFrom(panel, target.closest(".mw-popover"))) setColoring(null);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    onCleanup(() => document.removeEventListener("pointerdown", outside, true));
   };
   const tagMenu = (e: MouseEvent, t: Tag) => {
     if (!canEdit()) return;
@@ -492,8 +541,10 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     },
   });
 
-  const SectionButton = (p: { section: Section; icon: string; label: string; count?: number; onContextMenu?: (e: MouseEvent) => void; drop?: ReturnType<typeof dropTarget> }) => {
+  const SectionButton = (p: { section: Section; icon: string; label: string; color?: string; count?: number; onContextMenu?: (e: MouseEvent) => void; drop?: ReturnType<typeof dropTarget> }) => {
     const key = sectionKey(p.section);
+    const included = () => p.section.kind === "tag" && tagFilter().includes(p.section.id);
+    const excluded = () => p.section.kind === "tag" && tagFilter().includes(-p.section.id);
     return (
       <Show when={renaming() !== key} fallback={
         <input class="mw-input mw-box bookmarks-rename" value={p.label.replace(/^#/, "")} aria-label="New name" ref={(el) => requestAnimationFrame(() => el.select())}
@@ -503,10 +554,12 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           }}
           onBlur={(e) => rename(key, e.currentTarget.value)} />
       }>
-        <button type="button" class="bookmarks-section" classList={{ active: sectionKey(section()) === key, "drop-here": dropOn() === key }}
-          onClick={() => { setSection(p.section); panes.close(); }} onContextMenu={p.onContextMenu} {...(p.drop ?? {})}>
-          <Icon name={p.icon} size={14} />
-          <span class="bookmarks-section-name">{p.label}</span>
+        <button type="button" class="mw-list-row bookmarks-section" style={{ color: p.color }}
+          aria-label={included() ? `Including ${p.label}` : excluded() ? `Excluding ${p.label}` : undefined}
+          classList={{ active: included() || sectionKey(section()) === key, "drop-here": dropOn() === key }}
+          onClick={() => { chooseSection(p.section); panes.close(); }} onContextMenu={p.onContextMenu} {...(p.drop ?? {})}>
+          <Icon name={included() ? "check" : p.icon} size={14} />
+          <span class="bookmarks-section-name" classList={{ excluded: excluded() }}>{p.label}</span>
           <Show when={p.count !== undefined}><span class="bookmarks-count">{p.count}</span></Show>
         </button>
       </Show>
@@ -517,11 +570,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
     <div class="view bookmarks-view">
       <header class="view-header">
         <PaneButton panes={panes} pane="side" icon="view-list" label="Lists and tags" />
-        <div class="bookmarks-search">
-          <Icon name="search" size={16} />
-          <input class="mw-input mw-box view-input" type="search" placeholder="Search, or filter like #tag is:starred site:example.com"
-            aria-label="Search bookmarks" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-        </div>
+        <SearchField value={query()} onInput={setQuery} placeholder="Search, or filter like #tag is:starred site:example.com" label="Search bookmarks" />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
@@ -548,9 +597,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
               title="Let the model suggest new tags too; they are made only when you approve them" />
           </div>
         </Show>
-        <div class="view-tools mw-box">
-          <Select label="View" value={layout()} options={layoutOptions} onChange={setLayout} />
-        </div>
+        <ModeSwitch icons label="Layout" value={layout()} options={layoutOptions} onChange={setLayout} />
         <div class="view-tools view-panes mw-box">
           <PaneButton panes={panes} pane="detail" icon="info" label="Details" side="right" />
         </div>
@@ -561,7 +608,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
           <button class="mw-button mw-box" onClick={() => {
             setSelectedId(id());
             setQuery("");
-            setSection({ kind: "all" });
+            chooseSection({ kind: "all" });
           }}>Show bookmark</button>
           <button class="icon-button" aria-label="Dismiss" onClick={() => setAddedId(undefined)}><Icon name="close" /></button>
         </div>
@@ -575,19 +622,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
             drop={dropTarget("favorites", (id) => { const b = byId().get(id); if (b && !b.favorite) void favorite(b, true); })} />
           <SectionButton section={{ kind: "archive" }} icon="archive" label="Archive" count={data().items.filter((b) => b.archived).length}
             drop={dropTarget("archive", (id) => { const b = byId().get(id); if (b && !b.archived) void archive(b, true); })} />
-          <div class="bookmarks-heading">
-            <span>Lists</span>
-            <Show when={canEdit()}>
-              <button class="icon-button" title="New list" aria-label="New list" onClick={() => setNewList("")}><Icon name="add" size={14} /></button>
-            </Show>
-          </div>
-          <Show when={newList() !== null}>
-            <form class="bookmarks-new-list" onSubmit={createList}>
-              <input class="mw-input mw-box" placeholder="List name" aria-label="New list name" value={newList() ?? ""} ref={(el) => requestAnimationFrame(() => el.focus())}
-                onInput={(e) => setNewList(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && setNewList(null)}
-                onBlur={(e) => !e.currentTarget.value.trim() && setNewList(null)} />
-            </form>
-          </Show>
+          <SectionHeading kind="list" title="Lists" />
           <For each={data().lists}>
             {(list) => (
               <SectionButton section={{ kind: "list", id: list.id }} icon="view-list" label={list.name} count={listCounts().get(list.id) ?? 0}
@@ -595,15 +630,15 @@ export default function BookmarksView(props: { context: ChannelContext }) {
                 drop={dropTarget(`list:${list.id}`, (id) => { const b = byId().get(id); if (b && !b.listIds.includes(list.id)) void inList(b, list, true); })} />
             )}
           </For>
-          <Show when={data().tags.length}>
-            <div class="bookmarks-heading"><span>Tags</span></div>
+          <Show when={canEdit() || data().tags.length}>
+            <SectionHeading kind="tag" title="Tags" />
             <For each={data().tags}>
               {(t) => (<>
-                <SectionButton section={{ kind: "tag", id: t.id }} icon="tag" label={`#${t.name}`} count={tagCounts().get(t.id) ?? 0}
+                <SectionButton section={{ kind: "tag", id: t.id }} icon="tag" color={t.color} label={`#${t.name}`} count={tagCounts().get(t.id) ?? 0}
                   onContextMenu={(e) => tagMenu(e, t)}
                   drop={dropTarget(`tag:${t.id}`, (id) => { const b = byId().get(id); if (b && !b.tagIds.includes(t.id)) void tag(b, t, true); })} />
                 <Collapse open={coloring() === t.id}>
-                  <div class="bookmarks-tag-swatches" onKeyDown={(e) => e.key === "Escape" && setColoring(null)}>
+                  <div class="bookmarks-tag-swatches" ref={(el) => dismissTagColors(el, t.id)} onKeyDown={(e) => e.key === "Escape" && setColoring(null)}>
                     <ColorSwatches colors={tagColors} label={`Color of #${t.name}`} value={t.color} small
                       onPick={(color) => {
                         const before = t.color;
@@ -666,7 +701,7 @@ export default function BookmarksView(props: { context: ChannelContext }) {
                 </div>
                 <Show when={library.loaded && listed().length === 0}>
                   <div class="bookmarks-empty mw-fade-in">
-                    <Show when={query().trim() || section().kind !== "all"} fallback={
+                    <Show when={query().trim() || tagFilter().length || section().kind !== "all"} fallback={
                       <>
                         <p>Keep links, notes and pictures here: paste a link above, or drop pages and pictures in.</p>
                         <p class="bookmarks-hint">Tags and lists sort them; with language models on (Settings, Application), Tag untagged tags them for you.</p>

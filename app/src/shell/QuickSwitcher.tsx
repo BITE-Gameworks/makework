@@ -197,15 +197,13 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
   return (
     <div class="quick-switcher-list" role="presentation" onKeyDown={onKeyDown}>
       <SearchBox workspaceId={workspaceId()} value={query()} onInput={type} operators={workspaceId() ? ["in", "by"] : []} focusOnShow={props.focusOnShow}
-        placeholder="Go to a channel, or search everything..." label="Search everything">
-        <Icon name="search" />
-      </SearchBox>
+        placeholder="Go to a channel, or search everything..." label="Search everything" />
       <div ref={list} class="quick-switcher-rows mw-scroll-fade" role="listbox" aria-label="Results">
         <For each={rows()}>
           {(row, i) => (
             <>
               <Show when={rows()[i() - 1]?.section !== row.section}><h3 class="quick-switcher-section">{row.section}</h3></Show>
-              <button class="quick-switcher-row" classList={{ active: active() === i() }} role="option" aria-selected={active() === i()} data-row={i()}
+              <button class="mw-list-row quick-switcher-row" classList={{ active: active() === i() }} role="option" aria-selected={active() === i()} data-row={i()}
                 onMouseMove={() => setActive(i())} onClick={(e) => choose(row, e.ctrlKey || e.metaKey)}>
                 <Show when={row.avatar} fallback={<Icon name={row.icon ?? "channel-chat"} />}>{row.avatar}</Show>
                 <span class="quick-switcher-title">{row.title}</span>

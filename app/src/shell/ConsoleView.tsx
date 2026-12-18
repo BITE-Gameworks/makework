@@ -13,6 +13,9 @@ import { openTerminal, terminals } from "../plugins/builtin/code/terminals";
 import "../plugins/builtin/code/code.css";
 import "./ConsoleView.css";
 
+const sandboxNote = "The console runs inside the Flatpak's sandbox, with only its own bash and sh. To use this computer's shells and "
+  + "programs, allow it in a terminal: flatpak override --user --talk-name=org.freedesktop.Flatpak com.makework.app";
+
 // Code channel terminals are keyed `workspace:channel`; no channel has id 0.
 const consolePlace = (workspaceId: string) => `${workspaceId}:0`;
 
@@ -31,6 +34,8 @@ export default function ConsoleView(props: { workspaceId: string }) {
       onChange={(value) => { setShell(value); writeJson(key, value); }} />
   );
   const [available] = createResource(async () => !!(await desktop?.code?.terminalsAvailable()));
+  const [sandboxed] = createResource(async () => !!(await desktop?.code?.terminalsSandboxed?.()));
+  const [sandboxNoted, setSandboxNoted] = createSignal(false);
   const [error, setError] = createSignal("");
   const list = () => terminals[place] ?? [];
 
@@ -54,6 +59,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
   return (
     <div class="view workspace-console">
       <Notice message={error()} onDismiss={() => setError("")} />
+      <Notice tone="info" message={sandboxed() && !sandboxNoted() ? sandboxNote : ""} onDismiss={() => setSandboxNoted(true)} />
       <Show when={!available.loading}>
         <Show when={available()} fallback={<p class="view-note mw-fade-in">The console needs the desktop app.</p>}>
           <Show when={list().length} fallback={

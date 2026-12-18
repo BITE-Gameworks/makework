@@ -628,6 +628,11 @@ const autoAssignKey = (workspaceId: string, channelId: number) => `mw.tasks.auto
 export const loadAutoAssign = (workspaceId: string, channelId: number) => readJson<boolean>(autoAssignKey(workspaceId, channelId), false);
 export const saveAutoAssign = (workspaceId: string, channelId: number, on: boolean) => writeJson(autoAssignKey(workspaceId, channelId), on);
 
+// Columns folded to their title, per tasks channel, kept on this device.
+const collapsedKey = (workspaceId: string, channelId: number) => `mw.tasks.collapsed.${workspaceId}:${channelId}`;
+export const loadCollapsed = (workspaceId: string, channelId: number) => new Set(readJson<number[]>(collapsedKey(workspaceId, channelId), []));
+export const saveCollapsed = (workspaceId: string, channelId: number, ids: Set<number>) => writeJson(collapsedKey(workspaceId, channelId), [...ids]);
+
 // Task view or issue view, per tasks channel, kept on this device.
 const modeKey = (workspaceId: string, channelId: number) => `mw.tasks.mode.${workspaceId}:${channelId}`;
 export const loadMode = (workspaceId: string, channelId: number) => readJson<"tasks" | "issues">(modeKey(workspaceId, channelId), "tasks");
@@ -690,7 +695,7 @@ export async function unarchiveTask(api: PluginClient, id: number, fresh: boolea
   const row = await one(api, tables.tasks, id, "task");
   if (!live(row) || !row.archived_at) return;
   const changes = new Changes();
-  changes.update(tables.tasks, { archived_at: null }, { id });
+  changes.update(tables.tasks, { archived_at: null, updated_at: now() }, { id });
   if (!isIssue(row)) await backOnBoard(api, changes, row, fresh);
   await changes.send(api);
 }

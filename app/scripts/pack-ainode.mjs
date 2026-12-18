@@ -70,6 +70,8 @@ async function pack(os, arch) {
     chmodSync(new URL("makework-ai", root), 0o755);
     chmodSync(new URL(`runtime/${program}`, root), 0o755);
   }
+  // Servers run it in Docker, built from the pack itself.
+  if (os === "linux") cpSync(new URL("resources/ainode/docker/", app), new URL("docker/", root), { recursive: true });
 
   const name = `makework-ai-${os}-${arch}.${os === "win" ? "zip" : "tar.gz"}`;
   const target = fileURLToPath(new URL(name, output));

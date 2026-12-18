@@ -12,10 +12,11 @@ import { account } from "../core/account";
 import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../core/ui";
 import GenericView from "./GenericView";
 import {
-  channelViewFor, comparePluginVersions, installPlugin, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
+  channelViewFor, comparePluginVersions, conversationView, installPlugin, isByMakeWork, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
   imageEffects, updatePlugin,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
+import { credentialNames, pluginCredential } from "../core/pluginCredentials";
 import { updateWorkspacePluginFromDevice } from "./workspace";
 import { can } from "../core/roles";
 import SandboxFrame from "./SandboxFrame";
@@ -47,7 +48,7 @@ import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { parseDeclared } from "../system/declared";
 import ForgottenChannel from "../shell/ForgottenChannel";
 import { contentHosting } from "../p2p/nodes";
-import type { ChannelContext, ChannelView } from "./types";
+import type { ChannelContext, ChannelView, Mount, SidePanelHost } from "./types";
 import Reactions, { type ReactionSummary } from "../ui/Reactions";
 
 type Remote = { kind: "sandbox"; html: string } | { kind: "generic"; info: PluginInfo } | { kind: "none" };
@@ -239,8 +240,29 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     asset: (path) => pluginAsset(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", path),
     setting: (key) => pluginSetting(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
     secret: (key) => pluginSecret(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
+    credentials: {
+      names: () => credentialNames(props.workspaceId),
+      secret: async (name) => {
+        const record = pluginOfType(props.channel.type);
+        if (!record) return null;
+        const { id, name: pluginName } = record.plugin.manifest;
+        return pluginCredential(props.workspaceId, { id, name: pluginName, byMakeWork: isByMakeWork(record) }, name);
+      },
+    },
     ai: channelAi(props.workspaceId),
+    conversation: conversationMount(),
     };
+  };
+
+  // The conversation view gets this channel's context, talking to the API of the type that offers it.
+  const conversationMount = (): ((host?: SidePanelHost) => Mount) | undefined => {
+    const offered = conversationView();
+    if (!offered || offered.type === props.channel.type) return undefined;
+    return (host) => (element) => offered.view(element, {
+      ...context(), conversation: undefined, api: api().plugin(offered.type, active),
+      history: historyFor(`${props.workspaceId}:${props.channel.id}:${offered.type}`),
+      ...(host ? { openSidePanel: host.open, toggleSidePanel: host.toggle, isSidePanelOpen: host.isOpen, closeSidePanel: host.close } : {}),
+    });
   };
 
   const [remote] = createResource(() => !workspacePluginInactive() && !local() && !disabledPlugin() && props.channel.type, async (): Promise<Remote> => {

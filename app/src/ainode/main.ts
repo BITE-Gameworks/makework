@@ -5,7 +5,9 @@ import { aiServiceType } from "../../electron/aiNode.js";
 import { announce } from "../../electron/mdns.js";
 import { watchReachable } from "../../electron/dataFolder.js";
 import { aiDataDir, configFile, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
-import { detectHardware, graphicsMemory } from "./hardware";
+import { dockerBackend } from "./containers";
+import { findDocker } from "./docker";
+import { cardsFor, detectHardware, graphicsMemory, pickBackend, type Gpu } from "./hardware";
 import { startAiServer } from "./server";
 import { AiNodeService, awayMessage } from "./service";
 
@@ -13,9 +15,10 @@ const localDevice = "This computer";
 
 const usage = `MakeWork AI Node
 
-  start [--port 41434] [--lan | --no-lan] [--name NAME]
+  start [--port 41434] [--lan | --no-lan] [--name NAME] [--runtime local | docker]
         Runs the AI Node and prints its pairing code. With --lan other computers on the network reach it and find it;
-        without, only this computer. The options are saved for the next start.
+        without, only this computer. With --runtime docker it runs models in Docker containers (Linux), with
+        llama.cpp's images for the graphics cards. The options are saved for the next start.
   code [--new]
         Prints the code a device pairs with (Settings > AI > AI Nodes). Each code works once.
   token <name>
@@ -26,7 +29,7 @@ const usage = `MakeWork AI Node
   forget <name>
         Unpairs a device: its token stops working.
   hardware
-        What this computer has for running models.
+        What this computer has for running models: each graphics card, and the build that reaches them.
 
   --data DIR    where the AI Node keeps its settings and models (default ~/.makework-ai, or MAKEWORK_AI_DATA)
 `;
@@ -62,6 +65,9 @@ async function start(dir: string, flags: Flags): Promise<void> {
   if (flags.lan === true) stored.lan = true;
   if (flags["no-lan"] === true) stored.lan = false;
   if (typeof flags.name === "string" && flags.name.trim()) stored.name = flags.name.trim().slice(0, 80);
+  if (flags.runtime === "docker") stored.runtime = "docker";
+  else if (flags.runtime === "local") delete stored.runtime;
+  else if (flags.runtime !== undefined) throw new Error("--runtime takes local or docker.");
   // The app on this computer reads a token of its own from local.json instead of pairing.
   const kept = await readFile(localFile(dir), "utf8").then((t) => String(JSON.parse(t).token ?? ""), () => "");
   const token = kept && stored.devices.some((d) => d.hash === tokenHash(kept)) ? kept : newToken();
@@ -95,12 +101,15 @@ async function start(dir: string, flags: Flags): Promise<void> {
     },
   });
   const announced = config.lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
+  // Models running in containers are stopped before it goes.
+  let stopping = false;
   const stop = () => {
+    if (stopping) return;
+    stopping = true;
     stopWatching();
     announced?.stop();
-    service.close();
     server.close();
-    process.exit(0);
+    void service.close().finally(() => process.exit(0));
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
@@ -153,13 +162,21 @@ async function main() {
     }
     case "hardware": {
       const h = await detectHardware(dir);
-      for (const g of h.gpus) console.log(`Graphics: ${g.name}, ${gb(g.memory)}${g.free !== null ? ` (${gb(g.free)} free)` : ""}`);
+      const where = (g: Gpu) => [g.index !== undefined ? `index ${g.index}` : null, g.slot, g.render, g.gfx].filter(Boolean).join(", ");
+      for (const g of h.gpus) console.log(`Graphics: ${g.name}, ${gb(g.memory)}${g.free !== null ? ` (${gb(g.free)} free)` : ""}${where(g) ? ` [${where(g)}]` : ""}`);
       if (!h.gpus.length) console.log("Graphics: none found; models run on the CPU.");
       if (h.cuda) console.log(`CUDA: ${h.cuda}`);
       console.log(`Memory: ${gb(h.ram)} (${gb(h.freeRam)} free)`);
       console.log(`CPU: ${h.cpu.name}, ${h.cpu.cores} threads${h.cpu.avx2 ? ", AVX2" : ""}${h.cpu.avx512 ? ", AVX-512" : ""}`);
       if (h.freeDisk !== null) console.log(`Free disk: ${gb(h.freeDisk)}`);
-      console.log(`Graphics memory free for models: ${gb(graphicsMemory(h))}`);
+      // What one model can spread over: the cards each build reaches, and their free memory together.
+      const local = pickBackend(h);
+      console.log(`Installed llama.cpp: the ${local} build, on ${cardsFor(h, local).length} of the cards, ${gb(graphicsMemory({ ...h, backend: local }))} free`);
+      const { engine, problem } = await findDocker();
+      const docker = dockerBackend(h);
+      console.log(engine
+        ? `In ${engine.engine === "podman" ? "Podman" : "Docker"} ${engine.version}: the ${docker} image, on ${cardsFor(h, docker).length} of the cards, ${gb(graphicsMemory({ ...h, backend: docker }))} free`
+        : `Docker: ${problem}`);
       return;
     }
     default:

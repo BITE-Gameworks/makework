@@ -68,15 +68,33 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Layout of a channel with documents:** the code view's explorer and tabs (`code.css`, `code/TabClose`), a stage,
   and design's side panels (`design.css`: `design-side`, `design-side-column`, `settings-tabs` tabs, `Section` from
   `design/fields`). Panel widths: `canvas/panels.ts` with `ui/ResizeHandle`. Narrow screens: `ui/narrowPanes`.
+- **Buttons:** `mw-button` (text, `primary` for the main action), `icon-button` (`on` when pressed),
+  `mw-link-button` (reads as a link), `mw-tree-toggle` (a tree row's arrow), `mw-chip-remove` (a chip's x),
+  `mw-add-button` (dashed add slot), `ui/Disclosure` (fold a section), `mw-list-row` (a row in a list, selected with
+  `active`/`selected`/`aria-current`), `mw-choice` (a boxed option, outlined when picked). A view's own class only places and sizes them.
+  A sidebar toggle is `PaneButton` from `ui/narrowPanes`, resized with `ui/ResizeHandle`.
+- **Checked by `npm run lint`** (each problem names what to use; a real exception gets a `lint-allow: <why>` note on
+  its line): theme colors (no hex, rgb or hsl), corners (`--mw-radius`), font weights (400/500/600/700), fonts,
+  text sizes, transition timing (`--mw-duration`), search boxes (`ui/SearchField`), checkboxes (`ui/Checkbox`), fold
+  icons (no +/- text).
+- **Text sizes:** only the scale in `theme/base.css`: `var(--mw-text-small)` (hints, labels, meta, never below
+  12px), `-base`, `-large`, `-title`. Never shrink a whole panel; shrink only its small print. Lint enforces it.
 - **Messages over a view:** `ui/Notice` (stays until closed; `tone="info"` for non-errors). Not plain `view-error`
   text, not auto-hiding banners. Toasts: `showToast` (via `core/clipboard`'s `copyText` for copying).
 - **Shortcuts:** a keymap from `core/keymap` (`createKeymap`, matched with `keymap.find`) and `plugins/ShortcutsButton`
   in the view's bar. Never a hand-written shortcut list in a panel.
 - **Undo:** `ctx.history` entries and `ui/HistoryControls`.
+- **A chat beside a channel's own view** (voice): `ctx.conversation`, mounted in a right pane. Never import chat.
+- **Showing a linked thing inside text:** `LinkProvider.embed`, drawn by `ui/LinkEmbed` for `![label](link)`. Quoted
+  messages: `messaging/MessageQuote`; Reply puts one at the message box's caret (`messaging/replying.ts`).
 - **Stacked, reorderable steps** (effects, filters): `ui/StackList`, like paint's layers.
 - **Fields:** `design/fields` (`NumberField`, `Section`), `ui/Select`, `ui/Checkbox`, `ui/Switch`, `ui/ColorPicker`,
   sliders filled with `ui/range` (`rangeFill`). Paint's `SliderField` for a slider with its number.
 - **Switching a channel's views** (table/calendar, tasks/issues): `ui/ModeSwitch` at the start of the view's bar.
+  Switching how a view lays out its items (grid, list, cards): `ModeSwitch` with `icons`, never a dropdown or loose
+  buttons.
+- **Search and filter fields:** `ui/SearchField` (search icon first, as tall as a tool group), or `ui/SearchBox` when it
+  takes operators like `by:`. Never a hand-styled input.
   **Sending to another channel:** the `share-to` icon, no label.
 - **Dialogs, menus, popovers:** `ui/Dialog`, `ui/ConfirmPrompt`, `ctx.openContextMenu`, `ui/Popover`, `ui/Tooltip`.
 - **Folding and loading:** `ui/Collapse`, `ui/Disclosure`, `ui/Skeleton`.
@@ -183,6 +201,7 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Long lists: `ui/progressive.ts` `createProgressive`; message lists through `messaging/messageWindow.ts`. Never one
   `<For>` over a list that can grow to thousands. A view's first data comes after its slide in (`afterSlides`).
 - Messages and the message box: `messaging/MessageCard` and `messaging/MessageComposer`, for chat and private messages.
+  Linked pages get preview cards there (`messaging/linkPreview.ts`, desktop app only).
 - A declared plugin's action as one commit: `Changes` (`plugins/batch.ts`). Its package's followed history and inline
   styles: `plugins/packageKit.ts`. Content in a package's view goes through `ChannelContext.files`, never `core/content`.
 - A view's side panes: `ui/narrowPanes` (`createPanes` with the view's name, `PaneButton`). Right panes collapse on
@@ -206,6 +225,13 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   opened for one thing (the shell's side panel, a git commit) close with an X in their head.
 - Controls in a view's header go in `view-tools` groups, which give every kind (icon and text buttons, `ui/Select`,
   fields) the same height (`plugins/builtin/views.css`); views don't size them themselves.
+- Everything in one bar (a view's header, a toolbar, a row of controls) is the same height: buttons, fields, selects,
+  chips and checkboxes alike. Put them in `view-tools` groups or give them the same height, never their natural one.
+- A rounded box never touches the edge of the bar or panel it sits in: either it merges with that edge (square
+  corners, filling the bar's height, like a tab) or it has the theme's margin around it.
+- Text never squeezes into a tall, narrow column that breaks every word or two. Give text a sensible `min-width` (or
+  let it wrap below its neighbours), put long secondary text in a tooltip or a disclosure, and keep the value a box
+  is about visible without scrolling.
 - Scrolling areas get `mw-scroll-fade`, except text being edited.
 - Pages over the workspace (Settings, Workspace settings, profile): the `overlay` state in `core/ui.ts`, shown by
   `shell/Overlays.tsx` in `ui/OverlayPage`; buttons are `ui/OverlayButton`.

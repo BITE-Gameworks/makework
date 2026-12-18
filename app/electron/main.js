@@ -22,7 +22,7 @@ import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
-import { setLauncherIcon } from "./launcherIcon.js";
+import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
@@ -34,6 +34,7 @@ import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
+import { createHostTerminals } from "./hostTerminal.js";
 import { commandText, createCommandApproval } from "./commandApproval.js";
 import * as videoTools from "./videoTools.js";
 
@@ -710,7 +711,8 @@ ipcMain.on("window:focus", (event) => {
   if (win) showWindow(win);
 });
 // The page's icon in the theme's colors, with its mention badge drawn on, plus the macOS dock's own badge. Linux
-// taskbars take the launcher's icon, so it gets the badged icon too (KDE draws no count from setBadgeCount). Windows
+// taskbars take the launcher's icon, which they read only when the window opens, so it gets the icon without the
+// badge and the count goes to the taskbar as a launcher entry (launcherIcon.js), which updates at once. Windows
 // draws the taskbar button from our Start Menu shortcut (windowsShortcut.js), so the shortcut and the windows get the
 // icon without the badge (`extra.plain`) and the count goes over the button as an overlay (`extra.badge`): drawn in
 // as well, it would show twice while no shortcut exists yet.
@@ -724,8 +726,12 @@ ipcMain.on("window:set-icon", (event, dataUrl, count, extra) => {
   if (isPopoutWindow(windowOf(event))) return;
   const image = pngImage(dataUrl);
   if (!image) return;
-  setLauncherIcon(image.toPNG());
-  if (process.platform === "win32") {
+  if (process.platform === "linux") {
+    const plain = pngImage(extra?.plain) ?? image;
+    setLauncherIcon(plain.toPNG());
+    for (const win of BrowserWindow.getAllWindows()) win.setIcon?.(plain);
+    if (Number.isInteger(count) && count >= 0) setLauncherCount(count);
+  } else if (process.platform === "win32") {
     const plain = pngImage(extra?.plain) ?? image;
     const badge = pngImage(extra?.badge);
     for (const win of BrowserWindow.getAllWindows()) win.setIcon?.(plain);
@@ -1438,7 +1444,10 @@ ipcMain.handle("git:clone", async (_event, url, target, auth) => {
   const origin = (await runGit(target, ["remote", "get-url", "origin"]).catch(() => "")).trim();
   return { path: target, name: path.basename(target), origin };
 });
-gitRead("git:status", async (cwd) => ({ ...(await gitOps.repoState(gitRunner, cwd)), files: await gitOps.status(gitRunner, cwd) }));
+gitRead("git:status", async (cwd) => {
+  const files = await gitOps.status(gitRunner, cwd);
+  return { ...(await gitOps.repoState(gitRunner, cwd)), files, blocking: gitOps.blockingPaths(files) };
+});
 gitRead("git:working-diff", (cwd, file) => gitOps.workingDiff(gitRunner, cwd, file));
 gitRead("git:show", (cwd, sha) => gitOps.showCommit(gitRunner, cwd, sha));
 gitRead("git:files", (cwd, rev) => gitOps.listFiles(gitRunner, cwd, rev));
@@ -1735,6 +1744,7 @@ const approvalFor = (event) => ({ require: (what, question) => commandApproval.r
 const codeTools = createCodeTools({
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
+  host: process.env.FLATPAK_ID ? createHostTerminals() : null,
 });
 ipcMain.handle("code:sync", (_event, workspaceId, channelId, entries) => codeTools.sync(workspaceId, channelId, entries));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
@@ -1780,6 +1790,7 @@ ipcMain.handle("term:start", async (event, options) => {
   return codeTools.startTerminal(event.sender, { ...options, folder });
 });
 ipcMain.handle("term:shells", () => codeTools.terminalShells());
+ipcMain.handle("term:sandboxed", () => codeTools.terminalsSandboxed());
 ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));

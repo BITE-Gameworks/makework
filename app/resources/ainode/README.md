@@ -1,7 +1,8 @@
 # MakeWork AI Node
 
 Runs AI models on this computer, best one with a graphics card, for MakeWork: it installs llama.cpp in the build for
-the graphics card, downloads models from Hugging Face and Civitai and runs them with their own settings. This folder has
+the graphics cards (or runs it in Docker), downloads models from Hugging Face and Civitai and runs them with their own
+settings. This folder has
 everything it runs on (Node.js included).
 
 ## Start
@@ -28,3 +29,22 @@ makework-node ai add gpu-box --kind openai --url http://THIS-COMPUTER:41434 --ke
 ```
 
 The AI Node must run with `--lan` for a node on another computer to reach it.
+
+## On a server with Docker
+
+On Linux the AI Node can run each model in a Docker (or Podman) container, from llama.cpp's own image for the graphics
+cards: CUDA, ROCm or Vulkan. One model spreads over every card. Turn it on under **Running models** on its page, or
+start it with `./makework-ai start --runtime docker`. NVIDIA cards need the NVIDIA Container Toolkit.
+
+The AI Node can run in a container too, from the `docker` folder here:
+
+```sh
+cd docker
+docker compose up -d --build                                          # data in /srv/makework-ai
+docker compose -f compose.yml -f compose.nvidia.yml up -d --build     # with NVIDIA cards
+docker compose logs makework-ai                                       # the pairing code
+docker compose exec makework-ai makework-ai token my-node             # a token for a node
+```
+
+`MAKEWORK_AI_DATA=/elsewhere` keeps its data elsewhere. With rootless Podman, set
+`DOCKER_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock` too.

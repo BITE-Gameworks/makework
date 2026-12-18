@@ -2,9 +2,9 @@
 // one: click picks it, and where `draggable`, dragging it carries its name (`iconDragType`) to where it is dropped.
 // The licenses of the sets in the results are listed under them.
 import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
-import { Icon } from "../theme/icons";
 import { focusWhenShown } from "./focus";
 import { loadIcons, searchIcons, type IconSet } from "./iconify";
+import SearchField from "./SearchField";
 import Select from "./Select";
 import Skeleton from "./Skeleton";
 import "./IconSearch.css";
@@ -88,12 +88,8 @@ export default function IconSearch(props: {
 
   return (
     <div class="icon-search">
-      <label class="channel-search mw-box">
-        <input placeholder="Search icons..." value={query()} aria-label="Search icons"
-          ref={focusWhenShown}
-          onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
-        <Icon name="search" />
-      </label>
+      <SearchField value={query()} onInput={setQuery} placeholder="Search icons..." label="Search icons" ref={focusWhenShown}
+        onKeyDown={(e) => e.key === "Escape" && setQuery("")} />
       <Select label="Icon set" value={set()} options={sets} onChange={setSet} />
       <Show when={!props.canEdit}><p class="hint">{props.readOnlyHint ?? 'You need the "Edit content" permission to add icons.'}</p></Show>
       <Show when={error()}><p class="warning">{error()}</p></Show>
@@ -104,7 +100,7 @@ export default function IconSearch(props: {
           <div class="icon-search-grid mw-scroll-fade">
             <For each={results()}>
               {(icon) => (
-                <button type="button" class="icon-search-result mw-box" classList={{ draggable: props.draggable }} title={icon.name}
+                <button type="button" class="mw-choice icon-search-result mw-box" classList={{ draggable: props.draggable }} title={icon.name}
                   aria-label={`${props.pickLabel ?? "Add"} ${icon.name}`} disabled={!props.canEdit}
                   draggable={props.canEdit && props.draggable} onClick={() => props.onPick(icon.name, icon.svg)}
                   onDragStart={(e) => {

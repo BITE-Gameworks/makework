@@ -2,6 +2,7 @@
 // current branch, or stash them (put aside) and restore them later. Changes can also be discarded, whole files or the
 // changes ticked in a file's diff, and undo brings them back (decision 0033). The safety checks are in
 // electron/gitOps.js (`commit`, `stashPush`, `stashRestore`, `discardFiles`, `applyPatch`); this shows what they say.
+import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { userMessage } from "../../../api/client";
@@ -22,6 +23,14 @@ import type { WorkingCopy } from "./workingCopy";
 const kindLabel: Record<GitChange["kind"], string> = {
   modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "New", conflicted: "Conflict",
 };
+
+// What differs in a submodule, for its row: a commit staged for it counts as another commit.
+function submoduleNote(change: GitChange): string {
+  const s = change.submodule;
+  if (!s) return "";
+  const parts = [s.commit || change.staged ? "another commit" : "", s.changes ? "changes inside" : "", s.untracked ? "new files inside" : ""];
+  return parts.filter(Boolean).join(", ") || "changed";
+}
 
 // `openSubmodule`: shows one of the channel's submodules, by its path in this repository; absent for paths that aren't one.
 export default function Changes(props: {
@@ -187,6 +196,9 @@ export default function Changes(props: {
   });
   const discardable = () => !busy() && files().length > 0 && !!state()?.head && !state()?.operation
     && !files().some((f) => f.kind === "conflicted") && !files().some((f) => f.submodule && ticked().has(f.path));
+  // git never stashes submodules: with one ticked, or only submodules changed, there is nothing to stash.
+  const stashable = () => !busy() && !state()?.operation && !files().some((f) => f.kind === "conflicted")
+    && files().some((f) => !f.submodule) && !files().some((f) => f.submodule && ticked().has(f.path));
 
   const commit = async (allowMassDelete = false) => {
     setBusy(true);
@@ -226,22 +238,18 @@ export default function Changes(props: {
       <div class="git-changes-columns">
         <section class="git-changes-list mw-box mw-scroll-fade" aria-label="Changed files">
           <header class="git-changes-head">
-            <label class="git-check">
-              <input type="checkbox" checked={allTicked()} disabled={!committable().length}
-                onChange={(e) => setTicked(new Set(e.currentTarget.checked ? committable().map((f) => f.path) : []))} />
-              {files().length} changed
-            </label>
+            <Checkbox class="git-check" checked={allTicked()} disabled={!committable().length} onChange={(on) => setTicked(new Set(on ? committable().map((f) => f.path) : []))} label={`${files().length} changed`} />
             <button class="mw-button mw-box" onClick={() => void refetch()} disabled={state.loading}>Refresh</button>
           </header>
           <For each={files()} fallback={<p class="view-note">{state.loading ? "Looking for changes..." : "No changes. Everything is committed."}</p>}>
             {(f) => (
               <div class="git-change" classList={{ shown: shown() === f.path }}>
-                <input type="checkbox" checked={ticked().has(f.path)} disabled={f.kind === "conflicted"} onChange={() => toggle(f.path)}
+                <input /* lint-allow: a list row with its own name button */ type="checkbox" checked={ticked().has(f.path)} disabled={f.kind === "conflicted"} onChange={() => toggle(f.path)}
                   aria-label={`Include ${f.path}`} />
                 <button class="git-change-name" onClick={() => setShown(shown() === f.path ? null : f.path)} title={f.path}>
                   <span class={`git-status git-status-${f.kind === "untracked" ? "added" : f.kind === "conflicted" ? "deleted" : f.kind}`}>{kindLabel[f.kind]}</span>
                   <span class="git-diff-path">{f.path}</span>
-                  <Show when={f.submodule}><span class="muted"> (submodule)</span></Show>
+                  <Show when={f.submodule}><span class="muted"> (submodule: {submoduleNote(f)})</span></Show>
                 </button>
                 <Show when={f.submodule && props.openSubmodule?.(f.path)}>
                   {(open) => <button class="icon-button" title="Show this submodule" aria-label={`Show the submodule ${f.path}`} onClick={() => open()()}>
@@ -295,7 +303,7 @@ export default function Changes(props: {
             {busy() ? "Committing..." : `Commit ${chosen().length || ""} ${chosen().length === 1 ? "file" : "files"} to ${state()?.branch ?? "..."}`}
           </button>
           <button class="mw-button mw-box" type="button" onClick={() => void stash()}
-            disabled={busy() || !files().length || !!state()?.operation || files().some((f) => f.kind === "conflicted")}
+            disabled={!stashable()}
             title="Put these changes aside (the files go back to the last commit); restore them from Stashes below">
             <Icon name="box" /> {chosen().length ? `Stash ${chosen().length} ${chosen().length === 1 ? "file" : "files"}` : "Stash all changes"}
           </button>
@@ -305,7 +313,7 @@ export default function Changes(props: {
             <Icon name="delete" /> {chosen().length ? `Discard ${plural(chosen().length, "file")}` : "Discard all changes"}
           </button>
           <Show when={!chosen().length}>
-            <label class="git-check"><input type="checkbox" checked={includeNew()} onChange={(e) => setIncludeNew(e.currentTarget.checked)} /> Include new files</label>
+            <Checkbox class="git-check" checked={includeNew()} onChange={(on) => setIncludeNew(on)} label="Include new files" />
           </Show>
           <span class="hint">Only ticked files go in. Nothing is pushed until you push.</span>
         </div>

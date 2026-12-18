@@ -1,4 +1,4 @@
-import { For, Show, createMemo, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createMemo, createUniqueId, onCleanup, onMount, type JSX } from "solid-js";
 import { trackEyes } from "./botEyes";
 import { botTypeLook } from "./botLook";
 import type { BotFrame, BotPalette } from "../plugins/types";
@@ -66,7 +66,8 @@ export function botIconParts(seed: string, type: string, state: "on" | "off" | "
   const antenna = pick(["ball", "twin", "fin", "none", "ball"] as const, r);
   const eyes = pick(["round", "pill", "block", "round"] as const, r);
   const mouth = pick(["line", "smile", "open", "none", "line"] as const, r);
-  const id = hash(seed + type).toString(36);
+  // Per drawing: a bot shown twice would share ids, and url(#id) picks the first, which fails inside a hidden view.
+  const id = createUniqueId();
   const eyeY = head.eye;
   const stroke = { stroke: outline, "stroke-width": 5, "stroke-linejoin": "round" as const, "stroke-linecap": "round" as const };
   const glow = { fill: palette.glow, filter: `url(#bot-glow-${id})` };

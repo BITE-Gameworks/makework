@@ -1,6 +1,7 @@
 // llama.cpp for the AI Node (docs/ai.md, Text models): installs `llama-server` from llama.cpp's own releases, in the
-// build for this computer's graphics, or uses one already installed; and runs one server per started model.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+// build for this computer's graphics, or uses one already installed; and runs one server per started model, here or
+// in a container (runtime.ts).
+import { execFile } from "node:child_process";
 import { chmod, cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
@@ -8,6 +9,8 @@ import { download } from "./huggingface";
 import { cacheBytes, cacheTypes, gpuLayers, llamaBackend, type Hardware } from "./hardware";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
+import { placementArgs, type Placement } from "./placement";
+import type { Launched } from "./runtime";
 
 const releases = "https://api.github.com/repos/ggml-org/llama.cpp/releases";
 export const serverName = process.platform === "win32" ? "llama-server.exe" : "llama-server";
@@ -112,6 +115,7 @@ export async function foundLlama(): Promise<string | null> {
 
 export interface RunSettings {
   id: string;
+  // Paths as the server sees them.
   files: string[];
   mmproj: string | null;
   context: number;
@@ -121,13 +125,19 @@ export interface RunSettings {
   size: number;
 }
 
-// The command line a model runs with here.
-export function serverArgs(settings: RunSettings, hardware: Hardware, port: number): string[] {
+// Where a server listens, and on which cards a model runs: `placement` from the cards llama.cpp lists (null: none of
+// them, the processor only), or undefined when it couldn't list them (a build too old to), which leaves the cards to it.
+export interface Listening { host: string; port: number; placement?: Placement | null }
+
+// The command line a model runs with.
+export function serverArgs(settings: RunSettings, hardware: Hardware, { host, port, placement }: Listening): string[] {
   const cache = settings.info ? cacheBytes(hardware, settings.info, settings.context) : 0;
-  const layers = gpuLayers(hardware, settings.size, cache, settings.info?.layers ?? 0);
+  const layers = placement === undefined ? gpuLayers(hardware, settings.size, cache, settings.info?.layers ?? 0)
+    : placement ? Math.min(placement.layers, (settings.info?.layers ?? 998) + 1) : 0;
+  const cards = placement === undefined ? ["-ngl", String(settings.info ? layers : 999)] : placementArgs(placement);
   const args = [
-    "-m", settings.files[0], "--alias", settings.id, "--host", "127.0.0.1", "--port", String(port),
-    "-c", String(settings.context), "--parallel", "1", "-ngl", String(settings.info ? layers : 999),
+    "-m", settings.files[0], "--alias", settings.id, "--host", host, "--port", String(port),
+    "-c", String(settings.context), "--parallel", "1", ...cards,
   ];
   if (settings.embeddings) args.push("--embeddings");
   else args.push("--jinja", ...cacheTypes(hardware));
@@ -161,35 +171,41 @@ const problemLine = /error|failed|unable|out of memory|GGML_ASSERT|abort|termina
 // What gdb prints when llama.cpp dumps a backtrace on a crash.
 const backtraceLine = /^#\d+\s|^\[(Inferior|New LWP|Thread debugging)|libthread_db|^0x[0-9a-f]+ in /;
 
-// One running `llama-server`.
+// One running `llama-server`, as a process or a container. `placement`: the cards it was put on (undefined: llama.cpp's
+// own choice).
 export class LlamaRun {
   state: RunState = "loading";
   error: string | null = null;
-  private readonly process: ChildProcess;
   private readonly log: string[] = [];
   // Lines that say why it stopped, kept apart: a crash prints a long backtrace after them.
   private readonly problems: string[] = [];
+  private stopped = false;
 
-  constructor(binary: string, readonly settings: RunSettings, hardware: Hardware, readonly port: number, onChange: () => void) {
-    this.process = spawn(binary, serverArgs(settings, hardware, port), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    const keep = (chunk: Buffer) => {
-      const lines = String(chunk).split("\n").filter(Boolean);
+  constructor(private readonly server: Launched, readonly settings: RunSettings, readonly placement: Placement | null | undefined, onChange: () => void) {
+    server.onOutput((text) => {
+      const lines = text.split("\n").filter(Boolean);
       this.log.push(...lines);
       this.log.splice(0, Math.max(0, this.log.length - 40));
       this.problems.push(...lines.filter((l) => problemLine.test(l) && !backtraceLine.test(l)));
       this.problems.splice(0, Math.max(0, this.problems.length - 3));
-    };
-    this.process.stdout?.on("data", keep);
-    this.process.stderr?.on("data", keep);
-    this.process.on("error", (e) => this.fail(e.message, onChange));
-    this.process.on("exit", (code) => {
-      if (this.state !== "failed") this.fail(`llama-server stopped (${code ?? "signal"}): ${this.lastLines()}`, onChange);
+    });
+    server.onExit((code, error) => {
+      if (this.state === "failed" || this.stopped) return;
+      this.fail(error ?? `llama-server stopped (${code ?? "signal"}): ${this.lastLines()}`, onChange);
     });
     void this.waitReady(onChange);
   }
 
+  get host(): string {
+    return this.server.host;
+  }
+
+  get port(): number {
+    return this.server.port;
+  }
+
   get url(): string {
-    return `http://127.0.0.1:${this.port}`;
+    return `http://${this.server.host}:${this.server.port}`;
   }
 
   private lastLines(): string {
@@ -220,7 +236,8 @@ export class LlamaRun {
     }
   }
 
-  stop(): void {
-    if (this.process.exitCode === null) this.process.kill();
+  stop(): Promise<void> {
+    this.stopped = true;
+    return this.server.stop();
   }
 }

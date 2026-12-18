@@ -84,7 +84,7 @@ function Preview(props: { group: Group; workspaceId: string; icon: string; label
                   <span class="home-item-accessible">Details for {item.title}</span>
                 </Disclosure>
               </Show>
-              <button class="quick-switcher-row mw-box" onClick={() => open(item)}>
+              <button class="mw-list-row quick-switcher-row mw-box" onClick={() => open(item)}>
                 <Icon name={item.icon ?? props.icon} />
                 <span class="quick-switcher-title">{item.title}</span>
                 <Show when={item.detail}><span class="quick-switcher-detail muted">{item.detail}</span></Show>
@@ -102,7 +102,7 @@ function Preview(props: { group: Group; workspaceId: string; icon: string; label
         }>{(mount) => <MountPoint class="home-preview" mount={mount} />}</Show>;
       }}</For>
       <Show when={group.items.length > limit()}>
-        <button class="quick-switcher-row muted" onClick={() => setLimit((n) => n + 20)}>Show more</button>
+        <button class="mw-list-row quick-switcher-row muted" onClick={() => setLimit((n) => n + 20)}>Show more</button>
       </Show>
     </div>
   </div>;

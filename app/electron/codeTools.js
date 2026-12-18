@@ -142,7 +142,9 @@ function usableCommand(name, file) {
   return rustupChecked.get(file) ? file : null;
 }
 
-export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch }) {
+// `host`: inside Flatpak, the host's shells and terminals (hostTerminal.js); terminals fall back to the sandbox's
+// own shells when the app may not run programs on the host.
+export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null }) {
   // Runs an installer's tool (go, npm, dotnet) to its end; resolves with what it printed.
   const run = (file, args, env = {}) => new Promise((resolve, reject) => {
     const child = start(spawn, file, args, { env: { ...cleanEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] });
@@ -322,6 +324,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return process.env.SHELL || (existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh");
   }
 
+  const shellNames = windows ? ["pwsh", "powershell", "cmd", "bash"] : ["bash", "zsh", "fish", "sh", "dash", "ksh", "nu", "pwsh"];
+  // The host's shells, asked again whenever the shells are listed; null outside Flatpak or without the permission.
+  let hostShells = null;
+  const askHost = () => (hostShells = host ? host.shells(shellNames) : Promise.resolve(null));
+  const onHost = () => hostShells ?? askHost();
+
   const sendTo = (page, channel, id, ...args) => page && !page.isDestroyed() && page.send(channel, id, ...args);
 
   // What a page needs to show the terminal: where it belongs, its tab, its state and its last output.
@@ -352,15 +360,18 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     if (!pty) throw new Error("Terminals aren't available in this build.");
     const { workspaceId, channelId, command, shell, folder } = t.options;
     const root = folder ?? rootOf(workspaceId, channelId);
-    const program = typeof shell === "string" && shell.trim() ? shell.trim() : defaultShell();
+    const hostShell = await onHost();
+    const program = typeof shell === "string" && shell.trim() ? shell.trim() : hostShell?.login || defaultShell();
     const powershell = /(pwsh|powershell)(\.exe)?$/i.test(program);
     const cmd = /cmd(\.exe)?$/i.test(program);
     const args = typeof command !== "string" || !command.trim() ? []
       : powershell ? ["-NoLogo", "-Command", command] : cmd ? ["/d", "/s", "/c", command] : ["-c", command];
-    const proc = pty.spawn(program, args, {
-      name: "xterm-256color", cols: t.cols, rows: t.rows,
-      cwd: existsSync(root) ? root : os.homedir(), env: { ...cleanEnv(), TERM: "xterm-256color", COLORTERM: "truecolor" },
-    });
+    const cwd = existsSync(root) ? root : os.homedir();
+    const terminalEnv = { TERM: "xterm-256color", COLORTERM: "truecolor" };
+    // Folders under the home folder have the same path on the host.
+    const proc = hostShell
+      ? host.terminal({ program, args, cwd, env: terminalEnv, cols: t.cols, rows: t.rows })
+      : pty.spawn(program, args, { name: "xterm-256color", cols: t.cols, rows: t.rows, cwd, env: { ...cleanEnv(), ...terminalEnv } });
     t.process = proc;
     t.exitCode = null;
     proc.onData((data) => {
@@ -448,9 +459,14 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       for (const server of servers.values()) if (server.serverId === serverId) server.child.kill();
       await installer.uninstall(serverId);
     },
-    terminalShells() {
-      const names = windows ? ["pwsh", "powershell", "cmd", "bash"] : ["bash", "zsh", "fish", "sh", "dash", "ksh", "nu", "pwsh"];
-      return names.filter((name) => findCommand(name));
+    async terminalShells() {
+      const hostShell = await askHost();
+      return hostShell ? hostShell.shells : shellNames.filter((name) => findCommand(name));
+    },
+    // Whether terminals run inside the Flatpak sandbox, with only its own shells, because the app may not run programs
+    // on the host.
+    async terminalsSandboxed() {
+      return !!host && !(await onHost());
     },
     startTerminal, adoptTerminal, restartTerminal, killTerminal, closeTerminal,
     // The page that shows the terminal now (a terminal window's, or its origin's).

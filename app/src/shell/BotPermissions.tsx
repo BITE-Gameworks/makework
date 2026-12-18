@@ -78,7 +78,7 @@ export default function BotPermissions(props: {
                   <For each={["read", "write"] as const}>{(kind) => (
                     <th>
                       <label class="bot-permission">
-                        <input type="checkbox" disabled={props.disabled || !column(kind).length} checked={allOn(kind)}
+                        <input /* lint-allow: a permission grid cell, half-ticked for some */ type="checkbox" disabled={props.disabled || !column(kind).length} checked={allOn(kind)}
                           ref={(box) => createEffect(() => (box.indeterminate = !allOn(kind) && someOn(kind)))}
                           onChange={(e) => (kind === "read" ? setRead : setWrite)(column(kind), e.currentTarget.checked)} />
                         <span>{kind === "read" ? "Read" : "Change"}</span>
@@ -94,7 +94,7 @@ export default function BotPermissions(props: {
                     <For each={["read", "write"] as const}>{(kind) => (
                       <td>
                         <Show when={offered(`${kind}:${plugin}`)}>
-                          <input type="checkbox" disabled={props.disabled || (!has(`${kind}:${plugin}`) && !!props.lacking(`${kind}:${plugin}`))}
+                          <input /* lint-allow: a permission grid cell, half-ticked for some */ type="checkbox" disabled={props.disabled || (!has(`${kind}:${plugin}`) && !!props.lacking(`${kind}:${plugin}`))}
                             checked={has(`${kind}:${plugin}`)} aria-label={titleOf(`${kind}:${plugin}`)} title={titleOf(`${kind}:${plugin}`)}
                             onChange={(e) => (kind === "read" ? setRead : setWrite)([plugin], e.currentTarget.checked)} />
                         </Show>
@@ -107,7 +107,7 @@ export default function BotPermissions(props: {
           </Show>
           <For each={others()}>{(choice) => (
             <label class="bot-permission">
-              <input type="checkbox" disabled={props.disabled || (!has(choice.permission) && !!props.lacking(choice.permission))} checked={has(choice.permission)}
+              <input /* lint-allow: a permission grid cell, half-ticked for some */ type="checkbox" disabled={props.disabled || (!has(choice.permission) && !!props.lacking(choice.permission))} checked={has(choice.permission)}
                 title={titleOf(choice.permission)}
                 onChange={(e) => set({ [choice.permission]: e.currentTarget.checked })} />
               <span>{choice.label}</span>

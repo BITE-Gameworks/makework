@@ -1,9 +1,14 @@
+// An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, how it runs models
+// (as programs or in Docker) and on which cards, llama.cpp, its models, and models to get from Hugging Face, with how
+// each would run there; stable-diffusion.cpp and image models from Civitai.
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, llama.cpp, its models,
 // and models to get from Hugging Face, with how each would run there; stable-diffusion.cpp and image models from Civitai.
+import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
-import { aiNodeApi, fitLabels, type AiNodeImageModel, type AiNodeModel, type AiNodeStatus, type Fit, type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
+import { aiNodeApi, fitLabels, type AiNodeImageModel, type AiNodeModel, type AiNodeRuntime, type AiNodeSplitMode, type AiNodeStatus, type Fit,
+  type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
 import { showToast } from "../core/notices";
 import { desktop } from "../core/desktop";
@@ -272,8 +277,8 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     <section class="ai-node-column">
       <h3>Get models</h3>
       <div class="ai-node-row">
-        <input class="mw-input mw-box ai-node-search" type="search" aria-label="Search models" placeholder={placeholder()}
-          value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && void search()} />
+        <SearchField class="ai-node-search" label="Search models" placeholder={placeholder()}
+          value={query()} onInput={setQuery} onKeyDown={(e) => e.key === "Enter" && void search()} />
         <button class="mw-button mw-box" onClick={() => void search()}>Search</button>
         <Show when={searching()}><span class="mw-spinner" aria-label="Searching" /></Show>
       </div>
@@ -463,6 +468,49 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
   );
 }
 
+const runtimeChoices: { value: AiNodeRuntime["kind"]; label: string }[] = [
+  { value: "local", label: "As programs on this computer" },
+  { value: "docker", label: "In Docker containers" },
+];
+const splitChoices: { value: AiNodeSplitMode; label: string }[] = [
+  { value: "layer", label: "Cards take turns" },
+  { value: "row", label: "Cards work together" },
+];
+
+// How the AI Node runs models, and the graphics cards llama.cpp found with the models on each.
+function RunsModels(props: { status: AiNodeStatus; runtime: AiNodeRuntime; act: (work: () => Promise<unknown>) => Promise<void>; api: Api }) {
+  const docker = () => props.runtime.kind === "docker";
+  const on = (device: string) => props.status.models.filter((m) => m.cards?.includes(device)).map((m) => m.id);
+  return (
+    <section class="ai-node-card mw-box">
+      <h3>Running models</h3>
+      <Show when={props.status.hardware.platform === "linux"}>
+        <div class="ai-node-field">
+          <span>Run them</span>
+          <Select label="Where models run" value={props.runtime.kind} options={runtimeChoices}
+            onChange={(kind) => void props.act(() => props.api.setRuntime(kind))} />
+        </div>
+        <p class="hint">
+          {docker()
+            ? `Each in a container of its own, from llama.cpp's image for these cards${props.runtime.engine ? ` (${props.runtime.engine})` : ""}.`
+            : "Changing this stops running models."}
+        </p>
+      </Show>
+      <Show when={props.runtime.problem}><p class="warning">{props.runtime.problem}</p></Show>
+      <Show when={props.runtime.cardProblem}><p class="warning">{props.runtime.cardProblem}</p></Show>
+      <Show when={props.runtime.devices?.length}>
+        <h4>Graphics cards llama.cpp uses</h4>
+        <For each={props.runtime.devices ?? []}>
+          {(d) => <p>{d.label}<br /><span class="hint">{d.name}, {sizeText(d.memory)}{on(d.name).length ? `: ${on(d.name).join(", ")}` : ""}</span></p>}
+        </For>
+        <Show when={(props.runtime.devices?.length ?? 0) > 1}>
+          <p class="hint">A model spreads over all of them, by what each has free.</p>
+        </Show>
+      </Show>
+    </section>
+  );
+}
+
 // The Models column, by kind.
 const textCategories: { label: string; has: (m: AiNodeModel) => boolean }[] = [
   { label: "Chat and text", has: (m) => !m.embeddings },
@@ -510,6 +558,9 @@ export default function AiNodeView(props: { source: AiSource }) {
   const [removing, setRemoving] = createSignal<string | null>(null);
   const [removingLlama, setRemovingLlama] = createSignal(false);
   const [removingSd, setRemovingSd] = createSignal(false);
+  const docker = () => state.status?.runtime?.kind === "docker";
+  // Row split is offered where the build has it and there are cards to share.
+  const canSplit = () => (state.status?.runtime?.splitModes.length ?? 0) > 1 && (state.status?.runtime?.devices?.length ?? 0) > 1;
   const textRow = (model: AiNodeModel) => (
     <div class="ai-node-model mw-box">
       <div class="ai-node-row">
@@ -533,6 +584,10 @@ export default function AiNodeView(props: { source: AiSource }) {
             onChange={(e) => void act(() => api.update(model.id, { context: Number(e.currentTarget.value) }))} />
         </label>
         <Checkbox label="Start with the AI Node" checked={model.autostart} onChange={(on) => void act(() => api.update(model.id, { autostart: on }))} />
+        <Show when={canSplit()}>
+          <Select label="How it spreads over the graphics cards, from its next start" value={model.splitMode ?? "layer"} options={splitChoices}
+            onChange={(splitMode) => void act(() => api.update(model.id, { splitMode }))} />
+        </Show>
         <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
       </div>
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
@@ -563,6 +618,7 @@ export default function AiNodeView(props: { source: AiSource }) {
             <div class="ai-node-side">
               <ThisComputer status={s()} act={act} api={api}
                 onHardware={() => act(async () => setState("status", "hardware", reconcile(await api.refreshHardware())))} />
+              <Show when={s().runtime}>{(runtime) => <RunsModels status={s()} runtime={runtime()} act={act} api={api} />}</Show>
               <section class="ai-node-card mw-box">
                 <h3>llama.cpp</h3>
                 <p>
@@ -574,14 +630,16 @@ export default function AiNodeView(props: { source: AiSource }) {
                 <Show when={s().install}>{(job) => <Progress {...job()} />}</Show>
                 <div class="ai-node-row">
                   <Show when={!s().install || s().install!.error}>
-                    <button class="mw-button mw-box" onClick={() => void act(api.installLlama)}>{s().llama?.build ? "Update" : "Install"}</button>
+                    <button class="mw-button mw-box" onClick={() => void act(api.installLlama)}>
+                      {s().llama?.build ? "Update" : docker() ? "Get its image" : "Install"}
+                    </button>
                   </Show>
                   <Show when={s().llama?.build}>
                     <button class="mw-button mw-box" onClick={() => setRemovingLlama(true)}>Remove</button>
                   </Show>
                 </div>
                 <ConfirmPrompt open={removingLlama()} confirmLabel="Remove" onCancel={() => setRemovingLlama(false)}
-                  question="Remove llama.cpp from this AI Node? Running models stop; the models themselves stay."
+                  question={`Remove llama.cpp${docker() ? "'s image" : ""} from this AI Node? Running models stop; the models themselves stay.`}
                   onConfirm={() => { setRemovingLlama(false); void act(api.removeLlama); }} />
               </section>
               <Show when={s().images}>
@@ -596,14 +654,16 @@ export default function AiNodeView(props: { source: AiSource }) {
                   <Show when={s().sdInstall}>{(job) => <Progress {...job()} />}</Show>
                   <div class="ai-node-row">
                     <Show when={!s().sdInstall || s().sdInstall!.error}>
-                      <button class="mw-button mw-box" onClick={() => void act(api.installSd)}>{s().sdcpp ? "Update" : "Install"}</button>
+                      <button class="mw-button mw-box" onClick={() => void act(api.installSd)}>
+                        {s().sdcpp ? "Update" : docker() ? "Get its image" : "Install"}
+                      </button>
                     </Show>
                     <Show when={s().sdcpp}>
                       <button class="mw-button mw-box" onClick={() => setRemovingSd(true)}>Remove</button>
                     </Show>
                   </div>
                   <ConfirmPrompt open={removingSd()} confirmLabel="Remove" onCancel={() => setRemovingSd(false)}
-                    question="Remove stable-diffusion.cpp from this AI Node? The image models stay."
+                    question={`Remove stable-diffusion.cpp${docker() ? "'s image" : ""} from this AI Node? The image models stay.`}
                     onConfirm={() => { setRemovingSd(false); void act(api.removeSd); }} />
                 </section>
               </Show>

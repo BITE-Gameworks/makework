@@ -179,6 +179,7 @@ const [outputId, setOutputIdSignal] = createSignal<string>(readJson("mw.voice.ou
 const [cameraId, setCameraIdSignal] = createSignal<string>(readJson("mw.voice.camera", ""));
 const [shareQuality, setShareQualitySignal] = createSignal<ShareQuality>(loadShareQuality());
 
+export const clearVoiceError = () => setVoiceError("");
 export { call, muted, deafened, cameraStream, screenStream, level, voiceError, inputs, outputs, cameras, inputId, outputId, cameraId, shareQuality };
 
 // The screen share's quality on this device (voice/shareQuality.ts), applied at once to a share that is running.

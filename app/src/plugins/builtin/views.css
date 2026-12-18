@@ -40,7 +40,7 @@
   flex: 1 0 auto;
   max-width: 100%;
   margin: 0;
-  font-size: 1.15em;
+  font-size: var(--mw-text-large);
   font-weight: 400;
   color: var(--mw-text-muted);
   white-space: nowrap;
@@ -66,14 +66,14 @@
   padding-block: 0;
 }
 
-.view-header > .view-input,
-.view-header > * > .mw-notice {
+.mw-notice {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
-  gap: 8px;
+  gap: calc(var(--mw-margin) / 2);
   margin: calc(var(--mw-margin) / 2) var(--mw-margin);
-  padding: 6px 6px 6px 10px;
+  padding: calc(var(--mw-margin) / 2);
+  padding-left: var(--mw-margin);
   color: var(--mw-text);
   background: color-mix(in srgb, var(--mw-warning) 14%, var(--mw-dark));
   border-left: 3px solid var(--mw-warning);
@@ -106,6 +106,7 @@
   flex: none;
   width: 24px;
   height: 24px;
+  margin-block: -2px;
 }
 
 /* ui/StackList.tsx: stacked steps shown like layers. */
@@ -194,4 +195,52 @@
 
 .shell.narrow .view-header {
   justify-content: space-between;
+}
+
+/* A checkbox in a tool group, as tall as its buttons. */
+.view-tools > .mw-checkbox {
+  align-items: center;
+  height: 28px;
+  padding-inline: calc(var(--mw-margin) / 2);
+}
+
+/* ui/SearchField and ui/SearchBox: as tall as a view-tools group. */
+.mw-search {
+  position: relative;
+  display: flex;
+  flex: 1 1 12em;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 8em;
+  /* Its grow and basis are for rows; in a column it keeps the input's height. */
+  max-height: calc(32px + 2 * var(--mw-border-width));
+  padding: 2px calc(var(--mw-margin) / 2);
+  background: var(--mw-darker);
+  color: var(--mw-text-muted);
+}
+
+.mw-search > .mw-icon {
+  flex: none;
+}
+
+.mw-search input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mw-text);
+  font: inherit;
+  outline: none;
+}
+
+.mw-search input::placeholder {
+  color: var(--mw-text-muted);
+}
+
+/* Drawn inside the box, so a panel that clips its content doesn't cut it off. */
+.mw-search:focus-within {
+  outline: var(--mw-border-width) solid var(--mw-accent);
+  outline-offset: calc(-1 * var(--mw-border-width));
 }

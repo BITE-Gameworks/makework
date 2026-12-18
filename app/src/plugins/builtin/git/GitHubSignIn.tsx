@@ -183,7 +183,7 @@ function GitHubDevice(props: { again?: boolean; onDone: (login: string | null) =
           <Show when={error()}><span class="view-error">{error()}</span></Show>
           <div class="git-signin-actions">
             <button class="mw-button mw-box accent" disabled={starting()} onClick={() => void start()}>
-              <Icon name="channel-git" /> {starting() ? "Opening GitHub..." : error() ? "Try again" : props.again ? "Sign in to GitHub again" : "Sign in to GitHub"}
+              <Icon name="enter" /> {starting() ? "Opening GitHub..." : error() ? "Try again" : props.again ? "Sign in to GitHub again" : "Sign in to GitHub"}
             </button>
             <button class="mw-button mw-box" onClick={props.onPaste}>Paste a token instead</button>
             <Show when={props.onCancel}>

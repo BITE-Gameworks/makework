@@ -10,7 +10,7 @@ import { assignableMembers, member, memberList, myId } from "./members";
 import { openChannel, openInNewTab } from "./navigation";
 import { findCategory, findChannel, isConnected, workspaceApi, workspaces, type Channel } from "./workspaces";
 import { channelFiles } from "../plugins/channelFiles";
-import { exportProviderFor, linkProviderFor, mentionSourceFor } from "../plugins/registry";
+import { exportProviderFor, linkProviderFor, linkProvidersIn, mentionSourceFor } from "../plugins/registry";
 import type { ConnectableChannel, LinkContext, LinkInfo, LinkResult, SearchHit } from "../plugins/types";
 
 export type { SearchHit };
@@ -42,7 +42,8 @@ export function linkMenu(url: string, extra: MenuEntry[] = []): MenuEntry[] {
   ];
 }
 
-export function linkContext(workspaceId: string, channel: Channel): LinkContext {
+// `apiType`: the channel type whose plugin API it gets, when a link is read by another type's provider.
+export function linkContext(workspaceId: string, channel: Channel, apiType = channel.type): LinkContext {
   const workspace = { id: workspaceId, name: workspaces.byId[workspaceId]?.info.name ?? workspaceId };
   return {
     workspace,
@@ -50,7 +51,7 @@ export function linkContext(workspaceId: string, channel: Channel): LinkContext 
     channel: { id: channel.id, name: channel.name, type: channel.type, category: findCategory(workspaceId, channel.categoryId)?.name ?? "" },
     user: { username: account()?.username ?? "", displayName: account()?.displayName ?? "" },
     users: { me: () => myId(workspaceId), get: (id) => member(workspaceId, id), list: () => memberList(workspaceId), assignable: () => assignableMembers(workspaceId) },
-    api: workspaceApi(workspaceId).plugin(channel.type),
+    api: workspaceApi(workspaceId).plugin(apiType),
     files: channelFiles(workspaceId, channel.id),
   };
 }
@@ -110,7 +111,11 @@ async function resolve(url: string): Promise<ResolvedLink> {
       ? { title: item.name, icon: "image", where }
       : { title: `${ref.target.kind} ${ref.target.id}`, icon: type.icon, where, missing: true };
   }
-  const info = await linkProviderFor(channel.type)?.resolve?.(ref.target, linkContext(ref.workspaceId, channel)).catch(() => null);
+  let info: LinkInfo | null = null;
+  for (const { provider, apiType } of linkProvidersIn(channel.type)) {
+    info = await provider.resolve?.(ref.target, linkContext(ref.workspaceId, channel, apiType)).catch(() => null) ?? null;
+    if (info) break;
+  }
   if (!info) return { title: `${ref.target.kind} ${ref.target.id}`, icon: type.icon, where, missing: true };
   return { ...info, icon: info.icon ?? type.icon, where };
 }

@@ -1,4 +1,5 @@
 // A sound channel: timelines and the sound library on the left, and the open timeline to edit, with its tabs under the toolbar.
+import SearchField from "../../../ui/SearchField";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
@@ -13,6 +14,9 @@ import { createSound } from "./data";
 import { decode } from "./engine";
 import { clipDrag, formatSize, formatTime, isFreesoundPreview, type Clip } from "./model";
 import TimelineEditor from "./Timeline";
+import ShortcutsButton from "../../ShortcutsButton";
+import { historyKeymap } from "../../../core/keymap";
+import { soundHints, soundKeymap } from "./keys";
 
 export type Search = (query: string, page: number) => ReturnType<typeof searchSounds>;
 
@@ -153,8 +157,6 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
             <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
           </button>}</Show>}</For>
       </div>
-      {/* With a timeline open, undo and redo are in its toolbar. */}
-      <Show when={!activeTimeline()}><div class="code-run-buttons"><HistoryControls history={ctx.history} onError={fail} /></div></Show>
     </div>
   );
 
@@ -193,7 +195,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         <input ref={picker} type="file" multiple hidden accept="audio/*"
           onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importFiles(list).catch(fail); }} />
         <div class="sound-filter">
-          <input type="search" class="mw-input mw-box" placeholder="Filter sounds" aria-label="Filter sounds" value={filter()} onInput={(e) => setFilter(e.currentTarget.value)} />
+          <SearchField placeholder="Filter sounds" label="Filter sounds" value={filter()} onInput={setFilter} />
         </div>
         <div class="code-tree mw-scroll-fade sound-clips" role="tree" aria-label="Sounds">
           <For each={clips()} fallback={<p class="code-hint">{sound.state.clips.length ? "No matching sounds." : "Import, record or find sounds on Freesound. Drop files here."}</p>}>{(clip) =>
@@ -220,7 +222,18 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         }</Show>
       </aside>
       <main class="code-main">
-        <Show when={!activeTimeline()}>{tabsRow()}</Show>
+        {/* A timeline's own toolbar has these; without one they keep the same place and look. */}
+        <Show when={!activeTimeline()}>
+          <div class="sound-options">
+            <div class="view-tools view-history mw-box">
+              <HistoryControls history={ctx.history} onError={fail} />
+            </div>
+            <div class="view-tools view-panes mw-box">
+              <ShortcutsButton ctx={ctx} keymaps={[soundKeymap, historyKeymap]} hints={soundHints} />
+            </div>
+          </div>
+          {tabsRow()}
+        </Show>
         <Notice message={error()} onDismiss={() => setError("")} />
         <Notice tone="info" message={error() ? "" : notice()} onDismiss={() => setNotice("")} />
         <Show when={activeTimeline()} keyed fallback={

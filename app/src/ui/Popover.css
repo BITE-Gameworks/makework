@@ -61,7 +61,7 @@
 .mw-menu-heading {
   padding: 4px 8px;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-menu-item:disabled {
@@ -74,7 +74,7 @@
   max-width: 260px;
   margin: 0 8px 6px;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   white-space: normal;
 }
 

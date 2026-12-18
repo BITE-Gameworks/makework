@@ -1,5 +1,6 @@
 // Image generation in a paint project (docs/ai.md), while that kind of AI is on: a new picture, or a change to the
 // picture inside the mask or selection. Each result can go in as a new layer above the one in use.
+import SearchField from "../../../ui/SearchField";
 import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
@@ -277,8 +278,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         <Show when={loraCount()}>
           <details class="paint-lora-browser">
             <summary>Add a LoRA ({loraCount()})</summary>
-            <input class="mw-input mw-box" type="search" placeholder="Search LoRAs" aria-label="Search LoRAs" value={loraQuery()}
-              onInput={(e) => setLoraQuery(e.currentTarget.value)} />
+            <SearchField placeholder="Search LoRAs" label="Search LoRAs" value={loraQuery()} onInput={setLoraQuery} />
             <div class="paint-lora-grid">
               <For each={loraChoices()} fallback={<p class="paint-hint">No LoRA matches.</p>}>
                 {(m) => (

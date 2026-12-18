@@ -9,7 +9,7 @@
   gap: calc(var(--mw-margin) / 2);
   max-width: 24em;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   line-height: 1.45;
 }
 

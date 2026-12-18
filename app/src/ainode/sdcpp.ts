@@ -1,12 +1,13 @@
 // stable-diffusion.cpp for the AI Node (docs/ai.md, Image models): installs `sd-server` from its own releases, in the
 // build for this computer's graphics, and runs one server for every image model. It switches models per job, so
 // requests name a recipe and files, never a model it loaded at start.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile } from "node:child_process";
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { unzipSync } from "fflate";
 import { download } from "./huggingface";
 import type { Hardware } from "./hardware";
+import type { Launched } from "./runtime";
 
 const releases = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases";
 export const sdServerName = process.platform === "win32" ? "sd-server.exe" : "sd-server";
@@ -156,33 +157,37 @@ export const upscaleScript = (modelPath: string) => `fn main(input) {
 export type SdState = "loading" | "ready" | "failed";
 const pollMs = 500;
 
-// The running `sd-server`.
+// sd-server's options: where it listens and the image models folder, as it sees them.
+export const sdArgs = (host: string, port: number, modelsDir: string) => ["--listen-ip", host, "--listen-port", String(port), "--model-dir", modelsDir];
+
+// The running `sd-server`, as a process or a container. `modelsDir`: the image models folder as it sees it.
 export class SdRun {
   state: SdState = "loading";
   error: string | null = null;
   // Jobs sent and not finished, for spreading the work and for stopping when idle.
   waiting = 0;
-  private readonly process: ChildProcess;
   private readonly log: string[] = [];
+  private stopped = false;
 
-  constructor(binary: string, modelsDir: string, readonly port: number, onChange: () => void) {
-    this.process = spawn(binary, ["--listen-ip", "127.0.0.1", "--listen-port", String(port), "--model-dir", modelsDir],
-      { cwd: dirname(binary), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    const keep = (chunk: Buffer) => {
-      this.log.push(...String(chunk).split("\n").filter(Boolean));
+  constructor(private readonly server: Launched, readonly modelsDir: string, onChange: () => void) {
+    server.onOutput((text) => {
+      this.log.push(...text.split("\n").filter(Boolean));
       this.log.splice(0, Math.max(0, this.log.length - 40));
-    };
-    this.process.stdout?.on("data", keep);
-    this.process.stderr?.on("data", keep);
-    this.process.on("error", (e) => this.fail(e.message, onChange));
-    this.process.on("exit", (code) => {
-      if (this.state !== "failed") this.fail(`sd-server stopped (${code ?? "signal"}): ${this.lastLines()}`, onChange);
+    });
+    server.onExit((code, error) => {
+      if (this.state === "failed" || this.stopped) return;
+      this.fail(error ?? `sd-server stopped (${code ?? "signal"}): ${this.lastLines()}`, onChange);
     });
     void this.waitReady(onChange);
   }
 
   get url(): string {
-    return `http://127.0.0.1:${this.port}`;
+    return `http://${this.server.host}:${this.server.port}`;
+  }
+
+  // A file in the image models folder (`relativePath`), as the server sees it.
+  inside(relativePath: string): string {
+    return `${this.modelsDir}/${relativePath.split(/[\\/]/).join("/")}`;
   }
 
   private lastLines(): string {
@@ -250,7 +255,8 @@ export class SdRun {
     }
   }
 
-  stop(): void {
-    if (this.process.exitCode === null) this.process.kill();
+  stop(): Promise<void> {
+    this.stopped = true;
+    return this.server.stop();
   }
 }

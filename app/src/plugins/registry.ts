@@ -89,8 +89,21 @@ export function channelViewFor(type: string): { view: ChannelView; plugin: Plugi
   return plugin && { view: plugin.channelViews![type], plugin: plugin.manifest };
 }
 
+export function conversationView(): { type: string; view: ChannelView } | undefined {
+  return enabled().reverse().find((p) => p.conversation)?.conversation;
+}
+
 export function linkProviderFor(type: string): LinkProvider | undefined {
   return enabled().reverse().find((p) => p.links?.[type])?.links?.[type];
+}
+
+// What can name and draw links into a channel: its own type's links, then those of the conversation every channel
+// can hold (ClientPlugin.conversation), each with the channel type whose API it reads through.
+export function linkProvidersIn(type: string): { provider: LinkProvider; apiType: string }[] {
+  const own = linkProviderFor(type);
+  const talk = conversationView();
+  const shared = talk && talk.type !== type ? linkProviderFor(talk.type) : undefined;
+  return [...(own ? [{ provider: own, apiType: type }] : []), ...(shared ? [{ provider: shared, apiType: talk!.type }] : [])];
 }
 
 export function imageEffects() {
@@ -151,7 +164,7 @@ export function viewersFor(name: string, mimeType: string): ViewerMatch[] {
 
 // The plugin that contributes a channel type, disabled ones too: a disabled plugin's channels show a banner with
 // its name, and none installed means the workspace offers its package (see ChannelHost).
-export function pluginOfType(type: string): { plugin: ClientPlugin; origin: PluginRecord["origin"] } | undefined {
+export function pluginOfType(type: string): PluginRecord | undefined {
   const ordered = [...records()].reverse();
   return ordered.find((r) => r.plugin.channelViews?.[type])
     ?? ordered.find((r) => r.plugin.manifest.contributes?.channelTypes?.some((t) => t.id === type));
@@ -320,6 +333,9 @@ export async function loadInstalledPlugins(): Promise<void> {
 
 // Whether a workspace keeps this plugin's data as a declared plugin, with its package: installed plugins with data,
 // and built-ins that come with a package.
+// Built into this app, or a newer copy of a built-in signed by MakeWork.
+export const isByMakeWork = (record: PluginRecord) => record.origin === "built-in" || !!record.updatesBuiltIn;
+
 export function sharesWithWorkspace(record: PluginRecord): boolean {
   return !!record.plugin.manifest.data && (record.origin === "installed" || builtInPackages.has(record.plugin.manifest.id));
 }

@@ -1,5 +1,6 @@
 // What an account needs agreed to; offline use needs none of it. Agreeing is remembered on this device until the
 // terms change.
+import { Checkbox } from "../ui/Checkbox";
 import { Show, createEffect, createSignal } from "solid-js";
 import { readJson, writeJson } from "../core/storage";
 
@@ -33,18 +34,9 @@ export default function AccountAgreement(props: { onChange: (agreed: boolean) =>
     }>
       <fieldset class="auth-agreement">
         <legend class="hint">An account needs these. Offline, MakeWork needs none of them.</legend>
-        <label class="auth-remember">
-          <input type="checkbox" checked={age()} onChange={(e) => setAge(e.currentTarget.checked)} />
-          I'm {minimumAge} or older
-        </label>
-        <label class="auth-remember">
-          <input type="checkbox" checked={terms()} onChange={(e) => setTerms(e.currentTarget.checked)} />
-          <span>I agree to the <Link href={termsUrl} label="Terms of service" /></span>
-        </label>
-        <label class="auth-remember">
-          <input type="checkbox" checked={privacy()} onChange={(e) => setPrivacy(e.currentTarget.checked)} />
-          <span>I've read the <Link href={privacyUrl} label="Privacy policy" /></span>
-        </label>
+        <Checkbox class="auth-remember" checked={age()} onChange={(on) => setAge(on)} label={`I'm ${minimumAge} or older`} />
+        <Checkbox class="auth-remember" checked={terms()} onChange={(on) => setTerms(on)}><span>I agree to the <Link href={termsUrl} label="Terms of service" /></span></Checkbox>
+        <Checkbox class="auth-remember" checked={privacy()} onChange={(on) => setPrivacy(on)}><span>I've read the <Link href={privacyUrl} label="Privacy policy" /></span></Checkbox>
       </fieldset>
     </Show>
   );

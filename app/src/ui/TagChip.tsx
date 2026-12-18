@@ -10,7 +10,7 @@ export function TagChip(props: { tag: { name: string; color: string }; on?: bool
     <>
       #{props.tag.name}
       <Show when={props.onRemove}>
-        <button class="tag-chip-remove" aria-label={`Remove #${props.tag.name}`} onClick={(e) => { e.stopPropagation(); props.onRemove!(); }}>
+        <button class="mw-chip-remove tag-chip-remove" aria-label={`Remove #${props.tag.name}`} onClick={(e) => { e.stopPropagation(); props.onRemove!(); }}>
           <Icon name="close" size={12} />
         </button>
       </Show>

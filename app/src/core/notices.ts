@@ -13,15 +13,17 @@ export interface Notice {
   text: string;
   // Buttons that answer it (each dismisses it); just OK without.
   actions?: NoticeAction[];
+  // Runs when it is closed without one of its actions.
+  onDismiss?: () => void;
 }
 
 const [notices, setNotices] = createSignal<Notice[]>([]);
 export { notices };
 let next = 1;
 
-export function showNotice(title: string, text: string, actions?: NoticeAction[]): void {
+export function showNotice(title: string, text: string, actions?: NoticeAction[], onDismiss?: () => void): void {
   if (notices().some((notice) => notice.title === title && notice.text === text)) return;
-  setNotices([...notices(), { id: next++, title, text, actions }]);
+  setNotices([...notices(), { id: next++, title, text, actions, onDismiss }]);
 }
 
 export interface Toast {
@@ -45,6 +47,7 @@ export function dismissToast(id: number): void {
   setToasts(toasts().filter((t) => t.id !== id));
 }
 
-export function dismissNotice(id: number): void {
+export function dismissNotice(id: number, answered = false): void {
+  if (!answered) notices().find((n) => n.id === id)?.onDismiss?.();
   setNotices(notices().filter((n) => n.id !== id));
 }

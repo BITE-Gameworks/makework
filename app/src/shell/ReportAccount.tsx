@@ -1,4 +1,5 @@
 import { Show, createSignal } from "solid-js";
+import { Checkbox } from "../ui/Checkbox";
 import { showToast } from "../core/notices";
 import { setSidePanel } from "../core/ui";
 import { hostOf } from "../core/userServer";
@@ -42,10 +43,7 @@ export default function ReportAccount(props: { accountId: string; name: string }
         <textarea class="mw-input mw-box" rows={6} maxLength={4000} value={reason()} onInput={(e) => setReason(e.currentTarget.value)} />
       </label>
       <Show when={!isBlocked(props.accountId)}>
-        <label class="settings-check">
-          <input type="checkbox" checked={block()} onChange={(e) => setBlock(e.currentTarget.checked)} />
-          Also block {props.name}
-        </label>
+        <Checkbox class="settings-check" checked={block()} onChange={(on) => setBlock(on)} label={`Also block ${props.name}`} />
       </Show>
       <Collapse open={!!problem()}><p class="warning">{problem()}</p></Collapse>
       <div class="feedback-actions">

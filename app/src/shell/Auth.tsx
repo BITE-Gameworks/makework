@@ -1,5 +1,6 @@
 // Sign in and register, shown before the shell. Accounts are kept on this device and on the user server
 // (see core/account.ts).
+import { Checkbox } from "../ui/Checkbox";
 import { For, Match, Show, Switch, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import AccountAgreement, { agreedBefore, rememberAgreement } from "./AccountAgreement";
 import {
@@ -119,7 +120,7 @@ export default function Auth() {
                     ({handleOf(r().account)}). This computer doesn't have the account's key yet.
                   </p>
                   <KeyChoices reset={r()} password={null} ready busy={locked()} attempt={attempt} remember={remember()} />
-                  <button type="button" class="auth-link auth-forgot" onClick={() => switchTo("online")}>Back to sign in</button>
+                  <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("online")}>Back to sign in</button>
                 </form>
               )}
             </Match>
@@ -135,7 +136,7 @@ export default function Auth() {
                     onClick={() => void attempt(() => createAccountWithGitHub(r(), remember()))}>
                     Create a new MakeWork account
                   </button>
-                  <button type="button" class="auth-link auth-forgot" onClick={() => switchTo("sign-in")}>Back to sign in</button>
+                  <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("sign-in")}>Back to sign in</button>
                 </form>
               )}
             </Match>
@@ -172,12 +173,9 @@ export default function Auth() {
             </Show>
           </Show>
 
-          <label class="auth-remember">
-            <input type="checkbox" checked={remember()} onChange={(e) => setRemember(e.currentTarget.checked)} />
-            Stay signed in on this device
-          </label>
+          <Checkbox class="auth-remember" checked={remember()} onChange={(on) => setRemember(on)} label="Stay signed in on this device" />
 
-          <button class="auth-link auth-offline" type="button" disabled={busy()} title="No account needed: everything works on this computer. Create an account later to share workspaces."
+          <button class="mw-link-button auth-link auth-offline" type="button" disabled={busy()} title="No account needed: everything works on this computer. Create an account later to share workspaces."
             onClick={() => attempt(async () => {
               await createOfflineAccount(remember());
               showToast("Working offline: your work stays on this computer. Create an account any time to share it.", { ms: 8000 });
@@ -187,22 +185,22 @@ export default function Auth() {
 
           <Show when={mode() !== "register"}>
             <p class="auth-switch">
-              New here? <button class="auth-link" onClick={() => switchTo("register")}>Create an account</button>
+              New here? <button class="mw-link-button auth-link" onClick={() => switchTo("register")}>Create an account</button>
             </p>
           </Show>
           <Show when={mode() !== "online"}>
             <p class="auth-switch">
-              Account on another computer? <button class="auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
+              Account on another computer? <button class="mw-link-button auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
             </p>
           </Show>
           <Show when={mode() !== "sign-in" && (accounts()?.length ?? 0) > 0}>
             <p class="auth-switch">
-              <button class="auth-link" onClick={() => switchTo("sign-in")}>Accounts on this computer</button>
+              <button class="mw-link-button auth-link" onClick={() => switchTo("sign-in")}>Accounts on this computer</button>
             </p>
           </Show>
           <Show when={mode() === "online"}>
             <p class="auth-switch">
-              Have an account file? <button class="auth-link" onClick={() => switchTo("import")}>Import it</button>
+              Have an account file? <button class="mw-link-button auth-link" onClick={() => switchTo("import")}>Import it</button>
             </p>
           </Show>
           <p class="hint auth-note">
@@ -239,7 +237,7 @@ function SignInForm(props: {
           {(a) => (
             <div class="auth-account-entry">
               <div class="auth-account-row">
-                <button type="button" class="auth-account mw-box" classList={{ selected: a.id === chosen()?.id }}
+                <button type="button" class="mw-choice auth-account mw-box" classList={{ selected: a.id === chosen()?.id }}
                   role="radio" aria-checked={a.id === chosen()?.id} onClick={() => {
                     setSelected(a.id);
                     setPassword("");
@@ -288,7 +286,7 @@ function SignInForm(props: {
         <button class="mw-button primary mw-box auth-submit" type="submit" disabled={props.busy || password() === ""}>
           Sign in
         </button>
-        <button type="button" class="auth-link auth-forgot" onClick={props.onForgot}>Forgot password?</button>
+        <button type="button" class="mw-link-button auth-link auth-forgot" onClick={props.onForgot}>Forgot password?</button>
       </Show>
     </form>
   );
@@ -344,7 +342,7 @@ function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: At
         <button class="mw-button primary mw-box auth-submit" type="submit" disabled={props.busy || !login().trim() || !password()}>
           Sign in
         </button>
-        <button type="button" class="auth-link auth-forgot" onClick={props.onForgot}>Forgot password?</button>
+        <button type="button" class="mw-link-button auth-link auth-forgot" onClick={props.onForgot}>Forgot password?</button>
       </form>
     }>
       <form class="auth-form mw-fade-in" onSubmit={(e) => {
@@ -358,7 +356,7 @@ function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: At
           <TotpField value={code()} onInput={setCode} />
         </Show>
         <button class="mw-button primary mw-box auth-submit" type="submit" disabled={props.busy || !codeReady(confirming(), code())}>Sign in</button>
-        <button type="button" class="auth-link auth-forgot" onClick={() => {
+        <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => {
           setConfirming(null);
           props.onBack();
         }}>
@@ -400,7 +398,7 @@ function CodeField(props: { email: string; value: string; onInput: (code: string
           }}
           ref={focusWhenShown} />
       </Field>
-      <button type="button" class="auth-link auth-forgot" disabled={props.busy} onClick={async () => {
+      <button type="button" class="mw-link-button auth-link auth-forgot" disabled={props.busy} onClick={async () => {
         setResent(false);
         setResent(await props.onResend());
       }}>
@@ -479,7 +477,7 @@ function ResetForm(props: { busy: boolean; remember: boolean; attempt: Attempt; 
           )}
         </Match>
       </Switch>
-      <button type="button" class="auth-link auth-forgot" onClick={props.onCancel}>Back to sign in</button>
+      <button type="button" class="mw-link-button auth-link auth-forgot" onClick={props.onCancel}>Back to sign in</button>
     </form>
   );
 }
@@ -538,7 +536,7 @@ function KeyChoices(props: {
           Approve on a device where I'm signed in
         </button>
       </Show>
-      <button type="button" class="auth-link auth-forgot" aria-expanded={fresh()} onClick={() => setFresh(!fresh())}>
+      <button type="button" class="mw-link-button auth-link auth-forgot" aria-expanded={fresh()} onClick={() => setFresh(!fresh())}>
         I have none of these
       </button>
       <ConfirmPrompt open={fresh()} confirmLabel="Start fresh"

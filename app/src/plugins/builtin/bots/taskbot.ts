@@ -35,7 +35,7 @@ export const taskbot: BotType = {
   permissions: ["read:tasks", "memory"],
   settings: {
     announce: { label: "Announce in (empty: the task's own channel)", type: "channel" },
-    staleDays: { label: "Remind about tasks older than (days)", type: "number", default: 14 },
+    staleDays: { label: "Remind about tasks unchanged for (days)", type: "number", default: 14 },
     remindDays: { label: "Remind again after (days)", type: "number", default: 7 },
   },
   commands: {
@@ -66,8 +66,8 @@ export const taskbot: BotType = {
         const now = Date.now();
         const { tasks } = await scoped(context, call.message.channelId);
         const stale = staleTasks(tasks, now, days);
-        if (!stale.length) return `No open task is older than ${days} days.`;
-        return `**Open for more than ${days} days (${stale.length})**\n${stale.slice(0, listed).map((t) => `- ${t.title} (${ageDays(t, now)} days)`).join("\n")}`;
+        if (!stale.length) return `No open task has gone unchanged for ${days} days.`;
+        return `**Unchanged for more than ${days} days (${stale.length})**\n${stale.slice(0, listed).map((t) => `- ${t.title} (${ageDays(t, now)} days)`).join("\n")}`;
       },
     },
     done: {
@@ -118,7 +118,7 @@ export const taskbot: BotType = {
       for (const t of due) byChannel.set(target(t.channelId), [...(byChannel.get(target(t.channelId)) ?? []), t]);
       for (const [channelId, group] of byChannel) {
         if (!context.inChannel(channelId)) continue;
-        await context.send(channelId, `**Still open after more than ${days} days.** Finish or remove ${group.length === 1 ? "it" : "them"}:\n`
+        await context.send(channelId, `**Unchanged for more than ${days} days.** Finish or remove ${group.length === 1 ? "it" : "them"}:\n`
           + group.slice(0, listed).map((t) => `- ${t.title} (${ageDays(t, now)} days)`).join("\n")
           + (group.length > listed ? `\n- and ${group.length - listed} more` : ""));
       }

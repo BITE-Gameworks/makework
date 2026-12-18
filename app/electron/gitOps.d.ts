@@ -29,6 +29,7 @@ export function checkPath(p: string): string;
 export function checkBranchName(git: Git, cwd: string, name: string): Promise<string>;
 export function repoState(git: Git, cwd: string): Promise<GitRepoState>;
 export function status(git: Git, cwd: string): Promise<GitChange[]>;
+export function blockingPaths(files: GitChange[]): string[];
 export function submodules(git: Git, cwd: string): Promise<GitSubmodule[]>;
 export function prepareSubmodules(git: Git, cwd: string, options?: {
   serial?: <T>(folder: string, fn: () => Promise<T>) => Promise<T>;

@@ -1,5 +1,6 @@
 // Server settings > Nodes: the nodes that asked to host this server (authorize, ignore, remove), how to add one, and
 // for those who manage nodes, a globe of the members who share their location and the node each one uses.
+import { Checkbox } from "../ui/Checkbox";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { shareLocation } from "../core/locationSharing";
@@ -145,11 +146,7 @@ function Copies(props: { workspaceId: string; run: (action: () => Promise<unknow
         </button>
       </Show>
       <span class="hint">More copies survive more nodes being offline at once; fewer use less disk on each node.</span>
-      <label class="settings-check">
-        <input type="checkbox" checked={value().stripeMb > 0} disabled={!manage()}
-          onChange={(e) => change({ stripeMb: e.currentTarget.checked ? minStripeMb() : 0 })} />
-        Split big files into pieces across the nodes
-      </label>
+      <Checkbox class="settings-check" checked={value().stripeMb > 0} disabled={!manage()} onChange={(on) => change({ stripeMb: on ? minStripeMb() : 0 })} label="Split big files into pieces across the nodes" />
       <Collapse open={value().stripeMb > 0}>
         <label class="settings-field">
           <span>Files of</span>
@@ -162,11 +159,7 @@ function Copies(props: { workspaceId: string; run: (action: () => Promise<unknow
         No node holds a split file whole: each keeps some of its pieces, and serves the file to members piece by
         piece. {refused() ? `Files under ${minGb()} GB are always kept whole.` : `Smaller files are kept whole; ${minGb()} GB is the least.`}
       </span>
-      <label class="settings-check">
-        <input type="checkbox" checked={value().parity > 0} disabled={!manage() || value().stripeMb === 0}
-          onChange={(e) => change({ parity: e.currentTarget.checked ? 4 : 0 })} />
-        Parity instead of copies for pieces
-      </label>
+      <Checkbox class="settings-check" checked={value().parity > 0} disabled={!manage() || value().stripeMb === 0} onChange={(on) => change({ parity: on ? 4 : 0 })} label="Parity instead of copies for pieces" />
       <span class="hint">
         With parity each piece is kept once, plus one parity piece for every 4 pieces, on another node: a lost piece is
         rebuilt from the others. It uses about a quarter more disk
@@ -186,21 +179,13 @@ function Calls(props: { workspaceId: string; run: (action: () => Promise<unknown
   const change = (changes: Partial<NodeStorage>) => void props.run(() => setNodeStorage(workspaceApi(props.workspaceId), changes));
   return (
     <div class="nodes-calls">
-      <label class="settings-check">
-        <input type="checkbox" checked={value().sfuCalls} disabled={!manage()}
-          onChange={(e) => change({ sfuCalls: e.currentTarget.checked })} />
-        Calls go through this server's nodes
-      </label>
+      <Checkbox class="settings-check" checked={value().sfuCalls} disabled={!manage()} onChange={(on) => change({ sfuCalls: on })} label="Calls go through this server's nodes" />
       <Collapse open={value().sfuCalls}>
         <span class="hint">
           A node sees the media of the calls it serves (it forwards them to the members), unlike a mesh call where
           members send to each other. Small calls stay a mesh.
         </span>
-        <label class="settings-check">
-          <input type="checkbox" checked={value().sfuForced} disabled={!manage()}
-            onChange={(e) => change({ sfuForced: e.currentTarget.checked })} />
-          Even for small calls
-        </label>
+        <Checkbox class="settings-check" checked={value().sfuForced} disabled={!manage()} onChange={(on) => change({ sfuForced: on })} label="Even for small calls" />
         <Collapse open={!value().sfuForced}>
           <label class="settings-field">
             <span>From</span>
@@ -621,10 +606,10 @@ function AddNode(props: { workspaceId: string }) {
         </Collapse>
         <p class="hint">
           Its invite page shows the newest invite created with "Show on the nodes' invite pages".{" "}
-          <button class="node-help-toggle node-inline-link" onClick={() => showOverlay(workspacePage(props.workspaceId, "invite"))}>Open Invite settings</button>
+          <button class="mw-link-button node-help-toggle node-inline-link" onClick={() => showOverlay(workspacePage(props.workspaceId, "invite"))}>Open Invite settings</button>
         </p>
       </Show>
-      <Disclosure class="node-help-toggle" open={open()} onToggle={() => setOpen(!open())}>How to set up a node?</Disclosure>
+      <Disclosure class="mw-link-button node-help-toggle" open={open()} onToggle={() => setOpen(!open())}>How to set up a node?</Disclosure>
       <Collapse open={open()}>
         <ol class="node-steps">
           <li>

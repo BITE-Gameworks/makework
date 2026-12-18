@@ -2,8 +2,8 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(240px, 1fr)) auto;
   gap: 8px;
+  transition: grid-template-columns var(--mw-duration) var(--mw-ease);
   padding: 0 var(--mw-margin) var(--mw-margin);
   overflow-x: auto;
 }
@@ -11,8 +11,41 @@
 .tasks-column {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--mw-dark);
+}
+
+.tasks-column-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 240px;
+  min-height: 0;
+}
+
+/* A collapsed column: its title sideways, like Add column. */
+.tasks-collapsed-column {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px;
+  border: 0;
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .tasks-collapsed-column:hover {
+    color: var(--mw-text);
+  }
 }
 
 .tasks-column-header {
@@ -261,7 +294,7 @@
   gap: 8px;
   margin-top: 2px;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-copy {
@@ -307,7 +340,7 @@
   padding: 2px 6px;
   background: var(--mw-dark);
   color: var(--mw-text);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -317,7 +350,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   gap: 4px;
   min-width: 0;
 }
@@ -329,14 +362,10 @@
 }
 
 .tasks-auto-assign {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: 6px;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .tasks-tag-manager {
@@ -400,7 +429,7 @@
 
 .task-tag-new {
   color: var(--mw-accent);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-assignees {
@@ -421,7 +450,7 @@
 .task-assignee-more {
   padding-left: 6px;
   color: var(--mw-text-muted);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .task-assignee-editor {
@@ -444,7 +473,7 @@
   gap: 4px;
   padding: 2px 6px 2px 2px;
   border: 1px solid var(--mw-border);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 
@@ -456,7 +485,7 @@
 }
 
 .task-editor-title {
-  font-size: 1.15em;
+  font-size: var(--mw-text-large);
 }
 
 .task-editor-field {
@@ -532,12 +561,12 @@
 
 .task-comment-main time {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-comment-edited {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-comment-actions {
@@ -563,7 +592,7 @@
 
 .task-comment-hint {
   margin: 0;
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .task-comment-body p {
@@ -573,7 +602,7 @@
 .task-editor-meta {
   margin: 0;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-editor-delete {
@@ -591,7 +620,7 @@
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 
@@ -602,7 +631,7 @@
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 
@@ -670,7 +699,7 @@
 .tasks-mention-detail {
   flex: none;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .tasks-archive-button:hover,
@@ -810,12 +839,12 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .issue-text-label {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .issue-text-body {
@@ -838,7 +867,7 @@
   flex-wrap: wrap;
   gap: 4px calc(var(--mw-margin));
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .issue-blocked {
@@ -854,7 +883,7 @@
   max-width: 100%;
   padding: 2px 6px;
   border: var(--mw-border-width) solid var(--mw-border);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .task-dependency-title {
@@ -869,26 +898,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.tasks-search {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  gap: calc(var(--mw-margin) / 2);
-  min-width: 100px;
-  padding: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
-  color: var(--mw-text-muted);
-}
-
-.tasks-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--mw-text);
-  font: inherit;
-  outline: none;
 }
 
 .issues-bar > .mw-popover-anchor:last-of-type {
@@ -949,17 +958,8 @@
 }
 
 .task-prop-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   min-height: 24px;
-  padding: 0 6px;
-  border: var(--mw-border-width) dashed var(--mw-border);
-  background: none;
-  color: var(--mw-text-muted);
-  font: inherit;
-  font-size: 0.85em;
-  cursor: pointer;
+  font-size: var(--mw-text-small);
   transition: color var(--mw-duration) var(--mw-ease), border-color var(--mw-duration) var(--mw-ease);
 }
 
@@ -989,16 +989,6 @@
   align-items: center;
   gap: 6px;
   padding: 5px 6px;
-  border: none;
-  background: none;
-  color: var(--mw-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.task-prop-option:hover {
-  background: var(--mw-light);
 }
 
 .task-prop-text {
@@ -1085,7 +1075,7 @@
   gap: 2px 6px;
   padding: 2px 0;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .task-event > :first-child {

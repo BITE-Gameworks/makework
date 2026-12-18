@@ -118,7 +118,7 @@ export function PromptButtons(props: { ctx: ChannelContext; target: PromptTarget
     <>
       <div class="paint-prompt-buttons">
         <PromptListButton label="Earlier prompts" icon="history" prompts={earlierPrompts} target={props.target} canClear />
-        <PromptListButton label="Saved prompts" icon="channel-bookmarks" prompts={savedPrompts} target={props.target} />
+        <PromptListButton label="Saved prompts" icon="notes" prompts={savedPrompts} target={props.target} />
         <button class="mw-button mw-box" disabled={!current().prompt || savedPrompts.has(current())}
           title="Keep this prompt and its negative prompt under Saved prompts" onClick={() => savedPrompts.add(current())}>
           <Icon name={savedPrompts.has(current()) ? "check" : "add"} size={14} /> {savedPrompts.has(current()) ? "Saved" : "Save prompt"}
