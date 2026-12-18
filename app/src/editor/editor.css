@@ -1,4 +1,5 @@
 .mw-editor {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: var(--mw-darker);
@@ -13,6 +14,8 @@
 
 .mw-editor-input {
   position: relative;
+  /* Grows with its text up to max-height; a squeezed column must not shrink it into a scrolling sliver. */
+  flex-shrink: 0;
   /* An emptied text has no line of its own. */
   min-height: calc(1lh + 12px);
   max-height: 240px;
@@ -34,7 +37,7 @@
   background: none;
   color: inherit;
   font-family: var(--mw-font-code);
-  font-size: 0.95em;
+  font-size: var(--mw-text-base);
   line-height: 1.4;
   resize: none;
 }
@@ -188,7 +191,7 @@
   max-width: 45%;
   overflow: hidden;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

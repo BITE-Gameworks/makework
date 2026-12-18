@@ -203,18 +203,18 @@ function ThemeEditor(props: { theme: Theme; edit: (change: (t: Theme) => void) =
           onInput={(e) => props.edit((t) => (t.border.width = Number(e.currentTarget.value)))} />
       </Field>
       <Field label="Outline boxes and panels">
-        <input type="checkbox" checked={props.theme.border.outlines === true}
-          onChange={(e) => props.edit((t) => (t.border.outlines = e.currentTarget.checked))} />
+        <Checkbox aria-label="Outline boxes and panels" checked={props.theme.border.outlines === true}
+          onChange={(on) => props.edit((t) => (t.border.outlines = on))} />
       </Field>
       <Field label="Corner brackets on panels">
-        <input type="checkbox" checked={props.theme.border.brackets === true}
-          onChange={(e) => props.edit((t) => (t.border.brackets = e.currentTarget.checked))} />
+        <Checkbox aria-label="Corner brackets on panels" checked={props.theme.border.brackets === true}
+          onChange={(on) => props.edit((t) => (t.border.brackets = on))} />
       </Field>
 
       <h3>Glass</h3>
       <Field label="Translucent panels">
-        <input type="checkbox" checked={props.theme.glass !== undefined}
-          onChange={(e) => props.edit((t) => (t.glass = e.currentTarget.checked ? { opacity: 0.5, blur: 18 } : undefined))} />
+        <Checkbox aria-label="Translucent panels" checked={props.theme.glass !== undefined}
+          onChange={(on) => props.edit((t) => (t.glass = on ? { opacity: 0.5, blur: 18 } : undefined))} />
       </Field>
       <Collapse open={props.theme.glass !== undefined}>
         <Field label={`Panel opacity ${Math.round((props.theme.glass?.opacity ?? 0.5) * 100)}%`}>
@@ -227,8 +227,8 @@ function ThemeEditor(props: { theme: Theme; edit: (change: (t: Theme) => void) =
             onInput={(e) => props.edit((t) => { if (t.glass) t.glass.blur = Number(e.currentTarget.value); })} />
         </Field>
         <Field label="Glow on the background">
-          <input type="checkbox" checked={props.theme.glass?.glow !== false}
-            onChange={(e) => props.edit((t) => { if (t.glass) t.glass.glow = e.currentTarget.checked; })} />
+          <Checkbox aria-label="Glow on the background" checked={props.theme.glass?.glow !== false}
+            onChange={(on) => props.edit((t) => { if (t.glass) t.glass.glow = on; })} />
         </Field>
       </Collapse>
 

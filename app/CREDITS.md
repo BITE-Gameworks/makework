@@ -6,6 +6,8 @@ MakeWork is built with the work of many people. Thank you all.
 
 - **Lucide** (the default icons): ISC License, Lucide Icons and Contributors; some icons from Feather, MIT License,
   Cole Bemis. https://lucide.dev
+- **Send** icon: "send-duotone" from Lets Icons by Leonid Tsvetkov, CC BY 4.0, made one color.
+  https://www.figma.com/community/file/886554014393250663
 - **Sharp** icon pack: Material Symbols by Google, Apache License 2.0. https://fonts.google.com/icons
 - **Phosphor** icon pack: Phosphor Icons, MIT License. https://phosphoricons.com
 - **Runic** icon pack: icons from game-icons.net by Lorc, Delapouite and other contributors

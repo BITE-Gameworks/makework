@@ -1,4 +1,5 @@
 // Code and plain text with line numbers. Highlighting is on for known code extensions.
+import { Checkbox } from "../ui/Checkbox";
 import Skeleton from "../ui/Skeleton";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import { highlight, type Token } from "../markdown/highlight";
@@ -40,9 +41,7 @@ export function CodeView(props: { text: string; name: string; highlight?: boolea
     <div class="text-viewer">
       <div class="viewer-toolbar mw-box">
         <span class="muted">{lines().total.toLocaleString()} lines</span>
-        <label class="toggle">
-          <input type="checkbox" checked={wrap()} onChange={(e) => setWrap(e.currentTarget.checked)} /> Wrap lines
-        </label>
+        <Checkbox class="toggle" checked={wrap()} onChange={(on) => setWrap(on)} label="Wrap lines" />
       </div>
       <Show when={lines().truncated}>
         <p class="viewer-note-inline warning">Showing the first {maxLines.toLocaleString()} lines. Download the file to see all of it.</p>

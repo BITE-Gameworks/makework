@@ -1,4 +1,5 @@
 import { For, Index, Show } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import { align, deleteExportFiles, distribute, flip, propsChanges, saveExportFiles, setProps, textSize, type Align } from "./actions";
 import { layers, type Editor } from "./editor";
@@ -166,15 +167,6 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
         <ComponentList editor={ed} place={props.place} />
       </>}>
         <fieldset class="design-fieldset" disabled={!ed.canEdit()}>
-          <nav class="design-jumps" aria-label="Jump to property">
-            <For each={["Geometry", "Appearance", "Effects", "Export"]}>{(title) =>
-              <button class="mw-button" onClick={(e) => {
-                const section = e.currentTarget.closest(".design-properties")?.querySelector('[data-section="' + title + '"]');
-                section?.querySelector<HTMLButtonElement>('[aria-expanded="false"].design-disclosure')?.click();
-                section?.scrollIntoView({ block: "nearest" });
-              }}>{title}</button>}
-            </For>
-          </nav>
           <div class="design-align-row">
             <For each={alignButtons}>
               {([how, title]) => (
@@ -247,11 +239,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
               </div>
             </Show>
             <Show when={has("frame")}>
-              <label class="design-check">
-                <input type="checkbox" checked={common((n) => n.props.clip) ?? false}
-                  onChange={(e) => setProps(ed, e.currentTarget.checked ? "Clip content" : "Show overflow", () => ({ clip: e.currentTarget.checked }), "design-clip")} />
-                Clip content
-              </label>
+              <Checkbox class="design-check" checked={common((n) => n.props.clip) ?? false} onChange={(on) => setProps(ed, on ? "Clip content" : "Show overflow", () => ({ clip: on }), "design-clip")} label="Clip content" />
             </Show>
           </Section>
 

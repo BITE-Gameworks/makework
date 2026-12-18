@@ -1,4 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on } from "solid-js";
+import ModeSwitch from "../../../ui/ModeSwitch";
+import SearchField from "../../../ui/SearchField";
 import { userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { copyText } from "../../../core/clipboard";
@@ -357,14 +359,11 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     }}>
       <header class="view-header">
         <PaneButton panes={panes} pane="types" icon="view-list" label="Types" />
-        <div class="objects-search">
-          <Icon name="search" size={16} />
-          <input class="mw-input mw-box view-input" type="search" placeholder="Search, or filter like damage>10 rarity:rare"
-            aria-label="Search objects" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-        </div>
+        <SearchField value={query()} onInput={setQuery} placeholder="Search, or filter like damage>10 rarity:rare" label="Search objects" />
         <div class="view-tools view-history mw-box">
           <HistoryControls history={ctx.history} onError={(e) => setError(userMessage(e))} />
         </div>
+        <ModeSwitch icons label="Layout" value={layout()} options={layoutOptions} onChange={setLayout} />
         <div class="view-tools mw-box">
           <Show when={type()}>
             <button class="icon-button" classList={{ on: showFields() }} title={`Fields of ${type()!.name}`} aria-label="Fields"
@@ -372,7 +371,6 @@ export default function ObjectsView(props: { context: ChannelContext }) {
               <Icon name="settings" />
             </button>
           </Show>
-          <Select label="View" class="objects-layout" value={layout()} options={layoutOptions} onChange={setLayout} />
           <button class="icon-button" title="Export as JSON5 or JSON" aria-label="Export" disabled={!catalog.loaded} onClick={exportMenu}>
             <Icon name="download" />
           </button>
@@ -386,13 +384,13 @@ export default function ObjectsView(props: { context: ChannelContext }) {
         <nav class="objects-types" classList={panes.classes("types", "left")} style={{ width: typesWidth() ? `${typesWidth()}px` : undefined }}
           aria-label="Types">
           <div class="objects-type-list mw-scroll-fade">
-            <button type="button" class="objects-type" classList={{ active: typeId() === null }} onClick={() => { setTypeId(null); setShowFields(false); panes.close(); }}>
+            <button type="button" class="mw-list-row objects-type" classList={{ active: typeId() === null }} onClick={() => { setTypeId(null); setShowFields(false); panes.close(); }}>
               <Icon name="channel-objects" size={14} /><span class="objects-type-name">All objects</span>
               <span class="objects-count">{data().objects.length}</span>
             </button>
             <For each={data().types}>
               {(t) => (
-                <button type="button" class="objects-type" classList={{ active: typeId() === t.id }} onContextMenu={(e) => typeMenu(e, t)}
+                <button type="button" class="mw-list-row objects-type" classList={{ active: typeId() === t.id }} onContextMenu={(e) => typeMenu(e, t)}
                   onClick={() => { setTypeId(t.id); setSelectedId(null); setShowFields(false); panes.close(); }}>
                   <TypeMark type={t} />
                   <span class="objects-type-name">{t.name}</span>

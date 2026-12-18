@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createSignal } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
@@ -149,8 +150,7 @@ function FieldRow(props: { catalog: Catalog; field: Field; first: boolean; last:
             </For>
           </Match>
           <Match when={props.field.kind === "bool"}>
-            <label class="objects-inline"><input type="checkbox" disabled={props.disabled} checked={config().default === true}
-              onChange={(e) => setConfig({ default: e.currentTarget.checked || undefined })} /> Yes by default</label>
+            <Checkbox class="objects-inline" checked={config().default === true} disabled={props.disabled} onChange={(on) => setConfig({ default: on || undefined })} label="Yes by default" />
           </Match>
           <Match when={props.field.kind === "choice"}>
             <label class="objects-wide">Options, separated by commas

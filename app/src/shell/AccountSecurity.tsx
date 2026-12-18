@@ -1,5 +1,6 @@
 // Settings > Account: the email people sign in with, the password, the authenticator app, and how a forgotten
 // password can be reset (core/account.ts). The recovery copy is off unless turned on; the page says plainly what it costs.
+import { Checkbox } from "../ui/Checkbox";
 import { For, Match, Show, Switch, createResource, createSignal, createUniqueId, type JSX } from "solid-js";
 import { encode } from "uqr";
 import {
@@ -243,10 +244,7 @@ function TotpSetting(props: { on: boolean; backupCodes: number; hasEmail: boolea
                   <Icon name="download" /> Save as file
                 </button>
               </div>
-              <label class="settings-check">
-                <input type="checkbox" checked={saved()} onChange={(e) => setSaved(e.currentTarget.checked)} />
-                I saved my backup codes somewhere safe
-              </label>
+              <Checkbox class="settings-check" checked={saved()} onChange={(on) => setSaved(on)} label="I saved my backup codes somewhere safe" />
               <Show when={saved()}>
                 <button class="mw-button mw-box mw-fade-in" onClick={() => { setBackupCodes(null); setSaved(false); props.onChanged(); }}>Done</button>
               </Show>
@@ -405,10 +403,7 @@ function Recovery(props: { info: Awaited<ReturnType<typeof ownAccountInfo>>; has
                 <Icon name="download" /> Save as file
               </button>
             </div>
-            <label class="settings-check">
-              <input type="checkbox" checked={saved()} onChange={(e) => setSaved(e.currentTarget.checked)} />
-              I saved my recovery key somewhere safe
-            </label>
+            <Checkbox class="settings-check" checked={saved()} onChange={(on) => setSaved(on)} label="I saved my recovery key somewhere safe" />
             <Show when={saved()}>
               <button class="mw-button mw-box mw-fade-in" onClick={() => { setShownKey(null); props.onChanged(); }}>Done</button>
             </Show>

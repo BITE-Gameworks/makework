@@ -1,4 +1,5 @@
 import { For, Index, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { userMessage } from "../../../api/client";
 import { sendTyping } from "../../../core/typing";
 import { isNode } from "../../../core/nodes";
@@ -74,10 +75,7 @@ export default function Composer(props: {
       }
       below={
         <Show when={props.threadId !== null}>
-          <label class="chat-in-channel">
-            <input type="checkbox" checked={inChannel()} onChange={(e) => setInChannel(e.currentTarget.checked)} />
-            Also send in #{props.context.channel.name}
-          </label>
+          <Checkbox class="chat-in-channel" checked={inChannel()} onChange={(on) => setInChannel(on)} label={`Also send in #${props.context.channel.name}`} />
         </Show>
       }
       above={
@@ -180,7 +178,7 @@ export function PollForm(props: {
         )}
       </Index>
       <div class="chat-poll-form-row">
-        <label><input type="checkbox" checked={multiple()} onChange={(e) => setMultiple(e.currentTarget.checked)} /> Allow several answers</label>
+        <Checkbox checked={multiple()} onChange={(on) => setMultiple(on)} label="Allow several answers" />
         <span class="mw-editor-spacer" />
         <button type="button" class="mw-button mw-box" onClick={props.onDone}>Cancel</button>
         <button type="submit" class="mw-button primary mw-box" disabled={!question().trim() || filled().length < 2}>

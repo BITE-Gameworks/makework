@@ -197,7 +197,7 @@
   flex: 1;
   min-height: 0;
   color: var(--mw-accent);
-  font-size: 48px;
+  font-size: 48px; /* lint-allow: display size */
 }
 
 .skeleton-generic .mw-spinner {

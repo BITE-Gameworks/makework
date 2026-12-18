@@ -2,6 +2,7 @@ import { parseCsv } from "../../csv";
 
 export const sourcesTable = "makework_dashboard_sources";
 export const widgetsTable = "makework_dashboard_widgets";
+export const readingsTable = "makework_dashboard_readings";
 export const sourceKinds = ["Channel", "JSON", "CSV", "Live JSON"] as const;
 export const views = ["Bar", "Line", "Stacked area", "Pie", "Scatter", "Number", "Table", "JSON"] as const;
 export const measures = ["Count", "Sum", "Average", "Median", "Percentile", "Minimum", "Maximum", "Values"] as const;
@@ -15,6 +16,8 @@ export interface Source {
   key: string;
   seconds: number;
   auth: "None" | "Bearer" | "X-API-Key";
+  // A workspace credential's name; empty asks for the token when connecting.
+  credential: string;
 }
 export interface Widget {
   title: string;
@@ -39,7 +42,7 @@ export interface Widget {
   color: string;
 }
 export const colors = ["accent", "success", "warning", "link", "danger", "text-muted"];
-export const newSource = (): Source => ({ name: "", kind: "Channel", text: "", path: "", channelId: 0, key: "", seconds: 300, auth: "None" });
+export const newSource = (): Source => ({ name: "", kind: "Channel", text: "", path: "", channelId: 0, key: "", seconds: 300, auth: "None", credential: "" });
 export const newWidget = (): Widget => ({
   title: "", source: "", view: "Bar", group: "", showEmpty: true, measure: "Count", value: "", filter: "", match: "",
   series: [], split: "", percentile: 95, unit: "", decimals: -1, normalize: false,

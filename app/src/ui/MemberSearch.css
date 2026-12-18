@@ -28,6 +28,6 @@
   max-width: 45%;
   overflow: hidden;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   text-overflow: ellipsis;
 }

@@ -3,7 +3,7 @@
   left: 0;
   top: 0;
   pointer-events: none;
-  transition: transform 60ms linear;
+  transition: transform 60ms linear; /* lint-allow: follows live input */
 }
 
 .remote-cursor svg {
@@ -23,7 +23,7 @@
   border-radius: var(--mw-radius);
   background: var(--who);
   color: var(--mw-darker);
-  font-size: 0.75em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 

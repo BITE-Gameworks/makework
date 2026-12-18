@@ -1,4 +1,7 @@
 import { For, Match, Show, Switch, createSignal } from "solid-js";
+import { placeOf } from "./Composer";
+import { quoteMarkdown, withoutQuotes } from "../../../messaging/quotes";
+import { replyTo } from "../../../messaging/replying";
 import { userMessage } from "../../../api/client";
 import { accountAgreementKey, missingKeyAdvice } from "../../../core/account";
 import { fileFromUrl } from "../../../core/files";
@@ -57,6 +60,12 @@ export function MessageCard(props: {
   const canPin = () => ctx.can("manage_messages") && !isMemberEvent(props.message);
   const togglePin = () => run(pinMessage(ctx.api, props.message.id, !pinned()));
   const userMenu = (e: MouseEvent) => ctx.openUserMenu(e, props.message.authorId);
+  const link = () => ctx.linkTo({ kind: "message", id: props.message.id });
+  const canQuote = () => props.message.kind === "message" && !props.message.deleted && !isMemberEvent(props.message);
+  const reply = () => replyTo(props.place ?? placeOf(ctx, null), {
+    url: link(), author: author().displayName, excerpt: snippet(withoutQuotes(props.message.body).replace(/<@(\d+)>/g, (_, id: string) => `@${ctx.users.get(Number(id)).displayName}`), 80),
+  });
+  const forward = () => ctx.share({ kind: "text", text: quoteMarkdown("Forwarded", link()), title: "Forwarded message" });
   const mentionsMe = () => {
     const me = ctx.users.me();
     return !mine() && me !== null && (mentions(props.message.body, ctx.users.get(me))
@@ -74,7 +83,7 @@ export function MessageCard(props: {
       <article class="chat-message chat-message-deleted mw-box mw-fade-in" data-message-id={props.message.id} onContextMenu={userMenu}>
         <span />
         <p class="muted">
-          Message from someone you blocked. <button class="chat-reveal" onClick={() => setRevealed(true)}>Show</button>
+          Message from someone you blocked. <button class="mw-link-button chat-reveal" onClick={() => setRevealed(true)}>Show</button>
         </p>
       </article>
     }>
@@ -103,12 +112,14 @@ export function MessageCard(props: {
         continued={props.continued} footerBusy={props.message.replyCount > 0 || !!props.message.threadParent}
         classList={{ selected: props.selected, highlighted: props.highlighted, mentioned: mentionsMe(), "chat-action": props.message.action }}
         menuStart={[
+          ...(canQuote() && ctx.can("send_messages") ? [{ label: "Reply", icon: "reply", action: reply }] : []),
           ...(props.onOpenThread ? [{ label: "Reply in thread", icon: "reply", action: () => props.onOpenThread!() }] : []),
           ...(mine() && props.message.kind === "poll" ? [{ label: "Edit poll", icon: "rename", action: () => setEditingPoll(true) }] : []),
         ]}
         menuEnd={[
-          { label: "Copy link", icon: "link", action: () => copyLink(ctx.linkTo({ kind: "message", id: props.message.id })) },
-          ...(props.message.body && !props.message.deleted ? [{ label: "Send to...", icon: "share-to", action: () => ctx.share({ kind: "text", text: props.message.body }) }] : []),
+          { label: "Copy link", icon: "link", action: () => copyLink(link()) },
+          ...(canQuote() ? [{ label: "Forward...", icon: "share-to", action: forward }] : []),
+          ...(props.message.body && !props.message.deleted ? [{ label: "Send a copy to...", icon: "share-to", action: () => ctx.share({ kind: "text", text: props.message.body }) }] : []),
           ...(canPin() ? [{ label: pinned() ? "Unpin" : "Pin message", icon: pinned() ? "unpin" : "pin", action: togglePin }] : []),
         ]}
         headerExtra={
@@ -118,6 +129,9 @@ export function MessageCard(props: {
         }
         actionsExtra={
           <>
+            <Show when={canQuote() && ctx.can("send_messages")}>
+              <button class="icon-button" title="Reply" aria-label="Reply" onClick={reply}><Icon name="reply" /></button>
+            </Show>
             <Show when={mine() && props.message.kind === "poll"}>
               <button class="icon-button" title="Edit poll" aria-label="Edit poll" onClick={() => setEditingPoll(true)}>
                 <Icon name="rename" />

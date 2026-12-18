@@ -2,6 +2,13 @@
 
 :root {
   --mw-scrollbar: 10px;
+  /* The text sizes, from the theme's size (not the parent's, so they never compound). Every font-size is one of
+     these; display text (big numbers, emoji) may go larger. Small print never goes below 12px. */
+  --mw-font-min: 12px;
+  --mw-text-small: max(var(--mw-font-min), calc(var(--mw-font-size) * 0.86));
+  --mw-text-base: var(--mw-font-size);
+  --mw-text-large: calc(var(--mw-font-size) * 1.15);
+  --mw-text-title: calc(var(--mw-font-size) * 1.3);
   /* The desktop window's buttons over the top right corner (three of them), which headers there leave room for. */
   --mw-window-controls: 120px;
   --mw-radius: var(--mw-corner);
@@ -127,7 +134,7 @@ code, pre, kbd {
   border-radius: var(--mw-radius);
   background: var(--mw-darker);
   color: var(--mw-text);
-  font-size: 0.88em;
+  font-size: var(--mw-text-small);
   line-height: 1;
 }
 
@@ -327,6 +334,132 @@ button, input, select, textarea {
    action of its form and never looks like plain text. */
 .mw-button.primary:disabled {
   background: color-mix(in srgb, var(--mw-accent) 25%, var(--mw-dark));
+}
+
+/* A clickable row in a list (types, sections, files, results). Selected rows carry active, selected, on or
+   aria-current. A view's own class sets only its padding and size. */
+.mw-list-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--mw-duration) var(--mw-ease), color var(--mw-duration) var(--mw-ease);
+}
+
+.mw-list-row:hover {
+  background: var(--mw-light);
+  color: var(--mw-text);
+}
+
+.mw-list-row:is(.active, .selected, .on, [aria-current="true"], [aria-current="page"]) {
+  background: var(--mw-light);
+  color: var(--mw-accent);
+}
+
+/* One of a few boxed choices (accounts, roles, branches, channel types): outlined in the accent when hovered or
+   picked. */
+.mw-choice {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+  border: var(--mw-border-width) solid transparent;
+  background: var(--mw-darker);
+  color: var(--mw-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--mw-duration) var(--mw-ease), color var(--mw-duration) var(--mw-ease);
+}
+
+.mw-choice:hover {
+  border-color: var(--mw-accent);
+}
+
+.mw-choice:is(.active, .selected, .on, [aria-current="true"]) {
+  border-color: var(--mw-accent);
+  color: var(--mw-accent);
+}
+
+/* Shared looks for small buttons; a view's own class only places and sizes them. */
+.mw-link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-link);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.mw-link-button:hover:enabled {
+  text-decoration: underline;
+}
+
+.mw-link-button:disabled {
+  color: var(--mw-text-disabled);
+  cursor: default;
+}
+
+/* The arrow that opens a row of a tree (files, pages, layers). */
+.mw-tree-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-text-disabled);
+  cursor: pointer;
+}
+
+.mw-tree-toggle:hover {
+  color: var(--mw-text);
+}
+
+/* The x that takes a chip away. */
+.mw-chip-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--mw-text-muted);
+  cursor: pointer;
+}
+
+.mw-chip-remove:hover {
+  color: var(--mw-text);
+}
+
+/* A dashed slot that adds one more of something (a property, a shortcut). */
+.mw-add-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: var(--mw-border-width) dashed var(--mw-border);
+  background: none;
+  color: var(--mw-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.mw-add-button:hover:enabled {
+  border-color: var(--mw-accent);
+  color: var(--mw-text);
 }
 
 .mw-input {
@@ -577,16 +710,35 @@ input[type="range"]::-moz-range-thumb {
   flex-wrap: nowrap;
 }
 
-.mw-mode-switch > .mw-button {
+.mw-mode-switch.view-tools {
+  gap: 0;
+}
+
+.mw-mode-switch > .mw-button,
+.mw-mode-switch > .mw-button:hover {
   position: relative;
   z-index: 1;
+  border-color: transparent;
   background: transparent;
   color: var(--mw-text-muted);
   transition: color var(--mw-duration) var(--mw-ease);
 }
 
+@media (hover: hover) {
+  .mw-mode-switch > .mw-button:hover {
+    color: var(--mw-text);
+  }
+}
+
 .mw-mode-switch > .mw-button[aria-current="true"] {
   color: var(--mw-text);
+}
+
+/* The icon-only variant switches how a view shows its items (grid, list), not what it shows. */
+.mw-mode-switch.icons > .mw-button {
+  width: 28px;
+  padding-inline: 0;
+  justify-content: center;
 }
 
 .mw-mode-switch > .tab-underline {
@@ -595,4 +747,8 @@ input[type="range"]::-moz-range-thumb {
   height: auto;
   border-radius: var(--mw-radius);
   background: color-mix(in srgb, var(--mw-accent) 28%, transparent);
+}
+
+.mw-mode-switch.icons > .tab-underline {
+  background: var(--mw-active-fill, var(--mw-light));
 }

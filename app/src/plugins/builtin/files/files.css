@@ -3,6 +3,7 @@
 }
 
 .files-path {
+  flex: 0 1 auto;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -137,7 +138,7 @@
 .files-size,
 .files-meta {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 
@@ -218,15 +219,8 @@
   top: 8px;
   left: 4px;
   z-index: 1;
-  display: grid;
-  place-items: center;
   width: 20px;
   height: 20px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--mw-text-muted);
-  cursor: pointer;
 }
 
 .files-toggle .mw-icon {
@@ -353,7 +347,7 @@
 /* "Show hosting": the nodes keeping each file, colored by what each said (p2p/nodes.ts `contentHosting`, asked over
    `node-holds`); a node that hasn't said, or isn't reached, is dimmed. */
 .files-hosting { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 3); }
-.hosting-badge, .hosting-more, .hosting-pieces { font-size: 0.8em; padding: 0 calc(var(--mw-margin) / 3); background: var(--mw-dark); }
+.hosting-badge, .hosting-more, .hosting-pieces { font-size: var(--mw-text-small); padding: 0 calc(var(--mw-margin) / 3); background: var(--mw-dark); }
 .hosting-badge.holds { color: var(--mw-success); }
 .hosting-badge.healing { color: var(--mw-warning); }
 .hosting-badge.missing { color: var(--mw-danger); }

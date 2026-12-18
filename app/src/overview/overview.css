@@ -98,7 +98,7 @@
   background: var(--mw-darker);
   color: var(--mw-text-muted);
   font: inherit;
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -197,14 +197,14 @@
   max-width: 40%;
   overflow: hidden;
   color: var(--mw-text-disabled);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .overview-card-row {
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .overview-card-row b {
@@ -215,7 +215,7 @@
 
 .overview-card-more {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .overview-stats {
@@ -234,13 +234,13 @@
 
 .overview-stat dd {
   margin: 0;
-  font-size: 1.2em;
+  font-size: var(--mw-text-large);
   font-weight: 600;
 }
 
 .overview-stat dt {
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
 }
 
 .overview-item {
@@ -252,12 +252,6 @@
   width: 100%;
   min-height: 28px;
   padding: 4px;
-  border: none;
-  background: none;
-  color: var(--mw-text);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
 }
 
 .overview-item:disabled {
@@ -281,7 +275,7 @@
   max-width: 45%;
   overflow: hidden;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -307,7 +301,7 @@
   background: none;
   color: var(--mw-text-muted);
   font: inherit;
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
   cursor: pointer;
 }
 
@@ -319,7 +313,7 @@
   min-height: 24px;
   padding: 0 4px 2px 28px;
   color: var(--mw-text-muted);
-  font-size: 0.9em;
+  font-size: var(--mw-text-small);
 }
 
 .overview-tools {
@@ -331,26 +325,10 @@
 }
 
 .overview-find {
-  display: flex;
   flex: 0 1 260px;
-  align-items: center;
-  gap: 6px;
   min-width: 160px;
-  padding: 2px 8px;
-  background: var(--mw-darker);
-  color: var(--mw-text-muted);
 }
 
-.overview-find input {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 0;
-  border: none;
-  background: none;
-  color: var(--mw-text);
-  font: inherit;
-  outline: none;
-}
 
 .overview-find:focus-within {
   color: var(--mw-accent);
@@ -358,7 +336,7 @@
 
 .overview-found {
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 
@@ -378,7 +356,7 @@
 .overview-card-new {
   flex: none;
   color: var(--mw-accent);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }
 

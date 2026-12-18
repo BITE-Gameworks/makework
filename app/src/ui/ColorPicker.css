@@ -41,7 +41,7 @@
   border-radius: var(--mw-radius);
   background: none;
   color: var(--mw-text-muted);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   cursor: pointer;
 }
 
@@ -108,7 +108,7 @@
   height: 12px;
   border: 2px solid #fff; /* lint-allow: shows on every picked color */
   border-radius: 50%;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4); /* lint-allow: an outline that shows on any color */
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -141,7 +141,7 @@
   align-items: center;
   min-width: 0;
   color: var(--mw-text-muted);
-  font-size: 0.8em;
+  font-size: var(--mw-text-small);
 }
 
 .mw-color-field input {

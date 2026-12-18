@@ -1,7 +1,7 @@
 .code-view { display: flex; height: 100%; min-height: 0; position: relative; background: var(--mw-dark); color: var(--mw-text); outline: none; }
 .code-explorer { position: relative; display: flex; flex: none; flex-direction: column; width: calc(var(--mw-channel-bar-width) * 0.95); min-height: 0; border-right: var(--mw-border-width) solid var(--mw-darker); }
 .code-explorer-head { display: flex; align-items: center; gap: 2px; padding: 0 calc(var(--mw-margin) / 2) 0 var(--mw-margin); height: var(--mw-tab-bar-height, 30px); color: var(--mw-text-disabled); }
-.code-explorer-head > span:first-child { flex: 1; text-transform: uppercase; font-size: .8em; }
+.code-explorer-head > span:first-child { flex: 1; text-transform: uppercase; font-size: var(--mw-text-small); }
 .code-explorer-head .icon-button.on { color: var(--mw-accent); }
 .code-tree { flex: 1; min-height: 0; overflow: auto; padding: calc(var(--mw-margin) / 2) 0; }
 .code-tree.drop-root { box-shadow: inset 0 0 0 var(--mw-border-width) var(--mw-accent); }
@@ -26,7 +26,7 @@
 .code-tabs { display: flex; flex: 1; min-width: 0; overflow: auto hidden; }
 .code-run-buttons { display: flex; flex: none; align-items: center; gap: 2px; padding: 0 calc(var(--mw-margin) / 2); }
 .code-run-buttons .icon-button.on, .code-problems-button.on { color: var(--mw-accent); }
-.code-tab { appearance: none; display: flex; flex: none; align-items: center; gap: 6px; height: var(--mw-tab-bar-height, 30px); padding: 0 calc(var(--mw-margin) / 2) 0 var(--mw-margin); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; font-size: .93em; white-space: nowrap; cursor: pointer; }
+.code-tab { appearance: none; display: flex; flex: none; align-items: center; gap: 6px; height: var(--mw-tab-bar-height, 30px); padding: 0 calc(var(--mw-margin) / 2) 0 var(--mw-margin); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; font-size: var(--mw-text-small); white-space: nowrap; cursor: pointer; }
 /* Trimmed to the capitals and the baseline, so the letters (not the room kept for descenders) center on the icon. */
 .code-tab > span:not(.code-tab-end) { text-box: trim-both cap alphabetic; padding-block: .25em; }
 .code-tab:hover { color: var(--mw-text); }
@@ -38,9 +38,8 @@
 .code-overlay { position: absolute; inset: 0; z-index: 2; background: var(--mw-dark); }
 .code-media { display: flex; flex-direction: column; }
 .code-empty { display: grid; place-items: center; color: var(--mw-text-disabled); }
-.code-status { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--mw-margin); height: 32px; padding: 0 var(--mw-margin); border-top: var(--mw-border-width) solid var(--mw-darker); color: var(--mw-text-muted); font-size: .85em; }
+.code-status { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--mw-margin); height: 32px; padding: 0 var(--mw-margin); border-top: var(--mw-border-width) solid var(--mw-darker); color: var(--mw-text-muted); font-size: var(--mw-text-small); }
 .code-status > :first-child { margin-right: auto; }
-.code-error { max-width: 40%; overflow: hidden; color: var(--mw-danger); text-overflow: ellipsis; white-space: nowrap; }
 .code-find { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); height: 100%; min-height: 0; padding: calc(var(--mw-margin) / 2); }
 .code-find-results { flex: 1; min-height: 0; overflow: auto; }
 .code-find-hit { appearance: none; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }
@@ -80,7 +79,7 @@
 .code-problem-text.error { color: var(--mw-text); }
 .code-problem-line:has(.error) .mw-icon { color: var(--mw-danger); }
 .code-problem-line:has(.warning) .mw-icon { color: var(--mw-warning); }
-.code-problem-where { color: var(--mw-text-disabled); font-size: .85em; }
+.code-problem-where { color: var(--mw-text-disabled); font-size: var(--mw-text-small); }
 .code-problem-file { padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0; }
 .code-runs .code-find-results { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); }
 .code-run-item { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); padding: calc(var(--mw-margin) / 2); background: var(--mw-dark); }
@@ -88,6 +87,12 @@
 .code-run-actions { display: flex; justify-content: flex-end; gap: calc(var(--mw-margin) / 2); }
 .code-terminal { position: relative; display: flex; flex: none; flex-direction: column; height: 260px; min-height: 0; border-top: var(--mw-border-width) solid var(--mw-darker); }
 .code-terminal-bar { display: flex; flex: none; align-items: center; gap: 2px; padding-right: calc(var(--mw-margin) / 2); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
+/* A dropdown in a tab bar fills its height with square corners, like the tabs, instead of a rounded box touching
+   the bar's edges. */
+.code-terminal-bar > .mw-select, .code-tabs-row > .mw-select { align-self: stretch; }
+.code-terminal-bar > .mw-select > .mw-select-button, .code-tabs-row > .mw-select > .mw-select-button {
+  height: 100%; border-radius: 0; clip-path: none; background: transparent;
+}
 .code-terminal-host { flex: 1; min-height: 0; padding: calc(var(--mw-margin) / 2) 0 0 calc(var(--mw-margin) / 2); }
 .code-terminal-screen { width: 100%; height: 100%; }
 .code-terminal.fill { flex: 1; height: auto; border-top: none; }
@@ -110,7 +115,7 @@
 .code-terminal-window.has-window-controls .code-terminal-bar { padding-right: var(--mw-window-controls); }
 .code-terminal-window-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-terminal-window .code-terminal-host { padding: calc(var(--mw-margin) / 2); }
-.code-exit { padding: 0 4px; font-size: .8em; }
+.code-exit { padding: 0 4px; font-size: var(--mw-text-small); }
 .code-exit.ok { color: var(--mw-success); }
 .code-exit.failed { color: var(--mw-danger); }
 .code-install { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--mw-margin) / 2); padding-top: 0; }

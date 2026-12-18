@@ -1,4 +1,6 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, on } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
+import SearchField from "../../../ui/SearchField";
 import { userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { Icon } from "../../../theme/icons";
@@ -912,7 +914,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
       ? `${item.label}: ${item.description}. Click to draw new connectors as this and change the selected ones; drag onto the canvas to add one.`
       : item.kind === "icon" ? "Search icons" : `${item.label}: ${item.description}. Click to add, or drag onto the canvas.`;
     return (
-      <button class="diagram-library-item mw-box" classList={{ active: active() }} disabled={!canEdit()}
+      <button class="mw-choice diagram-library-item mw-box" classList={{ active: active() }} disabled={!canEdit()}
         aria-pressed={item.type === "connector" ? active() : undefined}
         draggable={canEdit() && !(item.type === "shape" && item.kind === "icon")} title={title}
         onClick={() => item.type === "connector" ? pickConnector(item.preset) : item.kind === "icon" ? openIcons() : addFromLibrary(item.kind)}
@@ -1248,7 +1250,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
       <div class="diagram-body">
         <div class="diagram-side" classList={panes.classes("library", "left")} style={{ width: panelWidth("diagram.library") ? `${panelWidth("diagram.library")}px` : undefined }}>
         <aside class="diagram-library mw-scroll-fade" aria-label="Shapes and connectors">
-          <label class="diagram-search mw-box"><Icon name="search" /><input value={query()} aria-label="Search shapes and connectors" placeholder="Search..." onInput={(e) => setQuery(e.currentTarget.value)} /></label>
+          <SearchField class="diagram-search" value={query()} onInput={setQuery} label="Search shapes and connectors" placeholder="Search..." />
           <div class="diagram-library-items">
             <For each={library()}>
               {(section) => {
@@ -1505,8 +1507,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
               <label class="diagram-property">Line width<input class="mw-input mw-box" type="number" min="0.5" max="32" step="0.5"
                 value={edge().style.strokeWidth} disabled={!canEdit()}
                 onChange={(event) => editEdge(edge().id, { style: { ...edge().style, strokeWidth: Math.max(0.5, Math.min(32, numeric(event.currentTarget.value, edge().style.strokeWidth))) } })} /></label>
-              <label class="diagram-grid-toggle"><input type="checkbox" checked={edge().style.dash} disabled={!canEdit()}
-                onChange={(event) => editEdge(edge().id, { style: { ...edge().style, dash: event.currentTarget.checked } })} /> Dashed line</label>
+              <Checkbox class="diagram-grid-toggle" checked={edge().style.dash} disabled={!canEdit()} onChange={(on) => editEdge(edge().id, { style: { ...edge().style, dash: on } })} label="Dashed line" />
               <label class="diagram-property">Label<input class="mw-input mw-box" value={edge().label} disabled={!canEdit()}
                 onChange={(event) => editEdge(edge().id, { label: event.currentTarget.value }, "Edit connector label")} /></label>
               <div class="diagram-edge-arrows">
@@ -1619,8 +1620,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
                   onPick={(color) => void run(() => updatePage(ctx.api, current().id, { background: color }))} />
               </div>
               <div class="diagram-page-setting-row">
-                <label class="diagram-grid-toggle"><input type="checkbox" checked={current().grid} disabled={!canEdit()}
-                  onChange={(event) => void run(() => updatePage(ctx.api, current().id, { grid: event.currentTarget.checked }))} /> Show grid</label>
+                <Checkbox class="diagram-grid-toggle" checked={current().grid} disabled={!canEdit()} onChange={(on) => void run(() => updatePage(ctx.api, current().id, { grid: on }))} label="Show grid" />
                 <button class="mw-button mw-box diagram-clear-background" disabled={!canEdit() || !current().background}
                   onClick={() => void run(() => updatePage(ctx.api, current().id, { background: "" }))}>Reset background</button>
               </div>

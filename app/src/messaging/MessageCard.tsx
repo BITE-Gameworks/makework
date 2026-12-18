@@ -4,14 +4,16 @@ import { copyText } from "../core/clipboard";
 import { copyImageFrom } from "../core/clipboardImage";
 import { For, Show, createEffect, createSignal, type JSX } from "solid-js";
 import { clearEditRequest, editRequest } from "./editing";
-import { clockTime } from "./grouping";
+import { gutterTime, sentTime } from "./grouping";
 import { showToast } from "../core/notices";
 import { decodeEmoji, splitEmoji } from "../markdown/emoji";
 import { customEmojiByName } from "../core/customEmoji";
-import Markdown, { type MentionLookup } from "../markdown/Markdown";
+import Markdown, { type EmbedLookup, type MentionLookup } from "../markdown/Markdown";
 import RichEditor from "../editor/RichEditor";
 import { videoEmbeds } from "./embeds";
 import { VideoEmbedView } from "./VideoEmbedView";
+import { LinkPreviewView } from "./LinkPreviewView";
+import { canPreviewLinks, previewLinks } from "./linkPreview";
 import { Icon } from "../theme/icons";
 import Avatar, { type AvatarUser } from "../ui/Avatar";
 import BotBadge from "../ui/BotBadge";
@@ -45,6 +47,8 @@ export default function MessageCard(props: {
   error?: string;
   // Menu entries before Edit, and after Copy text.
   menuStart?: MenuEntry[];
+  // Embedded links in the text this view draws itself (markdown/Markdown's `embeds`).
+  embeds?: EmbedLookup;
   menuEnd?: MenuEntry[];
   classList?: Record<string, boolean | undefined>;
   // Runs on from the message above (messaging/grouping.ts): no avatar or name of its own.
@@ -158,7 +162,7 @@ export default function MessageCard(props: {
       <article class="chat-message mw-box mw-fade-in" data-message-id={props.id} onContextMenu={menu} classList={{ ...props.classList, continued: props.continued }}
         ref={card}>
         <Show when={!props.continued} fallback={
-          <time class="chat-gutter-time" datetime={props.createdAt} title={new Date(props.createdAt).toLocaleString()}>{clockTime(props.createdAt)}</time>
+          <time class="chat-gutter-time" datetime={props.createdAt} title={new Date(props.createdAt).toLocaleString()}>{gutterTime(props.createdAt)}</time>
         }>
           <span class="chat-avatar" onContextMenu={props.onAuthorMenu}>
             <Avatar user={props.author} size={40} />
@@ -174,7 +178,7 @@ export default function MessageCard(props: {
               <span class="chat-handle" title={props.author.handle} onContextMenu={props.onAuthorMenu}>
                 @{props.author.username}{props.author.bot ? `#${props.author.tag}` : ""}
               </span>
-              <time datetime={props.createdAt} title={new Date(props.createdAt).toLocaleString()}>{clockTime(props.createdAt)}</time>
+              <time datetime={props.createdAt} title={new Date(props.createdAt).toLocaleString()}>{sentTime(props.createdAt)}</time>
             </Show>
             <Show when={props.editedAt}>
               {(at) => <span class="chat-edited" title={`Edited ${new Date(at()).toLocaleString()}`}>(edited)</span>}
@@ -193,7 +197,7 @@ export default function MessageCard(props: {
           <Show when={editing()} fallback={
             <Show when={props.body}>
               <div classList={{ "chat-jumbo": isJumbo(props.body, props.workspaceId) }}>
-                <Markdown source={props.body} breaks class="chat-markdown" mentions={props.mentions} workspaceId={props.workspaceId} />
+                <Markdown source={props.body} breaks class="chat-markdown" mentions={props.mentions} workspaceId={props.workspaceId} embeds={props.embeds} />
               </div>
             </Show>
           }>
@@ -206,6 +210,9 @@ export default function MessageCard(props: {
           </Show>
           <Show when={!editing()}>
             <For each={videoEmbeds(props.body)}>{(embed) => <VideoEmbedView embed={embed} />}</For>
+            <Show when={canPreviewLinks()}>
+              <For each={previewLinks(props.body)}>{(url) => <LinkPreviewView url={url} />}</For>
+            </Show>
           </Show>
           {props.children}
         </div>

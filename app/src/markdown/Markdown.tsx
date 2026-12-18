@@ -12,6 +12,7 @@ import { isLink, linkMenu, parseLink } from "../core/links";
 import { openContextMenu } from "../ui/contextMenu";
 import LinkChip from "../ui/LinkChip";
 import ExportEmbed from "../ui/ExportEmbed";
+import LinkEmbed from "../ui/LinkEmbed";
 import { trimEnd } from "../core/text";
 
 // Shortcodes come first so their underscores are never read as italics.
@@ -34,6 +35,11 @@ const linkParts = /^!?\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)$/;
 // `openMenu` opens the member's right-click menu for a mention of a member.
 export type MentionLookup = (who: string | number) => { name: string; me: boolean; group?: boolean; color?: string; openMenu?: (event: MouseEvent) => void } | undefined;
 const Mentions = createContext<MentionLookup>();
+
+// Draws embedded links (`![label](link)`) a view knows better than the link's channel type: messages that are no
+// link elsewhere, like private messages. Null leaves the link to the usual embeds.
+export type EmbedLookup = (url: string, label: string) => JSX.Element | null;
+const Embeds = createContext<EmbedLookup>();
 
 // Where a document's relative links point (a file in a repository): its images, and the pages it links to.
 // Without it, relative links show as text.
@@ -59,6 +65,7 @@ function Mention(props: { text: string }) {
 }
 
 export function renderInline(text: string, breaks = true, workspaceId?: string): JSX.Element[] {
+  const embeds = useContext(Embeds);
   const out: JSX.Element[] = [];
   let last = 0;
   for (const match of text.matchAll(inline)) {
@@ -71,7 +78,9 @@ export function renderInline(text: string, breaks = true, workspaceId?: string):
       const parsed = isLink(href) ? parseLink(href) : null;
       if (!hasScheme(href)) out.push(<RelativeLink whole={link} label={label} href={href} breaks={breaks} workspaceId={workspaceId} />);
       else if (!knownScheme.test(href)) out.push(...renderText(link, breaks, workspaceId));
+      else if (link.startsWith("!") && embeds?.(href, label)) out.push(embeds(href, label)!);
       else if (link.startsWith("!") && parsed?.target?.kind === "export") out.push(<ExportEmbed url={href} label={label} />);
+      else if (link.startsWith("!") && parsed?.target) out.push(<LinkEmbed url={href} label={label} />);
       else if (link.startsWith("!") && (href.startsWith("mwc:") || /^https?:\/\//.test(href))) out.push(<MdImage url={href} alt={label} />);
       else if (href.startsWith("mwc:")) out.push(...renderText(link, breaks, workspaceId));
       else if (isLink(href)) out.push(<LinkChip url={href} label={label} />);
@@ -84,6 +93,8 @@ export function renderInline(text: string, breaks = true, workspaceId?: string):
     else if (url && isLink(url)) out.push(<LinkChip url={url} />);
     else if (url) out.push(<a href={url} target="_blank" rel="noopener noreferrer" onContextMenu={(e) => openContextMenu(e, linkMenu(url))}>{url}</a>);
     last = match.index + whole.length;
+    // A quoted message takes a line of its own; the line break typed after it would add an empty one.
+    if (link && /^!\[(Reply|Forwarded)\]/.test(link)) last += /^[ \t]*\n/.exec(text.slice(last))?.[0].length ?? 0;
   }
   if (last < text.length) out.push(...renderText(text.slice(last), breaks, workspaceId));
   return out;
@@ -254,14 +265,16 @@ function Blocks(props: { blocks: Block[]; breaks: boolean; workspaceId?: string;
   return <For each={props.blocks}>{(block) => <BlockView block={block} breaks={props.breaks} workspaceId={props.workspaceId} tight={props.tight} />}</For>;
 }
 
-export default function Markdown(props: { source: string; breaks?: boolean; class?: string; mentions?: MentionLookup; workspaceId?: string; files?: MarkdownFiles }) {
+export default function Markdown(props: { source: string; breaks?: boolean; class?: string; mentions?: MentionLookup; workspaceId?: string; files?: MarkdownFiles; embeds?: EmbedLookup }) {
   return (
     <div class={`md ${props.class ?? ""}`}>
+      <Embeds.Provider value={props.embeds}>
       <Mentions.Provider value={props.mentions}>
         <Files.Provider value={props.files}>
           <Blocks blocks={parseBlocks(props.source)} breaks={props.breaks ?? false} workspaceId={props.workspaceId} />
         </Files.Provider>
       </Mentions.Provider>
+      </Embeds.Provider>
     </div>
   );
 }

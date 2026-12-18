@@ -141,7 +141,7 @@ function PickableLines(props: { lines: DiffLine[]; pick: LinesPick }) {
   const row = (line: DiffLine, i: number) => {
     if (line.kind === "add" || line.kind === "del") return (
       <label class={`git-diff-line ${line.kind}`} classList={{ picked: props.pick.has(i) }}>
-        <input type="checkbox" class="git-diff-pick" checked={props.pick.has(i)} onChange={() => props.pick.toggle([i])}
+        <input /* lint-allow: a diff line picker */ type="checkbox" class="git-diff-pick" checked={props.pick.has(i)} onChange={() => props.pick.toggle([i])}
           aria-label={props.pick.label} />
         <LineCells line={line} index={i} />
       </label>
@@ -150,7 +150,7 @@ function PickableLines(props: { lines: DiffLine[]; pick: LinesPick }) {
     if (!block?.length) return <div class={`git-diff-line ${line.kind}`}><span /><LineCells line={line} index={i} /></div>;
     return (
       <div class="git-diff-line hunk">
-        <input type="checkbox" class="git-diff-pick" checked={block.every((n) => props.pick.has(n))} onChange={() => props.pick.toggle(block)}
+        <input /* lint-allow: a diff line picker */ type="checkbox" class="git-diff-pick" checked={block.every((n) => props.pick.has(n))} onChange={() => props.pick.toggle(block)}
           title="Every change in this block" aria-label={`${props.pick.label}: every change in this block`} />
         <LineCells line={line} index={i} />
       </div>

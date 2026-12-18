@@ -1,4 +1,5 @@
 import { For, Index, Show } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
 import { setProps, variantsOf } from "./actions";
@@ -115,14 +116,8 @@ export default function PrototypePanel(props: { editor: Editor; onPlay: (frame: 
                           <Select<OverlayPlace> label="Overlay position" value={it().overlay} options={options(overlayLabels)}
                             onChange={(overlay) => edit({ overlay }, "Change overlay position")} />
                         </div>
-                        <label class="design-check">
-                          <input type="checkbox" checked={it().closeOutside} onChange={(e) => edit({ closeOutside: e.currentTarget.checked }, "Close on click outside")} />
-                          Close when clicking outside
-                        </label>
-                        <label class="design-check">
-                          <input type="checkbox" checked={it().backdrop} onChange={(e) => edit({ backdrop: e.currentTarget.checked }, "Overlay backdrop")} />
-                          Darken behind
-                        </label>
+                        <Checkbox class="design-check" checked={it().closeOutside} onChange={(on) => edit({ closeOutside: on }, "Close on click outside")} label="Close when clicking outside" />
+                        <Checkbox class="design-check" checked={it().backdrop} onChange={(on) => edit({ backdrop: on }, "Overlay backdrop")} label="Darken behind" />
                       </Show>
                       <Show when={animated()}>
                         <div class="design-grid">

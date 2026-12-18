@@ -1,6 +1,8 @@
 // The message box under chats and private conversations: rich text, emoji, files (picked, pasted or dropped on the
 // view through `ref`), each copied in with progress and a cancel button before the message is sent.
-import { For, Show, createSignal, type JSX } from "solid-js";
+import Notice from "../ui/Notice";
+import { showToast } from "../core/notices";
+import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
 import { userMessage } from "../api/client";
 import { uploadAndPost, type Upload } from "../core/files";
 import { formatBytes } from "../core/time";
@@ -14,6 +16,7 @@ import { EmojiGrid } from "../ui/Reactions";
 import { ProgressBar } from "../ui/UploadList";
 import { requestEdit } from "./editing";
 import { ScheduleButton, ScheduledList } from "./Scheduling";
+import { quoteRequest } from "./replying";
 
 // Unsent text per place, for this session.
 const drafts = new Map<string, string>();
@@ -52,6 +55,9 @@ export default function MessageComposer(props: {
   const [emojiOpen, setEmojiOpen] = createSignal(false);
   let editor!: EditorApi;
   let picker!: HTMLInputElement;
+  createEffect(on(quoteRequest, (request) => {
+    if (request?.place === props.place) editor.insertEmbed(request.url, request.kind, request.text);
+  }, { defer: true }));
   props.ref?.({ addFiles: (added) => !props.noFiles && setFiles([...files(), ...added]) });
 
   const send = async (markdown: string) => {
@@ -87,11 +93,11 @@ export default function MessageComposer(props: {
   const sendLater = async (at: number) => {
     const markdown = editor.markdown();
     if (!markdown.trim()) {
-      setError("Write the message first.");
+      showToast("Write the message first.");
       return false;
     }
     if (files().length) {
-      setError("Scheduled messages can't carry files. Remove them, or send it now.");
+      showToast("Scheduled messages can't carry files. Remove them, or send it now.");
       return false;
     }
     try {
@@ -130,7 +136,7 @@ export default function MessageComposer(props: {
       <Show when={props.schedule}>{(schedule) => (
         <ScheduleButton disabled={busy()} note={schedule().note} onPick={sendLater} />
       )}</Show>
-      <button type="button" class="icon-button accent" title="Send (Enter)" aria-label="Send" disabled={busy()}
+      <button type="button" class="icon-button accent mw-send" title="Send (Enter)" aria-label="Send" disabled={busy()}
         onClick={() => void send(editor.markdown())}>
         <Icon name="send" />
       </button>
@@ -189,13 +195,14 @@ export default function MessageComposer(props: {
             requestEdit(props.place, id);
           }}
           onInput={(md) => {
+            setError("");
             drafts.set(props.place, md);
             props.onInput?.(md);
           }}
           onPasteFiles={(pasted) => !props.noFiles && setFiles([...files(), ...pasted])} />
       </Show>
       {props.below}
-      <Show when={error()}><p class="warning chat-composer-error">{error()}</p></Show>
+      <Notice message={error()} onDismiss={() => setError("")} />
     </div>
   );
 }

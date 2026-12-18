@@ -42,7 +42,7 @@
 .mw-dialog-header h2 {
   flex: 1;
   margin: 0;
-  font-size: 1.1em;
+  font-size: var(--mw-text-large);
   font-weight: 500;
 }
 

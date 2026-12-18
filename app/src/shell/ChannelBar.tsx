@@ -159,7 +159,7 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
         </div>
       </header>
       <div class="channel-tools">
-        <SearchBox class="channel-search" workspaceId={props.workspace.id} value={query()} onInput={setQuery}
+        <SearchBox class="channel-search" icon="filter" workspaceId={props.workspace.id} value={query()} onInput={setQuery}
           operators={[]} placeholder="Filter channels..." label="Filter channels">
           <button class="search-toggle" aria-expanded={quickSwitcherOpen()} title="Search everything (Ctrl+K)" aria-label="Search everything"
             onClick={toggleQuickSwitcher}>
@@ -739,7 +739,7 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
         </Match>
         <Match when={narrow()}>
           <div class="add-channel-step mw-fade-in">
-            <button type="button" class="channel-type-option add-channel-chosen mw-box active" title="Change channel type"
+            <button type="button" class="mw-choice channel-type-option add-channel-chosen mw-box active" title="Change channel type"
               aria-label={`Channel type: ${channelType(type()).label}. Change channel type`} onClick={() => setTypeChosen(false)}>
               <ChannelTypeLabel type={channelType(type())} />
               <Icon name="rename" />
@@ -778,7 +778,7 @@ function ChannelTypeList(props: { value: string; onChoose: (id: string) => void 
     <div class="channel-type-list mw-scroll-fade" role="radiogroup" aria-label="Channel type">
       <For each={channelTypes()}>
         {(t) => (
-          <button type="button" class="channel-type-option mw-box" classList={{ active: props.value === t.id }} role="radio" aria-checked={props.value === t.id}
+          <button type="button" class="mw-choice channel-type-option mw-box" classList={{ active: props.value === t.id }} role="radio" aria-checked={props.value === t.id}
             onClick={() => props.onChoose(t.id)}>
             <ChannelTypeLabel type={t} />
           </button>

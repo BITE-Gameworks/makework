@@ -42,7 +42,7 @@ export default function ExportPanel(props: {
           {(row) => (
             <li style={{ "--depth": row.depth }}>
               <label>
-                <input type="checkbox" checked={selected().has(row.page.id)} onChange={() => toggle(row.page.id)}
+                <input /* lint-allow: half-ticked for a partly picked page */ type="checkbox" checked={selected().has(row.page.id)} onChange={() => toggle(row.page.id)}
                   ref={(el) => createEffect(() => (el.indeterminate = partly(row.page.id)))} />
                 <Icon name="docs-page" size={14} />
                 <span>{row.page.title}</span>

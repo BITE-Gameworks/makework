@@ -2,6 +2,7 @@
 // current branch, or stash them (put aside) and restore them later. Changes can also be discarded, whole files or the
 // changes ticked in a file's diff, and undo brings them back (decision 0033). The safety checks are in
 // electron/gitOps.js (`commit`, `stashPush`, `stashRestore`, `discardFiles`, `applyPatch`); this shows what they say.
+import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { userMessage } from "../../../api/client";
@@ -237,17 +238,13 @@ export default function Changes(props: {
       <div class="git-changes-columns">
         <section class="git-changes-list mw-box mw-scroll-fade" aria-label="Changed files">
           <header class="git-changes-head">
-            <label class="git-check">
-              <input type="checkbox" checked={allTicked()} disabled={!committable().length}
-                onChange={(e) => setTicked(new Set(e.currentTarget.checked ? committable().map((f) => f.path) : []))} />
-              {files().length} changed
-            </label>
+            <Checkbox class="git-check" checked={allTicked()} disabled={!committable().length} onChange={(on) => setTicked(new Set(on ? committable().map((f) => f.path) : []))} label={`${files().length} changed`} />
             <button class="mw-button mw-box" onClick={() => void refetch()} disabled={state.loading}>Refresh</button>
           </header>
           <For each={files()} fallback={<p class="view-note">{state.loading ? "Looking for changes..." : "No changes. Everything is committed."}</p>}>
             {(f) => (
               <div class="git-change" classList={{ shown: shown() === f.path }}>
-                <input type="checkbox" checked={ticked().has(f.path)} disabled={f.kind === "conflicted"} onChange={() => toggle(f.path)}
+                <input /* lint-allow: a list row with its own name button */ type="checkbox" checked={ticked().has(f.path)} disabled={f.kind === "conflicted"} onChange={() => toggle(f.path)}
                   aria-label={`Include ${f.path}`} />
                 <button class="git-change-name" onClick={() => setShown(shown() === f.path ? null : f.path)} title={f.path}>
                   <span class={`git-status git-status-${f.kind === "untracked" ? "added" : f.kind === "conflicted" ? "deleted" : f.kind}`}>{kindLabel[f.kind]}</span>
@@ -316,7 +313,7 @@ export default function Changes(props: {
             <Icon name="delete" /> {chosen().length ? `Discard ${plural(chosen().length, "file")}` : "Discard all changes"}
           </button>
           <Show when={!chosen().length}>
-            <label class="git-check"><input type="checkbox" checked={includeNew()} onChange={(e) => setIncludeNew(e.currentTarget.checked)} /> Include new files</label>
+            <Checkbox class="git-check" checked={includeNew()} onChange={(on) => setIncludeNew(on)} label="Include new files" />
           </Show>
           <span class="hint">Only ticked files go in. Nothing is pushed until you push.</span>
         </div>

@@ -403,7 +403,7 @@ export default function DocsView(props: { context: ChannelContext }) {
                       setDrop(null);
                       if (d && dragged !== null) move(d, dragged);
                     }}>
-                    <button class="docs-toggle" classList={{ empty: !has(), expanded: !collapsed().has(p().id) }} tabIndex={-1}
+                    <button class="mw-tree-toggle docs-toggle" classList={{ empty: !has(), expanded: !collapsed().has(p().id) }} tabIndex={-1}
                       aria-label={collapsed().has(p().id) ? "Expand" : "Collapse"}
                       onClick={(e) => {
                         e.stopPropagation();

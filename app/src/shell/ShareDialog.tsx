@@ -63,13 +63,11 @@ function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<ty
   return (
     <div class="quick-switcher-list" role="presentation" onKeyDown={onKeyDown}>
       <p class="quick-switcher-hint muted hint">Sending the {what[props.item.kind]} "{title()}"</p>
-      <SearchBox workspaceId={props.workspaceId} operators={[]} value={query()} onInput={setQuery} focusOnShow={!narrow()} placeholder="Find a channel..." label="Find a channel">
-        <Icon name="search" />
-      </SearchBox>
+      <SearchBox workspaceId={props.workspaceId} operators={[]} value={query()} onInput={setQuery} focusOnShow={!narrow()} placeholder="Find a channel..." label="Find a channel" />
       <div ref={list} class="quick-switcher-rows mw-scroll-fade" role="listbox" aria-label="Channels">
         <For each={channels()}>
           {(channel, i) => (
-            <button class="quick-switcher-row" classList={{ active: active() === i() }} role="option" aria-selected={active() === i()} data-row={i()}
+            <button class="mw-list-row quick-switcher-row" classList={{ active: active() === i() }} role="option" aria-selected={active() === i()} data-row={i()}
               disabled={sending()} onMouseMove={() => setActive(i())} onClick={() => void send(channel)}>
               <Icon name={channelType(channel.type).icon} />
               <span class="quick-switcher-title">{channelLabel(props.workspaceId, channel)}</span>

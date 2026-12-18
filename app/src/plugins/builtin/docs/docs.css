@@ -109,15 +109,8 @@
 }
 
 .docs-toggle {
-  display: grid;
-  place-items: center;
   width: 16px;
   height: 16px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--mw-text-disabled);
-  cursor: pointer;
 }
 
 .docs-toggle .mw-icon {
@@ -207,7 +200,7 @@
   background: none;
   color: var(--mw-text);
   font: inherit;
-  font-size: 1.15em;
+  font-size: var(--mw-text-large);
   font-weight: 500;
   outline: none;
 }
@@ -223,7 +216,7 @@
 .docs-meta {
   overflow: hidden;
   color: var(--mw-text-disabled);
-  font-size: 0.85em;
+  font-size: var(--mw-text-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -335,7 +328,7 @@
   width: 2px;
   margin-left: -1px;
   background: var(--who);
-  transition: transform 80ms linear;
+  transition: transform 80ms linear; /* lint-allow: follows live input */
 }
 
 .docs-caret-name {
@@ -346,6 +339,6 @@
   border-radius: var(--mw-radius);
   background: var(--who);
   color: var(--mw-darker);
-  font-size: 0.7em;
+  font-size: var(--mw-text-small);
   white-space: nowrap;
 }

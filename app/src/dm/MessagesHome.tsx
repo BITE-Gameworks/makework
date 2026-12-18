@@ -1,5 +1,8 @@
 // Private messages in the shell: a button at the top of the workspace bar, the conversations in the channel bar and
 // the open conversation in the main view (dm/messages.ts does the work).
+import MessageQuote from "../messaging/MessageQuote";
+import { privateQuotePrefix, withoutQuotes, type QuoteKind } from "../messaging/quotes";
+import { replyTo } from "../messaging/replying";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { account } from "../core/account";
 import { contentRef, contentUrl } from "../core/content";
@@ -18,7 +21,7 @@ import DayDivider from "../messaging/DayDivider";
 import { continuesFrom, startsNewDay } from "../messaging/grouping";
 import { playSound } from "../theme/sounds";
 import { DropHint, createFileDrop } from "../ui/FileDrop";
-import { encodeEmoji } from "../markdown/emoji";
+import { decodeEmoji, encodeEmoji } from "../markdown/emoji";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import StatusDot from "../ui/StatusDot";
@@ -102,7 +105,7 @@ export function ConversationList() {
         <Show when={error()}><p class="warning dm-note">{error()}</p></Show>
       </Show>
       <Show when={messagesBlocked()}>{(why) => <p class="warning dm-note">{why()}</p>}</Show>
-      <button class="dm-row dm-friends-row mw-box" classList={{ active: showingMessages() && !current()?.peer }}
+      <button class="mw-choice dm-row dm-friends-row mw-box" classList={{ active: showingMessages() && !current()?.peer }}
         aria-current={showingMessages() && !current()?.peer ? "page" : undefined}
         onClick={() => {
           closeOverlays();
@@ -115,7 +118,7 @@ export function ConversationList() {
           {(count) => <span class="mention-badge mw-box mw-fade-in" title={`${count()} friend requests`}>{count()}</span>}
         </Show>
       </button>
-      <button class="dm-row dm-friends-row mw-box" classList={{ active: showingMessages() && current()?.peer === notesPeer }}
+      <button class="mw-choice dm-row dm-friends-row mw-box" classList={{ active: showingMessages() && current()?.peer === notesPeer }}
         aria-current={showingMessages() && current()?.peer === notesPeer ? "page" : undefined}
         onClick={() => {
           closeOverlays();
@@ -149,7 +152,7 @@ function ConversationRow(props: { conversation: Conversation }) {
     ...personMenu(c()),
   ]);
   return (
-    <button class="dm-row mw-box" classList={{ active: active(), unread: c().unread > 0 }} aria-current={active() ? "page" : undefined}
+    <button class="mw-choice dm-row mw-box" classList={{ active: active(), unread: c().unread > 0 }} aria-current={active() ? "page" : undefined}
       onContextMenu={menu}
       onAuxClick={(e) => e.button === 1 && openInNewTab(place())}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
@@ -350,9 +353,30 @@ function ConversationView(props: { conversation: Conversation }) {
   );
 }
 
+// Private messages quoted in others: a link to the message within its conversation, read from this device.
+const dmQuoteUrl = (id: string) => privateQuotePrefix + encodeURIComponent(id);
+
+function DmQuote(props: { conversation: Conversation; id: string; kind: QuoteKind }) {
+  const quoted = () => messagesWith(props.conversation.id)?.find((x) => x.id === props.id && !x.deleted);
+  const show = () => document.querySelector(`.chat-message[data-message-id="${CSS.escape(props.id)}"]`)
+    ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  return (
+    <MessageQuote kind={props.kind} missing={!quoted()} body={quoted()?.text}
+      author={quoted() ? (quoted()!.mine ? account()?.displayName : props.conversation.displayName) : undefined} onOpen={show} />
+  );
+}
+
 function MessageCard(props: { conversation: Conversation; message: DmMessage; continued: boolean }) {
   const m = () => props.message;
   const author = () => (m().mine ? account()! : props.conversation);
+  const place = () => `dm:${props.conversation.id}`;
+  const canReply = () => !m().deleted && m().status !== "failed";
+  const reply = () => replyTo(place(), {
+    url: dmQuoteUrl(m().id), author: author().displayName, excerpt: snippetOf(withoutQuotes(m().text)),
+  });
+  const embeds = (url: string, label: string) => url.startsWith(privateQuotePrefix)
+    ? <DmQuote conversation={props.conversation} id={decodeURIComponent(url.slice(privateQuotePrefix.length))} kind={label === "Forwarded" ? "Forwarded" : "Reply"} />
+    : null;
   const [error, setError] = createSignal("");
   const run = showingFailure(setError);
   // Reactions count people: you are 1, they are 2.
@@ -364,7 +388,9 @@ function MessageCard(props: { conversation: Conversation; message: DmMessage; co
       editedAt={m().editedAt ? new Date(m().editedAt!).toISOString() : null} body={m().text} deleted={m().deleted}
       workspaceId="" canEdit={m().mine && m().status !== "failed"} canDelete={m().mine && m().status !== "failed"}
       onEdit={(markdown) => editMessage(m(), encodeEmoji(markdown.trim()))} onDelete={() => deleteMessage(m())}
-      run={run} error={error()} continued={props.continued} classList={{ "dm-failed": m().status === "failed" }}
+      run={run} error={error()} continued={props.continued} classList={{ "dm-failed": m().status === "failed" }} embeds={embeds}
+      menuStart={canReply() ? [{ label: "Reply", icon: "reply", action: reply }] : []}
+      actionsExtra={<Show when={canReply()}><button class="icon-button" title="Reply" aria-label="Reply" onClick={reply}><Icon name="reply" /></button></Show>}
       headerExtra={<Show when={m().mine}><Status message={m()} /></Show>}
       reactions={{
         list: reactions(), me: 1, nameOf: (id) => (id === 2 ? props.conversation.displayName : account()?.displayName ?? ""),
@@ -394,7 +420,7 @@ function Status(props: { message: DmMessage }) {
     }>
       <span class="dm-retry">
         {props.message.error ?? "Not sent."}{" "}
-        <button class="auth-link" onClick={() => void retry(props.message)}>Try again</button>
+        <button class="mw-link-button auth-link" onClick={() => void retry(props.message)}>Try again</button>
       </span>
     </Show>
   );
@@ -468,3 +494,8 @@ function Composer(props: { conversation: Conversation; ref: (api: ComposerApi) =
         ? `You blocked @${props.conversation.username}. Unblock them to send messages.` : null)} />
   );
 }
+
+const snippetOf = (text: string, length = 80) => {
+  const plain = decodeEmoji(text).replace(/\s+/g, " ").trim();
+  return plain.length > length ? `${plain.slice(0, length - 1)}...` : plain || "(no text)";
+};

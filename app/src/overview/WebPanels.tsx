@@ -122,7 +122,7 @@ export function SubjectPanel(props: {
             <InfoSection title="Connected to">
               <ShortList each={props.links}>
                 {(link) => (
-                  <button type="button" class="overview-item mw-box" title="Show the links" onClick={() => props.onEdge(link.edge)}>
+                  <button type="button" class="mw-list-row overview-item mw-box" title="Show the links" onClick={() => props.onEdge(link.edge)}>
                     <Icon name={link.other.icon} size={16} />
                     <span class="overview-item-title">{link.other.name}</span>
                     <span class="overview-item-detail">{link.why}</span>
@@ -177,7 +177,7 @@ function Group(props: { group: ChannelOverview["content"][number]; icon: string;
     <InfoSection title={props.group.title}>
       <ShortList each={props.group.items}>
         {(item) => (
-          <button type="button" class="overview-item mw-box" title={item.title} onClick={() => props.onOpen(item.target)}>
+          <button type="button" class="mw-list-row overview-item mw-box" title={item.title} onClick={() => props.onOpen(item.target)}>
             <Icon name={item.icon ?? props.icon} size={16} />
             <span class="overview-item-title">{item.title}</span>
             <Show when={item.detail}><span class="overview-item-detail">{item.detail}</span></Show>
@@ -195,7 +195,7 @@ function Members(props: { workspaceId: string; members: OverviewMember[]; contri
     <Show when={props.members.length > 0} fallback={<p class="hint">Nobody is recorded as taking part.</p>}>
       <ShortList each={props.members}>
         {(m) => (
-          <button type="button" class="overview-item overview-member mw-box" disabled={!("userId" in m)} onClick={(e) => menu(e, m)} onContextMenu={(e) => menu(e, m)}>
+          <button type="button" class="mw-list-row overview-item overview-member mw-box" disabled={!("userId" in m)} onClick={(e) => menu(e, m)} onContextMenu={(e) => menu(e, m)}>
             <MemberFace workspaceId={props.workspaceId} member={m} size={24} />
             <span class="overview-item-title">{memberName(props.workspaceId, m)}</span>
             <Show when={props.contribution}>
@@ -261,13 +261,13 @@ function LinkRow(props: { link: WebLink; from?: Subject; to?: Subject; onOpen: (
   const name = () => (props.link.target ? target()?.title ?? "..." : props.to?.name);
   return (
     <div class="overview-link">
-      <button type="button" class="overview-item mw-box" title="Open where it is" onClick={() => props.onOpen(props.link.from, props.link.in?.target)}>
+      <button type="button" class="mw-list-row overview-item mw-box" title="Open where it is" onClick={() => props.onOpen(props.link.from, props.link.in?.target)}>
         <Icon name={props.link.in?.icon ?? props.from?.icon ?? "link"} size={16} />
         <span class="overview-item-title">{props.link.in?.title ?? props.from?.name}</span>
         <Show when={props.link.in?.detail}><span class="overview-item-detail">{props.link.in!.detail}</span></Show>
       </button>
       <Show when={!props.link.relation}>
-        <button type="button" class="overview-item overview-link-target mw-box" title="Open what it links to" onClick={() => props.onOpen(props.link.to, props.link.target)}>
+        <button type="button" class="mw-list-row overview-item overview-link-target mw-box" title="Open what it links to" onClick={() => props.onOpen(props.link.to, props.link.target)}>
           <Icon name="link" size={14} />
           <span class="overview-item-title">{name()}</span>
         </button>

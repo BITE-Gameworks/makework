@@ -41,7 +41,7 @@ describe("time", () => {
   });
 });
 
-const task = (id: number, over: Partial<TaskRow> = {}): TaskRow => ({ id, channelId: 1, columnId: 1, title: `t${id}`, createdAt: "2026-01-01T00:00:00Z", doneAt: null, assignees: [], ...over });
+const task = (id: number, over: Partial<TaskRow> = {}): TaskRow => ({ id, channelId: 1, columnId: 1, title: `t${id}`, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", doneAt: null, assignees: [], ...over });
 
 describe("taskbot", () => {
   it("announces after ten finished tasks since the last announcement", () => {
@@ -52,7 +52,8 @@ describe("taskbot", () => {
   });
   it("finds old tasks and respects the reminder gap", () => {
     const now = Date.parse("2026-02-01T00:00:00Z");
-    const tasks = [task(1), task(2, { createdAt: "2026-01-30T00:00:00Z" }), task(3, { doneAt: "2026-01-02T00:00:00Z" })];
+    // Task 2 is old but was just changed.
+    const tasks = [task(1), task(2, { updatedAt: "2026-01-30T00:00:00Z" }), task(3, { doneAt: "2026-01-02T00:00:00Z" })];
     const stale = staleTasks(tasks, now, 14);
     expect(stale.map((t) => t.id)).toEqual([1]);
     expect(dueReminders(stale, new Map([[1, now - 86_400_000]]), now, 7)).toEqual([]);

@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import { createProgressive } from "../../../ui/progressive";
 import Select from "../../../ui/Select";
@@ -26,7 +27,7 @@ export function AtlasSection(props: { editor: Editor }) {
   const target = () => (selected().length > 1 && atlases().length === 1 ? atlases()[0] : undefined);
   const others = () => selected().filter((n) => n.id !== target()?.id).map((n) => n.id);
   return (
-    <Section title="Atlas" actions={
+    <Section collapsible title="Atlas" actions={
       <Show when={atlases().length === 0}>
         <button class="icon-button" title="Pack into a new atlas" aria-label="Pack into a new atlas" onClick={() => void makeAtlas(ed)}>
           <Icon name="add" />
@@ -74,11 +75,7 @@ function AtlasSettings(props: { editor: Editor; atlas: DesignNode }) {
         <NumberField label="Pad" title="Padding around each layer" min={0} step={1} decimals={0} value={settings().padding}
           onCommit={(padding) => edit({ padding: Math.round(padding) }, "Atlas padding")} />
       </div>
-      <label class="design-check">
-        <input type="checkbox" checked={settings().powerOfTwo}
-          onChange={(e) => edit({ powerOfTwo: e.currentTarget.checked }, e.currentTarget.checked ? "Power of two atlas" : "Atlas of any size")} />
-        Power of two size
-      </label>
+      <Checkbox class="design-check" checked={settings().powerOfTwo} onChange={(on) => edit({ powerOfTwo: on }, on ? "Power of two atlas" : "Atlas of any size")} label="Power of two size" />
       <Show when={layout()}>
         {(l) => <p class="design-note">{l().width} x {l().height} px, {layers(l().sprites.length)}</p>}
       </Show>
@@ -107,7 +104,7 @@ export function AnimationSection(props: { editor: Editor }) {
   return (
     <Show when={one()}>
       {(n) => (
-        <Section title="Animation" actions={
+        <Section collapsible title="Animation" actions={
           <Show when={animation()} fallback={
             <button class="icon-button" title="Play as frames" aria-label="Play as frames"
               onClick={() => setAnimation(ed, n().id, newAnimation(), `Animate ${n().name}`)}>

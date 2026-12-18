@@ -93,7 +93,7 @@ export default function Docs(props: { folder: string }) {
       <section class="git-files-list mw-box" aria-label="Documents">
         <div class="git-files-tools">
           <Select label="Branch" value={shownRev()} onChange={setRev}
-            options={(branches()?.branches ?? []).map((b) => ({ value: b.name, label: b.name, icon: "channel-git" }))} />
+            options={(branches()?.branches ?? []).map((b) => ({ value: b.name, label: b.name, icon: "git-branch" }))} />
         </div>
         <Show when={!files.error} fallback={<p class="view-error">{userMessage(files.error)}</p>}>
           <ul class="git-file-names git-docs-tree mw-scroll-fade" role="tree">
@@ -101,7 +101,7 @@ export default function Docs(props: { folder: string }) {
               {(row) => (
                 <li style={{ "--depth": row.depth }} role="treeitem">
                   <Show when={row.kind === "folder"} fallback={
-                    <button class="git-file-name" classList={{ active: chosen() === row.path }} onClick={() => setChosen(row.path)} title={row.path}>
+                    <button class="mw-list-row git-file-name" classList={{ active: chosen() === row.path }} onClick={() => setChosen(row.path)} title={row.path}>
                       <Icon name="file" size={14} />{row.name}
                     </button>
                   }>

@@ -8,7 +8,7 @@ const set = createRequire(import.meta.url)("@iconify-json/game-icons/icons.json"
 
 const map = {
   "channel-chat": "talk", "channel-voice": "hunting-horn", "channel-git": "tree-branch", "channel-files": "open-chest",
-  "channel-tasks": "checklist", "channel-design": "quill-ink", "channel-docs": "open-book", "docs-page": "scroll-unfurled",
+  "channel-tasks": "checklist", "channel-design": "pencil-ruler", "channel-docs": "open-book", "docs-page": "scroll-unfurled",
   "docs-preview": "eyeball", "docs-edit": "quill", "channel-stats": "histogram", "channel-table": "stone-tablet",
   "channel-sound": "lyre", "channel-paint": "paint-brush", "channel-bookmarks": "bookmark", "channel-objects": "cubes",
   metrics: "chart", "channel-artboard": "wood-frame", "channel-browser": "world", "channel-other": "scroll-unfurled", settings: "cog", search: "magnifying-glass",
@@ -19,7 +19,7 @@ const map = {
   activity: "sound-waves", attach: "paper-clip", download: "save-arrow", upload: "cloud-upload",
   reply: "return-arrow", check: "check-mark", folder: "open-folder", storage: "locked-chest", refresh: "cycle",
   delete: "trash-can", rename: "quill", rotate: "clockwise-rotation", assignee: "person", link: "linked-rings", globe: "world",
-  "design-detach": "breaking-chain", comment: "chat-bubble", messages: "conversation", tag: "price-tag", poll: "histogram",
+  "design-detach": "breaking-chain", comment: "chat-bubble", messages: "conversation", tag: "price-tag", poll: "pie-chart",
   undo: "anticlockwise-rotation", redo: "clockwise-rotation", history: "hourglass", play: "play-button",
   "design-move": "arrow-cursor", "design-hand": "hand", "design-rect": "square", "design-ellipse": "circle",
   "design-frame": "wood-frame", "design-effects": "sparkles", "design-palette": "palette", "design-opacity": "droplets",

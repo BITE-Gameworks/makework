@@ -1,4 +1,5 @@
 // Color adjustments of the layer in use, tried live on the picture until applied.
+import SearchField from "../../../ui/SearchField";
 import { readJson, removeKey, writeJson } from "../../../core/storage";
 import StackList from "../../../ui/StackList";
 import { stackedEffect, type EffectStep } from "./effectStack";
@@ -186,16 +187,14 @@ export function EffectsSection(props: {
     ctx.beginPath();
     ctx.arc(32, 11, 7, 0, Math.PI * 2);
     ctx.fill();
-    if (effect.parameters?.some((p) => p.type === "layer" || p.type === "palette")) {
-      canvas.hidden = true;
-      return;
-    }
+    // Effects that need a layer or palette keep the plain sample.
+    if (effect.parameters?.some((p) => p.type === "layer" || p.type === "palette")) return;
     const image = ctx.getImageData(0, 0, 48, 24);
     try {
       effect.apply(image, 0.5, Object.fromEntries((effect.parameters ?? []).map((p) => [p.key, p.default])));
       ctx.putImageData(image, 0, 0);
     } catch {
-      canvas.hidden = true;
+      // The plain sample stays.
     }
   };
   const effectKey = (e: ImageEffect) => JSON.stringify([e.category, e.label]);
@@ -236,13 +235,13 @@ export function EffectsSection(props: {
           <Select label="Category" value={category()} disabled={busy()}
             options={[{ value: "All", label: "All effects" }, ...categories().map((label) => ({ label, value: label }))]}
             onChange={setCategory} />
-          <input type="search" aria-label="Search effects" placeholder="Search effects" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} />
-          <div>
-            <Show when={!search() && recent().length}><small>Recently used</small></Show>
+          <SearchField label="Search effects" placeholder="Search effects" value={search()} onInput={setSearch} />
+          <Show when={!search() && recent().length}><span class="paint-hint">Recently used</span></Show>
+          <div class="paint-effect-picks">
             <For each={search() ? visible().slice(0, 6) : recent().flatMap((key) => visible().filter((e) => effectKey(e) === key))}>
-              {(effect) => <button class="mw-button mw-box" disabled={busy() || props.disabled} title={effect.category} onClick={() => choose(effect)}><canvas width="48" height="24" aria-hidden="true" ref={(canvas) => sample(canvas, effect)} />{effect.label}</button>}
+              {(effect) => <button class="mw-button mw-box paint-effect-pick" disabled={busy() || props.disabled} title={effect.category} onClick={() => choose(effect)}><canvas width="48" height="24" aria-hidden="true" ref={(canvas) => sample(canvas, effect)} />{effect.label}</button>}
             </For>
-            <Show when={!visible().length}>No matching effects</Show>
+            <Show when={!visible().length}><span class="paint-hint">No matching effects</span></Show>
           </div>
           <Select label="Effect" placeholder="Add effect" value={-1}
             disabled={busy() || props.disabled} options={visible().map(({ label }, value) => ({ label, value }))}

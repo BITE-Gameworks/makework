@@ -5,6 +5,7 @@ import { memberListVisible } from "../core/members";
 import { suggestions, lastToken, type SearchOperator } from "../core/searchQuery";
 import { workspaces } from "../core/workspaces";
 import { focusWhenShown } from "./focus";
+import { Icon } from "../theme/icons";
 
 export default function SearchBox(props: {
   workspaceId: string;
@@ -17,7 +18,9 @@ export default function SearchBox(props: {
   channels?: string[];
   // Takes the keyboard when it appears (focusWhenShown).
   focusOnShow?: boolean;
-  // Beside the field, inside the box (an icon or a toggle).
+  // Before the field; "search" by default.
+  icon?: string;
+  // After the field, inside the box (a toggle).
   children?: JSX.Element;
   class?: string;
 }) {
@@ -44,7 +47,8 @@ export default function SearchBox(props: {
     else if (e.key === "Escape") props.onInput("");
   };
   return (
-    <div class={`search-box mw-box ${props.class ?? ""}`}>
+    <div class={`search-box mw-search mw-box ${props.class ?? ""}`}>
+      <Icon name={props.icon ?? "search"} size={16} />
       <input ref={(el) => { input = el; if (props.focusOnShow) focusWhenShown(el); }} placeholder={props.placeholder} value={props.value} aria-label={props.label}
         autocomplete="off" role="combobox" aria-expanded={options().length > 0} aria-controls={listId} aria-autocomplete="list"
         onInput={(e) => { setActive(0); props.onInput(e.currentTarget.value); }} onKeyDown={onKeyDown}

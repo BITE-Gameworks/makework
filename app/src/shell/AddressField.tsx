@@ -45,7 +45,7 @@ export default function AddressField(props: {
     <div class="user-server-field">
       <p class="hint">
         {props.label} <strong>{hostOf(props.current())}</strong>{" "}
-        <button type="button" class="auth-link" aria-expanded={editing()} onClick={open}>{editing() ? "Cancel" : "Change"}</button>
+        <button type="button" class="mw-link-button auth-link" aria-expanded={editing()} onClick={open}>{editing() ? "Cancel" : "Change"}</button>
       </p>
       <Collapse open={editing()}>
         <form class="user-server-form" onSubmit={(e) => {

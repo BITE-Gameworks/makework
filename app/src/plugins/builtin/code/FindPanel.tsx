@@ -76,7 +76,7 @@ export default function FindPanel(props: {
     <Show when={busy()}><Skeleton kind="line" /></Show>
     <div class="code-find-results mw-scroll-fade">
       <For each={hits()}>{(hit) =>
-        <button class="code-find-hit" onClick={() => props.onOpen(hit)}>
+        <button class="mw-list-row code-find-hit" onClick={() => props.onOpen(hit)}>
           <span class="code-find-file"><Icon name="code-file" size={12} /> {props.pathOf(hit.file)}:{hit.line}</span>
           <span class="code-find-line">{hit.before}<mark>{hit.match}</mark>{hit.after}</span>
         </button>}</For>

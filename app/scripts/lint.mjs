@@ -41,6 +41,44 @@ const rules = [
     message: "Colors come from the theme: use a var(--mw-...) color (a mask's #000 is fine).",
   },
   {
+    rule: "font-size", files: /\.css$/, pattern: /font-size:/,
+    unless: /font-size:\s*(var\(--mw-(text-[a-z]+|font-size)\)|var\(--shape-font-size\)|1em|inherit)\s*(!important)?\s*;/,
+    message: "Text sizes come from the scale in theme/base.css: var(--mw-text-small), -base, -large or -title. " +
+      "Only display text (big numbers, emoji) goes larger, with a lint-allow saying so.",
+  },
+  {
+    rule: "radius", files: /\.css$/, pattern: /border-radius:[^;]*\d(px|em|rem)/, unless: /var\(--mw-radius|999px|\b0px\b/,
+    message: "Corners come from the theme: var(--mw-radius) (or mw-box), 50% or 999px for round ones.",
+  },
+  {
+    rule: "font-weight", files: /\.css$/, pattern: /font-weight:/, unless: /font-weight:\s*(400|500|600|700|inherit)\b/,
+    message: "Weights are 400, 500, 600 or 700, so text set apart looks set apart on purpose.",
+  },
+  {
+    rule: "font-family", files: /\.css$/, pattern: /font-family:/, unless: /font-family:\s*(var\(--mw-font|inherit)/,
+    message: "Fonts come from the theme: var(--mw-font-ui) or var(--mw-font-mono).",
+  },
+  {
+    rule: "timing", files: /\.css$/, pattern: /transition:[^;]*\b\d+(\.\d+)?m?s\b/, unless: /\b0s\b/,
+    message: "Transitions use var(--mw-duration) or var(--mw-quick), which the theme and reduced motion set.",
+  },
+  {
+    rule: "rgb-color", files: /\.css$/, pattern: /\b(rgba?|hsla?)\((?!from )/,
+    message: "Colors come from the theme: use a var(--mw-...) color, mixed with color-mix() if needed.",
+  },
+  {
+    rule: "search-field", files: /\.tsx$/, pattern: /type="search"/, skip: /(^|\/)src\/ui\/(SearchField|SearchBox|Select)\.tsx$/,
+    message: "A search or filter box is ui/SearchField (ui/SearchBox with suggestions).",
+  },
+  {
+    rule: "checkbox", files: /\.tsx$/, pattern: /type="checkbox"/, skip: /(^|\/)src\/ui\/Checkbox\.tsx$/,
+    message: "A yes or no choice is ui/Checkbox (with label, or aria-label when a column or field names it).",
+  },
+  {
+    rule: "disclosure", files: /\.tsx$/, pattern: /["'][+−]["']\s*:\s*["'][+−-]["']/,
+    message: "Folding uses the expanded and collapsed icons (as design/fields Section), not + and - text.",
+  },
+  {
     rule: "is-packaged", files: /(^|\/)electron\/[^/]+\.(js|cjs)$/, pattern: /\bapp\.isPackaged\b/,
     skip: /(^|\/)electron\/installed\.js$/,
     message: "Electron counts the dev runs' renamed MakeWork-dev.exe as packaged: use `installed` (electron/installed.js).",

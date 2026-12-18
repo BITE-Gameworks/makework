@@ -22,7 +22,7 @@ import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
-import { setLauncherIcon } from "./launcherIcon.js";
+import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
@@ -710,7 +710,8 @@ ipcMain.on("window:focus", (event) => {
   if (win) showWindow(win);
 });
 // The page's icon in the theme's colors, with its mention badge drawn on, plus the macOS dock's own badge. Linux
-// taskbars take the launcher's icon, so it gets the badged icon too (KDE draws no count from setBadgeCount). Windows
+// taskbars take the launcher's icon, which they read only when the window opens, so it gets the icon without the
+// badge and the count goes to the taskbar as a launcher entry (launcherIcon.js), which updates at once. Windows
 // draws the taskbar button from our Start Menu shortcut (windowsShortcut.js), so the shortcut and the windows get the
 // icon without the badge (`extra.plain`) and the count goes over the button as an overlay (`extra.badge`): drawn in
 // as well, it would show twice while no shortcut exists yet.
@@ -724,8 +725,12 @@ ipcMain.on("window:set-icon", (event, dataUrl, count, extra) => {
   if (isPopoutWindow(windowOf(event))) return;
   const image = pngImage(dataUrl);
   if (!image) return;
-  setLauncherIcon(image.toPNG());
-  if (process.platform === "win32") {
+  if (process.platform === "linux") {
+    const plain = pngImage(extra?.plain) ?? image;
+    setLauncherIcon(plain.toPNG());
+    for (const win of BrowserWindow.getAllWindows()) win.setIcon?.(plain);
+    if (Number.isInteger(count) && count >= 0) setLauncherCount(count);
+  } else if (process.platform === "win32") {
     const plain = pngImage(extra?.plain) ?? image;
     const badge = pngImage(extra?.badge);
     for (const win of BrowserWindow.getAllWindows()) win.setIcon?.(plain);

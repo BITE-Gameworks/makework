@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createResource, createSignal } from "solid-js";
+import { Checkbox } from "../../../ui/Checkbox";
 import { createStore } from "solid-js/store";
 import { Icon } from "../../../theme/icons";
 import Select from "../../../ui/Select";
@@ -26,6 +27,7 @@ export function SourceEditor(props: Edit<Source> & { ctx: ChannelContext }) {
   const [s, set] = createStore({ ...props.draft });
   const [fileError, setFileError] = createSignal("");
   const channels = createMemo(() => props.ctx.datasets?.list() ?? []);
+  const [credentialNames] = createResource(() => props.ctx.credentials?.names().catch(() => []));
   const selected = () => channels().find((d) => d.channelId === s.channelId && d.key === s.key);
   const [channelData] = createResource(() => s.kind === "Channel" && selected(), async (choice) => {
     try { return { rows: await props.ctx.datasets!.read(choice.channelId, choice.key) }; }
@@ -80,9 +82,13 @@ export function SourceEditor(props: Edit<Source> & { ctx: ChannelContext }) {
           onInput={(e) => set("text", e.currentTarget.value)} /></label>
         <label>Authentication<Select label="Authentication" value={s.auth} options={options(["None", "Bearer", "X-API-Key"] as const)}
           onChange={(auth) => set("auth", auth)} /></label>
+        <Show when={s.auth !== "None" && props.ctx.credentials}>
+          <label>Credential<Select label="Credential" value={s.credential} onChange={(credential) => set("credential", credential)}
+            options={[{ value: "", label: "Ask when connecting" }, ...options(credentialNames() ?? [])]} /></label>
+        </Show>
         <label>Refresh every<Select label="Refresh interval" value={s.seconds} onChange={(v) => set("seconds", v)}
           options={[30, 60, 300, 900, 3600].map((value) => ({ value, label: value < 60 ? "30 seconds" : value / 60 + " min" }))} /></label>
-        <small>The address is shared. Enter credentials only when connecting after saving. They stay in memory on this device. The endpoint must allow browser requests and the selected header.</small>
+        <small>The address is shared. A workspace credential (Workspace settings &gt; Bots) connects members who hold it on their own; others see the last result they fetched. Without one, the token is asked for when connecting and stays in memory on this device. The endpoint must allow browser requests and the selected header.</small>
       </Show>
       <Show when={s.kind === "CSV" || s.kind === "JSON"}>
         <input hidden ref={file} type="file" accept=".csv,.json" onChange={(e) => {
@@ -176,7 +182,7 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
             onChange={(measure) => set({ measure, value: w.value || numbers()[0] || "" })} /></label>
         </Show>
         <Show when={w.measure === "Count" && w.group && w.view !== "Number" && w.view !== "Scatter"}>
-          <label class="db-check"><input type="checkbox" checked={w.showEmpty} onChange={(e) => set("showEmpty", e.currentTarget.checked)} />Show empty categories</label>
+          <Checkbox class="db-check" checked={w.showEmpty} onChange={(on) => set("showEmpty", on)} label="Show empty categories" />
         </Show>
         <Show when={w.measure === "Percentile"}>
           <label>Percentile<input class="mw-input mw-box" type="number" min="0" max="100" step="0.1" value={w.percentile}
@@ -203,7 +209,7 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
               onChange={(split) => set({ split, series: [] })} /></label>
           </Show>
           <Show when={w.view === "Stacked area"}>
-            <label class="db-check"><input type="checkbox" checked={w.normalize} onChange={(e) => set("normalize", e.currentTarget.checked)} />Show shares of 100%</label>
+            <Checkbox class="db-check" checked={w.normalize} onChange={(on) => set("normalize", on)} label="Show shares of 100%" />
           </Show>
         </Show>
         <Show when={w.view !== "Stacked area" || !w.normalize}>
