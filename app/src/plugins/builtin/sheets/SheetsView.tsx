@@ -971,7 +971,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <Notice message={error()} onDismiss={() => setError("")} />
       <Show when={sheet()?.mode === "calendar"} fallback={
         <Show when={sheet()} fallback={<Skeleton kind="grid" header={false} />}>
-        {(current) => <div class="mw-sheets-scroller" role="region" aria-label="Sheet cells" ref={(el) => { scroller = el; setScrollerElement(el); }} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}
+        {(current) => <div class="mw-sheets-scroller mw-box" role="region" aria-label="Sheet cells" ref={(el) => { scroller = el; setScrollerElement(el); }} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}
           onCopy={copy} onPaste={paste}>
           <div class="mw-sheets-grid-space" style={{
             width: `${rowHead + dimensions().colPositions[sizeCols()] + (current().cols != null && sizeCols() < gridLimitCols ? dimensions().cols.at(-1) ?? colWidth : 0)}px`,
@@ -979,7 +979,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
           }}>
             {/* The headers ride in sticky strips: positioned from scroll events, they lagged behind touch scrolling. */}
             <div class="mw-sheets-head-strip top">
-            <For each={shownCols()}>{(col) => <div class="mw-sheets-col-head" style={{
+            <For each={shownCols()}>{(col) => <div class="mw-sheets-col-head" classList={{ active: selected().col === col }} style={{
               left: `${rowHead + dimensions().colPositions[col]}px`,
               width: `${dimensions().cols[col]}px`,
             }}>
@@ -998,7 +998,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
             </Show>
             </div>
             <div class="mw-sheets-head-strip left">
-            <For each={shownRows()}>{(row) => <div class="mw-sheets-row-head" style={{
+            <For each={shownRows()}>{(row) => <div class="mw-sheets-row-head" classList={{ active: selected().row === row }} style={{
               top: `${colHead + dimensions().rowPositions[row]}px`,
               height: `${dimensions().rows[row]}px`,
             }}>
@@ -1040,7 +1040,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
               };
               return (
                 <div class="mw-sheets-cell" role="presentation" classList={{
-                  selected: selectedCell(), "in-range": inSelection(), locked: !!own(),
+                  alternate: row % 2 === 1, selected: selectedCell(), "in-range": inSelection(), locked: !!own(),
                   "remote-range": remoteSelection(row, col), conflict: cellConflicts().has(conflictKey(current().id, at)),
                 }}
                   title={cellConflicts().has(conflictKey(current().id, at)) ? "Recent simultaneous edit" : undefined}
@@ -1101,7 +1101,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
       }>
         <div class="mw-sheets-calendar-grid">
           <For each={calendarDays()}>{(day) =>
-            <section classList={{ outside: !day.currentMonth, picked: Math.floor(selected().row / day.itemsPerDay) === day.epochDay, today: monthKey(day.date) === monthKey(new Date()) && day.day === new Date().getUTCDate() }}
+            <section class="mw-box" classList={{ outside: !day.currentMonth, picked: Math.floor(selected().row / day.itemsPerDay) === day.epochDay, today: monthKey(day.date) === monthKey(new Date()) && day.day === new Date().getUTCDate() }}
               style={{ "grid-column": `${day.col + 1}`, "grid-row": `${day.week + 1}` }}>
               <strong title={day.date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}>
                 <span class="day-short">{day.date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", timeZone: "UTC" })}</span>
@@ -1225,19 +1225,19 @@ export default function SheetsView(props: { context: ChannelContext }) {
         <div class="mw-popover-anchor mw-sheets-size-control">
           <button type="button" class="mw-box" onClick={() => setSizeOpen((open) => !open)}>Size: {sizeLabel()}</button>
           <Popover open={sizeOpen() && !!sheet()} onClose={() => setSizeOpen(false)} label="Sheet size">
-            <div class="mw-sheets-popover-content">
+            <div class="mw-sheets-popover">
               <Show when={sheet()?.mode === "calendar"}>
-                <label>Cells per day<input ref={itemsPerDayInput} type="number" min="1" max="20"
+                <label>Cells per day<input class="mw-input mw-box" ref={itemsPerDayInput} type="number" min="1" max="20"
                   value={String(sheet()?.calendar.itemsPerDay ?? 4)} disabled={!canEditSheet()} /></label>
                 <small>Changing this remaps existing calendar items by date.</small>
-                <button type="button" class="mw-box" disabled={!canEditSheet()} onClick={saveItemsPerDay}>Apply calendar size</button>
+                <button type="button" class="mw-button primary mw-box" disabled={!canEditSheet()} onClick={saveItemsPerDay}>Apply calendar size</button>
               </Show>
               <Show when={sheet()?.mode !== "calendar"}>
                 <strong>Grid bounds: {gridBoundsLabel()}</strong>
                 <small>New sheets start at 1,000 rows × 26 columns. Blank values mean unlimited; the grid view caps at 100,000 × 1,000.</small>
-                <label>Grid rows<input ref={rowLimitInput} type="number" min="1" max={gridLimitRows} value={sheet()?.rows ?? ""} placeholder="Unlimited" disabled={!canEditSheet()} /></label>
-                <label>Grid columns<input ref={colLimitInput} type="number" min="1" max={gridLimitCols} value={sheet()?.cols ?? ""} placeholder="Unlimited" disabled={!canEditSheet()} /></label>
-                <button type="button" class="mw-box" disabled={!canEditSheet()} onClick={saveLimits}>Apply size limits</button>
+                <label>Grid rows<input class="mw-input mw-box" ref={rowLimitInput} type="number" min="1" max={gridLimitRows} value={sheet()?.rows ?? ""} placeholder="Unlimited" disabled={!canEditSheet()} /></label>
+                <label>Grid columns<input class="mw-input mw-box" ref={colLimitInput} type="number" min="1" max={gridLimitCols} value={sheet()?.cols ?? ""} placeholder="Unlimited" disabled={!canEditSheet()} /></label>
+                <button type="button" class="mw-button primary mw-box" disabled={!canEditSheet()} onClick={saveLimits}>Apply size limits</button>
               </Show>
             </div>
           </Popover>
