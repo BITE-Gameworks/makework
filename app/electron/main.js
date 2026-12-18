@@ -34,6 +34,7 @@ import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { createCodeTools } from "./codeTools.js";
+import { createHostTerminals } from "./hostTerminal.js";
 import { commandText, createCommandApproval } from "./commandApproval.js";
 import * as videoTools from "./videoTools.js";
 
@@ -1743,6 +1744,7 @@ const approvalFor = (event) => ({ require: (what, question) => commandApproval.r
 const codeTools = createCodeTools({
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
+  host: process.env.FLATPAK_ID ? createHostTerminals() : null,
 });
 ipcMain.handle("code:sync", (_event, workspaceId, channelId, entries) => codeTools.sync(workspaceId, channelId, entries));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
@@ -1788,6 +1790,7 @@ ipcMain.handle("term:start", async (event, options) => {
   return codeTools.startTerminal(event.sender, { ...options, folder });
 });
 ipcMain.handle("term:shells", () => codeTools.terminalShells());
+ipcMain.handle("term:sandboxed", () => codeTools.terminalsSandboxed());
 ipcMain.handle("term:available", async () => !!(await loadPty()));
 ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data));
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));

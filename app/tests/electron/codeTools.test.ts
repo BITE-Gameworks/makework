@@ -58,21 +58,53 @@ function fakePty() {
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-function tools() {
+// `host`: as inside Flatpak, the host's shells (null: the app may not run programs there) and its terminals.
+function tools(host: { shells: { login: string | null; shells: string[] } | null } | null = null) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "mw-code-"));
   dirs.push(dir);
   const pty = fakePty();
-  const code = createCodeTools({ baseDir: dir, serversDir: dir, findContent: () => null, spawn: () => null, loadPty: async () => pty.module });
-  return { code, pty };
+  const onHost: { program: string; args: string[]; cwd: string; env: Record<string, string> }[] = [];
+  const hostTerminals = host && {
+    shells: async () => host.shells,
+    terminal(options: { program: string; args: string[]; cwd: string; env: Record<string, string> }) {
+      onHost.push(options);
+      return pty.module.spawn(options.program, options.args);
+    },
+  };
+  const code = createCodeTools({ baseDir: dir, serversDir: dir, findContent: () => null, spawn: () => null, loadPty: async () => pty.module, host: hostTerminals });
+  return { code, pty, onHost };
 }
 
 const options = { workspaceId: "w1", channelId: 5, title: "Terminal", cols: 80, rows: 24 };
 
-it("offers installed shells for workspace consoles", () => {
+it("offers installed shells for workspace consoles", async () => {
   const { code } = tools();
-  const shells = code.terminalShells();
+  const shells = await code.terminalShells();
   expect(shells).toContain(process.platform === "win32" ? "cmd" : "sh");
   expect(new Set(shells).size).toBe(shells.length);
+  expect(await code.terminalsSandboxed()).toBe(false);
+});
+
+describe("terminals inside Flatpak", () => {
+  it("run on the host, with its shells and its user's login shell by default", async () => {
+    const { code, pty, onHost } = tools({ shells: { login: "/usr/bin/fish", shells: ["bash", "fish"] } });
+    expect(await code.terminalShells()).toEqual(["bash", "fish"]);
+    await code.startTerminal(page(), options);
+    await code.startTerminal(page(), { ...options, shell: "bash", command: "make" });
+    expect(onHost.map((t) => [t.program, ...t.args])).toEqual([["/usr/bin/fish"], ["bash", "-c", "make"]]);
+    // The host keeps its own environment: only the terminal's variables go along.
+    expect(onHost[0].env).toEqual({ TERM: "xterm-256color", COLORTERM: "truecolor" });
+    expect(pty.spawned).toHaveLength(2);
+    expect(await code.terminalsSandboxed()).toBe(false);
+  });
+
+  it("stay in the sandbox when the app may not run programs on the host", async () => {
+    const { code, pty, onHost } = tools({ shells: null });
+    await code.startTerminal(page(), options);
+    expect(onHost).toHaveLength(0);
+    expect(pty.spawned).toHaveLength(1);
+    expect(await code.terminalsSandboxed()).toBe(true);
+  });
 });
 
 describe("terminals that move between windows", () => {

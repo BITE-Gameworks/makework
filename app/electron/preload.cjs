@@ -363,6 +363,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       };
     },
     terminalShells: () => ipcRenderer.invoke("term:shells"),
+    terminalsSandboxed: () => ipcRenderer.invoke("term:sandboxed"),
     terminalsAvailable: () => ipcRenderer.invoke("term:available"),
     startTerminal: (options) => ipcRenderer.invoke("term:start", options),
     writeTerminal: (id, data) => ipcRenderer.send("term:write", id, data),

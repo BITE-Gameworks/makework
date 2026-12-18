@@ -431,6 +431,8 @@ export interface DesktopBridge {
     stopServer(id: number): void;
     onServer(handler: (id: number, event: { text?: string; exit?: number | null; errors?: string }) => void): () => void;
     terminalShells(): Promise<string[]>;
+    // Inside Flatpak without the permission to run programs on the computer: terminals run in its sandbox.
+    terminalsSandboxed(): Promise<boolean>;
     terminalsAvailable(): Promise<boolean>;
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
     startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; cols: number; rows: number }): Promise<number>;
