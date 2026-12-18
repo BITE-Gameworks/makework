@@ -1,7 +1,7 @@
 {
   "id": "makework.dashboard",
   "name": "Dashboard",
-  "version": "2",
+  "version": "3",
   "author": "MakeWork",
   "description": "Arrange charts, metrics and data from channels, snapshots and live feeds.",
   "data": {
@@ -9,11 +9,25 @@
     "tables": {
       "makework_dashboard_sources": {
         "channel": true,
-        "columns": { "uid": "text", "config": "json" }
+        "columns": {
+          "uid": "text",
+          "config": "json"
+        }
       },
       "makework_dashboard_widgets": {
         "channel": true,
-        "columns": { "config": "json", "position": "real" }
+        "columns": {
+          "config": "json",
+          "position": "real"
+        }
+      },
+      "makework_dashboard_readings": {
+        "channel": true,
+        "columns": {
+          "uid": "text",
+          "data": "json",
+          "updated": "real"
+        }
       }
     }
   }

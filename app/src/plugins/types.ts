@@ -251,6 +251,13 @@ export interface ChannelContext {
   // The plugin's own settings (ClientPlugin.settings) on this device, reactive; the declared default when unset.
   setting(key: string): unknown;
   secret(key: string): Promise<string | null>;
+  // Workspace credentials by name (Workspace settings > Bots), for members who hold them. Plugins not by MakeWork
+  // ask the member first. Optional: older apps have none, so packages check for it.
+  credentials?: {
+    names(): Promise<string[]>;
+    // Null when there is no such credential, this member doesn't hold it, or they said no.
+    secret(name: string): Promise<string | null>;
+  };
   // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
   // Optional: older apps have none, so packages check for it.
   ai?: ChannelAi;

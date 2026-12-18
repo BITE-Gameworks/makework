@@ -6,12 +6,15 @@ export function Connection(props: {
   connected: boolean;
   connect: (secret: string) => void;
   disconnect: () => void;
+  lastUpdated?: Date;
 }) {
   const [secret, setSecret] = createSignal("");
   return <div class="db-connection">
     <small>{props.source.text} · every {props.source.seconds}s</small>
     <Show when={!props.connected} fallback={<button class="mw-button mw-box" onClick={props.disconnect}>Disconnect</button>}>
-      <small>Connect only to an address you trust. Your device will request it while this view is open.</small>
+      <Show when={props.lastUpdated} fallback={
+        <small>Connect only to an address you trust. Your device will request it while this view is open.</small>
+      }>{(updated) => <small>Showing the last result from {updated().toLocaleString()}. Connect to update it.</small>}</Show>
       <div class="db-actions">
         <Show when={props.source.auth !== "None"}>
           <input class="mw-input mw-box" type="password" autocomplete="off" aria-label={props.source.auth + " credential"}

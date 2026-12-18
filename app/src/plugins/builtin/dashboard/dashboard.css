@@ -66,7 +66,24 @@
   transition: border-color var(--mw-duration) var(--mw-ease);
 }
 .db-tile.target { outline: var(--mw-border-width) solid var(--mw-accent); }
-.db-tile .db-grip { cursor: grab; }
+.db-tile .db-grip { cursor: grab; touch-action: none; }
+.db-tile.arranging { position: relative; }
+.db-tile.dragging { opacity: .6; transition: opacity var(--mw-duration) var(--mw-ease); }
+.db-resize { position: absolute; z-index: 1; touch-action: none; }
+.db-resize.right { top: 0; right: 0; bottom: 0; width: calc(var(--mw-margin) / 2); cursor: ew-resize; }
+.db-resize.bottom { left: 0; right: 0; bottom: 0; height: calc(var(--mw-margin) / 2); cursor: ns-resize; }
+.db-resize.corner { right: 0; bottom: 0; width: var(--mw-margin); height: var(--mw-margin); cursor: nwse-resize; }
+.db-tile.arranging::after {
+  content: "";
+  position: absolute;
+  right: .3em;
+  bottom: .3em;
+  width: .6em;
+  height: .6em;
+  border-right: var(--mw-border-width) solid var(--mw-text-muted);
+  border-bottom: var(--mw-border-width) solid var(--mw-text-muted);
+  pointer-events: none;
+}
 .db-tile .db-grip[hidden] { display: none; }
 .db-grid.focused { display: flex; }
 .db-grid.focused .db-tile:not(.large) { display: none; }

@@ -151,7 +151,7 @@ export function viewersFor(name: string, mimeType: string): ViewerMatch[] {
 
 // The plugin that contributes a channel type, disabled ones too: a disabled plugin's channels show a banner with
 // its name, and none installed means the workspace offers its package (see ChannelHost).
-export function pluginOfType(type: string): { plugin: ClientPlugin; origin: PluginRecord["origin"] } | undefined {
+export function pluginOfType(type: string): PluginRecord | undefined {
   const ordered = [...records()].reverse();
   return ordered.find((r) => r.plugin.channelViews?.[type])
     ?? ordered.find((r) => r.plugin.manifest.contributes?.channelTypes?.some((t) => t.id === type));
@@ -320,6 +320,9 @@ export async function loadInstalledPlugins(): Promise<void> {
 
 // Whether a workspace keeps this plugin's data as a declared plugin, with its package: installed plugins with data,
 // and built-ins that come with a package.
+// Built into this app, or a newer copy of a built-in signed by MakeWork.
+export const isByMakeWork = (record: PluginRecord) => record.origin === "built-in" || !!record.updatesBuiltIn;
+
 export function sharesWithWorkspace(record: PluginRecord): boolean {
   return !!record.plugin.manifest.data && (record.origin === "installed" || builtInPackages.has(record.plugin.manifest.id));
 }

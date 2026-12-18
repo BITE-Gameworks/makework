@@ -8,6 +8,8 @@ import PluginIcon from "./PluginIcon";
 import PluginSettingsForm from "./PluginSettingsForm";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
+import { credentialGrants, revokeCredentialGrant, revokeCredentialGrants } from "../core/pluginCredentials";
+import { knownWorkspaceName } from "../core/workspaces";
 import "./PluginSettings.css";
 
 export default function PluginSettings() {
@@ -101,12 +103,25 @@ function PluginSection(props: {
                         if (file && props.onUpdate) void props.onUpdate(m.id, file).catch((error) => props.onError?.(file, error));
                       }} />
                     </Show>
-                    <button class="mw-button mw-box" onClick={() => uninstallPlugin(m.id)}>Remove</button>
+                    <button class="mw-button mw-box" onClick={() => { revokeCredentialGrants(m.id); uninstallPlugin(m.id); }}>Remove</button>
                   </Show>
                   <Show when={record.plugin.settings?.length}>
                     <Disclosure class="plugin-settings-toggle" open={settingsOpen()} onToggle={() => setSettingsOpen(!settingsOpen())}>Settings</Disclosure>
                   </Show>
                 </div>
+                <Show when={credentialGrants(m.id).length}>
+                  <div class="plugin-card-settings">
+                    <p class="muted">Allowed to use these workspace credentials on this device:</p>
+                    <ul class="plugin-grants">
+                      <For each={credentialGrants(m.id)}>{(grant) =>
+                        <li>
+                          <span>{grant.credentialName} <span class="muted">in {knownWorkspaceName(grant.workspaceId) ?? "a workspace"}</span></span>
+                          <button class="mw-button mw-box" onClick={() => revokeCredentialGrant(grant)}>Revoke</button>
+                        </li>
+                      }</For>
+                    </ul>
+                  </div>
+                </Show>
                 <Show when={record.plugin.settings?.length}>
                   <div class="plugin-card-settings">
                     <Collapse open={settingsOpen()}>

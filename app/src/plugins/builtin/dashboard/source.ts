@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
 import type { ChannelContext, DatasetCategories } from "../../types";
 import { feedUrl, records, selectPath, snapshot, type Source } from "./model";
 
@@ -9,9 +9,37 @@ export interface Reading {
   rows: ReturnType<typeof records>;
   updated: Date;
 }
+const connectedStore = "makework-dashboard-connected";
+function connectedKeys(): string[] {
+  try {
+    const keys: unknown = JSON.parse(localStorage.getItem(connectedStore) || "[]");
+    return Array.isArray(keys) ? keys.filter((k) => typeof k === "string") : [];
+  } catch { return []; }
+}
+
+// Live feeds without a credential this device connected to before connect again on their own.
+export const wasConnected = (key: string) => connectedKeys().includes(key);
+export function rememberConnected(key: string, connected: boolean) {
+  const keys = connectedKeys().filter((k) => k !== key);
+  if (connected) keys.push(key);
+  try { localStorage.setItem(connectedStore, JSON.stringify(keys)); } catch { /* storage full or blocked */ }
+}
+
+// The last result of a live feed, kept in the workspace for members who can't fetch it themselves.
+export interface SharedReading { raw: unknown; updated: Date }
+
+function sharedReading(kept: SharedReading | undefined, s: Source): Reading | undefined {
+  if (!kept) return;
+  try {
+    const selected = selectPath(kept.raw, s.path);
+    return { raw: selected, rows: records(selected), updated: kept.updated };
+  } catch { return; }
+}
+
 export const reason = (error: unknown) => error instanceof Error ? error.message : "Could not load data.";
 
-export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, source: Accessor<Source>, allowed: (url: string) => boolean | string) {
+export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, source: Accessor<Source>, allowed: (url: string) => boolean | string,
+  shared?: { last: Accessor<SharedReading | undefined>; keep: (raw: unknown, updated: Date) => void }) {
   const [data, setData] = createSignal<Reading>();
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -19,13 +47,15 @@ export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, 
   const refresh = () => reload((v) => v + 1);
   createEffect(() => {
     version();
-    setData(undefined);
-    setError("");
-    setBusy(false);
-    if (!ctx.active()) return;
     const s = { ...source() };
     const credential = s.kind === "Live JSON" ? allowed(s.text) : false;
-    if (s.kind === "Live JSON" && (!credential || (s.auth !== "None" && typeof credential !== "string"))) return;
+    const fetching = s.kind !== "Live JSON" || !!credential && (s.auth === "None" || typeof credential === "string");
+    // Until this device fetches, the shared result shows and follows its updates.
+    const last = s.kind !== "Live JSON" ? undefined : fetching ? untrack(() => shared?.last()) : shared?.last();
+    setData(sharedReading(last, s));
+    setError("");
+    setBusy(false);
+    if (!ctx.active() || !fetching) return;
     const datasets = ctx.datasets;
     if (s.kind === "Channel" && !datasets?.list().some((d) => d.channelId === s.channelId && d.key === s.key)) {
       setError("Source channel unavailable. Check your access or edit the source.");
@@ -57,7 +87,9 @@ export function createReading(ctx: Pick<ChannelContext, "active" | "datasets">, 
         } else raw = snapshot(s);
         if (disposed || id !== request) return;
         const selected = selectPath(raw, s.path);
-        setData({ raw: selected, categories, rows: records(selected), updated: new Date() });
+        const updated = new Date();
+        setData({ raw: selected, categories, rows: records(selected), updated });
+        if (s.kind === "Live JSON") shared?.keep(raw, updated);
         setError("");
       } catch (e) {
         if (!disposed && id === request) setError(reason(e));

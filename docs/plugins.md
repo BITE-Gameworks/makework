@@ -278,6 +278,9 @@ export default {
   (system keychain on desktop). `when` hides a setting that doesn't apply, `desktop: true` shows it only in the app.
   What a whole workspace shares goes in `workspaceSettings`, a component drawn in Workspace settings > Plugins, which
   syncs its own values.
+- Workspace credentials (Workspace settings > Bots) are read by name with `context.credentials.secret(name)`, for
+  members who hold them. A plugin not by MakeWork (neither built in nor signed by MakeWork) asks the member first, once
+  per credential on that device (`core/pluginCredentials.ts`); Settings > Plugins lists what was allowed, with Revoke.
 
   ```js
   settings: [
@@ -495,11 +498,16 @@ or CSV snapshot, or enter an HTTPS JSON endpoint. For nested JSON, set the
 path to a collection such as `results.items`. CSV uses the first row as headings.
 Snapshots are shared with dashboard readers. An external feed must permit browser
 requests. Its URL is shared, so leave credentials out. Connect in Sources to start
-refreshing it locally. For authentication, choose Bearer or X-API-Key, then
-supply the token when connecting. It stays in memory in that view, outside
-shared settings. A change of address or authentication method requires a new
-connection. The endpoint must allow the selected request header. Disconnect to
-forget the token. Hiding the view pauses requests.
+refreshing it locally; a feed without authentication connects again on its own
+on that device until Disconnect. For authentication, choose Bearer or X-API-Key,
+then pick a workspace credential (Workspace settings > Bots): members who hold it
+connect on their own. Without one, the token is asked for when connecting and
+stays in memory in that view, outside shared settings. A change of address or
+authentication method requires a new connection. The endpoint must allow the
+selected request header. Hiding the view pauses requests. The last result a
+member fetched (up to 200 KB, at most every 10 minutes) is kept in the channel,
+so members who can't fetch the feed see it too. Undo and redo cover moving,
+resizing, adding, editing and removing widgets and sources.
 
 Sheets contributes grid rows with the first row as headings, calculated values, sheet name and row
 number. Filter by Sheet to work with one grid. Objects contributes one row per object with its type,

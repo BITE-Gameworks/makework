@@ -12,10 +12,11 @@ import { account } from "../core/account";
 import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../core/ui";
 import GenericView from "./GenericView";
 import {
-  channelViewFor, comparePluginVersions, installPlugin, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
+  channelViewFor, comparePluginVersions, installPlugin, isByMakeWork, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
   imageEffects, updatePlugin,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
+import { credentialNames, pluginCredential } from "../core/pluginCredentials";
 import { updateWorkspacePluginFromDevice } from "./workspace";
 import { can } from "../core/roles";
 import SandboxFrame from "./SandboxFrame";
@@ -239,6 +240,15 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     asset: (path) => pluginAsset(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", path),
     setting: (key) => pluginSetting(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
     secret: (key) => pluginSecret(pluginOfType(props.channel.type)?.plugin.manifest.id ?? "", key),
+    credentials: {
+      names: () => credentialNames(props.workspaceId),
+      secret: async (name) => {
+        const record = pluginOfType(props.channel.type);
+        if (!record) return null;
+        const { id, name: pluginName } = record.plugin.manifest;
+        return pluginCredential(props.workspaceId, { id, name: pluginName, byMakeWork: isByMakeWork(record) }, name);
+      },
+    },
     ai: channelAi(props.workspaceId),
     };
   };

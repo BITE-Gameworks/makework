@@ -911,3 +911,12 @@ submodule's folder as it is, so nothing in it can be lost. The app now runs them
 other way, updating each submodule to the recorded commit on every pull or switch, could move a submodule off commits
 of its own that are on no branch, and checking that first would mean refusing in exactly the case this fixes. A
 submodule stays where it is until someone commits its new commit in the repository or moves it in the submodule.
+
+## 0090 Plugins use workspace credentials, asking the member for plugins not by MakeWork
+
+The dashboard needed tokens for live feeds that every member doesn't have to type. Workspace credentials already keep
+secrets sealed to their holders, so plugin views read them by name through `ChannelContext.credentials` rather than a
+store of their own. A credential's secret can be sent anywhere by the code that reads it, so only MakeWork's own
+plugins (built in, or signed by MakeWork) get it without asking; any other plugin asks the member once per credential
+and device. Members who don't hold a credential see the last result a holder fetched, kept in the channel, rather than
+results that stay on each device.
