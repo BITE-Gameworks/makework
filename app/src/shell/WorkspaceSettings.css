@@ -966,15 +966,10 @@
 .bot-permission { display: flex; align-items: center; gap: calc(var(--mw-margin) / 2); }
 .bot-channels { display: flex; flex-direction: column; max-height: 160px; overflow-y: auto; gap: calc(var(--mw-margin) / 4); }
 
-.bot-credentials {
-  margin-bottom: var(--mw-margin);
-}
-
-.bot-credentials-body {
+.credentials {
   display: flex;
   flex-direction: column;
   gap: calc(var(--mw-margin) / 2);
-  padding: calc(var(--mw-margin) / 2) 0 0 var(--mw-margin);
 }
 
 /* A saved credential's name, then its buttons at the right; the new one's fields share the row. */

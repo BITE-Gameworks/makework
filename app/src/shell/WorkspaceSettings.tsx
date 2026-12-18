@@ -71,7 +71,8 @@ export const workspaceSettingsSections = [
   { id: "emoji", label: "Emoji", keywords: "custom" },
   { id: "members", label: "Members", keywords: "kick ban people" },
   { id: "plugins", label: "Plugins", keywords: "" },
-  { id: "bots", label: "Bots", keywords: "credentials agents" },
+  { id: "credentials", label: "Credentials", keywords: "secrets keys tokens passwords" },
+  { id: "bots", label: "Bots", keywords: "agents" },
   { id: "invite", label: "Invite", keywords: "invites code link guest" },
   { id: "nodes", label: "Nodes", keywords: "storage copies" },
   { id: "ai", label: "AI", keywords: "language models llm servers roles" },
@@ -94,6 +95,7 @@ export function WorkspaceSettingsContent(props: { workspaceId: string; section: 
           <Match when={props.section === "channels"}><div class="mw-fade-in"><Channels workspaceId={id} /></div></Match>
           <Match when={props.section === "emoji"}><div class="mw-fade-in"><EmojiSettings workspaceId={id} /></div></Match>
           <Match when={props.section === "plugins"}><div class="mw-fade-in"><WorkspacePlugins workspaceId={id} /></div></Match>
+          <Match when={props.section === "credentials"}><div class="mw-fade-in"><Credentials workspaceId={id} /></div></Match>
           <Match when={props.section === "bots"}><div class="mw-fade-in"><Bots workspaceId={id} /></div></Match>
           <Match when={props.section === "members"}><div class="mw-fade-in"><Members workspaceId={id} /></div></Match>
           <Match when={props.section === "invite"}><div class="mw-fade-in"><Invite workspaceId={id} /></div></Match>
@@ -291,7 +293,6 @@ function Bots(props: { workspaceId: string }) {
           <button class="mw-button mw-box" onClick={() => openSettings("plugins")}>Open Plugin settings</button>
         </p>
       </Show>
-      <Show when={can(props.workspaceId, "store_credentials")}><Credentials workspaceId={props.workspaceId} /></Show>
       <div class="bot-layout">
         <aside class="bot-sidebar">
           <Show when={can(props.workspaceId, "manage_bots") && offeredBotTypes().length}>
@@ -358,18 +359,17 @@ function Credentials(props: { workspaceId: string }) {
   const [error, setError] = createSignal("");
   const [removing, setRemoving] = createSignal<Row | null>(null);
   const [replacing, setReplacing] = createSignal<number | null>(null);
-  const [open, setOpen] = createSignal(false);
   onCleanup(workspaceApi(props.workspaceId).plugin("bots").onEvent((event) => { if (event.table === "bots_credentials") void refetch(); }));
   const run = async (action: () => Promise<void>) => {
     setError("");
     try { await action(); void refetch(); } catch (e) { setError(detailedMessage(e)); }
   };
   return (
-    <div class="bot-credentials">
-      <Disclosure open={open()} onToggle={() => setOpen(!open())}>Credentials{list()?.length ? ` (${list()!.length})` : ""}</Disclosure>
-      <Collapse open={open()}>
-      <div class="bot-credentials-body">
-      <span class="hint">Secrets for bots, such as a model server's key. Only members who store credentials can read them.</span>
+    <section class="settings-section credentials">
+      <h2>Credentials</h2>
+      <p class="hint">Secrets for bots and plugins, such as a model server's key or a dashboard feed's token, used by name.
+        Only members who store credentials can read them.</p>
+      <Show when={can(props.workspaceId, "store_credentials")} fallback={<p class="hint">Your role can't store credentials.</p>}>
       <For each={list() ?? []}>{(row) =>
         <div class="bot-credential">
           <span>{String(row.name)}</span>
@@ -390,12 +390,11 @@ function Credentials(props: { workspaceId: string }) {
           onClick={() => void run(async () => { await storeCredential(props.workspaceId, name().trim(), secret()); setName(""); setSecret(""); })}>Save credential</button>
       </div>
       <Show when={error()}><p class="warning">{error()}</p></Show>
-      <ConfirmPrompt open={removing() !== null} question={`Remove the credential '${String(removing()?.name ?? "")}'? Bots using it stop being able to sign in.`} confirmLabel="Remove"
+      <ConfirmPrompt open={removing() !== null} question={`Remove the credential '${String(removing()?.name ?? "")}'? Bots and plugins using it stop being able to sign in.`} confirmLabel="Remove"
         onCancel={() => setRemoving(null)}
         onConfirm={() => { const row = removing(); setRemoving(null); if (row) void run(() => removeCredential(props.workspaceId, Number(row.id))); }} />
-      </div>
-      </Collapse>
-    </div>
+      </Show>
+    </section>
   );
 }
 

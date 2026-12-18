@@ -290,7 +290,7 @@ export default {
   (system keychain on desktop). `when` hides a setting that doesn't apply, `desktop: true` shows it only in the app.
   What a whole workspace shares goes in `workspaceSettings`, a component drawn in Workspace settings > Plugins, which
   syncs its own values.
-- Workspace credentials (Workspace settings > Bots) are read by name with `context.credentials.secret(name)`, for
+- Workspace credentials (Workspace settings > Credentials) are read by name with `context.credentials.secret(name)`, for
   members who hold them. A plugin not by MakeWork (neither built in nor signed by MakeWork) asks the member first, once
   per credential on that device (`core/pluginCredentials.ts`); Settings > Plugins lists what was allowed, with Revoke.
 
