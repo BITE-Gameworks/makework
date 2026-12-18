@@ -2,113 +2,113 @@
   {
     "metric": "startupMs",
     "label": "Start until the page is ready",
-    "value": 1121,
-    "previous": 1115,
-    "previousLabel": "68f1d37",
-    "change": 0.5
+    "value": 1409,
+    "previous": 1121,
+    "previousLabel": "5f63d84",
+    "change": 25.7
   },
   {
     "metric": "channelSwitchMs",
     "label": "Opening a channel, average",
-    "value": 89,
-    "previous": 90,
-    "previousLabel": "68f1d37",
-    "change": -1.1
+    "value": 94,
+    "previous": 89,
+    "previousLabel": "5f63d84",
+    "change": 5.6
   },
   {
     "metric": "ramStartMB",
     "label": "RAM at the start screen",
-    "value": 366,
-    "previous": 356,
-    "previousLabel": "68f1d37",
-    "change": 2.8
+    "value": 370,
+    "previous": 366,
+    "previousLabel": "5f63d84",
+    "change": 1.1
   },
   {
     "metric": "ramWorkspaceMB",
     "label": "RAM with the workspace's channels kept",
-    "value": 608,
-    "previous": 613,
-    "previousLabel": "68f1d37",
-    "change": -0.8
+    "value": 681,
+    "previous": 608,
+    "previousLabel": "5f63d84",
+    "change": 12
   },
   {
     "metric": "ramHiddenMB",
     "label": "RAM hidden in the tray",
-    "value": 556,
-    "previous": 551,
-    "previousLabel": "68f1d37",
-    "change": 0.9
+    "value": 623,
+    "previous": 556,
+    "previousLabel": "5f63d84",
+    "change": 12.1
   },
   {
     "metric": "mainMB",
     "label": "RAM of the main process",
-    "value": 131,
-    "previous": 122,
-    "previousLabel": "68f1d37",
-    "change": 7.4
+    "value": 157,
+    "previous": 131,
+    "previousLabel": "5f63d84",
+    "change": 19.8
   },
   {
     "metric": "rendererMB",
     "label": "RAM of the app page's processes",
-    "value": 265,
-    "previous": 282,
-    "previousLabel": "68f1d37",
-    "change": -6
+    "value": 282,
+    "previous": 265,
+    "previousLabel": "5f63d84",
+    "change": 6.4
   },
   {
     "metric": "gpuProcessMB",
     "label": "RAM of the graphics process",
-    "value": 159,
-    "previous": 158,
-    "previousLabel": "68f1d37",
-    "change": 0.6
+    "value": 174,
+    "previous": 159,
+    "previousLabel": "5f63d84",
+    "change": 9.4
   },
   {
     "metric": "vramMB",
     "label": "VRAM while shown",
-    "value": 499,
-    "previous": 624,
-    "previousLabel": "68f1d37",
-    "change": -20
+    "value": 403,
+    "previous": 499,
+    "previousLabel": "5f63d84",
+    "change": -19.2
   },
   {
     "metric": "cpuVisiblePct",
     "label": "CPU while shown and idle",
-    "value": 1.7,
-    "previous": 13.4,
-    "previousLabel": "68f1d37",
-    "change": -87.3
+    "value": 1.9,
+    "previous": 1.7,
+    "previousLabel": "5f63d84",
+    "change": 11.8
   },
   {
     "metric": "cpuHiddenPct",
     "label": "CPU hidden in the tray",
-    "value": 0.6,
+    "value": 0.5,
     "previous": 0.6,
-    "previousLabel": "68f1d37",
-    "change": 0
+    "previousLabel": "5f63d84",
+    "change": -16.7
   },
   {
     "metric": "heapMB",
     "label": "JavaScript heap after the channel rounds",
-    "value": 19.9,
-    "previous": 21.1,
-    "previousLabel": "68f1d37",
-    "change": -5.7
+    "value": 20.4,
+    "previous": 19.9,
+    "previousLabel": "5f63d84",
+    "change": 2.5
   },
   {
     "metric": "heapGrowthKBPerRound",
     "label": "JavaScript heap growth per channel round",
-    "value": 195,
-    "previous": 858,
-    "previousLabel": "68f1d37",
-    "change": -77.3
+    "value": 103,
+    "previous": 195,
+    "previousLabel": "5f63d84",
+    "change": -47.2
   },
   {
     "metric": "detachedViews",
     "label": "Channel views left in memory after the rounds",
     "value": 0,
     "previous": 0,
-    "previousLabel": "68f1d37",
+    "previousLabel": "5f63d84",
     "change": null
   }
 ]
