@@ -252,7 +252,8 @@ export interface DesktopBridge {
     // (electron/gitOps.js prepareSubmodules). Talks to their remotes.
     prepareSubmodules(folder: string): Promise<{ origin: string; submodules: GitPreparedSubmodule[] }>;
     // Reading and the app's safe writes (electron/gitOps.js): never forced, checked before acting.
-    status(folder: string): Promise<GitRepoState & { files: GitChange[] }>;
+    // `blocking`: the changes that stop a pull, merge, branch switch or revert until they're committed or stashed.
+    status(folder: string): Promise<GitRepoState & { files: GitChange[]; blocking: string[] }>;
     workingDiff(folder: string, file: string): Promise<GitPatch>;
     show(folder: string, sha: string): Promise<GitPatch>;
     files(folder: string, rev: string): Promise<string[]>;
@@ -575,8 +576,9 @@ export interface GitChange {
   origPath?: string;
   kind: "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted";
   staged: boolean;
-  // A submodule: the commit it is at changed (or its own files did), not a file.
-  submodule?: true;
+  // A submodule (a commit, not a file): `commit` when it is at another commit than the one recorded, `changes` when its
+  // own files have changes, `untracked` when it has new files.
+  submodule?: { commit: boolean; changes: boolean; untracked: boolean };
 }
 export interface GitSubmodule {
   // Its name in .gitmodules.
@@ -690,7 +692,7 @@ export type GitDiscardResult = { ok: true; patch: Uint8Array; files: string[] } 
 export type GitStashResult =
   | { ok: true; sha?: string; files: string[] }
   | { ok: false; reason: "nothing" }
-  | { ok: false; reason: "uncommitted" | "untracked"; files: string[] }
+  | { ok: false; reason: "uncommitted" | "untracked" | "submodules"; files: string[] }
   | { ok: false; reason: "conflicts"; sha: string; files: string[]; message: string };
 export type GitStashResolvedResult =
   | { ok: true; files: string[]; resolved: number }

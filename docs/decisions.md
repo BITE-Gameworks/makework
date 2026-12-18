@@ -899,3 +899,15 @@ version the same way. The user server already reports its own version to the app
 releases use that. App releases stay the GitHub "latest" release, which installed apps and the
 homepage read. A node must still be released when the app changes what older code refuses (a
 raised log version or a new policy rule), and `npm run release_parts` shows what changed.
+
+## 0089 Submodule folders never stop work in their repository
+
+A submodule at another commit than the one its repository records (after committing in it, or after a pull that
+records a newer one) or with changes inside counted as an uncommitted change of the repository around it. Pulls,
+merges, switches and reverts then asked to commit or stash first, though git's stash never holds submodules and the
+submodule itself could have nothing to commit. Git itself lets those go ahead without recursing, and leaves the
+submodule's folder as it is, so nothing in it can be lost. The app now runs them that way even when the user's
+`submodule.recurse` asks otherwise, and only a staged submodule commit stops them, as git's merge refuses one. The
+other way, updating each submodule to the recorded commit on every pull or switch, could move a submodule off commits
+of its own that are on no branch, and checking that first would mean refusing in exactly the case this fixes. A
+submodule stays where it is until someone commits its new commit in the repository or moves it in the submodule.

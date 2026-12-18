@@ -35,6 +35,11 @@ paths.
   with git's plain checkout so a repository's own `update` command never runs) and puts each one that is on no branch
   on its branch, made at its commit or switched to only when it is at that commit, so no file changes. Opening a
   channel and importing do it; the background watch only reads.
+- Work in a repository never touches its submodules' folders: switching branches and reverting pass
+  `--no-recurse-submodules`, merges don't recurse, and fetch and push pass `--recurse-submodules=no`, whatever the
+  user's `submodule.recurse` (decision 0089). So a submodule that is at another commit than the one recorded, or has
+  changes inside, doesn't stop a pull, merge, switch or revert (`blockingPaths`, also `git:status`'s `blocking`); only
+  a staged submodule commit does. A stash can't hold a submodule, so stashing leaves them out.
 - A channel without a working copy here, or whose folder is gone, gets the copies of its repository already on this
   computer (decision 0057): `git:local-copies` looks at the folders in `git-folders.json` and the plain folders directly
   in `~/MakeWork/Repositories`, and returns each repository's top folder with its origin; the page matches the origin.

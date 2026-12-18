@@ -10,6 +10,8 @@
 //   fast-forwards to it, so the working copy is never left half merged;
 // - branches are deleted only with `branch -d` (git refuses unmerged work), never the current or default one,
 //   never on the remote; switching needs a clean working tree;
+// - a submodule's folder is never touched by work in the repository around it (nothing recurses into it, whatever the
+//   user's submodule.recurse), so changes inside a submodule, or it being at another commit, don't stop that work;
 // - repositories and missing submodules are cloned only into an empty or missing folder, and a submodule is put on a
 //   branch only when that changes no file;
 // - stashes are restored only when nothing in the way would be overwritten (a failed restore is undone and the stash
@@ -152,8 +154,11 @@ const kindOf = (xy) => {
   return "modified";
 };
 
-// Porcelain v2 writes "S..." for a submodule (the commit it is at, not a file) and "N..." for everything else.
-const submoduleMark = (sub) => (sub?.[0] === "S" ? { submodule: true } : {});
+// Porcelain v2 writes "S<c><m><u>" for a submodule (the commit it is at, not a file): "C" when it is at another commit
+// than the one recorded, "M" when its own files have changes, "U" when it has new files. Everything else gets "N...".
+const submoduleMark = (sub) => (sub?.[0] === "S"
+  ? { submodule: { commit: sub[1] === "C", changes: sub[2] === "M", untracked: sub[3] === "U" } }
+  : {});
 
 // Changed files in the working tree and index: { path, origPath?, kind, staged, submodule? }.
 export async function status(git, cwd) {
@@ -346,7 +351,7 @@ export async function attachBranch(git, cwd, wanted) {
     if (await branchExists(git, cwd, `refs/remotes/origin/${name}`)) await run(git, cwd, ["branch", `--set-upstream-to=origin/${name}`, name]);
   }
   // The branch is at the commit already checked out, so switching changes no file.
-  await run(git, cwd, ["switch", name]);
+  await switchTo(git, cwd, [name]);
   return { onBranch: name, attached: true };
 }
 
@@ -511,7 +516,17 @@ export async function deleteBranch(git, cwd, name, protectedNames = []) {
 }
 
 const branchExists = async (git, cwd, ref) => (await git(cwd, ["show-ref", "--verify", "--quiet", ref], { allowCodes: [0, 1] })).code === 0;
-const trackedChanges = async (git, cwd) => (await status(git, cwd)).filter((f) => f.kind !== "untracked").map((f) => f.path);
+// The changes that stop a merge, a branch switch or a revert (paths): tracked ones. A submodule changed only in its
+// own folder (at another commit, or with changes inside) doesn't count: those never touch a submodule's folder here,
+// so nothing in it can be lost, and a stash can't take it either. A submodule commit that is staged does count.
+export const blockingPaths = (files) => files
+  .filter((f) => f.kind !== "untracked" && !(f.submodule && !f.staged && f.kind !== "conflicted"))
+  .map((f) => f.path);
+const blockingChanges = async (git, cwd) => blockingPaths(await status(git, cwd));
+
+// Switches branches without updating submodule folders, even with the user's submodule.recurse: that could move a
+// submodule off its own commits.
+const switchTo = (git, cwd, args) => run(git, cwd, ["switch", "--no-recurse-submodules", ...args]);
 
 // Only with nothing uncommitted (untracked files are left alone and git refuses to overwrite them). `origin/x`
 // checks out the local `x`, made to follow origin's first if this copy doesn't have it yet. Returns the branch.
@@ -519,17 +534,17 @@ export async function switchBranch(git, cwd, name) {
   await checkBranchName(git, cwd, name);
   const state = await repoState(git, cwd);
   if (state.operation) throw new GitRefusal(`A ${state.operation} is in progress; finish it in your git tools first.`);
-  const dirty = await trackedChanges(git, cwd);
+  const dirty = await blockingChanges(git, cwd);
   if (dirty.length) throw new GitRefusal("Commit your changes first: switching branches with uncommitted changes could mix them up.", { files: dirty });
   if (name.startsWith("origin/")) {
     const local = name.slice("origin/".length);
     await checkBranchName(git, cwd, local);
     if (!(await branchExists(git, cwd, `refs/remotes/${name}`))) throw new GitRefusal(`${name} isn't on the remote (fetch first?).`);
-    if (await branchExists(git, cwd, `refs/heads/${local}`)) await run(git, cwd, ["switch", local]);
-    else await run(git, cwd, ["switch", "--create", local, "--track", name]);
+    if (await branchExists(git, cwd, `refs/heads/${local}`)) await switchTo(git, cwd, [local]);
+    else await switchTo(git, cwd, ["--create", local, "--track", name]);
     return local;
   }
-  await run(git, cwd, ["switch", name]);
+  await switchTo(git, cwd, [name]);
   return name;
 }
 
@@ -562,7 +577,7 @@ export async function mergeBranch(git, cwd, source) {
   const ref = await branchRef(git, cwd, source);
   const incoming = await countRange(git, cwd, `HEAD..${ref}`);
   if (incoming === 0) return { ok: false, reason: "nothing", into: state.branch, from: source };
-  const uncommitted = await trackedChanges(git, cwd);
+  const uncommitted = await blockingChanges(git, cwd);
   if (uncommitted.length) return { ok: false, reason: "uncommitted", files: uncommitted, into: state.branch, from: source };
   const dry = await mergeDryRun(git, cwd, "HEAD", ref);
   if (!dry.clean) return { ok: false, reason: dry.conflicts ? "conflicts" : "unknown", conflicts: dry.conflicts ?? [], into: state.branch, from: source };
@@ -585,7 +600,7 @@ export async function mergeCurrentInto(git, cwd, target) {
   const source = state.branch;
   const incoming = await countRange(git, cwd, `${targetRef}..refs/heads/${source}`);
   if (incoming === 0) return { ok: false, reason: "nothing", into: target, from: source };
-  const uncommitted = await trackedChanges(git, cwd);
+  const uncommitted = await blockingChanges(git, cwd);
   if (uncommitted.length) return { ok: false, reason: "uncommitted", files: uncommitted, into: target, from: source };
   const dry = await mergeDryRun(git, cwd, targetRef, `refs/heads/${source}`);
   if (!dry.clean) return { ok: false, reason: dry.conflicts ? "conflicts" : "unknown", conflicts: dry.conflicts ?? [], into: target, from: source };
@@ -664,7 +679,7 @@ export async function restoreCommit(git, cwd, sha, { allowMassDelete = false } =
   if (!inHistory) throw new GitRefusal(`That commit isn't in ${state.branch}'s history; check out the branch it's on to revert that one.`);
   const base = { branch: state.branch, restored: target };
 
-  const uncommitted = await trackedChanges(git, cwd);
+  const uncommitted = await blockingChanges(git, cwd);
   if (uncommitted.length) return { ok: false, reason: "uncommitted", files: uncommitted, ...base };
   const [headTree, targetTree] = (await run(git, cwd, ["rev-parse", "HEAD^{tree}", `${target}^{tree}`])).trim().split("\n");
   if (headTree === targetTree) return { ok: false, reason: "nothing", ...base };
@@ -686,12 +701,12 @@ export async function restoreCommit(git, cwd, sha, { allowMassDelete = false } =
   const short = target.slice(0, 7);
   const subject = (await run(git, cwd, ["log", "-1", "--format=%s", target])).trim();
   // The tree was clean, so the restore is all that gets staged; a failed commit puts everything back the same way.
-  await run(git, cwd, ["restore", `--source=${target}`, "--staged", "--worktree", "--", ":/"], { timeoutMs: 120_000 });
+  await run(git, cwd, ["restore", "--no-recurse-submodules", `--source=${target}`, "--staged", "--worktree", "--", ":/"], { timeoutMs: 120_000 });
   try {
     await run(git, cwd, ["commit", "-m", `Revert to ${short} "${subject}"`,
       "-m", `Restores every file as it was at ${target}. The commits after it stay in the history.`], { timeoutMs: 120_000 });
   } catch (e) {
-    await git(cwd, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ":/"], { allowCodes: [0, 1, 128], timeoutMs: 120_000 });
+    await git(cwd, ["restore", "--no-recurse-submodules", "--source=HEAD", "--staged", "--worktree", "--", ":/"], { allowCodes: [0, 1, 128], timeoutMs: 120_000 });
     return { ok: false, reason: "failed", message: e.message, ...base };
   }
   const head = (await run(git, cwd, ["rev-parse", "HEAD"])).trim();
@@ -732,7 +747,9 @@ async function stashRef(git, cwd, sha) {
 }
 
 // Puts the changed files (all, or `paths`) aside in a new stash and leaves them as in the last commit. New files go
-// with them (`includeUntracked`, always when one is chosen). Returns { ok: true, sha, files } or { ok: false, reason }.
+// with them (`includeUntracked`, always when one is chosen). git never stashes submodules, so "all" leaves them out
+// and a chosen one is refused. Returns { ok: true, sha, files } or { ok: false, reason, files? } ("submodules" when
+// only they have changes).
 export async function stashPush(git, cwd, { paths = [], message = "", includeUntracked = true } = {}) {
   if (!Array.isArray(paths)) throw new GitRefusal("Choose files to stash.");
   paths.forEach(checkPath);
@@ -742,8 +759,14 @@ export async function stashPush(git, cwd, { paths = [], message = "", includeUnt
   const changed = await status(git, cwd);
   if (changed.some((f) => f.kind === "conflicted")) throw new GitRefusal("Some files have merge conflicts; resolve them first.");
   const byPath = new Map(changed.map((f) => [f.path, f]));
-  for (const p of paths) if (!byPath.has(p)) throw new GitRefusal(`${p} has no changes to stash.`);
-  const chosen = paths.length ? paths.map((p) => byPath.get(p)) : changed.filter((f) => includeUntracked || f.kind !== "untracked");
+  for (const p of paths) {
+    const file = byPath.get(p);
+    if (!file) throw new GitRefusal(`${p} has no changes to stash.`);
+    if (file.submodule) throw new GitRefusal(`${p} is a submodule, which a stash can't hold; commit or stash in the submodule itself.`);
+  }
+  const files = changed.filter((f) => !f.submodule);
+  const chosen = paths.length ? paths.map((p) => byPath.get(p)) : files.filter((f) => includeUntracked || f.kind !== "untracked");
+  if (!chosen.length && changed.length && !files.length) return { ok: false, reason: "submodules", files: changed.map((f) => f.path) };
   if (!chosen.length) return { ok: false, reason: "nothing" };
   const untracked = includeUntracked || chosen.some((f) => f.kind === "untracked");
   const text = (typeof message === "string" ? message.replace(/\s+/g, " ").trim() : "") || `Changes on ${state.branch ?? "a detached HEAD"}`;
@@ -759,7 +782,7 @@ export async function stashPush(git, cwd, { paths = [], message = "", includeUnt
 // (`blocked`: { reason, files }) when a tracked one has uncommitted changes, or something is already where it adds a
 // file. Else what undoing it needs: the files the last commit has, and the ones it adds.
 async function stashPlan(git, cwd, tracked, untracked) {
-  const dirty = new Set(await trackedChanges(git, cwd));
+  const dirty = new Set(await blockingChanges(git, cwd));
   const busy = tracked.filter((f) => dirty.has(f));
   if (busy.length) return { blocked: { reason: "uncommitted", files: busy } };
   // Files it adds that the last commit doesn't have: like its untracked ones, nothing may be there yet.
@@ -782,7 +805,7 @@ async function applyStash(git, cwd, commit, { tracked, inHead, added }) {
   if (code === 0 && !conflicted.length) return { ok: true };
   const indexed = new Set(added.length ? (await run(git, cwd, ["ls-files", "-z", "--cached", "--", ...added])).split("\0").filter(Boolean) : []);
   const back = [...inHead, ...added.filter((f) => indexed.has(f))];
-  if (back.length) await run(git, cwd, ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...back], { timeoutMs: 120_000 });
+  if (back.length) await run(git, cwd, ["restore", "--no-recurse-submodules", "--source=HEAD", "--staged", "--worktree", "--", ...back], { timeoutMs: 120_000 });
   for (const file of added) await fs.rm(path.join(cwd, file), { force: true });
   return { ok: false, conflicted: conflicted.length ? conflicted : tracked, message: out.trim() };
 }
@@ -1054,7 +1077,7 @@ export async function pushCheck(git, cwd, branchName = null) {
   const current = branch === state.branch;
   const remoteRef = `refs/remotes/origin/${branch}`;
   // Uncommitted changes only matter for the branch that is checked out.
-  const uncommitted = current ? await trackedChanges(git, cwd) : [];
+  const uncommitted = current ? await blockingChanges(git, cwd) : [];
   const remoteHead = (await git(cwd, ["rev-parse", "--verify", "--quiet", remoteRef], { allowCodes: [0, 1] })).out.trim();
   const result = { branch, current, ahead: 0, behind: 0, outgoing: [], incoming: [], merge: null, uncommitted, blocked: null, massDelete: null };
   if (!remoteHead) {
@@ -1323,7 +1346,7 @@ export async function mergeResolved(git, cwd, { target, receiving, incoming, mes
   if (!inHistory) return { ok: false, reason: "changed", ...names };
   if ((await commitOf(git, cwd, sides.receivingRef)) !== receiving) return { ok: false, reason: "moved", ...names };
   if (!Array.isArray(files)) throw new GitRefusal("Choose what every conflicted file becomes.");
-  const uncommitted = await trackedChanges(git, cwd);
+  const uncommitted = await blockingChanges(git, cwd);
   if (uncommitted.length) return { ok: false, reason: "uncommitted", files: uncommitted, ...names };
 
   const merged = await mergeTree(git, cwd, receiving, incomingCommit);

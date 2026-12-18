@@ -29,7 +29,7 @@ export function createWorkingCopy(folder: Accessor<string | null>) {
       ]);
       setBranches(list);
       setGraph(g);
-      setDirty(state.files.some((file) => file.kind !== "untracked"));
+      setDirty(state.blocking.length > 0);
       setStashes(stashed);
     } catch (e) {
       setMessage({ kind: "error", text: userMessage(e) });

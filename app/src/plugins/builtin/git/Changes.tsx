@@ -23,6 +23,14 @@ const kindLabel: Record<GitChange["kind"], string> = {
   modified: "M", added: "A", deleted: "D", renamed: "R", untracked: "New", conflicted: "Conflict",
 };
 
+// What differs in a submodule, for its row: a commit staged for it counts as another commit.
+function submoduleNote(change: GitChange): string {
+  const s = change.submodule;
+  if (!s) return "";
+  const parts = [s.commit || change.staged ? "another commit" : "", s.changes ? "changes inside" : "", s.untracked ? "new files inside" : ""];
+  return parts.filter(Boolean).join(", ") || "changed";
+}
+
 // `openSubmodule`: shows one of the channel's submodules, by its path in this repository; absent for paths that aren't one.
 export default function Changes(props: {
   folder: string;
@@ -187,6 +195,9 @@ export default function Changes(props: {
   });
   const discardable = () => !busy() && files().length > 0 && !!state()?.head && !state()?.operation
     && !files().some((f) => f.kind === "conflicted") && !files().some((f) => f.submodule && ticked().has(f.path));
+  // git never stashes submodules: with one ticked, or only submodules changed, there is nothing to stash.
+  const stashable = () => !busy() && !state()?.operation && !files().some((f) => f.kind === "conflicted")
+    && files().some((f) => !f.submodule) && !files().some((f) => f.submodule && ticked().has(f.path));
 
   const commit = async (allowMassDelete = false) => {
     setBusy(true);
@@ -241,7 +252,7 @@ export default function Changes(props: {
                 <button class="git-change-name" onClick={() => setShown(shown() === f.path ? null : f.path)} title={f.path}>
                   <span class={`git-status git-status-${f.kind === "untracked" ? "added" : f.kind === "conflicted" ? "deleted" : f.kind}`}>{kindLabel[f.kind]}</span>
                   <span class="git-diff-path">{f.path}</span>
-                  <Show when={f.submodule}><span class="muted"> (submodule)</span></Show>
+                  <Show when={f.submodule}><span class="muted"> (submodule: {submoduleNote(f)})</span></Show>
                 </button>
                 <Show when={f.submodule && props.openSubmodule?.(f.path)}>
                   {(open) => <button class="icon-button" title="Show this submodule" aria-label={`Show the submodule ${f.path}`} onClick={() => open()()}>
@@ -295,7 +306,7 @@ export default function Changes(props: {
             {busy() ? "Committing..." : `Commit ${chosen().length || ""} ${chosen().length === 1 ? "file" : "files"} to ${state()?.branch ?? "..."}`}
           </button>
           <button class="mw-button mw-box" type="button" onClick={() => void stash()}
-            disabled={busy() || !files().length || !!state()?.operation || files().some((f) => f.kind === "conflicted")}
+            disabled={!stashable()}
             title="Put these changes aside (the files go back to the last commit); restore them from Stashes below">
             <Icon name="box" /> {chosen().length ? `Stash ${chosen().length} ${chosen().length === 1 ? "file" : "files"}` : "Stash all changes"}
           </button>

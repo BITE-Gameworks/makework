@@ -1438,7 +1438,10 @@ ipcMain.handle("git:clone", async (_event, url, target, auth) => {
   const origin = (await runGit(target, ["remote", "get-url", "origin"]).catch(() => "")).trim();
   return { path: target, name: path.basename(target), origin };
 });
-gitRead("git:status", async (cwd) => ({ ...(await gitOps.repoState(gitRunner, cwd)), files: await gitOps.status(gitRunner, cwd) }));
+gitRead("git:status", async (cwd) => {
+  const files = await gitOps.status(gitRunner, cwd);
+  return { ...(await gitOps.repoState(gitRunner, cwd)), files, blocking: gitOps.blockingPaths(files) };
+});
 gitRead("git:working-diff", (cwd, file) => gitOps.workingDiff(gitRunner, cwd, file));
 gitRead("git:show", (cwd, sha) => gitOps.showCommit(gitRunner, cwd, sha));
 gitRead("git:files", (cwd, rev) => gitOps.listFiles(gitRunner, cwd, rev));
