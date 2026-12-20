@@ -128,7 +128,8 @@ Apple Silicon) and the APK, and puts them in a draft release with `latest.json`.
 The node, the AI Node and the servers are released on their own, only when they changed (decision 0088).
 `npm run release_parts` in `app/` lists which changed since their last release: the node and AI Node by
 comparing their builds then and now (with the version left out), so changes to types, comments or code they don't
-include don't count; the servers by their folders and the setup that goes into their download. The node and AI Node
+include don't count, and the packages the node installs beside its build (mediasoup, maxmind and what they need) by their lock
+entries, so packages only the app uses don't count; the servers by their folders and the setup that goes into their download. The node and AI Node
 only read the bridge object from `core/desktop.ts`; the bridge's types are in `core/desktopTypes.ts`. Each has a tag and workflow:
 
 | Part | Tag | Version | Files |

@@ -2,7 +2,8 @@
 // Which of the parts released apart from the app (decision 0088) changed since their last release, so they get a
 // release of their own: the node and AI Node by what their builds put out (built at the last release and now, with the
 // version left out, so changes to types, comments or code the build leaves out don't count), the servers by their
-// folders and the setup that goes into their download. A part's last release is its newest `<part>-v*` tag, or the last app release
+// folders and the setup that goes into their download. Packages count only where a part installs them beside its
+// build (`installs`); bundled ones show in the build. A part's last release is its newest `<part>-v*` tag, or the last app release
 // that still carried it.
 //   npm run release_parts
 //   npm run release_parts -- --since v1.2.0   compares every part with that tag instead
@@ -22,8 +23,8 @@ const { values: args } = parseArgs({ options: { since: { type: "string" } } });
 
 const servers = ["app/scripts/server-setup.mjs"];
 const parts = [
-  { id: "node", config: "vite.node.config.ts", lock: true, files: ["app/scripts/pack-node.mjs", "app/scripts/node-package.mjs", "app/scripts/mediasoup-worker.sh"] },
-  { id: "ai-node", config: "vite.ainode.config.ts", lock: true, files: ["app/scripts/pack-ainode.mjs"] },
+  { id: "node", config: "vite.node.config.ts", installs: ["maxmind", "mediasoup"], files: ["app/scripts/pack-node.mjs", "app/scripts/node-package.mjs", "app/scripts/mediasoup-worker.sh"] },
+  { id: "ai-node", config: "vite.ainode.config.ts", files: ["app/scripts/pack-ainode.mjs"] },
   { id: "user-server", files: ["user-server/", ...servers] },
   { id: "turn-server", files: ["turn-worker/", ...servers] },
 ];
@@ -42,7 +43,32 @@ function lockOf(ref) {
   delete lock.packages[""].version;
   return JSON.stringify(lock);
 }
-const dependenciesChanged = (since) => lockOf(since) !== lockOf("HEAD");
+
+// The lock entries of `names` and everything they depend on, as of `ref`.
+function installedOf(ref, names) {
+  const { packages } = JSON.parse(lockOf(ref));
+  const found = {};
+  const visit = (name, from) => {
+    for (let dir = from; ; dir = dir.slice(0, dir.lastIndexOf("/node_modules"))) {
+      const path = `${dir}${dir ? "/" : ""}node_modules/${name}`;
+      if (packages[path]) {
+        if (found[path]) return;
+        found[path] = packages[path];
+        for (const dep of Object.keys({ ...packages[path].dependencies, ...packages[path].optionalDependencies })) visit(dep, path);
+        return;
+      }
+      if (!dir) return;
+    }
+  };
+  for (const name of names) visit(name, "");
+  return found;
+}
+function installsChanged(since, names) {
+  const before = installedOf(since, names);
+  const now = installedOf("HEAD", names);
+  return [...new Set([...Object.keys(before), ...Object.keys(now)])]
+    .filter((path) => JSON.stringify(before[path]) !== JSON.stringify(now[path])).map((path) => path.replace(/^node_modules\//, ""));
+}
 
 // Builds are kept by what they are built from: the app's files and packages at a commit, without its version, so the
 // commit that only raises the version reuses the build of the one before. Uncommitted changes are never kept.
@@ -130,7 +156,7 @@ const report = (id, since, changed) => {
 for (const part of parts) {
   const since = args.since ?? lastRelease(part.id);
   const changed = git("diff", "--name-only", `${since}..HEAD`, "--", ...part.files).split("\n").filter(Boolean);
-  if (part.lock && dependenciesChanged(since)) changed.push("app/package-lock.json (dependencies)");
+  if (part.installs) changed.push(...installsChanged(since, part.installs).map((name) => `installed package ${name}`));
   if (part.config) {
     const { now, differ } = await builtChanges(since, part.config);
     if (differ) changed.push(...differ.map((f) => `built ${f}`));
