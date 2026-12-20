@@ -1,0 +1,39 @@
+{
+  "name": "659e1af",
+  "tag": null,
+  "version": "1.1.6+659e1af",
+  "date": "2026-12-20T14:29:43.977Z",
+  "commit": "659e1af",
+  "commitDate": "2026-12-20T15:27:50+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-44-generic",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "cores": 12,
+    "memoryGB": 31,
+    "gpu": "NVIDIA GeForce RTX 3070 Ti",
+    "session": "wayland",
+    "window": {
+      "width": 2648,
+      "height": 1448,
+      "scale": 1.4500000476837158
+    }
+  },
+  "metrics": {
+    "startupMs": 1336,
+    "ramStartMB": 435,
+    "channelSwitchMs": 96,
+    "heapMB": 20.6,
+    "heapGrowthKBPerRound": -765,
+    "detachedViews": 0,
+    "ramWorkspaceMB": 687,
+    "mainMB": 151,
+    "rendererMB": 299,
+    "gpuProcessMB": 170,
+    "vramMB": 352,
+    "cpuVisiblePct": 1.8,
+    "cpuHiddenPct": 0.4,
+    "ramHiddenMB": 629
+  },
+  "warnings": []
+}
