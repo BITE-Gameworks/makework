@@ -17,4 +17,5 @@ FEEDBACK_TO = "hello@makework.dev"
 # Where the web app is served from: a GitHub sign-in started in a browser gets its answer back only there.
 APP_ORIGINS = "https://app.makework.dev,https://makework.dev,http://localhost:1420"
 # Secrets, not vars (`npx wrangler secret put <NAME>`): RECOVERY_SECRET, RESEND_API_KEY, and for GitHub sign-in
-# GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.
+# GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET. Optional: FREESOUND_API_KEY (sound search), KLIPY_API_KEY (GIF search) and
+# UNSPLASH_ACCESS_KEY (photo search).

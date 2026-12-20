@@ -66,8 +66,8 @@ need lives inside one plugin, move it into shared code (`ui/`, `plugins/`) and u
 or writing a variant. Add new shared pieces to this list in the same commit.
 
 - **Layout of a channel with documents:** the code view's explorer and tabs (`code.css`, `code/TabClose`), a stage,
-  and design's side panels (`design.css`: `design-side`, `design-side-column`, `settings-tabs` tabs, `Section` from
-  `design/fields`). Panel widths: `canvas/panels.ts` with `ui/ResizeHandle`. Narrow screens: `ui/narrowPanes`.
+  and design's side panels (`design.css`: `design-side`, `design-side-column`, `settings-tabs` tabs, `ui/PanelSection`
+  (`Section` in `design/fields`, folds from its title)). Panel widths: `canvas/panels.ts` with `ui/ResizeHandle`. Narrow screens: `ui/narrowPanes`.
 - **Buttons:** `mw-button` (text, `primary` for the main action), `icon-button` (`on` when pressed),
   `mw-link-button` (reads as a link), `mw-tree-toggle` (a tree row's arrow), `mw-chip-remove` (a chip's x),
   `mw-add-button` (dashed add slot), `ui/Disclosure` (fold a section), `mw-list-row` (a row in a list, selected with
@@ -258,6 +258,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Side panels describing one thing: `ui/InfoPanel`. Show what matters to the user, never raw ids.
 - Something on its way: `.mw-spinner`. Loading inside a view: `ui/Skeleton` in the view's shape; startup: `shell/LoadingView`.
 - A field that takes the keyboard when shown: `ref={focusWhenShown}` (`ui/focus.ts`), never `autofocus`.
+- Photos from the web (Unsplash) in a view: `ui/PhotoSearch` with `ui/photoFit`; GIFs and other found pictures: `ui/PictureSearch`.
+- 6-digit codes (email, authenticator): `ui/CodeInput`, which submits its form once the code is whole.
 - New-password fields: `shell/PasswordRule` and "The passwords don't match." under the confirm field.
 - A plugin's icon: `plugins/PluginIcon`.
 - Short forms over the app: `ui/Dialog`. A layer that closes on Escape checks `!e.defaultPrevented && !dialogOpen()`.

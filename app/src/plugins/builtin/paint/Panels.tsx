@@ -18,7 +18,7 @@ import { AdjustSection, EffectsSection, type AdjustHooks } from "./AdjustPanel";
 import { modifiers, type ModifierParameters } from "./modifiers";
 import SliderField from "./SliderField";
 import BrushBrowser from "./BrushBrowser";
-import { GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
+import { FindPictureSection, GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
 import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
@@ -98,6 +98,9 @@ export function PaintPanels(props: {
         <Show when={masking()}><ToolSection hooks={props.tool} /></Show>
         <Show when={ai()}>
           <GenerateSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+        </Show>
+        <Show when={props.ctx.pictures?.on("photos")}>
+          <FindPictureSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={fail} />
         </Show>
         <AdjustSection adjust={props.adjust} canEdit={props.canEdit} shown={tab() === "image"} fail={fail}
           canAdjust={props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />

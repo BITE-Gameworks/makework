@@ -1458,3 +1458,10 @@ button.design-component-name:hover {
 .design-layer::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--depth) * 14px); background: repeating-linear-gradient(90deg, transparent 0 12px, currentColor 12px 13px, transparent 13px 14px); opacity: .22; pointer-events: none; }
 .design-color.linked { border-left: 3px solid var(--mw-accent); }
 .design-fieldset:disabled .design-section-body { display: contents !important; }
+
+.design-photos {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: var(--mw-margin);
+}

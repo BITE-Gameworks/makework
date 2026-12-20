@@ -13,6 +13,8 @@ import { playSound } from "../theme/sounds";
 import { Icon } from "../theme/icons";
 import Popover from "../ui/Popover";
 import { EmojiGrid } from "../ui/Reactions";
+import PictureSearch from "../ui/PictureSearch";
+import { fetchPicture, findPictures, pictureSearchOn, suggestGifTerms, type FoundPicture } from "../core/pictureSearch";
 import { ProgressBar } from "../ui/UploadList";
 import { requestEdit } from "./editing";
 import { ScheduleButton, ScheduledList } from "./Scheduling";
@@ -53,6 +55,7 @@ export default function MessageComposer(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [emojiOpen, setEmojiOpen] = createSignal(false);
+  const [gifOpen, setGifOpen] = createSignal(false);
   let editor!: EditorApi;
   let picker!: HTMLInputElement;
   createEffect(on(quoteRequest, (request) => {
@@ -113,6 +116,18 @@ export default function MessageComposer(props: {
     }
   };
 
+  // A GIF goes at once, with whatever was typed.
+  const sendGif = async (picture: FoundPicture) => {
+    setGifOpen(false);
+    try {
+      setFiles([...files(), await fetchPicture("gifs", picture)]);
+      await send(editor.markdown());
+    } catch (e) {
+      setError(userMessage(e));
+      playSound("error");
+    }
+  };
+
   const actions = (
     <>
       <Show when={!props.noFiles}>
@@ -121,6 +136,21 @@ export default function MessageComposer(props: {
         </button>
       </Show>
       {props.actions}
+      <Show when={!props.noFiles && pictureSearchOn("gifs")}>
+        <div class="mw-popover-anchor">
+          <button type="button" class="icon-button" classList={{ on: gifOpen() }} title="GIF" aria-label="GIF" aria-expanded={gifOpen()}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => setGifOpen(!gifOpen())}>
+            <Icon name="gif" />
+          </button>
+          <Popover open={gifOpen()} onClose={() => setGifOpen(false)} label="GIF" align="end">
+            <div class="mw-gif-picker">
+              <PictureSearch placeholder="Search KLIPY" browse focus disabled={busy()} search={(q, page) => findPictures("gifs", q, page)}
+                suggest={(q) => suggestGifTerms(q, "related")} context={editor.markdown()}
+                onPick={(p) => void sendGif(p)} fail={(e) => setError(userMessage(e))} />
+            </div>
+          </Popover>
+        </div>
+      </Show>
       <div class="mw-popover-anchor">
         <button type="button" class="icon-button" title="Emoji" aria-label="Emoji" aria-expanded={emojiOpen()}
           onMouseDown={(e) => e.preventDefault()} onClick={() => setEmojiOpen(!emojiOpen())}>

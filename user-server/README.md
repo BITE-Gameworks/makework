@@ -135,3 +135,12 @@ is for the operator. Members only need a MakeWork account. Signed requests to
 `POST /sounds/search` carry a query and page number. The server limits searches
 to 120 per account per hour. All accounts share the upstream quota. Without the
 secret, local audio import and editing still work.
+
+### GIF and photo search
+
+`KLIPY_API_KEY` (from the [KLIPY partner panel](https://partner.klipy.com/api-keys)) turns on GIF search in message
+boxes, and `UNSPLASH_ACCESS_KEY` (an [Unsplash application](https://unsplash.com/oauth/applications)'s access key)
+photo search in paint's Image tab. Set them as server secrets. Signed requests to `POST /media/search` carry
+`source` (`gifs` or `photos`), a query (empty for trending GIFs) and a page; answers come in one shape for both.
+`POST /media/used` tells Unsplash a photo was used, as its terms ask. Searches are limited to 300 per account per hour.
+`GET /` says which are on in `media`.

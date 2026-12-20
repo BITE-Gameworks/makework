@@ -49,7 +49,7 @@ const maxCodesPerAddress = 20;
 const maxCodeGuessesPerAddress = 30;
 const maxEmailLookupsPerAddress = 30;
 // Shown to the app (Settings > About); raise it when deploying a change.
-const serverVersion = "1.5.0";
+const serverVersion = "1.6.0";
 const maxFeedbackChars = 16_000;
 const maxFeedbackPerAddress = 10;
 // From all addresses together: feedback shares its mail quota with sign-in codes, which must keep working.
@@ -107,10 +107,14 @@ async function route(request, env) {
     return json({
       makework: "user-server", v: 1, version: serverVersion, name: env.NAME ?? "MakeWork accounts", github: !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
       scheduledMessages: true,
+      media: { gifs: !!env.KLIPY_API_KEY, photos: !!env.UNSPLASH_ACCESS_KEY },
       // Public: the desktop app signs in to GitHub for repositories with it (device flow, no secret involved).
       github_client_id: env.GITHUB_CLIENT_ID || null,
     });
   if (method === "POST" && path === "/sounds/search") return searchSounds(request, env, path, body);
+  if (method === "POST" && path === "/media/search") return searchMedia(request, env, path, body);
+  if (method === "POST" && path === "/media/suggest") return suggestMedia(request, env, path, body);
+  if (method === "POST" && path === "/media/used") return mediaUsed(request, env, path, body);
   if (method === "POST" && path === "/feedback") return takeFeedback(request, env, parse(body));
   if (method === "POST" && path === "/report") return reportAccount(request, env, path, body);
   if (method === "PUT" && path === "/me") return publish(request, env, path, body);
@@ -1223,4 +1227,96 @@ async function searchSounds(request, env, path, body) {
   if (!response.ok) throw new Refusal(502, "Freesound search is unavailable. Try again later.");
   const data = await response.json();
   return json({ results: data.results, more: !!data.next && page < 100 });
+}
+
+// Pictures found on the web: GIFs from KLIPY (trending without a query) and photos from Unsplash. Answers are put in one
+// shape, so the app doesn't depend on either API: { id, title, preview, full: { url, width, height }, credit? }.
+const mediaPageSize = 24;
+
+async function searchMedia(request, env, path, body) {
+  const me = await signedBy(request, env, path, body);
+  const { source, query, page } = parse(body);
+  if (source !== "gifs" && source !== "photos") throw new Refusal(400, "Unknown picture source.");
+  if (typeof query !== "string" || query.length > 150 || !Number.isInteger(page) || page < 1 || page > 100)
+    throw new Refusal(400, "Enter a search of up to 150 characters and a valid page.");
+  if (await countTry(env, `media|${me}`, hourMs) > 300) throw new Refusal(429, "Search limit reached. Try again later.");
+  return json(source === "gifs" ? await searchGifs(env, me, query.trim(), page) : await searchPhotos(env, query.trim(), page));
+}
+
+async function searchGifs(env, me, query, page) {
+  if (!env.KLIPY_API_KEY) throw new Refusal(503, "GIF search isn't enabled on this user server.");
+  // KLIPY wants a steady id per person; it gets a hash, never the account id.
+  const customer = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("klipy|" + me)))]
+    .slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const params = new URLSearchParams({ page: String(page), per_page: String(mediaPageSize), customer_id: customer, content_filter: "medium" });
+  if (query) params.set("q", query);
+  const kind = query ? "search" : "trending";
+  const response = await fetch(`https://api.klipy.com/api/v1/${encodeURIComponent(env.KLIPY_API_KEY)}/gifs/${kind}?${params}`, { redirect: "manual" });
+  if (!response.ok) throw new Refusal(502, "GIF search is unavailable. Try again later.");
+  const data = (await response.json())?.data ?? {};
+  const file = (item, size) => item.file?.[size]?.gif ?? item.file?.[size]?.webp;
+  const results = (Array.isArray(data.data) ? data.data : []).flatMap((item) => {
+    const preview = file(item, "sm") ?? file(item, "md");
+    const full = file(item, "md") ?? file(item, "hd") ?? preview;
+    if (!preview?.url || !full?.url) return [];
+    return [{ id: String(item.slug ?? item.id), title: String(item.title ?? ""), preview: media(preview), full: media(full) }];
+  });
+  return { results, more: !!data.has_next && page < 100 };
+}
+
+async function searchPhotos(env, query, page) {
+  if (!env.UNSPLASH_ACCESS_KEY) throw new Refusal(503, "Photo search isn't enabled on this user server.");
+  if (!query) throw new Refusal(400, "Enter what to search for.");
+  const params = new URLSearchParams({ query, page: String(page), per_page: String(mediaPageSize) });
+  const response = await fetch("https://api.unsplash.com/search/photos?" + params, {
+    headers: { Authorization: "Client-ID " + env.UNSPLASH_ACCESS_KEY, "Accept-Version": "v1" }, redirect: "manual",
+  });
+  if (!response.ok) throw new Refusal(502, "Photo search is unavailable. Try again later.");
+  const data = await response.json();
+  // Unsplash asks for its own picture links (hotlinking) and a credit with links back, tagged with the app's name.
+  const back = "?utm_source=makework&utm_medium=referral";
+  const results = (data.results ?? []).map((p) => ({
+    id: String(p.id), title: String(p.alt_description ?? p.description ?? ""),
+    preview: { url: p.urls.small, width: 400, height: Math.round(400 * p.height / p.width) },
+    full: { url: p.urls.regular, width: 1080, height: Math.round(1080 * p.height / p.width) },
+    credit: { name: String(p.user?.name ?? ""), link: p.user?.links?.html + back, site: "Unsplash", siteLink: "https://unsplash.com/" + back },
+    track: typeof p.links?.download_location === "string" ? p.links.download_location : undefined,
+  }));
+  return { results, more: page < Math.min(100, data.total_pages ?? 0) };
+}
+
+// Search terms for GIFs from KLIPY: completions of what is typed (`complete`), or terms related to a search.
+async function suggestMedia(request, env, path, body) {
+  const me = await signedBy(request, env, path, body);
+  const { query, kind } = parse(body);
+  if (typeof query !== "string" || !query.trim() || query.length > 150 || (kind !== "complete" && kind !== "related"))
+    throw new Refusal(400, "Enter up to 150 characters to get suggestions for.");
+  if (!env.KLIPY_API_KEY) throw new Refusal(503, "GIF search isn't enabled on this user server.");
+  if (await countTry(env, `media-suggest|${me}`, hourMs) > 600) return json({ terms: [] });
+  const route = kind === "complete" ? "autocomplete" : "search-suggestions";
+  const response = await fetch(`https://api.klipy.com/api/v1/${encodeURIComponent(env.KLIPY_API_KEY)}/${route}/${encodeURIComponent(query.trim())}?limit=30`, { redirect: "manual" });
+  if (!response.ok) return json({ terms: [] });
+  const data = (await response.json())?.data;
+  const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+  const terms = list.map((t) => typeof t === "string" ? t : t?.query ?? t?.term ?? t?.name ?? t?.text ?? t?.searchterm)
+    .filter((t) => typeof t === "string" && t.trim()).map((t) => t.trim().slice(0, 60));
+  // Suggestions include searches people stopped typing halfway ("happy bir"): keep a term only when no other one
+  // goes on from it, and each once whatever its case.
+  const unique = [...new Map(terms.map((t) => [t.toLowerCase(), t])).values()];
+  const whole = unique.filter((t) => !unique.some((o) => o !== t && o.toLowerCase().startsWith(t.toLowerCase())));
+  return json({ terms: whole.slice(0, 8) });
+}
+
+const media = (f) => ({ url: String(f.url), width: Number(f.width) || 0, height: Number(f.height) || 0 });
+
+// Unsplash counts a download when a photo is used (their API guidelines): the app sends back the photo's
+// `download_location`, which is called as it is, query included.
+async function mediaUsed(request, env, path, body) {
+  const me = await signedBy(request, env, path, body);
+  const { source, track } = parse(body);
+  if (source !== "photos" || typeof track !== "string" || track.length > 500 || !track.startsWith("https://api.unsplash.com/photos/"))
+    return json({ ok: true });
+  if (!env.UNSPLASH_ACCESS_KEY || await countTry(env, `media-used|${me}`, hourMs) > 300) return json({ ok: true });
+  await fetch(track, { headers: { Authorization: "Client-ID " + env.UNSPLASH_ACCESS_KEY, "Accept-Version": "v1" }, redirect: "manual" });
+  return json({ ok: true });
 }

@@ -27,7 +27,7 @@ export function AtlasSection(props: { editor: Editor }) {
   const target = () => (selected().length > 1 && atlases().length === 1 ? atlases()[0] : undefined);
   const others = () => selected().filter((n) => n.id !== target()?.id).map((n) => n.id);
   return (
-    <Section collapsible title="Atlas" actions={
+    <Section title="Atlas" actions={
       <Show when={atlases().length === 0}>
         <button class="icon-button" title="Pack into a new atlas" aria-label="Pack into a new atlas" onClick={() => void makeAtlas(ed)}>
           <Icon name="add" />
@@ -104,7 +104,7 @@ export function AnimationSection(props: { editor: Editor }) {
   return (
     <Show when={one()}>
       {(n) => (
-        <Section collapsible title="Animation" actions={
+        <Section title="Animation" actions={
           <Show when={animation()} fallback={
             <button class="icon-button" title="Play as frames" aria-label="Play as frames"
               onClick={() => setAnimation(ed, n().id, newAnimation(), `Animate ${n().name}`)}>

@@ -293,6 +293,11 @@ export default {
 - Workspace credentials (Workspace settings > Credentials) are read by name with `context.credentials.secret(name)`, for
   members who hold them. A plugin not by MakeWork (neither built in nor signed by MakeWork) asks the member first, once
   per credential on that device (`core/pluginCredentials.ts`); Settings > Plugins lists what was allowed, with Revoke.
+- `context.pictures` finds GIFs (KLIPY) and photos (Unsplash) through the user server, when it has their keys
+  (`on(source)` is reactive): `search(source, query, page)` and `fetch(source, picture)`, which gives a `File` and tells
+  the source it was used. `ui/PictureSearch` draws the search and its results (the message box's GIF button);
+  `ui/PhotoSearch` adds Unsplash's credit and a fit choice (`ui/photoFit`), used by paint's Find a photo section and
+  design's Photos panel.
 
   ```js
   settings: [
@@ -464,7 +469,7 @@ recent mentions, including group mentions allowed by notification settings.
 For a custom card, provide `ClientPlugin.homeCard` keyed by channel type. The
 host creates one card per visible channel and passes its scoped API, dataset
 access, an `active()` accessor and an `open()` shortcut. Set `wide` for a full row.
-Each dashboard contributes a wide Metrics card. Live feeds require a separate
+Each dashboard contributes a wide Metrics card. Expand a feed name to manage its connection for all its widgets. Live feeds require a separate
 connection in this view and stop polling while the card is out of view.
 
 ### Sound

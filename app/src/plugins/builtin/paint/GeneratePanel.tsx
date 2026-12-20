@@ -20,6 +20,9 @@ import { promptStyleOf } from "../../../core/promptStyles";
 import { earlierPrompts } from "./promptHistory";
 import { clearBackdrop, transparentPlan } from "./transparent";
 import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
+import PhotoSearch, { PhotoOption, photoName } from "../../../ui/PhotoSearch";
+import { photoBox, type PhotoFit } from "../../../ui/photoFit";
+import type { FoundPicture } from "../../../core/userServer";
 
 // Tells the others which picture is being generated or upscaled in, and how far it is, so their canvas shows it.
 function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null, share: () => number | null) {
@@ -430,4 +433,43 @@ async function thumbnailOf(url: string): Promise<string> {
   c.imageSmoothingQuality = "high";
   c.drawImage(image, (image.width - crop) / 2, (image.height - crop) / 2, crop, crop, 0, 0, side, side);
   return out.toDataURL("image/jpeg", 0.85);
+}
+
+// A photo from the web (Unsplash), in place of generating one: a new layer fitted to the picture, or a new picture.
+type PhotoTarget = "layer" | "picture";
+const photoTargetKey = "paint.findPhoto.target";
+const photoTargets = [{ value: "layer" as const, label: "New layer" }, { value: "picture" as const, label: "New picture" }];
+
+export function FindPictureSection(props: { ctx: ChannelContext; doc: PaintDoc; generation: GenerationHooks; canEdit: boolean; fail(e: unknown): void }) {
+  const [target, setTarget] = createSignal<PhotoTarget>(readJson<PhotoTarget>(photoTargetKey, "layer"));
+  const place = async (file: File, picture: FoundPicture, fit: PhotoFit) => {
+    const url = URL.createObjectURL(file);
+    try {
+      const image = await loadImage(url);
+      if (target() === "picture") {
+        const pixels = makeCanvas(image.naturalWidth, image.naturalHeight);
+        pixels.getContext("2d")!.drawImage(image, 0, 0);
+        await props.generation.newPicture(pixels, photoName(picture));
+        return;
+      }
+      const box = photoBox(fit, props.doc.w, props.doc.h, image.naturalWidth, image.naturalHeight);
+      const pixels = makeCanvas(props.doc.w, props.doc.h);
+      pixels.getContext("2d")!.drawImage(image, box.x, box.y, box.w, box.h);
+      await props.generation.place(pixels, photoName(picture));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  return (
+    <Section title="Find a photo">
+      <PhotoSearch pictures={props.ctx.pictures!} onPick={place} fitKey={target() === "layer" ? "paint.findPhoto.fit" : undefined}
+        disabled={!props.canEdit} fail={props.fail}
+        options={<PhotoOption label="Add as">
+          <Select class="mw-photo-option-value" label="Add as" value={target()} options={photoTargets} onChange={(v) => {
+            setTarget(v);
+            writeJson(photoTargetKey, v);
+          }} />
+        </PhotoOption>} />
+    </Section>
+  );
 }

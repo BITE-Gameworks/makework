@@ -1,0 +1,119 @@
+.mw-picture-search {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.mw-picture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: calc(var(--mw-margin) / 2);
+  max-height: 360px;
+  overflow-y: auto;
+  /* Room for the boxes' borders and hover outline, which the scrolling area would clip. */
+  padding: 2px;
+}
+
+.mw-picture-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.mw-picture-term {
+  font-size: var(--mw-text-small);
+}
+
+.mw-picture {
+  position: relative;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  aspect-ratio: 1;
+  background: var(--mw-dark);
+}
+
+.mw-picture-pick {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.mw-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mw-picture-credit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 4px;
+  font-size: var(--mw-text-small);
+  color: var(--mw-text);
+  background: var(--mw-darker);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mw-picture-credit a {
+  color: inherit;
+}
+
+.mw-picture-credit.standalone {
+  position: static;
+  padding: 0;
+  background: none;
+  white-space: normal;
+}
+
+.mw-picture-hint {
+  grid-column: 1 / -1;
+  font-size: var(--mw-text-small);
+  color: var(--mw-text-muted);
+}
+
+@media (hover: hover) {
+  .mw-picture:has(.mw-picture-pick:hover:not(:disabled)) {
+    outline: 2px solid var(--mw-accent);
+    outline-offset: -2px;
+  }
+}
+
+.mw-gif-picker {
+  width: min(340px, 80vw);
+  padding: calc(var(--mw-margin) / 2);
+}
+
+.mw-photo-search {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+}
+
+.mw-photo-option {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.mw-photo-option > span {
+  min-width: 5em;
+  color: var(--mw-text-muted);
+}
+
+.mw-photo-option-value {
+  flex: 1;
+  min-width: 0;
+}

@@ -1,5 +1,4 @@
 import { Show, createEffect, createSignal, type JSX } from "solid-js";
-import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import ColorPicker from "../../../ui/ColorPicker";
 import { toHex } from "./model";
@@ -133,21 +132,4 @@ export function ColorField(props: {
   );
 }
 
-export function Section(props: { title: string; children: JSX.Element; actions?: JSX.Element; collapsible?: boolean }) {
-  if (!props.collapsible) return (
-    <section class="design-section">
-      <header class="design-section-title"><span>{props.title}</span>{props.actions}</header>
-      {props.children}
-    </section>
-  );
-  const key = "design.section." + props.title;
-  const [closed, setClosed] = createSignal(readJson(key, false));
-  return (
-    <section class="design-section" data-section={props.title}>
-      <header class="design-section-title"><button class="design-disclosure" aria-expanded={!closed()} onClick={() => {
-        writeJson(key, setClosed(!closed()));
-      }}><Icon name={closed() ? "collapsed" : "expanded"} size={14} />{props.title}</button>{props.actions}</header>
-      <div class="design-section-body" style={{ display: closed() ? "none" : "contents" }}>{props.children}</div>
-    </section>
-  );
-}
+export { default as Section } from "../../../ui/PanelSection";

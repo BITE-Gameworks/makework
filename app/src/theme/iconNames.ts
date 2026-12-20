@@ -24,6 +24,7 @@ import {
 } from "lucide-static";
 import metrics from "@material-symbols/svg-400/rounded/bar_chart.svg?raw";
 import emojiSymbols from "@material-symbols/svg-400/sharp/emoji_symbols.svg?raw";
+import gifBox from "@material-symbols/svg-400/rounded/gif_box.svg?raw";
 
 // Drawn like lucide's text alignment icons (lines in a 24 box), for the design view's other text options.
 const lines = (paths: string) =>
@@ -161,6 +162,8 @@ export const lucide = {
   download: Download,
   "cloud-off": CloudOff,
   emoji: Smile,
+  gif: gifBox,
+  photos: Images,
   reply: Reply,
   // A reply's quote: the arrow points up at the message replied to.
   "replied-to": CornerLeftUp,

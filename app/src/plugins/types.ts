@@ -261,6 +261,12 @@ export interface ChannelContext {
   // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
   // Optional: older apps have none, so packages check for it.
   ai?: ChannelAi;
+  // GIFs and photos found on the web (core/pictureSearch.ts). `on` is reactive. Optional: older apps have none.
+  pictures?: {
+    on(source: import("../core/userServer").PictureSource): boolean;
+    search(source: import("../core/userServer").PictureSource, query: string, page: number): Promise<{ results: import("../core/userServer").FoundPicture[]; more: boolean }>;
+    fetch(source: import("../core/userServer").PictureSource, picture: import("../core/userServer").FoundPicture): Promise<File>;
+  };
   // Draws the workspace's conversation for this channel (ClientPlugin.conversation), for views that show one beside
   // their own. Missing when no plugin offers it, and in channels of the type that offers it. With `host`, the side
   // panels it opens (search, threads) go there instead of the app's side panel.

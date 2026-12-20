@@ -5,7 +5,7 @@ import {
   lockWithRecoveryKey, newRecoveryKey, openFromDevice, requestKeyPair, sealForDevice, unlockWithRecoveryKey,
 } from "../../src/core/recovery";
 import {
-  searchSounds, sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, scheduleMessage, cancelScheduledMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
+  searchSounds, searchPictures, pictureUsed, suggestPictureTerms, sendFeedback, userServerVersion, answerReset, authHeader, changeRelation, githubResult, githubStartUrl, serverFeatures, changeSettings, confirmMessages, scheduleMessage, cancelScheduledMessages, deleteUserServerAccount, reportAccount, fetchAccount, fetchRecoveryCopy, fetchRelations, findAccount, leaveMessage,
   newLogin, ownAccount, pendingResets, publishAccount, readVault, requestCode, requestFromDevice, resetRequestStatus, setUserServer, setUserServerOffline,
   startReset, waitingMessages, writeVault, startTotp, confirmTotp, turnOffTotp, type Signer,
 } from "../../src/core/userServer";
@@ -38,17 +38,19 @@ async function totpCode(secret: string, at = Date.now()) {
   return String((((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1_000_000).padStart(6, "0");
 }
 
+let downloads = 0;
 let mails: { to: string; subject: string; text: string; replyTo?: string }[] = [];
 let requestCount = 0;
 // The code in the last email to that address.
 const codeFor = (email: string) => mails.filter((m) => m.to === email).at(-1)?.subject.match(/\d{6}/)?.[0] ?? "";
 
 beforeEach(() => {
+  downloads = 0;
   mails = [];
   requestCount = 0;
   setUserServerOffline(false);
   const env = {
-    DB: userDatabase(), FREESOUND_API_KEY: "app-token", NAME: "Test accounts", RECOVERY_SECRET: "test secret", RESEND_API_KEY: "re_test", FEEDBACK_TO: "feedback@test",
+    DB: userDatabase(), FREESOUND_API_KEY: "app-token", KLIPY_API_KEY: "klipy-key", UNSPLASH_ACCESS_KEY: "unsplash-key", NAME: "Test accounts", RECOVERY_SECRET: "test secret", RESEND_API_KEY: "re_test", FEEDBACK_TO: "feedback@test",
     GITHUB_CLIENT_ID: "gh-client", GITHUB_CLIENT_SECRET: "gh-secret", APP_ORIGINS: "http://localhost:1420",
   };
   // The app's requests go to the worker; the worker's own requests to Resend are caught here.
@@ -59,6 +61,26 @@ beforeEach(() => {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Token app-token");
       expect(new URL(url).searchParams.get("query")).toBe("rain & wind");
       return Response.json({ results: [], next: "private upstream link" });
+    }
+    if (String(url).startsWith("https://api.klipy.com/api/v1/klipy-key/gifs/")) {
+      const gif = (w: number) => ({ gif: { url: `https://static.klipy.com/${w}.gif`, width: w, height: w } });
+      return Response.json({ result: true, data: { has_next: true, data: [{ slug: "wave", title: "Wave", file: { sm: gif(100), md: gif(300) } }, { slug: "empty", file: {} }] } });
+    }
+    if (String(url).startsWith("https://api.klipy.com/api/v1/klipy-key/search-suggestions/")) {
+      return Response.json({ result: true, data: ["happy dance", { query: "happy cat" }, "Happy Dance", "happy bir", "happy birth", "happy birthday", ""] });
+    }
+    if (String(url).startsWith("https://api.unsplash.com/search/photos?")) {
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Client-ID unsplash-key");
+      return Response.json({ total_pages: 1, results: [{
+        id: "p1", width: 2000, height: 1000, alt_description: "A hill",
+        urls: { small: "https://images.unsplash.com/small", regular: "https://images.unsplash.com/regular" },
+        links: { download_location: "https://api.unsplash.com/photos/p1/download?ixid=abc" }, user: { name: "Ann", links: { html: "https://unsplash.com/@ann" } },
+      }] });
+    }
+    if (String(url) === "https://api.unsplash.com/photos/p1/download?ixid=abc") {
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Client-ID unsplash-key");
+      downloads++;
+      return Response.json({ url: "x" });
     }
     if (String(url).startsWith("https://api.resend.com/")) {
       expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer re_test");
@@ -158,6 +180,22 @@ describe("user server", () => {
     const a = await withEmail("eden", "eden@example.com");
     await expect(searchSounds(a.signer, "rain & wind", 1)).resolves.toEqual({ results: [], more: true });
     await expect(searchSounds(a.signer, "  ", 1)).rejects.toThrow("Enter a search");
+  });
+
+  it("finds GIFs and photos in one shape", async () => {
+    const a = await withEmail("gale", "gale@example.com");
+    const gifs = await searchPictures(a.signer, "gifs", "", 1);
+    expect(gifs).toEqual({ more: true, results: [{ id: "wave", title: "Wave",
+      preview: { url: "https://static.klipy.com/100.gif", width: 100, height: 100 }, full: { url: "https://static.klipy.com/300.gif", width: 300, height: 300 } }] });
+    const photos = await searchPictures(a.signer, "photos", "hill", 1);
+    expect(photos.more).toBe(false);
+    expect(photos.results[0]).toMatchObject({ id: "p1", title: "A hill", full: { url: "https://images.unsplash.com/regular", height: 540 }, credit: { name: "Ann", site: "Unsplash" } });
+    await expect(searchPictures(a.signer, "photos", " ", 1)).rejects.toThrow("Enter what");
+    expect(photos.results[0]!.track).toBe("https://api.unsplash.com/photos/p1/download?ixid=abc");
+    await expect(pictureUsed(a.signer, "photos", photos.results[0]!.track!)).resolves.toEqual({ ok: true });
+    await expect(pictureUsed(a.signer, "photos", "https://example.com/elsewhere")).resolves.toEqual({ ok: true });
+    expect(downloads).toBe(1);
+    await expect(suggestPictureTerms(a.signer, "happy", "related")).resolves.toEqual({ terms: ["Happy Dance", "happy cat", "happy birthday"] });
   });
 
   async function withEmail(name: string, email: string, extra: object = {}) {
@@ -651,7 +689,7 @@ describe("user server", () => {
   }, 30_000);
 
   it("signs in with GitHub: a new account, then its key back from the recovery copy", async () => {
-    expect(await serverFeatures()).toEqual({ github: true, githubClientId: "gh-client", scheduledMessages: true });
+    expect(await serverFeatures()).toEqual({ github: true, githubClientId: "gh-client", scheduledMessages: true, media: { gifs: true, photos: true } });
     const first = await signInOnGitHub(42);
     expect(first).toMatchObject({ github: { id: "42", login: "octo42" }, account: null, reset: null });
     const a = await account("octo42");

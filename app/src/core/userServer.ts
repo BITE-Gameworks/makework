@@ -103,9 +103,12 @@ export function setUserServer(url: string): void {
 }
 
 // What the user server offers besides accounts, e.g. GitHub sign-in (only where it has a GitHub app).
-export async function serverFeatures(): Promise<{ github: boolean; githubClientId: string | null; scheduledMessages: boolean }> {
-  const info = await call<{ github?: boolean; github_client_id?: string | null; scheduledMessages?: boolean }>("GET", "/");
-  return { github: !!info.github, githubClientId: info.github_client_id ?? null, scheduledMessages: info.scheduledMessages === true };
+export async function serverFeatures(): Promise<{ github: boolean; githubClientId: string | null; scheduledMessages: boolean; media: { gifs: boolean; photos: boolean } }> {
+  const info = await call<{ github?: boolean; github_client_id?: string | null; scheduledMessages?: boolean; media?: { gifs?: boolean; photos?: boolean } }>("GET", "/");
+  return {
+    github: !!info.github, githubClientId: info.github_client_id ?? null, scheduledMessages: info.scheduledMessages === true,
+    media: { gifs: info.media?.gifs === true, photos: info.media?.photos === true },
+  };
 }
 
 // The version this user server reports; null when it is from before servers reported one.
@@ -415,4 +418,31 @@ export interface SoundResult {
 
 export function searchSounds(signer: Signer, query: string, page: number) {
   return call<{ results: SoundResult[]; more: boolean }>("POST", "/sounds/search", { body: { query, page }, signer });
+}
+
+export type PictureSource = "gifs" | "photos";
+
+export interface FoundPicture {
+  id: string;
+  title: string;
+  preview: { url: string; width: number; height: number };
+  full: { url: string; width: number; height: number };
+  // Who to credit (Unsplash asks for it); none for GIFs.
+  credit?: { name: string; link: string; site: string; siteLink: string };
+  // Where to report the photo was used (Unsplash's download_location); the user server calls it.
+  track?: string;
+}
+
+// An empty query finds trending GIFs.
+export function searchPictures(signer: Signer, source: PictureSource, query: string, page: number) {
+  return call<{ results: FoundPicture[]; more: boolean }>("POST", "/media/search", { body: { source, query, page }, signer });
+}
+
+// Search terms for GIFs: completions of what is typed, or terms related to a search.
+export function suggestPictureTerms(signer: Signer, query: string, kind: "complete" | "related") {
+  return call<{ terms: string[] }>("POST", "/media/suggest", { body: { query, kind }, signer });
+}
+
+export function pictureUsed(signer: Signer, source: PictureSource, track: string) {
+  return call<{ ok: boolean }>("POST", "/media/used", { body: { source, track }, signer });
 }

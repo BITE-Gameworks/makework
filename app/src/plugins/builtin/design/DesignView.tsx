@@ -3,6 +3,9 @@ import { hasTextSelection } from "../../../ui/textSelection";
 import Notice from "../../../ui/Notice";
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import IconSearch from "../../../ui/IconSearch";
+import PhotoSearch, { photoName } from "../../../ui/PhotoSearch";
+import { photoBox, type PhotoFit } from "../../../ui/photoFit";
+import type { FoundPicture } from "../../../core/userServer";
 import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
 import { ShownError, userMessage } from "../../../api/client";
@@ -28,7 +31,7 @@ import ZoomBar from "../canvas/ZoomBar";
 import { createEditor, layers, type PanelTab, type Tool } from "./editor";
 import LayersPanel from "./LayersPanel";
 import { removeNodes, restoreNodes, updateNodes } from "./data";
-import { boxAt, defaultProps, solid, type Point } from "./model";
+import { boxAt, defaultProps, solid, type Point, type Props } from "./model";
 import PropertiesPanel from "./PropertiesPanel";
 import { boneMenu, deleteBone, rigFrameOf } from "./rigActions";
 import { createRigView } from "./rigView";
@@ -63,8 +66,10 @@ export default function DesignView(props: { context: ChannelContext }) {
   const fail = (e: unknown) => ed.setError(e instanceof Error && !("code" in e) ? e.message : userMessage(e));
   const undoKeys = historyKeys(ctx.history, fail);
 
-  // `source` links an image to the export it was imported from (`refreshSource`); `density` is its pixels per unit.
-  const addImages = (files: File[], at: Point, source: string | null = null, density = 1) => ed.run(async () => {
+  // `source` links an image to the export it was imported from (`refreshSource`); `density` is its pixels per unit;
+  // `fit` places an image in the frame it lands in, instead of at its own size; `credit` is a found photo's.
+  interface ImageOptions { source?: string | null; density?: number; fit?: PhotoFit; credit?: Props["credit"] }
+  const addImages = (files: File[], at: Point, { source = null, density = 1, fit = "original", credit = null }: ImageOptions = {}) => ed.run(async () => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (images.length === 0) throw new Error("Only images can be added to a design.");
     const parent = ed.frameAt(at);
@@ -76,10 +81,13 @@ export default function DesignView(props: { context: ChannelContext }) {
         const scale = Math.min(1, 800 / Math.max(natural.w, natural.h));
         const width = natural.w * scale;
         const height = natural.h * scale;
-        const box = boxAt({ origin: { x, y: at.y - height / 2 }, angle: 0 }, ed.world(parent), width, height);
+        const frame = parent === null || fit === "original" ? null : ed.node(parent);
+        const fitted = frame && photoBox(fit, frame.width, frame.height, natural.w, natural.h);
+        const box = fitted ? { x: fitted.x, y: fitted.y, width: fitted.w, height: fitted.h, rotation: 0 }
+          : boxAt({ origin: { x, y: at.y - height / 2 }, angle: 0 }, ed.world(parent), width, height);
         x += width + 20;
         const [added] = await ed.add([{
-          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: { ...defaultProps("image"), source },
+          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: { ...defaultProps("image"), source, credit },
           url: upload.url, thumb: upload.thumb,
         }], "", false);
         return added;
@@ -98,7 +106,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   const addExport = (pick: Pick, world: Point) => ed.run(async () => {
     if (!pick.embed) return;
     const { blob, scale } = await ctx.exportImage(pick.url);
-    await addImages([new File([blob], `${pick.title}.png`, { type: "image/png" })], world, pick.url, scale);
+    await addImages([new File([blob], `${pick.title}.png`, { type: "image/png" })], world, { source: pick.url, density: scale });
   });
   const refreshing = new Set<number>();
   const refreshSource = async (id: number) => {
@@ -180,6 +188,27 @@ export default function DesignView(props: { context: ChannelContext }) {
   const toggleIcons = () => {
     iconSpot = null;
     ctx.toggleSidePanel(iconsPanel, "Icons", iconsView());
+  };
+  // Photos picked in the panel go like icons: where "Add a photo here" was chosen, else the view's middle.
+  let photoSpot: Point | null = null;
+  const photosPanel = "design-photos";
+  const insertPhoto = async (file: File, picture: FoundPicture, fit: PhotoFit) => {
+    const at = photoSpot ?? canvas.toWorld(canvas.center());
+    await addImages([new File([file], photoName(picture) + file.name.slice(file.name.lastIndexOf(".")), { type: file.type })], at, { fit, credit: picture.credit ?? null });
+  };
+  const photosView = () => solidMount(() => (
+    <div class="design-photos">
+      <PhotoSearch pictures={ctx.pictures!} onPick={insertPhoto} fitKey="design.findPhoto.fit" focus disabled={!ed.canEdit()} fail={fail} />
+      <p class="mw-picture-hint">Fit applies when the photo lands in a frame.</p>
+    </div>
+  ));
+  const togglePhotos = () => {
+    photoSpot = null;
+    ctx.toggleSidePanel(photosPanel, "Photos", photosView());
+  };
+  const photosHere = (at: Point) => {
+    photoSpot = at;
+    if (!ctx.isSidePanelOpen(photosPanel)) ctx.openSidePanel("Photos", photosView(), photosPanel);
   };
   const iconsHere = (at: Point) => {
     iconSpot = at;
@@ -315,6 +344,7 @@ export default function DesignView(props: { context: ChannelContext }) {
       { label: "Add note here", icon: "diagram-note", disabled: !can, action: () => void addNote(ed, at) },
       { label: "Paste", icon: "add", disabled: !can, action: () => void pasteFromClipboard(at) },
       { label: "Add images...", icon: "image", disabled: !can, action: () => picker.click() },
+      ...(ctx.pictures?.on("photos") ? [{ label: "Add a photo here...", icon: "photos", disabled: !can, action: () => photosHere(at) }] : []),
       { label: "Add an export...", icon: "link", disabled: !can, action: () => pickExport(pointer, at) },
       { label: "Add icon here...", icon: "icons", disabled: !can, action: () => iconsHere(at) },
       "separator",
@@ -546,6 +576,12 @@ export default function DesignView(props: { context: ChannelContext }) {
             aria-expanded={ctx.isSidePanelOpen(iconsPanel)} onClick={toggleIcons}>
             <Icon name="icons" />
           </button>
+          <Show when={ctx.pictures?.on("photos")}>
+            <button class="icon-button" classList={{ on: ctx.isSidePanelOpen(photosPanel) }} title="Photos" aria-label="Photos"
+              aria-expanded={ctx.isSidePanelOpen(photosPanel)} onClick={togglePhotos}>
+              <Icon name="photos" />
+            </button>
+          </Show>
         </div>
         <Show when={ed.palettes.value.palettes.length > 1}>
           <div class="view-tools mw-box">

@@ -60,6 +60,8 @@ import i_activity from "@phosphor-icons/core/assets/light/waveform-light.svg?raw
 import i_attach from "@phosphor-icons/core/assets/light/paperclip-light.svg?raw";
 import i_send from "@phosphor-icons/core/assets/light/paper-plane-right-light.svg?raw";
 import i_download from "@phosphor-icons/core/assets/light/download-simple-light.svg?raw";
+import i_gif from "@phosphor-icons/core/assets/light/gif-light.svg?raw";
+import i_photos from "@phosphor-icons/core/assets/light/images-light.svg?raw";
 import i_emoji from "@phosphor-icons/core/assets/light/smiley-light.svg?raw";
 import i_git_repo from "@phosphor-icons/core/assets/light/git-merge-light.svg?raw";
 import i_data_source from "@phosphor-icons/core/assets/light/database-light.svg?raw";
@@ -281,6 +283,8 @@ const loaded: Record<string, string> = {
   "send": i_send,
   "download": i_download,
   "emoji": i_emoji,
+  "gif": i_gif,
+  "photos": i_photos,
   "reply": i_reply,
   "git-branch": i_channel_git,
   "data-source": i_data_source,

@@ -1,5 +1,6 @@
 // Shows a channel with the best view available: a local plugin's view, else the UI the workspace's
 // plugin sends (sandboxed), else a generic view built from describe.
+import { fetchPicture, findPictures, pictureSearchOn } from "../core/pictureSearch";
 import { loaderFor } from "../core/channelTypes";
 import Skeleton from "../ui/Skeleton";
 import { reportCrash } from "../core/crashReports";
@@ -250,6 +251,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       },
     },
     ai: channelAi(props.workspaceId),
+    pictures: { on: pictureSearchOn, search: findPictures, fetch: fetchPicture },
     conversation: conversationMount(),
     };
   };
