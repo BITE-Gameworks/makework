@@ -533,6 +533,8 @@ picture into a part per bone uses Segment Anything (`ChannelAi.segmenter`) when 
 picture's colors out from each bone (`regionsFrom`). What the parts had behind each other is covered by spreading
 each part's own colors, or painted by an image model (`ChannelAi.image` with a mask).
 
+Agents find photos on Unsplash with `photos_search` (through the user server, signed in as the member running them) and add one with `paint_add_photo` (a new layer, fitted, or a new picture) or `design_add_photo` (into a frame with a fit, or at a place). Adding one reports the download to Unsplash, and the credit stays: in the paint layer's or picture's name, in the design layer's `props.credit`.
+
 ## Order of work
 
 1. The **Use AI features** setting, `core/ai` with roles, the OpenAI-compatible and Anthropic adapters, Settings > AI

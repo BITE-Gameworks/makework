@@ -21,6 +21,9 @@ import {
 import { fitPaths, smoothThrough, type Anchor } from "./vector";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { imageForModel } from "../../../agents/images";
+import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
+import { photoName } from "../../../core/pictureSearch";
+import { photoBox } from "../../../ui/photoFit";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";
 
@@ -59,8 +62,38 @@ export const designSkills: AgentSkill[] = [{
 }];
 
 
-// Skills that bring other channels' pictures into a design and play them as frames.
+// Skills that bring other channels' pictures and found photos into a design and play them as frames.
 export const designPictureSkills: AgentSkill[] = [{
+  name: "design_add_photo",
+  description: "Adds a photo found with photos_search to a design as an image layer that keeps the photographer's credit. Given a "
+    + `frame (#id or name), it goes inside it placed by fit (default cover). ${photoFitHelp}. Else x and y are its top left and `
+    + "width its width (empty: its own size, at most 800), its height follows.",
+  args: { channel: "string", photo: "string", frame: "string", fit: "string", name: "string", x: "number", y: "number", width: "number" },
+  permissions: ["read:design", "write:design", "web"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const frame = String(args.frame ?? "").trim() ? layerNamed(await layers(context, channel.id), args.frame) : null;
+    if (frame && frame.kind !== "frame") throw new Error(`"${frame.name}" is a ${frame.kind}, not a frame.`);
+    const { picture, file } = await usePhoto(args.photo);
+    const natural = { w: picture.full.width || 300, h: picture.full.height || 200 };
+    let box: { x: number; y: number; width: number; height: number };
+    if (frame) {
+      const fitted = photoBox(photoFitOf(args.fit, "cover"), frame.width, frame.height, natural.w, natural.h);
+      box = { x: fitted.x, y: fitted.y, width: fitted.w, height: fitted.h };
+    } else {
+      const width = Number(args.width) > 0 ? Number(args.width) : natural.w * Math.min(1, 800 / Math.max(natural.w, natural.h));
+      box = { x: Number(args.x) || 0, y: Number(args.y) || 0, width, height: width * natural.h / natural.w };
+    }
+    const upload = await prepareUpload(file, { workspaceId: context.workspaceId });
+    const name = String(args.name ?? "").trim() || photoName(picture);
+    await context.cursor(channel.id, frame ? { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    const [id] = await addNodes(context.write("design"), channel.id, [{
+      kind: "image", name: name.slice(0, 60), parent_id: frame?.id ?? null, ...box,
+      props: { ...defaultProps("image"), credit: picture.credit ?? null }, url: upload.url, thumb: upload.thumb ?? null,
+    }]);
+    return `Added "${name}" (#${id}, ${Math.round(box.width)}x${Math.round(box.height)}) to ${frame ? `"${frame.name}" in ` : ""}#${channel.name}.`;
+  },
+}, {
   name: "design_add_picture",
   description: "Adds a paint channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
     + "left; width is its width in the design (empty: the picture's pixels, 8 times that for pixel art), its height follows. Use "

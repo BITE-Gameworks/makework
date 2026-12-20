@@ -18,8 +18,29 @@ function signer() {
   return { id: current.id, key: accountKey() };
 }
 
-export function findPictures(source: PictureSource, query: string, page: number) {
-  return searchPictures(signer(), source, query, page);
+// Photos found lately by id, so agents can name one from their search when adding it.
+const foundPhotos = new Map<string, FoundPicture>();
+const keptPhotos = 500;
+
+export async function findPictures(source: PictureSource, query: string, page: number) {
+  const found = await searchPictures(signer(), source, query, page);
+  if (source === "photos") for (const picture of found.results) {
+    foundPhotos.delete(picture.id);
+    foundPhotos.set(picture.id, picture);
+    if (foundPhotos.size > keptPhotos) foundPhotos.delete(foundPhotos.keys().next().value!);
+  }
+  return found;
+}
+
+export function foundPhoto(id: string): FoundPicture | null {
+  return foundPhotos.get(id.trim()) ?? null;
+}
+
+// A layer or file name for a picked photo, in Unsplash's credit wording, then what it shows.
+export function photoName(picture: FoundPicture): string {
+  const credit = picture.credit ? `Photo by ${picture.credit.name} on ${picture.credit.site}` : "Photo";
+  const title = picture.title.trim().slice(0, 40);
+  return title ? `${credit}: ${title}` : credit;
 }
 
 export async function suggestGifTerms(query: string, kind: "complete" | "related"): Promise<string[]> {

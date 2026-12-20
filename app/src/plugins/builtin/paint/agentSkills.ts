@@ -13,12 +13,15 @@ import { localCutout, cutoutMask } from "../../../core/ai/cutout";
 import type { ImageProgress } from "../../../core/imageGen";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
+import { photoName } from "../../../core/pictureSearch";
+import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
+import { photoBox } from "../../../ui/photoFit";
 import { withoutBackground, type BackgroundRemoval } from "./background";
 import { generatingKey, loadImage, placedResult, regionUrl, sharedStep, shareKey } from "./generate";
 import { apart, inOrder, siblingsIn } from "./layerTree";
 import { resample, resamplers } from "./resample";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
-import { PaintDoc, drawShape, floodMask, makeCanvas, type Region } from "./raster";
+import { PaintDoc, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
 
 type Channel = { id: number; name: string };
 const hexColor = /^#[0-9a-f]{6}$/i;
@@ -430,6 +433,57 @@ async function cutOut(opened: Awaited<ReturnType<typeof open>>, layer: Layer, ho
   const { canvas } = await withoutBackground(pixels, how, cutoutMask);
   await opened.doc.replace(layer.id, canvas, { x: 0, y: 0 });
 }
+
+async function photoCanvas(file: File): Promise<HTMLCanvasElement> {
+  const url = URL.createObjectURL(file);
+  try {
+    return await canvasOf(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export const paintPhotoSkills: AgentSkill[] = [{
+  name: "paint_add_photo",
+  description: "Adds a photo found with photos_search to a paint channel: as a new layer of a picture (`as` layer, the default), "
+    + `placed by fit (default contain), or as a new picture of its own size (\`as\` picture). ${photoFitHelp}. `
+    + "The layer or picture is named with the photographer's credit; keep it.",
+  args: { channel: "string", photo: "string", as: "string", picture: "string", fit: "string" },
+  permissions: ["read:paint", "write:paint", "web"], channelType: "paint",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const asPicture = String(args.as ?? "").trim().toLowerCase() === "picture";
+    const opened = asPicture ? null : await open(context, channel, args.picture);
+    const { picture, file } = await usePhoto(args.photo);
+    const photo = await photoCanvas(file);
+    const name = photoName(picture);
+    if (!opened) {
+      const api = context.write("paint");
+      const hash = await uploadPng(photo, `${picture.id}.png`, workspaceContent(context.workspaceId));
+      const all = await files(context, channel.id);
+      const free = (n: string) => !all.some((f) => f.parentId === null && f.name.toLowerCase() === n.toLowerCase());
+      const base = name.replace(/[\\/]+/g, "-").slice(0, 74);
+      let fileName = base;
+      for (let i = 2; !free(fileName); i++) fileName = `${base} (${i})`;
+      const { layer_id } = await addProject(api, channel.id, {
+        parentId: null, name: fileName, width: photo.width, height: photo.height, scale: 1, pixelArt: false, background: "", hash,
+      });
+      await setLayer(api, layer_id, { name: name.slice(0, 80) });
+      return `Added the picture "${fileName}" (${photo.width}x${photo.height} pixels) to #${channel.name}.`;
+    }
+    const { w, h } = opened.doc;
+    const box = photoBox(photoFitOf(args.fit, "contain"), w, h, photo.width, photo.height);
+    const pixels = makeCanvas(w, h);
+    pixels.getContext("2d")!.drawImage(photo, box.x, box.y, box.w, box.h);
+    const z = topZ(opened.layers);
+    const { id } = await addLayer(opened.api, opened.file.id, name.slice(0, 80), z);
+    const { layers, strokes } = await loadProject(opened.api, opened.file.id);
+    await opened.doc.sync(opened.file, layers, strokes);
+    await opened.doc.replace(id, pixels, { x: 0, y: 0 });
+    await saveImage(opened);
+    return `Added the photo as the layer "${name}" on "${opened.file.name}" in #${channel.name}. Look at it with paint_look.`;
+  },
+}];
 
 export const paintAiSkills: AgentSkill[] = [{
   name: "paint_models",

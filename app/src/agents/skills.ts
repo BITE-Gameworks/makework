@@ -6,6 +6,7 @@ import { channelSkills } from "./skillsChannels";
 import { memorySkills } from "./skillsMemory";
 import { searchSkills } from "./skillsSearch";
 import { webSkills } from "./skillsWeb";
+import { photoSkills } from "./skillsPhotos";
 import { mcpSkills } from "./mcp";
 import { connectorApiTools } from "./connectorApi";
 import { agentSource } from "./source";
@@ -15,7 +16,7 @@ import { channelTypeHints, scratchpadFor, type AgentSkill } from "./skillKit";
 export type { AgentSkill, SkillEnv, SkillResult } from "./skillKit";
 export { findChannel } from "./skillKit";
 
-export const generalSkills: AgentSkill[] = [...searchSkills, ...memorySkills, ...webSkills, ...channelSkills];
+export const generalSkills: AgentSkill[] = [...searchSkills, ...memorySkills, ...webSkills, ...photoSkills, ...channelSkills];
 
 export const allSkills = (): AgentSkill[] => [...generalSkills, ...agentSource().skills()];
 
