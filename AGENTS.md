@@ -48,7 +48,8 @@ Before a new version is deployed (the version bump on `main`, `update_live_versi
 last version tag (`git log <tag>..`) and check that every new or changed feature is:
 
 1. in the changelog (`homepage/changelog/` in the hosting repository);
-2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/`;
+2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/` (always its
+   `public/docs/latest/`, never a numbered folder: see `homepage/CLAUDE.md`);
 3. shown in the Explore MakeWork workspace where it can be: an example in its channels (`app/src/presets/explore/`,
    rebuilt with `node scripts/make-explore-preset.mjs`).
 
