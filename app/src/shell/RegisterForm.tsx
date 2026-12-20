@@ -1,12 +1,12 @@
 // The "create an account" form: email and the code sent to it, then username, display name and password. Used by
 // Auth for a new account, and by Settings > Account to register an offline account (keeping its id and workspaces).
 // `agreement` shows the terms checkboxes here; Auth shows its own for every way in.
+import CodeInput from "../ui/CodeInput";
 import { Show, createSignal, createUniqueId, type JSX } from "solid-js";
 import { AuthError, minPasswordLength, sendSignUpCode } from "../core/account";
 import { UserServerError } from "../core/userServer";
 import Collapse from "../ui/Collapse";
 import PasswordRule from "./PasswordRule";
-import { focusWhenShown } from "../ui/focus";
 import AccountAgreement, { rememberAgreement } from "./AccountAgreement";
 
 export interface RegisterInput {
@@ -62,11 +62,7 @@ export default function RegisterForm(props: { onSubmit: (input: RegisterInput) =
       <h2>Create an account</h2>
       <Show when={confirming()}>
         <p class="hint">We sent a 6-digit code to <strong>{email()}</strong>. It works for 15 minutes; check your spam folder too.</p>
-        <Field label="Code">
-          <input class="mw-input mw-box auth-code" inputMode="numeric" autocomplete="one-time-code" maxLength={6} required
-            value={code()} onInput={(e) => setCode(e.currentTarget.value.replace(/\D/g, ""))}
-            ref={focusWhenShown} />
-        </Field>
+        <CodeInput value={code()} onInput={setCode} />
         <button class="mw-button primary mw-box auth-submit" type="submit" disabled={working() || code().length !== 6}>Create account</button>
         <button type="button" class="mw-link-button auth-link auth-forgot" disabled={working()} onClick={() => void attempt(() => sendSignUpCode(email()))}>Send a new code</button>
         <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => setConfirming(false)}>Change details</button>

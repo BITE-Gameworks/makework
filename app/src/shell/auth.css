@@ -157,7 +157,6 @@
   padding: 8px;
 }
 
-.auth-account:hover,
 .auth-account-name {
   display: flex;
   flex-direction: column;
@@ -245,7 +244,8 @@
 }
 
 .auth-offline {
-  align-self: center;
+  justify-content: center;
+  text-align: center;
 }
 
 .auth-agreement {
@@ -260,4 +260,75 @@
 .auth-agreement legend {
   margin-bottom: 4px;
   padding: 0;
+}
+
+.auth-card {
+  transition: width var(--mw-duration) var(--mw-ease);
+}
+
+.auth-card.wide {
+  width: min(820px, 100%);
+}
+
+/* The narrow card's inner width. Everything but the side column keeps it, so widening never changes the height. */
+.auth-card {
+  --auth-inner: calc(400px - var(--mw-margin) * 14 / 3);
+}
+
+.auth-card > :not(.auth-columns) {
+  width: 100%;
+  max-width: var(--auth-inner);
+  align-self: center;
+}
+
+.auth-columns {
+  position: relative;
+  display: flex;
+  overflow-x: clip;
+}
+
+.auth-column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 0 0 min(var(--auth-inner), 100%);
+  min-width: 0;
+}
+
+/* Out of the flow, so it never sets the card's height, and a fixed width, clipped while the card narrows. */
+.auth-beside {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--auth-inner) + var(--mw-margin) * 7 / 3);
+  width: calc(420px - var(--mw-margin) * 7 / 3);
+  overflow-y: auto;
+  opacity: 0;
+  transition: opacity var(--mw-duration) var(--mw-ease);
+}
+
+.auth-beside.visible {
+  opacity: 1;
+}
+
+.auth-beside .auth-divider:first-child {
+  display: none;
+}
+
+.auth-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--mw-margin) / 2);
+  flex-wrap: wrap;
+}
+
+.auth-others-toggle {
+  color: var(--mw-text-muted);
+}
+
+.auth-others {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }

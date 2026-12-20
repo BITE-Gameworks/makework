@@ -1,7 +1,8 @@
 // Sign in and register, shown before the shell. Accounts are kept on this device and on the user server
 // (see core/account.ts).
+import Disclosure from "../ui/Disclosure";
 import { Checkbox } from "../ui/Checkbox";
-import { For, Match, Show, Switch, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createResource, createSignal, createUniqueId, onCleanup, type JSX } from "solid-js";
 import AccountAgreement, { agreedBefore, rememberAgreement } from "./AccountAgreement";
 import {
   AuthError, continueWithGitHub, continueWithGoogle, createAccountWithGitHub, createOfflineAccount, finishPasswordReset, forgetAccount,
@@ -15,6 +16,9 @@ import { Icon } from "../theme/icons";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import Avatar from "../ui/Avatar";
 import Collapse from "../ui/Collapse";
+import CodeInput from "../ui/CodeInput";
+import { narrow } from "../core/ui";
+import { createPresence, motionMs } from "../ui/presence";
 import { UserServerField } from "./AddressField";
 import PasswordRule from "./PasswordRule";
 import RegisterForm from "./RegisterForm";
@@ -82,99 +86,154 @@ export default function Auth() {
     setMode(next);
   };
 
+  const [othersOpen, setOthersOpen] = createSignal(false);
+  // On wide screens the other ways open in a column to the right of the sign-in form; on narrow ones below it.
+  // The card widens first and the column fades in once it is wide; closing fades it out while the card narrows.
+  const othersBeside = () => mode() === "sign-in" && othersOpen() && !narrow();
+  const [columnShown, setColumnShown] = createSignal(false);
+  const column = createPresence(columnShown);
+  createEffect(() => {
+    if (!othersBeside()) return setColumnShown(false);
+    const timer = setTimeout(() => setColumnShown(true), motionMs());
+    onCleanup(() => clearTimeout(timer));
+  });
+  const othersToggle = (
+    <Disclosure class="auth-others-toggle" open={othersOpen()} onToggle={() => setOthersOpen(!othersOpen())}>Other ways to sign in</Disclosure>
+  );
+  const others = () => <>
+      <Show when={googleAvailable()}>
+        <div class="auth-divider"><span>or</span></div>
+        <button class="mw-button auth-google mw-box" disabled={locked()}
+          onClick={() => attempt(() => continueWithGoogle(remember()))}>
+          <GoogleLogo /> Continue with Google
+        </button>
+      </Show>
+      <Show when={features()?.github}>
+        <Show when={!googleAvailable()}><div class="auth-divider"><span>or</span></div></Show>
+        <Show when={!githubWaiting()} fallback={
+          <div class="auth-waiting mw-box mw-fade-in">
+            <p>Finish signing in on GitHub in the window that opened, then come back here.</p>
+            <button type="button" class="mw-button mw-box" onClick={() => githubWaiting()?.abort()}>Cancel</button>
+          </div>
+        }>
+          <button class="mw-button auth-google mw-box" disabled={locked()} onClick={github}>
+            <GitHubLogo /> Continue with GitHub
+          </button>
+        </Show>
+      </Show>
+
+
+      <Show when={mode() !== "register"}>
+        <p class="auth-switch">
+          New here? <button class="mw-link-button auth-link" onClick={() => switchTo("register")}>Create an account</button>
+        </p>
+      </Show>
+      <Show when={mode() !== "online"}>
+        <p class="auth-switch">
+          Account on another computer? <button class="mw-link-button auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
+        </p>
+      </Show>
+      <Show when={mode() !== "sign-in" && (accounts()?.length ?? 0) > 0}>
+        <p class="auth-switch">
+          <button class="mw-link-button auth-link" onClick={() => switchTo("sign-in")}>Accounts on this computer</button>
+        </p>
+      </Show>
+      <Show when={mode() === "online"}>
+        <p class="auth-switch">
+          Have an account file? <button class="mw-link-button auth-link" onClick={() => switchTo("import")}>Import it</button>
+        </p>
+      </Show>
+      <p class="hint auth-note">
+        Your password never leaves this computer: the user server keeps your account's key locked with it, and
+        hands it to another computer only with a code sent to your email.
+        Google accounts are saved to your Google Drive.
+      </p>
+  </>;
+
   return (
     <div class="auth" data-drag-region>
       <WindowControls />
       <Show when={!accounts.loading}>
-        <main class="auth-card mw-box mw-fade-in">
+        <main class="auth-card mw-box mw-fade-in" classList={{ wide: othersBeside() }}>
           <h1 class="auth-title">MakeWork</h1>
           <AccountAgreement onChange={setAgreed} />
-          <Switch>
-            <Match when={mode() === "sign-in"}>
-              <SignInForm accounts={accounts() ?? []} busy={locked()}
-                onSubmit={(id, password) => attempt(() => signIn(id, password, remember()))}
-                onGoogle={(email) => attempt(() => continueWithGoogle(remember(), email))}
-                onGitHub={github} onForgot={() => switchTo("reset")}
-                onForget={(id) => attempt(async () => {
-                  await forgetAccount(id);
-                  // Changed in place: a refetch would hide the whole card while it loads.
-                  setAccounts((list) => list?.filter((a) => a.id !== id));
-                })} />
-            </Match>
-            <Match when={mode() === "online"}>
-              <OnlineSignInForm busy={locked()} remember={remember()} attempt={attempt}
-                onForgot={() => switchTo("reset")} onBack={() => setError("")} />
-            </Match>
-            <Match when={mode() === "register"}>
-              <RegisterForm busy={!agreed()} onSubmit={async (input) => {
-                await register({ ...input, remember: remember() });
-                rememberAgreement();
-              }} />
-            </Match>
-            <Match when={mode() === "github" && githubReset()}>
-              {(r) => (
-                <form class="auth-form" onSubmit={(e) => e.preventDefault()}>
-                  <h2>Signed in with GitHub</h2>
-                  <p class="hint">
-                    GitHub confirmed you as <strong>{r().github?.login}</strong>, linked to <strong>{r().account.profile.displayName}</strong>{" "}
-                    ({handleOf(r().account)}). This computer doesn't have the account's key yet.
-                  </p>
-                  <KeyChoices reset={r()} password={null} ready busy={locked()} attempt={attempt} remember={remember()} />
-                  <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("online")}>Back to sign in</button>
-                </form>
-              )}
-            </Match>
-            <Match when={mode() === "github-unlinked" && githubUnlinked()}>
-              {(r) => (
-                <form class="auth-form" onSubmit={(e) => e.preventDefault()}>
-                  <h2>GitHub not linked</h2>
-                  <p class="hint">
-                    GitHub confirmed you as <strong>{r().github.login}</strong>, but no account on {hostOf()} is linked to it.
-                    This computer already has {accounts()?.length === 1 ? "an account" : "accounts"}.
-                  </p>
-                  <button type="button" class="mw-button primary mw-box auth-submit" disabled={locked()}
-                    onClick={() => void attempt(() => createAccountWithGitHub(r(), remember()))}>
-                    Create a new MakeWork account
-                  </button>
-                  <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("sign-in")}>Back to sign in</button>
-                </form>
-              )}
-            </Match>
-            <Match when={mode() === "reset"}>
-              <ResetForm busy={locked()} remember={remember()} attempt={attempt} onCancel={() => switchTo("online")} />
-            </Match>
-            <Match when={mode() === "import"}>
-              <ImportForm busy={locked()} onSubmit={(text, password) => attempt(() => importAccount(text, password, remember()))} />
-            </Match>
-          </Switch>
+          <div class="auth-columns">
+            <div class="auth-column">
+              <Switch>
+                <Match when={mode() === "sign-in"}>
+                  <SignInForm accounts={accounts() ?? []} busy={locked()} action={othersToggle}
+                    onSubmit={(id, password) => attempt(() => signIn(id, password, remember()))}
+                    onGoogle={(email) => attempt(() => continueWithGoogle(remember(), email))}
+                    onGitHub={github} onForgot={() => switchTo("reset")}
+                    onForget={(id) => attempt(async () => {
+                      await forgetAccount(id);
+                      // Changed in place: a refetch would hide the whole card while it loads.
+                      setAccounts((list) => list?.filter((a) => a.id !== id));
+                    })} />
+                </Match>
+                <Match when={mode() === "online"}>
+                  <OnlineSignInForm busy={locked()} remember={remember()} attempt={attempt}
+                    onForgot={() => switchTo("reset")} onBack={() => setError("")} />
+                </Match>
+                <Match when={mode() === "register"}>
+                  <RegisterForm busy={!agreed()} onSubmit={async (input) => {
+                    await register({ ...input, remember: remember() });
+                    rememberAgreement();
+                  }} />
+                </Match>
+                <Match when={mode() === "github" && githubReset()}>
+                  {(r) => (
+                    <form class="auth-form" onSubmit={(e) => e.preventDefault()}>
+                      <h2>Signed in with GitHub</h2>
+                      <p class="hint">
+                        GitHub confirmed you as <strong>{r().github?.login}</strong>, linked to <strong>{r().account.profile.displayName}</strong>{" "}
+                        ({handleOf(r().account)}). This computer doesn't have the account's key yet.
+                      </p>
+                      <KeyChoices reset={r()} password={null} ready busy={locked()} attempt={attempt} remember={remember()} />
+                      <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("online")}>Back to sign in</button>
+                    </form>
+                  )}
+                </Match>
+                <Match when={mode() === "github-unlinked" && githubUnlinked()}>
+                  {(r) => (
+                    <form class="auth-form" onSubmit={(e) => e.preventDefault()}>
+                      <h2>GitHub not linked</h2>
+                      <p class="hint">
+                        GitHub confirmed you as <strong>{r().github.login}</strong>, but no account on {hostOf()} is linked to it.
+                        This computer already has {accounts()?.length === 1 ? "an account" : "accounts"}.
+                      </p>
+                      <button type="button" class="mw-button primary mw-box auth-submit" disabled={locked()}
+                        onClick={() => void attempt(() => createAccountWithGitHub(r(), remember()))}>
+                        Create a new MakeWork account
+                      </button>
+                      <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => switchTo("sign-in")}>Back to sign in</button>
+                    </form>
+                  )}
+                </Match>
+                <Match when={mode() === "reset"}>
+                  <ResetForm busy={locked()} remember={remember()} attempt={attempt} onCancel={() => switchTo("online")} />
+                </Match>
+                <Match when={mode() === "import"}>
+                  <ImportForm busy={locked()} onSubmit={(text, password) => attempt(() => importAccount(text, password, remember()))} />
+                </Match>
+              </Switch>
 
-          <Collapse open={error() !== ""}>
-            <p class="auth-error" role="alert">{error()}</p>
-          </Collapse>
+              <Collapse open={error() !== ""}>
+                <p class="auth-error" role="alert">{error()}</p>
+              </Collapse>
 
-          <Show when={googleAvailable()}>
-            <div class="auth-divider"><span>or</span></div>
-            <button class="mw-button auth-google mw-box" disabled={locked()}
-              onClick={() => attempt(() => continueWithGoogle(remember()))}>
-              <GoogleLogo /> Continue with Google
-            </button>
-          </Show>
-          <Show when={features()?.github}>
-            <Show when={!googleAvailable()}><div class="auth-divider"><span>or</span></div></Show>
-            <Show when={!githubWaiting()} fallback={
-              <div class="auth-waiting mw-box mw-fade-in">
-                <p>Finish signing in on GitHub in the window that opened, then come back here.</p>
-                <button type="button" class="mw-button mw-box" onClick={() => githubWaiting()?.abort()}>Cancel</button>
-              </div>
-            }>
-              <button class="mw-button auth-google mw-box" disabled={locked()} onClick={github}>
-                <GitHubLogo /> Continue with GitHub
-              </button>
+              <Checkbox class="auth-remember" checked={remember()} onChange={(on) => setRemember(on)} label="Stay signed in on this device" />
+
+              {/* With accounts on this device, the other ways in stay folded so the card stays short. */}
+              <Show when={mode() === "sign-in"} fallback={others()}>
+                <Collapse open={othersOpen() && narrow()}><div class="auth-others">{others()}</div></Collapse>
+              </Show>
+            </div>
+            <Show when={column.mounted()}>
+              <div class="auth-column auth-others auth-beside mw-scroll-fade" classList={{ visible: column.visible() }}>{others()}</div>
             </Show>
-          </Show>
-
-          <Checkbox class="auth-remember" checked={remember()} onChange={(on) => setRemember(on)} label="Stay signed in on this device" />
-
+          </div>
+          <UserServerField label="Accounts on" />
           <button class="mw-link-button auth-link auth-offline" type="button" disabled={busy()} title="No account needed: everything works on this computer. Create an account later to share workspaces."
             onClick={() => attempt(async () => {
               await createOfflineAccount(remember());
@@ -182,33 +241,6 @@ export default function Auth() {
             })}>
             Skip, use MakeWork offline
           </button>
-
-          <Show when={mode() !== "register"}>
-            <p class="auth-switch">
-              New here? <button class="mw-link-button auth-link" onClick={() => switchTo("register")}>Create an account</button>
-            </p>
-          </Show>
-          <Show when={mode() !== "online"}>
-            <p class="auth-switch">
-              Account on another computer? <button class="mw-link-button auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
-            </p>
-          </Show>
-          <Show when={mode() !== "sign-in" && (accounts()?.length ?? 0) > 0}>
-            <p class="auth-switch">
-              <button class="mw-link-button auth-link" onClick={() => switchTo("sign-in")}>Accounts on this computer</button>
-            </p>
-          </Show>
-          <Show when={mode() === "online"}>
-            <p class="auth-switch">
-              Have an account file? <button class="mw-link-button auth-link" onClick={() => switchTo("import")}>Import it</button>
-            </p>
-          </Show>
-          <p class="hint auth-note">
-            Your password never leaves this computer: the user server keeps your account's key locked with it, and
-            hands it to another computer only with a code sent to your email.
-            Google accounts are saved to your Google Drive.
-          </p>
-          <UserServerField label="Accounts on" />
         </main>
       </Show>
     </div>
@@ -217,7 +249,7 @@ export default function Auth() {
 
 function SignInForm(props: {
   accounts: Account[]; busy: boolean; onSubmit: (id: string, password: string) => void; onGoogle: (email?: string) => void;
-  onGitHub: () => void; onForgot: () => void; onForget: (id: string) => void;
+  onGitHub: () => void; onForgot: () => void; onForget: (id: string) => void; action?: JSX.Element;
 }) {
   const [selected, setSelected] = createSignal(props.accounts[0]?.id ?? "");
   const [password, setPassword] = createSignal("");
@@ -231,7 +263,7 @@ function SignInForm(props: {
       const a = chosen();
       if (a?.hasPassword) props.onSubmit(a.id, password());
     }}>
-      <h2>Sign in</h2>
+      <div class="auth-heading"><h2>Sign in</h2>{props.action}</div>
       <div class="auth-accounts mw-scroll-fade" role="radiogroup" aria-label="Accounts on this device">
         <For each={props.accounts}>
           {(a) => (
@@ -372,14 +404,23 @@ type Attempt = (action: () => Promise<unknown>) => Promise<boolean>;
 const codeReady = (step: SecondStep | null, code: string) => (step === "totp" ? code.trim().length >= 6 : code.length === 6);
 
 // A code from the account's authenticator app, or one of its backup codes (letters and a dash).
-function TotpField(props: { value: string; onInput: (code: string) => void }) {
+function TotpField(props: { value: string; onInput: (code: string) => void; onComplete?: (code: string) => void }) {
+  const [backup, setBackup] = createSignal(false);
   return (
     <>
-      <p class="hint">Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your backup codes.</p>
-      <Field label="Code">
-        <input class="mw-input mw-box auth-code" autocomplete="one-time-code" maxLength={16} required spellcheck={false}
-          value={props.value} onInput={(e) => props.onInput(e.currentTarget.value)} ref={focusWhenShown} />
-      </Field>
+      <Show when={backup()} fallback={<>
+        <p class="hint">Enter the 6-digit code from your authenticator app.</p>
+        <CodeInput value={props.value} onInput={props.onInput} onComplete={props.onComplete} />
+      </>}>
+        <Field label="Backup code">
+          <input class="mw-input mw-box auth-code" autocomplete="off" maxLength={16} required spellcheck={false}
+            value={props.value} onInput={(e) => props.onInput(e.currentTarget.value)} ref={focusWhenShown} />
+        </Field>
+      </Show>
+      <button type="button" class="mw-link-button auth-link auth-forgot" onClick={() => {
+        props.onInput("");
+        setBackup(!backup());
+      }}>{backup() ? "Use the code from the app" : "Lost your phone? Use a backup code"}</button>
     </>
   );
 }
@@ -390,14 +431,10 @@ function CodeField(props: { email: string; value: string; onInput: (code: string
   return (
     <>
       <p class="hint">We sent a 6-digit code to <strong>{props.email}</strong>. It works for 15 minutes; check your spam folder too.</p>
-      <Field label="Code">
-        <input class="mw-input mw-box auth-code" inputMode="numeric" autocomplete="one-time-code" maxLength={6} required
-          value={props.value} onInput={(e) => {
-            setResent(false);
-            props.onInput(e.currentTarget.value.replace(/\D/g, ""));
-          }}
-          ref={focusWhenShown} />
-      </Field>
+      <CodeInput value={props.value} onInput={(code) => {
+        setResent(false);
+        props.onInput(code);
+      }} />
       <button type="button" class="mw-link-button auth-link auth-forgot" disabled={props.busy} onClick={async () => {
         setResent(false);
         setResent(await props.onResend());
@@ -509,7 +546,9 @@ function KeyChoices(props: {
         </p>
       }>
         <p class="hint">Your account comes back from the recovery copy on {hostOf()} with a code from your authenticator app.</p>
-        <TotpField value={totp()} onInput={setTotp} />
+        <TotpField value={totp()} onInput={setTotp} onComplete={(code) => {
+          if (!props.busy && props.ready) void finish(() => keyFromServerCopy(props.reset, code));
+        }} />
         <button type="button" class="mw-button primary mw-box auth-submit" disabled={props.busy || !props.ready || !codeReady("totp", totp())}
           onClick={() => void finish(() => keyFromServerCopy(props.reset, totp()))}>
           Continue

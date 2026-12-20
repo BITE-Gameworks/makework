@@ -1,0 +1,38 @@
+.mw-code-input {
+  position: relative;
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.mw-code-input input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: var(--mw-text-base);
+  cursor: text;
+}
+
+.mw-code-cell {
+  flex: 1;
+  min-width: 0;
+  max-width: 48px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--mw-border-width) solid var(--mw-border);
+  background: var(--mw-darker);
+  font-family: var(--mw-font-code);
+  font-size: var(--mw-text-large);
+  pointer-events: none;
+  transition: border-color var(--mw-duration) var(--mw-ease);
+}
+
+.mw-code-cell.current {
+  border-color: var(--mw-accent);
+}
+
+.mw-code-input.disabled .mw-code-cell {
+  color: var(--mw-text-disabled);
+}

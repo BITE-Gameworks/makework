@@ -1,5 +1,6 @@
 // Settings > Account: the email people sign in with, the password, the authenticator app, and how a forgotten
 // password can be reset (core/account.ts). The recovery copy is off unless turned on; the page says plainly what it costs.
+import CodeInput from "../ui/CodeInput";
 import { Checkbox } from "../ui/Checkbox";
 import { For, Match, Show, Switch, createResource, createSignal, createUniqueId, type JSX } from "solid-js";
 import { encode } from "uqr";
@@ -93,8 +94,7 @@ function EmailField(props: { me: Account; onChanged: () => void }) {
           <input class="mw-input mw-box" type="email" placeholder="you@example.com" aria-label="Email" disabled={sent()}
             value={email()} onInput={(e) => setEmailInput(e.currentTarget.value)} />
           <Show when={sent()}>
-            <input class="mw-input mw-box account-code" inputMode="numeric" maxLength={6} placeholder="Code from the email" aria-label="Code"
-              value={code()} onInput={(e) => setCode(e.currentTarget.value.replace(/\D/g, ""))} />
+            <CodeInput value={code()} onInput={setCode} label="Code from the email" />
           </Show>
           <button type="submit" class="mw-button primary mw-box" disabled={action.busy() || !email().trim() || (sent() && code().length !== 6)}>
             {sent() ? "Confirm" : "Send code"}
@@ -270,8 +270,7 @@ function TotpSetting(props: { on: boolean; backupCodes: number; hasEmail: boolea
                 </button>
               </div>
               <div class="account-inline-form">
-                <input class="mw-input mw-box account-code" inputMode="numeric" maxLength={6} placeholder="Code from the app" aria-label="Code"
-                  autocomplete="one-time-code" value={code()} onInput={(e) => setCode(e.currentTarget.value.replace(/\D/g, ""))} />
+                <CodeInput value={code()} onInput={setCode} label="Code from the app" />
                 <button type="submit" class="mw-button primary mw-box" disabled={action.busy() || code().length !== 6}>Turn on</button>
                 <button type="button" class="mw-button mw-box" onClick={cancel}>Cancel</button>
               </div>
