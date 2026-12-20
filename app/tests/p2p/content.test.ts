@@ -254,7 +254,7 @@ describe("an upload on its way to a node", () => {
   const pending = h(9);
   let link: ContentLink;
   let backend: MockBackend;
-  const sync = () => ({ room, onPeers: () => () => {} }) as unknown as WorkspaceSync;
+  const sync = () => ({ room, onPeers: () => () => {}, userOf: () => null }) as unknown as WorkspaceSync;
   beforeEach(() => {
     const stored = new Map([[`${key}.deliveries`, JSON.stringify({ [pending]: Date.now() })]]);
     vi.stubGlobal("localStorage", {

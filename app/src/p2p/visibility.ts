@@ -1,6 +1,7 @@
 // Who sees a channel or category, and who may change things in it, from the `channels_visibility` rules. Shared by the policy every member checks
 // (policy.ts: changes in a channel you can't see are refused) and the UI (core/workspaces.ts), so both agree.
-// Rules only hide things in the app: every member still receives the channel's data.
+// Rules hide channels in the app, and members don't get file content from channels they can't see (p2p/content.ts),
+// but every member still receives the channels' data.
 import { standing, type RoleTables, type Row } from "./permissions";
 
 export type VisibilityTarget = "channel" | "category";

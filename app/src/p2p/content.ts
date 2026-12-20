@@ -13,7 +13,7 @@ import { deleteContent, hasContent, markFinished, refHash, registerContentSync, 
 import { desktop } from "../core/desktop";
 import { readJson, writeJson } from "../core/storage";
 import { sniffExtension } from "../core/fileNames";
-import { findChannel, workspaces } from "../core/workspaces";
+import { canSeeChannel, findChannel, workspaces } from "../core/workspaces";
 import { linkContext, parseLink } from "../core/links";
 import { contentSize, openWriter, readRange } from "../core/stream";
 import { ghostThresholdBytes } from "../core/ui";
@@ -48,6 +48,8 @@ export class ContentLink implements ContentSync {
   private readonly retained = new Map<string, number>();
   // File entry -> its content, as of the last `wanted` pass.
   private fileRefs = new Map<number, string>();
+  // Content -> the channels it is in, built when a peer asks for content and dropped when the data changes.
+  private channelsOfContent: Map<string, Set<number>> | null = null;
   private readonly fetching = new Set<string>();
   private readonly fetches = new Map<string, Promise<boolean>>();
   // Downloads the user cancelled, kept a pointer until the item is opened or synced again (by mark key).
@@ -136,8 +138,12 @@ export class ContentLink implements ContentSync {
           this.shareSends();
         },
         onSendEnded: () => this.shareSends(),
-        // Held back from the nodes; members who ask still get it.
-        refuse: (hash, peer) => !!nodeLinkOf(workspaceId)?.isNode(peer) && this.readHeld().has(hash),
+        // Held back from the nodes; members who ask still get it, unless it is only in channels they can't see.
+        refuse: (hash, peer) => {
+          if (nodeLinkOf(workspaceId)?.isNode(peer)) return this.readHeld().has(hash);
+          const user = sync.userOf(peer);
+          return user !== null && !this.maySend(hash, user);
+        },
         // An upload moving to a node says the node is there, though the upload holds back the pings to it.
         onActivity: (peer) => nodeLinkOf(workspaceId)?.noteActive(peer),
         // A joiner (not a member yet) may fetch the workspace's snapshot state from here, nothing else.
@@ -151,6 +157,7 @@ export class ContentLink implements ContentSync {
       if (sync.mesh) this.cleanups.push(sync.mesh.onDirectPeers(() => {}, (peer) => streams.peerLeft(peer)));
     }
     this.cleanups.push(backend.subscribe((event) => {
+      this.channelsOfContent = null;
       if (event.plugin === "channels" && event.table === "channels_plugins") this.refreshDeclaredPlugins();
       if (event.plugin === "files" && event.table === "files_entries" && event.change === "delete") this.letGo(event.ids);
       if (["files", "chat", "design", "docs", "code", "channels", "members", "emoji"].includes(event.plugin) ||
@@ -495,6 +502,8 @@ export class ContentLink implements ContentSync {
     const marked = (kind: SyncMark["kind"], id: number) => marks.has(`${kind}:${id}`);
     const forgotten = new Set<number>();
     for (const m of this.marks) if (m.kind === "forgotten") forgotten.add(m.id);
+    // Channels hidden from this member keep nothing but their own uploads, like forgotten ones.
+    for (const id of this.hiddenChannels()) forgotten.add(id);
     const hashes = new Set(this.retained.keys());
     const add = (url: unknown) => {
       const hash = refHash(typeof url === "string" ? url : null);
@@ -603,7 +612,7 @@ export class ContentLink implements ContentSync {
       for (const table of manifest.tables) {
         for (const row of this.rows(manifest.name, table.name)) {
           const channelId = Number(row.channel_id);
-          const inScope = !table.channel || marked("channel", channelId) ||
+          const inScope = !table.channel || (marked("channel", channelId) && !forgotten.has(channelId)) ||
             (table.authored !== undefined && Number(row[table.authored]) === this.userId);
           if (!inScope || row.deleted === true) continue;
           for (const value of Object.values(row)) {
@@ -614,6 +623,67 @@ export class ContentLink implements ContentSync {
       }
     }
     return hashes;
+  }
+
+  private hiddenChannels(): number[] {
+    if (!workspaces.byId[this.workspaceId]) return [];
+    return this.rows("channels", "channels_channels").map((c) => Number(c.id))
+      .filter((id) => !canSeeChannel(this.workspaceId, id, this.userId));
+  }
+
+  // Content in no channel (emoji, snapshots, plugin packages) goes to every member; channel content to those who see
+  // one of its channels.
+  private maySend(hash: string, userId: number): boolean {
+    if (!workspaces.byId[this.workspaceId]) return true;
+    const channels = this.contentChannels().get(hash);
+    return !channels || [...channels].some((id) => canSeeChannel(this.workspaceId, id, userId));
+  }
+
+  private contentChannels(): Map<string, Set<number>> {
+    if (this.channelsOfContent) return this.channelsOfContent;
+    const map = new Map<string, Set<number>>();
+    const add = (ref: unknown, channelId: unknown) => {
+      const hash = refHash(typeof ref === "string" ? ref : null);
+      if (!hash) return;
+      const set = map.get(hash) ?? new Set<number>();
+      set.add(Number(channelId));
+      map.set(hash, set);
+    };
+    const refsIn = (text: unknown, channelId: unknown) => {
+      for (const match of String(text ?? "").matchAll(/mwc:[a-f0-9]{64}/g)) add(match[0], channelId);
+    };
+    for (const entry of this.rows("files", "files_entries")) add(entry.url, entry.channel_id);
+    const messages = new Map(this.rows("chat", "chat_messages").map((m) => [m.id, m]));
+    for (const a of this.rows("chat", "chat_attachments")) {
+      const message = messages.get(Number(a.message_id));
+      if (message) add(a.url, message.channel_id);
+    }
+    for (const node of this.rows("design", "design_nodes")) {
+      add(node.url, node.channel_id);
+      refsIn(node.props, node.channel_id);
+    }
+    for (const file of this.rows("code", "code_files")) add(file.hash, file.channel_id);
+    for (const page of this.rows("docs", "docs_pages")) refsIn(page.body, page.channel_id);
+    for (const plugin of this.rows("channels", "channels_plugins")) {
+      let manifest: DeclaredManifest;
+      try {
+        manifest = parseDeclared(String(plugin.manifest ?? ""));
+      } catch {
+        continue;
+      }
+      for (const table of manifest.tables) {
+        if (!table.channel) continue;
+        for (const row of this.rows(manifest.name, table.name)) for (const value of Object.values(row)) refsIn(value, row.channel_id);
+      }
+    }
+    // A big file's piece list goes where its file goes.
+    for (const list of this.rows("nodes", "nodes_pieces")) {
+      const file = refHash(typeof list.content === "string" ? list.content : null);
+      const channels = file ? map.get(file) : undefined;
+      for (const id of channels ?? []) add(list.manifest, id);
+    }
+    this.channelsOfContent = map;
+    return map;
   }
 
   private refreshDeclaredPlugins(): void {
