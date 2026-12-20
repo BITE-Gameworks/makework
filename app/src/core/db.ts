@@ -45,6 +45,19 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, action: (s: ID
   });
 }
 
+export async function dbLastWhere<T>(store: StoreName, range: IDBKeyRange, matches: (value: T) => boolean): Promise<T | undefined> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store).objectStore(store).openCursor(range, "prev");
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor || matches(cursor.value)) resolve(cursor?.value);
+      else cursor.continue();
+    };
+    request.onerror = () => reject(request.error ?? new Error("The database request failed."));
+  });
+}
+
 export const dbGet = <T>(store: StoreName, key: string) => run<T | undefined>(store, "readonly", (s) => s.get(key));
 export const dbHas = (store: StoreName, key: string) => run<number>(store, "readonly", (s) => s.count(key)).then((n) => n > 0);
 export const dbAll = <T>(store: StoreName) => run<T[]>(store, "readonly", (s) => s.getAll());

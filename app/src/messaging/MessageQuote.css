@@ -50,7 +50,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
   color: var(--mw-text-muted);
 }
 

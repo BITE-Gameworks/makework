@@ -204,7 +204,7 @@
 
 .overview-card-row {
   color: var(--mw-text-muted);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .overview-card-row b {

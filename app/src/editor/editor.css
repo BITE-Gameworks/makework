@@ -13,6 +13,7 @@
 }
 
 .mw-editor-input {
+  font-size: var(--mw-text-large);
   position: relative;
   /* Grows with its text up to max-height; a squeezed column must not shrink it into a scrolling sliver. */
   flex-shrink: 0;
@@ -37,7 +38,6 @@
   background: none;
   color: inherit;
   font-family: var(--mw-font-code);
-  font-size: var(--mw-text-base);
   line-height: 1.4;
   resize: none;
 }

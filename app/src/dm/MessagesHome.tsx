@@ -168,7 +168,12 @@ function ConversationRow(props: { conversation: Conversation }) {
       </span>
       <span class="dm-row-text">
         <span class="dm-row-name">{c().displayName}</span>
-        <span class="dm-row-last">{c().lastText || `@${c().username}`}</span>
+        <span class="dm-row-last">
+          <Show when={c().lastMine && c().lastText}>
+            <span class="dm-sent mw-fade-in" role="img" aria-label="Sent by you" title="Sent by you"><Icon name="send" size={14} /></span>
+          </Show>
+          {c().lastText || `@${c().username}`}
+        </span>
       </span>
       <Show when={c().unread}>
         {(count) => <span class="mention-badge mw-box mw-fade-in" title={`${count()} unread`}>{count()}</span>}

@@ -429,7 +429,7 @@
 
 .task-tag-new {
   color: var(--mw-accent);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .task-assignees {
@@ -473,7 +473,7 @@
   gap: 4px;
   padding: 2px 6px 2px 2px;
   border: 1px solid var(--mw-border);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
   white-space: nowrap;
 }
 
@@ -593,6 +593,10 @@
 .task-comment-hint {
   margin: 0;
   font-size: var(--mw-text-small);
+}
+
+.task-comment-body {
+  font-size: var(--mw-text-large);
 }
 
 .task-comment-body p {
@@ -839,7 +843,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .issue-text-label {
@@ -883,7 +887,7 @@
   max-width: 100%;
   padding: 2px 6px;
   border: var(--mw-border-width) solid var(--mw-border);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .task-dependency-title {

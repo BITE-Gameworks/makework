@@ -127,6 +127,12 @@ function Metrics(props: { context: HomeCardContext }) {
       </Match>
       <Match when={true}>
         <div class="db-grid">
+          <For each={datasets().filter((d) => d.source.kind === "Live JSON" && widgets.value.some((w) => w.config.source === d.uid))}>
+            {(d) => <details class="db-feed">
+              <summary>{d.source.name} · {d.connected() ? "Connected" : "Connect"}</summary>
+              {d.connection()}
+            </details>}
+          </For>
           <For each={widgets.value}>{(tile) => {
             const w = () => tile.config;
             const dataset = createMemo(() => datasets().find((d) => d.uid === w().source));
@@ -134,12 +140,9 @@ function Metrics(props: { context: HomeCardContext }) {
             return <section class="db-tile mw-box mw-fade-in"
               style={{ "--column": w().start || "auto", "--width": w().width, "--height": w().height }}>
               <div class="db-name">
-                <strong title={w().title}>{w().title}</strong>
-                <small>{dataset()?.source.name || "Missing source"} · {w().view}</small>
+                <strong title={w().title + " · " + (dataset()?.source.name || "Missing source") + " · " + w().view}>{w().title}</strong>
               </div>
-              <Show when={dataset()?.source.kind === "Live JSON"}>
-                {dataset()?.connection()}
-              </Show>
+              <Show when={!dataset()}><small>Missing source</small></Show>
               <Show when={feed()?.error()}><small class="view-error">{feed()?.error()}</small></Show>
               <Show when={feed()?.busy() && !feed()?.data()}><small>Loading…</small></Show>
               <Show when={dataset()?.reading()}>{(data) => <Chart data={data()} widget={w()} />}</Show>

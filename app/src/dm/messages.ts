@@ -14,7 +14,7 @@ import { batch, createEffect, createRoot, createSignal, getOwner, runWithOwner }
 import { createStore, produce, reconcile } from "solid-js/store";
 import { account, accountAgreementKey, accountKey, missingKeyAdvice } from "../core/account";
 import { markPresent, refHash } from "../core/content";
-import { dbGet, dbGetRange, dbDeleteRange, dbPut, prefixRange } from "../core/db";
+import { dbLastWhere, dbGet, dbGetRange, dbDeleteRange, dbPut, prefixRange } from "../core/db";
 import { base64url } from "../core/identity";
 import type { Upload } from "../core/files";
 import { current, messagesHome, openConversation } from "../core/navigation";
@@ -48,6 +48,7 @@ export interface Conversation {
   publicKey: { x: string; y: string };
   lastAt: number;
   lastText: string;
+  lastMine?: boolean;
   unread: number;
 }
 
@@ -150,6 +151,15 @@ export function startMessages(): void {
   started = true;
   generation++;
   setState("conversations", readJson<Conversation[]>(listKey(signed.id), []));
+  for (const c of state.conversations) {
+    if (c.lastText && c.lastMine === undefined) {
+      void lastVisible(signed.id, c.id).then((last) => {
+        if (last && account()?.id === signed.id && conversation(c.id)?.lastMine === undefined && preview(last) === c.lastText) {
+          updateConversation(c.id, { lastMine: last.mine });
+        }
+      }).catch((error) => console.warn("Could not read message sender", error));
+    }
+  }
   // Offline accounts have no user server, so they can't be found or messaged.
   if (signed.offline) {
     setBlocked("Create an account to use private messages.");
@@ -255,7 +265,7 @@ export async function sendMessage(peer: string, text: string, uploads: Upload[])
   }
   const message: DmMessage = { id: newId(), peer, mine: true, at: Date.now(), text, attachments, status: "sending" };
   await save(message);
-  updateConversation(peer, { lastAt: message.at, lastText: preview(message) });
+  updateConversation(peer, { lastAt: message.at, lastText: preview(message), lastMine: message.mine });
   await deliver(message);
 }
 
@@ -318,11 +328,14 @@ async function applyChange(peer: string, from: string, at: number, change: Chang
   if (c && !("react" in change) && change.at >= c.lastAt) await refreshPreview(peer);
 }
 
+function lastVisible(accountId: string, peer: string) {
+  return dbLastWhere<DmMessage>("messages", prefixRange(`${accountId}:${peer}`), (message) => !message.deleted);
+}
+
 // The conversation list shows the newest message that is still there.
 async function refreshPreview(peer: string): Promise<void> {
-  const stored = await dbGetRange<DmMessage>("messages", prefixRange(`${me!.id}:${peer}`));
-  const last = stored.findLast((m) => !m.deleted);
-  updateConversation(peer, { lastText: last ? preview(last) : "" });
+  const last = await lastVisible(me!.id, peer);
+  updateConversation(peer, { lastText: last ? preview(last) : "", lastMine: last?.mine });
 }
 
 // Scheduled private messages wait sealed on the user server, which hands them over at their time, also while this
@@ -341,7 +354,7 @@ async function recordScheduled(m: ScheduledMessage): Promise<void> {
   if (await dbGet("messages", keyOf(message))) return;
   await save(message);
   const c = conversation(peer);
-  if (c) updateConversation(peer, { lastAt: Math.max(c.lastAt, message.at), lastText: preview(message) });
+  if (c) updateConversation(peer, { lastAt: Math.max(c.lastAt, message.at), lastText: preview(message), lastMine: message.mine });
 }
 
 async function takeBack(m: ScheduledMessage): Promise<boolean> {
@@ -463,7 +476,7 @@ async function receive(sealed: Sealed): Promise<Received> {
   await save(message);
   const looking = isLooking(peer);
   updateConversation(peer, {
-    lastAt: Math.max(c.lastAt, message.at), lastText: preview(message), unread: mine || looking ? c.unread : c.unread + 1,
+    lastAt: Math.max(c.lastAt, message.at), lastText: preview(message), lastMine: message.mine, unread: mine || looking ? c.unread : c.unread + 1,
   });
   if (!mine && !looking) {
     playSound("notification");

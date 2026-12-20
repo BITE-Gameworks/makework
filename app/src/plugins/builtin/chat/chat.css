@@ -606,10 +606,6 @@
   border-color: var(--mw-dark);
 }
 
-.chat-editor .mw-editor-input {
-  font-size: var(--mw-text-base);
-}
-
 .chat-poll {
   display: flex;
   flex-direction: column;
@@ -753,7 +749,7 @@
   padding: 3px 8px;
   line-height: 1;
   color: var(--mw-text-muted);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .chat-pins-bar:hover,
@@ -960,7 +956,7 @@
 
 .chat-bot-buttons { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); margin-top: calc(var(--mw-margin) / 2); }
 
-.chat-action .chat-markdown { font-size: var(--mw-text-small); font-style: italic; color: var(--mw-text-muted); }
+.chat-action .chat-markdown { font-size: var(--mw-text-base); font-style: italic; color: var(--mw-text-muted); }
 .chat-bot-input { flex: 1 1 14rem; min-width: 10rem; }
 
 .chat-jumbo .md-emoji-custom {
@@ -989,7 +985,7 @@
   background: none;
   color: var(--mw-text-muted);
   font: inherit;
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1008,5 +1004,5 @@
 .chat-in-channel {
   margin-top: 4px;
   color: var(--mw-text-muted);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }

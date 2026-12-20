@@ -255,7 +255,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--mw-text-muted);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -430,7 +430,7 @@
   border: none;
   background: none;
   color: var(--mw-accent);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
 }
 
 .bookmark-list-chip {

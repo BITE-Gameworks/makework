@@ -1491,7 +1491,7 @@
 .git-merge-edit {
   width: 100%;
   font-family: var(--mw-font-code);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
   resize: vertical;
 }
 

@@ -68,7 +68,14 @@
 
 .dm-row-last {
   color: var(--mw-text-disabled);
-  font-size: var(--mw-text-small);
+  font-size: var(--mw-text-base);
+}
+
+.dm-sent {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: .35em;
+  color: var(--mw-text-muted);
 }
 
 .dm-handle {

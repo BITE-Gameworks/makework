@@ -146,7 +146,7 @@
   font-weight: 500;
   color: var(--series);
 }
-.db-table table { border-collapse: collapse; font-size: var(--mw-text-small); width: 100%; }
+.db-table table { min-width: max-content; border-collapse: collapse; font-size: var(--mw-text-small); width: 100%; }
 .db-table td, .db-table th {
   text-align: left;
   padding: var(--db-gap);
@@ -226,7 +226,12 @@
   padding-block-start: 0;
   grid-auto-rows: 3.5em;
 }
-.db-preview .db-tile { background: var(--mw-darker); }
+.db-preview .db-feed { grid-column: 1 / -1; overflow: auto; }
+.db-preview .db-feed[open] { grid-row: span 4; }
+.db-preview .db-feed summary { cursor: pointer; }
+.db-preview .db-tile { padding: var(--db-gap); background: var(--mw-darker); }
+.db-preview .db-chart { min-height: 2em; }
+.db-preview .db-number { font-size: clamp(1em, min(10cqi, 75cqb), 4em); } /* lint-allow: display size */
 .db-preview .db-name { flex: none; }
 .db-preview .db-ring b { background: var(--mw-darker); }
 @container chart (min-width: 17em) and (max-width: 22em) {
