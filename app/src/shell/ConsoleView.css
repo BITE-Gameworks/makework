@@ -11,3 +11,5 @@
   align-items: center;
   gap: 6px;
 }
+.coder-access { align-items: center; }
+.coder-access > .mw-button { flex: none; }

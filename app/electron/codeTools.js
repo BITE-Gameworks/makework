@@ -2,7 +2,7 @@
 // into the channel), language servers from a fixed list, and terminals (node-pty) that run in that folder.
 // The page names a workspace and channel, never a path; commands come from the user's own Run click.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -23,6 +23,22 @@ const languageServers = {
 };
 
 const windows = process.platform === "win32";
+export const tempFolder = path.join(".makework", "temp");
+
+// The size of a workspace folder's temporary files, in bytes, and emptying them.
+export async function tempSize(folder) {
+  let total = 0;
+  const walk = async (dir) => {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const at = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(at);
+      else if (entry.isFile()) total += (await fs.stat(at).catch(() => ({ size: 0 }))).size;
+    }
+  };
+  await walk(path.join(folder, tempFolder));
+  return total;
+}
+export const clearTemp = (folder) => fs.rm(path.join(folder, tempFolder), { recursive: true, force: true });
 
 // Apps started from a launcher get a short PATH (macOS especially): add where language tools usually live.
 function searchPath() {
@@ -144,7 +160,8 @@ function usableCommand(name, file) {
 
 // `host`: inside Flatpak, the host's shells and terminals (hostTerminal.js); terminals fall back to the sandbox's
 // own shells when the app may not run programs on the host.
-export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null }) {
+// `terminalEnv(workspaceId)`: more variables for the workspace's terminals (the connector's address and token).
+export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, terminalEnv: moreEnv = async () => ({}) }) {
   // Runs an installer's tool (go, npm, dotnet) to its end; resolves with what it printed.
   const run = (file, args, env = {}) => new Promise((resolve, reject) => {
     const child = start(spawn, file, args, { env: { ...cleanEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] });
@@ -335,7 +352,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   // What a page needs to show the terminal: where it belongs, its tab, its state and its last output.
   const stateOf = (t) => ({
     workspaceId: t.options.workspaceId, channelId: t.options.channelId, title: t.options.title, command: t.options.command,
-    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog,
+    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog, program: t.program ?? null,
   });
 
   // A page gone: terminals it showed go back to their origin if they were away, else they end; terminals that
@@ -367,7 +384,8 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const args = typeof command !== "string" || !command.trim() ? []
       : powershell ? ["-NoLogo", "-Command", command] : cmd ? ["/d", "/s", "/c", command] : ["-c", command];
     const cwd = existsSync(root) ? root : os.homedir();
-    const terminalEnv = { TERM: "xterm-256color", COLORTERM: "truecolor" };
+    // MAKEWORK_TERMINAL lets the workspace connector tell which terminal an agent runs in (connector.js).
+    const terminalEnv = { ...(await moreEnv(workspaceId).catch(() => ({}))), TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: t.token };
     // Folders under the home folder have the same path on the host.
     const proc = hostShell
       ? host.terminal({ program, args, cwd, env: terminalEnv, cols: t.cols, rows: t.rows })
@@ -378,6 +396,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       if (t.process !== proc) return;
       t.backlog = (t.backlog + data).slice(-backlogLimit);
       sendTo(t.owner, "term:data", id, data);
+      checkProgram(id, t, proc);
     });
     proc.onExit(({ exitCode }) => {
       if (t.process !== proc) return;
@@ -387,11 +406,61 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     });
   }
 
+  // The program in the foreground (node-pty knows it on Linux and macOS), looked at shortly after output comes, so a
+  // tab can be named after an agent started in the shell. Output right after Enter is often the shell's own echo,
+  // before the program has started, so the look waits a moment and repeats while output keeps coming.
+  const programCheckMs = 150;
+  function checkProgram(id, t, proc) {
+    if (t.programTimer) return;
+    t.programTimer = setTimeout(() => {
+      t.programTimer = null;
+      if (t.process !== proc) return;
+      let name = null;
+      try {
+        name = typeof proc.process === "string" ? path.basename(proc.process) : null;
+      } catch {
+        return;
+      }
+      if (name === t.program) return;
+      t.program = name;
+      t.programSince = Date.now();
+      sendTo(t.owner, "term:program", id, name);
+    }, programCheckMs);
+  }
+
+  // A file the terminal's program names, for the page to show: only inside the folder it runs in.
+  const shownFileLimit = 32 * 1024 * 1024;
+  async function readTerminalFile(id, name) {
+    const t = terminals.get(id);
+    if (!t) throw new Error("That terminal has ended.");
+    const root = t.options.folder ?? rootOf(t.options.workspaceId, t.options.channelId);
+    const file = path.resolve(root, String(name).replace(/^~(?=\/)/, os.homedir()));
+    if (!isInside(root, file)) throw new Error("Only files in the terminal's folder can be shown.");
+    const info = await fs.stat(file);
+    if (!info.isFile()) throw new Error("That isn't a file.");
+    if (info.size > shownFileLimit) throw new Error("That file is too large to show.");
+    return { name: path.basename(file), path: path.relative(root, file), bytes: await fs.readFile(file) };
+  }
+
+  // A console's temporary files (pictures pasted into it), in its workspace folder's `.makework/temp`, which the
+  // workspace doesn't sync. Returns the path from the terminal's folder.
+  async function saveTempFile(id, name, bytes) {
+    const folder = terminals.get(id)?.options.folder;
+    if (!folder) return null;
+    const dir = path.join(folder, tempFolder);
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, `${Date.now()}-${safeSegment(String(name))}`);
+    await fs.writeFile(file, Buffer.from(bytes));
+    return path.relative(folder, file);
+  }
+
   // `folder`: where it runs instead of the channel's run folder; main resolves it, never the page.
-  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder }) {
+  // `coderId`: the Coder an agent started in it works as (a sub agent's own).
+  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, coderId }) {
     const id = nextId++;
     terminals.set(id, {
-      owner: sender, origin: sender, process: null, exitCode: null, backlog: "",
+      owner: sender, origin: sender, process: null, exitCode: null, backlog: "", token: randomBytes(18).toString("base64url"),
+      coderId: Number.isFinite(coderId) ? coderId : undefined,
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
       options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder },
     });
@@ -472,6 +541,19 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     // The page that shows the terminal now (a terminal window's, or its origin's).
     terminalOwner: (id) => terminals.get(id)?.owner ?? null,
     terminalOrigin: (id) => terminals.get(id)?.origin ?? null,
+    readTerminalFile, saveTempFile,
+    // Where the terminal runs and since when its foreground program has, for finding that program's logs.
+    terminalInfo(id) {
+      const t = terminals.get(id);
+      if (!t) return null;
+      return { cwd: t.options.folder ?? rootOf(t.options.workspaceId, t.options.channelId), since: t.programSince ?? 0 };
+    },
+    terminalProgram: (id) => terminals.get(id)?.program ?? null,
+    // The terminal whose MAKEWORK_TERMINAL is `token`.
+    terminalByToken(token) {
+      for (const [id, t] of terminals) if (token && t.token === token) return { id, workspaceId: t.options.workspaceId, coderId: t.coderId };
+      return null;
+    },
     writeTerminal: (id, data) => terminals.get(id)?.process?.write(String(data)),
     resizeTerminal(id, cols, rows) {
       const t = terminals.get(id);

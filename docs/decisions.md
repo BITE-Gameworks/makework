@@ -956,3 +956,17 @@ would make a terminal on the host side, isn't installed everywhere (Fedora Atomi
 own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
 Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
 Language servers and git still run in the sandbox.
+
+## 0093 Agents in MakeWork terminals are known by their terminal; sub agents are temporary Coders
+
+Several agents in the console (Claude Code, Codex, Copilot, OpenCode) were told apart only by their client's name and
+which Coder was free, so one could take another's Coder or think it was taken. Each MakeWork terminal now gets a random
+`MAKEWORK_TERMINAL` variable, which the agents' configs (`.mcp.json`, `opencode.json`, `.codex/config.toml`) pass back in
+a header; the connector ties the session to that terminal, and to its Coder when the terminal has one. Matching by
+process ids was the other choice, but it differs per OS and doesn't work across the Flatpak boundary. Agents started
+elsewhere don't send the header and are matched by name as before.
+
+A sub agent (`agent_start`) is a real CLI in a small terminal beside its parent's, not a view of the agent's own
+subagents, so it can be another CLI and model. It works as a temporary Coding agent bot, a helper of the calling bot
+(`agents/helpers.ts`, shared with the agent leader) with that bot's permissions, hosted by the member running it. It is
+removed when its terminal closes, so the bot list doesn't fill with them.

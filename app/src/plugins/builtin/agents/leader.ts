@@ -8,9 +8,7 @@ import type { BotCommand, BotContext, BotMessage, BotType } from "../../types";
 import { beginJob, JobEnded, type Job } from "../../../agents/jobs";
 import { agent, attachedImages, defaultPersona, fit, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
 import { beginWork, endWork } from "../../../agents/work";
-import { botParent } from "../../../core/botConfig";
-import { grantedPermissions } from "../../../core/botCommands";
-import { mcpPermissionPrefix } from "../../../agents/mcp";
+import { helperRows, powerOff, readyHelper } from "../../../agents/helpers";
 
 const maxHelpers = 4;
 const maxTasks = 6;
@@ -29,7 +27,6 @@ const planSchema = {
 
 const assistantName = (leader: string, index: number) => `${leader}'s Assistant #${index + 1}`;
 
-const parentOf = botParent;
 
 type Decision = { kind: "approve" } | { kind: "reject" } | { kind: "instead"; text: string };
 // The plan each leader is waiting on, one per channel.
@@ -163,13 +160,13 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   const helperModel = String(context.bot.config.helperModel ?? "").trim() || context.bot.config.model;
   // Helpers are bots of their own, kept between jobs and powered on only while they work.
   const count = Math.min(want, tasks.length);
-  let rows = (await context.api.read("bots_bots")).filter((row) => parentOf(row) === context.bot.id);
+  let rows = await helperRows(context);
   for (let i = rows.length; i < count; i++)
     await context.createBot("agent", assistantName(context.bot.nickname, i), {
       model: helperModel,
       persona: "You are a careful helper. You do exactly the task you are given.",
     });
-  rows = (await context.api.read("bots_bots")).filter((row) => parentOf(row) === context.bot.id).slice(0, count);
+  rows = (await helperRows(context)).slice(0, count);
   const nameOfTask = (i: number) => context.member(Number(rows[i % rows.length].user_id)).displayName;
   const planText = () => `**Plan**\n${tasks.map((t, i) => `${i + 1}. ${t.title} (${nameOfTask(i)})`).join("\n")}`;
 
@@ -197,20 +194,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   const helperIds = rows.map((row) => Number(row.user_id));
   beginWork(context.bot.id, message.authorId, [context.bot.id, ...helperIds]);
   // Helpers kept from earlier jobs take their model from the leader's helper settings (else its own) and its permissions (they are off, so this is safe).
-  const wantedPermissions = [
-    ...(agent.permissions ?? []).filter((p) => p !== "spawn" && context.granted(p)),
-    ...grantedPermissions(context.bot.config).filter((p) => p.startsWith(mcpPermissionPrefix) && context.granted(p)),
-  ];
-  for (const [i, row] of rows.entries()) {
-    if (String(row.nickname) !== assistantName(context.bot.nickname, i)) await context.renameBot(Number(row.user_id), assistantName(context.bot.nickname, i));
-    let config: Record<string, unknown> = {};
-    try { config = JSON.parse(String(row.config || "{}")); } catch { config = {}; }
-    const next: Record<string, unknown> = { ...config, model: helperModel, _permissions: wantedPermissions };
-    delete next.server;
-    delete next.apiKey;
-    if (JSON.stringify(next) !== JSON.stringify(config)) await context.api.call("update", { id: row.id, config: JSON.stringify(next) });
-    await context.api.call("set-status", { id: row.id, status: "enabled" });
-  }
+  for (const [i, row] of rows.entries()) await readyHelper(context, row, assistantName(context.bot.nickname, i), { model: helperModel });
 
   try {
     const reports = new Map<number, { title: string; helper: string; report: string; ok: boolean }>();
@@ -242,10 +226,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
       { threadId: thread, buttons: [{ label: "Undo all of it", command: "/undo" }] });
   } finally {
     endWork(context.bot.id);
-    for (const row of rows) {
-      await context.api.call("set-status", { id: row.id, status: "disabled" }).catch(() => {});
-      await context.api.call("memory-clear", { bot_id: row.id }).catch(() => {});
-    }
+    for (const row of rows) await powerOff(context, row);
   }
   return null;
 }

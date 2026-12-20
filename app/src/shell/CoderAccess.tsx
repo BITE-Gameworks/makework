@@ -1,0 +1,88 @@
+// Over the workspace console: what keeps coding agents here from the workspace (no Coding agent bot served on this
+// computer, or a permission an agent asked for), with the fix for members who manage bots and a way to ask for others.
+import { For, Show, createResource, createSignal } from "solid-js";
+import { Icon } from "../theme/icons";
+import {
+  addCoder, askManagers, coderSetup, dropRequest, grantPermission, hostCoderHere, managesBots, permissionRequests,
+  servedCoders, type PermissionRequest,
+} from "../agents/coderAccess";
+import { showToast } from "../core/notices";
+
+function Bar(props: { text: string; children: import("solid-js").JSX.Element; onDismiss?: () => void }) {
+  return (
+    <div class="mw-notice mw-box info coder-access" role="status">
+      <Icon name="info" size={16} />
+      <span class="mw-notice-text">{props.text}</span>
+      {props.children}
+      <Show when={props.onDismiss}>
+        <button class="icon-button" title="Dismiss" aria-label="Dismiss" onClick={() => props.onDismiss!()}><Icon name="close" size={14} /></button>
+      </Show>
+    </div>
+  );
+}
+
+export default function CoderAccess(props: { workspaceId: string }) {
+  const [busy, setBusy] = createSignal(false);
+  const [hidden, setHidden] = createSignal(false);
+  const missing = () => servedCoders(props.workspaceId).length === 0;
+  const [setup, { refetch }] = createResource(() => missing() || null, () => coderSetup(props.workspaceId));
+  const act = async (work: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    try {
+      await work();
+      if (done) showToast(done);
+      void refetch();
+    } catch (e) {
+      showToast((e as Error)?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ask = (text: string) => act(() => askManagers(props.workspaceId, text), "Asked the members who manage bots in chat.");
+
+  const setupText = () => {
+    const s = setup();
+    if (!s) return "";
+    const name = "row" in s ? String(s.row.nickname) : "";
+    return s.kind === "none" ? "Coding agents here can't reach the workspace: it has no Coding agent bot."
+      : s.kind === "off" ? `Coding agents here can't reach the workspace: the Coding agent bot ${name} is off.`
+      : `Coding agents here can't reach the workspace: the Coding agent bot ${name} runs on another member's computer.`;
+  };
+  const fixSetup = () => {
+    const s = setup();
+    if (!s) return;
+    if (!("row" in s)) void act(() => addCoder(props.workspaceId), "Added a Coding agent bot. Start your agent again to use it.");
+    else void act(() => hostCoderHere(props.workspaceId, s.row), `${String(s.row.nickname)} runs here now. Start your agent again to use it.`);
+  };
+  const grant = (request: PermissionRequest) =>
+    void act(() => grantPermission(props.workspaceId, request), `${request.botName} has ${request.permission} now.`);
+
+  return (
+    <>
+      <Show when={missing() && setup() && setup()!.kind !== "starting" && !hidden()}>
+        <Bar text={setupText()} onDismiss={() => setHidden(true)}>
+          <Show when={managesBots(props.workspaceId)} fallback={
+            <button class="mw-button" disabled={busy()} onClick={() => void ask(`Could you set up a Coding agent bot hosted on my computer, so coding agents in my console can work in the workspace? ${setupText()}`)}>
+              Ask someone with permissions
+            </button>
+          }>
+            <button class="mw-button primary" disabled={busy()} onClick={fixSetup}>
+              {setup()!.kind === "none" ? "Add a Coding agent bot" : "Run it on this computer"}
+            </button>
+          </Show>
+        </Bar>
+      </Show>
+      <For each={permissionRequests(props.workspaceId)}>{(request) =>
+        <Bar text={`${request.botName} asks for ${request.permission}${request.reason ? `: ${request.reason}` : "."}`} onDismiss={() => dropRequest(props.workspaceId, request)}>
+          <Show when={managesBots(props.workspaceId)} fallback={
+            <button class="mw-button" disabled={busy()} onClick={() => void ask(`Could you give the bot ${request.botName} the permission ${request.permission}? ${request.reason}`)}>
+              Ask someone with permissions
+            </button>
+          }>
+            <button class="mw-button primary" disabled={busy()} onClick={() => grant(request)}>Grant</button>
+          </Show>
+        </Bar>
+      }</For>
+    </>
+  );
+}

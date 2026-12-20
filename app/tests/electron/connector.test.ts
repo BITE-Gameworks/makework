@@ -111,3 +111,44 @@ it("keeps Codex and Claude on separate Coders and switches only the requesting s
   await fetch(url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": claude } });
   expect((await request("tools/list", {}, claude)).status).toBe(404);
 });
+
+it("binds a session to the terminal its agent runs in, and to that terminal's Coder", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "mw-connector-"));
+  dirs.push(dir);
+  const calls: { coderId?: number; terminalId?: number }[] = [];
+  const terminals: Record<string, { id: number; workspaceId: string; coderId?: number }> = {
+    "parent-terminal-token-1": { id: 7, workspaceId: "w1" },
+    "sub-agent-terminal-token": { id: 8, workspaceId: "w1", coderId: 3 },
+  };
+  const connector = createConnector({
+    tokensFile: path.join(dir, "tokens.json"), port: 0, version: "test",
+    terminalOf: (token: string) => terminals[token] ?? null,
+    call: async (_target: object, _workspaceId: string, _kind: string, payload: unknown) => {
+      calls.push(payload as { coderId?: number; terminalId?: number });
+      return { content: [{ type: "text", text: "done" }] };
+    },
+  });
+  connectors.push(connector);
+  const folder = path.join(dir, "Studio");
+  const page = {};
+  await connector.serve(page, "w1", folder, "", [{ id: 1, name: "Claude" }, { id: 3, name: "Claude Visuals", temporary: true }]);
+  const mcp = JSON.parse(readFileSync(path.join(folder, ".mcp.json"), "utf8")).mcpServers.makework;
+  expect(mcp.headers["x-makework-terminal"]).toBe("${MAKEWORK_TERMINAL:-}");
+  expect(JSON.parse(readFileSync(path.join(folder, "opencode.json"), "utf8")).mcp.makework.url).toBe(mcp.url);
+  expect(readFileSync(path.join(folder, ".codex", "config.toml"), "utf8")).toContain("env_http_headers");
+
+  const start = async (terminal: string) => {
+    const headers = { "Content-Type": "application/json", Authorization: mcp.headers.Authorization, "x-makework-terminal": terminal };
+    const init = await fetch(mcp.url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "claude-code" } } }) });
+    const session = init.headers.get("mcp-session-id")!;
+    await fetch(mcp.url, { method: "POST", headers: { ...headers, "Mcp-Session-Id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x" } }) });
+  };
+  await start("parent-terminal-token-1");
+  await start("sub-agent-terminal-token");
+  await start("${MAKEWORK_TERMINAL:-}");
+  expect(calls.map((c) => [c.coderId, c.terminalId])).toEqual([[1, 7], [3, 8], [1, undefined]]);
+
+  await connector.stop(page, "w1", folder);
+  expect(existsSync(path.join(folder, ".codex", "config.toml"))).toBe(false);
+  expect(existsSync(path.join(folder, "opencode.json"))).toBe(false);
+});

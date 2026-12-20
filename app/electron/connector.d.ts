@@ -4,9 +4,11 @@ export function createConnector<Target>(options: {
   port: number;
   version: string;
   call: (target: Target, workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>;
+  terminalOf?: (token: string) => { id: number; workspaceId: string; coderId?: number } | null;
 }): {
-  serve(target: Target, workspaceId: string, folder: string, instructions: string, coders?: { id: number; name: string }[]): Promise<void>;
+  serve(target: Target, workspaceId: string, folder: string, instructions: string, coders?: { id: number; name: string; temporary?: boolean }[]): Promise<void>;
   stop(target: Target, workspaceId: string, folder: string): Promise<void>;
   dropTarget(target: Target): void;
+  terminalEnv(workspaceId: string): Promise<Record<string, string>>;
   close(): void;
 };

@@ -93,7 +93,7 @@ describe("terminals inside Flatpak", () => {
     await code.startTerminal(page(), { ...options, shell: "bash", command: "make" });
     expect(onHost.map((t) => [t.program, ...t.args])).toEqual([["/usr/bin/fish"], ["bash", "-c", "make"]]);
     // The host keeps its own environment: only the terminal's variables go along.
-    expect(onHost[0].env).toEqual({ TERM: "xterm-256color", COLORTERM: "truecolor" });
+    expect(onHost[0].env).toEqual({ TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: expect.any(String) });
     expect(pty.spawned).toHaveLength(2);
     expect(await code.terminalsSandboxed()).toBe(false);
   });

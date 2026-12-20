@@ -102,8 +102,47 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   or id to switch for that session. Refresh the tool list to see the selected bot's permissions.
   A stopped Coder requires a new selection. DELETE closes a session and twelve idle hours expire it.
   Clients without session headers use the first Coder and cannot switch.
+- Terminals the app opens (console, code channels) set `MAKEWORK_TERMINAL`; the agents' configs written into the folder
+  (`.mcp.json` for Claude Code and Copilot CLI, `opencode.json`, `.codex/config.toml` unless the member has their own)
+  send it as the `x-makework-terminal` header, so the session knows its terminal and a sub agent's terminal its Coder
+  (decision 0093). Instructions name the session's Coder and list the channels, so agents need no call to start.
+- Session tools (`agents/sessionTools.ts`), offered when the session has a terminal: `terminal_show` lists a file in the
+  terminal's Session files panel (a switch in its bar), opened in the app's viewer; `agent_start` opens a sub agent (Claude Code, Codex, Copilot
+  or OpenCode, with a role and model), listed in a sidebar of the terminal (one row each, folded and resized like other
+  side panels; picking a row shows its terminal in the main area), as a temporary Coder helper with the caller's
+  permissions (needs `spawn`), removed with its terminal; `agent_status` (working, or waiting for input while its output is quiet), `agent_send` (types an answer into it), `agent_stop`; a sub agent gets `agent_report`
+  instead, shown under its role.
+- `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
+  (`shell/CoderAccess.tsx`): members who manage bots grant it there, others ask them in chat. The console also says when
+  no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.
+- Terminals show pictures programs print (sixel and the iTerm protocol, `@xterm/addon-image`); file paths in the
+  output open in the app's viewers, pictures show on hover, and pictures named in the output are found on disk and
+  listed there with thumbnails. Pictures pasted into a terminal (Ctrl+V) are kept by the page, so an agent's
+  "[Image #n]" previews and opens too.
+- Terminals are saved per place as they open and close (what ran in them, a sub agent's role, model and bot). After a
+  restart the console offers to resume them: shells reopen, agents run their CLI's resume (`--continue`, or the
+  session picker when several of one kind worked in the folder), and sub agents come back under their agent once its
+  Coder runs. Codex sub agents get the server on their command line (`MAKEWORK_MCP_URL`, `MAKEWORK_MCP_TOKEN` in
+  terminals), since Codex reads `.codex/config.toml` only in folders it trusts. "Start fresh" removes the temporary Coders the sub
+  agents left.
+- The terminal sidebar's Tokens section shows what the tab's agent and its sub agents spent, read every few seconds
+  from the agents' own records (`electron/agentUsage.js`): Claude Code's `~/.claude/projects/<folder>/`, Codex's
+  `~/.codex/sessions/`, Copilot's `~/.copilot/session-state/` and OpenCode's SQLite database. A terminal reads its
+  agent's session once known: sub agents in Claude Code start with `--session-id`, and a matched session is kept
+  (with the saved terminals). Until then it takes the session begun in its folder after its agent started, else the
+  latest written one no other terminal took. Resuming uses the kept session ids (`--resume <id>`, `codex resume <id>`,
+  `opencode --session <id>`), so it no longer guesses or asks. An agent's own subagents count with it: Claude Code's in
+  `<session>/subagents/`, Codex's rollouts whose first line names a `parent_thread_id` (never matched to a terminal),
+  Copilot's usage records marked `sub-agent` in its own events, OpenCode's child sessions.
+- A console's temporary files go in its workspace folder's `.makework/temp`, which isn't synced: pictures pasted into it
+  so far. The console offers to clear them past 500 MB. A tab is named after the agent or program in the foreground.
 
 ## Testing
+
+What agents pay for the connector: `node scripts/agent-cost.mjs tools <workspace folder>` (in `app/`, MakeWork open)
+estimates the instructions and tool list every session starts with, largest tools first (`--save`/`--compare` a
+baseline); `node scripts/agent-cost.mjs session <log.jsonl>` sums a finished Claude Code or Codex session's tokens and
+its connector calls.
 
 `app/tests/agents/` runs the skills against the real in-app plugins with a stub `BotContext`. Against a real model, any
 llama.cpp server with a small instruct model works (8k context, `--parallel 2`). Playtests in the running app:

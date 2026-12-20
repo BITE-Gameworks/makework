@@ -27,6 +27,8 @@ export interface TerminalState {
   running: boolean;
   exitCode: number | null;
   backlog: string;
+  // The program in the foreground, when known.
+  program?: string | null;
 }
 
 export interface DesktopBridge {
@@ -425,7 +427,19 @@ export interface DesktopBridge {
     terminalsSandboxed(): Promise<boolean>;
     terminalsAvailable(): Promise<boolean>;
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
-    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; cols: number; rows: number }): Promise<number>;
+    // `coderId`: the Coder an agent run in it works as, else the connector picks one.
+    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; coderId?: number; cols: number; rows: number }): Promise<number>;
+    // A file in the folder the terminal runs in, by a path its program printed (relative to that folder).
+    readTerminalFile(id: number, name: string): Promise<{ name: string; path: string; bytes: Uint8Array }>;
+    // A console's temporary file (in its workspace folder's `.makework/temp`, not synced); its path from the
+    // terminal's folder, null for other terminals.
+    saveTempFile(id: number, name: string, bytes: Uint8Array): Promise<string | null>;
+    // Tokens the agents (claude, codex, copilot, opencode) in these terminals spent, from their own records, by
+    // terminal id, with the session that was read (`session`: the one to read, when known).
+    agentUsage(list: { id: number; agent: string; session?: string }[]): Promise<Record<number, { input: number; cacheWrite: number; cacheRead: number; output: number; session: string }>>;
+    // The workspace folder's temporary files: their size in bytes, and emptying them.
+    tempSize(workspaceId: string, workspaceName: string): Promise<number>;
+    clearTemp(workspaceId: string, workspaceName: string): Promise<void>;
     writeTerminal(id: number, data: string): void;
     resizeTerminal(id: number, cols: number, rows: number): void;
     // Stops the terminal's program (it can run again); closeTerminal ends the terminal and closes its window.
@@ -440,13 +454,15 @@ export interface DesktopBridge {
     // Returns a popped-out terminal to its panel (its window closes).
     returnTerminal(id: number): void;
     // `returned`: a popped-out terminal came back to this page.
-    onTerminal(handler: (id: number, event: { data?: string; exit?: number; returned?: TerminalState }) => void): () => void;
+    // `program`: the program now in the foreground, null when unknown.
+    onTerminal(handler: (id: number, event: { data?: string; exit?: number; returned?: TerminalState; program?: string | null }) => void): () => void;
   };
   // The workspace connector (electron/connector.js): a local MCP server for coding agents run in a workspace's
   // readable folder, served by this page's coding agent bot (agents/connector.ts).
   connector?: {
     // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
-    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string }[]): Promise<void>;
+    // `temporary`: a sub agent's Coder, chosen only by the terminal it runs in.
+    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean }[]): Promise<void>;
     stop(workspaceId: string, workspaceName: string): Promise<void>;
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;

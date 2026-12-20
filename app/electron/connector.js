@@ -12,6 +12,7 @@ const serverName = "makework";
 const maxBody = 4 * 1024 * 1024;
 const answerMs = 120_000;
 const sessionIdleMs = 12 * 60 * 60 * 1000;
+const terminalHeader = "x-makework-terminal";
 const identityTools = [
   { name: "coders_list", description: "List the Coding agents hosted here, their ids and the one serving this session.",
     annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: {} } },
@@ -19,7 +20,8 @@ const identityTools = [
     inputSchema: { type: "object", properties: { coder: { type: "string" } }, required: ["coder"] } },
 ];
 
-function chooseCoder(coders, client, inUse) {
+function chooseCoder(all, client, inUse) {
+  const coders = all.filter((c) => !c.temporary);
   const words = (name) => String(name ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((s) => s && !["code", "cli", "mcp", "client"].includes(s));
   const tokens = words(client);
   const matches = coders.filter((c) => words(c.name).some((word) => tokens.includes(word)));
@@ -28,8 +30,9 @@ function chooseCoder(coders, client, inUse) {
 }
 
 // `call(target, workspaceId, kind, payload)` sends a request to the page that serves the workspace and resolves with its
-// answer. `version`: the app's version, shown to agents.
-export function createConnector({ tokensFile, port: preferredPort, version, call }) {
+// answer. `version`: the app's version, shown to agents. `terminalOf(token)`: the MakeWork terminal whose
+// MAKEWORK_TERMINAL is `token` ({ id, workspaceId, coderId }), or null; agents send it in a header (writeConfig).
+export function createConnector({ tokensFile, port: preferredPort, version, call, terminalOf = () => null }) {
   const served = new Map();
   const sessions = new Map();
   let tokens = null;
@@ -139,19 +142,31 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         if (now - item.at > sessionIdleMs) sessions.delete(key);
         else if (item.workspaceId === workspaceId) inUse.add(item.coderId);
       }
-      const coder = chooseCoder(entry?.coders ?? [], message.params?.clientInfo?.name, inUse);
+      const terminal = terminalIn(request, workspaceId);
+      const coders = entry?.coders ?? [];
+      const coder = coders.find((c) => c.id === terminal?.coderId) ?? chooseCoder(coders, message.params?.clientInfo?.name, inUse);
       const id = randomBytes(24).toString("base64url");
-      current = { workspaceId, coderId: coder?.id, at: now };
+      current = { workspaceId, coderId: coder?.id, terminalId: terminal?.id, at: now };
       sessions.set(id, current);
       response.setHeader("Mcp-Session-Id", id);
     }
-    send(response, 200, await answer(workspaceId, entry, message, current));
+    // Clients without sessions still name their terminal on each request.
+    const terminalId = current?.terminalId ?? terminalIn(request, workspaceId)?.id;
+    send(response, 200, await answer(workspaceId, entry, message, current, terminalId));
   }
 
-  async function answer(workspaceId, entry, { id, method, params }, session) {
+  // Unset, the header arrives empty or as the unexpanded variable; either way no terminal matches.
+  function terminalIn(request, workspaceId) {
+    const token = String(request.headers[terminalHeader] ?? "");
+    const terminal = /^[\w-]{16,}$/.test(token) ? terminalOf(token) : null;
+    return terminal?.workspaceId === workspaceId ? terminal : null;
+  }
+
+  async function answer(workspaceId, entry, { id, method, params }, session, terminalId) {
     const coders = entry?.coders ?? [];
-    const current = () => session?.coderId === undefined ? coders[0] : coders.find((c) => c.id === session.coderId);
-    const roster = () => coders.map((c) => `${c.name} (${c.id})${current() === c ? " [current]" : ""}`).join("\n");
+    const current = () => session?.coderId === undefined ? coders.find((c) => !c.temporary) : coders.find((c) => c.id === session.coderId);
+    const roster = () => coders.filter((c) => !c.temporary || current() === c)
+      .map((c) => `${c.name} (${c.id})${current() === c ? " [current]" : ""}`).join("\n");
     const ok = (result) => ({ jsonrpc: "2.0", id, result });
     if (method === "ping") return ok({});
     if (method === "initialize") {
@@ -183,7 +198,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       return method === "tools/list" ? ok({ tools: identityTools }) : reply("The selected Coder stopped. Use coders_list and coder_select.", true);
     }
     if (session && current()) session.coderId = current().id;
-    const payload = { params: params ?? {}, coderId: current()?.id };
+    const payload = { params: params ?? {}, coderId: current()?.id, terminalId };
     let timer;
     try {
       const result = await Promise.race([
@@ -200,24 +215,48 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     }
   }
 
-  // The agent's settings in the folder (Claude Code and others read `.mcp.json`); other servers there are kept.
+  // The agents' settings in the folder, other servers in them kept: `.mcp.json` (Claude Code, Copilot CLI),
+  // `opencode.json` (OpenCode) and `.codex/config.toml` (Codex, in projects it trusts). Each passes the terminal's
+  // MAKEWORK_TERMINAL in a header, in its own way of naming a variable.
+  const url = (workspaceId) => `http://127.0.0.1:${port}/mcp/${encodeURIComponent(workspaceId)}`;
+  const jsonConfigs = [
+    { file: ".mcp.json", key: "mcpServers", entry: (address, token) => ({ type: "http", url: address, headers: { Authorization: `Bearer ${token}`, [terminalHeader]: "${MAKEWORK_TERMINAL:-}" } }) },
+    { file: "opencode.json", key: "mcp", entry: (address, token) => ({ type: "remote", url: address, enabled: true, headers: { Authorization: `Bearer ${token}`, [terminalHeader]: "{env:MAKEWORK_TERMINAL}" } }) },
+  ];
+  const codexFile = path.join(".codex", "config.toml");
+  const codexMark = "# Written by MakeWork for its workspace connector.";
+  const codexConfig = (address, token) => [codexMark, `[mcp_servers.${serverName}]`, `url = ${JSON.stringify(address)}`,
+    `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`, `env_http_headers = { "${terminalHeader}" = "MAKEWORK_TERMINAL" }`, ""].join("\n");
+  const readJson = (file) => fs.readFile(file, "utf8").then((text) => JSON.parse(text), () => null);
+
   async function writeConfig(folder, workspaceId, token) {
-    const file = path.join(folder, ".mcp.json");
-    const config = await fs.readFile(file, "utf8").then((text) => JSON.parse(text), () => ({}));
-    const servers = config && typeof config.mcpServers === "object" && config.mcpServers ? config.mcpServers : {};
-    servers[serverName] = { type: "http", url: `http://127.0.0.1:${port}/mcp/${encodeURIComponent(workspaceId)}`, headers: { Authorization: `Bearer ${token}` } };
     await fs.mkdir(folder, { recursive: true });
-    await fs.writeFile(file, `${JSON.stringify({ ...config, mcpServers: servers }, null, 2)}\n`, { mode: 0o600 });
+    for (const { file, key, entry } of jsonConfigs) {
+      const config = (await readJson(path.join(folder, file))) ?? {};
+      const servers = config && typeof config[key] === "object" && config[key] ? config[key] : {};
+      servers[serverName] = entry(url(workspaceId), token);
+      await fs.writeFile(path.join(folder, file), `${JSON.stringify({ ...config, [key]: servers }, null, 2)}\n`, { mode: 0o600 });
+    }
+    // A Codex config of the member's own is left alone.
+    const codex = path.join(folder, codexFile);
+    const existing = await fs.readFile(codex, "utf8").catch(() => null);
+    if (existing === null || existing.startsWith(codexMark)) {
+      await fs.mkdir(path.dirname(codex), { recursive: true });
+      await fs.writeFile(codex, codexConfig(url(workspaceId), token), { mode: 0o600 });
+    }
   }
 
   async function removeConfig(folder) {
-    const file = path.join(folder, ".mcp.json");
-    const config = await fs.readFile(file, "utf8").then((text) => JSON.parse(text), () => null);
-    if (!config?.mcpServers?.[serverName]) return;
-    delete config.mcpServers[serverName];
-    if (Object.keys(config.mcpServers).length === 0) delete config.mcpServers;
-    if (Object.keys(config).length === 0) await fs.rm(file, { force: true });
-    else await fs.writeFile(file, `${JSON.stringify(config, null, 2)}\n`);
+    for (const { file, key } of jsonConfigs) {
+      const config = await readJson(path.join(folder, file));
+      if (!config?.[key]?.[serverName]) continue;
+      delete config[key][serverName];
+      if (Object.keys(config[key]).length === 0) delete config[key];
+      if (Object.keys(config).length === 0) await fs.rm(path.join(folder, file), { force: true });
+      else await fs.writeFile(path.join(folder, file), `${JSON.stringify(config, null, 2)}\n`);
+    }
+    const codex = path.join(folder, codexFile);
+    if ((await fs.readFile(codex, "utf8").catch(() => "")).startsWith(codexMark)) await fs.rm(codex, { force: true });
   }
 
   let pending = Promise.resolve();
@@ -228,6 +267,12 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
   }
 
   return {
+    // For the workspace's terminals: agents told about the server on their command line (a Codex sub agent, in a
+    // folder Codex may not trust) find it with these.
+    async terminalEnv(workspaceId) {
+      if (!port) return {};
+      return { MAKEWORK_MCP_URL: url(workspaceId), MAKEWORK_MCP_TOKEN: await tokenFor(workspaceId) };
+    },
     // The page `target` serves the workspace through its bot; its folder gets the agent's settings.
     serve(target, workspaceId, folder, instructions, coders = []) {
       return enqueue(async () => {

@@ -33,7 +33,8 @@ import { createNodeHost, nodeScript } from "./nodeHost.js";
 import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
-import { createCodeTools } from "./codeTools.js";
+import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
+import { createAgentUsage, usageAgents } from "./agentUsage.js";
 import { createHostTerminals } from "./hostTerminal.js";
 import { commandText, createCommandApproval } from "./commandApproval.js";
 import * as videoTools from "./videoTools.js";
@@ -1745,6 +1746,7 @@ const codeTools = createCodeTools({
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
   host: process.env.FLATPAK_ID ? createHostTerminals() : null,
+  terminalEnv: (workspaceId) => connector.terminalEnv(workspaceId),
 });
 ipcMain.handle("code:sync", (_event, workspaceId, channelId, entries) => codeTools.sync(workspaceId, channelId, entries));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
@@ -1811,6 +1813,17 @@ ipcMain.handle("term:popout", (_event, id, at) => {
   const point = Number.isFinite(at?.x) && Number.isFinite(at?.y) ? { x: Math.round(at.x), y: Math.round(at.y) } : undefined;
   createTerminalWindow(id, point);
 });
+const agentUsage = createAgentUsage();
+// Tokens spent by the agents in these terminals ({ id, agent, session? }), by terminal id, with the session read.
+ipcMain.handle("term:usage", (_event, list) => agentUsage.usage((Array.isArray(list) ? list : []).flatMap(({ id, agent, session }) => {
+  const info = codeTools.terminalInfo(Number(id));
+  const known = typeof session === "string" && /^[\w.-]{1,128}$/.test(session) ? session : undefined;
+  return info && usageAgents.includes(agent) ? [{ id: Number(id), agent, session: known, ...info }] : [];
+})));
+ipcMain.handle("term:save-temp", (_event, id, name, bytes) => codeTools.saveTempFile(Number(id), String(name), bytes));
+ipcMain.handle("term:temp-size", async (_event, workspaceId, workspaceName) => tempSize(await mirrorBase(String(workspaceId), String(workspaceName))));
+ipcMain.handle("term:temp-clear", async (_event, workspaceId, workspaceName) => clearTemp(await mirrorBase(String(workspaceId), String(workspaceName))));
+ipcMain.handle("term:read-file", (_event, id, name) => codeTools.readTerminalFile(Number(id), String(name)));
 ipcMain.handle("term:adopt", (event, id) => codeTools.adoptTerminal(event.sender, Number(id)));
 // Returns a popped-out terminal to its panel: closing its window does that (codeTools hands it back).
 ipcMain.on("term:return", (_event, id) => terminalWindows.get(Number(id))?.close());
@@ -1998,6 +2011,7 @@ const connector = createConnector({
   tokensFile: path.join(app.getPath("userData"), "connector-tokens.json"),
   port: installed ? 47615 : 47616,
   version: app.getVersion(),
+  terminalOf: (token) => codeTools.terminalByToken(token),
   call: (target, workspaceId, kind, payload) => new Promise((resolve, reject) => {
     if (target.isDestroyed()) return reject(new Error("MakeWork's window is closed."));
     const id = nextConnectorRequest++;

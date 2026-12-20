@@ -373,11 +373,18 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     restartTerminal: (id) => ipcRenderer.invoke("term:restart", id),
     popOutTerminal: (id, at) => ipcRenderer.invoke("term:popout", id, at),
     adoptTerminal: (id) => ipcRenderer.invoke("term:adopt", id),
+    readTerminalFile: (id, name) => ipcRenderer.invoke("term:read-file", id, name),
+    agentUsage: (list) => ipcRenderer.invoke("term:usage", list),
+    saveTempFile: (id, name, bytes) => ipcRenderer.invoke("term:save-temp", id, name, bytes),
+    tempSize: (workspaceId, workspaceName) => ipcRenderer.invoke("term:temp-size", workspaceId, workspaceName),
+    clearTemp: (workspaceId, workspaceName) => ipcRenderer.invoke("term:temp-clear", workspaceId, workspaceName),
     returnTerminal: (id) => ipcRenderer.send("term:return", id),
     onTerminal: (handler) => {
       const data = (_event, id, text) => handler(id, { data: text });
       const exit = (_event, id, code) => handler(id, { exit: code });
       const returned = (_event, id, state) => handler(id, { returned: state });
+      const program = (_event, id, name) => handler(id, { program: name });
+      ipcRenderer.on("term:program", program);
       ipcRenderer.on("term:data", data);
       ipcRenderer.on("term:exit", exit);
       ipcRenderer.on("term:returned", returned);
@@ -385,6 +392,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
         ipcRenderer.off("term:data", data);
         ipcRenderer.off("term:exit", exit);
         ipcRenderer.off("term:returned", returned);
+        ipcRenderer.off("term:program", program);
       };
     },
   },
