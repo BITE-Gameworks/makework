@@ -141,6 +141,7 @@
       "electron/videoTools.js",
       "electron/codeTools.js",
       "electron/hostTerminal.js",
+      "electron/agentUsage.js",
       "electron/connector.js",
       "electron/commandApproval.js",
       "electron/lspInstall.js",
