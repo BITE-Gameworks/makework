@@ -13,7 +13,7 @@ import { localCutout, cutoutMask } from "../../../core/ai/cutout";
 import type { ImageProgress } from "../../../core/imageGen";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
-import { photoName } from "../../../core/pictureSearch";
+import { photoName } from "../../../core/photoCredit";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
 import { photoBox } from "../../../ui/photoFit";
 import { withoutBackground, type BackgroundRemoval } from "./background";

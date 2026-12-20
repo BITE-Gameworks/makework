@@ -22,7 +22,7 @@ import { fitPaths, smoothThrough, type Anchor } from "./vector";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { imageForModel } from "../../../agents/images";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
-import { photoName } from "../../../core/pictureSearch";
+import { photoName } from "../../../core/photoCredit";
 import { photoBox } from "../../../ui/photoFit";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";

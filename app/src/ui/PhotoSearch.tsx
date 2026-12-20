@@ -52,4 +52,4 @@ export function PhotoOption(props: { label: string; children: JSX.Element }) {
   return <div class="mw-photo-option"><span>{props.label}</span>{props.children}</div>;
 }
 
-export { photoName } from "../core/pictureSearch";
+export { photoName } from "../core/photoCredit";
