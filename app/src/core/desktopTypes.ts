@@ -416,6 +416,14 @@ export interface DesktopBridge {
     folder(workspaceId: string, channelId: number): Promise<string>;
     // Find in files over the run folder as last synced; null when a newer search of the same folder ended it.
     search(workspaceId: string, channelId: number, query: string): Promise<{ path: string[]; offset: number; length: number; line: number; before: string; match: string; after: string }[] | null>;
+    // Folders and text files of the run folder for the code view's TypeScript: paths are segments inside it, and
+    // come back joined with "/" (the folder itself as ""); null where nothing is. `deep` lists the folders below too,
+    // except .git and node_modules.
+    load(workspaceId: string, channelId: number, request: { list: string[][]; deep: string[][]; read: string[][] }): Promise<{
+      lists: Record<string, { name: string; dir: boolean }[] | null>; files: Record<string, string | null>;
+    }>;
+    // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
+    watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
     startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string } | { ok: false; missing: string[]; install: string | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.

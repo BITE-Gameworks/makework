@@ -79,6 +79,15 @@
 .code-problems-button { appearance: none; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .code-problems-button:hover { color: var(--mw-text); }
 .code-problems-button > span { margin-right: 6px; }
+.code-language { display: flex; align-items: center; }
+.code-language .mw-spinner { width: 14px; height: 14px; }
+.code-language-panel { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); width: min(320px, calc(100vw - 2 * var(--mw-margin))); padding: var(--mw-margin); }
+.code-language-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.code-language-name { color: var(--mw-text); font-weight: 600; }
+.code-language-program, .code-language-message { overflow: hidden; color: var(--mw-text-muted); font-size: var(--mw-text-small); text-overflow: ellipsis; white-space: nowrap; }
+.code-language-message { white-space: normal; overflow-wrap: anywhere; }
+.code-language-state { margin: 0; color: var(--mw-text-muted); }
+.code-language-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); }
 .code-problem { gap: 4px; }
 .code-problem:disabled { cursor: default; }
 .code-problem-line { display: flex; align-items: flex-start; gap: 6px; color: var(--mw-text); }

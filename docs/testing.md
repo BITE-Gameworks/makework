@@ -82,6 +82,32 @@ widgets on the history source: a Line view grouped by `label` with the measure "
 (or the RAM metrics as series); a Table of `label`, `version` and the `...Change` columns. On `latest.json`: a Table of
 `label`, `value`, `previous` and `change`, or Number views filtered to one `metric`.
 
+## The code view next to VS Code (`npm run compare:code`)
+
+`app/scripts/code-compare/` opens small projects (`projects/<language>/`: TypeScript, JavaScript, Python, Rust, Go,
+C, C++, Java, C#, shell, and JSON, CSS and HTML) in VS Code and in the code view of the development desktop app, and
+asks both the same questions at the same places (`probes.json`): errors, go to definition, hover, completion, the
+outline and semantic tokens. VS Code runs in throwaway profiles with a probe extension of its own: once with the
+extensions people install for each language, once with the language servers MakeWork runs. The languages the page
+handles itself (TypeScript, JavaScript, JSON, CSS, HTML) are also asked in the web app, served by Vite in a plain
+window, which reads the channel's own files and has no installed packages. The report says, per language, what each
+answers alike and what differs. Languages whose toolchain isn't installed are skipped and listed.
+
+With `--measure` (Linux) it also records what each editor uses: processes, memory (PSS) and CPU while typing a key a
+second with completion asked for after each, while waiting afterwards, and for MakeWork with the channel's language
+features switched off, which is what stopping them when idle does. Each project then gets an app of its own, as it
+gets a VS Code of its own, and each editor is measured once its processes have gone quiet after its questions (two
+minutes at most). MakeWork is measured from its Electron app down, leaving out the Vite server, but its page still
+loads the development build.
+
+It takes a few minutes per language and opens windows of both apps. Leave `app/src` alone while it runs: the
+development app reloads with each change, in the middle of its questions. Everything it downloads or writes (VS Code's
+extensions, the servers, copies of the projects, the reports) goes to `~/.cache/makework-code-compare`, outside the
+repository. Options: `--only=typescript,rust` (folder names in `projects/`), `--editors=vscode,makework,web`,
+`--profiles=default,servers`, `--timeout=<seconds>`, `--vscode=<program>`, `--measure[=<seconds per phase>]`. A
+project's `installed/` folder stands in for installed packages (copied to `node_modules` or a virtual environment),
+so nothing is downloaded for them.
+
 ## Agent playtests
 
 `app/scripts/playtest/README.md`: drives the dev app over CDP so a person can watch a script play the workspace owner

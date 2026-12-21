@@ -1,0 +1,24 @@
+{
+  "name": "HTML, CSS and JSON",
+  "files": [
+    {
+      "path": "style.css",
+      "errors": [{ "find": "colr", "about": "unknown property" }],
+      "probes": [
+        { "kind": "hover", "find": ".card", "about": "selector" },
+        { "kind": "completion", "find": "flex;", "expect": ["flex", "grid"], "about": "property values" }
+      ]
+    },
+    {
+      "path": "data.json",
+      "errors": [{ "find": "\"nested\"", "about": "trailing comma" }]
+    },
+    {
+      "path": "index.html",
+      "probes": [
+        { "kind": "hover", "find": "main class", "about": "element" },
+        { "kind": "completion", "find": "p>Text", "expect": ["p", "div"], "about": "tags" }
+      ]
+    }
+  ]
+}

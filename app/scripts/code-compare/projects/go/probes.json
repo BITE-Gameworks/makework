@@ -1,0 +1,19 @@
+{
+  "name": "Go",
+  "needs": ["go"],
+  "files": [
+    {
+      "path": "main.go",
+      "errors": [
+        { "find": "example.com/nothere", "about": "unresolved import" },
+        { "find": "\"no\"", "about": "type error" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "Greet(\"ada\")", "expect": ["util/util.go"], "about": "package in the module" },
+        { "kind": "definition", "find": "Shout(", "expect": ["helper/helper.go"], "about": "replaced module" },
+        { "kind": "hover", "find": "NewCounter(1)", "about": "function" },
+        { "kind": "completion", "find": "counter.Increment", "at": 8, "expect": ["Increment", "Value"], "about": "members" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "js-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fake-lib": "1.0.0"
+  }
+}

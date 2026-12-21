@@ -1,0 +1,19 @@
+{
+  "name": "Java",
+  "needs": ["java"],
+  "files": [
+    {
+      "path": "src/app/Main.java",
+      "errors": [
+        { "find": "not.here", "about": "unresolved import" },
+        { "find": "\"no\"", "about": "type error" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "greet(\"ada\")", "expect": ["src/app/util/Util.java"], "about": "class in a package" },
+        { "kind": "definition", "find": "Counter(1)", "expect": ["src/app/util/Counter.java"], "about": "constructor" },
+        { "kind": "hover", "find": "greet(\"ada\")", "about": "method" },
+        { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
+      ]
+    }
+  ]
+}

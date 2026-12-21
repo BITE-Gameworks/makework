@@ -1,0 +1,9 @@
+{
+  "name": "fake-lib",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
+    "./extra": { "types": "./lib/extra.d.ts", "default": "./lib/extra.js" }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "ts-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "fake-lib": "1.0.0",
+    "fake-untyped": "1.0.0"
+  }
+}

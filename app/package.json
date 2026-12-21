@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:perf": "node scripts/perf/measure.mjs",
+    "compare:code": "node scripts/code-compare/run.mjs",
     "coverage": "vitest run --coverage",
     "pack-plugins": "node scripts/pack-plugins.mjs",
     "postinstall": "node scripts/clean-modules.mjs"
@@ -118,6 +119,7 @@
       "electron/ico.js",
       "electron/preload.cjs",
       "electron/files.js",
+      "electron/folderWatch.js",
       "electron/text.js",
       "electron/loopback.js",
       "electron/signInPage.js",

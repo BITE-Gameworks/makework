@@ -1011,3 +1011,42 @@ loads and builds the theme again from the theme's colors on every change. Monaco
 without one of VS Code's, and for the moment before one loads. Monaco draws a semantic token whose type has no theme
 rule in plain text, so only the kinds with a color reach it, and keywords and strings keep the grammar's colors.
 The engine (WebAssembly) and its first grammar are about 220 KB gzipped, loaded the first time a code file opens.
+
+## 0096 Code channels run TypeScript in a worker of their own, and language features only while coding
+
+Monaco's TypeScript worker sees only the files open as editor models and the libraries given to it. Every import of
+a file not open, of an installed package or through a tsconfig `paths` entry reported "Cannot find module", and go
+to definition stopped at the import. VS Code's TypeScript server reads the disk. The code view now runs TypeScript
+(the version VS Code ships) in a worker of its own (`plugins/builtin/code/typescript/`), which asks the page for the
+folder listings and file texts TypeScript asks for: on desktop from the run folder, installed packages included
+(`code:load`), on the web from the channel's tree and content. TypeScript reads the tsconfig or jsconfig itself,
+with project references and paths; files outside any config get VS Code's inferred project options. Reads come in
+rounds: the worker answers from what it has, notes what was missing, loads it and asks again. A channel's project
+reads at most 2,000 files and 20 MB, and says so past that. Errors, go to definition, references, the outline and
+semantic tokens come from it the way VS Code's TypeScript extension turns them into editor features; Monaco's own
+adapters keep completion, hover, signature help, formatting, rename and fixes, talking to the same worker. Files go
+to definition leads to outside the channel (an installed package, TypeScript's libraries) open read only over the
+editor.
+
+Giving Monaco every file of the channel as extra libraries was the smaller change, but it reads everything up front
+(what decision 0094 removed) and still misses installed packages. Running VS Code's TypeScript server like the other
+language servers works only on desktop, while the code view also runs in the web app.
+
+The desktop app watches the run folder as VS Code watches a workspace (`electron/folderWatch.js`, leaving out `.git`
+and what is inside packages in `node_modules`), so changes made outside the view, by an install, a checkout or a
+terminal, reach TypeScript and the language servers that asked for them (`workspace/didChangeWatchedFiles`).
+Servers also get what VS Code's extensions send them: Python a project's virtual environment as its interpreter.
+
+Language features run only while someone codes. A status item beside the language picker shows them (starting,
+indexing, ready, paused, off) with a switch for the channel on this device and Restart. Off stops the language
+server and the checks that run in the page (TypeScript, JSON, CSS); colors stay. After ten minutes without typing,
+opening a file or moving the cursor in a channel's code view, or coming back to it (a setting, or never), that
+channel's servers stop and its TypeScript project is let go, also while its view is kept hidden after leaving it;
+once that holds for every channel, the TypeScript worker ends. The next of those starts them again. Keeping them
+running as VS Code does was the other choice, but there a project is open because someone is coding in it, while a
+workspace keeps code channels open beside chats and calls for hours, and a server like rust-analyzer or clangd keeps
+hundreds of MB. Counting idle time for all channels together was simpler, but then the servers of every code channel
+visited stayed up as long as someone coded in any one of them.
+
+`npm run compare:code` (`testing.md`) opens the same projects in VS Code and the code view and reports where their
+answers differ.

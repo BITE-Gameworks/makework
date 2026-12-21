@@ -1,0 +1,21 @@
+{
+  "name": "Rust",
+  "needs": ["cargo"],
+  "files": [
+    {
+      "path": "src/main.rs",
+      "errors": [
+        { "find": "not_here", "about": "unresolved import" },
+        { "find": "\"no\"", "about": "type error" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "mod util", "at": 4, "expect": ["src/util.rs"], "about": "module file" },
+        { "kind": "definition", "find": "greet(\"ada\")", "expect": ["src/util.rs"], "about": "module item" },
+        { "kind": "definition", "find": "shout(text)", "expect": ["crates/helper/src/lib.rs"], "about": "path dependency" },
+        { "kind": "hover", "find": "Counter::new(1)", "about": "struct" },
+        { "kind": "hover", "find": "shout(text)", "about": "dependency function" },
+        { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
+      ]
+    }
+  ]
+}

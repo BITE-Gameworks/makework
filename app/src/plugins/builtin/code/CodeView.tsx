@@ -3,11 +3,12 @@ import Notice from "../../../ui/Notice";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
 import { codeKeymap } from "./keys";
-import { createStore } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
 import { contentBlob, hasContent, refHash, whenKept } from "../../../core/content";
 import { desktop, desktopError } from "../../../core/desktop";
+import { devBuild } from "../../../core/devBuild";
 import { safeName } from "../../../core/fileNames";
 import { historyKeys } from "../../../core/history";
 import { copyLink } from "../../../core/links";
@@ -37,12 +38,19 @@ import { fromDrop, fromPicked } from "../files/folders";
 import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
 import { suggest } from "./ai";
 import { aiOn } from "../../../core/ai";
-import { attachServer, createEditor, languageOf, languages, problemsOf, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
+import { attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
 import { findNames, folderHits, nameIndex, searchStore, type Found, type Hit, type NameEntry, type NamesFound } from "./search";
 import { createCodeTree } from "./tree";
 import { createProgressive } from "../../../ui/progressive";
-import { fileUri, startLsp, type LspDiagnostic, type LspSession } from "./lsp";
+import { fileUri, startLsp, type LspDiagnostic, type LspProgress, type LspSession } from "./lsp";
+import { channelIdle, codingIdle, featuresOn, forgetChannel, idleTimeChanged, noteActivity, setFeaturesOn } from "./activity";
+import LanguageStatus, { type LanguageState, type LanguageStatusKind } from "./LanguageStatus";
+import OutsideFile, { type OutsideTarget } from "./OutsideFile";
+import { changesSettings, serverSettings, type ServerSettings } from "./lspSettings";
+import { diskFiles, treeFiles } from "./projectFiles";
+import { addProject, libraryText, projectFilesChanged, reloadProject, setProjectOff, setTypeScriptPaused } from "./typescript/client";
+import { canonical, libRoot } from "./typescript/projects";
 import ProblemsPanel from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
@@ -75,6 +83,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   const api = ctx.api;
   const tree = createCodeTree(api, ctx.channel.id);
   const place = `${ctx.workspace.id}:${ctx.channel.id}`;
+  // Someone coded in this channel just now: its language features keep running (activity.ts).
+  const coded = () => noteActivity(place);
   const [open, setOpen] = createSignal<number[]>(rememberedOpen(place));
   const [active, setActive] = createSignal<number | null>(open().at(-1) ?? null);
   // Narrow: the explorer opens over the editor and closes once a file is opened.
@@ -108,6 +118,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [folder, setFolder] = createSignal<string | null>(null);
   const [lspNote, setLspNote] = createSignal("");
   const [lspInstall, setLspInstall] = createSignal<{ serverId: string; from: string; busy: boolean } | null>(null);
+  // Each language server's state, for the status bar: what runs it, whether it is busy, what it last said.
+  const [serverStates, setServerStates] = createStore<Record<string, { status: LanguageStatusKind; program?: string; progress: LspProgress | null; message: string }>>({});
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
   const [lspProblems, setLspProblems] = createStore<Record<string, Problem[]>>({});
   const [confirming, setConfirming] = createSignal<RunConfig | null>(null);
@@ -124,7 +136,11 @@ export default function CodeView(props: { context: ChannelContext }) {
   const pathOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => fileOf(id)?.name ?? ""), file.name].join("/");
   // Where a file is in the run folder (electron/codeTools.js writes each name through the same safeName).
   const segmentsOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => fileOf(id)?.name ?? ""), file.name].map(safeName);
-  const uriFor = (file: CodeFile) => (folder() ? fileUri(`${folder()}/${segmentsOf(file).join("/")}`) : undefined);
+  // Where the editor says a file is: in the run folder on desktop, else at a project-shaped address of the channel's
+  // own, so imports between its files resolve the same way.
+  const ownRoot = `/makework/${ctx.workspace.id}/${ctx.channel.id}`;
+  const projectRoot = () => folder() ?? ownRoot;
+  const uriFor = (file: CodeFile) => fileUri(`${projectRoot()}/${segmentsOf(file).join("/")}`);
   // The entry at a path, in the folders loaded so far; `name` spells an entry's name as the path does.
   const entryIn = (segments: string[], name: (file: CodeFile) => string = (file) => file.name) => {
     let found: CodeFile | undefined;
@@ -148,9 +164,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   // A file by its run folder address, as `uriKey` gives it.
   const fileAtKey = (key: string) => {
-    const root = folder();
-    if (!root) return undefined;
-    const prefix = `${uriKey(fileUri(root))}/`;
+    const prefix = `${uriKey(fileUri(projectRoot()))}/`;
     const file = key.startsWith(prefix) ? entryIn(key.slice(prefix.length).split("/"), uriName) : undefined;
     return file?.kind === "file" ? file : undefined;
   };
@@ -412,6 +426,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   const openText = async (file: CodeFile) => {
     const mine = ++seq;
     opening = file.id;
+    coded();
     await closeText();
     setUnsupported(false);
     setMissing(null);
@@ -456,6 +471,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       live.doc.on("update", (_update: Uint8Array, origin: unknown) => {
         setTick((n) => n + 1);
         if (origin === "seed" || origin === "remote") return;
+        coded();
         setDirty(file.id, true);
         clearTimeout(persistTimer);
         persistTimer = setTimeout(() => void persist(file, live), 3000);
@@ -463,6 +479,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       stopSelection = editor?.onSelection(() => {
         setPosition(editor!.position());
         share();
+        coded();
       });
       setPosition(editor?.position() ?? { line: 1, column: 1 });
       if (reveal?.id === file.id) { editor?.reveal(reveal.offset, reveal.length); reveal = null; }
@@ -495,15 +512,24 @@ export default function CodeView(props: { context: ChannelContext }) {
   // Language servers, one per kind started when a file of its language opens; they stop when the view closes.
   const sessions = new Map<string, Promise<LspSession | null>>();
   const diagnostics = new Map<string, { uri: string; list: LspDiagnostic[] }>();
+  // What servers ask for (workspace/configuration), by server: the VS Code extensions' defaults (lspSettings.ts).
+  const settingsOf = new Map<string, ServerSettings>();
+  const readSettings = async (serverId: string) => {
+    settingsOf.set(serverId, await serverSettings(serverId, folder()!, diskFiles(ctx.workspace.id, ctx.channel.id), desktop!.platform === "win32"));
+  };
   const sessionFor = (language: string) => {
     const serverId = serverFor(language);
-    if (!serverId || !tools || codeSetting("lsp") === false || !folder() || !synced()) return null;
+    if (!serverId || !tools || !serversWanted() || !folder() || !synced()) return null;
     let session = sessions.get(serverId);
     if (!session) {
       const label = serverLanguages[serverId].label;
-      session = startLsp({
+      setServerStates(serverId, { status: "starting", program: undefined, progress: null, message: "" });
+      session = readSettings(serverId).then(() => startLsp({
         serverId, workspaceId: ctx.workspace.id, channelId: ctx.channel.id, folder: folder()!,
         override: (codeSetting(`lsp.${serverId}`) as string | undefined) || undefined,
+        settings: (section) => settingsOf.get(serverId)?.(section) ?? null,
+        onProgress: (progress) => setServerStates(serverId, "progress", progress),
+        onMessage: (message) => setServerStates(serverId, "message", message),
         onDiagnostics(uri, list) {
           const key = uriKey(uri);
           diagnostics.set(key, { uri, list });
@@ -513,15 +539,22 @@ export default function CodeView(props: { context: ChannelContext }) {
         },
         onExit(message) {
           sessions.delete(serverId);
+          setServerStates(serverId, { status: "stopped", progress: null, message });
           setLspNote(`${label}: ${message}`);
         },
-      }).then((started) => {
-        if (!("missing" in started)) return started;
+      })).then((started) => {
+        if (!("missing" in started)) {
+          setServerStates(serverId, { status: "ready", program: started.program });
+          return started;
+        }
+        setServerStates(serverId, { status: "missing", message: `Looked for ${started.missing.join(", ")}.` });
         setLspNote(`No ${label} language server was found (${started.missing.join(", ")}). Install one, or set its path in Settings > Plugins > Code.`);
         if (started.install) setLspInstall({ serverId, from: started.install, busy: false });
         return null;
       }, (e) => {
-        setLspNote(`${label} language server: ${userMessage(desktopError(e))}`);
+        const message = userMessage(desktopError(e));
+        setServerStates(serverId, { status: "stopped", progress: null, message });
+        setLspNote(`${label} language server: ${message}`);
         return null;
       });
       sessions.set(serverId, session);
@@ -566,7 +599,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       // The server gets the newest text before every question, or it answers for what was there before the last key.
       attachServer(uri, {
         request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
-        semanticLegend: session.semanticLegend,
+        semanticLegend: session.semanticLegend, triggers: session.triggers,
       });
       live.ytext.observe(changed);
       lspClose = () => {
@@ -580,21 +613,97 @@ export default function CodeView(props: { context: ChannelContext }) {
   const stopServers = () => {
     for (const session of sessions.values()) void session.then((s) => s?.stop());
     sessions.clear();
+    setServerStates(reconcile({}));
   };
-  // "Use language servers" applies to the open file at once.
-  createEffect(on(() => codeSetting("lsp") !== false, (on) => {
+  // Language features: on in this channel unless turned off here, and stopped while nobody codes in it, or in any
+  // channel for the page's own (activity.ts). Servers also follow "Use language servers"; TypeScript, JSON and CSS
+  // checks run in the page.
+  const featuresEnabled = () => featuresOn(place);
+  const serversWanted = () => featuresEnabled() && codeSetting("lsp") !== false && !channelIdle(place);
+  onMount(coded);
+  createEffect(on(() => ctx.active(), (shown) => shown && coded(), { defer: true }));
+  onCleanup(() => forgetChannel(place));
+  createEffect(() => setTypeScriptPaused(codingIdle()));
+  createEffect(() => setBuiltInChecks(featuresEnabled() && !codingIdle()));
+  createEffect(() => setProjectOff(fileUri(projectRoot()), !featuresEnabled() || channelIdle(place)));
+  createEffect(on(() => codeSetting("idle"), idleTimeChanged, { defer: true }));
+  // A change applies to the open file at once; what servers said about other files goes when they are turned off.
+  createEffect(on(serversWanted, (wanted) => {
     lspClose?.();
     lspClose = undefined;
-    if (!on) {
+    if (!wanted) {
       stopServers();
-      setLspNote("");
       setLspInstall(null);
+      if (channelIdle(place)) return;
+      setLspNote("");
+      diagnostics.clear();
+      setLspProblems(reconcile({}));
     } else if (current) connectServer(current.file, current.live, seq);
   }, { defer: true }));
+  const restartFeatures = () => {
+    coded();
+    lspClose?.();
+    lspClose = undefined;
+    stopServers();
+    setLspNote("");
+    reloadProject(fileUri(projectRoot()));
+    if (current) connectServer(current.file, current.live, seq);
+  };
+  // The run folder changes as the channel syncs, packages install or builds run: TypeScript and the servers hear of
+  // it. What TypeScript read before the first sync of this session is read again.
+  createEffect(on(synced, (ready) => {
+    const disk = folder();
+    if (!ready || !disk || !tools) return;
+    const root = fileUri(disk);
+    reloadProject(root);
+    let stop: (() => void) | undefined;
+    let closed = false;
+    void desktop!.code!.watch(ctx.workspace.id, ctx.channel.id, (changes) => {
+      projectFilesChanged(root, changes.map((change) => change.path));
+      for (const [serverId, session] of sessions) {
+        void session.then(async (started) => {
+          if (!started) return;
+          started.filesChanged(changes);
+          if (!changes.some((change) => changesSettings(serverId, change.path))) return;
+          await readSettings(serverId);
+          started.settingsChanged();
+        });
+      }
+    }).then((unwatch) => (closed ? unwatch() : (stop = unwatch)), () => {});
+    onCleanup(() => {
+      closed = true;
+      stop?.();
+    });
+  }));
   onCleanup(() => {
     clearTimeout(syncTimer);
     stopServers();
   });
+  // Development runs answer scripts/code-compare's questions about the open file (probe.ts).
+  if (devBuild) {
+    let hide: (() => void) | undefined;
+    let closed = false;
+    void import("./probe").then(({ exposeProbe }) => {
+      if (closed) return;
+      hide = exposeProbe(ctx.channel.id, {
+        state: () => ({
+          folder: folder(), synced: synced(), path: current ? pathOf(current.file) : null, uri: editor?.uri() ?? null,
+          loading: loading(), note: lspNote(), status: languageState()?.status ?? null, root: projectRoot(),
+        }),
+        setFeatures: (on) => setFeaturesOn(place, on),
+        async open(path) {
+          const file = await entryAt(path.split("/"));
+          if (file?.kind !== "file") return false;
+          select(file.id);
+          return true;
+        },
+      });
+    });
+    onCleanup(() => {
+      closed = true;
+      hide?.();
+    });
+  }
 
   // Problems: the open file's from every source, and what language servers said about the others.
   const openAt = (file: CodeFile, line: number, column: number) => {
@@ -615,17 +724,55 @@ export default function CodeView(props: { context: ChannelContext }) {
     }
     return groups;
   });
+  // The open file's language features, for the status bar.
+  const builtIn: Record<string, string> = { typescript: "TypeScript", javascript: "TypeScript", json: "JSON", css: "CSS", html: "HTML" };
+  const languageState = createMemo((): LanguageState | null => {
+    const file = selected();
+    if (file?.kind !== "file" || unsupported()) return null;
+    const language = languageOf(file.name, file.language);
+    const serverId = serverFor(language);
+    if (!builtIn[language] && !serverId) return null;
+    const label = builtIn[language] ? `${builtIn[language]} (built in)` : `${serverLanguages[serverId!].label} language server`;
+    if (!featuresEnabled()) return { label, status: "off" };
+    if (channelIdle(place) || codingIdle()) return { label, status: "paused" };
+    if (builtIn[language]) return { label, status: "ready" };
+    if (!tools) return { label, status: "unavailable" };
+    if (codeSetting("lsp") === false) return { label, status: "off", message: "Language servers are turned off in Settings > Plugins > Code." };
+    const server = serverStates[serverId!];
+    if (!server) return { label, status: "starting", message: lspNote() };
+    return { label, program: server.program, status: server.progress ? "indexing" : server.status, progress: server.progress, message: server.message || lspNote() };
+  });
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
     <ProblemsPanel problems={problemGroups} onOpen={openAt} note={lspNote} install={lspInstall} onInstall={() => void installServer()} />
   )));
+  // Go to definition: a file of the channel opens in its tab; one outside it (an installed package in the run folder,
+  // a TypeScript library) shows read only over the editor.
+  const [outside, setOutside] = createSignal<OutsideTarget | null>(null);
+  const outsideTarget = (uri: string, line: number, column: number): OutsideTarget | null => {
+    const name = decodeURIComponent(uri.split("/").pop() ?? "");
+    if (canonical(uri).startsWith(`${libRoot}/`)) return { uri, label: `TypeScript: ${name}`, name, line, column, read: () => libraryText(uri) };
+    const disk = folder();
+    const prefix = disk ? `${uriKey(fileUri(disk))}/` : "";
+    if (!disk || !uriKey(uri).startsWith(prefix)) return null;
+    // uriKey only lower-cases what it decodes, so the same characters spell the path as it is.
+    const path = decodeURIComponent(uri.replace(/^file:\/+/, "")).replaceAll("\\", "/").slice(prefix.length).split("/");
+    const read = async () => (await desktop!.code!.load(ctx.workspace.id, ctx.channel.id, { list: [], deep: [], read: [path] })).files[path.join("/")] ?? null;
+    return { uri, label: path.join("/"), name, line, column, read };
+  };
   setOpener((uri, line, column) => {
     const file = fileAtKey(uriKey(uri));
-    if (!file) return false;
-    openAt(file, line, column);
-    return true;
+    if (file) {
+      setOutside(null);
+      openAt(file, line, column);
+      return true;
+    }
+    const target = outsideTarget(uri, line, column);
+    setOutside(target);
+    return !!target;
   });
+  createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the plugin's settings.
   setInlineSource(async (model, before, after, signal) => {
@@ -730,6 +877,26 @@ export default function CodeView(props: { context: ChannelContext }) {
       if (typeof file === "number") (map.get(file) ?? map.set(file, []).get(file)!).push(other.userId);
     }
     return map;
+  });
+
+  // TypeScript reads the project from the run folder on desktop, else from the channel's files (typescript/client.ts).
+  if (tools) onMount(() => void desktop!.code!.folder(ctx.workspace.id, ctx.channel.id).then((path) => folder() ?? setFolder(path), () => {}));
+  createEffect(() => {
+    if (!editorReady()) return;
+    const disk = folder();
+    if (tools && disk === null) return;
+    const root = fileUri(disk ?? ownRoot);
+    const off = untrack(() => !featuresOn(place));
+    if (disk) {
+      onCleanup(addProject(root, diskFiles(ctx.workspace.id, ctx.channel.id), off));
+      return;
+    }
+    const files = treeFiles(tree);
+    onCleanup(addProject(root, files, off));
+    createEffect(on(tree.changes, () => {
+      const changed = files.changed();
+      if (changed.length) projectFilesChanged(root, changed);
+    }, { defer: true }));
   });
 
   onMount(() => {
@@ -997,6 +1164,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       <div class="code-editor-host">
         <div class="code-monaco" style={{ visibility: blank() ? "hidden" : "visible" }} ref={host} />
         <Show when={!editorReady() || loading()}><div class="code-overlay"><Skeleton kind="document" header={false} /></div></Show>
+        <Show when={outside()} keyed>{(target) => <OutsideFile target={target} onClose={() => setOutside(null)} />}</Show>
         <Show when={editorReady() && !loading() && shownImage()} keyed>{(file) =>
           <div class="code-overlay code-media"><ImageViewer file={file} /></div>
         }</Show>
@@ -1032,6 +1200,11 @@ export default function CodeView(props: { context: ChannelContext }) {
           <Select value={languageOf(file().name, file().language)} label="Language" disabled={!canEdit() || unsupported()}
             options={languages.map(([value, label]) => ({ value, label }))}
             onChange={(language) => { editor?.setLanguage(language); void run(() => setLanguage(api, file().id, language)); }} />}
+        </Show>
+        <Show when={languageState()}>{(state) =>
+          <LanguageStatus state={state()} on={featuresEnabled()} onSwitch={(on) => { coded(); setFeaturesOn(place, on); }} onRestart={restartFeatures}
+            install={lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null}
+            onInstall={() => void installServer()} />}
         </Show>
         <Show when={!canEdit()}><span>Read only</span></Show>
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>

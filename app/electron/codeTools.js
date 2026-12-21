@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isInside, safeSegment } from "./files.js";
+import { watchFolder } from "./folderWatch.js";
 import { createLspInstaller } from "./lspInstall.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
@@ -24,6 +25,11 @@ const languageServers = {
 };
 
 const windows = process.platform === "win32";
+// What the code view's TypeScript may read from a run folder: entries listed in one request, and the size of a file.
+const maxListed = 50_000;
+const readLimit = 8 * 1024 * 1024;
+// Folders a deep listing names but doesn't go into, as TypeScript's own "include" leaves them out.
+const skippedFolders = new Set([".git", "node_modules"]);
 export const tempFolder = path.join(".makework", "temp");
 
 // The size of a workspace folder's temporary files, in bytes, and emptying them.
@@ -278,6 +284,67 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     }
     if (searches.get(root) === mine) searches.delete(root);
     return hits;
+  }
+
+  // Folders and text files of a run folder, for the code view's TypeScript (typescript/projects.ts in the page):
+  // `list` gives folders' entries, `deep` the same for every folder below them too (except .git and node_modules),
+  // `read` text files. Paths are segments inside the folder and come back joined with "/"; what isn't there is null.
+  async function load(workspaceId, channelId, request) {
+    const root = rootOf(workspaceId, channelId);
+    const at = (segments) => {
+      if (!Array.isArray(segments) || segments.some((part) => typeof part !== "string" || !part || part === "." || part === ".." || /[\\/\0]/.test(part))) return null;
+      const file = path.join(root, ...segments);
+      return !segments.length || isInside(root, file) ? file : null;
+    };
+    const lists = {};
+    const files = {};
+    let budget = maxListed;
+    const entriesOf = async (dir) => {
+      const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null);
+      if (!entries) return null;
+      budget -= entries.length;
+      return Promise.all(entries.map(async (entry) => ({
+        name: entry.name,
+        dir: entry.isDirectory() || (entry.isSymbolicLink() && !!(await fs.stat(path.join(dir, entry.name)).catch(() => null))?.isDirectory()),
+      })));
+    };
+    for (const segments of request?.list ?? []) {
+      const dir = at(segments);
+      lists[segments.join("/")] = dir ? await entriesOf(dir) : null;
+    }
+    for (const segments of request?.deep ?? []) {
+      const walk = async (parts) => {
+        const entries = budget > 0 ? await entriesOf(path.join(root, ...parts)) : null;
+        lists[parts.join("/")] = entries;
+        for (const entry of entries ?? []) if (entry.dir && !skippedFolders.has(entry.name)) await walk([...parts, entry.name]);
+      };
+      if (at(segments)) await walk(segments);
+      else lists[segments.join("/")] = null;
+    }
+    for (const segments of request?.read ?? []) {
+      const file = at(segments);
+      const stats = file ? await fs.stat(file).catch(() => null) : null;
+      const bytes = stats?.isFile() && stats.size <= readLimit ? await fs.readFile(file).catch(() => null) : null;
+      files[segments.join("/")] = bytes && !bytes.subarray(0, 8192).includes(0) ? bytes.toString("utf8").replace(/^\uFEFF/, "") : null;
+    }
+    return { lists, files };
+  }
+
+  // Run folder watches, one per page and channel; a page's watches end with it.
+  const watches = new Map();
+  let nextWatch = 1;
+  function watchRun(sender, workspaceId, channelId) {
+    const id = nextWatch++;
+    const watcher = watchFolder(rootOf(workspaceId, channelId), (changes) => {
+      if (!sender.isDestroyed()) sender.send("code:changed", id, changes);
+    });
+    watches.set(id, watcher);
+    sender.once("destroyed", () => unwatchRun(id));
+    return id;
+  }
+  function unwatchRun(id) {
+    watches.get(id)?.close();
+    watches.delete(id);
   }
 
   // Language servers: one process per start, messages framed as LSP over stdio and passed through as JSON text.
@@ -546,7 +613,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   return {
-    sync, search,
+    sync, search, load, watchRun, unwatchRun,
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
     installServer: (serverId) => installer.install(serverId),
