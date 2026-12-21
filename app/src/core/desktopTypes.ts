@@ -412,6 +412,10 @@ export interface DesktopBridge {
   // language servers and terminals run. `path` segments start at the channel's root.
   code?: {
     sync(workspaceId: string, channelId: number, entries: { path: string[]; text?: string; hash?: string }[]): Promise<{ folder: string; missing: number }>;
+    // Where the run folder is, without writing it.
+    folder(workspaceId: string, channelId: number): Promise<string>;
+    // Find in files over the run folder as last synced; null when a newer search of the same folder ended it.
+    search(workspaceId: string, channelId: number, query: string): Promise<{ path: string[]; offset: number; length: number; line: number; before: string; match: string; after: string }[] | null>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
     startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string } | { ok: false; missing: string[]; install: string | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.

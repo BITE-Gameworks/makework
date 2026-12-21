@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { isInside, safeSegment } from "./files.js";
 import { createLspInstaller } from "./lspInstall.js";
+import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
 // the arguments stay these.
@@ -245,6 +246,38 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     }
     await fs.writeFile(manifestOf(root), JSON.stringify(next));
     return { folder: root, missing };
+  }
+
+  // Find in files over the run folder: only the files the app wrote there (its manifest), never build output or
+  // installed packages. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
+  // relative to the folder, in segments.
+  const searches = new Map();
+  async function search(workspaceId, channelId, query) {
+    const root = rootOf(workspaceId, channelId);
+    const mine = {};
+    searches.set(root, mine);
+    const needle = String(query ?? "").toLowerCase();
+    let manifest = {};
+    try {
+      manifest = JSON.parse(await fs.readFile(manifestOf(root), "utf8"));
+    } catch {
+      // Not synced yet: nothing to search.
+    }
+    const hits = [];
+    for (const [relative, entry] of Object.entries(manifest)) {
+      if (searches.get(root) !== mine) return null;
+      if (!needle || hits.length >= maxHits) break;
+      if (!(entry?.size <= searchLimit)) continue;
+      const file = path.join(root, relative);
+      if (!isInside(root, file)) continue;
+      const bytes = await fs.readFile(file).catch(() => null);
+      if (!bytes || bytes.subarray(0, 8192).includes(0)) continue;
+      // Text read in the page loses its byte order mark, and offsets count from after it.
+      const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      for (const hit of findIn(text, needle, maxHits - hits.length)) hits.push({ path: relative.split(path.sep), ...hit });
+    }
+    if (searches.get(root) === mine) searches.delete(root);
+    return hits;
   }
 
   // Language servers: one process per start, messages framed as LSP over stdio and passed through as JSON text.
@@ -513,7 +546,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   return {
-    sync,
+    sync, search,
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
     installServer: (serverId) => installer.install(serverId),

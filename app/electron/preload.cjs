@@ -345,6 +345,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   code: {
     sync: (workspaceId, channelId, entries) => ipcRenderer.invoke("code:sync", workspaceId, channelId, entries),
+    folder: (workspaceId, channelId) => ipcRenderer.invoke("code:folder", workspaceId, channelId),
+    search: (workspaceId, channelId, query) => ipcRenderer.invoke("code:search", workspaceId, channelId, query),
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
     startServer: (serverId, workspaceId, channelId, override) => ipcRenderer.invoke("lsp:start", serverId, workspaceId, channelId, override),
     installServer: (serverId) => ipcRenderer.invoke("lsp:install", serverId),

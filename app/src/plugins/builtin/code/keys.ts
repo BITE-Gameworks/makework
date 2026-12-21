@@ -3,4 +3,6 @@ import { createKeymap } from "../../../core/keymap";
 
 export const codeKeymap = createKeymap("code", "Code", [
   { id: "find", label: "Find in files", keys: ["Mod+Shift+F"] },
+  // VS Code's other "Go to file" key: Mod+P is the app's quick switcher.
+  { id: "find-file", label: "Find a file by name", keys: ["Mod+E"] },
 ]);

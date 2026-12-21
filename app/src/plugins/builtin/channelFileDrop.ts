@@ -3,7 +3,7 @@ import { showToast } from "../../core/notices";
 import { channelLabel, workspaceApi, type Channel } from "../../core/workspaces";
 import { playSound } from "../../theme/sounds";
 import { entriesOf, expandZips } from "./docs/transfer";
-import { listFiles } from "./code/data";
+import { listChildren } from "./code/data";
 import { importFiles } from "./code/transfer";
 import { folderUploadPlace, uploadTree } from "./files/data";
 import { fromDrop, itemCount } from "./files/folders";
@@ -30,7 +30,7 @@ export async function dropFilesOnChannel(workspaceId: string, channel: Channel, 
     }
     const api = client.plugin("code");
     const entries = await expandZips(entriesOf(tree));
-    const result = await importFiles(api, workspaceId, channel.id, null, entries, await listFiles(api, channel.id), () => {});
+    const result = await importFiles(api, workspaceId, channel.id, null, entries, (folder) => listChildren(api, channel.id, folder), () => {});
     if (result.ids.length) playSound("upload-done");
     return result.failed ? `${result.failed} files were skipped.` : null;
   } catch (e) {

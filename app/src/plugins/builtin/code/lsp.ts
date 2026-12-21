@@ -6,6 +6,23 @@ export interface LspPosition { line: number; character: number }
 export interface LspRange { start: LspPosition; end: LspPosition }
 export interface LspDiagnostic { range: LspRange; severity?: number; message: string; source?: string; code?: string | number }
 
+export interface SemanticLegend { tokenTypes: string[]; tokenModifiers: string[] }
+
+// The semantic token types and modifiers of LSP 3.17, which servers color code with (as VS Code does).
+const semanticTokenTypes = [
+  "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember",
+  "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label",
+];
+const semanticTokenModifiers = ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"];
+
+// The legend a server's semantic tokens use, when it can send a whole file's.
+export function semanticLegendOf(capabilities: unknown): SemanticLegend | null {
+  const provider = (capabilities as { semanticTokensProvider?: { legend?: Partial<SemanticLegend>; full?: unknown } } | undefined)?.semanticTokensProvider;
+  const legend = provider?.legend;
+  if (!provider?.full || !Array.isArray(legend?.tokenTypes)) return null;
+  return { tokenTypes: legend.tokenTypes.map(String), tokenModifiers: Array.isArray(legend.tokenModifiers) ? legend.tokenModifiers.map(String) : [] };
+}
+
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 type Listener = (event: { text?: string; exit?: number | null; errors?: string }) => void;
 
@@ -26,6 +43,8 @@ export interface LspSession {
   running(): boolean;
   // Trigger characters for completion, from the server's capabilities.
   triggers: string[];
+  // How to read its semantic tokens (textDocument/semanticTokens/full); null when it sends none.
+  semanticLegend: SemanticLegend | null;
   stop(): void;
 }
 
@@ -85,7 +104,7 @@ export async function startLsp(options: {
   const notify = (method: string, params: unknown) => send({ method, params });
 
   const root = fileUri(options.folder);
-  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] } } }>("initialize", {
+  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] }; semanticTokensProvider?: unknown } }>("initialize", {
     processId: null, rootUri: root, rootPath: options.folder, workspaceFolders: [{ uri: root, name: "project" }],
     clientInfo: { name: "MakeWork" },
     capabilities: {
@@ -95,6 +114,10 @@ export async function startLsp(options: {
         hover: { contentFormat: ["markdown", "plaintext"] },
         definition: {},
         publishDiagnostics: { relatedInformation: false },
+        semanticTokens: {
+          requests: { full: true }, tokenTypes: semanticTokenTypes, tokenModifiers: semanticTokenModifiers, formats: ["relative"],
+          overlappingTokenSupport: false, multilineTokenSupport: false,
+        },
       },
       workspace: { configuration: true, workspaceFolders: true },
     },
@@ -103,6 +126,7 @@ export async function startLsp(options: {
 
   return {
     triggers: init?.capabilities?.completionProvider?.triggerCharacters ?? [],
+    semanticLegend: semanticLegendOf(init?.capabilities),
     request,
     running: () => !stopped,
     open(uri, languageId, text) {

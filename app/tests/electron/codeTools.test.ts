@@ -1,7 +1,7 @@
 // Terminals of code channels in the main process (electron/codeTools.js), with a fake pty and fake windows: a
 // terminal popped out into a terminal window keeps running, its output follows it, and closing that window returns it
 // to the page it came from (2026-10-30).
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -185,5 +185,42 @@ describe("cmdArg", () => {
     expect(cmdArg("a&b")).toBe('"a&b"');
     expect(cmdArg("")).toBe('""');
     expect(() => cmdArg("50%")).toThrow();
+  });
+});
+
+// Find in files reads the run folder in the main process instead of every file's content in the page.
+describe("find in files", () => {
+  function searchable() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mw-code-"));
+    dirs.push(dir);
+    const binary = path.join(dir, "content.bin");
+    writeFileSync(binary, Buffer.concat([Buffer.from("needle"), Buffer.from([0])]));
+    const code = createCodeTools({ baseDir: path.join(dir, "code"), serversDir: dir, findContent: async (hash: string) => (hash === "bin" ? binary : null), spawn: () => null, loadPty: async () => null });
+    return code;
+  }
+
+  it("searches the channel's files in the run folder, ignoring case, and skips binary files", async () => {
+    const code = searchable();
+    const { folder } = await code.sync("w1", 5, [
+      { path: ["src", "main.ts"], text: "\uFEFFconst Needle = 1;\nneedle();\n" },
+      { path: ["data.bin"], hash: "bin" },
+      { path: ["notes.md"], text: "nothing here" },
+    ]);
+    // Build output: in the folder, but not one of the channel's files.
+    writeFileSync(path.join(folder, "build.js"), "needle");
+    expect(await code.search("w1", 5, "NEEDLE")).toEqual([
+      { path: ["src", "main.ts"], offset: 6, length: 6, line: 1, before: "const ", match: "Needle", after: " = 1;" },
+      { path: ["src", "main.ts"], offset: 18, length: 6, line: 2, before: "", match: "needle", after: "();" },
+    ]);
+    expect(await code.search("w2", 5, "needle")).toEqual([]);
+  });
+
+  it("ends an older search of the same folder", async () => {
+    const code = searchable();
+    await code.sync("w1", 5, [{ path: ["a.txt"], text: "needle" }]);
+    const older = code.search("w1", 5, "need");
+    const newer = code.search("w1", 5, "needle");
+    expect(await older).toBeNull();
+    expect(await newer).toHaveLength(1);
   });
 });

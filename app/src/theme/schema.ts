@@ -16,6 +16,29 @@ export const defaultSeverityColors: Record<"dark" | "light", Record<SeverityKey,
   light: { severityLow: "#e3c13b", severityMedium: "#d39e00", severityHigh: "#e65100", severitySevere: "#b71c1c" },
 };
 
+// Colors for code (the code editor, code blocks in text), optional like the severities. The defaults are VS Code's
+// Dark+ and Light+ colors, so code looks as it does there; the code editor colors VS Code's own grammars with them.
+export const syntaxKeys = [
+  "syntaxComment", "syntaxString", "syntaxNumber", "syntaxKeyword", "syntaxControl", "syntaxFunction", "syntaxType",
+  "syntaxVariable", "syntaxConstant", "syntaxRegexp", "syntaxEscape", "syntaxTag", "syntaxAttribute",
+  "syntaxBracket1", "syntaxBracket2", "syntaxBracket3",
+] as const;
+export type SyntaxKey = (typeof syntaxKeys)[number];
+export const defaultSyntaxColors: Record<"dark" | "light", Record<SyntaxKey, string>> = {
+  dark: {
+    syntaxComment: "#6a9955", syntaxString: "#ce9178", syntaxNumber: "#b5cea8", syntaxKeyword: "#569cd6", syntaxControl: "#c586c0",
+    syntaxFunction: "#dcdcaa", syntaxType: "#4ec9b0", syntaxVariable: "#9cdcfe", syntaxConstant: "#4fc1ff", syntaxRegexp: "#d16969",
+    syntaxEscape: "#d7ba7d", syntaxTag: "#569cd6", syntaxAttribute: "#9cdcfe",
+    syntaxBracket1: "#ffd700", syntaxBracket2: "#da70d6", syntaxBracket3: "#179fff",
+  },
+  light: {
+    syntaxComment: "#008000", syntaxString: "#a31515", syntaxNumber: "#098658", syntaxKeyword: "#0000ff", syntaxControl: "#af00db",
+    syntaxFunction: "#795e26", syntaxType: "#267f99", syntaxVariable: "#001080", syntaxConstant: "#0070c1", syntaxRegexp: "#811f3f",
+    syntaxEscape: "#ee0000", syntaxTag: "#800000", syntaxAttribute: "#e50000",
+    syntaxBracket1: "#0431fa", syntaxBracket2: "#319331", syntaxBracket3: "#7b3814",
+  },
+};
+
 export type Corners = "rounded" | "square" | "cut";
 export type BarMode = "docked" | "floating";
 
@@ -35,7 +58,7 @@ export interface Theme {
   name: string;
   author?: string;
   scheme: "dark" | "light";
-  colors: Record<ColorKey, string> & Partial<Record<SeverityKey, string>>;
+  colors: Record<ColorKey, string> & Partial<Record<SeverityKey, string>> & Partial<Record<SyntaxKey, string>>;
   // width: px. outlines: grey lines around boxes and panels. brackets: accent corners on panels (theme/brackets.css)
   border: { width: number; outlines?: boolean; brackets?: boolean };
   // Translucent panels. opacity: 0 to 1. blur: px, under menus and dialogs. glow: soft light on the backdrop (default on)

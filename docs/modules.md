@@ -67,8 +67,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 
 - `app/electron/` the desktop main process: `main.js`, `preload.cjs`, `mirror.js` (readable folders), `gitOps.js`,
   `sharedBrowser.js`, `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
-  servers, terminals), `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js`
-  (`desktop.md`).
+  servers, terminals, find in files), `textSearch.js` (find in files' matching, which the page bundles too),
+  `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).
 - `app/scripts/` build, lint, packaging and playtest scripts.
 - `app/vendor/` patched copies of dependencies; read each README before upgrading the package it replaces

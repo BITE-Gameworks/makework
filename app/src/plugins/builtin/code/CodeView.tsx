@@ -1,4 +1,4 @@
-import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
@@ -34,11 +34,14 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import NewFileForm from "../NewFileForm";
 import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
-import { addFile, addFolder, createFiles, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
+import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
 import { suggest } from "./ai";
 import { aiOn } from "../../../core/ai";
 import { attachServer, createEditor, languageOf, languages, problemsOf, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
-import FindPanel, { type Hit } from "./FindPanel";
+import FindPanel from "./FindPanel";
+import { findNames, folderHits, nameIndex, searchStore, type Found, type Hit, type NameEntry, type NamesFound } from "./search";
+import { createCodeTree } from "./tree";
+import { createProgressive } from "../../../ui/progressive";
 import { fileUri, startLsp, type LspDiagnostic, type LspSession } from "./lsp";
 import ProblemsPanel from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
@@ -46,7 +49,9 @@ import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, run
 import { codeSetting, serverFor, serverLanguages } from "./settings";
 import TerminalPanel from "./TerminalPanel";
 import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
-import { rememberedOpen, rememberOpen, saveTreeWidth, setTreeWidth, treeWidth } from "./panels";
+import {
+  findMode, rememberedExpanded, rememberedOpen, rememberExpanded, rememberOpen, saveTreeWidth, setFindMode, setTreeWidth, treeWidth, type FindMode,
+} from "./panels";
 import { importFiles } from "./transfer";
 import { createTreeStop, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
 import TabClose from "./TabClose";
@@ -55,17 +60,20 @@ import "./code.css";
 
 type OpenText = ReturnType<typeof openLiveText>;
 type Drop = { id: number | null; inside: boolean };
+// A folder's own row, or (`loading`) the placeholder under an opened folder whose entries are on their way.
+type TreeRow = { id: number; depth: number; loading?: boolean };
 const textLimit = 1024 * 1024;
 // The same file seen from the editor and from a language server: their file:// addresses can differ in encoding and case.
 const uriKey = (uri: string) => decodeURIComponent(uri.replace(/^file:\/+/, "")).replaceAll("\\", "/").toLowerCase();
 const lspLanguage = (language: string) => (language === "shell" ? "shellscript" : language);
-const sortFiles = (a: CodeFile, b: CodeFile) =>
-  a.kind === b.kind ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) : a.kind === "folder" ? -1 : 1;
+// How a name is spelled in the run folder, and in a file:// address of it.
+const runName = (file: CodeFile) => safeName(file.name);
+const uriName = (file: CodeFile) => safeName(file.name).toLowerCase();
 
 export default function CodeView(props: { context: ChannelContext }) {
   const ctx = props.context;
   const api = ctx.api;
-  const files = createFiles(api, ctx.channel.id);
+  const tree = createCodeTree(api, ctx.channel.id);
   const place = `${ctx.workspace.id}:${ctx.channel.id}`;
   const [open, setOpen] = createSignal<number[]>(rememberedOpen(place));
   const [active, setActive] = createSignal<number | null>(open().at(-1) ?? null);
@@ -83,7 +91,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [media, setMedia] = createSignal<{ kind: Media; file: FileContext } | null>(null);
   const [previewing, setPreviewing] = createSignal(false);
   const [position, setPosition] = createSignal({ line: 1, column: 1 });
-  const [collapsed, setCollapsed] = createSignal<Set<number>>(new Set());
+  // Opened folders, remembered per channel; the others start closed, so opening a project shows its top level.
+  const [expanded, setExpanded] = createStore<Record<number, boolean>>(Object.fromEntries(rememberedExpanded(place).map((id) => [id, true])));
   const [renaming, setRenaming] = createSignal<number | null>(null);
   const [drop, setDrop] = createSignal<Drop | null>(null);
   const [importing, setImporting] = createSignal<string | null>(null);
@@ -102,38 +111,71 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
   const [lspProblems, setLspProblems] = createStore<Record<string, Problem[]>>({});
   const [confirming, setConfirming] = createSignal<RunConfig | null>(null);
+  // The run folder holds the channel's files (its first sync waits until the whole tree is loaded).
+  const [synced, setSynced] = createSignal(false);
+  createEffect(() => { if (tree.error) fail(tree.error); });
 
-  const byId = createMemo(() => new Map(files.value.map((file) => [file.id, file])));
-  const children = createMemo(() => {
-    const map = new Map<number | null, CodeFile[]>();
-    for (const file of files.value) (map.get(file.parentId) ?? map.set(file.parentId, []).get(file.parentId)!).push(file);
-    for (const list of map.values()) list.sort(sortFiles);
-    return map;
-  });
+  const fileOf = (id: number) => tree.file(id);
   const ancestors = (id: number) => {
     const result: number[] = [];
-    for (let at = byId().get(id)?.parentId; at != null && !result.includes(at); at = byId().get(at)?.parentId) result.push(at);
+    for (let at = fileOf(id)?.parentId; at != null && !result.includes(at); at = fileOf(at)?.parentId) result.push(at);
     return result;
   };
-  const pathOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => byId().get(id)?.name ?? ""), file.name].join("/");
+  const pathOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => fileOf(id)?.name ?? ""), file.name].join("/");
   // Where a file is in the run folder (electron/codeTools.js writes each name through the same safeName).
-  const segmentsOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => byId().get(id)?.name ?? ""), file.name].map(safeName);
+  const segmentsOf = (file: CodeFile) => [...ancestors(file.id).reverse().map((id) => fileOf(id)?.name ?? ""), file.name].map(safeName);
   const uriFor = (file: CodeFile) => (folder() ? fileUri(`${folder()}/${segmentsOf(file).join("/")}`) : undefined);
-  const fileByUri = createMemo(() => new Map(folder() ? files.value.filter((f) => f.kind === "file").map((f) => [uriKey(uriFor(f)!), f]) : []));
+  // The entry at a path, in the folders loaded so far; `name` spells an entry's name as the path does.
+  const entryIn = (segments: string[], name: (file: CodeFile) => string = (file) => file.name) => {
+    let found: CodeFile | undefined;
+    for (const segment of segments) {
+      if (found && found.kind !== "folder") return undefined;
+      found = tree.children(found?.id ?? null).find((file) => name(file) === segment);
+      if (!found) return undefined;
+    }
+    return found;
+  };
+  // The same, loading the folders on the way.
+  const entryAt = async (segments: string[]) => {
+    let parent: CodeFile | undefined;
+    for (const segment of segments) {
+      if (parent && parent.kind !== "folder") return undefined;
+      await tree.ensure(parent?.id ?? null);
+      parent = tree.children(parent?.id ?? null).find((file) => file.name === segment);
+      if (!parent) return undefined;
+    }
+    return parent;
+  };
+  // A file by its run folder address, as `uriKey` gives it.
+  const fileAtKey = (key: string) => {
+    const root = folder();
+    if (!root) return undefined;
+    const prefix = `${uriKey(fileUri(root))}/`;
+    const file = key.startsWith(prefix) ? entryIn(key.slice(prefix.length).split("/"), uriName) : undefined;
+    return file?.kind === "file" ? file : undefined;
+  };
   const rows = createMemo(() => {
-    const result: { id: number; depth: number }[] = [];
+    const result: TreeRow[] = [];
     const walk = (parent: number | null, depth: number) => {
-      for (const file of children().get(parent) ?? []) {
+      for (const file of tree.children(parent)) {
         result.push({ id: file.id, depth });
-        if (file.kind === "folder" && !collapsed().has(file.id)) walk(file.id, depth + 1);
+        if (file.kind !== "folder" || !expanded[file.id]) continue;
+        if (tree.status(file.id) === "loaded") walk(file.id, depth + 1);
+        else result.push({ id: file.id, depth: depth + 1, loading: true });
       }
     };
     walk(null, 0);
     return result;
-  }, [], { equals: (a, b) => a.length === b.length && a.every((row, i) => row.id === b[i].id && row.depth === b[i].depth) });
-  const selected = () => (active() === null ? undefined : byId().get(active()!));
+  }, [], { equals: (a, b) => a.length === b.length && a.every((row, i) => row.id === b[i].id && row.depth === b[i].depth && row.loading === b[i].loading) });
+  const shownRows = createProgressive(rows, { from: "start", first: 200 });
+  let treeBox: HTMLDivElement | undefined;
+  // Opened folders load when they come into view (remembered ones too, once the folders above them have loaded).
+  createEffect(() => {
+    for (const row of rows()) if (row.loading && !tree.status(row.id)) void tree.ensure(row.id).catch(fail);
+  });
+  const selected = () => (active() === null ? undefined : fileOf(active()!));
   const uniqueName = (parentId: number | null, wanted: string) => {
-    const taken = new Set((children().get(parentId) ?? []).map((file) => file.name.toLowerCase()));
+    const taken = new Set(tree.children(parentId).map((file) => file.name.toLowerCase()));
     if (!taken.has(wanted.toLowerCase())) return wanted;
     const dot = wanted.lastIndexOf(".");
     const [stem, ext] = dot > 0 ? [wanted.slice(0, dot), wanted.slice(dot)] : [wanted, ""];
@@ -156,14 +198,16 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [createdId, setCreatedId] = createSignal<number>();
   createEffect(() => {
     const id = createdId();
-    if (id === undefined || !byId().has(id)) return;
+    if (id === undefined || !fileOf(id)) return;
     setCreatedId(undefined);
     select(id);
   });
-  // Files deleted by someone else leave the tabs.
+  // Remembered tabs are loaded with the folders above them; files deleted since, or by someone else later, leave the tabs.
+  const [revealed, setRevealed] = createSignal(false);
+  onMount(() => void tree.reveal(open()).then(() => setRevealed(true), fail));
   createEffect(() => {
-    if (!files.loaded) return;
-    const present = open().filter((id) => byId().get(id)?.kind === "file");
+    if (!revealed()) return;
+    const present = open().filter((id) => fileOf(id)?.kind === "file");
     if (present.length !== open().length) {
       setOpen(present);
       rememberOpen(place, present);
@@ -175,11 +219,18 @@ export default function CodeView(props: { context: ChannelContext }) {
     setError("");
     try { await action(); } catch (e) { fail(e); }
   };
-  const expand = (id: number | null) => id !== null && setCollapsed(new Set([...collapsed()].filter((c) => c !== id)));
+  const rememberFolders = () => rememberExpanded(place, Object.keys(expanded).map(Number));
+  const setFolderOpen = (id: number, on: boolean) => {
+    setExpanded(id, on || undefined!);
+    rememberFolders();
+    if (on) void tree.ensure(id).catch(fail);
+  };
+  const expand = (id: number | null) => id !== null && !expanded[id] && setFolderOpen(id, true);
 
   const add = (kind: "file" | "folder", parentId: number | null) => {
     if (kind === "file") return setNewFileIn(parentId);
     return run(async () => {
+      await tree.ensure(parentId);
       const { id } = await addFolder(api, ctx.channel.id, parentId, uniqueName(parentId, "New folder"));
       ctx.history.push({ label: "Add folder", icon: "add", undo: () => removeFiles(api, [id]), redo: () => restoreFiles(api, [id]) });
       expand(parentId);
@@ -188,6 +239,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   const createFile = (name: string) => run(async () => {
     const parentId = newFileIn() ?? null;
+    await tree.ensure(parentId);
     const { id } = await addFile(api, ctx.channel.id, parentId, uniqueName(parentId, name));
     ctx.history.push({ label: "Add file", icon: "add", undo: () => removeFiles(api, [id]), redo: () => restoreFiles(api, [id]) });
     setNewFileIn(undefined);
@@ -217,7 +269,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     ctx.history.push({ label: file.kind === "folder" ? "Delete folder" : "Delete file", icon: "delete", undo: () => restoreFiles(api, [id]), redo: () => removeFiles(api, [id]) });
   };
   const move = (id: number, parentId: number | null) => run(async () => {
-    const file = byId().get(id);
+    const file = fileOf(id);
     if (!file || file.parentId === parentId || id === parentId || (parentId !== null && ancestors(parentId).includes(id))) return;
     const old = file.parentId;
     await moveFile(api, id, parentId);
@@ -232,13 +284,17 @@ export default function CodeView(props: { context: ChannelContext }) {
     importParent = parent;
     (folder ? folderPicker : filePicker).click();
   };
-  const runImport = (tree: ReturnType<typeof fromPicked>, parent: number | null) => run(async () => {
+  const runImport = (picked: ReturnType<typeof fromPicked>, parent: number | null) => run(async () => {
     setNotice("");
-    const entries = await expandZips(entriesOf(tree));
+    const entries = await expandZips(entriesOf(picked));
     if (!entries.length) return setNotice("Nothing to import.");
     setImporting(`Importing 0 of ${entries.length} files...`);
     try {
-      const result = await importFiles(api, ctx.workspace.id, ctx.channel.id, parent, entries, files.value, (done, total) => setImporting(`Importing ${done} of ${total} files...`));
+      const childrenOf = async (folder: number | null) => {
+        await tree.ensure(folder);
+        return tree.children(folder);
+      };
+      const result = await importFiles(api, ctx.workspace.id, ctx.channel.id, parent, entries, childrenOf, (done, total) => setImporting(`Importing ${done} of ${total} files...`));
       const ids = result.ids;
       if (ids.length) ctx.history.push({ label: `Import ${ids.length} items`, icon: "upload", undo: () => removeFiles(api, ids), redo: () => restoreFiles(api, ids) });
       expand(parent);
@@ -276,6 +332,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   let revealLine: { id: number; line: number; column: number } | null = null;
   let lspClose: (() => void) | undefined;
   let seq = 0;
+  // The file the last openText was for.
+  let opening: number | undefined;
   const persist = async (file: CodeFile, live: OpenText) => {
     clearTimeout(persistTimer);
     if (!canEdit() || !dirty[file.id]) return;
@@ -321,10 +379,11 @@ export default function CodeView(props: { context: ChannelContext }) {
   const blank = () => !selected() || unsupported() || !!missing() || !!media() || previewOn();
 
   // A previewed document's relative links: images from the channel's files, and other files opened here.
-  const fileAt = (href: string) => {
+  const fileAt = async (href: string) => {
     const from = selected();
     const target = from && resolvePath(pathOf(from), href);
-    return target ? files.value.find((f) => f.kind === "file" && pathOf(f) === target) : undefined;
+    const file = target ? await entryAt(target.split("/")) : undefined;
+    return file?.kind === "file" ? file : undefined;
   };
   let previewUrls: string[] = [];
   const freePreviewUrls = () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); previewUrls = []; };
@@ -332,7 +391,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   onCleanup(freePreviewUrls);
   const markdownFiles: MarkdownFiles = {
     image: async (href) => {
-      const file = fileAt(href);
+      const file = await fileAt(href);
       const type = file && mediaType(file.name);
       if (!file?.hash || type?.kind !== "image") return null;
       const url = URL.createObjectURL(await contentBlob(file.hash, type.mime));
@@ -340,8 +399,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       return url;
     },
     open: (href) => {
-      const file = fileAt(href);
-      if (file) select(file.id);
+      void fileAt(href).then((file) => file && select(file.id), fail);
     },
   };
   const share = () => {
@@ -353,13 +411,14 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   const openText = async (file: CodeFile) => {
     const mine = ++seq;
+    opening = file.id;
     await closeText();
     setUnsupported(false);
     setMissing(null);
     setMedia(null);
     setLoading(true);
     try {
-      if (tools && folder() === null) await syncFolder().catch(() => null);
+      if (tools && folder() === null) setFolder(await desktop!.code!.folder(ctx.workspace.id, ctx.channel.id).catch(() => null));
       let seed = "";
       const hash = refHash(file.hash);
       if (hash && !(await hasContent(hash))) {
@@ -412,26 +471,33 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
 
   // The run folder: a copy of the channel's files on this computer (the open file with its newest text), written
-  // again shortly after the file list changes, and right before a Run.
-  const syncFolder = async () => {
-    const entries = runFolderEntries(files.value, (file) => (current?.file.id === file.id ? current.live.ytext.toString() : undefined));
+  // once the whole tree has loaded in the background, again shortly after it changes, and right before a Run or a
+  // search (`now`: those load the rest of the tree at once).
+  const syncFolder = async (now = false) => {
+    await tree.hydrate(now);
+    const entries = runFolderEntries(tree.all(), (file) => (current?.file.id === file.id ? current.live.ytext.toString() : undefined));
     const result = await desktop!.code!.sync(ctx.workspace.id, ctx.channel.id, entries);
     setFolder(result.folder);
+    setSynced(true);
     return result;
   };
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
-  createEffect(on(() => files.value, () => {
-    if (!tools || !files.loaded) return;
+  createEffect(on([() => tree.complete, tree.changes], ([complete]) => {
+    if (!tools || !complete) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => void syncFolder().catch(fail), 1500);
+    syncTimer = setTimeout(() => void syncFolder().catch(fail), untrack(synced) ? 1500 : 0);
   }));
+  // Language servers read the project from the run folder, so the open file connects to one once it is written.
+  createEffect(on(synced, (ready) => {
+    if (ready && current && !lspClose) connectServer(current.file, current.live, seq);
+  }, { defer: true }));
 
   // Language servers, one per kind started when a file of its language opens; they stop when the view closes.
   const sessions = new Map<string, Promise<LspSession | null>>();
   const diagnostics = new Map<string, { uri: string; list: LspDiagnostic[] }>();
   const sessionFor = (language: string) => {
     const serverId = serverFor(language);
-    if (!serverId || !tools || codeSetting("lsp") === false || !folder()) return null;
+    if (!serverId || !tools || codeSetting("lsp") === false || !folder() || !synced()) return null;
     let session = sessions.get(serverId);
     if (!session) {
       const label = serverLanguages[serverId].label;
@@ -498,7 +564,10 @@ export default function CodeView(props: { context: ChannelContext }) {
         timer = setTimeout(flush, 200);
       };
       // The server gets the newest text before every question, or it answers for what was there before the last key.
-      attachServer(uri, { request: (method, params) => { flush(); return session.request(method, params); }, running: session.running });
+      attachServer(uri, {
+        request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
+        semanticLegend: session.semanticLegend,
+      });
       live.ytext.observe(changed);
       lspClose = () => {
         clearTimeout(timer);
@@ -539,7 +608,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     if (open && ownProblems().length) groups.push({ file: open, path: pathOf(open), problems: ownProblems() });
     for (const [key, problems] of Object.entries(lspProblems)) {
       if (!problems?.length) continue;
-      const file = fileByUri().get(key);
+      const file = fileAtKey(key);
       const same = groups.find((group) => group.file && group.file === file);
       if (same) same.problems = [...same.problems, ...problems];
       else groups.push({ file, path: file ? pathOf(file) : decodeURIComponent(key.split("/").pop() ?? key), problems });
@@ -552,7 +621,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     <ProblemsPanel problems={problemGroups} onOpen={openAt} note={lspNote} install={lspInstall} onInstall={() => void installServer()} />
   )));
   setOpener((uri, line, column) => {
-    const file = fileByUri().get(uriKey(uri));
+    const file = fileAtKey(uriKey(uri));
     if (!file) return false;
     openAt(file, line, column);
     return true;
@@ -576,7 +645,7 @@ export default function CodeView(props: { context: ChannelContext }) {
 
   // Run: this file with its language's usual command, or one of the channel's run configurations, in a terminal.
   const shell = () => (codeSetting("terminal.shell") as string | undefined) || undefined;
-  const hasRoot = (name: string) => (children().get(null) ?? []).some((file) => file.name.toLowerCase() === name.toLowerCase());
+  const hasRoot = (name: string) => tree.children(null).some((file) => file.name.toLowerCase() === name.toLowerCase());
   const fileRun = () => {
     const file = selected();
     if (file?.kind !== "file") return null;
@@ -584,7 +653,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     return command ? { file, command } : null;
   };
   const startRun = (title: string, command: string | null) => run(async () => {
-    await syncFolder();
+    await syncFolder(true);
     await openTerminal(place, { workspaceId: ctx.workspace.id, channelId: ctx.channel.id, shell: shell() }, title, command);
   });
   const runFile = () => {
@@ -673,15 +742,15 @@ export default function CodeView(props: { context: ChannelContext }) {
     }, fail);
   });
   createEffect(on(active, (id) => {
-    const file = id === null ? undefined : byId().get(id);
+    const file = id === null ? undefined : fileOf(id);
     if (!editor) return;
     if (file?.kind === "file") void openText(file);
     else void closeText();
   }, { defer: true }));
-  // The file list arrives after the editor on a first open.
-  createEffect(on(() => files.loaded, (loaded) => {
+  // The remembered tab's file is loaded after the editor on a first open.
+  createEffect(on(() => selected()?.kind === "file", (isFile) => {
     const file = selected();
-    if (loaded && editor && !current && file?.kind === "file") void openText(file);
+    if (isFile && editor && !current && file && opening !== file.id) void openText(file);
   }));
   onCleanup(() => {
     ctx.presence.set(null);
@@ -691,9 +760,12 @@ export default function CodeView(props: { context: ChannelContext }) {
   // A followed link opens its file.
   createEffect(() => {
     const target = ctx.target();
-    if (target?.kind !== "file" || !files.loaded) return;
-    if (byId().get(Number(target.id))?.kind === "file") select(Number(target.id));
-    else setError("That file is no longer here.");
+    if (target?.kind !== "file") return;
+    const id = Number(target.id);
+    void tree.reveal([id]).then((found) => {
+      if (found.has(id) && fileOf(id)?.kind === "file") select(id);
+      else setError("That file is no longer here.");
+    }, fail);
   });
 
   const openHit = (hit: Hit) => {
@@ -702,16 +774,66 @@ export default function CodeView(props: { context: ChannelContext }) {
     select(hit.file.id);
   };
   const findOpen = () => ctx.isSidePanelOpen("find");
-  const toggleFind = () => ctx.toggleSidePanel("find", "Find in files", solidMount(() => (
-    <FindPanel files={() => files.value} pathOf={pathOf} onOpen={openHit}
-      liveText={(id) => (current?.file.id === id ? current.live.ytext.toString() : null)} />
+  const openTextOf = (id: number) => (current?.file.id === id ? current.live.ytext.toString() : null);
+  // Desktop searches the run folder in the main process; the web app searches the content store in the page.
+  const searchFiles = async (query: string, show: (found: Found) => void, cancelled: () => boolean): Promise<Found | null> => {
+    if (tools) {
+      const { missing } = await syncFolder(true);
+      if (cancelled()) return null;
+      const hits = await desktop!.code!.search(ctx.workspace.id, ctx.channel.id, query);
+      if (!hits || cancelled()) return null;
+      const open = current ? { file: current.file, path: segmentsOf(current.file), text: current.live.ytext.toString() } : null;
+      return { hits: folderHits(hits, (path) => entryIn(path, runName), open, query), missing };
+    }
+    await tree.hydrate(true);
+    if (cancelled()) return null;
+    return searchStore(tree.all(), query, openTextOf, show, cancelled);
+  };
+  // Files' paths for search by name, worked out again only after entries changed.
+  let names: { changes: number; entries: NameEntry[] } | undefined;
+  const nameEntries = () => {
+    const changes = untrack(tree.changes);
+    if (!names || names.changes !== changes) names = { changes, entries: nameIndex(tree.all()) };
+    return names.entries;
+  };
+  // Names in the folders loaded so far at once, then in the whole project once the rest has loaded.
+  const searchNames = async (query: string, show: (found: NamesFound) => void, cancelled: () => boolean): Promise<NamesFound | null> => {
+    const first = findNames(nameEntries(), query);
+    if (tree.complete) return first;
+    show(first);
+    await tree.hydrate(true);
+    return cancelled() ? null : findNames(nameEntries(), query);
+  };
+  // A file found by name opens and shows in the explorer: its folders open and its row scrolls into view.
+  const openFound = (file: CodeFile) => {
+    for (const folder of ancestors(file.id)) expand(folder);
+    select(file.id);
+    const row = rows().find((r) => r.id === file.id);
+    if (row) shownRows.reveal(row);
+    requestAnimationFrame(() => treeBox?.querySelector(".code-tree-item.selected")?.scrollIntoView({ block: "nearest" }));
+  };
+  const toggleFind = () => ctx.toggleSidePanel("find", "Search", solidMount(() => (
+    <FindPanel mode={findMode()} onMode={setFindMode} search={searchFiles} searchNames={searchNames} pathOf={pathOf}
+      onOpen={openHit} onOpenFile={openFound} onKeys={findKeys} onError={fail} />
   )));
+  // A mode's shortcut opens the panel in it, switches to it when the panel shows the other, and closes the panel
+  // from its own mode. The panel is outside the view, so it hands these keys over too.
+  const findBy = (mode: FindMode) => {
+    if (findOpen() && findMode() !== mode) return setFindMode(mode);
+    setFindMode(mode);
+    toggleFind();
+  };
+  const findKeys = (event: KeyboardEvent) => {
+    const mode = codeKeymap.is(event, "find") ? "contents" : codeKeymap.is(event, "find-file") ? "names" : null;
+    if (!mode) return false;
+    event.preventDefault();
+    findBy(mode);
+    return true;
+  };
   const undoKeys = historyKeys(ctx.history, fail);
   const keys = (event: KeyboardEvent) => {
-    if (codeKeymap.is(event, "find")) {
-      event.preventDefault();
-      toggleFind();
-    } else if (renameKeymap.is(event, "rename")) {
+    if (findKeys(event)) return;
+    if (renameKeymap.is(event, "rename")) {
       const target = event.target as HTMLElement;
       if (target.closest(".monaco-editor, input, textarea") || !selected() || !canEdit()) return;
       event.preventDefault();
@@ -734,18 +856,23 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   let dragged: number | null = null;
 
-  const toggleFolder = (id: number) => setCollapsed(new Set(collapsed().has(id) ? [...collapsed()].filter((c) => c !== id) : [...collapsed(), id]));
+  const toggleFolder = (id: number) => setFolderOpen(id, !expanded[id]);
   // A click on a row, or Enter on it: a file opens, a folder folds.
   const press = (file: CodeFile) => (file.kind === "file" ? select(file.id) : toggleFolder(file.id));
-  const treeStop = createTreeStop(() => rows().map((row) => row.id), active);
+  const treeStop = createTreeStop(() => rows().filter((row) => !row.loading).map((row) => row.id), active);
 
-  const Row = (row: { id: number; depth: number }) => {
-    const file = () => byId().get(row.id)!;
+  const Row = (row: TreeRow) => {
+    const file = () => fileOf(row.id)!;
     return (
-      <Show when={byId().get(row.id)}>
+      <Show when={!row.loading} fallback={
+        <div class="code-tree-item code-tree-loading" style={{ "--depth": row.depth }} aria-hidden="true">
+          <span class="code-tree-spacer" /><Skeleton kind="line" />
+        </div>
+      }>
+      <Show when={fileOf(row.id)}>
         <div classList={{ "code-tree-item": true, selected: active() === row.id, "drop-inside": drop()?.inside === true && drop()?.id === row.id, "drop-sibling": drop()?.inside === false && drop()?.id === file().parentId && file().kind === "file" }}
           role="treeitem" aria-level={row.depth + 1} aria-selected={active() === row.id}
-          aria-expanded={file().kind === "folder" ? !collapsed().has(row.id) : undefined}
+          aria-expanded={file().kind === "folder" ? !!expanded[row.id] : undefined}
           tabIndex={treeStop.tabIndex(row.id)} ref={treeRow} onFocus={() => treeStop.focused(row.id)}
           onKeyDown={treeKeys({ activate: () => press(file()), toggle: () => toggleFolder(row.id), rename: () => canEdit() && setRenaming(row.id) })}
           style={{ "--depth": row.depth }} draggable={canEdit() && renaming() !== row.id}
@@ -766,7 +893,7 @@ export default function CodeView(props: { context: ChannelContext }) {
             else takeFrom(event, at.id);
           }}>
           <Show when={file().kind === "folder"} fallback={<span class="code-tree-spacer" />}>
-            <span classList={{ "code-chevron": true, open: !collapsed().has(row.id) }}><Icon name="collapsed" size={12} /></span>
+            <span classList={{ "code-chevron": true, open: !!expanded[row.id] }}><Icon name="collapsed" size={12} /></span>
           </Show>
           <Icon name={file().kind === "folder" ? "code-folder" : "code-file"} size={14} />
           <Show when={renaming() === row.id} fallback={<span class="code-tree-name">{file().name}</span>}>
@@ -786,6 +913,7 @@ export default function CodeView(props: { context: ChannelContext }) {
           <span class="code-viewers"><For each={(viewers().get(row.id) ?? []).slice(0, 3)}>{(id) => <Avatar user={ctx.users.get(id)} size={16} />}</For></span>
         </div>
       </Show>
+      </Show>
     );
   };
 
@@ -799,14 +927,16 @@ export default function CodeView(props: { context: ChannelContext }) {
           { label: "Import files...", icon: "upload", action: () => pickImport(null, false) },
           { label: "Import a folder...", icon: "folder-upload", action: () => pickImport(null, true) },
         ] as MenuEntry[])}><Icon name="upload" /></button>
-        <button class="icon-button" classList={{ on: findOpen() }} title={`Find in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")})`} aria-label="Find in files" onClick={toggleFind}><Icon name="search" /></button>
+        <button class="icon-button" classList={{ on: findOpen() }} aria-label="Search"
+          title={`Search: in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")}), by name (${chordLabel(codeKeymap.keysOf("find-file")[0] ?? "")})`}
+          onClick={toggleFind}><Icon name="search" /></button>
       </div>
       <input ref={filePicker} type="file" multiple hidden onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
       <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: "" }} onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
       <Collapse open={newFileIn() !== undefined}>
         <Show when={newFileIn() !== undefined}><NewFileForm class="code-new-file" onSave={createFile} onCancel={() => setNewFileIn(undefined)} /></Show>
       </Collapse>
-      <div classList={{ "code-tree": true, "mw-scroll-fade": true, "drop-root": drop()?.id === null && drop() !== null }}
+      <div ref={treeBox} classList={{ "code-tree": true, "mw-scroll-fade": true, "drop-root": drop()?.id === null && drop() !== null }}
         role="tree" aria-label="Files" tabIndex={-1}
         onDragOver={(event) => dropAt(event, null)}
         onDrop={(event) => {
@@ -817,8 +947,8 @@ export default function CodeView(props: { context: ChannelContext }) {
           if (dragged !== null) void move(dragged, at.id);
           else takeFrom(event, at.id);
         }}>
-        <Show when={files.loaded} fallback={<Skeleton kind="list" header={false} />}>
-          <Index each={rows()}>{(row) => <Row id={row().id} depth={row().depth} />}</Index>
+        <Show when={tree.loaded} fallback={<Skeleton kind="list" header={false} />}>
+          <Index each={shownRows.shown()}>{(row) => <Row id={row().id} depth={row().depth} loading={row().loading} />}</Index>
           <Show when={!rows().length}><p class="code-hint">No files yet. Add one or drop files here.</p></Show>
         </Show>
       </div>
@@ -829,7 +959,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       <div class="code-tabs-row">
       <PaneButton panes={panes} pane="explorer" icon="folder" label="Explorer" />
       <div class="code-tabs mw-scroll-fade">
-        <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
+        <For each={open()}>{(id) => <Show when={fileOf(id)}>{(file) =>
           <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(event) => event.button === 1 && close(id, event)}>
             <Icon name="code-file" size={14} /><span>{file().name}</span>
             <TabClose onClose={() => close(id)}>

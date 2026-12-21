@@ -2,7 +2,7 @@ import { solidView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { codeSkills, codeIndex } from "./agentSkills";
 import CodeView from "./CodeView";
-import { listFiles } from "./data";
+import { findByName, getFiles } from "./data";
 import { codeDisk } from "./disk";
 import { codeSettings } from "./settings";
 import { codeOverview } from "./overview";
@@ -26,11 +26,11 @@ export const codePlugin: ClientPlugin = {
   links: { code: {
     async resolve(target, context) {
       if (target.kind !== "file") return null;
-      const file = (await listFiles(context.api, context.channel.id)).find((entry) => entry.id === Number(target.id));
+      const [file] = await getFiles(context.api, context.channel.id, [Number(target.id)]);
       return file ? { title: file.name, icon: file.kind === "folder" ? "code-folder" : "code-file" } : null;
     },
     async search(query, context) {
-      return (await listFiles(context.api, context.channel.id)).filter((entry) => entry.kind === "file" && entry.name.toLowerCase().includes(query.toLowerCase())).slice(0, 5)
+      return (await findByName(context.api, context.channel.id, query, 5))
         .map((entry) => ({ kind: "file", id: entry.id, title: entry.name, icon: "code-file" }));
     },
   } },

@@ -1,7 +1,6 @@
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { prepareUpload } from "../../../core/files";
-import { createLive } from "../../live";
 
 export interface CodeFile {
   id: number;
@@ -25,8 +24,23 @@ export async function listFiles(api: PluginClient, channelId: number): Promise<C
   return rows.map(toCodeFile);
 }
 
-export const createFiles = (api: PluginClient, channelId: number) =>
-  createLive<CodeFile[]>(api, [], () => channelId, () => listFiles(api, channelId));
+// One folder's entries (null for the root); views load a project this way instead of all at once (tree.ts).
+export async function listChildren(api: PluginClient, channelId: number, folder: number | null): Promise<CodeFile[]> {
+  const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("list-children",
+    { channel_id: channelId, ...(folder === null ? {} : { parent_ids: JSON.stringify([folder]) }) });
+  return rows.map(toCodeFile);
+}
+
+// Entries by id that are still there.
+export async function getFiles(api: PluginClient, channelId: number, ids: number[]): Promise<CodeFile[]> {
+  const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("get-files", { channel_id: channelId, ids: JSON.stringify(ids) });
+  return rows.filter((row) => row.deleted !== true).map(toCodeFile);
+}
+
+export async function findByName(api: PluginClient, channelId: number, text: string, limit: number): Promise<CodeFile[]> {
+  const { rows } = await api.call<{ rows: Record<string, ApiValue>[] }>("find-by-name", { channel_id: channelId, text, limit });
+  return rows.map(toCodeFile);
+}
 
 export const addFile = (api: PluginClient, channelId: number, parentId: number | null, name: string, hash?: string, size?: number) =>
   api.call<{ id: number }>("add-file", { channel_id: channelId, parent_id: parentId, name, ...(hash ? { hash, size: size ?? 0 } : {}) });

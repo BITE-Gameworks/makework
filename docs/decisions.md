@@ -970,3 +970,44 @@ A sub agent (`agent_start`) is a real CLI in a small terminal beside its parent'
 subagents, so it can be another CLI and model. It works as a temporary Coding agent bot, a helper of the calling bot
 (`agents/helpers.ts`, shared with the agent leader) with that bot's permissions, hosted by the member running it. It is
 removed when its terminal closes, so the bot list doesn't fill with them.
+
+## 0094 Code channels load their file tree a folder at a time, and desktop searches the run folder
+
+Opening a code channel read every file row (`list-files`), opened every folder and drew every row, and each change in
+the channel, a keystroke's text update included, read all of them again. In a serverless workspace that query runs in
+the page: a 22,000 file project took about 0.8 s to open before drawing anything, and about 0.5 s per keystroke. The
+view now loads the top level first (`list-children`), a folder when it is opened, and the rest in a few large steps
+while the page is idle (`plugins/builtin/code/tree.ts`); change events patch the loaded folders from just the rows
+they name (`get-files`), and text updates are left out. Paging the full list was the other choice, but it still
+draws and keeps every row, and doesn't stop the reloads on every change. Folders start closed, and opened ones are
+remembered per channel.
+
+Find in files read every file's content into the page. On desktop the channel's run folder already holds every file
+as text, so the main process searches it (`code:search`), only the files the app wrote there, never build output or
+installed packages; the open file is searched in its newest text in the page. The web app has no such folder: it
+still searches the content store in the page, in slices that yield between them, and shows hits as they are found.
+The run folder is no longer written before the first file opens: a file opens at once, and language servers start
+once the folder is written, after the tree has loaded.
+
+## 0095 Code is colored by VS Code's grammars and colors, which themes can change
+
+The code editor colored code with Monaco's own grammars and six theme rules (comments, keywords, strings, numbers,
+types, delimiters): classes, functions, parameters and properties all looked like plain text. It now colors code as
+VS Code does. VS Code's TextMate grammars run through Shiki's engine (`plugins/builtin/code/syntaxHighlighter.ts`),
+one grammar loaded per language as its first file opens, after the editor itself, so nothing loads before a code
+view opens. The colors are VS Code's Dark+ and Light+, with each of their colors replaced by the theme's color for its
+role (`syntax.ts`). Language servers on desktop also send semantic tokens, which tell classes, parameters,
+properties and constants apart where grammars can't.
+
+The roles are optional theme colors (`syntaxComment`, `syntaxFunction`, `syntaxType` and the rest, written as
+`--mw-syntax-*`), like the severity colors. Their defaults are VS Code's for the theme's scheme, so every theme gets
+those unless it sets its own; code blocks in messages and documents use them too. Deriving them from each theme's
+accent and status colors was the other choice, but those colors aren't picked to tell eight kinds of names apart,
+and people expect code to look as it does in their editor.
+
+Shiki's `@shikijs/monaco` was the ready-made bridge, but it sets up only the languages loaded when it is called,
+replaces Monaco's `setTheme` for every editor and keeps the theme it was given. Ours registers each grammar as it
+loads and builds the theme again from the theme's colors on every change. Monaco's own grammars stay for languages
+without one of VS Code's, and for the moment before one loads. Monaco draws a semantic token whose type has no theme
+rule in plain text, so only the kinds with a color reach it, and keywords and strings keep the grammar's colors.
+The engine (WebAssembly) and its first grammar are about 220 KB gzipped, loaded the first time a code file opens.
