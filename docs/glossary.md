@@ -614,7 +614,7 @@ _Avoid_: popout window, detached tab, popup, secondary window
 A window holding one terminal of a code channel (desktop only), popped out of the channel's terminal panel. It shows
 only that terminal and connects to no workspace. The terminal keeps running and keeps its output while it moves.
 Closing the window returns the terminal to the panel, where its tab waited; if the window it came from is gone, the
-terminal ends.
+terminal ends. Leaving its shell (`exit`) closes both the window and the tab.
 _Avoid_: view window (that one shows a tab and connects to its workspace), detached terminal, floating terminal
 
 **pop out** (a tab or a terminal):

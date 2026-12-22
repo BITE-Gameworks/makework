@@ -11,7 +11,7 @@ import { saveTerminalHeight, setTerminalHeight, terminalHeight } from "./panels"
 import TabClose from "./TabClose";
 import {
   activeTerminal, attach, childTerminals, closeTerminal, fitTerminal, moveBack, popOut, processOfTerminal, rerun, setActiveTerminal,
-  setSessionId, showTerminalFile, stopTerminal, tabTerminals, terminals, tabTitle, terminalPicture, viewAgent, viewedAgent, type CodeTerminal,
+  setSessionId, showTerminalFile, stopTerminal, tabHint, tabTerminals, terminals, tabTitle, terminalPicture, viewAgent, viewedAgent, type CodeTerminal,
 } from "./terminals";
 import { agentsOpen, agentsWidth, saveAgentsWidth, setAgentsOpen, setAgentsWidth } from "./panels";
 import PanelSection from "../../../ui/PanelSection";
@@ -20,8 +20,8 @@ import { desktop } from "../../../core/desktop";
 // How far a pressed tab moves before it is being dragged rather than clicked.
 const dragStart = 6;
 
-// `fill`: takes the whole view (the workspace console) instead of a resizable strip.
-export default function TerminalPanel(props: { place: string; onNew: () => void; fill?: boolean; actions?: JSX.Element }) {
+// `fill`: takes the whole view (the workspace console) instead of a resizable strip. `newLabel`: what the + opens.
+export default function TerminalPanel(props: { place: string; onNew: () => void; newLabel?: string; fill?: boolean; actions?: JSX.Element }) {
   let host!: HTMLDivElement;
   const list = () => tabTerminals(props.place);
   const agents = () => { const t = active(); return t ? childTerminals(props.place, t.key) : []; };
@@ -107,7 +107,7 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
         <div class="code-tabs code-terminal-tabs mw-scroll-fade">
           <For each={list()}>{(t) =>
             <button classList={{ "code-tab": true, active: activeTerminal(props.place) === t.key, dragging: dragged() === t.key }}
-              title={t.away ? `${tabTitle(t)} (in its own window)` : tabTitle(t)}
+              title={tabHint(t)}
               onClick={() => setActiveTerminal(props.place, t.key)}
               onAuxClick={(event) => event.button === 1 && closeTerminal(props.place, t.key)}
               onContextMenu={(event) => tabMenu(t, event)}
@@ -124,7 +124,7 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
               <TabClose onClose={() => closeTerminal(props.place, t.key)}><Icon name="close" size={12} /></TabClose>
             </button>
           }</For>
-          <button class="icon-button code-terminal-new" title="New terminal" aria-label="New terminal" onClick={props.onNew}><Icon name="add" /></button>
+          <button class="icon-button code-terminal-new" title={props.newLabel ?? "New terminal"} aria-label={props.newLabel ?? "New terminal"} onClick={props.onNew}><Icon name="add" /></button>
         </div>
         <Show when={active() && shownKey() !== active()!.key}>
           <button class="mw-button code-terminal-back" title={`Back to ${tabTitle(active()!)}`} onClick={() => viewAgent(active()!.key, null)}>

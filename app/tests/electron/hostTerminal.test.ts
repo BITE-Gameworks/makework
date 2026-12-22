@@ -42,10 +42,10 @@ describe("host terminals", () => {
     const terminal = hosts.terminal({ program: "bash", args: [], cwd: "/tmp", env: { TERM: "xterm-256color" }, cols: 100, rows: 30 });
     let output = "";
     terminal.onData((data) => (output += data));
-    const ended = new Promise<number>((resolve) => terminal.onExit(({ exitCode }) => resolve(exitCode)));
+    const ended = new Promise<object>((resolve) => terminal.onExit(resolve));
     terminal.resize(120, 40);
     terminal.write("hello\r");
-    expect(await ended).toBe(3);
+    expect(await ended).toEqual({ exitCode: 3, signal: null });
     expect(output).toContain("40 120");
     expect(output).toContain("got hello");
     expect(started[0]).toEqual(["flatpak-spawn", "--host", "--watch-bus", "--directory=/tmp", "--env=TERM=xterm-256color", "bash"]);
@@ -54,8 +54,8 @@ describe("host terminals", () => {
   it("hangs up the program when the terminal is closed", async () => {
     const hosts = createHostTerminals({ spawn: ((_file: string, _args: string[], options: object) => spawnNode("sleep", ["30"], options)) as never });
     const terminal = hosts.terminal({ program: "bash", args: [], cwd: "/tmp", env: {}, cols: 80, rows: 24 });
-    const ended = new Promise<number>((resolve) => terminal.onExit(({ exitCode }) => resolve(exitCode)));
+    const ended = new Promise<object>((resolve) => terminal.onExit(resolve));
     terminal.kill();
-    expect(await ended).toBe(1);
+    expect(await ended).toEqual({ exitCode: 1, signal: "SIGHUP" });
   });
 });

@@ -393,7 +393,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     returnTerminal: (id) => ipcRenderer.send("term:return", id),
     onTerminal: (handler) => {
       const data = (_event, id, text) => handler(id, { data: text });
-      const exit = (_event, id, code) => handler(id, { exit: code });
+      const exit = (_event, id, code, closes) => handler(id, { exit: code, closes });
       const returned = (_event, id, state) => handler(id, { returned: state });
       const program = (_event, id, name) => handler(id, { program: name });
       ipcRenderer.on("term:program", program);

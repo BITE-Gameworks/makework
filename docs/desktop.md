@@ -61,7 +61,17 @@ The first run after upgrading asks again because earlier prompts did not explain
   channels' terminals (node-pty in `electron/codeTools.js`, xterm in the theme) running the default shell in the
   workspace's readable folder. Main resolves that folder from the workspace's name (`term:start` with
   `workspaceName`); the page never names a path. Its shells keep running while other views are open.
-  The console toolbar selects a shell found on this device or the system default. The choice applies to new
+- A workspace can have several consoles, each a tab with a shell of its own. "New console" is the + after the tabs, in
+  the quick switcher and in the terminal button's right-click menu (`shell/consoles.ts`). With none open, the last two
+  only show the page, which opens the first itself or offers to resume the last ones. Shells are numbered with the
+  lowest free number ("Console 2"; `freeTitle` in `code/terminals.ts`, for code channels' terminals too). A tab named
+  after a running program keeps its own title in its tooltip.
+- Leaving a shell (`exit`, Ctrl+D) closes its terminal like its X does, here and in code channels: the tab, its sub
+  agents, and its terminal window if it is out. Main decides it (`shellLeft` in `electron/codeTools.js`, sent as
+  `closes` with the exit). A terminal stays, with its exit code, when its shell failed before anyone used it (no Enter
+  or Ctrl+D was sent) or a signal ended it, and after a Run, whose output is still wanted. On the host from inside
+  Flatpak a signal can't be told from an exit code, since flatpak-spawn reports both as one.
+- The console toolbar selects a shell found on this device or the system default. The choice applies to new
   consoles in this workspace on this device and leaves code channel terminals alone. In the Flatpak those are the
   computer's shells and its user's login shell (Linux, below).
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started

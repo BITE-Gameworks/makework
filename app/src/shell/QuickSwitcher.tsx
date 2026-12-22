@@ -18,6 +18,7 @@ import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
+import { newConsole } from "./consoles";
 import { shownSettingsSections } from "./Settings";
 import { newBlankTab } from "./shortcuts";
 import { shownWorkspaceSettingsSections } from "./WorkspaceSettings";
@@ -149,6 +150,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
       ...(id ? [
         ...(overviewOpen(id) ? [] : [command("Workspace overview", "overview", () => toggleOverview(id))]),
         ...(desktop?.code && !pageOpen(id, "console") ? [command("Workspace console", "terminal", () => togglePage(id, "console"))] : []),
+        ...(desktop?.code ? [command("New console", "terminal", () => void newConsole(id))] : []),
         command("Workspace settings", "admin", () => showOverlay(workspacePage(id))),
         { ...command("Workspace members", "profile", () => showOverlay(workspacePage(id, "profile"))), detail: "Your workspace profile" },
       ] : []),

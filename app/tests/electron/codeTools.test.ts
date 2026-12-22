@@ -28,21 +28,21 @@ function page() {
 
 // A pty module whose processes are driven by the test.
 function fakePty() {
-  const spawned: { args: string[]; data: (text: string) => void; exit: (code: number) => void; killed: boolean }[] = [];
+  const spawned: { args: string[]; data: (text: string) => void; exit: (code: number, signal?: number) => void; killed: boolean }[] = [];
   return {
     spawned,
     module: {
       spawn(_program: string, args: string[]) {
-        const listeners = { data: [] as ((text: string) => void)[], exit: [] as ((e: { exitCode: number }) => void)[] };
+        const listeners = { data: [] as ((text: string) => void)[], exit: [] as ((e: { exitCode: number; signal?: number }) => void)[] };
         const proc = {
           args, killed: false,
           data: (text: string) => listeners.data.forEach((l) => l(text)),
-          exit: (code: number) => listeners.exit.forEach((l) => l({ exitCode: code })),
+          exit: (code: number, signal?: number) => listeners.exit.forEach((l) => l({ exitCode: code, signal })),
         };
         spawned.push(proc);
         return {
           onData: (l: (text: string) => void) => void listeners.data.push(l),
-          onExit: (l: (e: { exitCode: number }) => void) => void listeners.exit.push(l),
+          onExit: (l: (e: { exitCode: number; signal?: number }) => void) => void listeners.exit.push(l),
           write() {},
           resize() {},
           kill() {
@@ -165,7 +165,7 @@ describe("terminals that move between windows", () => {
     const origin = page();
     const id = await code.startTerminal(origin, { ...options, command: "npm test" });
     code.killTerminal(id);
-    expect(origin.sent).toContainEqual(["term:exit", id, 1]);
+    expect(origin.sent).toContainEqual(["term:exit", id, 1, false]);
 
     await expect(code.restartTerminal(id, async () => { throw new Error("Cancelled"); })).rejects.toThrow("Cancelled");
     expect(pty.spawned).toHaveLength(1);
@@ -175,6 +175,61 @@ describe("terminals that move between windows", () => {
     pty.spawned[1].data("again");
     expect(origin.sent).toContainEqual(["term:data", id, "again"]);
     expect(code.adoptTerminal(page(), id)).toMatchObject({ running: true, backlog: "again" });
+  });
+});
+
+describe("a terminal whose program ended", () => {
+  // Starts a terminal, sends it `input`, and ends its program; returns whether its page is told to close it.
+  async function closesAfter(input: string[], code: number, { signal, command }: { signal?: number; command?: string } = {}) {
+    const { code: codeTools, pty } = tools();
+    const origin = page();
+    const id = await codeTools.startTerminal(origin, { ...options, command });
+    for (const data of input) codeTools.writeTerminal(id, data);
+    pty.spawned[0].exit(code, signal);
+    const [, , exitCode, closes] = origin.sent.find(([channel, sentId]) => channel === "term:exit" && sentId === id)!;
+    expect(exitCode).toBe(code);
+    return closes;
+  }
+
+  it("closes when its shell was left, also after a command that failed", async () => {
+    expect(await closesAfter(["exit", "\r"], 0)).toBe(true);
+    expect(await closesAfter(["nope\r", "exit\r"], 127)).toBe(true);
+    expect(await closesAfter(["\x03", "\x04"], 130)).toBe(true);
+  });
+
+  it("stays when the shell failed before it was used, or was killed, and after a Run", async () => {
+    const answer = "\x1b[?1;2c";
+    expect(await closesAfter([], 127)).toBe(false);
+    expect(await closesAfter([answer], 1)).toBe(false);
+    expect(await closesAfter(["ls\r"], 0, { signal: 9 })).toBe(false);
+    expect(await closesAfter(["y\r"], 0, { command: "npm test" })).toBe(false);
+  });
+
+  it("tells the terminal window and the page it came from, while that is there", async () => {
+    const { code, pty } = tools();
+    const [origin, away, lonelyOrigin, lonelyAway] = [page(), page(), page(), page()];
+    const id = await code.startTerminal(origin, options);
+    code.adoptTerminal(away, id);
+    pty.spawned[0].exit(0);
+    expect(away.sent).toContainEqual(["term:exit", id, 0, true]);
+    expect(origin.sent).toContainEqual(["term:exit", id, 0, true]);
+
+    const lonely = await code.startTerminal(lonelyOrigin, options);
+    code.adoptTerminal(lonelyAway, lonely);
+    lonelyOrigin.destroy();
+    pty.spawned[1].exit(0);
+    expect(lonelyAway.sent).toContainEqual(["term:exit", lonely, 0, true]);
+    expect(lonelyOrigin.sent).toEqual([]);
+  });
+
+  it("tells only the terminal window when a popped-out Run ends", async () => {
+    const { code, pty } = tools();
+    const [origin, away] = [page(), page()];
+    const id = await code.startTerminal(origin, { ...options, command: "npm test" });
+    code.adoptTerminal(away, id);
+    pty.spawned[0].exit(1);
+    expect(away.sent).toContainEqual(["term:exit", id, 1, false]);
+    expect(origin.sent).toEqual([]);
   });
 });
 

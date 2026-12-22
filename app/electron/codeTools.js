@@ -436,6 +436,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   const backlogLimit = 256 * 1024;
   const watchedPages = new WeakSet();
 
+  // A shell its user left (`exit`, Ctrl+D) closes its terminal, whatever the exit code: `exit` passes on the last
+  // command's. One that fails before anyone used it stays, to show why, and so does one that something killed.
+  const shellLeft = (t, { exitCode, signal }) => t.options.command === null && !signal && (exitCode === 0 || t.used);
+  // Leaving a shell takes Enter or Ctrl+D. What a terminal answers a program by itself (its size, its colors) has neither.
+  const usesShell = (data) => ["\r", "\n", "\x04"].some((key) => data.includes(key));
+
   function defaultShell() {
     if (windows) return findCommand("pwsh") ?? findCommand("powershell") ?? process.env.COMSPEC ?? "cmd.exe";
     return process.env.SHELL || (existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh");
@@ -498,11 +504,14 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       sendTo(t.owner, "term:data", id, data);
       checkProgram(id, t, proc);
     });
-    proc.onExit(({ exitCode }) => {
+    proc.onExit((end) => {
       if (t.process !== proc) return;
       t.process = null;
-      t.exitCode = exitCode;
-      sendTo(t.owner, "term:exit", id, exitCode);
+      t.exitCode = end.exitCode;
+      const closes = shellLeft(t, end);
+      sendTo(t.owner, "term:exit", id, end.exitCode, closes);
+      // The panel a popped-out terminal came from still has its tab.
+      if (closes && t.origin !== t.owner) sendTo(t.origin, "term:exit", id, end.exitCode, closes);
     });
   }
 
@@ -559,7 +568,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, coderId }) {
     const id = nextId++;
     terminals.set(id, {
-      owner: sender, origin: sender, process: null, exitCode: null, backlog: "", token: randomBytes(18).toString("base64url"),
+      owner: sender, origin: sender, process: null, exitCode: null, used: false, backlog: "", token: randomBytes(18).toString("base64url"),
       coderId: Number.isFinite(coderId) ? coderId : undefined,
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
       options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder },
@@ -654,7 +663,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       for (const [id, t] of terminals) if (token && t.token === token) return { id, workspaceId: t.options.workspaceId, coderId: t.coderId };
       return null;
     },
-    writeTerminal: (id, data) => terminals.get(id)?.process?.write(String(data)),
+    writeTerminal(id, data) {
+      const t = terminals.get(id);
+      if (!t?.process) return;
+      t.used ||= usesShell(String(data));
+      t.process.write(String(data));
+    },
     resizeTerminal(id, cols, rows) {
       const t = terminals.get(id);
       if (!t) return;

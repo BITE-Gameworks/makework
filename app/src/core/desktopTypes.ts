@@ -467,7 +467,8 @@ export interface DesktopBridge {
     returnTerminal(id: number): void;
     // `returned`: a popped-out terminal came back to this page.
     // `program`: the program now in the foreground, null when unknown.
-    onTerminal(handler: (id: number, event: { data?: string; exit?: number; returned?: TerminalState; program?: string | null }) => void): () => void;
+    // `closes`: with `exit`, whether the terminal closes with its program (a shell its user left) or stays to be read.
+    onTerminal(handler: (id: number, event: { data?: string; exit?: number; closes?: boolean; returned?: TerminalState; program?: string | null }) => void): () => void;
   };
   // The workspace connector (electron/connector.js): a local MCP server for coding agents run in a workspace's
   // readable folder, served by this page's coding agent bot (agents/connector.ts).

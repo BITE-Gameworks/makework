@@ -7,13 +7,14 @@ export default function OverlayButton(props: {
   label: string;
   open: boolean;
   onToggle: () => void;
+  onContextMenu?: (event: MouseEvent) => void;
   size?: number;
   motion?: "turn" | "tilt" | "grow";
   class?: string;
 }) {
   return (
     <button class={`overlay-button ${props.class ?? ""}`} classList={{ open: props.open }} title={props.label}
-      aria-label={props.label} aria-pressed={props.open} onClick={() => props.onToggle()}>
+      aria-label={props.label} aria-pressed={props.open} onClick={() => props.onToggle()} onContextMenu={(e) => props.onContextMenu?.(e)}>
       <span class="overlay-button-icon" data-motion={props.motion ?? "turn"}><Icon name={props.icon} size={props.size} /></span>
     </button>
   );

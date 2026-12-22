@@ -2,16 +2,14 @@
 // keep running while another view is open.
 import { Show, createEffect, createResource, createSignal } from "solid-js";
 import Notice from "../ui/Notice";
-import { contentSync } from "../core/content";
 import { desktop, desktopError } from "../core/desktop";
-import { readJson, writeJson } from "../core/storage";
 import Select from "../ui/Select";
-import { workspaces } from "../core/workspaces";
 import { Icon } from "../theme/icons";
 import TerminalPanel from "../plugins/builtin/code/TerminalPanel";
 import CoderAccess from "./CoderAccess";
-import { forgetTerminals, openTerminal, savedTerminals, tabTitle, terminals } from "../plugins/builtin/code/terminals";
+import { forgetTerminals, savedTerminals, tabTitle, terminals } from "../plugins/builtin/code/terminals";
 import { removeLeftoverHelpers, resumeSession } from "../agents/sessionTools";
+import { consoleFolder, consoleOptions, consolePlace, findShells, openConsole, rememberShell, rememberedShell } from "./consoles";
 import "../plugins/builtin/code/code.css";
 import "./ConsoleView.css";
 
@@ -20,22 +18,18 @@ const agentLabel = (agent: string) => ({ claude: "Claude Code", codex: "Codex", 
 const sandboxNote = "The console runs inside the Flatpak's sandbox, with only its own bash and sh. To use this computer's shells and "
   + "programs, allow it in a terminal: flatpak override --user --talk-name=org.freedesktop.Flatpak com.makework.app";
 
-// Code channel terminals are keyed `workspace:channel`; no channel has id 0.
-const consolePlace = (workspaceId: string) => `${workspaceId}:0`;
-
 export default function ConsoleView(props: { workspaceId: string }) {
   // The view is made anew for each workspace.
   // eslint-disable-next-line solid/reactivity
   const workspaceId = props.workspaceId;
   const place = consolePlace(workspaceId);
-  const key = `mw.console.shell.${workspaceId}`;
-  const [shell, setShell] = createSignal(readJson(key, ""));
-  const [shells] = createResource(async () => await desktop?.code?.terminalShells?.() ?? []);
+  const [shell, setShell] = createSignal(rememberedShell(workspaceId));
+  const [shells] = createResource(findShells);
   const selected = () => shells()?.includes(shell()) ? shell() : "";
   const picker = () => (
     <Select label="Default console shell" value={selected()}
       options={[{ value: "", label: "System default" }, ...(shells() ?? []).map((name) => ({ value: name, label: name }))]}
-      onChange={(value) => { setShell(value); writeJson(key, value); }} />
+      onChange={(value) => { setShell(value); rememberShell(workspaceId, value); }} />
   );
   const [available] = createResource(async () => !!(await desktop?.code?.terminalsAvailable()));
   const [sandboxed] = createResource(async () => !!(await desktop?.code?.terminalsSandboxed?.()));
@@ -43,14 +37,10 @@ export default function ConsoleView(props: { workspaceId: string }) {
   const [error, setError] = createSignal("");
   const list = () => terminals[place] ?? [];
 
-  const options = () => ({
-    workspaceId, channelId: 0, shell: selected() || undefined,
-    workspaceName: contentSync(workspaceId)?.folderName?.() ?? workspaces.byId[workspaceId]?.info.name ?? workspaceId,
-  });
   const open = async () => {
     setError("");
     try {
-      await openTerminal(place, options(), "Console", null);
+      await openConsole(workspaceId);
     } catch (e) {
       setError(desktopError(e).message);
     }
@@ -63,7 +53,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
     const session = saved();
     setSaved([]);
     try {
-      await resumeSession(place, options(), session);
+      await resumeSession(place, await consoleOptions(workspaceId), session);
     } catch (e) {
       setError(desktopError(e).message);
     }
@@ -77,9 +67,9 @@ export default function ConsoleView(props: { workspaceId: string }) {
 
   // Temporary files (pasted pictures) are offered for clearing once they take this much.
   const tempLimit = 500 * 1024 * 1024;
-  const [tempBytes, { mutate: setTempBytes }] = createResource(async () => await desktop?.code?.tempSize?.(workspaceId, options().workspaceName) ?? 0);
+  const [tempBytes, { mutate: setTempBytes }] = createResource(async () => await desktop?.code?.tempSize?.(workspaceId, consoleFolder(workspaceId)) ?? 0);
   const clearTemp = async () => {
-    await desktop?.code?.clearTemp(workspaceId, options().workspaceName);
+    await desktop?.code?.clearTemp(workspaceId, consoleFolder(workspaceId));
     setTempBytes(0);
   };
 
@@ -122,7 +112,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
               <button class="mw-button mw-box" onClick={() => void open()}><Icon name="terminal" /> New console</button>
             </div>
           }>
-            <TerminalPanel place={place} actions={picker()} onNew={() => void open()} fill />
+            <TerminalPanel place={place} actions={picker()} onNew={() => void open()} newLabel="New console" fill />
           </Show>
         </Show>
       </Show>
