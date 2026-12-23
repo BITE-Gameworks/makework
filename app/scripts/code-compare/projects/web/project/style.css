@@ -1,0 +1,8 @@
+.card {
+  display: flex;
+  colr: red;
+}
+
+#title {
+  font-size: 2rem;
+}

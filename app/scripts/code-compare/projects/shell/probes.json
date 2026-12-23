@@ -1,0 +1,21 @@
+{
+  "name": "Shell",
+  "needs": ["bash"],
+  "files": [
+    {
+      "path": "run.sh",
+      "errors": [
+        { "find": "not-here.sh", "about": "missing sourced file" },
+        { "find": "if [", "about": "missing fi" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "./lib/common.sh", "at": 2, "expect": ["lib/common.sh"], "about": "sourced path" },
+        { "kind": "definition", "find": "greet \"ada\"", "expect": ["lib/common.sh"], "about": "sourced function" },
+        { "kind": "definition", "find": "add 1 2", "expect": ["lib/common.sh"], "about": "sourced function" },
+        { "kind": "definition", "find": "GREETING\"", "expect": ["lib/common.sh"], "about": "sourced variable" },
+        { "kind": "hover", "find": "greet \"ada\"", "about": "function" },
+        { "kind": "completion", "find": "greet \"ada\"", "expect": ["greet", "add"], "about": "commands" }
+      ]
+    }
+  ]
+}

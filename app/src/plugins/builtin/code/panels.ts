@@ -11,6 +11,10 @@ const openKey = (place: string) => `code.open.${place}`;
 export const rememberedOpen = (place: string) => readJson<number[]>(openKey(place), []);
 export const rememberOpen = (place: string, ids: number[]) => writeJson(openKey(place), ids);
 
+const expandedKey = (place: string) => `code.expanded.${place}`;
+export const rememberedExpanded = (place: string) => readJson<number[]>(expandedKey(place), []);
+export const rememberExpanded = (place: string, ids: number[]) => writeJson(expandedKey(place), ids);
+
 const heightKey = "code.terminalHeight";
 const [terminalHeight, setTerminalHeightSignal] = createSignal<number | null>(readJson(heightKey, null));
 export { terminalHeight };
@@ -26,3 +30,10 @@ const agentsOpenKey = "code.agentsOpen";
 const [agentsOpen, setAgentsOpenSignal] = createSignal<boolean>(readJson(agentsOpenKey, false));
 export { agentsOpen };
 export const setAgentsOpen = (open: boolean) => { setAgentsOpenSignal(open); writeJson(agentsOpenKey, open); };
+
+// The search panel's mode: find in files, or files by name.
+export type FindMode = "contents" | "names";
+const findModeKey = "code.findMode";
+const [findMode, setFindModeSignal] = createSignal<FindMode>(readJson<string>(findModeKey, "contents") === "names" ? "names" : "contents");
+export { findMode };
+export const setFindMode = (mode: FindMode) => { setFindModeSignal(mode); writeJson(findModeKey, mode); };

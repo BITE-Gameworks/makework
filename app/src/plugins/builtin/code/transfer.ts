@@ -13,13 +13,22 @@ export interface ImportResult {
 }
 
 // Creates the folders and files of `entries` under `parent`. Names already taken in a folder are skipped.
+// `childrenOf` gives a folder's entries; only the folders the import reaches are asked for.
 export async function importFiles(
   api: PluginClient, workspaceId: string, channelId: number, parent: number | null, entries: ImportEntry[],
-  existing: CodeFile[], progress: (done: number, total: number) => void,
+  childrenOf: (folder: number | null) => Promise<CodeFile[]>, progress: (done: number, total: number) => void,
 ): Promise<ImportResult> {
   const children = new Map<string, number>();
   const nameKey = (folder: number | null, name: string) => `${folder ?? ""}/${name.toLowerCase()}`;
-  for (const file of existing) children.set(nameKey(file.parentId, file.name), file.id);
+  const known = new Map<number | null, Promise<void>>();
+  const know = (folder: number | null) => {
+    let found = known.get(folder);
+    if (!found) {
+      found = childrenOf(folder).then((list) => { for (const file of list) children.set(nameKey(folder, file.name), file.id); });
+      known.set(folder, found);
+    }
+    return found;
+  };
   const wanted = entries.filter((entry) => !skipped.test(entry.path.join("/")));
   const ids: number[] = [];
   let failed = 0;
@@ -31,11 +40,13 @@ export async function importFiles(
     if (!found) {
       found = (async () => {
         const above = await folder(segments.slice(0, -1));
+        await know(above);
         const name = segments.at(-1)!;
-        const known = children.get(nameKey(above, name));
-        if (known !== undefined) return known;
+        const existing = children.get(nameKey(above, name));
+        if (existing !== undefined) return existing;
         const { id } = await addFolder(api, channelId, above, name);
         children.set(nameKey(above, name), id);
+        known.set(id, Promise.resolve());
         ids.push(id);
         return id;
       })();
@@ -49,6 +60,7 @@ export async function importFiles(
     for (let entry = next(); entry; entry = next()) {
       try {
         const above = await folder(entry.path.slice(0, -1));
+        await know(above);
         const name = entry.path.at(-1)!;
         if (children.has(nameKey(above, name))) failed++;
         else {

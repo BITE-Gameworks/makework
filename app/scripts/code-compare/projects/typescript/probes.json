@@ -1,0 +1,31 @@
+{
+  "name": "TypeScript",
+  "setup": [{ "copy": "installed", "to": "node_modules" }],
+  "files": [
+    {
+      "path": "src/main.ts",
+      "errors": [
+        { "find": "\"./not-here\"", "about": "unresolved import" },
+        { "find": "const wrong", "about": "type error" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "\"./util\"", "at": 1, "expect": ["src/util.ts"], "about": "import path" },
+        { "kind": "definition", "find": "greet(formatName", "expect": ["src/util.ts"], "about": "relative import" },
+        { "kind": "definition", "find": "formatName(\"ada\")", "expect": ["src/text/format.ts"], "about": "tsconfig paths" },
+        { "kind": "definition", "find": "add(1, 2)", "expect": ["node_modules/fake-lib/lib/index.d.ts"], "about": "package exports" },
+        { "kind": "definition", "find": "shout(\"hi\")", "expect": ["node_modules/fake-lib/lib/extra.d.ts"], "about": "package subpath export" },
+        { "kind": "definition", "find": "legacy()", "expect": ["node_modules/@types/fake-untyped/index.d.ts"], "about": "@types package" },
+        { "kind": "definition", "find": "Shape = {", "expect": ["src/shapes/index.ts"], "about": "folder index" },
+        { "kind": "hover", "find": "Counter(1)", "about": "imported class", "ready": true },
+        { "kind": "hover", "find": "add(1, 2)", "about": "package function" },
+        { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
+      ]
+    },
+    {
+      "path": "src/util.ts",
+      "probes": [
+        { "kind": "completion", "find": "this.value +=", "at": 5, "expect": ["increment", "value"], "about": "members of this" }
+      ]
+    }
+  ]
+}

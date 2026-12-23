@@ -21,7 +21,7 @@
   white-space: pre-line;
 }
 
-.mw-confirm label {
+.mw-confirm label:not(.mw-checkbox) {
   display: grid;
   gap: calc(var(--mw-margin) / 2);
   min-width: 0;

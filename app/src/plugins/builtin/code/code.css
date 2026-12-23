@@ -18,6 +18,8 @@
 .code-chevron .mw-icon { transition: transform var(--mw-duration) var(--mw-ease); }
 .code-chevron.open .mw-icon { transform: rotate(90deg); }
 .code-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.code-tree-loading { cursor: default; }
+.code-tree-loading .skeleton-view { flex: 1; min-width: 0; }
 .code-rename { flex: 1; min-width: 0; padding: 2px 4px; border: var(--mw-border-width) solid var(--mw-accent); background: var(--mw-darker); color: var(--mw-text); font: inherit; outline: none; }
 .code-viewers { display: flex; flex: none; gap: 2px; }
 .code-hint, .code-note { margin: 0; padding: calc(var(--mw-margin) / 2) var(--mw-margin); color: var(--mw-text-disabled); }
@@ -42,11 +44,16 @@
 .code-status > :first-child { margin-right: auto; }
 .code-find { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); height: 100%; min-height: 0; padding: calc(var(--mw-margin) / 2); }
 .code-find-results { flex: 1; min-height: 0; overflow: auto; }
-.code-find-hit { appearance: none; display: flex; flex-direction: column; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }
-.code-find-hit:hover { background: color-mix(in srgb, var(--mw-accent) 22%, transparent); color: var(--mw-text); }
-.code-find-file { display: flex; align-items: center; gap: 4px; color: var(--mw-text); }
+.code-find-hit { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }
+.code-find-hit:focus-visible { background: color-mix(in srgb, var(--mw-accent) 22%, transparent); color: var(--mw-text); }
+@media (hover: hover) {
+  .code-find-hit:hover { background: color-mix(in srgb, var(--mw-accent) 22%, transparent); color: var(--mw-text); }
+}
+.code-find-file { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: var(--mw-text); }
 .code-find-line { overflow: hidden; font-family: var(--mw-font-code); white-space: pre; text-overflow: ellipsis; }
-.code-find-line mark { background: color-mix(in srgb, var(--mw-accent) 40%, transparent); color: inherit; }
+.code-find-name, .code-find-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.code-find-path { max-width: 100%; font-size: var(--mw-text-small); }
+.code-find-hit mark { background: color-mix(in srgb, var(--mw-accent) 40%, transparent); color: inherit; }
 .code-find-note { margin: 0; padding: calc(var(--mw-margin) / 2); color: var(--mw-text-disabled); }
 .code-plain { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--mw-dark); color: var(--mw-text); }
 .code-plain-bar { display: flex; flex: none; align-items: center; gap: var(--mw-margin); height: 36px; padding: 0 var(--mw-margin); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
@@ -72,6 +79,15 @@
 .code-problems-button { appearance: none; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .code-problems-button:hover { color: var(--mw-text); }
 .code-problems-button > span { margin-right: 6px; }
+.code-language { display: flex; align-items: center; }
+.code-language .mw-spinner { width: 14px; height: 14px; }
+.code-language-panel { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); width: min(320px, calc(100vw - 2 * var(--mw-margin))); padding: var(--mw-margin); }
+.code-language-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.code-language-name { color: var(--mw-text); font-weight: 600; }
+.code-language-program, .code-language-message { overflow: hidden; color: var(--mw-text-muted); font-size: var(--mw-text-small); text-overflow: ellipsis; white-space: nowrap; }
+.code-language-message { white-space: normal; overflow-wrap: anywhere; }
+.code-language-state { margin: 0; color: var(--mw-text-muted); }
+.code-language-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); }
 .code-problem { gap: 4px; }
 .code-problem:disabled { cursor: default; }
 .code-problem-line { display: flex; align-items: flex-start; gap: 6px; color: var(--mw-text); }

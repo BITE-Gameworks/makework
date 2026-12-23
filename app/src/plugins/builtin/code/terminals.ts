@@ -72,6 +72,20 @@ const labelFromTitle = (title: string) => {
   return word ? knownProgram(word) : null;
 };
 export const tabTitle = (t: CodeTerminal) => t.label || t.title;
+// A tab's tooltip. Its own title joins a program's name, so tabs running the same agent can be told apart.
+export function tabHint(t: CodeTerminal): string {
+  const notes = [t.label ? t.title : "", t.away ? "in its own window" : ""].filter(Boolean);
+  return notes.length ? `${tabTitle(t)} (${notes.join(", ")})` : tabTitle(t);
+}
+
+// The wanted title, or with the lowest free number when another tab has it: "Console", "Console 2", "Console 3".
+export function freeTitle(wanted: string, taken: string[]): string {
+  if (!taken.includes(wanted)) return wanted;
+  const base = wanted.replace(/ \d+$/, "");
+  let title = base;
+  for (let n = 2; taken.includes(title); n++) title = `${base} ${n}`;
+  return title;
+}
 
 // The sub agent whose terminal the panel shows in place of its parent's, by the parent's key.
 const [viewing, setViewing] = createStore<Record<number, number | null>>({});
@@ -129,6 +143,7 @@ function listen() {
       collectImages(owner.place, owner.key, process, event.data);
       markBusy(owner.place, owner.key);
     }
+    if (event.closes) return closeTerminal(owner.place, owner.key);
     if (event.exit !== undefined) {
       entry.term.write(exitLine(event.exit));
       update(owner.place, owner.key, { running: false, exitCode: event.exit });
@@ -427,7 +442,7 @@ export function fillScreen(term: Terminal, state: TerminalState) {
 
 type Extra = Pick<CodeTerminal, "parent" | "role" | "agent" | "model" | "botId" | "sessionId">;
 
-async function addTerminal(place: string, options: Live["options"], title: string, command: string | null, extra: Extra = {}): Promise<number> {
+async function addTerminal(place: string, options: Live["options"], wantedTitle: string, command: string | null, extra: Extra = {}): Promise<number> {
   listen();
   const key = nextKey++;
   const screen = await createScreen(() => live.get(key)?.process ?? null);
@@ -439,6 +454,9 @@ async function addTerminal(place: string, options: Live["options"], title: strin
     entry.windowTitle = title;
     relabel(at, key);
   });
+  // Shells are numbered; a Run's tab keeps its file's or configuration's name, a sub agent its role.
+  const numbered = command === null && extra.parent === undefined;
+  const title = numbered ? freeTitle(wantedTitle, tabTerminals(place).map((t) => t.title)) : wantedTitle;
   setTerminals(place, (list = []) => [...list, { key, title, command, running: false, exitCode: null, away: false, ...extra }]);
   saveTerminals(place);
   if (extra.parent === undefined) setActiveTerminal(place, key);
@@ -453,7 +471,7 @@ export async function openTerminal(place: string, options: Live["options"], titl
   update(place, key, { starting: true });
   let process: number;
   try {
-    process = await desktop!.code!.startTerminal({ ...options, title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
+    process = await desktop!.code!.startTerminal({ ...options, title: terminalItem(place, key)!.title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
   } catch (e) {
     closeTerminal(place, key);
     throw e;

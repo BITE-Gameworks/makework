@@ -8,7 +8,7 @@ export interface MockTable {
   parent: string | null;
   columns: Record<string, ColumnType>;
   // The column naming a row's parent row in this same table (a folder tree): a row under a deleted row is deleted
-  // too, though only the parent is marked. Nodes read it to tell what is still pointed at (node/host.ts `rows`).
+  // too, though only the parent is marked. Read to tell what is still pointed at (p2p/contentHold.ts).
   tree?: string;
 }
 

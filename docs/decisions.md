@@ -971,6 +971,107 @@ subagents, so it can be another CLI and model. It works as a temporary Coding ag
 (`agents/helpers.ts`, shared with the agent leader) with that bot's permissions, hosted by the member running it. It is
 removed when its terminal closes, so the bot list doesn't fill with them.
 
+## 0094 Code channels load their file tree a folder at a time, and desktop searches the run folder
+
+Opening a code channel read every file row (`list-files`), opened every folder and drew every row, and each change in
+the channel, a keystroke's text update included, read all of them again. In a serverless workspace that query runs in
+the page: a 22,000 file project took about 0.8 s to open before drawing anything, and about 0.5 s per keystroke. The
+view now loads the top level first (`list-children`), a folder when it is opened, and the rest in a few large steps
+while the page is idle (`plugins/builtin/code/tree.ts`); change events patch the loaded folders from just the rows
+they name (`get-files`), and text updates are left out. Paging the full list was the other choice, but it still
+draws and keeps every row, and doesn't stop the reloads on every change. Folders start closed, and opened ones are
+remembered per channel.
+
+Find in files read every file's content into the page. On desktop the channel's run folder already holds every file
+as text, so the main process searches it (`code:search`), only the files the app wrote there, never build output or
+installed packages; the open file is searched in its newest text in the page. The web app has no such folder: it
+still searches the content store in the page, in slices that yield between them, and shows hits as they are found.
+The run folder is no longer written before the first file opens: a file opens at once, and language servers start
+once the folder is written, after the tree has loaded.
+
+## 0095 Code is colored by VS Code's grammars and colors, which themes can change
+
+The code editor colored code with Monaco's own grammars and six theme rules (comments, keywords, strings, numbers,
+types, delimiters): classes, functions, parameters and properties all looked like plain text. It now colors code as
+VS Code does. VS Code's TextMate grammars run through Shiki's engine (`plugins/builtin/code/syntaxHighlighter.ts`),
+one grammar loaded per language as its first file opens, after the editor itself, so nothing loads before a code
+view opens. The colors are VS Code's Dark+ and Light+, with each of their colors replaced by the theme's color for its
+role (`syntax.ts`). Language servers on desktop also send semantic tokens, which tell classes, parameters,
+properties and constants apart where grammars can't.
+
+The roles are optional theme colors (`syntaxComment`, `syntaxFunction`, `syntaxType` and the rest, written as
+`--mw-syntax-*`), like the severity colors. Their defaults are VS Code's for the theme's scheme, so every theme gets
+those unless it sets its own; code blocks in messages and documents use them too. Deriving them from each theme's
+accent and status colors was the other choice, but those colors aren't picked to tell eight kinds of names apart,
+and people expect code to look as it does in their editor.
+
+Shiki's `@shikijs/monaco` was the ready-made bridge, but it sets up only the languages loaded when it is called,
+replaces Monaco's `setTheme` for every editor and keeps the theme it was given. Ours registers each grammar as it
+loads and builds the theme again from the theme's colors on every change. Monaco's own grammars stay for languages
+without one of VS Code's, and for the moment before one loads. Monaco draws a semantic token whose type has no theme
+rule in plain text, so only the kinds with a color reach it, and keywords and strings keep the grammar's colors.
+The engine (WebAssembly) and its first grammar are about 220 KB gzipped, loaded the first time a code file opens.
+
+## 0096 Code channels run TypeScript in a worker of their own, and language features only while coding
+
+Monaco's TypeScript worker sees only the files open as editor models and the libraries given to it. Every import of
+a file not open, of an installed package or through a tsconfig `paths` entry reported "Cannot find module", and go
+to definition stopped at the import. VS Code's TypeScript server reads the disk. The code view now runs TypeScript
+(the version VS Code ships) in a worker of its own (`plugins/builtin/code/typescript/`), which asks the page for the
+folder listings and file texts TypeScript asks for: on desktop from the run folder, installed packages included
+(`code:load`), on the web from the channel's tree and content. TypeScript reads the tsconfig or jsconfig itself,
+with project references and paths; files outside any config get VS Code's inferred project options. Reads come in
+rounds: the worker answers from what it has, notes what was missing, loads it and asks again. A channel's project
+reads at most 2,000 files and 20 MB, and says so past that. Errors, go to definition, references, the outline and
+semantic tokens come from it the way VS Code's TypeScript extension turns them into editor features; Monaco's own
+adapters keep completion, hover, signature help, formatting, rename and fixes, talking to the same worker. Files go
+to definition leads to outside the channel (an installed package, TypeScript's libraries) open read only over the
+editor.
+
+Giving Monaco every file of the channel as extra libraries was the smaller change, but it reads everything up front
+(what decision 0094 removed) and still misses installed packages. Running VS Code's TypeScript server like the other
+language servers works only on desktop, while the code view also runs in the web app.
+
+The desktop app watches the run folder as VS Code watches a workspace (`electron/folderWatch.js`, leaving out `.git`
+and what is inside packages in `node_modules`), so changes made outside the view, by an install, a checkout or a
+terminal, reach TypeScript and the language servers that asked for them (`workspace/didChangeWatchedFiles`).
+Servers also get what VS Code's extensions send them: Python a project's virtual environment as its interpreter.
+
+Language features run only while someone codes. A status item beside the language picker shows them (starting,
+indexing, ready, paused, off) with a switch for the channel on this device and Restart. Off stops the language
+server and the checks that run in the page (TypeScript, JSON, CSS); colors stay. After ten minutes without typing,
+opening a file or moving the cursor in a channel's code view, or coming back to it (a setting, or never), that
+channel's servers stop and its TypeScript project is let go, also while its view is kept hidden after leaving it;
+once that holds for every channel, the TypeScript worker ends. The next of those starts them again. Keeping them
+running as VS Code does was the other choice, but there a project is open because someone is coding in it, while a
+workspace keeps code channels open beside chats and calls for hours, and a server like rust-analyzer or clangd keeps
+hundreds of MB. Counting idle time for all channels together was simpler, but then the servers of every code channel
+visited stayed up as long as someone coded in any one of them.
+
+`npm run compare:code` (`testing.md`) opens the same projects in VS Code and the code view and reports where their
+answers differ.
+
+## 0097 A deleted task says how long its images stay
+
+Nodes keep what the workspace's rows point at, and dropped a deleted task's images at their next hourly cleanup, so
+restoring the task brought it back without them, while images in its comments were kept for good. Tasks have a
+`content_until` time now (Tasks version 3). Deleting a task sets it 30 days ahead, and nodes hold the images of the
+task and its comments until then. The delete prompt can delete the images too, which sets a time long past: nodes and
+members' apps remove them as soon as they sync. Content anything else points at stays either way, and an archived
+task keeps its images. The rule is one for every plugin (`p2p/contentHold.ts`): any table with `deleted` and
+`content_until` columns gets it.
+
+A separate folder on the nodes for these images was the other choice. The node's `content/` folder is already private
+and shared by everything it keeps, so a second one would store the same bytes twice and need a cleanup of its own.
+Nodes keeping deleted images for a fixed time of their own needs no column, but then nodes disagree on when (each
+counts from when it heard of the deletion), and deleting them at once could not be asked for.
+
+A time long past is used for "now" instead of the current time, because a device whose clock is behind would
+otherwise still hold the images when the deletion reaches it, and nothing would make it look again.
+
+Older nodes ignore the column and drop the images at their next cleanup, as before. A workspace whose Tasks plugin is
+older has no column to say it in, so its prompt doesn't offer to delete images.
+
 ## 0098 Image models use a second graphics card only when one is too small
 
 stable-diffusion.cpp can split a model over cards, but its cards take turns, so a split is no faster than one card that

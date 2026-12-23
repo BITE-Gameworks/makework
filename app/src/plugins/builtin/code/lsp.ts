@@ -1,10 +1,28 @@
 // A small Language Server Protocol client: the server runs in the desktop process (electron/codeTools.js) in the
 // channel's run folder; this side keeps documents in step and asks for completion, hover and definitions.
 import { desktop } from "../../../core/desktop";
+import { globMatcher } from "./glob";
 
 export interface LspPosition { line: number; character: number }
 export interface LspRange { start: LspPosition; end: LspPosition }
 export interface LspDiagnostic { range: LspRange; severity?: number; message: string; source?: string; code?: string | number }
+
+export interface SemanticLegend { tokenTypes: string[]; tokenModifiers: string[] }
+
+// The semantic token types and modifiers of LSP 3.17, which servers color code with (as VS Code does).
+const semanticTokenTypes = [
+  "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember",
+  "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label",
+];
+const semanticTokenModifiers = ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"];
+
+// The legend a server's semantic tokens use, when it can send a whole file's.
+export function semanticLegendOf(capabilities: unknown): SemanticLegend | null {
+  const provider = (capabilities as { semanticTokensProvider?: { legend?: Partial<SemanticLegend>; full?: unknown } } | undefined)?.semanticTokensProvider;
+  const legend = provider?.legend;
+  if (!provider?.full || !Array.isArray(legend?.tokenTypes)) return null;
+  return { tokenTypes: legend.tokenTypes.map(String), tokenModifiers: Array.isArray(legend.tokenModifiers) ? legend.tokenModifiers.map(String) : [] };
+}
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
 type Listener = (event: { text?: string; exit?: number | null; errors?: string }) => void;
@@ -17,6 +35,12 @@ function listen(id: number, listener: Listener) {
   return () => listeners.delete(id);
 }
 
+// A file in the run folder that changed, came or went: its path in the folder, in segments.
+export interface FileChange { path: string[]; type: "created" | "changed" | "deleted" }
+
+// What the server is busy with (LSP work done progress), as it says it.
+export interface LspProgress { title: string; message?: string; percentage?: number }
+
 export interface LspSession {
   open(uri: string, languageId: string, text: string): void;
   change(uri: string, text: string): void;
@@ -24,15 +48,50 @@ export interface LspSession {
   request<T>(method: string, params: unknown): Promise<T>;
   // False once the server stopped; the editor's own keywords and snippets come back then.
   running(): boolean;
+  // The program that runs it.
+  program: string;
   // Trigger characters for completion, from the server's capabilities.
   triggers: string[];
+  // How to read its semantic tokens (textDocument/semanticTokens/full); null when it sends none.
+  semanticLegend: SemanticLegend | null;
+  // Changes in the run folder, passed on for the files the server watches.
+  filesChanged(changes: FileChange[]): void;
+  // Its settings changed: it asks for them again (workspace/configuration).
+  settingsChanged(): void;
   stop(): void;
+}
+
+const changeTypes = { created: 1, changed: 2, deleted: 3 } as const;
+// A watcher's `kind`: which of created, changed and deleted it wants, as bits.
+const kindBits = { created: 1, changed: 2, deleted: 4 } as const;
+type Watcher = { match: (path: string) => boolean; kind: number };
+
+function watcherOf(watcher: { globPattern?: unknown; kind?: number }): Watcher | null {
+  const glob = watcher.globPattern as string | { baseUri?: string | { uri?: string }; pattern?: string } | undefined;
+  const kind = typeof watcher.kind === "number" ? watcher.kind : 7;
+  if (typeof glob === "string") return { match: globMatcher(glob), kind };
+  if (!glob?.pattern) return null;
+  const base = typeof glob.baseUri === "string" ? glob.baseUri : glob.baseUri?.uri;
+  const match = globMatcher(glob.pattern);
+  const from = base ? pathOfUri(base) : "";
+  return { match: (path) => (!from ? match(path) : path.startsWith(`${from}/`) && match(path.slice(from.length + 1))), kind };
+}
+
+// A file:// address as a path with forward slashes.
+function pathOfUri(uri: string) {
+  const path = decodeURIComponent(uri.replace(/^file:\/\//, ""));
+  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
 }
 
 export async function startLsp(options: {
   serverId: string; workspaceId: string; channelId: number; folder: string; override?: string;
   onDiagnostics(uri: string, diagnostics: LspDiagnostic[]): void;
   onExit(message: string): void;
+  // Its answer to workspace/configuration for a section (python, rust-analyzer); null keeps the server's defaults.
+  settings?(section: string | undefined): unknown;
+  // What it is busy with, null once it isn't; and what it last told the user (window/showMessage).
+  onProgress?(progress: LspProgress | null): void;
+  onMessage?(message: string): void;
 }): Promise<LspSession | { missing: string[]; install: string | null }> {
   const bridge = desktop!.code!;
   const started = await bridge.startServer(options.serverId, options.workspaceId, options.channelId, options.override);
@@ -40,8 +99,13 @@ export async function startLsp(options: {
   const id = started.id;
   let next = 1;
   let stopped = false;
+  // Stopped on purpose: its exit isn't news.
+  let stopping = false;
   const pending = new Map<number, Pending>();
   const versions = new Map<string, number>();
+  const watchers = new Map<string, Watcher[]>();
+  const progress = new Map<string | number, LspProgress>();
+  const showProgress = () => options.onProgress?.([...progress.values()].at(-1) ?? null);
   const send = (message: object) => !stopped && bridge.sendServer(id, JSON.stringify({ jsonrpc: "2.0", ...message }));
   const reply = (requestId: unknown, result: unknown) => send({ id: requestId, result });
 
@@ -51,6 +115,7 @@ export async function startLsp(options: {
       stopListening();
       pending.forEach((p) => p.reject(new Error("The language server stopped.")));
       pending.clear();
+      if (stopping) return;
       const last = event.errors?.trim().split("\n").at(-1);
       options.onExit(last ? `The language server stopped: ${last}` : "The language server stopped.");
       return;
@@ -63,9 +128,29 @@ export async function startLsp(options: {
     }
     if (message.method && message.id !== undefined) {
       // Requests from the server: answer what a plain editor can.
-      if (message.method === "workspace/configuration") reply(message.id, (message.params?.items ?? []).map(() => null));
-      else if (message.method === "workspace/workspaceFolders") reply(message.id, [{ uri: fileUri(options.folder), name: "project" }]);
-      else reply(message.id, null);
+      if (message.method === "workspace/configuration") {
+        reply(message.id, (message.params?.items ?? []).map((item: { section?: string }) => options.settings?.(item?.section) ?? null));
+      } else if (message.method === "workspace/workspaceFolders") reply(message.id, [{ uri: fileUri(options.folder), name: "project" }]);
+      else if (message.method === "client/registerCapability") {
+        for (const registration of message.params?.registrations ?? []) {
+          if (registration?.method !== "workspace/didChangeWatchedFiles") continue;
+          const list = (registration.registerOptions?.watchers ?? []).map(watcherOf).filter((watcher: Watcher | null): watcher is Watcher => !!watcher);
+          watchers.set(String(registration.id), list);
+        }
+        reply(message.id, null);
+      } else if (message.method === "client/unregisterCapability") {
+        for (const registration of message.params?.unregisterations ?? message.params?.unregistrations ?? []) watchers.delete(String(registration?.id));
+        reply(message.id, null);
+      } else reply(message.id, null);
+    } else if (message.method === "$/progress") {
+      const token = message.params?.token;
+      const value = message.params?.value ?? {};
+      if (value.kind === "begin") progress.set(token, { title: String(value.title ?? ""), message: value.message, percentage: value.percentage });
+      else if (value.kind === "report" && progress.has(token)) progress.set(token, { ...progress.get(token)!, message: value.message, percentage: value.percentage });
+      else if (value.kind === "end") progress.delete(token);
+      showProgress();
+    } else if (message.method === "window/showMessage") {
+      if (typeof message.params?.message === "string") options.onMessage?.(message.params.message);
     } else if (message.method === "textDocument/publishDiagnostics") {
       options.onDiagnostics(String(message.params?.uri ?? ""), message.params?.diagnostics ?? []);
     } else if (typeof message.id === "number") {
@@ -85,24 +170,32 @@ export async function startLsp(options: {
   const notify = (method: string, params: unknown) => send({ method, params });
 
   const root = fileUri(options.folder);
-  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] } } }>("initialize", {
+  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] }; semanticTokensProvider?: unknown } }>("initialize", {
     processId: null, rootUri: root, rootPath: options.folder, workspaceFolders: [{ uri: root, name: "project" }],
     clientInfo: { name: "MakeWork" },
     capabilities: {
       textDocument: {
         synchronization: { dynamicRegistration: false, didSave: false },
-        completion: { completionItem: { snippetSupport: true, documentationFormat: ["markdown", "plaintext"] } },
+        completion: { completionItem: { snippetSupport: true, documentationFormat: ["markdown", "plaintext"] }, contextSupport: true },
         hover: { contentFormat: ["markdown", "plaintext"] },
         definition: {},
+        documentSymbol: { hierarchicalDocumentSymbolSupport: true },
         publishDiagnostics: { relatedInformation: false },
+        semanticTokens: {
+          requests: { full: true }, tokenTypes: semanticTokenTypes, tokenModifiers: semanticTokenModifiers, formats: ["relative"],
+          overlappingTokenSupport: false, multilineTokenSupport: false,
+        },
       },
-      workspace: { configuration: true, workspaceFolders: true },
+      workspace: { configuration: true, workspaceFolders: true, didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true } },
+      window: { workDoneProgress: true, showMessage: {} },
     },
   });
   notify("initialized", {});
 
   return {
     triggers: init?.capabilities?.completionProvider?.triggerCharacters ?? [],
+    semanticLegend: semanticLegendOf(init?.capabilities),
+    program: started.command,
     request,
     running: () => !stopped,
     open(uri, languageId, text) {
@@ -118,8 +211,19 @@ export async function startLsp(options: {
       versions.delete(uri);
       notify("textDocument/didClose", { textDocument: { uri } });
     },
+    filesChanged(changes) {
+      const base = options.folder.replaceAll("\\", "/");
+      const all = [...watchers.values()].flat();
+      const heard = changes.filter((change) => {
+        const path = `${base}/${change.path.join("/")}`;
+        return all.some((watcher) => (watcher.kind & kindBits[change.type]) !== 0 && watcher.match(path));
+      });
+      if (heard.length) notify("workspace/didChangeWatchedFiles", { changes: heard.map((change) => ({ uri: fileUri(`${base}/${change.path.join("/")}`), type: changeTypes[change.type] })) });
+    },
+    settingsChanged: () => notify("workspace/didChangeConfiguration", { settings: null }),
     stop() {
-      if (stopped) return;
+      if (stopped || stopping) return;
+      stopping = true;
       void request("shutdown", null).catch(() => {}).finally(() => {
         notify("exit", null);
         stopped = true;

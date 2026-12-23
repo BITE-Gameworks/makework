@@ -73,6 +73,66 @@ export const code: MockPlugin = {
       [{ name: "channel_id", type: "bigint", description: "The code channel." }],
       (r) => ({ rows: data.select("code_files", { channel_id: Number(r.args.channel_id) }).filter((row) => row.deleted !== true) }));
 
+    // Views load a big project a folder at a time. Each read scans the channel's rows once, never once per id.
+    const fewIds = 16;
+    const living = (channelId: number) => data.select("code_files", { channel_id: channelId }).filter((row) => row.deleted !== true);
+    onApi("list-children", "Lists the entries directly inside folders, without their content: { rows }. Folders carry `children`, how many entries they hold.",
+      [
+        { name: "channel_id", type: "bigint", description: "The code channel." },
+        { name: "parent_ids", type: "text", required: false, description: "JSON list of folder ids; none for the root." },
+      ],
+      (r) => {
+        const rows = living(Number(r.args.channel_id));
+        const wanted = new Set<number | null>(r.args.parent_ids == null ? [null] : idList(r.args.parent_ids, "parent_ids"));
+        const counts = new Map<unknown, number>();
+        for (const row of rows) counts.set(row.parent_id, (counts.get(row.parent_id) ?? 0) + 1);
+        return { rows: rows.filter((row) => wanted.has(row.parent_id == null ? null : Number(row.parent_id)))
+          .map((row) => (row.kind === "folder" ? { ...row, children: counts.get(row.id) ?? 0 } : row)) };
+      });
+
+    onApi("get-files", "Code files and folders by id, deleted ones included: { rows }.",
+      [
+        { name: "channel_id", type: "bigint", description: "The code channel." },
+        { name: "ids", type: "text", description: "JSON list of entry ids." },
+      ],
+      (r) => {
+        const channelId = Number(r.args.channel_id);
+        const ids = idList(r.args.ids, "ids");
+        const wanted = new Set(ids);
+        // A few entries (an edit's touched row) are cheaper to look up one by one than the channel's rows.
+        const rows = ids.length <= fewIds ? ids.flatMap((id) => data.select("code_files", { id })) : data.select("code_files", { channel_id: channelId });
+        return { rows: rows.filter((row) => Number(row.channel_id) === channelId && wanted.has(row.id)) };
+      });
+
+    onApi("ancestors", "Entries with the folders above them, outermost first: { rows }. Deleted entries are left out.",
+      [
+        { name: "channel_id", type: "bigint", description: "The code channel." },
+        { name: "ids", type: "text", description: "JSON list of entry ids." },
+      ],
+      (r) => {
+        const byId = new Map(living(Number(r.args.channel_id)).map((row) => [row.id, row]));
+        const found = new Map<number, JsonRow>();
+        for (const id of idList(r.args.ids, "ids")) {
+          const chain: JsonRow[] = [];
+          for (let row = byId.get(id); row && !found.has(row.id) && !chain.includes(row); row = row.parent_id == null ? undefined : byId.get(Number(row.parent_id)))
+            chain.unshift(row);
+          for (const row of chain) found.set(row.id, row);
+        }
+        return { rows: [...found.values()] };
+      });
+
+    onApi("find-by-name", "Files whose name contains the text, ignoring case: { rows }.",
+      [
+        { name: "channel_id", type: "bigint", description: "The code channel." },
+        { name: "text", type: "text", description: "Part of the name." },
+        { name: "limit", type: "bigint", required: false, description: "At most this many; 50 by default." },
+      ],
+      (r) => {
+        const text = String(r.args.text ?? "").toLowerCase();
+        const limit = Math.max(1, Math.min(500, Number(r.args.limit ?? 50)));
+        return { rows: living(Number(r.args.channel_id)).filter((row) => row.kind === "file" && String(row.name).toLowerCase().includes(text)).slice(0, limit) };
+      });
+
     const add = (entryKind: "file" | "folder", action: string) => onApi(action, `Adds a code ${entryKind}; returns { id }.`,
       [
         { name: "channel_id", type: "bigint", description: "The code channel." },

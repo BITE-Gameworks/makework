@@ -63,7 +63,7 @@ const dashSpeed = 24;
 const idleFrameMs = 33;
 // How far past the allowed place the globe stretches while being moved, as a share of the view.
 const panStretch = 0.12;
-const colorNames = ["--mw-darker", "--mw-dark", "--mw-light", "--mw-border", "--mw-accent", "--mw-text", "--mw-text-muted", "--mw-text-disabled", "--mw-font-ui"] as const;
+const colorNames = ["--mw-darker", "--mw-dark", "--nodes-globe-land", "--mw-border", "--mw-accent", "--mw-text", "--mw-text-muted", "--mw-text-disabled", "--mw-font-ui"] as const;
 type Colors = Record<(typeof colorNames)[number], string>;
 
 // What a crowd card shows: the hidden points' keys; `peek` while only hovered (a few rows), else all of them.
@@ -118,7 +118,7 @@ export default function NodesGlobe(props: { points: GlobePoint[]; lines: GlobeLi
     if (!colors) {
       const css = getComputedStyle(canvas);
       colors = Object.fromEntries(colorNames.map((n) => [n, css.getPropertyValue(n).trim()])) as Colors;
-      surfaceColors = { ocean: glColor(colors["--mw-darker"]), land: glColor(colors["--mw-light"]) };
+      surfaceColors = { ocean: glColor(colors["--mw-darker"]), land: glColor(colors["--nodes-globe-land"]) };
     }
     return colors;
   };

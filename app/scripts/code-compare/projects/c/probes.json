@@ -1,0 +1,20 @@
+{
+  "name": "C",
+  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "cc", "args": ["-std=c11", "-I{root}/include"], "sources": ["src/main.c", "src/util.c", "src/broken.c"] }],
+  "files": [
+    {
+      "path": "src/main.c",
+      "errors": [{ "find": "struct counter wrong", "about": "type error" }],
+      "probes": [
+        { "kind": "definition", "find": "\"util.h\"", "at": 1, "expect": ["include/util.h"], "about": "include" },
+        { "kind": "definition", "find": "add(1, 2)", "expect": ["src/util.c", "include/util.h"], "about": "function in another file" },
+        { "kind": "hover", "find": "counter_new(1)", "about": "function" },
+        { "kind": "completion", "find": "c.value + wrong", "at": 2, "expect": ["value"], "about": "struct members" }
+      ]
+    },
+    {
+      "path": "src/broken.c",
+      "errors": [{ "find": "not_here.h", "about": "missing include" }]
+    }
+  ]
+}

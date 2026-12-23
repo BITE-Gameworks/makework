@@ -1,7 +1,11 @@
 // Monaco is deliberately isolated here, so the code plugin and its workers load only after a code channel opens.
 import * as Y from "yjs";
-import type { LspDiagnostic, LspRange } from "./lsp";
+import { colorVariable } from "../../../theme/apply";
+import { defaultSyntaxColors, syntaxKeys } from "../../../theme/schema";
+import type { LspDiagnostic, LspRange, SemanticLegend } from "./lsp";
 import { languageWords } from "./snippets";
+import { bracketColors, roleRules, semanticKinds, semanticTokensFor, type SyntaxColors } from "./syntax";
+import type { SyntaxHighlighter } from "./syntaxHighlighter";
 
 type Loaded = { monaco: any; MonacoBinding: new (...args: any[]) => { destroy(): void } };
 let loaded: Promise<Loaded> | undefined;
@@ -12,14 +16,14 @@ async function load(): Promise<Loaded> {
     import("monaco-editor/editor/editor.main"),
     import("y-monaco"),
     import("monaco-editor/editor/editor.worker?worker"),
-    import("monaco-editor/language/typescript/ts.worker?worker"),
+    import("./typescript/client"),
     import("monaco-editor/language/json/json.worker?worker"),
     import("monaco-editor/language/css/css.worker?worker"),
     import("monaco-editor/language/html/html.worker?worker"),
-  ]).then(([monaco, binding, EditorWorker, TsWorker, JsonWorker, CssWorker, HtmlWorker]) => {
+  ]).then(([monaco, binding, EditorWorker, typescript, JsonWorker, CssWorker, HtmlWorker]) => {
     self.MonacoEnvironment = {
       getWorker(_id, label) {
-        if (label === "typescript" || label === "javascript") return new TsWorker.default();
+        if (label === "typescript" || label === "javascript") return typescript.createTypeScriptWorker(label);
         if (label === "json") return new JsonWorker.default();
         if (label === "css" || label === "scss" || label === "less") return new CssWorker.default();
         if (label === "html" || label === "handlebars" || label === "razor") return new HtmlWorker.default();
@@ -27,19 +31,54 @@ async function load(): Promise<Loaded> {
       },
     };
     registerProviders(monaco);
+    typescript.setUpTypeScript(monaco);
+    if (!checks) applyChecks(monaco);
     return { monaco, MonacoBinding: binding.MonacoBinding as Loaded["MonacoBinding"] };
   });
   return loaded!;
 }
+
+// JSON and CSS errors, off while language features are (TypeScript's stop with its worker: typescript/client.ts).
+let checks = true;
+function applyChecks(monaco: any) {
+  monaco.json.jsonDefaults.setDiagnosticsOptions({ ...monaco.json.jsonDefaults.diagnosticsOptions, validate: checks });
+  for (const defaults of [monaco.css.cssDefaults, monaco.css.scssDefaults, monaco.css.lessDefaults]) defaults.setOptions({ ...defaults.options, validate: checks });
+}
+export function setBuiltInChecks(on: boolean) {
+  if (checks === on) return;
+  checks = on;
+  void loaded?.then(({ monaco }) => checks === on && applyChecks(monaco));
+}
+
+// VS Code's grammars and colors (syntaxHighlighter.ts), loaded after Monaco; null if they can't load, and Monaco's
+// own grammars color the code then.
+let syntax: Promise<SyntaxHighlighter | null> | undefined;
+let syntaxReady: SyntaxHighlighter | null | undefined;
+const syntaxOf = (monaco: any) => (syntax ??= import("./syntaxHighlighter").then((module) => module.createSyntaxHighlighter(monaco)).catch((e) => {
+  console.warn("Code colors: VS Code's grammars didn't load:", e);
+  return null;
+}).then((highlighter) => (syntaxReady = highlighter)));
+const useGrammar = (monaco: any, language: string) => void syntaxOf(monaco).then((highlighter) => highlighter?.use(language))
+  .catch((e) => console.warn(`Code colors: no grammar for ${language}:`, e));
 
 // What the open models get help from: a language server per model address, the AI source, and where to open
 // another file (go to definition). Providers are registered once and look these up.
 export interface LanguageServer {
   request<T>(method: string, params: unknown): Promise<T>;
   running(): boolean;
+  // Characters it suggests completions after, from its capabilities.
+  triggers: string[];
+  // How to read its semantic tokens; null when it sends none.
+  semanticLegend: SemanticLegend | null;
 }
 const servers = new Map<string, LanguageServer>();
-export const attachServer = (uri: string, server: LanguageServer | null) => (server ? servers.set(uri, server) : servers.delete(uri));
+// Fired when a file's server comes or goes, so the editor asks for its semantic tokens again.
+let serversChanged: { fire(): void } | undefined;
+export const attachServer = (uri: string, server: LanguageServer | null) => {
+  if (server) servers.set(uri, server);
+  else servers.delete(uri);
+  serversChanged?.fire();
+};
 type InlineSource = (model: { uri: string; name: string; language: string }, before: string, after: string, signal: AbortSignal) => Promise<string>;
 let inlineSource: InlineSource | null = null;
 export const setInlineSource = (source: InlineSource | null) => (inlineSource = source);
@@ -81,13 +120,33 @@ function registerProviders(monaco: any) {
     const server = servers.get(model.uri.toString());
     return server?.running() ? server : undefined;
   };
+  const changed = new monaco.Emitter();
+  serversChanged = changed;
+  // Language servers' semantic tokens color classes, functions, parameters and the like as VS Code does.
+  const semanticLegend = { tokenTypes: semanticKinds, tokenModifiers: [] };
   for (const language of lspLanguages) {
+    monaco.languages.registerDocumentSemanticTokensProvider(language, {
+      onDidChange: changed.event,
+      getLegend: () => semanticLegend,
+      async provideDocumentSemanticTokens(model: any) {
+        const server = serverOf(model);
+        if (!server?.semanticLegend) return null;
+        const result = await server.request<{ data?: number[] } | null>("textDocument/semanticTokens/full", { textDocument: { uri: model.uri.toString() } }).catch(() => null);
+        return result?.data ? { data: semanticTokensFor(result.data, server.semanticLegend) } : null;
+      },
+      releaseDocumentSemanticTokens() {},
+    });
     monaco.languages.registerCompletionItemProvider(language, {
       triggerCharacters: [".", ":", ">", "/", "\"", "'", "<", "@", "#"],
-      async provideCompletionItems(model: any, position: any) {
+      async provideCompletionItems(model: any, position: any, context: { triggerKind: number; triggerCharacter?: string }) {
         const server = serverOf(model);
         if (!server) return { suggestions: [] };
-        const result = await server.request<any>("textDocument/completion", at(model, position)).catch(() => null);
+        // As in VS Code, a server is asked after its own trigger characters only.
+        const byCharacter = context.triggerKind === monaco.languages.CompletionTriggerKind.TriggerCharacter;
+        if (byCharacter && !server.triggers.includes(context.triggerCharacter ?? "")) return { suggestions: [] };
+        // LSP counts trigger kinds from 1, Monaco from 0.
+        const lspContext = { triggerKind: context.triggerKind + 1, ...(byCharacter ? { triggerCharacter: context.triggerCharacter } : {}) };
+        const result = await server.request<any>("textDocument/completion", { ...at(model, position), context: lspContext }).catch(() => null);
         const word = model.getWordUntilPosition(position);
         const items = matching(Array.isArray(result) ? result : result?.items ?? [], word.word);
         const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
@@ -122,12 +181,20 @@ function registerProviders(monaco: any) {
         return list.map((l) => ({ uri: monaco.Uri.parse(l.targetUri ?? l.uri), range: range(l.targetSelectionRange ?? l.range) }));
       },
     });
+    monaco.languages.registerDocumentSymbolProvider(language, {
+      async provideDocumentSymbols(model: any) {
+        const uri = model.uri.toString();
+        const result = await serverOf(model)?.request<any[] | null>("textDocument/documentSymbol", { textDocument: { uri } }).catch(() => null);
+        return Array.isArray(result) ? result.filter((symbol) => !symbol.location || symbol.location.uri === uri).map((symbol) => symbolOf(monaco, symbol)) : [];
+      },
+    });
   }
   // Snippets where Monaco has no worker, and keywords while no language server serves the file (servers suggest
-  // their own).
+  // their own). As in VS Code, after a trigger character only those starting with it.
   for (const [language, words] of Object.entries(languageWords)) {
     monaco.languages.registerCompletionItemProvider(language, {
-      provideCompletionItems(model: any, position: any) {
+      provideCompletionItems(model: any, position: any, context: { triggerKind: number; triggerCharacter?: string }) {
+        if (context.triggerKind === monaco.languages.CompletionTriggerKind.TriggerCharacter) return { suggestions: [] };
         const served = !!serverOf(model);
         const word = model.getWordUntilPosition(position);
         const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
@@ -174,6 +241,18 @@ function registerProviders(monaco: any) {
   });
 }
 
+// An outline entry from a language server: a DocumentSymbol with its children, or a flat SymbolInformation. LSP counts
+// symbol kinds from 1, Monaco from 0.
+function symbolOf(monaco: any, symbol: any): any {
+  const range = (r: LspRange) => new monaco.Range(r.start.line + 1, r.start.character + 1, r.end.line + 1, r.end.character + 1);
+  const whole = range(symbol.range ?? symbol.location.range);
+  return {
+    name: String(symbol.name ?? ""), detail: String(symbol.detail ?? symbol.containerName ?? ""), kind: Math.max(0, Number(symbol.kind) - 1), tags: symbol.tags ?? [],
+    range: whole, selectionRange: symbol.selectionRange ? range(symbol.selectionRange) : whole,
+    children: Array.isArray(symbol.children) ? symbol.children.map((child: any) => symbolOf(monaco, child)) : [],
+  };
+}
+
 // An error or warning in the open file, from any source (built-in TypeScript checks, a language server).
 export interface Problem { uri: string; line: number; column: number; message: string; severity: "error" | "warning" | "info"; source: string }
 const severityOf = (lsp?: number): Problem["severity"] => (lsp === 1 || lsp === undefined ? "error" : lsp === 2 ? "warning" : "info");
@@ -205,17 +284,24 @@ function hex(value: string, fallback: string): string {
   return result.startsWith("#") ? result : fallback;
 }
 const channel = (color: string, at: number) => Number.parseInt(color.slice(1 + at * 2, 3 + at * 2), 16);
-const strip = (color: string) => color.replace("#", "");
 
 export function themeColors() {
   const style = getComputedStyle(document.documentElement);
   const get = (name: string, fallback: string) => hex(style.getPropertyValue(name).trim(), fallback);
   const background = get("--mw-dark", "#1e1e1e");
+  const light = channel(background, 0) * 0.3 + channel(background, 1) * 0.59 + channel(background, 2) * 0.11 > 140;
+  const text = get("--mw-text", "#dddddd");
+  const muted = get("--mw-text-muted", "#888888");
+  const defaults = defaultSyntaxColors[light ? "light" : "dark"];
+  const syntax = {
+    ...Object.fromEntries(syntaxKeys.map((key) => [key, get(colorVariable(key), defaults[key])])),
+    text, muted, danger: get("--mw-danger", "#f44747"),
+  } as SyntaxColors;
   return {
-    background, text: get("--mw-text", "#dddddd"), muted: get("--mw-text-muted", "#888888"), disabled: get("--mw-text-disabled", "#666666"),
+    background, text, muted, disabled: get("--mw-text-disabled", "#666666"),
     accent: get("--mw-accent", "#4c8dff"), link: get("--mw-link", "#4c8dff"), success: get("--mw-success", "#3ba55d"),
     warning: get("--mw-warning", "#d9a400"), border: get("--mw-border", "#444444"), darker: get("--mw-darker", "#181818"),
-    light: channel(background, 0) * 0.3 + channel(background, 1) * 0.59 + channel(background, 2) * 0.11 > 140,
+    light, syntax,
   };
 }
 
@@ -239,8 +325,9 @@ export interface CodeEditor {
   onProblems(listener: () => void): () => void;
   revealLine(line: number, column: number): void;
   setInline(on: boolean): void;
-  // A file edited alone (no live text): Monaco keeps the text and its own undo.
-  openPlain(name: string, text: string, readOnly: boolean): void;
+  // A file edited alone (no live text): Monaco keeps the text and its own undo. `uri`: where it is, so language
+  // features treat it as part of its project (a package's types read from the run folder).
+  openPlain(name: string, text: string, readOnly: boolean, uri?: string): void;
   value(): string;
   onChange(listener: () => void): () => void;
   onSave(listener: () => void): void;
@@ -261,29 +348,31 @@ export interface CodeEditor {
 
 export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
   const { monaco, MonacoBinding } = await load();
+  // The theme's code colors on VS Code's grammars once they have loaded; until then, and for languages without one,
+  // on Monaco's own.
+  let shown = "";
   const setTheme = () => {
     const c = themeColors();
+    const key = JSON.stringify(c);
+    if (key === shown) return;
+    shown = key;
     const alpha = (color: string, value: string) => `${color}${value}`;
-    monaco.editor.defineTheme("makework", {
-      base: c.light ? "vs" : "vs-dark", inherit: true,
-      colors: {
-        "editor.background": c.background, "editor.foreground": c.text, "editorLineNumber.foreground": c.disabled,
-        "editorLineNumber.activeForeground": c.muted, "editorCursor.foreground": c.accent,
-        "editor.selectionBackground": alpha(c.accent, "55"), "editor.inactiveSelectionBackground": alpha(c.accent, "33"),
-        "editor.lineHighlightBackground": alpha(c.accent, "14"), "editorWidget.background": c.darker, "editorWidget.border": c.border,
-        "editorGutter.background": c.background, "minimap.background": c.background, "editorIndentGuide.background1": alpha(c.border, "88"),
-        "scrollbarSlider.background": alpha(c.muted, "33"), "scrollbarSlider.hoverBackground": alpha(c.muted, "55"),
-      },
-      rules: [
-        { token: "comment", foreground: strip(c.disabled), fontStyle: "italic" },
-        { token: "keyword", foreground: strip(c.accent) },
-        { token: "string", foreground: strip(c.success) },
-        { token: "number", foreground: strip(c.warning) },
-        { token: "type", foreground: strip(c.link) },
-        { token: "delimiter", foreground: strip(c.muted) },
-      ],
-    });
-    monaco.editor.setTheme("makework");
+    const colors = {
+      "editor.background": c.background, "editor.foreground": c.text, "editorLineNumber.foreground": c.disabled,
+      "editorLineNumber.activeForeground": c.muted, "editorCursor.foreground": c.accent,
+      "editor.selectionBackground": alpha(c.accent, "55"), "editor.inactiveSelectionBackground": alpha(c.accent, "33"),
+      "editor.lineHighlightBackground": alpha(c.accent, "14"), "editorWidget.background": c.darker, "editorWidget.border": c.border,
+      "editorGutter.background": c.background, "minimap.background": c.background, "editorIndentGuide.background1": alpha(c.border, "88"),
+      "scrollbarSlider.background": alpha(c.muted, "33"), "scrollbarSlider.hoverBackground": alpha(c.muted, "55"),
+      ...bracketColors(c.syntax),
+    };
+    const define = (grammarRules: { token: string; foreground: string; fontStyle?: string }[]) => {
+      monaco.editor.defineTheme("makework", { base: c.light ? "vs" : "vs-dark", inherit: true, colors, rules: [...roleRules(c.syntax), ...grammarRules] });
+      monaco.editor.setTheme("makework");
+    };
+    if (syntaxReady !== undefined) return define(syntaxReady?.theme(c.light, c.syntax, colors) ?? []);
+    define([]);
+    void syntaxOf(monaco).then((highlighter) => highlighter && key === shown && define(highlighter.theme(c.light, c.syntax, colors)));
   };
   setTheme();
   const root = document.documentElement;
@@ -302,6 +391,7 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     automaticLayout: true, theme: "makework", minimap: { enabled: true }, scrollBeyondLastLine: false, padding: { top: 8 },
     fontFamily: getComputedStyle(root).getPropertyValue("--mw-font-code"), smoothScrolling: !quiet(), cursorSmoothCaretAnimation: quiet() ? "off" : "on",
     fixedOverflowWidgets: true, fontLigatures: true, inlineSuggest: { enabled: false },
+    "semanticHighlighting.enabled": true, bracketPairColorization: { enabled: true },
   });
   let model: any;
   let binding: { destroy(): void } | undefined;
@@ -334,14 +424,18 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     const address = uri ? monaco.Uri.parse(uri) : monaco.Uri.parse(`inmemory://makework/${file.id}/${encodeURIComponent(file.name)}`);
     monaco.editor.getModel(address)?.dispose();
     model = monaco.editor.createModel(ytext.toString(), languageOf(file.name, file.language), address);
+    useGrammar(monaco, model.getLanguageId());
     editor.setModel(model);
     editor.updateOptions({ readOnly });
     binding = new MonacoBinding(ytext, model, new Set([editor]), null);
     undo = new Y.UndoManager(ytext, { trackedOrigins: new Set([binding]) });
   };
-  const openPlain: CodeEditor["openPlain"] = (name, value, readOnly) => {
+  const openPlain: CodeEditor["openPlain"] = (name, value, readOnly, uri) => {
     closeModel();
-    model = monaco.editor.createModel(value, languageOf(name), monaco.Uri.parse(`inmemory://makework/plain/${Date.now()}/${encodeURIComponent(name)}`));
+    const address = uri ? monaco.Uri.parse(uri) : monaco.Uri.parse(`inmemory://makework/plain/${Date.now()}/${encodeURIComponent(name)}`);
+    if (uri) monaco.editor.getModel(address)?.dispose();
+    model = monaco.editor.createModel(value, languageOf(name), address);
+    useGrammar(monaco, model.getLanguageId());
     editor.setModel(model);
     editor.updateOptions({ readOnly });
   };
@@ -385,7 +479,11 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     onSave(listener) {
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, listener);
     },
-    setLanguage: (language) => model && monaco.editor.setModelLanguage(model, language),
+    setLanguage(language) {
+      if (!model) return;
+      monaco.editor.setModelLanguage(model, language);
+      useGrammar(monaco, language);
+    },
     selection() {
       const selection = editor.getSelection();
       if (!model || !selection) return null;

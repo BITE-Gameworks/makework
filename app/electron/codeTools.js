@@ -8,7 +8,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { isInside, safeSegment } from "./files.js";
+import { watchFolder } from "./folderWatch.js";
 import { createLspInstaller } from "./lspInstall.js";
+import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
 // the arguments stay these.
@@ -23,6 +25,11 @@ const languageServers = {
 };
 
 const windows = process.platform === "win32";
+// What the code view's TypeScript may read from a run folder: entries listed in one request, and the size of a file.
+const maxListed = 50_000;
+const readLimit = 8 * 1024 * 1024;
+// Folders a deep listing names but doesn't go into, as TypeScript's own "include" leaves them out.
+const skippedFolders = new Set([".git", "node_modules"]);
 export const tempFolder = path.join(".makework", "temp");
 
 // The size of a workspace folder's temporary files, in bytes, and emptying them.
@@ -247,6 +254,99 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return { folder: root, missing };
   }
 
+  // Find in files over the run folder: only the files the app wrote there (its manifest), never build output or
+  // installed packages. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
+  // relative to the folder, in segments.
+  const searches = new Map();
+  async function search(workspaceId, channelId, query) {
+    const root = rootOf(workspaceId, channelId);
+    const mine = {};
+    searches.set(root, mine);
+    const needle = String(query ?? "").toLowerCase();
+    let manifest = {};
+    try {
+      manifest = JSON.parse(await fs.readFile(manifestOf(root), "utf8"));
+    } catch {
+      // Not synced yet: nothing to search.
+    }
+    const hits = [];
+    for (const [relative, entry] of Object.entries(manifest)) {
+      if (searches.get(root) !== mine) return null;
+      if (!needle || hits.length >= maxHits) break;
+      if (!(entry?.size <= searchLimit)) continue;
+      const file = path.join(root, relative);
+      if (!isInside(root, file)) continue;
+      const bytes = await fs.readFile(file).catch(() => null);
+      if (!bytes || bytes.subarray(0, 8192).includes(0)) continue;
+      // Text read in the page loses its byte order mark, and offsets count from after it.
+      const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      for (const hit of findIn(text, needle, maxHits - hits.length)) hits.push({ path: relative.split(path.sep), ...hit });
+    }
+    if (searches.get(root) === mine) searches.delete(root);
+    return hits;
+  }
+
+  // Folders and text files of a run folder, for the code view's TypeScript (typescript/projects.ts in the page):
+  // `list` gives folders' entries, `deep` the same for every folder below them too (except .git and node_modules),
+  // `read` text files. Paths are segments inside the folder and come back joined with "/"; what isn't there is null.
+  async function load(workspaceId, channelId, request) {
+    const root = rootOf(workspaceId, channelId);
+    const at = (segments) => {
+      if (!Array.isArray(segments) || segments.some((part) => typeof part !== "string" || !part || part === "." || part === ".." || /[\\/\0]/.test(part))) return null;
+      const file = path.join(root, ...segments);
+      return !segments.length || isInside(root, file) ? file : null;
+    };
+    const lists = {};
+    const files = {};
+    let budget = maxListed;
+    const entriesOf = async (dir) => {
+      const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null);
+      if (!entries) return null;
+      budget -= entries.length;
+      return Promise.all(entries.map(async (entry) => ({
+        name: entry.name,
+        dir: entry.isDirectory() || (entry.isSymbolicLink() && !!(await fs.stat(path.join(dir, entry.name)).catch(() => null))?.isDirectory()),
+      })));
+    };
+    for (const segments of request?.list ?? []) {
+      const dir = at(segments);
+      lists[segments.join("/")] = dir ? await entriesOf(dir) : null;
+    }
+    for (const segments of request?.deep ?? []) {
+      const walk = async (parts) => {
+        const entries = budget > 0 ? await entriesOf(path.join(root, ...parts)) : null;
+        lists[parts.join("/")] = entries;
+        for (const entry of entries ?? []) if (entry.dir && !skippedFolders.has(entry.name)) await walk([...parts, entry.name]);
+      };
+      if (at(segments)) await walk(segments);
+      else lists[segments.join("/")] = null;
+    }
+    for (const segments of request?.read ?? []) {
+      const file = at(segments);
+      const stats = file ? await fs.stat(file).catch(() => null) : null;
+      const bytes = stats?.isFile() && stats.size <= readLimit ? await fs.readFile(file).catch(() => null) : null;
+      files[segments.join("/")] = bytes && !bytes.subarray(0, 8192).includes(0) ? bytes.toString("utf8").replace(/^\uFEFF/, "") : null;
+    }
+    return { lists, files };
+  }
+
+  // Run folder watches, one per page and channel; a page's watches end with it.
+  const watches = new Map();
+  let nextWatch = 1;
+  function watchRun(sender, workspaceId, channelId) {
+    const id = nextWatch++;
+    const watcher = watchFolder(rootOf(workspaceId, channelId), (changes) => {
+      if (!sender.isDestroyed()) sender.send("code:changed", id, changes);
+    });
+    watches.set(id, watcher);
+    sender.once("destroyed", () => unwatchRun(id));
+    return id;
+  }
+  function unwatchRun(id) {
+    watches.get(id)?.close();
+    watches.delete(id);
+  }
+
   // Language servers: one process per start, messages framed as LSP over stdio and passed through as JSON text.
   const servers = new Map();
   let nextId = 1;
@@ -336,6 +436,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   const backlogLimit = 256 * 1024;
   const watchedPages = new WeakSet();
 
+  // A shell its user left (`exit`, Ctrl+D) closes its terminal, whatever the exit code: `exit` passes on the last
+  // command's. One that fails before anyone used it stays, to show why, and so does one that something killed.
+  const shellLeft = (t, { exitCode, signal }) => t.options.command === null && !signal && (exitCode === 0 || t.used);
+  // Leaving a shell takes Enter or Ctrl+D. What a terminal answers a program by itself (its size, its colors) has neither.
+  const usesShell = (data) => ["\r", "\n", "\x04"].some((key) => data.includes(key));
+
   function defaultShell() {
     if (windows) return findCommand("pwsh") ?? findCommand("powershell") ?? process.env.COMSPEC ?? "cmd.exe";
     return process.env.SHELL || (existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh");
@@ -398,11 +504,14 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       sendTo(t.owner, "term:data", id, data);
       checkProgram(id, t, proc);
     });
-    proc.onExit(({ exitCode }) => {
+    proc.onExit((end) => {
       if (t.process !== proc) return;
       t.process = null;
-      t.exitCode = exitCode;
-      sendTo(t.owner, "term:exit", id, exitCode);
+      t.exitCode = end.exitCode;
+      const closes = shellLeft(t, end);
+      sendTo(t.owner, "term:exit", id, end.exitCode, closes);
+      // The panel a popped-out terminal came from still has its tab.
+      if (closes && t.origin !== t.owner) sendTo(t.origin, "term:exit", id, end.exitCode, closes);
     });
   }
 
@@ -459,7 +568,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, coderId }) {
     const id = nextId++;
     terminals.set(id, {
-      owner: sender, origin: sender, process: null, exitCode: null, backlog: "", token: randomBytes(18).toString("base64url"),
+      owner: sender, origin: sender, process: null, exitCode: null, used: false, backlog: "", token: randomBytes(18).toString("base64url"),
       coderId: Number.isFinite(coderId) ? coderId : undefined,
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
       options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder },
@@ -513,7 +622,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   return {
-    sync,
+    sync, search, load, watchRun, unwatchRun,
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
     installServer: (serverId) => installer.install(serverId),
@@ -554,7 +663,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       for (const [id, t] of terminals) if (token && t.token === token) return { id, workspaceId: t.options.workspaceId, coderId: t.coderId };
       return null;
     },
-    writeTerminal: (id, data) => terminals.get(id)?.process?.write(String(data)),
+    writeTerminal(id, data) {
+      const t = terminals.get(id);
+      if (!t?.process) return;
+      t.used ||= usesShell(String(data));
+      t.process.write(String(data));
+    },
     resizeTerminal(id, cols, rows) {
       const t = terminals.get(id);
       if (!t) return;

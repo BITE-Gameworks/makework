@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from "vitest";
+import { semanticLegendOf } from "../../../../src/plugins/builtin/code/lsp";
+
+describe("language server capabilities", () => {
+  it("reads the semantic token legend of servers that send a whole file's tokens", () => {
+    const legend = { tokenTypes: ["class", "function"], tokenModifiers: ["readonly"] };
+    expect(semanticLegendOf({ semanticTokensProvider: { legend, full: true } })).toEqual(legend);
+    expect(semanticLegendOf({ semanticTokensProvider: { legend: { tokenTypes: ["class"] }, full: { delta: true } } }))
+      .toEqual({ tokenTypes: ["class"], tokenModifiers: [] });
+    expect(semanticLegendOf({ semanticTokensProvider: { legend, range: true } })).toBeNull();
+    expect(semanticLegendOf({})).toBeNull();
+    expect(semanticLegendOf(undefined)).toBeNull();
+  });
+});
+
+// A desktop bridge with one fake server: what the page sends is kept, and `say` delivers what the server sends.
+const sent: any[] = [];
+let deliver: ((id: number, event: { text?: string; exit?: number | null; errors?: string }) => void) | undefined;
+const stopped: number[] = [];
+vi.mock("../../../../src/core/desktop", () => ({
+  desktop: {
+    code: {
+      startServer: async () => ({ ok: true, id: 7, command: "/usr/bin/fake-server" }),
+      sendServer: (_id: number, text: string) => {
+        const message = JSON.parse(text);
+        sent.push(message);
+        if (message.method === "initialize") queueMicrotask(() => say({ id: message.id, result: { capabilities: { completionProvider: { triggerCharacters: ["."] } } } }));
+        if (message.method === "shutdown") queueMicrotask(() => say({ id: message.id, result: null }));
+      },
+      stopServer: (id: number) => stopped.push(id),
+      onServer: (handler: typeof deliver) => {
+        deliver = handler;
+        return () => {};
+      },
+    },
+  },
+}));
+const say = (message: object) => deliver?.(7, { text: JSON.stringify({ jsonrpc: "2.0", ...message }) });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function start(extra: Partial<Parameters<typeof import("../../../../src/plugins/builtin/code/lsp").startLsp>[0]> = {}) {
+  const { startLsp } = await import("../../../../src/plugins/builtin/code/lsp");
+  sent.length = 0;
+  const session = await startLsp({
+    serverId: "python", workspaceId: "w", channelId: 1, folder: "/runs/w/1", onDiagnostics: () => {}, onExit: () => {}, ...extra,
+  });
+  if ("missing" in session) throw new Error("no server");
+  return session;
+}
+
+describe("the language server client", () => {
+  it("answers workspace/configuration with the settings it was given, null for the rest", async () => {
+    await start({ settings: (section) => (section === "python" ? { pythonPath: "/runs/w/1/.venv/bin/python" } : null) });
+    say({ id: 40, method: "workspace/configuration", params: { items: [{ section: "python" }, { section: "python.analysis" }] } });
+    await settle();
+    expect(sent.find((message) => message.id === 40)?.result).toEqual([{ pythonPath: "/runs/w/1/.venv/bin/python" }, null]);
+  });
+
+  it("passes run folder changes on for the files a server registered to watch", async () => {
+    const session = await start();
+    expect(sent[0].params.capabilities.workspace.didChangeWatchedFiles).toEqual({ dynamicRegistration: true, relativePatternSupport: true });
+    say({
+      id: 41, method: "client/registerCapability", params: {
+        registrations: [{
+          id: "watch", method: "workspace/didChangeWatchedFiles",
+          registerOptions: { watchers: [{ globPattern: "**/*.py" }, { globPattern: { baseUri: "file:///runs/w/1", pattern: "pyproject.toml" }, kind: 1 }] },
+        }],
+      },
+    });
+    await settle();
+    expect(sent.find((message) => message.id === 41)).toEqual({ jsonrpc: "2.0", id: 41, result: null });
+    session.filesChanged([
+      { path: ["app", "main.py"], type: "changed" }, { path: ["pyproject.toml"], type: "changed" },
+      { path: ["pyproject.toml"], type: "created" }, { path: ["README.md"], type: "created" },
+    ]);
+    expect(sent.at(-1)).toEqual({
+      jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles",
+      params: { changes: [{ uri: "file:///runs/w/1/app/main.py", type: 2 }, { uri: "file:///runs/w/1/pyproject.toml", type: 1 }] },
+    });
+    say({ id: 42, method: "client/unregisterCapability", params: { unregisterations: [{ id: "watch", method: "workspace/didChangeWatchedFiles" }] } });
+    await settle();
+    const count = sent.length;
+    session.filesChanged([{ path: ["app", "main.py"], type: "changed" }]);
+    expect(sent.length).toBe(count);
+  });
+
+  it("reports what the server is busy with until it ends", async () => {
+    const shown: unknown[] = [];
+    await start({ onProgress: (progress) => shown.push(progress) });
+    say({ method: "$/progress", params: { token: "index", value: { kind: "begin", title: "Indexing", percentage: 0 } } });
+    say({ method: "$/progress", params: { token: "index", value: { kind: "report", message: "3/10 crates", percentage: 30 } } });
+    say({ method: "$/progress", params: { token: "index", value: { kind: "end" } } });
+    expect(shown).toEqual([
+      { title: "Indexing", message: undefined, percentage: 0 }, { title: "Indexing", message: "3/10 crates", percentage: 30 }, null,
+    ]);
+  });
+
+  it("says a server stopped only when nobody stopped it", async () => {
+    const exits: string[] = [];
+    const session = await start({ onExit: (message) => exits.push(message) });
+    session.stop();
+    await settle();
+    expect(stopped).toContain(7);
+    deliver?.(7, { exit: 0, errors: "" });
+    expect(exits).toEqual([]);
+    await start({ onExit: (message) => exits.push(message) });
+    deliver?.(7, { exit: 1, errors: "thread 'main' panicked" });
+    expect(exits).toEqual(["The language server stopped: thread 'main' panicked"]);
+  });
+});

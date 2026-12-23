@@ -345,6 +345,18 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   code: {
     sync: (workspaceId, channelId, entries) => ipcRenderer.invoke("code:sync", workspaceId, channelId, entries),
+    folder: (workspaceId, channelId) => ipcRenderer.invoke("code:folder", workspaceId, channelId),
+    search: (workspaceId, channelId, query) => ipcRenderer.invoke("code:search", workspaceId, channelId, query),
+    load: (workspaceId, channelId, request) => ipcRenderer.invoke("code:load", workspaceId, channelId, request),
+    watch: async (workspaceId, channelId, handler) => {
+      const id = await ipcRenderer.invoke("code:watch", workspaceId, channelId);
+      const listener = (_event, watchId, changes) => watchId === id && handler(changes);
+      ipcRenderer.on("code:changed", listener);
+      return () => {
+        ipcRenderer.off("code:changed", listener);
+        ipcRenderer.send("code:unwatch", id);
+      };
+    },
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
     startServer: (serverId, workspaceId, channelId, override) => ipcRenderer.invoke("lsp:start", serverId, workspaceId, channelId, override),
     installServer: (serverId) => ipcRenderer.invoke("lsp:install", serverId),
@@ -381,7 +393,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     returnTerminal: (id) => ipcRenderer.send("term:return", id),
     onTerminal: (handler) => {
       const data = (_event, id, text) => handler(id, { data: text });
-      const exit = (_event, id, code) => handler(id, { exit: code });
+      const exit = (_event, id, code, closes) => handler(id, { exit: code, closes });
       const returned = (_event, id, state) => handler(id, { returned: state });
       const program = (_event, id, name) => handler(id, { program: name });
       ipcRenderer.on("term:program", program);

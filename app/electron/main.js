@@ -1749,6 +1749,11 @@ const codeTools = createCodeTools({
   terminalEnv: (workspaceId) => connector.terminalEnv(workspaceId),
 });
 ipcMain.handle("code:sync", (_event, workspaceId, channelId, entries) => codeTools.sync(workspaceId, channelId, entries));
+ipcMain.handle("code:folder", (_event, workspaceId, channelId) => codeTools.folder(workspaceId, channelId));
+ipcMain.handle("code:search", (_event, workspaceId, channelId, query) => codeTools.search(workspaceId, channelId, query));
+ipcMain.handle("code:load", (_event, workspaceId, channelId, request) => codeTools.load(workspaceId, channelId, request));
+ipcMain.handle("code:watch", (event, workspaceId, channelId) => codeTools.watchRun(event.sender, workspaceId, channelId));
+ipcMain.on("code:unwatch", (_event, id) => codeTools.unwatchRun(id));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
   const folder = codeTools.folder(workspaceId, channelId);
   await fs.mkdir(folder, { recursive: true });

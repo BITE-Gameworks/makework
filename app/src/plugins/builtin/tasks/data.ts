@@ -493,8 +493,29 @@ export async function moveTask(api: PluginClient, id: number, columnId: number, 
   return { archived: await archiveExtra(api, columnId) };
 }
 
-export async function removeTask(api: PluginClient, id: number): Promise<void> {
-  await api.update(tables.tasks, { deleted: true }, { id: Number((await one(api, tables.tasks, id, "task")).id) });
+// How long nodes keep the images of a deleted task, so it can be restored with them.
+const keepImagesMs = 30 * 24 * 60 * 60 * 1000;
+// `content_until` (p2p/contentHold.ts) came with version 3 of the plugin: a workspace that still has an older one can't
+// say how long images stay, and its nodes keep none of a deleted task's.
+const canHoldImages = (row: Raw) => Object.hasOwn(row, "content_until");
+
+// A time that has passed on every device, whatever its clock says.
+const longAgo = new Date(0).toISOString();
+
+// Its images stay for `keepImagesMs`, or go now: from the nodes and every member's device.
+export async function removeTask(api: PluginClient, id: number, withImages = false): Promise<void> {
+  const row = await one(api, tables.tasks, id, "task");
+  const until = withImages ? longAgo : new Date(Date.now() + keepImagesMs).toISOString();
+  await api.update(tables.tasks, { deleted: true, ...(canHoldImages(row) && { content_until: until }) }, { id: Number(row.id) });
+}
+
+// How many images its text and comments show, 0 where they can't be deleted with it (see `canHoldImages`).
+export async function countImages(api: PluginClient, id: number): Promise<number> {
+  const row = await one(api, tables.tasks, id, "task");
+  if (!canHoldImages(row)) return 0;
+  const comments = (await api.read(tables.comments, { task_id: id })).filter(live);
+  const texts = [row.notes, row.steps, ...comments.map((c) => c.body)];
+  return new Set(texts.flatMap((text) => String(text ?? "").match(/mwc:[a-f0-9]{64}/g) ?? [])).size;
 }
 
 export async function addColumn(api: PluginClient, channelId: number, name: string): Promise<{ id: number }> {
@@ -658,7 +679,7 @@ export async function restoreTask(api: PluginClient, id: number): Promise<void> 
   const row = await one(api, tables.tasks, id, "task");
   if (live(row)) return;
   const changes = new Changes();
-  changes.update(tables.tasks, { deleted: false }, { id });
+  changes.update(tables.tasks, { deleted: false, ...(canHoldImages(row) && { content_until: null }) }, { id });
   if (!isIssue(row) && !row.archived_at) await backOnBoard(api, changes, row);
   await changes.send(api);
 }

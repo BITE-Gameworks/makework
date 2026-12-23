@@ -1,6 +1,6 @@
 // A terminal window: one code channel terminal popped out of its panel (desktop). It opens no workspace and needs no
 // sign-in; it takes the running terminal over from the main process and shows it until it is moved back or the window
-// is closed, which both return it to its panel (electron/codeTools.js).
+// is closed, which both return it to its panel (electron/codeTools.js), or until its shell is left, which ends both.
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { desktop, desktopError, type TerminalState } from "../../../core/desktop";
@@ -52,6 +52,8 @@ export default function TerminalWindow(props: { id: number }) {
       screen.term.write(event.data);
       collect?.(event.data);
     }
+    // Closes this window. The page it came from does the same for its tab, unless it is gone.
+    if (event.closes) return code.closeTerminal(props.id);
     if (event.exit !== undefined) {
       screen.term.write(exitLine(event.exit));
       setState((s) => s && { ...s, running: false, exitCode: event.exit! });

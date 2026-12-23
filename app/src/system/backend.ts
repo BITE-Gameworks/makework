@@ -138,6 +138,11 @@ export class MockBackend {
     return loaded.data;
   }
 
+  // Every loaded plugin's tables.
+  manifests(): MockManifest[] {
+    return [...this.plugins.values()].map((plugin) => plugin.manifest);
+  }
+
   // Whether a plugin is loaded (declared plugins load, and unload, as the workspace's rows change).
   has(name: string): boolean {
     return this.plugins.has(name);

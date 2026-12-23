@@ -1,0 +1,9 @@
+{
+  "name": "code-compare-probe",
+  "displayName": "MakeWork code comparison probe",
+  "description": "Asks VS Code's language features what scripts/code-compare asks MakeWork's code view.",
+  "publisher": "makework",
+  "version": "0.0.1",
+  "private": true,
+  "engines": { "vscode": "^1.90.0" }
+}

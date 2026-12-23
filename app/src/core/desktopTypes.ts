@@ -412,6 +412,18 @@ export interface DesktopBridge {
   // language servers and terminals run. `path` segments start at the channel's root.
   code?: {
     sync(workspaceId: string, channelId: number, entries: { path: string[]; text?: string; hash?: string }[]): Promise<{ folder: string; missing: number }>;
+    // Where the run folder is, without writing it.
+    folder(workspaceId: string, channelId: number): Promise<string>;
+    // Find in files over the run folder as last synced; null when a newer search of the same folder ended it.
+    search(workspaceId: string, channelId: number, query: string): Promise<{ path: string[]; offset: number; length: number; line: number; before: string; match: string; after: string }[] | null>;
+    // Folders and text files of the run folder for the code view's TypeScript: paths are segments inside it, and
+    // come back joined with "/" (the folder itself as ""); null where nothing is. `deep` lists the folders below too,
+    // except .git and node_modules.
+    load(workspaceId: string, channelId: number, request: { list: string[][]; deep: string[][]; read: string[][] }): Promise<{
+      lists: Record<string, { name: string; dir: boolean }[] | null>; files: Record<string, string | null>;
+    }>;
+    // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
+    watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
     startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string } | { ok: false; missing: string[]; install: string | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
@@ -455,7 +467,8 @@ export interface DesktopBridge {
     returnTerminal(id: number): void;
     // `returned`: a popped-out terminal came back to this page.
     // `program`: the program now in the foreground, null when unknown.
-    onTerminal(handler: (id: number, event: { data?: string; exit?: number; returned?: TerminalState; program?: string | null }) => void): () => void;
+    // `closes`: with `exit`, whether the terminal closes with its program (a shell its user left) or stays to be read.
+    onTerminal(handler: (id: number, event: { data?: string; exit?: number; closes?: boolean; returned?: TerminalState; program?: string | null }) => void): () => void;
   };
   // The workspace connector (electron/connector.js): a local MCP server for coding agents run in a workspace's
   // readable folder, served by this page's coding agent bot (agents/connector.ts).

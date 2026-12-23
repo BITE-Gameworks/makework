@@ -74,6 +74,10 @@ export default {
   change them. `data.type` selects the channel type and API plugin name for these tables; by default it is the first
   contributed channel type.
 
+  Files and images a row points at (`mwc:` references) are let go once its `deleted` column is true. Add a
+  `content_until` column of type `time` to keep them on nodes until then, so the row can be restored whole; a time
+  already passed removes them from nodes and members' devices at once.
+
   Besides `read`, `insert`, `update` and `delete`, declared tables take `batch`: a JSON list of changes made as one
   commit (all or none), where `{ "$id": n }` in a value is the id the n-th change inserted. Apps from before it don't
   have it and answer `no_handler`; make the changes one at a time there.

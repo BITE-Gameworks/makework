@@ -60,6 +60,15 @@ describe("parseTheme", () => {
     expect(problems({ colors: { severityLow: "url(x)" } })).toHaveLength(1);
   });
 
+  it("gives code VS Code's colors for the theme's scheme, unless the theme sets its own", () => {
+    const dark = themeVariables(base);
+    const light = themeVariables(parseTheme({ id: "t", name: "T", scheme: "light" }, base));
+    expect(dark["--mw-syntax-function"]).toBe("#dcdcaa");
+    expect(light["--mw-syntax-function"]).toBe("#795e26");
+    expect(themeVariables(parseTheme({ id: "t", name: "T", colors: { syntaxType: "#00ff00" } }, base))["--mw-syntax-type"]).toBe("#00ff00");
+    expect(problems({ colors: { syntaxComment: "green-ish" } })).toHaveLength(1);
+  });
+
   it("gives every view the theme's margin to snap to", () => {
     expect(base.layout.margin).toBe(12);
     expect(themeVariables(parseTheme({ id: "t", name: "T", layout: { margin: 24 } }, base))["--mw-margin"]).toBe("24px");

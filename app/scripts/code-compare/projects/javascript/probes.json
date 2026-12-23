@@ -1,0 +1,19 @@
+{
+  "name": "JavaScript",
+  "setup": [{ "copy": "installed", "to": "node_modules" }],
+  "files": [
+    {
+      "path": "src/main.js",
+      "errors": [
+        { "find": "\"./gone.js\"", "about": "unresolved import" },
+        { "find": "const wrong", "about": "type error (checkJs)" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "greet(\"ada\")", "expect": ["src/util.js"], "about": "relative import" },
+        { "kind": "definition", "find": "add(1, 2)", "expect": ["node_modules/fake-lib/lib/index.d.ts"], "about": "package exports" },
+        { "kind": "hover", "find": "greet(\"ada\")", "about": "JSDoc types", "ready": true },
+        { "kind": "completion", "find": "console.log(greet", "at": 8, "expect": ["log", "error"], "about": "library members" }
+      ]
+    }
+  ]
+}

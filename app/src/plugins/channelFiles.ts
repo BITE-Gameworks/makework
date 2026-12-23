@@ -1,20 +1,16 @@
-import { contentUrl, ensureContent, refHash, setSynced, storedBlob } from "../core/content";
+import { askForContent, contentUrl, ensureContent, refHash, setSynced, storedBlob } from "../core/content";
 import { fileFromUrl, openFile, prepareUpload, uploadAndPost } from "../core/files";
 import type { ChannelFiles } from "./types";
 
 // Files kept in a channel's content: uploads go there, and shown or opened files are fetched from the workspace.
 export function channelFiles(workspaceId: string, channelId: number): ChannelFiles {
-  const asked = new Set<string>();
   return {
     upload: (file, post) => uploadAndPost(`${workspaceId}:${channelId}`, file, (upload) =>
       post({ url: upload.url, name: file.name, mime: file.type, size: file.size, thumb: upload.thumb, width: upload.width, height: upload.height })),
     src: (url) => {
       const shown = contentUrl(url);
       const hash = refHash(url);
-      if (!shown && hash && !asked.has(hash)) {
-        asked.add(hash);
-        void ensureContent(workspaceId, hash).finally(() => asked.delete(hash));
-      }
+      if (!shown && hash) void askForContent(workspaceId, hash);
       return shown;
     },
     open: (file) => {

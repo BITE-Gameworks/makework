@@ -21,6 +21,7 @@ import {
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
 import { animateLayoutJumps } from "../ui/layoutJumps";
+import { newConsole } from "./consoles";
 import { loadingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
@@ -154,7 +155,8 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
               open={pageOpen(props.workspace.id, "console") && !overlay()} onToggle={() => {
                 if (!overlay() || !pageOpen(props.workspace.id, "console")) togglePage(props.workspace.id, "console");
                 closeOverlays();
-              }} />
+              }}
+              onContextMenu={(e) => openContextMenu(e, [{ label: "New console", icon: "terminal", action: () => void newConsole(props.workspace.id) }])} />
           </Show>
         </div>
       </header>

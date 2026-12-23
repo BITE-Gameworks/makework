@@ -166,8 +166,10 @@ export function taskActions(
     unarchive(task: Task) {
       return simple(`Restore ${quote(task.title)}`, "undo", () => unarchiveTask(api, task.id, true), () => archiveTask(api, task.id));
     },
-    remove(task: Task) {
-      return simple(`Delete ${quote(task.title)}`, "delete", () => removeTask(api, task.id), () => restoreTask(api, task.id));
+    // `withImages`: its images are deleted for everyone too, and undo doesn't bring those back.
+    remove(task: Task, withImages: boolean) {
+      const id = task.id;
+      return simple(`Delete ${quote(task.title)}`, "delete", () => removeTask(api, id, withImages), () => restoreTask(api, id));
     },
     edit(task: Task, next: Pick<Task, "title" | "notes">) {
       next = { title: next.title, notes: next.notes };

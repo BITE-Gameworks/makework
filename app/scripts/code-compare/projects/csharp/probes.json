@@ -1,0 +1,22 @@
+{
+  "name": "C#",
+  "needs": ["dotnet"],
+  "setup": [{ "run": ["dotnet", "restore", "App.sln"] }],
+  "files": [
+    {
+      "path": "App/Program.cs",
+      "errors": [
+        { "find": "NotHere", "about": "unresolved namespace" },
+        { "find": "\"no\"", "about": "type error" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "Greet(\"ada\")", "expect": ["App/Util.cs"], "about": "same project" },
+        { "kind": "definition", "find": "Area(square)", "expect": ["Lib/Shapes.cs"], "about": "project reference" },
+        { "kind": "definition", "find": "Square(4)", "expect": ["Lib/Shapes.cs"], "about": "record" },
+        { "kind": "hover", "find": "Counter(1)", "about": "class" },
+        { "kind": "hover", "find": "Length", "about": "framework member" },
+        { "kind": "completion", "find": "counter.Increment", "at": 8, "expect": ["Increment", "Value"], "about": "members" }
+      ]
+    }
+  ]
+}

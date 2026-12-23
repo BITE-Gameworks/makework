@@ -138,11 +138,12 @@
   font-weight: 600;
 }
 
-.tok-keyword { color: var(--mw-accent); }
-.tok-function { color: var(--mw-link); }
-.tok-string { color: var(--mw-success); }
-.tok-number { color: var(--mw-warning); }
-.tok-comment { color: var(--mw-text-disabled); font-style: italic; }
+/* The theme's code colors, as the code editor uses them. */
+.tok-keyword { color: var(--mw-syntax-keyword); }
+.tok-function { color: var(--mw-syntax-function); }
+.tok-string { color: var(--mw-syntax-string); }
+.tok-number { color: var(--mw-syntax-number); }
+.tok-comment { color: var(--mw-syntax-comment); }
 
 .md-emoji {
   font-family: var(--mw-font-emoji);

@@ -618,6 +618,11 @@
   border-color: var(--mw-warning);
 }
 
+.task-delete-images {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+}
+
 .tasks-archive-button {
   display: flex;
   flex: none;

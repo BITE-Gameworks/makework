@@ -9,7 +9,6 @@ import { relativeTime } from "../../../core/time";
 import { decodeEmoji, emojiFor } from "../../../markdown/emoji";
 import { Icon } from "../../../theme/icons";
 import Avatar from "../../../ui/Avatar";
-import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Collapse from "../../../ui/Collapse";
 import ColorSwatches from "../../../ui/ColorSwatches";
 import { closeContextMenu } from "../../../ui/contextMenu";
@@ -25,6 +24,7 @@ import {
 import { Activity } from "./Activity";
 import { ConnectionButton, MentionPicker, boardConnection, mentionMarkdown, type Connection } from "./Connection";
 import AddForm, { type AddKind } from "./AddForm";
+import DeletePrompt from "./DeletePrompt";
 import { AssigneesProperty, DependenciesProperty, TagsProperty } from "./Properties";
 import IssueList, { severityColor } from "./IssueList";
 import { TagChip } from "../../../ui/TagChip";
@@ -88,6 +88,8 @@ export default function TasksView(props: { context: ChannelContext }) {
   const connection = boardConnection(ctx, run);
   // The task a mention picked from its menu is added to, as a comment.
   const [mentioning, setMentioning] = createSignal<number | null>(null);
+  // The task whose menu asked to delete it.
+  const [deleting, setDeleting] = createSignal<Task | null>(null);
 
   // Positive ids must be on the task, negative ids (an excluded tag) must not be.
   const [query, setQuery] = createSignal("");
@@ -320,7 +322,7 @@ export default function TasksView(props: { context: ChannelContext }) {
       ],
     },
     "separator",
-    { label: "Delete", icon: "delete", danger: true, action: () => void actions.remove(task) },
+    { label: "Delete", icon: "delete", danger: true, action: () => setDeleting(task) },
   ];
 
   const [collapsed, setCollapsed] = createSignal(loadCollapsed(ctx.workspace.id, ctx.channel.id));
@@ -395,6 +397,13 @@ export default function TasksView(props: { context: ChannelContext }) {
         onPick={(hit) => {
           const id = mentioning();
           if (id !== null) void run(() => addComment(ctx.api, id, mentionMarkdown(hit)));
+        }} />
+      <DeletePrompt context={ctx} task={deleting()} open={deleting() !== null} onCancel={() => setDeleting(null)}
+        anchor={root.querySelector<HTMLElement>(`.task-card[data-id="${deleting()?.id}"]`) ?? undefined}
+        onDelete={(withImages) => {
+          const task = deleting();
+          setDeleting(null);
+          if (task) void actions.remove(task, withImages);
         }} />
       <Show when={board.loaded} fallback={<Skeleton kind="board" header={false} />}>
         <Show when={mode() === "tasks"} fallback={
@@ -515,11 +524,12 @@ export default function TasksView(props: { context: ChannelContext }) {
   );
 }
 
-// Archived tasks, searchable, 50 more at a time; each can go back onto the board.
+// Archived tasks, searchable, 50 more at a time; each can go back onto the board or be deleted.
 function ArchivePanel(props: { context: ChannelContext; actions: TaskActions; kind: "task" | "issue"; search: string }) {
   const [query, setQuery] = createSignal(props.search);
   const [pages, setPages] = createSignal(1);
   const archive = createArchive(props.context.api, props.context.channel.id, props.kind, query, pages);
+  const [deleting, setDeleting] = createSignal<number | null>(null);
   let timer = 0;
   onCleanup(() => clearTimeout(timer));
   return (
@@ -544,6 +554,15 @@ function ArchivePanel(props: { context: ChannelContext; actions: TaskActions; ki
                 </span>
                 <Show when={props.context.can("edit_content")}>
                   <button class="mw-button mw-box" onClick={() => void props.actions.unarchive(task)}>Restore</button>
+                  <div>
+                    <button class="icon-button" title="Delete" aria-label={`Delete ${task.title}`} aria-expanded={deleting() === task.id}
+                      onClick={() => setDeleting(deleting() === task.id ? null : task.id)}><Icon name="delete" /></button>
+                    <DeletePrompt context={props.context} task={task} open={deleting() === task.id} onCancel={() => setDeleting(null)}
+                      onDelete={(withImages) => {
+                        setDeleting(null);
+                        void props.actions.remove(task, withImages);
+                      }} />
+                  </div>
                 </Show>
               </li>
             )}
@@ -859,8 +878,8 @@ function TaskEditor(props: {
               aria-expanded={confirming()} onClick={() => setConfirming(!confirming())}>
               <Icon name="delete" /> Delete {task().kind}
             </button>
-            <ConfirmPrompt open={confirming()} question={`Are you sure you want to delete "${task().title}"?`}
-              confirmLabel="Delete" onConfirm={() => void props.actions.remove(task())} onCancel={() => setConfirming(false)} />
+            <DeletePrompt context={ctx} task={task()} open={confirming()} onCancel={() => setConfirming(false)}
+              onDelete={(withImages) => void props.actions.remove(task(), withImages)} />
           </div>
         </div>
       )}

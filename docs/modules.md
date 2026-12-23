@@ -29,7 +29,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   - membership: `workspaces.ts` (create, join, leave), `invite.ts` (codes and per-invite rooms), `pair.ts` (adding a
     node from its code);
   - content: `content.ts` and `stream.ts` (file content between members), `deliveries.ts` (new uploads until a node has
-    them), `placement.ts` and `pieces.ts` (which node keeps what), `diskView.ts` and `folderSync.ts` (the readable
+    them), `contentHold.ts` (how long a deleted row's content stays), `placement.ts` and `pieces.ts` (which node keeps what), `diskView.ts` and `folderSync.ts` (the readable
     folder on disk);
   - nodes and calls: `nodes.ts`, `nodeGroups.ts`, `voice.ts` (mesh calls), `sfu.ts` and `sfuProtocol.ts` (calls through
     a node).
@@ -67,8 +67,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 
 - `app/electron/` the desktop main process: `main.js`, `preload.cjs`, `mirror.js` (readable folders), `gitOps.js`,
   `sharedBrowser.js`, `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
-  servers, terminals), `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js`
-  (`desktop.md`).
+  servers, terminals, find in files), `folderWatch.js` (changes made to a run folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
+  `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).
 - `app/scripts/` build, lint, packaging and playtest scripts.
 - `app/vendor/` patched copies of dependencies; read each README before upgrading the package it replaces

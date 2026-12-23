@@ -63,13 +63,14 @@ export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode
       const outputs = [];
       const exits = [];
       let exitCode = null;
+      let exitSignal = null;
       let drained = false;
       let ended = false;
       const end = () => {
         if (ended || exitCode === null || !drained) return;
         ended = true;
         socket.destroy();
-        exits.forEach((listener) => listener({ exitCode }));
+        exits.forEach((listener) => listener({ exitCode, signal: exitSignal }));
       };
       socket.on("data", (data) => outputs.forEach((listener) => listener(data)));
       // Reading fails with EIO once the program's side of the terminal is closed: its output is all read.
@@ -78,16 +79,17 @@ export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode
         drained = true;
         end();
       });
-      const finish = (code) => {
+      const finish = (code, signal = null) => {
         if (exitCode !== null) return;
         exitCode = code;
+        exitSignal = signal;
         setTimeout(() => {
           drained = true;
           end();
         }, drainMs);
         end();
       };
-      child.on("exit", (code) => finish(code ?? 1));
+      child.on("exit", (code, signal) => finish(code ?? 1, signal));
       child.on("error", (error) => {
         outputs.forEach((listener) => listener(`${error.message}\r\n`));
         finish(1);

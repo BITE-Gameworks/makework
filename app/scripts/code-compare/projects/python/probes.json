@@ -1,0 +1,22 @@
+{
+  "name": "Python",
+  "needs": ["python3"],
+  "setup": [{ "venv": ".venv", "packages": "installed" }],
+  "files": [
+    {
+      "path": "app/main.py",
+      "errors": [
+        { "find": "not_here", "about": "unresolved import" },
+        { "find": "greet(1, 2)", "about": "wrong arguments" }
+      ],
+      "probes": [
+        { "kind": "definition", "find": "greet(\"ada\")", "expect": ["app/util.py"], "about": "package module" },
+        { "kind": "definition", "find": "Shape(4)", "expect": ["app/models/shape.py"], "about": "nested package" },
+        { "kind": "definition", "find": "add(1, 2)", "expect": [".venv/lib/python3.x/site-packages/fakepkg/__init__.py"], "about": "virtual environment" },
+        { "kind": "hover", "find": "Counter(1)", "about": "imported class" },
+        { "kind": "hover", "find": "add(1, 2)", "about": "installed package" },
+        { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
+      ]
+    }
+  ]
+}

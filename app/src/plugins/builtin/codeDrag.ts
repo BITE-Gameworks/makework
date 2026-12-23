@@ -30,8 +30,8 @@ export async function dropCodeFile(
   source: CodePayload, target: { workspaceId: string; channelId: number; type: string; parentId: number | null }, move: boolean,
 ): Promise<number> {
   const from = workspaceApi(source.workspaceId).plugin("code");
-  const { rows } = await from.call<{ rows: { id: number; name: string; hash: string | null; size: number; kind: string }[] }>("list-files", { channel_id: source.channelId });
-  const file = rows.find((row) => row.id === source.id);
+  const { rows } = await from.call<{ rows: { id: number; name: string; hash: string | null; size: number; kind: string; deleted: boolean | null }[] }>("get-files", { channel_id: source.channelId, ids: JSON.stringify([source.id]) });
+  const file = rows.find((row) => row.id === source.id && row.deleted !== true);
   if (file?.kind !== "file") throw new Error("That file is gone.");
   // Content reaches another workspace's store by copying it in; inside one workspace the reference is shared.
   let url = file.hash;

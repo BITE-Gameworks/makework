@@ -1,10 +1,13 @@
 // Writes a theme to CSS variables and data attributes on <html>. Styles read only these.
 import { loadedFontFaces } from "./fontFaces";
-import { defaultSeverityColors, type Theme } from "./schema";
+import { defaultSeverityColors, defaultSyntaxColors, type Theme } from "./schema";
 
 const loadedFonts = new Set<string>();
 let applied = false;
 let switchTimer: ReturnType<typeof setTimeout> | undefined;
+
+// The CSS variable a theme color is written to: `syntaxComment` -> `--mw-syntax-comment`.
+export const colorVariable = (key: string) => `--mw-${kebab(key)}`;
 
 export function themeVariables(theme: Theme): Record<string, string> {
   const vars: Record<string, string> = {
@@ -21,7 +24,8 @@ export function themeVariables(theme: Theme): Record<string, string> {
     "--mw-gap": `${theme.layout.gap}px`,
     "--mw-margin": `${theme.layout.margin}px`,
   };
-  for (const [key, value] of Object.entries({ ...defaultSeverityColors[theme.scheme], ...theme.colors })) vars[`--mw-${kebab(key)}`] = value;
+  const colors = { ...defaultSeverityColors[theme.scheme], ...defaultSyntaxColors[theme.scheme], ...theme.colors };
+  for (const [key, value] of Object.entries(colors)) vars[colorVariable(key)] = value;
   return vars;
 }
 

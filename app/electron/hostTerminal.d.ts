@@ -16,7 +16,7 @@ export interface HostTerminalOptions {
 // What codeTools uses of a node-pty terminal.
 export interface HostTerminal {
   onData(listener: (data: string) => void): void;
-  onExit(listener: (event: { exitCode: number }) => void): void;
+  onExit(listener: (event: { exitCode: number; signal: NodeJS.Signals | null }) => void): void;
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(signal?: NodeJS.Signals): void;

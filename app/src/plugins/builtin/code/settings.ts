@@ -24,6 +24,15 @@ const lspOn = (value: (key: string) => unknown) => value("lsp") !== false;
 const suggestsCode = (value: (key: string) => unknown) => aiOn("text") && value("ai") === true;
 
 export const codeSettings: PluginSetting[] = [
+  { type: "heading", key: "features.heading", label: "Language features" },
+  {
+    type: "select", key: "idle", label: "Stop when idle for", default: "10",
+    options: [
+      { value: "5", label: "5 minutes" }, { value: "10", label: "10 minutes" }, { value: "30", label: "30 minutes" },
+      { value: "60", label: "1 hour" }, { value: "never", label: "Never" },
+    ],
+    hint: "A channel's language servers and TypeScript stop after this long without coding in it, also once you have left it, and start again when you come back or type. Each channel can also turn them off from the status bar.",
+  },
   { type: "heading", key: "lsp.heading", label: "Language servers", desktop: true },
   {
     type: "toggle", key: "lsp", label: "Use language servers", default: true, desktop: true,

@@ -1,0 +1,21 @@
+{
+  "name": "C++",
+  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "c++", "args": ["-std=c++17", "-I{root}/include"], "sources": ["src/main.cpp", "src/shapes.cpp", "src/broken.cpp"] }],
+  "files": [
+    {
+      "path": "src/main.cpp",
+      "errors": [{ "find": "shapes::Square wrong", "about": "type error" }],
+      "probes": [
+        { "kind": "definition", "find": "\"shapes.hpp\"", "at": 1, "expect": ["include/shapes.hpp"], "about": "include" },
+        { "kind": "definition", "find": "area(square)", "expect": ["src/shapes.cpp", "include/shapes.hpp"], "about": "function in another file" },
+        { "kind": "definition", "find": "increment()", "expect": ["src/shapes.cpp", "include/shapes.hpp"], "about": "method" },
+        { "kind": "hover", "find": "Counter counter", "about": "class" },
+        { "kind": "completion", "find": "counter.value()", "at": 8, "expect": ["increment", "value"], "about": "members" }
+      ]
+    },
+    {
+      "path": "src/broken.cpp",
+      "errors": [{ "find": "not_here.hpp", "about": "missing include" }]
+    }
+  ]
+}
