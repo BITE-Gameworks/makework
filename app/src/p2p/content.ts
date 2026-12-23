@@ -17,11 +17,13 @@ import { canSeeChannel, findChannel, workspaces } from "../core/workspaces";
 import { linkContext, parseLink } from "../core/links";
 import { contentSize, openWriter, readRange } from "../core/stream";
 import { ghostThresholdBytes } from "../core/ui";
+import type { ServerEvent } from "../api/types";
 import type { MockBackend } from "../system/backend";
 import { parseDeclared, type DeclaredManifest } from "../system/declared";
 import { showNotice } from "../core/notices";
 import { diskLayoutFor, exportProviderFor } from "../plugins/registry";
 import type { JsonRow } from "../system/data";
+import { contentHold, contentRefs, setsContentUntil } from "./contentHold";
 import { diskChannels, diskEntries, type DiskSource } from "./diskView";
 import type { DiskEntry } from "../plugins/types";
 import { FolderSync } from "./folderSync";
@@ -30,6 +32,8 @@ import type { WorkspaceSync } from "./sync";
 import { Deliveries } from "./deliveries";
 import { furthest, transferShare, type SharedSend, type TransferEvent } from "../core/windowTransfers";
 import { nodeLinkOf, nodePeers } from "./nodes";
+import { localPlugins } from "./plugins";
+import { rowParents } from "./policy";
 
 const retryMs = 30_000;
 // How often new uploads still on their way are asked about at the nodes (p2p/nodes.ts `node-holds`).
@@ -160,6 +164,7 @@ export class ContentLink implements ContentSync {
       this.channelsOfContent = null;
       if (event.plugin === "channels" && event.table === "channels_plugins") this.refreshDeclaredPlugins();
       if (event.plugin === "files" && event.table === "files_entries" && event.change === "delete") this.letGo(event.ids);
+      if (event.change === "update") this.letLapsedGo(event);
       if (["files", "chat", "design", "docs", "code", "channels", "members", "emoji"].includes(event.plugin) ||
         this.declaredPlugins.has(event.plugin)) this.schedule();
     }));
@@ -455,7 +460,10 @@ export class ContentLink implements ContentSync {
     if (!this.deliveries.hasAny() || !nodeLinkOf(this.workspaceId)?.onlineNodes().size) return 0;
     const wanted = this.wanted();
     const held = this.readHeld();
-    const pending = new Set(this.deliveries.pending((hash) => wanted.has(hash) && !held.has(hash)));
+    const uploads = this.deliveries.pending((hash) => !held.has(hash));
+    // An image put into something another member made (their task) isn't wanted here, yet it is this device's upload.
+    const elsewhere = this.pointedAt(new Set(uploads.filter((hash) => !wanted.has(hash))));
+    const pending = new Set(uploads.filter((hash) => wanted.has(hash) || elsewhere.has(hash)));
     if (!pending.size) return 0;
     const others = this.uploadedByOthers(pending);
     return [...pending].filter((hash) => !others.has(hash)).length;
@@ -473,6 +481,26 @@ export class ContentLink implements ContentSync {
     for (const a of this.rows("chat", "chat_attachments")) check(a.url, authors.get(Number(a.message_id)));
     for (const node of this.rows("design", "design_nodes")) if (node.deleted !== true) check(node.url, node.author_id);
     for (const file of this.rows("code", "code_files")) if (file.deleted !== true) check(file.hash, file.author_id);
+    return found;
+  }
+
+  // Of `hashes`, those any item that isn't deleted points at, or a deleted one whose content is still held
+  // (contentHold.ts), whoever made it and whether or not this device keeps it.
+  private pointedAt(hashes: Set<string>): Set<string> {
+    const found = new Set<string>();
+    if (!hashes.size) return found;
+    for (const manifest of this.backend.manifests()) {
+      // Local tables never leave the device, and a piece list goes with its file.
+      if (localPlugins.includes(manifest.name) || manifest.name === "nodes") continue;
+      const select = (table: string) => this.rows(manifest.name, table);
+      for (const table of manifest.tables) {
+        const hold = contentHold(manifest, table.name, select);
+        for (const row of select(table.name)) {
+          const refs = contentRefs(row).filter((hash) => hashes.has(hash) && !found.has(hash));
+          if (refs.length && ["live", "held"].includes(hold(row).state)) refs.forEach((hash) => found.add(hash));
+        }
+      }
+    }
     return found;
   }
 
@@ -610,15 +638,14 @@ export class ContentLink implements ContentSync {
         continue;
       }
       for (const table of manifest.tables) {
+        const hold = contentHold(manifest, table.name, (name) => this.rows(manifest.name, name));
         for (const row of this.rows(manifest.name, table.name)) {
           const channelId = Number(row.channel_id);
           const inScope = !table.channel || (marked("channel", channelId) && !forgotten.has(channelId)) ||
             (table.authored !== undefined && Number(row[table.authored]) === this.userId);
-          if (!inScope || row.deleted === true) continue;
-          for (const value of Object.values(row)) {
-            if (typeof value !== "string") continue;
-            for (const match of value.matchAll(/mwc:[a-f0-9]{64}/g)) add(match[0]);
-          }
+          if (!inScope) continue;
+          const refs = contentRefs(row);
+          if (refs.length && hold(row).state === "live") refs.forEach((hash) => hashes.add(hash));
         }
       }
     }
@@ -884,6 +911,35 @@ export class ContentLink implements ContentSync {
       if (hash) hashes.add(hash);
       this.fileRefs.delete(id);
     }
+    this.letContentGo(hashes);
+  }
+
+  // Rows were deleted together with their content (a task with its images): their `content_until` has passed
+  // (contentHold.ts). This device lets it go too, with that of the rows' parts (the task's comments), unless anything
+  // else still points at it.
+  private letLapsedGo({ plugin, table, ids }: ServerEvent) {
+    const manifest = this.backend.manifests().find((m) => m.name === plugin);
+    if (!manifest || !setsContentUntil(manifest, table)) return;
+    const select = (name: string) => this.rows(plugin, name);
+    const lapsedIn = (name: string, among: (row: JsonRow) => boolean) => {
+      const hold = contentHold(manifest, name, select);
+      return select(name).filter((row) => among(row) && hold(row).state === "lapsed");
+    };
+    const changed = new Set(ids);
+    const rows = lapsedIn(table, (row) => changed.has(row.id));
+    if (!rows.length) return;
+    const lapsed = new Set(rows.map((row) => row.id));
+    for (const part of manifest.tables) {
+      const parent = rowParents[`${plugin}/${part.name}`];
+      if (parent?.ext === plugin && parent.table === table) rows.push(...lapsedIn(part.name, (row) => lapsed.has(Number(row[parent.column]))));
+    }
+    const hashes = new Set(rows.flatMap(contentRefs));
+    for (const link of links) for (const hash of link.pointedAt(hashes)) hashes.delete(hash);
+    this.letContentGo(hashes);
+  }
+
+  // Deletes content from this device, unless this device keeps it for something else, and stops moving it.
+  private letContentGo(hashes: Set<string>) {
     if (!hashes.size || this.closed) return;
     const wanted = wantedEverywhere();
     let held = false;

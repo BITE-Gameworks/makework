@@ -3,10 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../../../src/api/client";
 import { MockTransport } from "../../../../src/mock/transport";
 import { MockBackend } from "../../../../src/system/backend";
-import { declaredPlugin } from "../../../../src/system/declared";
+import { declaredPlugin, resolveDeclared } from "../../../../src/system/declared";
+import { packagedTables } from "../../../../src/system/packaged";
+import tasksManifest from "../../../../src/plugins/builtin/tasks/manifest.json";
+import type { ClientPlugin, PluginManifest } from "../../../../src/plugins/types";
 import { tasks } from "../../../../src/system/tasks";
 import {
-  addComment, connectChannel, connectedId, addIssue, addTag, addTask, assignTask, editComment, getTask, removeColumn, removeComment, removeTag, restoreTag, tagTask, convertTask, editTask, listArchived, listHistory, loadBoard, moveTask, reactToTask, removeTask,
+  addComment, connectChannel, connectedId, countImages, addIssue, addTag, addTask, assignTask, editComment, getTask, removeColumn, removeComment, removeTag, restoreTag, tagTask, convertTask, editTask, listArchived, listHistory, loadBoard, moveTask, reactToTask, removeTask,
   restoreTask, setDependency, setKeepDone, setSeverity, setStatus, tables, unarchiveTask,
 } from "../../../../src/plugins/builtin/tasks/data";
 
@@ -242,5 +245,53 @@ describe("a board's connected channel", () => {
     expect(await api.read(tables.connections)).toHaveLength(1);
     await connectChannel(api, 1, null);
     expect(await now()).toBeNull();
+  });
+});
+
+describe("the images of a deleted task", () => {
+  const image = (n: number) => `![image](mwc:${String(n).repeat(64)})`;
+  // A workspace that has the plugin's current package.
+  function current() {
+    const declared = resolveDeclared({ manifest: tasksManifest as unknown as PluginManifest } as ClientPlugin);
+    const backend = new MockBackend();
+    backend.load(declaredPlugin({ ...declared, description: "", tables: packagedTables(declared)! }));
+    return new ApiClient(new MockTransport(backend)).plugin("tasks");
+  }
+  const row = async (api: ReturnType<typeof current>, id: number) => (await api.read(tables.tasks, { id }))[0];
+
+  it("are counted once each, in its text and comments", async () => {
+    const api = current();
+    const { id } = await addIssue(api, 1, { ...issue("a bug"), steps: `${image(1)} ${image(2)}` });
+    expect(await countImages(api, id)).toBe(2);
+    await addComment(api, id, `again ${image(1)}, and ${image(3)}`);
+    const gone = (await addComment(api, id, image(4))).id;
+    expect(await countImages(api, id)).toBe(4);
+    await removeComment(api, gone);
+    expect(await countImages(api, id)).toBe(3);
+    expect(await countImages(api, (await addTask(api, 1, "plain", null)).id)).toBe(0);
+  });
+
+  it("are kept 30 days, or go at once when asked, and a restored task keeps them again", async () => {
+    const api = current();
+    const { id } = await addIssue(api, 1, { ...issue("a bug"), steps: image(1) });
+    const day = 24 * 60 * 60 * 1000;
+    await removeTask(api, id);
+    const until = Date.parse(String((await row(api, id)).content_until));
+    expect(Math.abs(until - Date.now() - 30 * day)).toBeLessThan(60_000);
+    await restoreTask(api, id);
+    expect(await row(api, id)).toMatchObject({ deleted: false, content_until: null });
+    await removeTask(api, id, true);
+    // Over for devices whose clock is behind too.
+    expect(Date.parse(String((await row(api, id)).content_until))).toBeLessThan(Date.now() - 365 * day);
+  });
+
+  it("can't be deleted with it where the workspace has an older plugin, which still deletes and restores", async () => {
+    const { api, board } = setup();
+    const { id } = await addIssue(api, 1, { ...issue("a bug"), steps: image(1) });
+    expect(await countImages(api, id)).toBe(0);
+    await removeTask(api, id, true);
+    expect((await board()).issues).toHaveLength(0);
+    await restoreTask(api, id);
+    expect((await board()).issues).toHaveLength(1);
   });
 });

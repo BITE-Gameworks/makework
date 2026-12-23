@@ -3,7 +3,7 @@
 // code blocks; "- ", "1. ", "> " and "```" start blocks; # opens the link picker for channels and objects, $ for exports,
 // @ the member picker. The markdown button swaps to a plain text box showing the markdown itself.
 import { isQuoteLabel, privateQuotePrefix } from "../messaging/quotes";
-import { contentUrl } from "../core/content";
+import { shownContent, waitingText } from "../core/content";
 import { narrow } from "../core/ui";
 import { For, Show, createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { appLink, isLink, linkMenu, openLink, parseLink, resolveLink, searchLinks } from "../core/links";
@@ -147,13 +147,14 @@ export default function RichEditor(props: {
     span.dataset.embed = "image";
     span.dataset.label = label;
     const img = document.createElement("img");
-    img.alt = label;
     span.append(img);
     createRoot((dispose) => {
       chipRoots.add(dispose);
+      const src = shownContent(props.workspaceId, url);
       createRenderEffect(() => {
-        const src = contentUrl(url);
-        if (src) img.src = src;
+        const shown = src();
+        if (shown) img.src = shown;
+        img.alt = shown ? label : waitingText(props.workspaceId, url, label || "Image");
       });
     });
     return span;

@@ -8,6 +8,11 @@ import { MockBackend } from "../../src/system/backend";
 import { chat } from "../../src/system/chat";
 import { emoji } from "../../src/system/emoji";
 import { files } from "../../src/system/files";
+import { channels } from "../../src/system/channels";
+import { declaredPlugin, resolveDeclared } from "../../src/system/declared";
+import { packagedTables } from "../../src/system/packaged";
+import type { ClientPlugin, PluginManifest } from "../../src/plugins/types";
+import tasksManifest from "../../src/plugins/builtin/tasks/manifest.json";
 
 const h = (n: number) => n.toString(16).padStart(64, "0");
 const ref = (n: number) => `mwc:${h(n)}`;
@@ -499,5 +504,68 @@ describe("an upload on its way to a node", () => {
       await vi.waitFor(() => expect(link.delivery(pending)).toBe("held"));
       expect(stops()).toEqual([{ to: "node", data: { hash: pending } }]);
     });
+  });
+});
+
+// Images inside tasks and their comments. The workspace has the current Tasks package, whose tasks say how long their
+// images stay once deleted (`content_until`, decision 0097).
+describe("images of tasks", () => {
+  const key = "test-content-tasks";
+  const image = (n: number) => `![image](${ref(n)})`;
+  let backend: MockBackend;
+  let link: ContentLink;
+  beforeEach(() => {
+    mocks.deleteContent.mockClear();
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (name: string) => stored.get(name) ?? null,
+      setItem: (name: string, value: string) => void stored.set(name, value),
+      removeItem: (name: string) => void stored.delete(name),
+    });
+    const declared = resolveDeclared({ manifest: tasksManifest as unknown as PluginManifest } as ClientPlugin);
+    backend = new MockBackend({ userId: 1 });
+    for (const plugin of [files, channels, declaredPlugin({ ...declared, description: "", tables: packagedTables(declared)! })]) backend.load(plugin);
+    backend.data("channels").insert("channels_plugins", { plugin_id: "tasks", version: "3", manifest: JSON.stringify(declared), package: ref(999) });
+    link = new ContentLink("t", backend, { room: null, onPeers: () => () => {} } as unknown as WorkspaceSync, 1, key);
+  });
+  afterEach(() => {
+    link.close();
+    nodeState.nodes = [];
+    vi.unstubAllGlobals();
+  });
+  const task = (author: number, notes: string) => backend.data("tasks").insert("tasks_tasks", { channel_id: 10, title: "t", notes, author_id: author, deleted: false });
+  const comment = (taskId: number, body: string) => backend.data("tasks").insert("tasks_comments", { task_id: taskId, author_id: 2, body, deleted: false });
+  const remove = (id: number, until: string) => backend.data("tasks").update("tasks_tasks", { deleted: true, content_until: until }, { id });
+  const freed = () => mocks.deleteContent.mock.calls.map((call) => (call as unknown[])[0]).sort();
+
+  it("go from this device with a task deleted together with them, unless used elsewhere", async () => {
+    const id = task(2, `${image(1)} ${image(2)}`);
+    comment(id, image(3));
+    // Another member's open task shows one of them too: not kept here on its own account, yet still in use.
+    task(2, image(2));
+    remove(id, new Date(0).toISOString());
+    await vi.waitFor(() => expect(freed()).toEqual([h(1), h(3)]));
+  });
+
+  it("stay on this device when only the task is deleted, though none is fetched for it any more", async () => {
+    const id = task(1, image(1));
+    comment(id, image(3));
+    expect(link.wanted().has(h(1))).toBe(true);
+    remove(id, new Date(Date.now() + 60_000).toISOString());
+    await Promise.resolve();
+    expect(freed()).toEqual([]);
+    expect(link.wanted().has(h(1))).toBe(false);
+    expect(link.wanted().has(h(3))).toBe(false);
+  });
+
+  it("put into another member's task count as unfinished uploads until a node has them", () => {
+    nodeState.nodes = ["n1"];
+    const id = task(2, image(5));
+    link.expectDelivery(h(5), 20);
+    expect(link.wanted().has(h(5))).toBe(false);
+    expect(link.undelivered()).toBe(1);
+    // Taken out of the task again: nothing to wait for.
+    backend.data("tasks").update("tasks_tasks", { notes: "" }, { id });
+    expect(link.undelivered()).toBe(0);
   });
 });

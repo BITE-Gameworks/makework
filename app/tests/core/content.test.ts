@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { createRoot } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  canUploadToNode, forgetPresent, markFinished, markPresent, registerContentSync, transferBar, transferLabel, uploadAction, type ContentSync,
+  canUploadToNode, forgetPresent, markFinished, markPresent, registerContentSync, shownContent, transferBar, transferLabel, uploadAction,
+  waitingText, type ContentSync,
 } from "../../src/core/content";
+
+// No content is stored under the test runner.
+vi.mock("../../src/core/db", async (importOriginal) => ({ ...await importOriginal<typeof import("../../src/core/db")>(), dbHas: async () => false }));
 
 const hash = "a".repeat(64);
 const url = `mwc:${hash}`;
@@ -140,5 +145,55 @@ describe("content going to another device", () => {
   it("says sending while a member takes it in", () => {
     workspace({ pending: [hash], sending: 0.42 });
     expect(transferLabel("w", `mwc:${"f".repeat(64)}`)).toBe("Sending 42%");
+  });
+});
+
+// Images inside a text (a task's, a comment's): nothing else fetches them for a member who doesn't sync the channel.
+describe("an image on screen that isn't on this device", () => {
+  const image = "7".repeat(64);
+  // `found`: whether somebody online has it.
+  function online(found: boolean) {
+    const ensureContent = vi.fn(async () => {
+      if (found) markPresent(image);
+      return found;
+    });
+    const release = vi.fn();
+    const retain = vi.fn(() => release);
+    cleanups.push(registerContentSync("w", { status: () => (found ? undefined : "unavailable"), ensureContent, retain } as unknown as ContentSync));
+    cleanups.push(() => forgetPresent(image));
+    return { ensureContent, retain, release };
+  }
+  const show = (times = 1) => createRoot((dispose) => {
+    for (let i = 0; i < times; i++) shownContent("w", `mwc:${image}`);
+    return dispose;
+  });
+
+  it("is asked for once, however many times it shows", async () => {
+    const sync = online(true);
+    cleanups.push(show(3));
+    await vi.waitFor(() => expect(sync.ensureContent).toHaveBeenCalledWith(image));
+    await Promise.resolve();
+    expect(sync.ensureContent).toHaveBeenCalledTimes(1);
+    expect(sync.retain).not.toHaveBeenCalled();
+  });
+
+  it("stays wanted while nobody online has it, until it leaves the screen", async () => {
+    const sync = online(false);
+    const leave = show();
+    await vi.waitFor(() => expect(sync.retain).toHaveBeenCalledWith([image]));
+    expect(waitingText("w", `mwc:${image}`, "Image")).toBe("Image: nobody online has it");
+    expect(sync.release).not.toHaveBeenCalled();
+    leave();
+    expect(sync.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("isn't fetched back when it is deleted while it shows", async () => {
+    const sync = online(true);
+    cleanups.push(show());
+    await vi.waitFor(() => expect(sync.ensureContent).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve));
+    forgetPresent(image);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(sync.ensureContent).toHaveBeenCalledTimes(1);
   });
 });

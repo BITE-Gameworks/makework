@@ -29,7 +29,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   - membership: `workspaces.ts` (create, join, leave), `invite.ts` (codes and per-invite rooms), `pair.ts` (adding a
     node from its code);
   - content: `content.ts` and `stream.ts` (file content between members), `deliveries.ts` (new uploads until a node has
-    them), `placement.ts` and `pieces.ts` (which node keeps what), `diskView.ts` and `folderSync.ts` (the readable
+    them), `contentHold.ts` (how long a deleted row's content stays), `placement.ts` and `pieces.ts` (which node keeps what), `diskView.ts` and `folderSync.ts` (the readable
     folder on disk);
   - nodes and calls: `nodes.ts`, `nodeGroups.ts`, `voice.ts` (mesh calls), `sfu.ts` and `sfuProtocol.ts` (calls through
     a node).

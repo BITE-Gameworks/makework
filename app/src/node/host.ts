@@ -49,6 +49,7 @@ import { WorkspaceSync } from "../p2p/sync";
 import { VoiceKickLink } from "../p2p/voiceKick";
 import { SyncScheduler, type CatchUp } from "../p2p/syncQueue";
 import { loadDeclared, registerDeclared } from "../system/declared";
+import { contentHold, contentRefs } from "../p2p/contentHold";
 import { canSee } from "../p2p/visibility";
 import { SfuCalls, type SfuPeer, type SfuWorkerLike } from "./sfu";
 import { watchConnection } from "./health";
@@ -195,8 +196,8 @@ export class HostedServer {
   // Bumped on every change of the server's data: what is worked out from the rows is kept until it changes.
   private version = 0;
   private rowCache: {
-    version: number; wanted: Set<string>; sizes: Map<string, number>; lists: Map<string, string>; uploaders: Map<string, number>;
-    rowRefs: Map<string, string[]>;
+    version: number; nextLapse: number; wanted: Set<string>; lapsed: Set<string>; sizes: Map<string, number>;
+    lists: Map<string, string>; uploaders: Map<string, number>; rowRefs: Map<string, string[]>;
   } | null = null;
   // Content whose rows were removed for good since the last keep pass (`notePurged`).
   private readonly purging = new Set<string>();
@@ -658,15 +659,24 @@ export class HostedServer {
     return mine ? (mine.status as "pending" | "authorized" | "ignored") : "joining";
   }
 
-  // Every file this server's data points at, from rows that aren't deleted, and the piece lists of those.
+  // Every file this server's data points at, from rows that aren't deleted or whose content is still held
+  // (p2p/contentHold.ts), and the piece lists of those.
   wanted(): Set<string> {
     return this.rows().wanted;
   }
 
   // What is worked out from the rows, once per change of the server's data.
   private rows(): NonNullable<HostedServer["rowCache"]> {
-    if (this.rowCache?.version === this.version) return this.rowCache;
+    const now = Date.now();
+    if (this.rowCache?.version === this.version) {
+      if (now < this.rowCache.nextLapse) return this.rowCache;
+      // A deleted row's content may go now: what this node keeps (`duties`) is worked out again too.
+      this.version++;
+    }
     const wanted = new Set<string>();
+    // Content of deleted rows whose time is over (p2p/contentHold.ts), and when the next one's is.
+    const lapsed = new Set<string>();
+    let nextLapse = Infinity;
     const sizes = new Map<string, number>();
     // File hash -> its piece list's hash. A list alone doesn't make its file wanted (a cancelled upload's).
     const lists = new Map<string, string>();
@@ -677,7 +687,6 @@ export class HostedServer {
     // Row ("plugin/table/id") -> the content it points at, deleted rows too: what a row removed for good pointed at
     // (`notePurged`).
     const rowRefs = new Map<string, string[]>();
-    const refs = (value: unknown) => (typeof value === "string" && value.includes("mwc:") ? [...value.matchAll(/mwc:([a-f0-9]{64})/g)].map((m) => m[1]) : []);
     const userOf = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined);
     for (const manifest of this.ledger.allManifests()) {
       if (localPlugins.includes(manifest.name)) continue;
@@ -711,42 +720,12 @@ export class HostedServer {
           }
           return undefined;
         };
-        const tableRows = this.ledger.select(manifest.name, table.name, {});
-        // A table that is a tree (`tree`, system/data.ts: a files channel's folders): a row under a deleted row is
-        // deleted too, and so is one whose parent row is gone. Looked at by itself, every file in a deleted folder
-        // stayed pointed at and was kept for good.
-        const tree = table.tree && "deleted" in table.columns ? table.tree : null;
-        const byId = tree ? new Map(tableRows.map((row) => [row.id, row])) : null;
-        const known = new Map<number, boolean>();
-        const deleted = (row: (typeof tableRows)[number]): boolean => {
-          if (!tree || !byId) return row.deleted === true;
-          const path: number[] = [];
-          let at: (typeof tableRows)[number] | undefined = row;
-          let result = false;
-          while (at) {
-            const before = known.get(at.id);
-            if (before !== undefined) {
-              result = before;
-              break;
-            }
-            // Longer than the table: a loop, which nothing reaches from the root.
-            if (at.deleted === true || path.length > byId.size) {
-              result = true;
-              break;
-            }
-            path.push(at.id);
-            const parentId: unknown = at[tree];
-            if (parentId === null || parentId === undefined) break;
-            at = typeof parentId === "number" ? byId.get(parentId) : undefined;
-            if (!at) result = true;
-          }
-          for (const id of path) known.set(id, result);
-          return result;
-        };
-        for (const row of tableRows) {
+        const select = (name: string) => this.ledger.select(manifest.name, name, {});
+        const hold = contentHold(manifest, table.name, select, now);
+        for (const row of select(table.name)) {
           if (isLists) {
-            const [file] = refs(row.content);
-            const [list] = refs(row.manifest);
+            const [file] = contentRefs({ ref: row.content });
+            const [list] = contentRefs({ ref: row.manifest });
             if (file && list && !lists.has(file)) {
               lists.set(file, list);
               const uploader = uploaderOf(row);
@@ -754,10 +733,13 @@ export class HostedServer {
             }
             continue;
           }
-          const found = Object.values(row).flatMap(refs);
+          const found = contentRefs(row);
           if (!found.length) continue;
           rowRefs.set(`${manifest.name}/${table.name}/${row.id}`, found);
-          if (deleted(row)) continue;
+          const { state, until } = hold(row);
+          if (until !== null) nextLapse = Math.min(nextLapse, until);
+          if (state === "lapsed") for (const hash of found) lapsed.add(hash);
+          if (state === "lapsed" || state === "deleted") continue;
           for (const hash of found) wanted.add(hash);
           // Sizes from the rows that give one (chat attachments, files), so big ones can be kept in pieces.
           const size = "size" in table.columns ? Number(row.size) : Number.NaN;
@@ -770,7 +752,7 @@ export class HostedServer {
       }
     }
     for (const [file, list] of lists) if (wanted.has(file)) wanted.add(list);
-    this.rowCache = { version: this.version, wanted, sizes, lists, uploaders, rowRefs };
+    this.rowCache = { version: this.version, nextLapse, wanted, lapsed, sizes, lists, uploaders, rowRefs };
     return this.rowCache;
   }
 
@@ -789,11 +771,13 @@ export class HostedServer {
     }
   }
 
-  // Lets go of the content of rows removed for good, now: the whole file, its part and its pieces, unless a row here
-  // or in another workspace this node hosts still points at the same bytes. The other nodes hear it is gone.
+  // Lets go of the content of rows removed for good, and of deleted rows whose time is over, now: the whole file, its
+  // part and its pieces, unless a row here or in another workspace this node hosts still points at the same bytes. The
+  // other nodes hear it is gone.
   private async purge(here: Set<string>, local: Map<string, Set<string>>) {
+    const { wanted, lapsed } = this.rows();
+    for (const hash of lapsed) if (here.has(hash) || local.has(hash) || this.fetching.has(hash)) this.purging.add(hash);
     if (!this.purging.size) return;
-    const wanted = this.wanted();
     const removed: string[] = [];
     for (const hash of [...this.purging]) {
       this.purging.delete(hash);

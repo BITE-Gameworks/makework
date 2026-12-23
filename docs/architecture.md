@@ -271,6 +271,12 @@ state before it.
   takes more than half of it.
 - **What a member keeps.** `ContentLink` decides: its own uploads, synced files and channels up to the auto-download
   size, and chat images. The rest stays a placeholder until opened.
+- **Images inside a text** (a task's, a comment's) are asked for when they show (`shownContent`): from the nodes
+  first, then from members. While nobody online has one it stays wanted for as long as it is on screen, and says so.
+- **Content of deleted rows** (`p2p/contentHold.ts`, decision 0097). A row marked `deleted` lets go of its content,
+  unless its table has a `content_until` time: nodes keep the content until then, and a time already passed makes
+  nodes and members' apps remove it at once. Parts of a row (a task's comments) go with it. Content anything else
+  points at stays.
 
 ## Other live data
 

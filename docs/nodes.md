@@ -211,7 +211,10 @@ or the start of one. Adding the node and `unhost` edit `node.json`; a running no
 - `servers/<id>/commits.jsonl` each workspace's signed history
 - `content/<hash>`, `parts/<hash>.part` files and unfinished downloads, shared between workspaces: the files this node
   keeps and its cache. `pieces/<hash>/<n>` (and `p<g>` parity) the pieces of big files it keeps. Once an hour,
-  content and pieces no hosted workspace needs any more are deleted, and the oldest cached files past `--cache-gb`
+  content and pieces no hosted workspace needs any more are deleted, and the oldest cached files past `--cache-gb`.
+  Images inside tasks and their comments are here too, though no channel lists them: for as long as the task is open
+  or archived, and for 30 days after it is deleted, so it can be restored with them. Deleting a task together with its
+  images removes them here within a minute, unless something else uses them (decision 0097)
 - `geoip/dbip-country-lite.mmdb` DB-IP's free country database (CC BY 4.0), downloaded monthly (4 MB, 8 MB on disk
   and in memory, read only once a member shares their location); members are shown at a point for their country
   (`app/src/node/countryPlaces.ts`, made by `app/scripts/country-places.mjs`). `--geoip off` skips it.

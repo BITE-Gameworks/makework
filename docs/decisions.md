@@ -1050,3 +1050,24 @@ visited stayed up as long as someone coded in any one of them.
 
 `npm run compare:code` (`testing.md`) opens the same projects in VS Code and the code view and reports where their
 answers differ.
+
+## 0097 A deleted task says how long its images stay
+
+Nodes keep what the workspace's rows point at, and dropped a deleted task's images at their next hourly cleanup, so
+restoring the task brought it back without them, while images in its comments were kept for good. Tasks have a
+`content_until` time now (Tasks version 3). Deleting a task sets it 30 days ahead, and nodes hold the images of the
+task and its comments until then. The delete prompt can delete the images too, which sets a time long past: nodes and
+members' apps remove them as soon as they sync. Content anything else points at stays either way, and an archived
+task keeps its images. The rule is one for every plugin (`p2p/contentHold.ts`): any table with `deleted` and
+`content_until` columns gets it.
+
+A separate folder on the nodes for these images was the other choice. The node's `content/` folder is already private
+and shared by everything it keeps, so a second one would store the same bytes twice and need a cleanup of its own.
+Nodes keeping deleted images for a fixed time of their own needs no column, but then nodes disagree on when (each
+counts from when it heard of the deletion), and deleting them at once could not be asked for.
+
+A time long past is used for "now" instead of the current time, because a device whose clock is behind would
+otherwise still hold the images when the deletion reaches it, and nothing would make it look again.
+
+Older nodes ignore the column and drop the images at their next cleanup, as before. A workspace whose Tasks plugin is
+older has no column to say it in, so its prompt doesn't offer to delete images.

@@ -6,6 +6,7 @@
 // What gets fetched from other members is decided per workspace by a ContentSync (p2p/content.ts): everything
 // the user syncs (channel, folder, file, attachment), opened ghosts, and anything up to the auto-download size
 // in synced channels and folders.
+import { createEffect, onCleanup, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 import { dbDelete, dbDeleteRange, dbGet, dbHas, prefixRange } from "./db";
 import { desktop } from "./desktop";
@@ -364,6 +365,49 @@ export async function ensureContent(workspaceId: string, hash: string): Promise<
   contentSync(workspaceId)?.keep?.(hash);
   if (await hasContent(hash)) return true;
   return contentSync(workspaceId)?.ensureContent?.(hash) ?? false;
+}
+
+const asking = new Map<string, Promise<boolean>>();
+
+// Asks the workspace for content that isn't on this device: the nodes that keep it first, then members. One request at a
+// time for the same content; false when nobody online has it.
+export function askForContent(workspaceId: string, hash: string): Promise<boolean> {
+  const key = `${workspaceId}:${hash}`;
+  const running = asking.get(key);
+  if (running) return running;
+  const request = ensureContent(workspaceId, hash).catch(() => false).finally(() => asking.delete(key));
+  asking.set(key, request);
+  return request;
+}
+
+// The URL of content on screen (reactive; null while it isn't here), such as an image inside a text. It is asked for when
+// it isn't on this device, and wanted for as long as it shows while nobody online has it, so it comes once someone does.
+// Call it where Solid cleans up (a component, a root).
+export function shownContent(workspaceId: string | undefined, url: string): () => string | null {
+  const hash = refHash(url);
+  if (hash && workspaceId) {
+    let seen = false;
+    createEffect(() => {
+      seen = isLocal(url) || seen;
+      // Gone while it shows: let go of on purpose (deleted with its item, freed), so it isn't fetched back.
+      if (seen || !contentSync(workspaceId)) return;
+      let shown = true;
+      let release = () => {};
+      void untrack(() => askForContent(workspaceId, hash)).then((here) => {
+        if (!here && shown) release = retainContent(workspaceId, [hash]);
+      });
+      onCleanup(() => {
+        shown = false;
+        release();
+      });
+    });
+  }
+  return () => contentUrl(url);
+}
+
+// What stands in for content that isn't here yet (reactive).
+export function waitingText(workspaceId: string | undefined, url: string, name: string): string {
+  return workspaceId && transferStatus(workspaceId, url) === "unavailable" ? `${name}: nobody online has it` : `${name} is on its way...`;
 }
 
 export async function freeContent(workspaceId: string, hashes: Iterable<string>): Promise<void> {

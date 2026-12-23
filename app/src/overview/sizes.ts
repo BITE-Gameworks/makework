@@ -7,6 +7,7 @@ import { workspaceLedger } from "../core/serverless";
 import { contentSize } from "../core/stream";
 import { workspaceApi } from "../core/workspaces";
 import { contentHosting, holdsAskMax, nodeLinkOf } from "../p2p/nodes";
+import { contentHold } from "../p2p/contentHold";
 import { rowParents } from "../p2p/policy";
 
 // `nodes`: what the nodes reached now hold; null while none is reached.
@@ -54,12 +55,15 @@ async function heldByNodes(workspaceId: string, sizes: Map<string, number | null
 
 async function measure(workspaceId: string, stopped: () => boolean): Promise<Measured | null> {
   const api = workspaceApi(workspaceId);
-  const tables = new Map<string, { rows: Row[]; tree: boolean }>();
+  const tables = new Map<string, { plugin: string; name: string; rows: Row[]; columns: Record<string, unknown>; tree?: string }>();
   for (const plugin of await api.describe(true)) {
     if (plugin.name === "channels") continue;
     for (const table of plugin.tables) {
-      const columns = new Set(table.columns.map((c) => c.name));
-      tables.set(`${plugin.name}/${table.name}`, { rows: await api.plugin(plugin.name).read(table.name), tree: columns.has("parent_id") && columns.has("deleted") });
+      const columns = Object.fromEntries(table.columns.map((c) => [c.name, c]));
+      tables.set(`${plugin.name}/${table.name}`, {
+        plugin: plugin.name, name: table.name, rows: await api.plugin(plugin.name).read(table.name), columns,
+        ...("parent_id" in columns && { tree: "parent_id" }),
+      });
       await new Promise((resolve) => setTimeout(resolve));
       if (stopped()) return null;
     }
@@ -75,25 +79,18 @@ async function measure(workspaceId: string, stopped: () => boolean): Promise<Mea
     }
     return null;
   };
-  // In a folder tree a row under a deleted folder is deleted too, as nodes count it (node/host.ts).
-  const gone = new Map<string, boolean>();
-  const deleted = (key: string, tree: boolean, row: Row | undefined, depth = 0): boolean => {
-    if (!row || row.deleted === true) return true;
-    if (!tree || typeof row.parent_id !== "number" || depth > 64) return false;
-    const id = `${key}/${row.id}`;
-    let result = gone.get(id);
-    if (result === undefined) gone.set(id, result = deleted(key, tree, byId.get(key)?.get(row.parent_id), depth + 1));
-    return result;
-  };
 
   const held = new Map<number | null, Held>();
-  for (const [key, { rows, tree }] of tables) {
+  for (const [key, { plugin, name, rows }] of tables) {
+    // As nodes count it: not what only deleted rows point at, unless it is still held.
+    const hold = contentHold({ name: plugin, tables: [...tables.values()].filter((t) => t.plugin === plugin) }, name,
+      (table) => tables.get(`${plugin}/${table}`)?.rows ?? []);
     const done = await eachSliced(rows, stopped, (row) => {
       const channel = channelOf(key, row);
       const into = held.get(channel) ?? held.set(channel, { rows: 0, files: new Map() }).get(channel)!;
       const text = JSON.stringify(row);
       into.rows += encoder.encode(text).length;
-      if (!text.includes("mwc:") || deleted(key, tree, row)) return;
+      if (!text.includes("mwc:") || !["live", "held"].includes(hold(row).state)) return;
       const own = [row.url, row.hash, row.content].map((v) => refHash(typeof v === "string" ? v : null)).filter(Boolean);
       for (const match of text.matchAll(refs)) {
         const hash = match[0].slice(4);

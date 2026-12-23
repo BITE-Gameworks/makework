@@ -667,9 +667,16 @@
   gap: 4px;
 }
 
+/* `--nodes-globe-land`: the land and the grid, over a sea in `--mw-darker` (NodesGlobe.tsx). */
 .nodes-globe {
+  --nodes-globe-land: var(--mw-light);
   display: flex;
   justify-content: center;
+}
+
+/* These themes can have one color for all their surfaces: panels stand apart by glass or outlines, which the map lacks. */
+:root:is([data-glass], [data-outlines]) .nodes-globe {
+  --nodes-globe-land: color-mix(in srgb, var(--mw-text) 25%, var(--mw-darker));
 }
 
 /* Positioned, so it shows over the surface. */

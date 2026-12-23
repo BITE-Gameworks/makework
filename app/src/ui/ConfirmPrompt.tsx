@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
 import Popover from "./Popover";
 import "./ConfirmPrompt.css";
 
@@ -10,6 +10,8 @@ interface ConfirmProps {
   word?: string;
   onConfirm: () => void;
   onCancel: () => void;
+  // A choice that goes with the answer (a checkbox), between the question and the buttons.
+  children?: JSX.Element;
 }
 
 export default function ConfirmPrompt(props: ConfirmProps) {
@@ -23,7 +25,6 @@ export default function ConfirmPrompt(props: ConfirmProps) {
   const label = createMemo((previous: string) => props.open ? props.confirmLabel : previous, "");
   const allowed = () => props.word === undefined || typed() === props.word;
   let confirm!: HTMLButtonElement;
-  let cancel!: HTMLButtonElement;
   let input: HTMLInputElement | undefined;
 
   createEffect(() => {
@@ -40,10 +41,11 @@ export default function ConfirmPrompt(props: ConfirmProps) {
       <div class="mw-confirm" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key !== "Tab") return;
-        const first = input ?? confirm;
-        if (e.target === (e.shiftKey ? first : cancel)) {
+        const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("input, button:not(:disabled)")];
+        const [first, last] = [stops[0], stops.at(-1)];
+        if (e.target === (e.shiftKey ? first : last)) {
           e.preventDefault();
-          (e.shiftKey ? cancel : first).focus();
+          (e.shiftKey ? last : first)?.focus();
         }
       }}>
         <p>{question()}</p>
@@ -56,8 +58,9 @@ export default function ConfirmPrompt(props: ConfirmProps) {
               }} />
           </label>
         </Show>
+        {props.children}
         <div class="mw-confirm-buttons">
-          <button ref={cancel} class="mw-button mw-box" type="button" onClick={() => {
+          <button class="mw-button mw-box" type="button" onClick={() => {
             anchor()?.focus({ preventScroll: true });
             props.onCancel();
           }}>Cancel</button>

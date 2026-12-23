@@ -2,7 +2,7 @@
 // limited to http(s), mailto and makework:// (shown as link chips). Images stored in the app (mwc:) show right away;
 // images from the web wait for a click, since loading them tells whoever hosts them who read the text.
 import { For, Index, Match, Show, Switch, createContext, createEffect, createResource, createSignal, useContext, type JSX } from "solid-js";
-import { contentUrl } from "../core/content";
+import { shownContent, waitingText } from "../core/content";
 import { customEmojiName, splitEmoji } from "./emoji";
 import { customEmojiByName, customEmojiSrc, loadCustomEmoji } from "../core/customEmoji";
 import { highlight } from "./highlight";
@@ -81,7 +81,7 @@ export function renderInline(text: string, breaks = true, workspaceId?: string):
       else if (link.startsWith("!") && embeds?.(href, label)) out.push(embeds(href, label)!);
       else if (link.startsWith("!") && parsed?.target?.kind === "export") out.push(<ExportEmbed url={href} label={label} />);
       else if (link.startsWith("!") && parsed?.target) out.push(<LinkEmbed url={href} label={label} />);
-      else if (link.startsWith("!") && (href.startsWith("mwc:") || /^https?:\/\//.test(href))) out.push(<MdImage url={href} alt={label} />);
+      else if (link.startsWith("!") && (href.startsWith("mwc:") || /^https?:\/\//.test(href))) out.push(<MdImage url={href} alt={label} workspaceId={workspaceId} />);
       else if (href.startsWith("mwc:")) out.push(...renderText(link, breaks, workspaceId));
       else if (isLink(href)) out.push(<LinkChip url={href} label={label} />);
       else out.push(<a href={href} target="_blank" rel="noopener noreferrer" title={href} onContextMenu={(e) => openContextMenu(e, linkMenu(href))}>{label ? renderInline(label, breaks, workspaceId) : href}</a>);
@@ -120,10 +120,10 @@ function RelativeImage(props: { files: MarkdownFiles; path: string; alt: string 
   );
 }
 
-function MdImage(props: { url: string; alt: string }) {
+function MdImage(props: { url: string; alt: string; workspaceId?: string }) {
   const stored = props.url.startsWith("mwc:");
   const [load, setLoad] = createSignal(stored);
-  const src = () => (stored ? contentUrl(props.url) : props.url);
+  const src = stored ? shownContent(props.workspaceId, props.url) : () => props.url;
   const host = () => {
     try {
       return new URL(props.url).host;
@@ -135,7 +135,7 @@ function MdImage(props: { url: string; alt: string }) {
     <Show when={load()} fallback={
       <button class="md-image-ask mw-box" title={props.url} onClick={() => setLoad(true)}>Show image{props.alt ? ` "${props.alt}"` : ""} from {host()}</button>
     }>
-      <Show when={src()} fallback={<span class="md-image-wait mw-box">{props.alt || "Image"} is on its way...</span>}>
+      <Show when={src()} fallback={<span class="md-image-wait mw-box">{waitingText(props.workspaceId, props.url, props.alt || "Image")}</span>}>
         <img class="md-image mw-box" src={src()!} alt={props.alt} title={props.alt || undefined} referrerPolicy="no-referrer" loading="lazy" />
       </Show>
     </Show>
