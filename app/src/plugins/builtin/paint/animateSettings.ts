@@ -1,4 +1,4 @@
-// A picture's animation settings, kept on this device: the Video tab changes them, and the editor draws its onion skin
+// A picture's animation settings, kept on this device: the Animate tab changes them, and the editor draws its onion skin
 // from them.
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
@@ -11,7 +11,7 @@ export const videoFormats = [
 export const isVideo = (format: VideoFormat): format is "mp4" | "webm" => format === "mp4" || format === "webm";
 export type VideoFormat = (typeof videoFormats)[number]["value"];
 
-export interface VideoSettings extends FrameSettings {
+export interface AnimateSettings extends FrameSettings {
   format: VideoFormat;
   // Times larger than the picture.
   size: number;
@@ -23,20 +23,20 @@ export interface VideoSettings extends FrameSettings {
   columns: number;
 }
 
-const defaults: VideoSettings = {
+const defaults: AnimateSettings = {
   fps: 12, order: "up", pingPong: false, hidden: false, held: [], left: [],
   onion: false, onionBefore: 1, onionAfter: 1, onionOpacity: 0.35,
   format: "webm", size: 1, loop: true, times: 1, background: true, columns: 0,
 };
 
-export type VideoStore = ReturnType<typeof createVideoSettings>;
+export type AnimateStore = ReturnType<typeof createAnimateSettings>;
 
-export function createVideoSettings(workspaceId: string, fileId: number) {
+export function createAnimateSettings(workspaceId: string, fileId: number) {
   const key = `paint.video.${workspaceId}:${fileId}`;
-  const [settings, setSettings] = createStore<VideoSettings>({ ...defaults, ...readJson<Partial<VideoSettings>>(key, {}) });
+  const [settings, setSettings] = createStore<AnimateSettings>({ ...defaults, ...readJson<Partial<AnimateSettings>>(key, {}) });
   return {
     settings,
-    set(changes: Partial<VideoSettings>) {
+    set(changes: Partial<AnimateSettings>) {
       setSettings(changes);
       writeJson(key, { ...settings });
     },

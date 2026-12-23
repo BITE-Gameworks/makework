@@ -970,3 +970,35 @@ A sub agent (`agent_start`) is a real CLI in a small terminal beside its parent'
 subagents, so it can be another CLI and model. It works as a temporary Coding agent bot, a helper of the calling bot
 (`agents/helpers.ts`, shared with the agent leader) with that bot's permissions, hosted by the member running it. It is
 removed when its terminal closes, so the bot list doesn't fill with them.
+
+## 0098 Image models use a second graphics card only when one is too small
+
+stable-diffusion.cpp can split a model over cards, but its cards take turns, so a split is no faster than one card that
+holds the model, and a split model can't be run in pieces from memory. So a model that fits on the largest card runs
+there alone. When only its text encoders don't fit beside it they go to the second card, which saves loading both again
+for every picture, and only a model too large for one card is split. Always splitting was simpler, but slows models that
+fit. `sd-server` takes the placement only when it starts, so it starts again when the next model needs another; a job
+that is running is never stopped for it, and the next one then runs with the placement there is.
+
+## 0099 Videos are carried on from their last frames inside the model
+
+A longer video can start its next part from the last frame as a picture, which every video model can do, but a single
+frame says nothing of motion or sound, so both break at the cut. MiniMax H3 can instead keep the last 22 frames with
+their sound as the start of the new part, which stable-diffusion.cpp offers only through a script. Alone that isn't enough for models that run in
+a few steps, which settle the scene before the kept frames show through, so the first of them is also given as the first
+frame. The script reads
+only those frames and gives only the new ones, since its limit on a decoded video is under four seconds at 768p, and ffmpeg
+cuts and joins outside it. So carrying on needs ffmpeg on the AI Node's computer; making a video doesn't. Models that can't do
+this don't offer it (`continues` in their description).
+
+## 0100 Channels are named by craft or by what they collect, and media channels share their parts
+
+A channel named after a craft or a medium is singular (Design, Code, Write, Image, Audio, Video); one named after the things it
+collects is plural (Files, Tasks, Sheets, Diagrams). So Paint became Image, Sound became Audio, Docs became Write and Diagram
+became Diagrams. Only the names shown changed: type ids, plugin ids, tables, skills and folders keep the old words (`paint`,
+`sound`, `docs`, `diagram`), since workspaces' history refers to them.
+
+Video generation belongs in a Video channel, where a result is a clip, not in Image, which keeps animating its layers (the
+Animate tab). What several media channels need lives in shared folders without a channel of their own: `builtin/canvas/`, and
+`builtin/generate/` for prompts, LoRAs and generating videos. The timeline, audio engine, effects and keyframes are to follow.
+Rejected: one channel for all media (its tools would crowd each other out), and each channel having its own copy.

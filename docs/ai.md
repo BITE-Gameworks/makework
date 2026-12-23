@@ -335,8 +335,31 @@ Container Toolkit).
 
 How a model spreads is set per model, from its next start, once there are several cards: **Cards take turns** (the
 default) gives each card whole layers, which work one after another; **Cards work together** shares every layer out
-(llama.cpp's row split), faster on cards linked well and only with CUDA and ROCm. Image models run on one card, the one
-with the most free memory; their fit is reckoned against it.
+(llama.cpp's row split), faster on cards linked well and only with CUDA and ROCm.
+
+Image models run on the card with the most free memory while they fit there (`ainode/imagePlacement.ts`). When a model
+and its text encoders don't fit together, the encoders run on the second card, so both stay loaded; a model too large
+for one card is split over all of them, less 2 GiB of each. This is set when `sd-server` starts (`--backend`), so it
+starts again for a model that needs it otherwise, once no other image is being made. Their fit is reckoned against the
+largest card or the split, whichever is more (decision 0098).
+
+**Use for AI** turns a card off or on for text and image models (`cardsOff` in `ai-node.json`, by PCI address), from the
+next time each starts; `sd-server` starts again for it at the next image. With every card off, models run on the
+processor. llama.cpp and stable-diffusion.cpp name the cards themselves, so `matchCards` (`ainode/hardware.ts`) tells
+which is which by name, chip, maker and memory. The builds to install are picked for every card, also those turned off.
+
+### What uses the cards
+
+The page shows each card's memory as a bar: every loaded model by name, MakeWork itself, other programs, and what is free
+(`ainode/cardMemory.ts`; `uses` of each card in `GET /api/status`). A model is found by its server's process. Where the
+numbers come from:
+
+- **NVIDIA:** `nvidia-smi`, except each program's share on Windows, where it doesn't say.
+- **AMD and Intel on Linux:** the kernel's `/proc/<pid>/fdinfo`, for this user's programs. An Intel card's size is that of
+  its largest PCI window, so it needs resizable BAR on to be counted.
+- **Windows, any maker:** the system's graphics memory counters.
+- **Elsewhere** (Apple silicon, a container whose programs can't be read): a model's part is reckoned from its size and
+  shown as "about".
 
 ### Other servers
 
@@ -358,7 +381,7 @@ CUDA build for Linux; Vulkan on an NVIDIA card makes a 512 by 512 SD 1.5 image i
 Ti), else the CPU build. Its releases are zip files: Linux's are unpacked in memory (GNU tar can't read zip), others
 with `tar`.
 
-In Docker it runs from its image instead, with the card that has the most free memory.
+In Docker it runs from its image instead, with every card that image reaches.
 
 One `sd-server` runs for every image model, started by the first request and stopped when unused like text models.
 It loads the model each job names (a recipe and its files, inside `<data>/models/image`) and keeps it until another is
@@ -371,7 +394,18 @@ code when loaded), checked against Civitai's SHA-256. Each keeps its base model,
 terms. SD 1.x, 2.x and SDXL (with Pony, Illustrious and NoobAI) run from one file. From Hugging Face they come as a
 checkpoint in one safetensors file at the top of a repo, or a GGUF (`POST /api/images` with `repo` and `choice`, the
 file or quantization); the family is the repo's own or its `base_model`'s (`ainode/imageFamilies.ts`, `oneFile`),
-else its `stable-diffusion-xl` tag. Repos only in diffusers' folders, ControlNets and LoRAs are listed as not running.
+else its `stable-diffusion-xl` tag. Repos only in diffusers' folders and ControlNets are listed as not running.
+
+Sites often file models as another kind, so the files decide (`ainode/modelFiles.ts`): searches ask Hugging Face for a
+GGUF's architecture and list image models only under the image models, with models that change pictures
+(`image-to-image`) beside those that make them. An image model downloaded as a text model is marked on the page, and
+**Move to image models** (`POST /api/models/<id>/to-images`) moves its file and downloads what it needs beside it. A
+checkpoint whose file is a LoRA is kept as a LoRA.
+
+LoRAs come from Civitai and from Hugging Face repos tagged `lora`, with every LoRA file as a choice (not models with the
+LoRA merged in). A file's name, else its repo's base model, says which version of the family it is for (`madeFor`), and
+Paint warns when that isn't the model's. A LoRA that speeds a model up ("Lightning 4steps") lowers the steps and sets CFG
+to 1 for requests that name none (`speedUpOf`); Paint shows those numbers.
 
 Others take several files: a diffusion model with text encoders and a VAE, each in a slot of its stable-diffusion.cpp
 recipe (`ainode/imageFamilies.ts`): FLUX.1 dev and schnell, FLUX.2 Klein 4B and 9B, Chroma, SD 3.5 Large and Medium,
@@ -405,7 +439,8 @@ for and checked against a SHA-256 kept in the code. The app reaches them with `a
 upscaled picture counts as one image against a node's limit.
 
 `GET /v1/images/progress?id=` answers how far the image request sent with that `progress_id` is: `progress: { stage,
-share }` (sd-server's stage, and how much of it is done from 0 to 1, or null), null before and after. The app asks
+share }` (sd-server's stage, and how much of the whole request is done from 0 to 1, or null while it waits), null before
+and after. sd-server counts each stage and picture from zero; `jobShare` (`ainode/sdcpp.ts`) makes them one share. The app asks
 about every second while it waits (`onProgress` of `aiImage` and `aiUpscale`), and asks nodes over `ai-progress`; AI
 Nodes and nodes from before it don't answer, and the bar then shows only that something is running. Paint shows it
 in the panel, and shares it in presence in steps of 5% so others see it over their canvas, also when a bot generates.
@@ -461,6 +496,50 @@ Without it, clicks and boxes still work (`regionSegmenter`, `canvas/regions.ts`)
 reaches most cheaply, where crossing a change of color costs far more than distance, so the mask follows the object's
 colors up to its edge. It suits flat art; photos want Segment Anything.
 
+### Video models
+
+`sd-server` makes videos too. A video model is a family like the image ones (`ainode/imageFamilies.ts`) with a `video`
+description (`core/videoSpec.ts`): what it can start from, its frame rate, the lengths and sizes it makes, whether it
+carries on a video, and what its license limits (`terms`, shown in Get models and beside the model picked). Adding another
+kind of video model takes its recipe, its parts and this description. For now there is MiniMax H3, whole or made faster as
+HyperFlow, each in two variants: from text and from first and last frames (`fl2va`), or with reference pictures
+(`ref2va`); a repo's files say which they are. It makes sound with the picture.
+
+Models are listed under Video models in Get models, kept in `images` with the others, and listed for the app by
+`GET /v1/videos/models`, not with the image models. Their LoRAs are listed with the image models' LoRAs.
+
+A video takes minutes, longer than a request may stay open, so it is a job in the shape of OpenAI's videos API
+(`ainode/videoJobs.ts`): `POST /v1/videos` answers an `id`; `GET /v1/videos/<id>` its `status` and `progress`;
+`GET /v1/videos/<id>/content` the video in base64 (`b64_json`, `mime_type`), as the desktop app's relay for servers on the local network
+carries only text; `DELETE` stops or forgets it. A job nobody asks after for three minutes is stopped, and a finished one is kept for ten.
+The request takes `model`, `prompt`, `negative_prompt`, `size`, `seconds`, `seed`, `steps`, `cfg_scale`, `loras`, and one of: `first`
+and `last` (pictures), `references` (pictures), or `video` (one to carry on, `seconds` being what is added).
+
+sd-server may keep weights in memory up to a limit set when it starts (`weightRam`, `ainode/sdcpp.ts`), which leaves room for
+other programs: MiniMax H3's files are about 35 GB together. It reads the rest from disk.
+
+sd-server gives an AVI, which ffmpeg on the AI Node's computer turns into an MP4 (`ainode/videoFiles.ts`). Without ffmpeg the app
+converts it itself, more slowly, and videos can't be carried on.
+
+**Carrying on a video** (decision 0099): ffmpeg fits the video to the size asked for and cuts its last 22 frames; a script
+for sd-server (`ainode/continueScript.ts`) keeps those and their sound as the start of a new video and makes what follows;
+ffmpeg joins both. The whole video can be 60 seconds.
+
+**Generate video** (`generate/GenerateVideo.tsx`) is made for the coming Video channel; no channel shows it yet. Frames come
+from the project or a file. Results stay until the app closes, also when the channel is closed
+(`generate/videoTakes.ts`), to save, continue, or add as clips. Only a member's own AI Nodes and the workspace's servers
+make videos: nodes and AI Nodes shared by members don't pass them on yet.
+
+### Prompt Forge
+
+MiniMax H3 was trained on director's notes: shots with their times and camera moves, then the soundscape, then the
+music. **Prompt Forge**, above the video prompt (`generate/PromptForge.tsx`, `core/videoPrompts.ts`), has a language model write them from
+a member's words, or review the prompt there: it says what is lacking and improves it. It knows the length, the kind of
+video, the pictures used when the model can see, and the earlier prompt when a video is carried on. Models that think first are asked to answer at once (`think`, `core/llm.ts`), as
+thinking can use up the whole answer. Without AI, **Outline** and **Shot**
+add the parts to fill in, and missing parts, shots after the end and the like are pointed out as the prompt is written. The line that
+ties the first and last frame to their moments is added by the app when the video is made.
+
 ### Prompt styles
 
 Image models want prompts written differently: models trained on captions (FLUX, Z-Image, Qwen-Image, SD 3.5) want
@@ -471,7 +550,7 @@ adds its usual quality words. **Write with AI** (while text AI is on) has a lang
 a member's description in that style (`promptWriterInstructions`): the one picked there, kept on the device, else the
 Fast role's. Prompts that made pictures are kept on the device,
 newest first, under **Earlier prompts** (the last 50), to use again, save or delete. **Save prompt** keeps the one
-written now under **Saved prompts** until it is deleted, also on the device (`paint/promptHistory.ts`). Agents get each model's
+written now under **Saved prompts** until it is deleted, also on the device (`generate/promptHistory.ts`). Agents get each model's
 style from `paint_models`, which also lists the LoRAs with their trigger words and the upscalers.
 
 ### Cut-outs

@@ -37,7 +37,7 @@ async function setBody(context: BotContext, channelId: number, page: Page, newTe
 
 export const docsSkills: AgentSkill[] = [{
   name: "docs_list",
-  description: "Lists the pages of a docs channel.",
+  description: "Lists the pages of a Write channel (type docs).",
   args: { channel: "string" },
   permissions: ["read:docs"], channelType: "docs",
   async run(context, args) {
@@ -47,7 +47,7 @@ export const docsSkills: AgentSkill[] = [{
   },
 }, {
   name: "docs_read",
-  description: "Reads one page of a docs channel by its title.",
+  description: "Reads one page of a Write channel (type docs) by its title.",
   args: { channel: "string", title: "string" },
   permissions: ["read:docs"], channelType: "docs",
   async run(context, args) {
@@ -58,7 +58,7 @@ export const docsSkills: AgentSkill[] = [{
   },
 }, {
   name: "docs_write",
-  description: "Creates a page in a docs channel with markdown text, or replaces the text of the page with that title.",
+  description: "Creates a page in a Write channel (type docs) with markdown text, or replaces the text of the page with that title.",
   args: { channel: "string", title: "string", text: "string" },
   permissions: ["read:docs", "write:docs"], channelType: "docs",
   async run(context, args) {

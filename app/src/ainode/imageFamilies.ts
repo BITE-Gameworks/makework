@@ -1,6 +1,7 @@
 // Image models of several files (docs/ai.md, Image models): a diffusion model with text encoders and a VAE beside it,
 // each in a slot of a stable-diffusion.cpp recipe. The diffusion model comes from Civitai or Hugging Face; the other
 // files are known ones, downloaded with the first model that needs them and shared by the models that use them.
+import type { VideoSpec } from "../core/videoSpec";
 import { fitOf, type Hardware } from "./hardware";
 
 // Base models that run as one checkpoint file, by family; LoRAs go with checkpoints of the same family. `origins` are
@@ -20,13 +21,15 @@ export const oneFile: OneFile[] = [
 ];
 
 // The family of a Hugging Face repo of image models: one it was made from (`baseModels`, or the repo itself), else
-// the family its tags name.
-export function familyOfRepo(repo: string, baseModels: string[], tags: string[]): { one: OneFile } | { several: SeveralFiles } | null {
+// the family its tags name, else for Qwen-Image's architecture the one its name says.
+export function familyOfRepo(repo: string, baseModels: string[], tags: string[], architecture: string | null = null): { one: OneFile } | { several: SeveralFiles } | null {
   const named = [repo, ...baseModels];
   const several = severalFiles.find((f) => f.origins.some((o) => named.includes(o)));
   if (several) return { several };
   const one = oneFile.find((f) => f.origins.some((o) => named.includes(o))) ?? oneFile.find((f) => f.tag && tags.includes(f.tag));
-  return one ? { one } : null;
+  if (one) return { one };
+  const qwen = architecture === "qwen_image" ? severalFilesOf(/qwen[-_ ]?image[-_ ]?2\.1/i.test(named.join(" ")) ? "Qwen 2.1" : "Qwen", named.join(" ")) : null;
+  return qwen ? { several: qwen } : null;
 }
 
 // A file for a slot, from Hugging Face, checked against its SHA-256.
@@ -49,6 +52,8 @@ export interface SeveralFiles {
   // The Hugging Face repositories of the original model, as other repos name it in `base_model`.
   origins: string[];
   parts: Part[];
+  // It makes videos, not pictures.
+  video?: VideoSpec;
 }
 
 const clipL: PartFile = { repo: "comfyanonymous/flux_text_encoders", file: "clip_l.safetensors", size: 246144152, sha256: "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd" };
@@ -69,6 +74,9 @@ const minimaxEncoder: PartFile[] = [
   { repo: "unsloth/MiniMax-H3-GGUF", file: "qwen3vl_32b_minimax_h3-Q2_K_M.gguf", size: 13102161024, sha256: "a8ccadccd57ef34c838ffb8a7da8368bb554721b2760274a1d3b0df63960b997" },
 ];
 const minimaxVae: PartFile = { repo: "MiniMaxAI/MiniMax-H3-Image", file: "vae/diffusion_pytorch_model.safetensors", size: 2336964672, sha256: "a7c8bb1e181865e7cf87c29d3d6bc728d944ce4862b92d0e1cbdcc36b3b180b2" };
+
+const minimaxVideoVae: PartFile = { repo: "Comfy-Org/MiniMax-H3", file: "vae/minimax_h3_video_vae_fp16.safetensors", size: 5207808496, sha256: "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522" };
+const minimaxAudioVae: PartFile = { repo: "Comfy-Org/MiniMax-H3", file: "vae/minimax_h3_audio_vae_fp32.safetensors", size: 605254808, sha256: "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48" };
 
 const qwen25vl: PartFile[] = [
   { repo: "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF", file: "Qwen2.5-VL-7B-Instruct.Q8_0.gguf", size: 8098524160, sha256: "577bfb3e41f93f00414e594c56a38bbe91207b3b636ab7faf343e34a20aa73ca" },
@@ -99,6 +107,20 @@ const zImageParts: Part[] = [{ slot: "llm", folder: "text_encoders", options: qw
 const klein4bParts: Part[] = [{ slot: "llm", folder: "text_encoders", options: qwen3x4bBase }, { slot: "vae", folder: "vae", options: [flux2Vae] }];
 const klein9bParts: Part[] = [{ slot: "llm", folder: "text_encoders", options: qwen3x8b }, { slot: "vae", folder: "vae", options: [flux2Vae] }];
 
+const minimaxVideoParts: Part[] = [
+  { slot: "llm", folder: "text_encoders", options: minimaxEncoder },
+  { slot: "vae", folder: "vae", options: [minimaxVideoVae] },
+  { slot: "audio_vae", folder: "vae", options: [minimaxAudioVae] },
+];
+const minimaxVideo: VideoSpec = {
+  inputs: ["first", "last"], continues: true, sound: true, fps: 24, frameStep: 17, frameOffset: 5, seconds: 5, mostSeconds: 15, sizeStep: 32, mostReferences: 0,
+  terms: {
+    text: "MiniMax's license doesn't cover the EU, the UK, South Korea and the USA: using MiniMax H3 or its videos there needs their permission.",
+    url: "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
+  },
+};
+const minimaxReferences: VideoSpec = { ...minimaxVideo, inputs: ["references"], continues: false, mostReferences: 4 };
+
 const fluxParts: Part[] = [
   { slot: "clip_l", folder: "text_encoders", options: [clipL] },
   { slot: "t5xxl", folder: "text_encoders", options: t5xxl },
@@ -119,7 +141,7 @@ export const severalFiles: SeveralFiles[] = [
   { family: "z-image", recipe: "z-image", main: "diffusion_model", bases: ["ZImageBase"], origins: ["Tongyi-MAI/Z-Image"], parts: zImageParts },
   { family: "qwen-image", recipe: "qwen-image", main: "diffusion_model", bases: ["Qwen", "Qwen 2"], origins: ["Qwen/Qwen-Image", "Qwen/Qwen-Image-2512"], parts: qwenImageParts },
   { family: "qwen-image-edit", recipe: "qwen-image-edit", main: "diffusion_model", edit: true, bases: ["Qwen"], named: /edit/i, origins: ["Qwen/Qwen-Image-Edit"], parts: qwenEditParts },
-  { family: "qwen-image-edit", recipe: "qwen-image-edit-2509", main: "diffusion_model", edit: true, bases: ["Qwen"], named: /edit.*2509/i, origins: ["Qwen/Qwen-Image-Edit-2509"], parts: qwenEditParts },
+  { family: "qwen-image-edit", recipe: "qwen-image-edit-2509", main: "diffusion_model", edit: true, bases: ["Qwen"], named: /edit.*2509/i, origins: ["Qwen/Qwen-Image-Edit-2509", "FireRedTeam/FireRed-Image-Edit-1.1"], parts: qwenEditParts },
   { family: "qwen-image-edit", recipe: "qwen-image-edit-2511", main: "diffusion_model", edit: true, bases: ["Qwen"], named: /edit.*2511/i, origins: ["Qwen/Qwen-Image-Edit-2511"], parts: qwenEditParts },
   { family: "qwen-image-21", recipe: "qwen-image-21", main: "diffusion_model", bases: ["Qwen 2.1"], origins: ["Qwen/Qwen-Image-2.1"], parts: qwen21Parts },
   { family: "qwen-image-21", recipe: "qwen-image-21-turbo", main: "diffusion_model", bases: ["Qwen 2.1"], named: /turbo/i, origins: ["Qwen/Qwen-Image-2.1-Turbo"], parts: qwen21Parts },
@@ -131,7 +153,15 @@ export const severalFiles: SeveralFiles[] = [
     parts: [{ slot: "t5xxl", folder: "text_encoders", options: t5xxl }, { slot: "vae", folder: "vae", options: [fluxVae] }] },
   { family: "minimax-h3-image", recipe: "minimax-h3-image", main: "diffusion_model", bases: ["MiniMax H3 Image"], origins: ["MiniMaxAI/MiniMax-H3-Image"],
     parts: [{ slot: "llm", folder: "text_encoders", options: minimaxEncoder }, { slot: "vae", folder: "vae", options: [minimaxVae] }] },
+  // HyperFlow is MiniMax H3 made to run in six steps; its repos name both as what they were made from.
+  { family: "minimax-h3", recipe: "hyperflow-h3-flash-fl2va", main: "diffusion_model", bases: ["MiniMax H3"], named: /hyperflow/i, origins: ["VideoRebirthAI/hyperflow-h3-flash"],
+    parts: minimaxVideoParts, video: { ...minimaxVideo, fixedSteps: true } },
+  { family: "minimax-h3", recipe: "hyperflow-h3-flash-ref2va", main: "diffusion_model", bases: ["MiniMax H3"], named: /hyperflow.*ref2v|ref2v.*hyperflow/i, origins: [],
+    parts: minimaxVideoParts, video: { ...minimaxReferences, fixedSteps: true } },
+  { family: "minimax-h3", recipe: "minimax-h3-fl2va", main: "diffusion_model", bases: ["MiniMax H3"], origins: ["MiniMaxAI/MiniMax-H3"], parts: minimaxVideoParts, video: minimaxVideo },
+  { family: "minimax-h3", recipe: "minimax-h3-ref2va", main: "diffusion_model", bases: ["MiniMax H3"], named: /ref2v/i, origins: [], parts: minimaxVideoParts, video: minimaxReferences },
 ];
+export const makesVideos = (family: string | null) => severalFiles.some((f) => f.video && f.family === family);
 
 // Of the families of a base, the most specific whose `named` matches the model's name, else the one without.
 export function severalFilesOf(baseModel: string, name = ""): SeveralFiles | null {
@@ -159,10 +189,13 @@ export function partsFor(hardware: Hardware, family: SeveralFiles): { slot: stri
   });
 }
 
+// Text encoders, vision projectors and VAEs kept beside the model in its repo.
+const partOfModel = /mmproj|text[-_]?encoder|(^|\/)(vae|clip)|t5[-_]?xxl|umt5|qwen[-_\d.]*vl|qwen_?3?[-_]\d+b/i;
+
 // The ways to download a model from a Hugging Face repo's files: a GGUF in one file, and (for families of one file) a
 // checkpoint in one safetensors file at the top of the repo; diffusers' folders of parts don't load.
 export function repoImageChoices(files: { path: string; size: number }[], oneFileFamily: boolean): { id: string; path: string; size: number }[] {
-  const ggufs = files.filter((f) => /\.gguf$/i.test(f.path) && !/mmproj/i.test(f.path) && !/-\d{5}-of-\d{5}\.gguf$/i.test(f.path));
+  const ggufs = files.filter((f) => /\.gguf$/i.test(f.path) && !partOfModel.test(f.path) && !/-\d{5}-of-\d{5}\.gguf$/i.test(f.path));
   const quant = (path: string) => /[-_.]((?:I?Q\d[A-Z0-9_]*|BF16|F16|F32))\.gguf$/i.exec(path)?.[1]?.toUpperCase();
   const fromGguf = ggufs.map((f) => ({ id: quant(f.path) ?? f.path.split("/").pop()!.replace(/\.gguf$/i, ""), path: f.path, size: f.size }));
   // A whole model in one safetensors file: at the top of the repo, or for a model of several files in a
@@ -173,6 +206,19 @@ export function repoImageChoices(files: { path: string; size: number }[], oneFil
   const checkpoints = files.filter(whole).map((f) => ({ id: f.path.split("/").pop()!, path: f.path, size: f.size }));
   const seen = new Set<string>();
   return [...checkpoints, ...fromGguf].filter((c) => !seen.has(c.id) && seen.add(c.id));
+}
+
+// The ways to download a video model: its repos hold variants side by side (from frames, from references), so each says
+// which it is ("Q6_K ref2va"), and a second file of the same quantization and variant goes by its name.
+export function repoVideoChoices(files: { path: string; size: number }[]): { id: string; path: string; size: number }[] {
+  const seen = new Set<string>();
+  return files.flatMap((f) => repoImageChoices([f], false)).map((c) => {
+    const variant = /(?:fl|ref|[ti]|ti)2va?(?![a-z])/i.exec(c.path.split("/").pop()!)?.[0].toLowerCase();
+    const id = variant && !c.id.endsWith(".safetensors") ? `${c.id} ${variant}` : c.id;
+    const own = seen.has(id) ? c.path.split("/").pop()!.replace(/\.gguf$/i, "") : id;
+    seen.add(own);
+    return { ...c, id: own };
+  });
 }
 
 // Formats stable-diffusion.cpp loads: GGUF, and safetensors in 32, 16 or 8 bits (not NF4, int8 or int4 packings).
@@ -192,12 +238,36 @@ const recipeDefaults: Record<string, { steps: number; cfg: number }> = {
   "z-image": { steps: 20, cfg: 4 }, "z-image-turbo": { steps: 9, cfg: 1 }, "minimax-h3-image": { steps: 6, cfg: 1 },
   "qwen-image": { steps: 20, cfg: 4 }, "qwen-image-edit": { steps: 20, cfg: 4 }, "qwen-image-edit-2509": { steps: 20, cfg: 4 },
   "qwen-image-edit-2511": { steps: 20, cfg: 4 }, "qwen-image-21": { steps: 20, cfg: 1 }, "qwen-image-21-turbo": { steps: 8, cfg: 1 },
+  "minimax-h3-fl2va": { steps: 20, cfg: 1 }, "minimax-h3-ref2va": { steps: 20, cfg: 1 }, "hyperflow-h3-flash-fl2va": { steps: 6, cfg: 1 }, "hyperflow-h3-flash-ref2va": { steps: 6, cfg: 1 },
 };
-export const recipeDefaultsOf = (recipe: string | null) => (recipe ? recipeDefaults[recipe] ?? null : null);
+// Models with a speed-up LoRA merged in ("Lightning 8steps", "Rapid") take few steps, and no CFG.
+const fewSteps = /(?<!\d)(\d{1,2})[-_ ]?steps?(?![a-z])/i;
+export function speedUpOf(name: string): { steps: number; cfg: number } | null {
+  const steps = Number(fewSteps.exec(name)?.[1]) || 0;
+  return steps || /lightning|rapid/i.test(name) ? { steps: steps || 4, cfg: 1 } : null;
+}
+export const recipeDefaultsOf = (recipe: string | null, name = "") => (recipe ? speedUpOf(name) ?? recipeDefaults[recipe] ?? null : null);
+
+// The LoRAs in a Hugging Face repo's files. Such repos often hold the model with the LoRA merged in too, whole or in
+// pieces, and what training left.
+export function repoLoraChoices(files: { path: string; size: number }[]): { id: string; path: string; size: number }[] {
+  const loras = files.filter((f) => /\.safetensors$/i.test(f.path) && f.size > 1e5 && f.size < 4e9
+    && !/_split\/|(^|\/)(non_)?block(_\d+)?\.|-\d{5}-of-\d{5}\.|diffusion_pytorch_model|(^|\/)(vae|text_encoder|transformer|unet)\/|checkpoint-\d+\//i.test(f.path));
+  const names = loras.map((f) => f.path.split("/").pop()!);
+  return loras.map((f, i) => ({ id: names.indexOf(names[i]!) === names.lastIndexOf(names[i]!) ? names[i]! : f.path, path: f.path, size: f.size }));
+}
+
+// The version of its base a LoRA's file name says ("Qwen-Image-Edit-2509-Lightning"), else the one its repo was made for.
+export function loraFamily(found: SeveralFiles, path: string): SeveralFiles {
+  const named = severalFilesOf(found.bases[0]!, path);
+  return named?.named?.test(path) && named.named.source.length >= (found.named?.source.length ?? 0) ? named : found;
+}
 
 // Of a family's recipes, the one a file is for by its name (Turbo, Base), else `found`.
 export function variantNamed(found: SeveralFiles, name: string): SeveralFiles {
   const named = severalFiles.filter((f) => f.family === found.family && f.named?.test(name))
     .toSorted((a, b) => b.named!.source.length - a.named!.source.length);
+  // A name that says less than what the repo was made from ("Edit" for a 2511 finetune) changes nothing.
+  if (named[0] && found.named && named[0].named!.source.length < found.named.source.length) return found;
   return named[0] ?? (found.named && !found.named.test(name) ? severalFiles.find((f) => f.family === found.family && !f.named) ?? found : found);
 }

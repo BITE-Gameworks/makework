@@ -7,7 +7,7 @@ import { agentSource } from "./source";
 // The docs plugin's own skills do the reading and writing, so this works with whatever docs channel type is installed.
 const docsSkill = (name: string): AgentSkill => {
   const skill = agentSource().skills().find((s) => s.name === name);
-  if (!skill) throw new Error("There are no docs channels to write notes in.");
+  if (!skill) throw new Error("There are no Write channels to write notes in.");
   return skill;
 };
 
@@ -21,7 +21,7 @@ async function scratchpadChannel(context: Parameters<AgentSkill["run"]>[0]) {
 // Adds a dated line to a page of a docs channel (made on first use), for notes people can read and edit.
 async function appendToPage(context: Parameters<AgentSkill["run"]>[0], channelName: string, title: string, line: string, env: Parameters<AgentSkill["run"]>[2]) {
   const channel = channelName === "scratchpad" ? await scratchpadChannel(context) : await findChannel(context, channelName, "docs");
-  if (channelName !== "scratchpad" && channel.name.trim().toLowerCase() !== channelName) throw new Error(`There is no docs channel named '${channelName}'. A member can create one, then this works.`);
+  if (channelName !== "scratchpad" && channel.name.trim().toLowerCase() !== channelName) throw new Error(`There is no Write channel named '${channelName}'. A member can create one, then this works.`);
   const old = await docsSkill("docs_read").run(context, { channel: channel.name, title }, env).then((t) => (typeof t === "string" ? t : t.text)).catch(() => "");
   const text = `${old && old !== "(empty)" ? `${old.replace(/\n\[cut:.*$/s, "").trimEnd()}\n\n` : ""}${new Date().toISOString().slice(0, 10)} ${line}`;
   await docsSkill("docs_write").run(context, { channel: channel.name, title, text }, env);
@@ -66,7 +66,7 @@ export const memorySkills: AgentSkill[] = [{
   },
 }, {
   name: "record_decision",
-  description: "Writes a lasting decision or agreement into the page 'Decisions' of the docs channel named 'decisions' (people can read and edit it). Use it only when the users settled something.",
+  description: "Writes a lasting decision or agreement into the page 'Decisions' of the Write channel (type docs) named 'decisions' (people can read and edit it). Use it only when the users settled something.",
   args: { decision: "string" },
   permissions: ["memory", "read:docs", "write:docs"], channelType: "docs",
   async run(context, args, env) {

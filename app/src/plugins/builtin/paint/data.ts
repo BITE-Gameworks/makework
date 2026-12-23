@@ -161,6 +161,18 @@ export async function setImage(api: PluginClient, fileId: number, image: string)
   await api.update(tables.files, { image }, { id: fileId });
 }
 
+// Saves the mask for image generation (a content ref of its PNG, or "" for none).
+export async function setMask(api: PluginClient, fileId: number, mask: string) {
+  if (mask && !mask.startsWith("mwc:")) throw new ShownError("The mask must be saved as content.");
+  try {
+    await api.update(tables.files, { mask }, { id: fileId });
+  } catch (e) {
+    if (/column/i.test((e as Error).message))
+      throw new ShownError("The mask stays on this device: sharing it needs a newer Image plugin in this workspace. Update it from the bar above the picture.");
+    throw e;
+  }
+}
+
 // Sets a picture's size and resolution with its layers' new pixels (the caller resamples or crops them), dropping
 // the strokes painted since their old base images.
 export async function resizeFile(api: PluginClient, fileId: number, size: { width: number; height: number; scale: number }, layers: { id: number; hash: string; object?: string }[]) {
@@ -188,7 +200,7 @@ const newerColumns = async <T>(values: object, write: () => Promise<T>): Promise
     return await write();
   } catch (e) {
     if (["kind", "parent_id", "clip", "object", "raster"].some((c) => c in values) && /column/i.test((e as Error).message))
-      throw new ShownError("Layer groups, masks, clipping and editable text need a newer Paint in this workspace: update it from the bar above the picture.");
+      throw new ShownError("Layer groups, masks, clipping and editable text need a newer Image plugin in this workspace: update it from the bar above the picture.");
     throw e;
   }
 };

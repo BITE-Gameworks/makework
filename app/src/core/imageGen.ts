@@ -15,8 +15,12 @@ export interface ImageModelInfo {
   baseModel: string;
   // LoRAs go with checkpoints of the same family; null when the AI Node doesn't know it.
   family: string | null;
+  // Changes a picture by instruction, taking it whole: `strength` does nothing.
+  edit?: boolean;
+  // The version of its family it is, or a LoRA was made for ("qwen-image-edit-2511").
+  version?: string;
   trainedWords: string[];
-  // The steps and CFG a checkpoint takes when a request leaves them out.
+  // The steps and CFG a checkpoint takes when a request leaves them out, or with a LoRA that speeds it up.
   steps?: number;
   cfg?: number;
   // A small picture of what it makes, as a data URL.
@@ -44,7 +48,7 @@ export interface ImageGenRequest {
   loras?: ImageLora[];
 }
 
-// How far a request is: what it is doing ("sampling"), and how much of that is done (0 to 1) when it can be counted.
+// How far a request is: what it is doing ("sampling"), and how much of the whole request is done (0 to 1), when known.
 export interface ImageProgress { stage: string; share: number | null }
 export type OnImageProgress = (progress: ImageProgress) => void;
 const progressMs = 700;
@@ -59,7 +63,7 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`The image server answered ${response.status}.`);
   const data = await response.json() as {
-    data?: { id?: unknown; kind?: unknown; name?: unknown; scale?: unknown; base_model?: unknown; family?: unknown; trained_words?: unknown; steps?: unknown; cfg_scale?: unknown; picture?: unknown }[];
+    data?: { id?: unknown; kind?: unknown; name?: unknown; scale?: unknown; base_model?: unknown; family?: unknown; edit?: unknown; version?: unknown; trained_words?: unknown; steps?: unknown; cfg_scale?: unknown; picture?: unknown }[];
   };
   return (Array.isArray(data.data) ? data.data : []).map((m) => ({
     id: String(m.id),
@@ -67,6 +71,8 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
     ...(m.kind === "upscaler" ? { name: String(m.name ?? m.id), scale: typeof m.scale === "number" ? m.scale : 4 } : {}),
     baseModel: String(m.base_model ?? ""),
     family: typeof m.family === "string" ? m.family : null,
+    ...(m.edit === true ? { edit: true } : {}),
+    ...(typeof m.version === "string" ? { version: m.version } : {}),
     trainedWords: Array.isArray(m.trained_words) ? m.trained_words.map(String) : [],
     ...(typeof m.steps === "number" ? { steps: m.steps } : {}),
     ...(typeof m.cfg_scale === "number" ? { cfg: m.cfg_scale } : {}),

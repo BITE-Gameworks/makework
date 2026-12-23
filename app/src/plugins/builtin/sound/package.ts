@@ -16,7 +16,7 @@ const plugin: ClientPlugin = {
     ...(manifest as PluginManifest),
     icon: "channel-sound",
     contributes: { channelTypes: [
-      { id: "sound", label: "Sound", icon: "channel-sound", description: manifest.description, loader: "list" },
+      { id: "sound", label: "Audio", icon: "channel-sound", description: manifest.description, loader: "list" },
     ] },
   },
   channelViews: { sound: solidView((p) => { addStyle("makework-sound-style", soundStyle); return SoundView(p); }) },

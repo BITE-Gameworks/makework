@@ -1,30 +1,39 @@
 // What the AI Node does (docs/ai.md, AI Node): its models from Hugging Face, downloads, llama.cpp and the servers it
 // runs, as programs here or in Docker containers. server.ts puts this on the network.
+import { freemem } from "node:os";
 import { unwatchFile, watchFile } from "node:fs";
-import { rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
 import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
 import type { GgufInfo } from "./gguf";
-import { cacheBytes, cardsFor, detectHardware, fitOf, graphicsMemory, oneCard, pickBackend, type Backend, type Fit, type Hardware, memoryNeed } from "./hardware";
+import { cardUses, programName, type CardUse, type ModelServer } from "./cardMemory";
+import { cacheBytes, cardsFor, detectHardware, fitOf, graphicsMemory, forImageModels, matchCards, pickBackend, reachedBy, usableCards, type Backend, type Fit,
+  type Gpu, type Hardware, memoryNeed } from "./hardware";
 import { cardAccess, containerName, dockerBackend, imageBuild, insidePath, llamaRepo, llamaVariant, modelsInside, ownLabel, ownTag, portInside,
   registryTags, sdImage } from "./containers";
 import { Docker, findDocker, type ContainerPlan } from "./docker";
 import { parseDevices, placeModel, splitModes, type Device, type Placement, type SplitMode } from "./placement";
 import { launchProcess, runToEnd, type Launched, type RuntimeKind } from "./runtime";
 import { samplingFor } from "./families";
-import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
+import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, isLoraRepo, searchLoraRepos, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
+import { imageCards, imageUse, placeImage, type ImageCard, type ImageNeed } from "./imagePlacement";
 import { modelFolders, moveToModelFolders } from "./layout";
-import { basesOfFamily, familyOfRepo, partsFor, repoImageChoices, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
+import { hasLora, isImageArchitecture, isImageGguf, isLoraFile } from "./modelFiles";
+import { basesOfFamily, familyOfRepo, loraFamily, makesVideos, partsFor, repoImageChoices, repoLoraChoices, repoVideoChoices, speedUpOf, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
 import { findFile, foundLlama, freePort, installLlama, LlamaRun, serverArgs, stableBuild, type RunSettings, type RunState } from "./llama";
-import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, type ImageRequest, type JobProgress, type SdLora, type SdState } from "./sdcpp";
+import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, weightRam, videoJobRequest, type ImageRequest, type JobProgress, type SdLora, type SdState, type VideoRequest } from "./sdcpp";
 import { upscalers } from "./upscalers";
+import { continueScript, minimaxOverlap } from "./continueScript";
+import { continueVideo, hasFfmpeg, toMp4 } from "./videoFiles";
+import { videoFrames, type VideoSpec } from "../core/videoSpec";
 import { AiNodeSegmenter } from "./segment";
 
 export const awayMessage = "The drive with this AI Node's models isn't connected.";
 
 // Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
 const defaultIdleMinutes = 15;
+const lowMemory = 3 * 1024 ** 3;
 
 export interface Progress { text: string; done: number; total: number | null; error: string | null }
 
@@ -48,6 +57,8 @@ export interface ModelView extends InstalledModel {
   fit: Fit | null;
   // The cards it runs on, as llama.cpp names them; empty on the processor only, missing while stopped or left to llama.cpp.
   cards?: string[];
+  // Its file is an image model's, which llama.cpp can't run (moveToImages).
+  imageModel?: boolean;
 }
 
 // How models run: as programs here, or in Docker (with the engine found, or why not). `devices`: the cards llama.cpp
@@ -62,10 +73,14 @@ export interface RuntimeView {
   cardProblem: string | null;
 }
 
+// The hardware as the app sees it: whether models may use each card, and what holds its memory.
+type CardView = Omit<Gpu, "programs" | "off"> & { on?: boolean; uses: CardUse[] };
+export type HardwareView = Omit<Hardware, "gpus"> & { gpus: CardView[] };
+
 export interface Status {
   name: string;
   version: string;
-  hardware: Hardware;
+  hardware: HardwareView;
   llama: { build: string | null; backend: string | null; server: string } | null;
   install: Progress | null;
   downloads: (Progress & { id: string })[];
@@ -75,7 +90,7 @@ export interface Status {
   sdInstall: Progress | null;
   sdState: SdState | "stopped";
   sdError: string | null;
-  images: ImageModel[];
+  images: (ImageModel & { video?: true })[];
   hasCivitaiKey: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
@@ -114,6 +129,8 @@ export interface ImageSummary {
   id: string;
   name: string;
   kind: "checkpoint" | "lora";
+  // It makes videos; `terms` is what its license limits.
+  video?: { terms?: VideoSpec["terms"] };
   creator: string | null;
   downloads: number;
   likes: number;
@@ -131,7 +148,10 @@ const imageWork: Record<string, number> = {
   sd1: 1 * gib, sd2: 1.5 * gib, sdxl: 2 * gib, flux1: 1.5 * gib, "sd35-large": 1.5 * gib, "sd35-medium": 1.5 * gib, "z-image-turbo": 1.2 * gib,
   "minimax-h3-image": 1.5 * gib, "z-image": 1.2 * gib, "qwen-image": 2 * gib, "qwen-image-edit": 2.5 * gib, "qwen-image-21": 2 * gib,
   "flux2-klein-4b": 1.2 * gib, "flux2-klein-9b": 1.5 * gib, chroma: 1.5 * gib,
+  "minimax-h3": 5 * gib,
 };
+// The noise levels HyperFlow was made for, as its recipe has them.
+const hyperflowSigmas = [1, 0.982655942, 0.914642572, 0.674755692, 0.385223746, 0.159055337, 0];
 // A model of several files reads the prompt with its text encoders first, then makes the picture with the model and
 // its VAE; stable-diffusion.cpp swaps them on the card, so the larger of the two has to fit.
 // With it: the graphics memory it needs to run on the card whole, and what downloading it brings, its own file and
@@ -148,6 +168,11 @@ export function imageNeeds(hardware: Hardware, kind: string, family: string, siz
   return { fit: fitOf(hardware, file, cache), memory: memoryNeed(file, cache), download };
 }
 export const imageFit = (hardware: Hardware, kind: string, family: string, size: number): Fit => imageNeeds(hardware, kind, family, size).fit;
+// A checkpoint whose file turned out to be a LoRA.
+const asLora = (model: ImageModel, file: string): ImageModel => {
+  const { parts: _parts, ...rest } = model;
+  return { ...rest, kind: "lora", recipe: null, file };
+};
 // A picture from the web as a data URL, or null when it can't be had.
 async function pictureOf(url: string): Promise<string | null> {
   try {
@@ -163,9 +188,14 @@ async function pictureOf(url: string): Promise<string | null> {
 export const maxPicture = 200_000;
 
 const unloadable = "Its files are split in pieces or in a format stable-diffusion.cpp can't load (such as MLX, NF4 or int8).";
+const videoOf = (family: string | null | undefined): Pick<ImageSummary, "video"> => {
+  const video = family ? severalFiles.find((f) => f.family === family)?.video : undefined;
+  return video ? { video: { terms: video.terms } } : {};
+};
 const fromCivitai = (hardware: Hardware, m: CivitaiSummary, have: Set<string>): ImageSummary => ({
   site: "civitai", id: String(m.id), name: m.name, kind: m.kind, creator: m.creator, downloads: m.downloads, likes: m.likes, image: m.image,
   page: `https://civitai.com/models/${m.id}`, license: null,
+  ...videoOf(m.kind === "checkpoint" ? m.versions.find((v) => v.family)?.family : null),
   versions: m.versions.map((v) => ({ ...v, id: String(v.id), ...(v.family ? imageNeeds(hardware, m.kind, v.family, v.size, have) : { fit: null, memory: 0, download: v.size }) })),
 });
 const fitRank: Record<Fit, number> = { gpu: 0, partly: 1, "too-large": 2 };
@@ -267,6 +297,10 @@ export class AiNodeService {
   private devices: Device[] | null = null;
   private cardProblem: string | null = null;
   private readonly starting = new Map<string, Promise<void>>();
+  // The ids of the cards each text model was placed on, in its placement's order.
+  private readonly runCards = new Map<string, string[]>();
+  // Text models whose file is an image model's.
+  private readonly imageModels = new Set<string>();
 
   constructor(readonly dir: string, readonly version: string) {
     this.tag = ownTag(dir);
@@ -292,11 +326,34 @@ export class AiNodeService {
         this.config.pairCode = stored.pairCode;
       }, () => {});
     });
-    this.hardware = await detectHardware(this.dir);
+    this.hardware = await this.detect();
     this.found = await foundLlama();
     await this.connectRuntime();
-    for (const model of this.config.models.filter((m) => m.autostart)) await this.start(model.id).catch(() => {});
+    await this.sortFiles().catch(() => {});
+    for (const model of this.config.models.filter((m) => m.autostart && !this.imageModels.has(m.id))) await this.start(model.id).catch(() => {});
     this.idleTimer = setInterval(() => this.stopIdle(), 30_000);
+  }
+
+  // Finds models kept as another kind than their file is: LoRAs that a site lists as checkpoints become LoRAs, and
+  // image models among the text ones are marked.
+  private async sortFiles(): Promise<void> {
+    for (const model of this.config.models)
+      if (await isImageGguf(join(this.folders.text, model.files[0] ?? "")).catch(() => false)) this.imageModels.add(model.id);
+    for (const { id, kind, file } of this.config.images) {
+      if (kind !== "checkpoint" || !await isLoraFile(join(this.folders.image, file)).catch(() => false)) continue;
+      const lora = await this.toLoras(file);
+      await this.change((c) => {
+        c.images = c.images.map((m) => (m.id === id ? asLora(m, lora) : m));
+      });
+    }
+  }
+
+  // Moves a file to where sd-server looks for LoRAs; gives its new path.
+  private async toLoras(file: string): Promise<string> {
+    const lora = `loras/${basename(file)}`;
+    await mkdir(join(this.folders.image, "loras"), { recursive: true });
+    await rename(join(this.folders.image, file), join(this.folders.image, lora));
+    return lora;
   }
 
   // Finds Docker when models run in containers, and removes the containers an AI Node that stopped left behind.
@@ -320,6 +377,55 @@ export class AiNodeService {
     return this.docker;
   }
 
+  // This computer's hardware, with the cards turned off for models marked.
+  private async detect(): Promise<Hardware> {
+    const hardware = await detectHardware(this.dir);
+    return { ...hardware, gpus: hardware.gpus.map((g) => ({ ...g, off: this.config.cardsOff?.includes(g.id!) })) };
+  }
+
+  // Lets models use a card or not, from their next start.
+  async setCard(id: string, on: boolean): Promise<void> {
+    if (!this.hardware.gpus.some((g) => g.id === id)) throw new Error("There is no such graphics card.");
+    await this.change((c) => {
+      c.cardsOff = [...(c.cardsOff ?? []).filter((off) => off !== id), ...(on ? [] : [id])];
+    });
+    this.hardware = await this.detect();
+    this.sdStale = true;
+    // Picked for the memory there was.
+    this.recommendations = null;
+    this.hfImageRecommended = null;
+    this.imageRecommendations.clear();
+  }
+
+  // What each running server should take on each card, for systems that don't tell.
+  private servers(): ModelServer[] {
+    const servers: ModelServer[] = [];
+    for (const [id, run] of this.runs) {
+      const need = memoryNeed(run.settings.size, run.settings.info ? cacheBytes(this.hardware, run.settings.info, run.settings.context) : 0);
+      const { placement } = run;
+      const cards = this.runCards.get(id) ?? [];
+      const all = placement?.split.reduce((sum, part) => sum + part, 0) || 1;
+      const onCards = placement ? Math.min(1, placement.layers / ((run.settings.info?.layers ?? 0) + 1)) : 0;
+      servers.push({ label: id, pid: run.pid, estimate: Object.fromEntries(cards.map((card, i) => [card, need * onCards * ((placement?.split[i] ?? 0) / all)])) });
+    }
+    if (this.sd) {
+      const { estimate, note } = this.sdNeed ? imageUse(this.sdCards, this.sdBackend, this.sdNeed) : { estimate: {}, note: {} };
+      servers.push({ label: this.sdModel ?? "Image models", pid: this.sd.pid, estimate, note });
+    }
+    return servers;
+  }
+
+  private hardwareView(): HardwareView {
+    const servers = this.servers();
+    const own = process.versions.electron ? programName(process.execPath) : "makework";
+    const isApp = (program: string) => program === own || /^makework/i.test(program);
+    const usable = new Set(usableCards(this.hardware));
+    return { ...this.hardware, gpus: this.hardware.gpus.map((gpu) => {
+      const { programs: _programs, off, ...card } = gpu;
+      return { ...card, ...(usable.has(gpu) ? { on: !off } : {}), uses: cardUses(gpu, servers, isApp) };
+    }) };
+  }
+
   // The build text models run with: the image's in Docker, else the installed release's (a llama-server found on the
   // PATH: the one llama.cpp's releases would give this computer).
   private backend(): Backend {
@@ -331,9 +437,9 @@ export class AiNodeService {
     return installed ? "cpu" : pickBackend(this.hardware);
   }
 
-  // The same for image models, which run on one card.
+  // The same for image models.
   private imageBackend(): Backend {
-    if (this.config.runtime === "docker") return sdImage(this.hardware).backend;
+    if (this.config.runtime === "docker") return (this.config.sdImage?.backend as Backend | undefined) ?? sdImage(this.hardware).backend;
     const backend = this.config.sdcpp?.backend ?? sdBackend(this.hardware);
     return backend.startsWith("cuda") ? "cuda" : backend === "metal" ? "metal" : backend === "vulkan" ? "vulkan" : "cpu";
   }
@@ -346,7 +452,8 @@ export class AiNodeService {
     if (!budget) return hardware;
     const running = [...this.runs.values()].reduce((sum, r) =>
       sum + memoryNeed(r.settings.size, r.settings.info ? cacheBytes(hardware, r.settings.info, r.settings.context) : 0), 0);
-    return { ...hardware, aiMemory: Math.max(0, budget - running) };
+    const most = cardsFor(hardware, hardware.backend).reduce((sum, g) => sum + (g.memory || Infinity), 0);
+    return { ...hardware, aiMemory: Math.max(0, Math.min(budget, most) - running) };
   }
 
   // The hardware to start a model with: the budget, but never more than the cards have free now (other programs use it too).
@@ -356,9 +463,9 @@ export class AiNodeService {
     return { ...planned, aiMemory: Math.min(planned.aiMemory, graphicsMemory({ ...this.hardware, backend: planned.backend })) };
   }
 
-  // The hardware image models are planned against: the card with the most free that stable-diffusion.cpp reaches.
+  // The hardware image models are planned against: the cards that stable-diffusion.cpp reaches.
   private forImages(): Hardware {
-    return oneCard({ ...this.planned(), backend: this.imageBackend() });
+    return forImageModels({ ...this.planned(), backend: this.imageBackend() });
   }
 
   // A request went to `id` now.
@@ -374,7 +481,9 @@ export class AiNodeService {
       if (run.state !== "ready") continue;
       if (Date.now() - (this.lastUsed.get(id) ?? 0) > minutes * 60_000) void this.stop(id);
     }
-    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > minutes * 60_000) void this.stopSd();
+    // Its weights can take most of the memory: they go sooner when other programs need it.
+    const sdMinutes = freemem() < lowMemory ? Math.min(0.5, minutes) : minutes;
+    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > sdMinutes * 60_000) void this.stopSd();
     if (this.segmenter.loaded && Date.now() - this.segmenter.used > minutes * 60_000) this.segmenter.unload();
   }
 
@@ -472,7 +581,7 @@ export class AiNodeService {
   private refreshSoon(): void {
     if (Date.now() - this.hardwareAt < 10_000) return;
     this.hardwareAt = Date.now();
-    void detectHardware(this.dir).then((hardware) => (this.hardware = hardware), () => {});
+    void this.detect().then((hardware) => (this.hardware = hardware), () => {});
   }
 
   status(): Status {
@@ -483,7 +592,7 @@ export class AiNodeService {
     return {
       name: this.config.name,
       version: this.version,
-      hardware: this.hardware,
+      hardware: this.hardwareView(),
       llama,
       install: this.install && { text: this.install.text, done: this.install.done, total: this.install.total, error: this.install.error },
       downloads: [...this.downloads].map(([id, d]) => ({ id, text: d.text, done: d.done, total: d.total, error: d.error })),
@@ -495,6 +604,7 @@ export class AiNodeService {
           error: run?.error ?? null,
           // A running model's memory already counts as taken.
           fit: m.info && !run ? fitOf(this.planned(), m.size, cacheBytes(this.planned(), m.info, m.context)) : null,
+          ...(this.imageModels.has(m.id) ? { imageModel: true } : {}),
           ...(run?.placement !== undefined ? { cards: run.placement?.devices.map((d) => d.name) ?? [] } : {}),
         };
       }),
@@ -503,7 +613,7 @@ export class AiNodeService {
       sdInstall: this.sdInstall && { text: this.sdInstall.text, done: this.sdInstall.done, total: this.sdInstall.total, error: this.sdInstall.error },
       sdState: this.sd?.state ?? "stopped",
       sdError: this.sd?.error ?? null,
-      images: this.config.images,
+      images: this.config.images.map((m) => (m.kind === "checkpoint" && severalFilesByRecipe(m.recipe ?? "")?.video ? { ...m, video: true as const } : m)),
       hasCivitaiKey: !!this.config.civitaiKey,
       graphicsBudget: this.config.graphicsBudget ?? null,
       idleMinutes: this.config.idleMinutes ?? defaultIdleMinutes,
@@ -519,9 +629,9 @@ export class AiNodeService {
     };
   }
 
-  async refreshHardware(): Promise<Hardware> {
-    this.hardware = await detectHardware(this.dir);
-    return this.hardware;
+  async refreshHardware(): Promise<HardwareView> {
+    this.hardware = await this.detect();
+    return this.hardwareView();
   }
 
   startInstall(): void {
@@ -579,13 +689,13 @@ export class AiNodeService {
   // The ways to download a Hugging Face repo's image model, the best here first; with why it doesn't run here instead
   // when it doesn't.
   private async hfImageChoices(repo: HfImageRepo) {
-    const family = familyOfRepo(repo.id, repo.baseModels, repo.tags);
+    const family = familyOfRepo(repo.id, repo.baseModels, repo.tags, repo.architecture);
     const several = family && "several" in family ? family.several : null;
     const one = family && "one" in family ? family.one : null;
     const files = family ? await repoFiles(repo.id, this.config.hfToken).catch((): { path: string; size: number }[] => []) : [];
-    const choices = several?.main === "diffusion_model" || one ? repoImageChoices(files, !!one) : [];
+    const choices = several?.main === "diffusion_model" || one ? (several?.video ? repoVideoChoices(files) : repoImageChoices(files, !!one)) : [];
     const helper = repo.tags.includes("controlnet") || /controlnet|ip-adapter|t2i-adapter/i.test(repo.id) ? "A ControlNet or adapter, not a model that makes pictures by itself."
-      : repo.tags.includes("lora") ? "A LoRA: LoRAs come from Civitai for now." : null;
+      : null;
     const unsupported = helper ? helper
       : !family ? `${repo.baseModels[0] ?? "Its base"} models don't run on the AI Node yet.`
       : several?.main === "model" ? `${several.bases[0]} models come from Civitai.`
@@ -594,6 +704,27 @@ export class AiNodeService {
         ? "Only in diffusers' folders; it needs a checkpoint in one file (often on Civitai)."
         : unloadable;
     return { family: several ?? one, main: several ? several.main : "model" as const, choices, unsupported };
+  }
+
+  // The LoRAs in a Hugging Face repo, each with the family and version it is for.
+  private async hfLoraChoices(repo: HfImageRepo) {
+    const found = familyOfRepo(repo.id, repo.baseModels, repo.tags, repo.architecture);
+    const files = found ? await repoFiles(repo.id, this.config.hfToken).catch((): { path: string; size: number }[] => []) : [];
+    const choices = found ? repoLoraChoices(files).map((c) => ({ ...c, family: "several" in found ? loraFamily(found.several, c.path) : found.one })) : [];
+    const unsupported = !found ? `LoRAs for ${repo.baseModels[0] ?? "its base"} don't run on the AI Node yet.` : choices.length ? null : "It has no LoRA in a safetensors file.";
+    return { choices, unsupported };
+  }
+
+  private async loraFromHuggingFace(repo: HfImageRepo): Promise<ImageSummary> {
+    const hardware = this.forImages();
+    const { choices, unsupported } = await this.hfLoraChoices(repo);
+    return {
+      site: "huggingface", id: repo.id, name: repo.id, kind: "lora", creator: repo.id.split("/")[0] ?? null, downloads: repo.downloads,
+      likes: repo.likes, image: null, page: `https://huggingface.co/${repo.id}`, license: repo.license,
+      versions: unsupported ? [{ id: "", name: "", baseModel: repo.baseModels[0] ?? "", family: null, size: 0, download: 0, memory: 0, adult: false, unsupported, fit: null }]
+        : choices.map((c) => ({ id: c.id, name: c.id.replace(/\.safetensors$/i, ""), baseModel: c.family.bases[0]!, family: c.family.family, size: c.size, adult: false,
+          unsupported: null, ...imageNeeds(hardware, "lora", c.family.family, c.size) })),
+    };
   }
 
   // The text encoders and VAEs on this AI Node already, by path.
@@ -611,30 +742,40 @@ export class AiNodeService {
       ? [{ id: "", name: "", baseModel: base, family: null, size: 0, download: 0, memory: 0, adult: false, unsupported: unsupported ?? unloadable, fit: null }]
       : choices.map((c) => ({ id: c.id, name: c.id, baseModel: base, family: family.family, size: c.size, adult: false, unsupported: null,
         ...imageNeeds(hardware, "checkpoint", family.family, c.size, have) as { fit: Fit | null; memory: number; download: number } })).toSorted(byBest)
+        // A video repo's variant that makes videos from text and frames comes before those for reference pictures.
+        .toSorted((a, b) => (makesVideos(family.family) ? Number(/ref2v/i.test(a.name)) - Number(/ref2v/i.test(b.name)) : 0))
         .map((v, i) => (i === 0 && choices.length > 1 && v.fit !== "too-large" ? { ...v, best: true } : v));
     return {
       site: "huggingface", id: repo.id, name: repo.id, kind: "checkpoint", creator: repo.id.split("/")[0] ?? null, downloads: repo.downloads,
-      likes: repo.likes, image: null, page: `https://huggingface.co/${repo.id}`, license: repo.license, versions,
+      likes: repo.likes, image: null, page: `https://huggingface.co/${repo.id}`, license: repo.license, ...videoOf(family?.family), versions,
     };
   }
 
   // `forModel`: only what goes with that installed image model, its family's on Civitai (popular ones without a query).
-  async searchImages(query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[], forModel?: string): Promise<ImageSummary[]> {
+  async searchImages(query: string, kind: "checkpoint" | "lora" | "video" | null, adult: boolean, sites: ImageSite[], forModel?: string): Promise<ImageSummary[]> {
     const target = forModel ? this.config.images.find((m) => m.id === forModel) : undefined;
     if (forModel && !target) throw new Error(`There is no image model ${forModel}.`);
     const family = target ? (target.recipe && severalFilesByRecipe(target.recipe)?.family) || imageFamily(target.baseModel) : null;
     if (target && !family) throw new Error(`${target.name} has no family LoRAs could be found for.`);
     const baseModels = family ? basesOfFamily(family) : undefined;
-    const [civitai, huggingface] = await Promise.all([
-      sites.includes("civitai") ? searchCivitai({ query, kind, adult, baseModels }, this.config.civitaiKey) : [],
-      sites.includes("huggingface") && kind !== "lora" && !family ? searchImageRepos({ query }, this.config.hfToken) : [],
+    const hub = sites.includes("huggingface");
+    // For a model, the LoRAs made for its own version of the family.
+    const origin = target?.recipe ? severalFilesByRecipe(target.recipe)?.origins[0] : undefined;
+    const checkpoints = (video: boolean) => searchImageRepos({ query, video }, this.config.hfToken).then((found) => found.filter((r) => !isLoraRepo(r)));
+    const [civitai, huggingface, hubVideos, hubLoras] = await Promise.all([
+      sites.includes("civitai") ? searchCivitai({ query, kind: kind === "video" ? "checkpoint" : kind, adult,
+        baseModels: kind === "video" ? severalFiles.flatMap((f) => (f.video ? f.bases : [])) : baseModels }, this.config.civitaiKey) : [],
+      hub && (!kind || kind === "checkpoint") && !family ? checkpoints(false) : [],
+      hub && (!kind || kind === "video") && !family ? checkpoints(true) : [],
+      hub && (!kind || kind === "lora") && (!target || origin) ? searchLoraRepos({ query, origin }, this.config.hfToken) : [],
     ]);
     const parts = await this.partsHere();
-    const hf = await Promise.all(huggingface.map((r) => this.fromHuggingFace(r, parts)));
+    const hf = await Promise.all([...huggingface, ...hubVideos].map((r) => this.fromHuggingFace(r, parts)));
     // Those that run here first, each site's in its own order.
     const runs = (m: ImageSummary) => Number(m.versions.some((v) => !v.unsupported));
     const have = await this.partsHere();
-    const found = [...civitai.map((m) => fromCivitai(this.forImages(), m, have)), ...hf];
+    const loras = await Promise.all(hubLoras.map((r) => this.loraFromHuggingFace(r)));
+    const found = [...civitai.map((m) => fromCivitai(this.forImages(), m, have)), ...hf, ...loras];
     // A Civitai model has versions for other bases too: only those for the family's bases stay.
     const fitting = baseModels
       ? found.map((m) => ({ ...m, versions: m.versions.filter((v) => baseModels.includes(v.baseModel)) })).filter((m) => m.versions.length)
@@ -644,8 +785,8 @@ export class AiNodeService {
 
   // The most downloaded GGUFs of each family of several files on Hugging Face, those that run here.
   private async recommendedFromHuggingFace(): Promise<ImageSummary[]> {
-    const origins = [...new Set(severalFiles.filter((f) => f.main === "diffusion_model").map((f) => f.origins[0]!))];
-    const found = await Promise.all(origins.map((baseModel) => searchImageRepos({ baseModel, limit: 1 }, this.config.hfToken).catch((): HfImageRepo[] => [])));
+    const origins = [...new Set(severalFiles.filter((f) => f.main === "diffusion_model" && f.origins.length).map((f) => f.origins[0]!))];
+    const found = await Promise.all(origins.map((baseModel) => searchImageRepos({ baseModel, limit: 1, video: severalFiles.some((f) => f.video && f.origins.includes(baseModel)) }, this.config.hfToken).catch((): HfImageRepo[] => [])));
     const have = await this.partsHere();
     const summaries = await Promise.all(found.flat().map((r) => this.fromHuggingFace(r, have)));
     return summaries.filter((m) => m.versions[0]?.fit && m.versions[0].fit !== "too-large")
@@ -781,6 +922,7 @@ export class AiNodeService {
   // Downloads a quantization of a model, with its vision projector and sampling defaults, and adds it.
   async startDownload(repo: string, quant: string): Promise<string> {
     const found = await modelChoices(repo, this.config.hfToken);
+    if (isImageArchitecture(found.architecture)) throw new Error(`${repo} is an image model: search for it under the image models.`);
     const choice = found.choices.find((c) => c.quant === quant);
     if (!choice) throw new Error(`${repo} has no ${quant}.`);
     const id = modelId(repo, quant, [...this.config.models.map((m) => m.id), ...this.downloads.keys()]);
@@ -852,7 +994,7 @@ export class AiNodeService {
     if (docker && !this.config.llamaImage) throw new Error("Get llama.cpp's image first.");
     if (!docker && !binary) throw new Error("Install llama.cpp first.");
     // Layers go to the cards by what's free now, not when the AI Node started.
-    this.hardware = await detectHardware(this.dir);
+    this.hardware = await this.detect();
     const hardware = this.launching();
     const settings = (path: (file: string) => string): RunSettings => ({
       id, files: model.files.map(path), mmproj: model.mmproj ? path(model.mmproj) : null, context: model.context, embeddings: model.embeddings,
@@ -883,18 +1025,24 @@ export class AiNodeService {
   // them, so llama.cpp places it itself.
   private place(listed: string, model: InstalledModel, hardware: Hardware): Placement | null | undefined {
     if (!/Available devices/.test(listed)) return undefined;
-    const devices = parseDevices(listed);
+    const seen = parseDevices(listed);
+    // A container is given only the cards that are on.
+    const gpus = this.config.runtime === "docker" ? cardsFor(hardware, hardware.backend!) : reachedBy(hardware, hardware.backend!);
+    const cards = matchCards(seen, gpus);
+    const devices = seen.filter((_, i) => !cards[i]?.off);
     this.devices = devices;
     const reached = cardsFor(hardware, hardware.backend!).length;
-    this.cardProblem = reached && !devices.length
+    this.cardProblem = reached && !seen.length
       ? hardware.backend === "cuda" || cardsFor(hardware, "vulkan").some((g) => g.vendor === "nvidia")
         ? "llama.cpp sees none of the graphics cards, so models run on the processor. In Docker, NVIDIA cards need the NVIDIA Container Toolkit."
         : "llama.cpp sees none of the graphics cards, so models run on the processor."
       : null;
     const mode = model.splitMode === "row" && splitModes(hardware.backend!).includes("row") ? "row" : "layer";
     const cache = model.info ? cacheBytes(hardware, model.info, model.context) : 0;
-    return placeModel(devices, { fileBytes: model.size, cacheBytes: cache, layers: model.info?.layers ?? 0 },
+    const placement = placeModel(devices, { fileBytes: model.size, cacheBytes: cache, layers: model.info?.layers ?? 0 },
       { budget: hardware.aiMemory ?? null, mode });
+    this.runCards.set(model.id, (placement?.devices ?? []).map((d) => cards[seen.indexOf(d)]?.id ?? ""));
+    return placement;
   }
 
   stop(id: string): Promise<void> {
@@ -924,6 +1072,31 @@ export class AiNodeService {
     const used = new Set(this.config.models.flatMap((m) => [...m.files, ...(m.mmproj ? [m.mmproj] : [])]));
     for (const f of [...model.files, ...(model.mmproj ? [model.mmproj] : [])])
       if (!used.has(f)) await rm(join(this.folders.text, f), { force: true });
+  }
+
+  // Makes a text model whose file is an image model's an image model: its file moves, and what its family needs beside
+  // it is downloaded.
+  async moveToImages(id: string): Promise<void> {
+    const model = this.model(id);
+    const inRepo = (model.files[0] ?? "").split(/[\\/]/).join("/").slice(model.repo.length + 1);
+    const { choices, unsupported } = await this.hfImageChoices(await imageRepo(model.repo, this.config.hfToken));
+    const choice = choices.find((c) => c.path === inRepo);
+    if (unsupported || !choice) throw new Error(unsupported ?? `${id} isn't a whole image model. Remove it, and look for the model under the image models.`);
+    await this.stop(id);
+    const from = join(this.folders.text, model.files[0]!);
+    const to = join(this.folders.image, "diffusion_models", model.repo.replace("/", "--"), basename(from));
+    await mkdir(dirname(to), { recursive: true });
+    await rename(from, to);
+    try {
+      await this.startHfImageDownload(model.repo, choice.id);
+    } catch (e) {
+      await rename(to, from);
+      throw e;
+    }
+    this.imageModels.delete(id);
+    await this.change((c) => {
+      c.models = c.models.filter((m) => m.id !== id);
+    });
   }
 
   // The server a request for `model` goes to.
@@ -1004,12 +1177,22 @@ export class AiNodeService {
     return run?.stop() ?? Promise.resolve();
   }
 
-  // The running sd-server, started first when it isn't. In Docker it gets the card with the most free memory of
-  // those its image reaches (it can't spread over several).
+  // The running sd-server, started first when it isn't. What runs on which card is set when it starts, so it starts
+  // again for a model that needs that otherwise, unless other jobs are using it.
   private sdStarting: Promise<SdRun> | null = null;
-  private async ensureSd(): Promise<SdRun> {
+  // The cards as they were before it took memory, and what it runs on them.
+  private sdCards: ImageCard[] = [];
+  private sdBackend: string | null = null;
+  private sdJobs = 0;
+  // A card was turned on or off since it started.
+  private sdStale = false;
+  // The model it was last asked for, which it keeps loaded.
+  private sdModel: string | null = null;
+  private sdNeed: ImageNeed | null = null;
+  private async ensureSd(need?: ImageNeed): Promise<SdRun> {
+    if (this.sd && this.sdJobs === 1 && !this.sdStarting && (this.sdStale || (need && placeImage(this.sdCards, need) !== this.sdBackend))) await this.stopSd();
     if (!this.sd || this.sd.state === "failed") {
-      this.sdStarting ??= this.launchSd().finally(() => (this.sdStarting = null));
+      this.sdStarting ??= this.launchSd(need).finally(() => (this.sdStarting = null));
       this.sd = await this.sdStarting;
     }
     const run = this.sd;
@@ -1018,26 +1201,45 @@ export class AiNodeService {
     return run;
   }
 
-  private async launchSd(): Promise<SdRun> {
+  // The bytes a model's files take on the cards.
+  private async imageNeed(model: ImageModel): Promise<ImageNeed> {
+    const need: ImageNeed = { text: 0, picture: model.size, work: imageWork[severalFilesByRecipe(model.recipe ?? "")?.family ?? ""] ?? 2 * gib };
+    for (const path of Object.values(model.parts ?? {})) {
+      const size = (await stat(join(this.folders.image, path)).catch(() => null))?.size ?? 0;
+      if (path.startsWith("text_encoders/")) need.text += size;
+      else need.picture += size;
+    }
+    return need;
+  }
+
+  private async launchSd(need?: ImageNeed): Promise<SdRun> {
     await this.sd?.stop();
     const port = await freePort();
+    this.hardware = await this.detect();
+    this.sdStale = false;
+    this.sdModel = null;
+    this.sdNeed = null;
+    const place = (listed: string, gpus: Gpu[]) => {
+      this.sdCards = imageCards(listed, gpus);
+      this.sdBackend = placeImage(this.sdCards, need ?? null);
+      return this.sdBackend;
+    };
     if (this.config.runtime !== "docker") {
       const binary = this.config.sdcpp?.server;
       if (!binary) throw new Error("Install stable-diffusion.cpp first.");
-      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image), port, { cwd: dirname(binary) }), this.folders.image, () => {});
+      const placement = place(await runToEnd(binary, ["--list-devices"]), reachedBy(this.hardware, this.imageBackend()));
+      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image, placement, weightRam(freemem())), port, { cwd: dirname(binary) }), this.folders.image, () => {});
     }
     const image = this.config.sdImage;
     if (!image) throw new Error("Get stable-diffusion.cpp's image first.");
-    this.hardware = await detectHardware(this.dir);
     const backend = image.backend as Backend;
-    const free = (g: { free: number | null; memory: number }) => g.free ?? g.memory;
-    const best = cardsFor(this.hardware, backend).toSorted((a, b) => free(b) - free(a)).slice(0, 1);
-    const access = cardAccess(best, backend);
-    const server = await this.needDocker().launch({
-      name: containerName(this.tag, "images"), image: image.image, entrypoint: ["/sd-server"], cmd: sdArgs("0.0.0.0", portInside, modelsInside),
-      env: access.env, labels: { [ownLabel]: this.tag }, mounts: [[this.folders.image, modelsInside]], nvidia: access.nvidia, devices: access.devices,
-      port, containerPort: portInside,
+    const access = cardAccess(cardsFor(this.hardware, backend), backend);
+    const plan = (name: string, cmd: string[], published: number | null): ContainerPlan => ({
+      name: containerName(this.tag, name), image: image.image, entrypoint: ["/sd-server"], cmd, env: access.env, labels: { [ownLabel]: this.tag },
+      mounts: [[this.folders.image, modelsInside]], nvidia: access.nvidia, devices: access.devices, port: published, containerPort: portInside,
     });
+    const placement = place(await this.needDocker().runToEnd(plan("images-cards", ["--list-devices"], null)), cardsFor(this.hardware, backend));
+    const server = await this.needDocker().launch(plan("images", sdArgs("0.0.0.0", portInside, modelsInside, placement, weightRam(freemem())), port));
     return new SdRun(server, modelsInside, () => {});
   }
 
@@ -1075,18 +1277,18 @@ export class AiNodeService {
       }));
   }
 
-  // Downloads a quantization of a Hugging Face repo of image model GGUFs, with the files its family needs.
   // Downloads a checkpoint or GGUF from a Hugging Face repo of image models, with the files its family needs.
   async startHfImageDownload(repo: string, choiceId: string): Promise<string> {
     if (this.config.images.some((m) => m.source.site === "huggingface" && m.source.repo === repo && m.source.choice === choiceId))
       throw new Error(`${repo} ${choiceId} is here already.`);
     const info = await imageRepo(repo, this.config.hfToken);
+    if (isLoraRepo(info)) return this.startHfLoraDownload(info, choiceId);
     const { family, main, choices, unsupported } = await this.hfImageChoices(info);
     if (!family || unsupported) throw new Error(unsupported ?? `${repo} doesn't run here yet.`);
     const choice = choices.find((c) => c.id === choiceId);
     if (!choice) throw new Error(`${repo} has no ${choiceId}.`);
     // A repo can hold its family's variants side by side (Turbo, Base): the file's name says which.
-    const several = "parts" in family ? variantNamed(family, choice.path) : null;
+    const several = "parts" in family ? variantNamed(family, family.video ? `${repo}/${choice.path}` : choice.path) : null;
     const recipe = several?.recipe ?? family.recipe;
     const name = `${repo.split("/").pop()!.replace(/-GGUF$/i, "")} ${choiceId.replace(/\.(safetensors|gguf)$/i, "")}`;
     const folder = main === "diffusion_model" ? "diffusion_models" : "checkpoints";
@@ -1096,6 +1298,21 @@ export class AiNodeService {
       (file, parts) => ({
         id: "", kind: "checkpoint", name, baseModel: (several ?? family).bases[0] ?? family.bases[0]!, recipe, file, ...(parts ? { parts } : {}), size: choice.size,
         trainedWords: [], adult: false, commercialUse: [], license: info.license, source: { site: "huggingface", repo, choice: choiceId },
+      }));
+  }
+
+  private async startHfLoraDownload(repo: HfImageRepo, choiceId: string): Promise<string> {
+    const { choices, unsupported } = await this.hfLoraChoices(repo);
+    const choice = choices.find((c) => c.id === choiceId);
+    if (!choice) throw new Error(unsupported ?? `${repo.id} has no ${choiceId}.`);
+    const file = choice.path.split("/").pop()!;
+    const name = file.replace(/\.safetensors$/i, "");
+    return this.downloadImage(imageId(name, "", this.takenIds()), name,
+      { url: fileUrl(repo.id, choice.path), path: `loras/${repo.id.replace("/", "--")}-${file}`, size: choice.size, sha256: null, token: this.config.hfToken },
+      null,
+      (path) => ({
+        id: "", kind: "lora", name, baseModel: choice.family.bases[0]!, recipe: null, madeFor: choice.family.recipe, file: path, size: choice.size, trainedWords: [],
+        adult: false, commercialUse: [], license: repo.license, source: { site: "huggingface", repo: repo.id, choice: choiceId },
       }));
   }
 
@@ -1116,14 +1333,27 @@ export class AiNodeService {
       job.total = main.size + missing.reduce((sum, p) => sum + p.file.size, 0);
       let before = 0;
       const target = join(this.folders.image, main.path);
-      await download(main.url, target, (done) => (job.done = before + done), job.stop.signal, main.token, main.refused);
-      before = job.done;
+      if ((await stat(target).catch(() => null))?.size !== main.size)
+        await download(main.url, target, (done) => (job.done = before + done), job.stop.signal, main.token, main.refused);
+      before = job.done = main.size;
       if (main.sha256) {
         job.text = `Checking ${text}`;
         if (await sha256Of(target) !== main.sha256) {
           await rm(target, { force: true });
           throw new Error("The downloaded file is damaged. Try again.");
         }
+      }
+      if (!main.path.startsWith("loras/") && await isLoraFile(target)) {
+        const lora = await this.toLoras(main.path);
+        await this.change((c) => {
+          c.images.push({ ...asLora(make(lora, null), lora), id });
+        });
+        this.downloads.delete(id);
+        return;
+      }
+      if (main.path.startsWith("loras/") && !await hasLora(target)) {
+        await rm(target, { force: true });
+        throw new Error(`${basename(target)} isn't a LoRA stable-diffusion.cpp can load.`);
       }
       for (const part of missing) {
         job.text = `${text}: ${part.file.file.split("/").pop()}`;
@@ -1179,28 +1409,90 @@ export class AiNodeService {
     for (const path of Object.values(model.parts ?? {})) if (!used.has(path)) await rm(join(this.folders.image, path), { force: true });
   }
 
-  // Makes images with a checkpoint and any LoRAs of its family; gives them as base64 PNGs.
-  async generate(modelId: string, loras: { model: string; weight: number }[], request: ImageRequest, signal: AbortSignal,
-    onProgress?: (progress: JobProgress) => void): Promise<string[]> {
+  // A checkpoint and the LoRAs to run with it, checked to be here and of one family. `sampling`: the steps and CFG of a
+  // speed-up, added as a LoRA or merged into the model, which the recipe knows nothing of.
+  private picked(modelId: string, loras: { model: string; weight: number }[]) {
     const checkpoint = this.config.images.find((m) => m.id === modelId && m.kind === "checkpoint");
     if (!checkpoint?.recipe) throw new Error(`There is no image model ${modelId} on this AI Node.`);
     const family = imageFamily(checkpoint.baseModel);
-    const picked: SdLora[] = loras.map(({ model, weight }) => {
+    const files = loras.map(({ model, weight }) => {
       const lora = this.config.images.find((m) => m.id === model && m.kind === "lora");
       if (!lora) throw new Error(`There is no LoRA ${model} on this AI Node.`);
       if (imageFamily(lora.baseModel) !== family) throw new Error(`${lora.name} is made for ${lora.baseModel}, not ${checkpoint.baseModel}.`);
-      // sd-server names LoRAs by their path inside its loras folder.
-      return { path: lora.file.replace(/^loras\//, ""), weight };
+      return { name: lora.name, file: lora.file, weight };
     });
     const several = severalFilesByRecipe(checkpoint.recipe);
-    const files = { [several?.main ?? "model"]: checkpoint.file, ...checkpoint.parts };
-    const run = await this.ensureSd();
-    this.sdUsed = Date.now();
+    return {
+      checkpoint, several, files,
+      // sd-server names LoRAs by their path inside its loras folder.
+      loras: files.map((l): SdLora => ({ path: l.file.replace(/^loras\//, ""), weight: l.weight })),
+      model: { recipe: checkpoint.recipe, files: { [several?.main ?? "model"]: checkpoint.file, ...checkpoint.parts }, edit: several?.edit },
+      sampling: files.map((l) => speedUpOf(l.name)).find(Boolean) ?? speedUpOf(checkpoint.name),
+    };
+  }
+
+  // Runs a job of `checkpoint` on sd-server, started where the model fits best.
+  private async withSd<T>(checkpoint: ImageModel, work: (run: SdRun) => Promise<T>): Promise<T> {
+    this.sdJobs++;
     try {
-      return await run.generate(jobRequest(request, { recipe: checkpoint.recipe, files, edit: several?.edit }, picked), signal, onProgress);
+      const need = await this.imageNeed(checkpoint);
+      const run = await this.ensureSd(need);
+      this.sdModel = checkpoint.id;
+      this.sdNeed = need;
+      this.sdUsed = Date.now();
+      return await work(run);
     } finally {
+      this.sdJobs--;
       this.sdUsed = Date.now();
     }
+  }
+
+  // Makes images with a checkpoint and any LoRAs of its family; gives them as base64 PNGs.
+  async generate(modelId: string, loras: { model: string; weight: number }[], request: ImageRequest, signal: AbortSignal,
+    onProgress?: (progress: JobProgress) => void): Promise<string[]> {
+    const { checkpoint, several, model, loras: picked, sampling } = this.picked(modelId, loras);
+    if (several?.video) throw new Error(`There is no image model ${modelId} on this AI Node: it makes videos.`);
+    const wanted = { ...request, steps: request.steps ?? sampling?.steps, cfgScale: request.cfgScale ?? sampling?.cfg };
+    return this.withSd(checkpoint, (run) => run.generate(jobRequest(wanted, model, picked), signal, onProgress));
+  }
+
+  // Makes a video, or carries one on: an MP4, or an AVI on a computer without ffmpeg, which the app converts.
+  async video(modelId: string, loras: { model: string; weight: number }[], request: Omit<VideoRequest, "frames"> & { seconds: number }, signal: AbortSignal,
+    onProgress?: (progress: JobProgress) => void): Promise<{ type: string; data: Buffer }> {
+    const { checkpoint, several, model, files, loras: picked, sampling } = this.picked(modelId, loras);
+    const spec = several?.video;
+    if (!spec) throw new Error(`There is no video model ${modelId} on this AI Node.`);
+    if ((request.first && !spec.inputs.includes("first")) || (request.last && !spec.inputs.includes("last"))) throw new Error(`${checkpoint.name} can't start or end at a picture.`);
+    if (request.references?.length && !spec.inputs.includes("references")) throw new Error(`${checkpoint.name} takes no reference pictures.`);
+    if (request.video && !spec.continues) throw new Error(`${checkpoint.name} can't carry on a video.`);
+    const side = (length: number) => Math.max(spec.sizeStep * 8, Math.round(length / spec.sizeStep) * spec.sizeStep);
+    const seconds = Math.max(1, Math.min(spec.mostSeconds, request.seconds));
+    const wanted: VideoRequest = {
+      ...request, width: side(request.width), height: side(request.height), frames: videoFrames(spec, seconds),
+      steps: spec.fixedSteps ? undefined : request.steps ?? sampling?.steps, cfgScale: spec.fixedSteps ? undefined : request.cfgScale ?? sampling?.cfg,
+    };
+    const converts = await hasFfmpeg();
+    if (!request.video) {
+      const made = Buffer.from(await this.withSd(checkpoint, (run) => run.video("vid_gen", videoJobRequest(wanted, model, picked), signal, onProgress)), "base64");
+      return converts ? { type: "video/mp4", data: await toMp4(made, signal) } : { type: "video/x-msvideo", data: made };
+    }
+    if (!converts) throw new Error("Carrying on a video needs ffmpeg on the AI Node's computer. Install it and try again.");
+    const data = await continueVideo(Buffer.from(request.video, "base64"), { width: wanted.width, height: wanted.height, fps: spec.fps, overlap: minimaxOverlap }, (tail) =>
+      this.withSd(checkpoint, async (run) => {
+        const inside = (path: string | undefined) => {
+          if (!path) throw new Error(`${checkpoint.name} is missing one of its files. Download it again.`);
+          return run.inside(path);
+        };
+        const script = continueScript({
+          model: inside(checkpoint.file), text: inside(checkpoint.parts?.llm), vae: inside(checkpoint.parts?.vae), audioVae: inside(checkpoint.parts?.audio_vae),
+          backend: this.sdBackend, loras: files.map((l) => ({ path: run.inside(l.file), weight: l.weight })),
+          width: wanted.width, height: wanted.height, fps: spec.fps, overlap: minimaxOverlap, frames: videoFrames(spec, seconds + minimaxOverlap / spec.fps),
+          seed: request.seed ?? Math.floor(Math.random() * 2 ** 31), sigmas: spec.fixedSteps ? hyperflowSigmas : null, steps: wanted.steps ?? 20,
+        });
+        const inputs = { tail: { type: "bytes", value: tail.toString("base64") }, prompt: { type: "string", value: request.prompt } };
+        return Buffer.from(await run.video("dgl/jobs", { source: script, inputs }, signal, onProgress), "base64");
+      }), signal);
+    return { type: "video/mp4", data };
   }
 
   // An upscaler's file, downloaded the first time it's asked for (shown with the downloads).
@@ -1237,13 +1529,15 @@ export class AiNodeService {
   // Makes a picture (base64) four times as wide and high with an upscaler; gives it as a base64 PNG.
   async upscale(id: string, image: string, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string> {
     const file = await this.upscalerFile(id, signal);
-    const run = await this.ensureSd();
-    this.sdUsed = Date.now();
+    this.sdJobs++;
     try {
+      const run = await this.ensureSd();
+      this.sdUsed = Date.now();
       const [out] = await run.script(upscaleScript(run.inside(relative(this.folders.image, file))), { input: image }, signal, onProgress);
       if (!out) throw new Error("The upscaler gave no picture.");
       return out;
     } finally {
+      this.sdJobs--;
       this.sdUsed = Date.now();
     }
   }

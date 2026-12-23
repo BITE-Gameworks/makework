@@ -16,6 +16,7 @@ const builtinDir = join(source, "plugins/builtin");
 // Modules that stand in for app modules inside a package.
 const swaps: Record<string, string> = {
   [normalizePath(join(source, "theme/icons.tsx"))]: join(source, "plugins/packageIcon.tsx"),
+  [normalizePath(join(source, "core/ffmpegCore.ts"))]: join(source, "plugins/packageFfmpegCore.ts"),
 };
 // App state a package must never carry a second copy of: it would start its own sync, calls or theme beside the app's.
 const appState = /\/src\/(shell|p2p|voice|dm|core\/(workspaces|serverless|navigation|members|account|bots|content)|theme\/store)[./]/;

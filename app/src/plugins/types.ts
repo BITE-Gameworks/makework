@@ -277,7 +277,7 @@ export interface ChannelContext {
 export interface ChannelAi {
   on(kind: import("../core/ai").AiKind): boolean;
   json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
-    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; think?: boolean; signal?: AbortSignal }): Promise<T>;
   // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
   // have none.
   chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null; sources?: Record<string, string> }>;
@@ -291,6 +291,13 @@ export interface ChannelAi {
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
   // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
   upscale(request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string>;
+  // Videos with sound, by the video models offered (docs/ai.md, Video models). Optional: older apps have none.
+  video?: {
+    models(): Promise<import("../core/videoGen").VideoModelInfo[]>;
+    make(request: import("../core/videoGen").VideoGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<Blob>;
+  };
+  // Whether the language model asked can look at pictures in a message. Optional: older apps have none.
+  seesPictures?(target: { model?: string; role?: import("../core/ai").AiRole }): Promise<boolean>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
   // The cut-out model on this device, which finds a picture's subject: `downloaded` is reactive; `plan` is null without

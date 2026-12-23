@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ggufInfoFrom, type GgufInfo } from "./gguf";
+import { isImageArchitecture } from "./modelFiles";
 
 const hub = "https://huggingface.co";
 
@@ -46,48 +47,73 @@ const licenseOf = (tags: unknown): string | null =>
 // "any-to-any": models that also hear or see, whose text and pictures llama.cpp runs (Gemma 4 and the like).
 const runnable = new Set([null, "text-generation", "text2text-generation", "image-text-to-text", "image-to-text", "any-to-any", "feature-extraction", "sentence-similarity"]);
 
-// GGUF models by downloads: matching `query`, or by one `author`.
-export async function searchModels(query: string, token?: string | null, author?: string, limit = 30): Promise<HfModel[]> {
+// What lists of models answer beside a repo's id. `gguf` holds the architecture Hugging Face read from its files.
+const listed = ["downloads", "likes", "gated", "pipeline_tag", "tags", "gguf"];
+
+async function listModels(filters: Record<string, string>, limit: number, token?: string | null): Promise<any[]> {
   const url = new URL("/api/models", hub);
-  url.searchParams.set("filter", "gguf");
+  for (const [name, value] of Object.entries(filters)) if (value) url.searchParams.set(name, value);
   url.searchParams.set("sort", "downloads");
   url.searchParams.set("limit", String(limit));
-  if (query.trim()) url.searchParams.set("search", query.trim());
-  if (author) url.searchParams.set("author", author);
-  const list = await getJson(url.toString(), token) as any[];
-  return list.filter((m) => runnable.has(m.pipeline_tag ?? null)).map((m) => ({
+  for (const field of listed) url.searchParams.append("expand[]", field);
+  return await getJson(url.toString(), token) as any[];
+}
+
+const architectureOf = (m: any): string | null => (typeof m.gguf?.architecture === "string" ? m.gguf.architecture : null);
+
+// GGUF models by downloads: matching `query`, or by one `author`. Image models often carry no task, or a text one.
+export async function searchModels(query: string, token?: string | null, author?: string, limit = 30): Promise<HfModel[]> {
+  const list = await listModels({ filter: "gguf", search: query.trim(), author: author ?? "" }, limit, token);
+  return list.filter((m) => runnable.has(m.pipeline_tag ?? null) && !isImageArchitecture(architectureOf(m))).map((m) => ({
     id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated,
     pipeline: m.pipeline_tag ?? null, license: licenseOf(m.tags),
   }));
 }
 
-// A Hugging Face repo of image models, with the repos it names as its base model.
-export interface HfImageRepo { id: string; downloads: number; likes: number; gated: boolean; license: string | null; baseModels: string[]; tags: string[] }
-
-export async function searchImageRepos(options: { query?: string; baseModel?: string; limit?: number }, token?: string | null): Promise<HfImageRepo[]> {
-  const url = new URL("/api/models", hub);
-  if (options.baseModel) url.searchParams.set("filter", `base_model:quantized:${options.baseModel}`);
-  url.searchParams.set("pipeline_tag", "text-to-image");
-  url.searchParams.set("sort", "downloads");
-  url.searchParams.set("limit", String(options.limit ?? 20));
-  if (options.query?.trim()) url.searchParams.set("search", options.query.trim());
-  const list = await getJson(url.toString(), token) as any[];
-  return list.map((m) => ({
-    id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated, license: licenseOf(m.tags),
-    baseModels: (m.tags as string[] ?? []).filter((t) => /^base_model:[^:]+$/.test(t)).map((t) => t.slice("base_model:".length)),
-    tags: (m.tags as string[] ?? []).filter((t) => !t.includes(":")),
-  }));
+// A Hugging Face repo of image models, with the repos it names as its base model and its GGUF files' architecture.
+export interface HfImageRepo {
+  id: string; downloads: number; likes: number; gated: boolean; license: string | null; baseModels: string[]; tags: string[]; architecture: string | null;
 }
+
+const toImageRepo = (m: any): HfImageRepo => ({
+  id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated, license: licenseOf(m.tags),
+  baseModels: (m.tags as string[] ?? []).filter((t) => /^base_model:[^:]+$/.test(t)).map((t) => t.slice("base_model:".length)),
+  tags: (m.tags as string[] ?? []).filter((t) => !t.includes(":")),
+  architecture: architectureOf(m),
+});
+
+// Models that make pictures, and those that change them. A search also takes GGUFs filed under no task or another one,
+// by their architecture.
+const imageTasks = ["text-to-image", "image-to-image"];
+const videoTasks = ["text-to-video", "image-to-video", "image-text-to-video"];
+
+export async function searchImageRepos(options: { query?: string; baseModel?: string; limit?: number; video?: boolean }, token?: string | null): Promise<HfImageRepo[]> {
+  const limit = options.limit ?? 20;
+  const search = options.query?.trim() ?? "";
+  const filter = options.baseModel ? `base_model:quantized:${options.baseModel}` : "";
+  const lists = await Promise.all([
+    ...(options.video ? videoTasks : imageTasks).map((task) => listModels({ search, filter, pipeline_tag: task }, limit, token)),
+    ...(search && !filter && !options.video ? [listModels({ search, filter: "gguf" }, limit, token).then((l) => l.filter((m) => isImageArchitecture(architectureOf(m))))] : []),
+  ]);
+  const byId = new Map(lists.flat().map((m) => [String(m.id), toImageRepo(m)]));
+  return [...byId.values()].toSorted((a, b) => b.downloads - a.downloads).slice(0, limit * (search ? 2 : 1));
+}
+
+// Repos of LoRAs for image models: matching `query`, or made for `origin` ("Qwen/Qwen-Image-Edit-2511").
+export async function searchLoraRepos(options: { query?: string; origin?: string; limit?: number }, token?: string | null): Promise<HfImageRepo[]> {
+  const limit = options.limit ?? 15;
+  const search = options.query?.trim() ?? "";
+  // Those made for a model often name no task.
+  const tasks = options.origin ? [...imageTasks, ""] : imageTasks;
+  const lists = await Promise.all(tasks.map((task) =>
+    listModels({ search, filter: options.origin ? `base_model:adapter:${options.origin}` : "lora", pipeline_tag: task }, limit, token)));
+  const byId = new Map(lists.flat().map((m) => [String(m.id), toImageRepo(m)]));
+  return [...byId.values()].filter(isLoraRepo).toSorted((a, b) => b.downloads - a.downloads).slice(0, limit);
+}
+export const isLoraRepo = (repo: HfImageRepo) => repo.tags.some((t) => t.toLowerCase() === "lora");
 
 // One repo of image models, as `searchImageRepos` gives them.
-export async function imageRepo(repo: string, token?: string | null): Promise<HfImageRepo> {
-  const m = await getJson(`${hub}/api/models/${repo}`, token);
-  return {
-    id: String(m.id), downloads: Number(m.downloads) || 0, likes: Number(m.likes) || 0, gated: !!m.gated, license: licenseOf(m.tags),
-    baseModels: (m.tags as string[] ?? []).filter((t) => /^base_model:[^:]+$/.test(t)).map((t) => t.slice("base_model:".length)),
-    tags: (m.tags as string[] ?? []).filter((t) => !t.includes(":")),
-  };
-}
+export const imageRepo = async (repo: string, token?: string | null): Promise<HfImageRepo> => toImageRepo(await getJson(`${hub}/api/models/${repo}`, token));
 
 // A repo's files with their sizes.
 export async function repoFiles(repo: string, token?: string | null): Promise<{ path: string; size: number }[]> {
@@ -148,10 +174,10 @@ export async function repoChoices(repo: string, token?: string | null): Promise<
   return choicesOf(tree.filter((f) => f.type === "file").map((f) => ({ path: String(f.path), size: Number(f.lfs?.size ?? f.size) || 0 })));
 }
 
-export async function modelChoices(repo: string, token?: string | null): Promise<{ choices: HfChoice[]; gated: boolean; license: string | null; baseModel: string | null }> {
+export async function modelChoices(repo: string, token?: string | null): Promise<{ choices: HfChoice[]; gated: boolean; license: string | null; baseModel: string | null; architecture: string | null }> {
   const [choices, info] = await Promise.all([
     repoChoices(repo, token),
-    getJson(`${hub}/api/models/${repo}?expand[]=cardData&expand[]=gated&expand[]=tags`, token),
+    getJson(`${hub}/api/models/${repo}?expand[]=cardData&expand[]=gated&expand[]=tags&expand[]=gguf`, token),
   ]);
   const base = info.cardData?.base_model;
   return {
@@ -159,6 +185,7 @@ export async function modelChoices(repo: string, token?: string | null): Promise
     gated: !!info.gated,
     license: info.cardData?.license ?? licenseOf(info.tags),
     baseModel: (Array.isArray(base) ? base[0] : base) ?? null,
+    architecture: architectureOf(info),
   };
 }
 

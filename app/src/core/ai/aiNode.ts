@@ -7,7 +7,12 @@ import { localFetch } from "../localFetch";
 import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
 export type Fit = "gpu" | "partly" | "too-large";
-export interface AiNodeGpu { vendor: string; name: string; memory: number; free: number | null; gfx?: string | null }
+// Older AI Nodes leave out `id`, `on` and `uses`. `on`: models may use it; missing for cards they never use.
+export interface AiNodeGpu {
+  vendor: string; name: string; memory: number; free: number | null; gfx?: string | null; id?: string; on?: boolean; uses?: AiNodeCardUse[];
+}
+// A part of a card's memory: a loaded model, MakeWork itself, or another program. `estimated`: reckoned, not measured.
+export interface AiNodeCardUse { id: string; kind: "model" | "app" | "other"; label: string; note?: string; memory: number; estimated?: boolean }
 export interface AiNodeHardware {
   platform: string;
   arch: string;
@@ -37,6 +42,8 @@ export interface AiNodeModel {
   // Older AI Nodes leave these out. `cards`: llama.cpp's names of the cards it runs on (empty: the processor only).
   splitMode?: AiNodeSplitMode;
   cards?: string[];
+  // Its file is an image model's, which llama.cpp can't run.
+  imageModel?: boolean;
 }
 // How a model spreads over several cards: "layer", whole layers each, the cards taking turns; "row", sharing every layer.
 export type AiNodeSplitMode = "layer" | "row";
@@ -64,6 +71,8 @@ export interface AiNodeImageModel {
   adult: boolean;
   source: { site: "civitai"; modelId: number; versionId: number } | { site: "huggingface"; repo: string; choice: string };
   license?: string | null;
+  // It makes videos.
+  video?: true;
 }
 export type ImageSite = "civitai" | "huggingface";
 // An image model to download: from Civitai with its versions, or from Hugging Face with its quantizations (the best
@@ -73,6 +82,8 @@ export interface ImageModelSummary {
   id: string;
   name: string;
   kind: "checkpoint" | "lora";
+  // It makes videos; `terms` is what its license limits.
+  video?: { terms?: { text: string; url: string } };
   creator: string | null;
   downloads: number;
   likes: number;
@@ -147,12 +158,13 @@ export function aiNodeApi(source: AiSource) {
     downloadImageModel: (model: ImageModelSummary, versionId: string) => go<{ id: string }>("/api/images", { method: "POST",
       body: model.site === "civitai" ? { versionId: Number(versionId) } : { repo: model.id, choice: versionId } }),
     // `forModel`: an installed image model's id, for only what goes with it.
-    searchImages: (query: string, kind: "checkpoint" | "lora" | null, adult: boolean, sites: ImageSite[], forModel?: string) =>
+    searchImages: (query: string, kind: "checkpoint" | "lora" | "video" | null, adult: boolean, sites: ImageSite[], forModel?: string) =>
       go<ImageModelSummary[]>(`/api/images/search?q=${encodeURIComponent(query)}&sites=${sites.join(",")}${kind ? `&kind=${kind}` : ""}${adult ? "&adult=1" : ""}${forModel ? `&for=${encodeURIComponent(forModel)}` : ""}`),
     recommendedImages: (adult: boolean, sites: ImageSite[]) => go<ImageModelSummary[]>(`/api/images/recommended?sites=${sites.join(",")}${adult ? "&adult=1" : ""}`),
     removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
+    setCard: (card: string, on: boolean) => go("/api/settings", { method: "POST", body: { card, on } }),
     setRuntime: (runtime: AiNodeRuntime["kind"]) => go("/api/settings", { method: "POST", body: { runtime } }),
     stopAll: () => go("/api/models/stop-all", { method: "POST" }),
     search: (query: string) => go<ModelSummary[]>(`/api/hf/search?q=${encodeURIComponent(query)}`),
@@ -164,6 +176,7 @@ export function aiNodeApi(source: AiSource) {
     start: (id: string) => go(`/api/models/${encodeURIComponent(id)}/start`, { method: "POST" }),
     stop: (id: string) => go(`/api/models/${encodeURIComponent(id)}/stop`, { method: "POST" }),
     update: (id: string, change: { context?: number; autostart?: boolean; splitMode?: AiNodeSplitMode }) => go(`/api/models/${encodeURIComponent(id)}`, { method: "POST", body: change }),
+    moveToImages: (id: string) => go(`/api/models/${encodeURIComponent(id)}/to-images`, { method: "POST" }),
     remove: (id: string) => go(`/api/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
   };
 }

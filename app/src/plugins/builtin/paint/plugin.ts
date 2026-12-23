@@ -19,7 +19,7 @@ export const paintCore: ClientPlugin = {
     icon: "channel-paint",
     contributes: {
       channelTypes: [
-        { id: "paint", label: "Paint", description: "Pictures and pixel art to paint, with layers and brushes", icon: "channel-paint", loader: "canvas" },
+        { id: "paint", label: "Image", description: "Paint, edit photos and generate pictures, with layers and effects", icon: "channel-paint", loader: "canvas" },
       ],
     },
   },

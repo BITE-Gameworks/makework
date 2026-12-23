@@ -1,8 +1,8 @@
 // One open project: its picture to paint on, the tools above it, and the panels beside it (tool, color, brushes, layers).
 import { hasTextSelection } from "../../../ui/textSelection";
-import { removeLayers, setImage } from "./data";
+import { removeLayers, setImage, setMask } from "./data";
 import { For, Index, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
-import { detailedMessage, userMessage } from "../../../api/client";
+import { ShownError, detailedMessage, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
@@ -38,20 +38,20 @@ import {
   boxCorners, drawObject, matrixOf, nameOf, parseObject, resizedBy, shapeFrom, sizeOf, sized, through, toBox, type PaintObject, type ShapeObject,
 } from "./objects";
 import { maxBrush, type ToolHooks } from "./ToolPanel";
-import { PaintDoc, clampRegion, drawShape, floodMask, hardenAlpha, makeCanvas, newLayer, type Preview, type Region, type ShapeKind } from "./raster";
+import { PaintDoc, clampRegion, decode, drawShape, floodMask, hardenAlpha, makeCanvas, newLayer, uploadPng, type Preview, type Region, type ShapeKind } from "./raster";
 import { RetouchStroke, type CloneSource } from "./retouch";
 import {
   changedRegion, corners, crop, drawFloating, fillSelection, grown, inverted, joined, keepInside, lift, loopsPath, placed, rectPoints, selectionCanvas,
   selectionFromMask, selectionOf, type Floating, type Placement, type SelectMode, type Selection,
 } from "./selection";
 import { placements, symmetryCenter, symmetryCopies } from "./symmetry";
-import { createVideoSettings } from "./videoSettings";
+import { createAnimateSettings } from "./animateSettings";
 import { ToneStroke } from "./tone";
 import { WarpStroke } from "./warp";
 import { focusWhenShown } from "../../../ui/focus";
 import { brushSlot, maskTool, retouchTools, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type RetouchTool, type Tool } from "./tools";
 import type { GenerationHooks } from "./GeneratePanel";
-import { generatingKey, objectMask, samSide, shareKey } from "./generate";
+import { generatingKey, maskBounds, objectMask, samSide, shareKey } from "./generate";
 import { regionSegmenter } from "../canvas/regions";
 import { ProgressBar } from "../../../ui/UploadList";
 
@@ -81,6 +81,7 @@ function inside(polygon: { x: number; y: number }[], p: { x: number; y: number }
   return hit;
 }
 const imageDelay = 4000;
+const maskDelay = 800;
 // How often swelling, pinching and twirling go on while the pointer is pressed, in ms.
 const warpEvery = 30;
 // Earlier and later frames of the onion skin.
@@ -145,7 +146,7 @@ export default function PaintEditor(props: {
   const layer = () => layers().find((l) => l.id === activeLayer()) ?? null;
 
   // With onion skin on, the picture shows only the frame the layer in use belongs to.
-  const video = createVideoSettings(ctx.workspace.id, props.file.id);
+  const video = createAnimateSettings(ctx.workspace.id, props.file.id);
   const frames = createMemo(() => frameLayers(units(layers()), video.settings));
   const shownFrame = createMemo(() => {
     const unit = video.settings.onion ? unitOf(layers(), activeLayer()) : null;
@@ -279,9 +280,11 @@ export default function PaintEditor(props: {
     setView((v) => zoomAt(v, { x: box.width / 2, y: box.height / 2 }, props.file.scale / devicePixelRatio));
   };
 
-  // Image generation's mask: painted here, kept on this device only, shown tinted over the picture.
+  // Image generation's mask: saved with the project, shown tinted over the picture to everyone.
   const imagesOn = () => !!ctx.ai?.on("image");
-  const shownTools = () => (imagesOn() ? [...tools, maskTool] : tools);
+  // Without image generation the tool is there while there is a mask, to clear it.
+  const maskUsed = () => imagesOn() || hasMask();
+  const shownTools = () => (maskUsed() ? [...tools, maskTool] : tools);
   let mask: HTMLCanvasElement | null = null;
   let maskView!: HTMLCanvasElement;
   const [hasMask, setHasMask] = createSignal(false);
@@ -313,6 +316,67 @@ export default function PaintEditor(props: {
       c.stroke();
     }
   };
+
+  // The whole mask is saved a moment after it was last changed; a change by someone else in between gives way to it.
+  let maskSaved = "";
+  let maskTimer: ReturnType<typeof setTimeout> | undefined;
+  let maskSaving: Promise<void> | null = null;
+  let maskUnsharable = false;
+  const saveMask = async () => {
+    clearTimeout(maskTimer);
+    maskTimer = undefined;
+    const at = props.file;
+    const current = mask && hasMask() && maskBounds(mask) ? mask : null;
+    const ref = current ? await uploadPng(current, "mask.png", doc.content) : "";
+    if (ref === maskSaved && ref === at.mask) return;
+    await setMask(api, at.id, ref);
+    maskSaved = ref;
+  };
+  const maskChanged = () => {
+    if (!canEdit() || maskUnsharable) return;
+    clearTimeout(maskTimer);
+    maskTimer = setTimeout(() => {
+      maskTimer = undefined;
+      const before = maskSaving;
+      const saving = (async () => {
+        await before;
+        await saveMask();
+      })().catch((e) => {
+        // Said once: each stroke would say it again.
+        maskUnsharable = e instanceof ShownError;
+        fail(e);
+      }).finally(() => { if (maskSaving === saving) maskSaving = null; });
+      maskSaving = saving;
+    }, maskDelay);
+  };
+  const maskInUse = () => maskTimer !== undefined || !!maskSaving || gesture?.kind === "mask";
+  onCleanup(() => { if (maskTimer !== undefined) void saveMask().catch(() => {}); });
+  createEffect(on([() => props.file.mask, size], ([ref, { w, h }]) => {
+    // A mask of another size is from before a resize; undoing that brings it back.
+    if (mask && (mask.width !== w || mask.height !== h)) maskSaved = "";
+    else if (ref === maskSaved) return;
+    if (maskInUse()) return;
+    let gone = false;
+    onCleanup(() => { gone = true; });
+    void (async () => {
+      const image = await decode(ref, doc.content);
+      if (gone || maskInUse()) return image?.close();
+      if (ref && !image) return;
+      let next: HTMLCanvasElement | null = null;
+      if (image && image.width === w && image.height === h) {
+        next = makeCanvas(w, h);
+        next.getContext("2d")!.drawImage(image, 0, 0);
+      }
+      image?.close();
+      segmentRun++;
+      setSegmentBusy(null);
+      segmentSession = null;
+      mask = next;
+      maskSaved = ref;
+      setHasMask(!!next);
+      showMask();
+    })().catch(() => {});
+  }));
 
   // Masks from clicks or a box (Segment Anything, through ctx.ai): the picture is looked at once per change to it, and
   // each object found is added to the mask as it was before the object was started.
@@ -358,6 +422,7 @@ export default function PaintEditor(props: {
       mask = next;
       setHasMask(true);
       showMask();
+      maskChanged();
     } catch (e) {
       if (run === segmentRun) props.onError(detailedMessage(e));
     } finally {
@@ -385,6 +450,7 @@ export default function PaintEditor(props: {
     mask = session.base;
     setHasMask(!!session.base);
     showMask();
+    maskChanged();
   };
   // Clicking on a point takes it back; elsewhere adds one.
   const segmentClick = (at: Point, include: boolean) => {
@@ -416,12 +482,14 @@ export default function PaintEditor(props: {
     c.stroke();
     if (!erase) setHasMask(true);
     showMask();
+    maskChanged();
   };
   const clearMask = () => {
     segmentSession = null;
     mask = null;
     setHasMask(false);
     showMask();
+    maskChanged();
   };
   // The mask the model uses: the painted one, else the selection.
   const generationMask = (): HTMLCanvasElement | null => {
@@ -521,7 +589,7 @@ export default function PaintEditor(props: {
     showToolTab(t);
   };
   createEffect(() => {
-    if (tool() === "mask" && !imagesOn()) setTool("brush");
+    if (tool() === "mask" && !maskUsed()) setTool("brush");
   });
   createEffect(() => {
     if (tool() !== "mask" || segmentMode() !== "click") untrack(endSegment);
@@ -1755,6 +1823,7 @@ export default function PaintEditor(props: {
           segmentRun++;
           mask = segmentSession.base;
           setHasMask(!!mask);
+          maskChanged();
           return endSegment();
         }
         return floating() ? cancelFloating() : setSelection(null);
@@ -2010,7 +2079,7 @@ export default function PaintEditor(props: {
                 style={{ transform: `translate(${view().x}px, ${view().y}px)`, width: `${props.file.width * view().zoom}px`, height: `${props.file.height * view().zoom}px` }}>
                 <canvas ref={display} class="paint-canvas" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} />
                 <canvas ref={onionView} class="paint-onion-view" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} aria-hidden="true" />
-                <canvas ref={maskView} class="paint-mask-view" classList={{ shown: hasMask() && imagesOn(), pixelated: pixelated() }} width={size().w} height={size().h} />
+                <canvas ref={maskView} class="paint-mask-view" classList={{ shown: hasMask(), pixelated: pixelated() }} width={size().w} height={size().h} />
                 <Show when={showGrid()}>
                   <div class="paint-grid" style={{ "background-size": `${ratio()}px ${ratio()}px` }} />
                 </Show>

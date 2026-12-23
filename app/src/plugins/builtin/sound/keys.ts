@@ -1,6 +1,6 @@
 import { createKeymap } from "../../../core/keymap";
 
-export const soundKeymap = createKeymap("sound", "Sound", [
+export const soundKeymap = createKeymap("sound", "Audio", [
   { id: "play", label: "Play or pause", keys: ["Space"] },
   { id: "split", label: "Split at the cursor", keys: ["S"] },
   { id: "duplicate", label: "Duplicate regions", keys: ["Mod+D"] },

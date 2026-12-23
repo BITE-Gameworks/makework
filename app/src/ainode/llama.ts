@@ -196,6 +196,10 @@ export class LlamaRun {
     void this.waitReady(onChange);
   }
 
+  get pid(): number | null {
+    return this.server.pid;
+  }
+
   get host(): string {
     return this.server.host;
   }

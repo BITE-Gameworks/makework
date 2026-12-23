@@ -45,7 +45,7 @@ export const diagramSkills: AgentSkill[] = [{
   },
 }, {
   name: "diagram_list",
-  description: "Lists the shapes on the first page of a diagram channel.",
+  description: "Lists the shapes on the first page of a Diagrams channel (type diagram).",
   args: { channel: "string" },
   permissions: ["read:diagram"], channelType: "diagram",
   async run(context, args) {

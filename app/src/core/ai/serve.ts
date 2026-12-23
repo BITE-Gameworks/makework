@@ -147,7 +147,7 @@ export class AiServer {
         this.count(workspaceId, user, Math.ceil(request.texts.join("").length / charsPerToken));
         return { ok: true, vectors };
       }
-      const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, signal };
+      const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, think: request.think, signal };
       const reply = source.kind === "anthropic"
         ? await claudeComplete(source.key ?? null, request.model, request.messages, options)
         : await llmComplete(server(source, request.model), request.messages, options);

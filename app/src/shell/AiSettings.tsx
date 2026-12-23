@@ -431,7 +431,7 @@ function ModelsOnDevice() {
   return (
     <section>
       <h3>Models on this device</h3>
-      <p class="hint">Paint runs these here once downloaded.</p>
+      <p class="hint">Image channels run these here once downloaded.</p>
       <div class="ai-device-models">
         <DeviceModel title="Masks from clicks" hint="Segment Anything. Without it here, an AI Node of yours makes them, slower."
           downloaded={localSegment() ? `Downloaded, runs on the ${localSegment()!.gpu ? "graphics card" : "processor"}.` : null}

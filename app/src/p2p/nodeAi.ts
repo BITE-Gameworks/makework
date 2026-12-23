@@ -11,7 +11,7 @@ export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop",
 export type AiModelsReply = { models: { id: string; busy: number; vision?: boolean; context?: number | null }[]; images?: (ImageModelInfo & { busy: number })[] };
 // `id`: the asker's name for the request, for stopping it (`ai-stop`).
 export type AiRunRequest = { id?: string } & (
-  | { kind: "chat"; model: string; messages: LlmMessage[]; schema?: Record<string, unknown>; maxTokens?: number; temperature?: number }
+  | { kind: "chat"; model: string; messages: LlmMessage[]; schema?: Record<string, unknown>; maxTokens?: number; temperature?: number; think?: boolean }
   | { kind: "embed"; model: string; texts: string[] }
   | { kind: "image"; request: ImageGenRequest }
   | { kind: "upscale"; request: ImageUpscaleRequest });

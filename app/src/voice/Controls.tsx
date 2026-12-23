@@ -8,7 +8,7 @@ import Skeleton from "../ui/Skeleton";
 import { Checkbox } from "../ui/Checkbox";
 import { rangeFill } from "../ui/range";
 import { micVolume, outputVolume, setMicVolume, setOutputVolume } from "./volume";
-import VolumeSlider from "./VolumeSlider";
+import VolumeSlider from "../ui/VolumeSlider";
 import {
   bitrateStops, describeBitrate, describeShareStats, manualBitrate, nodeStutterBits, shareFavourOrder, shareFrameRates, shareResolutionOrder,
   type ShareFavour, type ShareResolution, type ShareStats,

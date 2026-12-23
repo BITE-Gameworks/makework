@@ -40,7 +40,7 @@ describe("AI Node server", () => {
     const service = {
       version: "1", settings: () => ({ name: "Box", pairCode: "ABCD2345", devices: [] }), change: async (edit: (c: AiNodeConfig) => void) => edit(service.settings() as never),
       generate: (_m: string, _l: unknown, _r: unknown, _s: AbortSignal, onProgress?: (p: JobProgress) => void) => {
-        onProgress?.({ stage: "sampling", done: 5, total: 20 });
+        onProgress?.({ stage: "sampling", share: 0.25 });
         return new Promise<string[]>((resolve) => (finish = () => resolve(["AAAA"])));
       },
     };

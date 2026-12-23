@@ -1604,7 +1604,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
             }>
               {(target) => <>
                 <Show when={target().shape && target().settings.length > 0}>
-                  <p class="hint">Docs can embed this {target().shape!.kind === "group" ? "group" : "shape"}: link it with # or Ctrl+K.</p>
+                  <p class="hint">Write pages can embed this {target().shape!.kind === "group" ? "group" : "shape"}: link it with # or Ctrl+K.</p>
                 </Show>
                 <ExportRows list={target().settings} disabled={!canEdit()} onChange={changeExports} />
                 <ExportButton show={target().settings.length > 0} label={`Export ${target().name}`} onExport={() => run(exportNow)} />

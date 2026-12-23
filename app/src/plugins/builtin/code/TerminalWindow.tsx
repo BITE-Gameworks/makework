@@ -1,13 +1,18 @@
 // A terminal window: one code channel terminal popped out of its panel (desktop). It opens no workspace and needs no
 // sign-in; it takes the running terminal over from the main process and shows it until it is moved back or the window
 // is closed, which both return it to its panel (electron/codeTools.js).
-import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { desktop, desktopError, type TerminalState } from "../../../core/desktop";
+import Notices from "../../../shell/Notices";
+import ViewerOverlay from "../../../shell/ViewerOverlay";
 import WindowControls, { hasWindowControls } from "../../../shell/WindowControls";
 import { Icon } from "../../../theme/icons";
 import ContextMenu from "../../../ui/ContextMenuHost";
-import { commandLine, createScreen, disposeScreen, exitLine, fillScreen, type Screen } from "./terminals";
+import { windowLink, type AwayState } from "./awayTerminals";
+import { agentsOpen } from "./panels";
+import TerminalSidebar, { SidebarButton, askUsage, spentPollMs, type Spent } from "./TerminalSidebar";
+import { commandLine, createScreen, disposeScreen, exitLine, fillScreen, pictureCollector, type Screen } from "./terminals";
 import "./code.css";
 
 export default function TerminalWindow(props: { id: number }) {
@@ -16,6 +21,21 @@ export default function TerminalWindow(props: { id: number }) {
   const [error, setError] = createSignal("");
   let host!: HTMLDivElement;
   let screen: Screen | undefined;
+  let collect: ((data: string) => void) | undefined;
+
+  // What the sidebar shows is known by the page the terminal came from.
+  const [away, setAway] = createSignal<AwayState | null>(null);
+  const link = windowLink(props.id, setAway);
+  const [spent, setSpent] = createSignal<Record<number, Spent>>({});
+  const askSpent = async () => {
+    const now = away();
+    const answer = now && agentsOpen() ? await askUsage([now.terminal, ...now.agents]) : null;
+    if (answer) setSpent(answer);
+  };
+  const spentTimer = setInterval(() => void askSpent(), spentPollMs);
+  createEffect(() => void askSpent());
+  // Runs have no sidebar.
+  const sidebarOffered = () => !!away() && !state()?.command;
 
   const fit = () => {
     try {
@@ -27,7 +47,11 @@ export default function TerminalWindow(props: { id: number }) {
   const resize = new ResizeObserver(fit);
   const stop = code.onTerminal((id, event) => {
     if (id !== props.id || !screen) return;
-    if (event.data !== undefined) screen.term.write(event.data);
+    if (event.program !== undefined) link.send({ kind: "program", process: props.id, program: event.program });
+    if (event.data !== undefined) {
+      screen.term.write(event.data);
+      collect?.(event.data);
+    }
     if (event.exit !== undefined) {
       screen.term.write(exitLine(event.exit));
       setState((s) => s && { ...s, running: false, exitCode: event.exit! });
@@ -36,12 +60,16 @@ export default function TerminalWindow(props: { id: number }) {
   onMount(async () => {
     try {
       screen = await createScreen(() => props.id);
+      screen.term.onTitleChange((windowTitle) => link.send({ kind: "program", process: props.id, windowTitle }));
       const taken = await code.adoptTerminal(props.id);
       document.title = taken.title;
       setState(taken);
       host.replaceChildren(screen.element);
       screen.term.open(screen.element);
       fillScreen(screen.term, taken);
+      collect = pictureCollector(screen.term, props.id, (path) => !!away()?.terminal.shown?.includes(path),
+        (path) => link.send({ kind: "shown", process: props.id, path }));
+      link.send({ kind: "hello", process: props.id });
       fit();
       code.resizeTerminal(props.id, screen.term.cols, screen.term.rows);
       screen.term.focus();
@@ -52,6 +80,8 @@ export default function TerminalWindow(props: { id: number }) {
   });
   onCleanup(() => {
     stop();
+    link.close();
+    clearInterval(spentTimer);
     resize.disconnect();
     if (screen) disposeScreen(screen.term);
   });
@@ -88,9 +118,19 @@ export default function TerminalWindow(props: { id: number }) {
         <Show when={state()}>
           <button class="icon-button" title="Move back to its panel" aria-label="Move back" onClick={() => code.returnTerminal(props.id)}><Icon name="window-new" /></button>
         </Show>
+        <Show when={sidebarOffered()}><SidebarButton /></Show>
       </div>
       <Show when={error()}><p class="code-note">{error()}</p></Show>
-      <div class="code-terminal-host" ref={host} />
+      <div class="code-terminal-body">
+        <div class="code-terminal-host" ref={host} />
+        <Show when={agentsOpen() && sidebarOffered() && away()}>
+          {(now) => <TerminalSidebar terminal={now().terminal} agents={now().agents} shown={now().terminal.key} spent={spent()}
+            onShow={(key) => key !== now().terminal.key && link.send({ kind: "open", process: props.id, key })}
+            onRemove={(key) => link.send({ kind: "remove", process: props.id, key })} />}
+        </Show>
+      </div>
+      <ViewerOverlay />
+      <Notices />
       <ContextMenu />
       <WindowControls />
     </div>

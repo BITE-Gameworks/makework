@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlierPrompts, savedPrompts } from "../../../../src/plugins/builtin/paint/promptHistory";
+import { earlierPrompts, savedPrompts } from "../../../../src/plugins/builtin/generate/promptHistory";
 
 const entry = (prompt: string, negative = "") => ({ prompt, negative, model: "m" });
 

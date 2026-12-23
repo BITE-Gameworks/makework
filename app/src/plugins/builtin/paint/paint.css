@@ -532,6 +532,15 @@
   background: var(--mw-darker);
 }
 
+.paint-generate-lora > .paint-hint {
+  width: 100%;
+}
+
+.paint-generate-lora > .mw-button.on {
+  color: var(--mw-accent);
+  box-shadow: inset 0 0 0 1px var(--mw-accent);
+}
+
 .paint-generate-lora.incompatible {
   opacity: 0.6;
 }
@@ -872,6 +881,35 @@
 
 .paint-video-preview canvas.pixelated {
   image-rendering: pixelated;
+}
+
+.paint-video-take {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2);
+  background: var(--mw-darker);
+  animation: mw-fade-in var(--mw-duration) var(--mw-ease);
+}
+
+.paint-video-take video {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 50vh;
+}
+
+.paint-video-source {
+  flex: none;
+  max-width: 96px;
+  max-height: 54px;
+}
+
+.paint-forge-notes {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
 }
 
 .paint-video-controls {

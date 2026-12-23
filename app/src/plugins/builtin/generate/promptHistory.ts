@@ -26,3 +26,5 @@ function promptList(storageKey: string, limit = Infinity) {
 
 export const earlierPrompts = promptList("paint.promptHistory", 50);
 export const savedPrompts = promptList("paint.savedPrompts");
+export const earlierVideoPrompts = promptList("paint.videoPromptHistory", 50);
+export const savedVideoPrompts = promptList("paint.savedVideoPrompts");

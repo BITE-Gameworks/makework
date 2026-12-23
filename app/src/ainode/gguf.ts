@@ -150,6 +150,25 @@ function infoFrom(meta: Map<string, unknown>): GgufInfo {
   };
 }
 
+// The architecture a GGUF file names, from its start; null when it names none there.
+export function ggufArchitecture(bytes: Uint8Array): string | null {
+  try {
+    const r = new Reader(bytes);
+    if (r.u32() !== 0x46554747) return null;
+    r.u32();
+    r.u64();
+    const count = r.u64();
+    for (let i = 0; i < count; i++) {
+      const key = r.string();
+      const value = r.value(r.u32());
+      if (key === "general.architecture") return String(value);
+    }
+  } catch (e) {
+    if (!(e instanceof NeedMore)) throw e;
+  }
+  return null;
+}
+
 export function ggufInfo(bytes: Uint8Array): GgufInfo {
   return infoFrom(readMetadata(bytes));
 }

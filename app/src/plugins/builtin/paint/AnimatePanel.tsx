@@ -1,4 +1,4 @@
-// The Video tab: the picture's layers played as the frames of an animation, and exported as a video, an animated
+// The Animate tab: the picture's layers played as the frames of an animation, and exported as a video, an animated
 // picture, a sprite sheet or one image a frame.
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { zipSync } from "fflate";
@@ -18,7 +18,7 @@ import { frameLayers, playOrder, roleOf, sheetColumns, showsIn, type FrameRole }
 import type { Layer } from "./model";
 import { units } from "./layerTree";
 import { makeCanvas, pngBlob, type PaintDoc } from "./raster";
-import { isVideo, videoFormats, type VideoFormat, type VideoStore } from "./videoSettings";
+import { isVideo, videoFormats, type VideoFormat, type AnimateStore } from "./animateSettings";
 
 const sizes = [1, 2, 4, 8].map((value) => ({ value, label: value === 1 ? "Picture's size" : `${value} times larger` }));
 const largestSide = { video: 4096, sheet: 16384, other: 8192 };
@@ -26,10 +26,10 @@ const largestSide = { video: 4096, sheet: 16384, other: 8192 };
 const mostBytes = 1.5 * 1024 ** 3;
 const previewSide = 640;
 
-export function VideoSection(props: {
+export function AnimateSection(props: {
   ctx: ChannelContext; doc: PaintDoc; layers: Layer[]; version: number; onActiveLayer(id: number): void;
   // Whether the tab is the one shown: nothing plays behind another.
-  shown: boolean; video: VideoStore; fail(e: unknown): void;
+  shown: boolean; video: AnimateStore; fail(e: unknown): void;
 }) {
   const settings = props.video.settings;
   const set = props.video.set;

@@ -19,7 +19,7 @@ import {
 } from "./state";
 import { canCarryMedia, remoteStream, watchPicture } from "./media";
 import { setStreamVolume, setUserVolume, streamVolume, userVolume } from "./volume";
-import VolumeSlider from "./VolumeSlider";
+import VolumeSlider from "../ui/VolumeSlider";
 import SpeakerName from "./SpeakerName";
 import SoundVisualizer, { bassSwell, centerSize } from "./SoundVisualizer";
 import VoiceState from "./VoiceState";

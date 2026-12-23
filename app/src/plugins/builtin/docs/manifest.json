@@ -1,6 +1,6 @@
 {
   "id": "docs",
-  "name": "Docs",
+  "name": "Write",
   "version": "2",
   "description": "Markdown pages in a tree, with preview, edit and side by side modes, and export as .md files.",
   "author": "MakeWork",

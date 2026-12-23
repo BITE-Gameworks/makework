@@ -16,7 +16,7 @@ import { rangeFill } from "../ui/range";
 import Select from "../ui/Select";
 import { ProgressBar } from "../ui/UploadList";
 import { createSoundFix } from "../ui/videoSound";
-import VolumeSlider from "../voice/VolumeSlider";
+import VolumeSlider from "../ui/VolumeSlider";
 import { endParty, estimatedPosition, fetchVideos, savePlayback, type Party, type Playback } from "./data";
 import "./watch.css";
 

@@ -8,7 +8,7 @@ import { userMessage } from "../api/client";
 import { Icon } from "../theme/icons";
 import { createSoundFix } from "./videoSound";
 import { canStream, streamVideo, type StreamInfo } from "./videoStream";
-import VolumeSlider from "../voice/VolumeSlider";
+import VolumeSlider from "./VolumeSlider";
 import "./VideoPlayer.css";
 
 type Failure = { kind: "format" | "load"; detail: string };

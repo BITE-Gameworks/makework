@@ -22,7 +22,7 @@ export type Search = (query: string, page: number) => ReturnType<typeof searchSo
 
 export default function SoundView(props: { context: ChannelContext; search?: Search }) {
   const ctx = props.context;
-  if (!ctx.files) return <p class="code-empty">Sound needs workspace file storage.</p>;
+  if (!ctx.files) return <p class="code-empty">Audio needs workspace file storage.</p>;
   const sound = createSound(ctx);
   const canEdit = () => ctx.can("edit_content");
   const panes = createPanes<"explorer">();

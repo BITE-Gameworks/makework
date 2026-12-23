@@ -9,7 +9,7 @@ import { workspaceApi } from "../workspaces";
 export type AiKind = "text" | "image";
 export const aiKinds: { id: AiKind; label: string; hint: string }[] = [
   { id: "text", label: "Language models", hint: "Agentic bots, code suggestions, bookmark tags and summaries." },
-  { id: "image", label: "Image generation", hint: "Making and changing pictures in paint channels, and image bots." },
+  { id: "image", label: "Image generation", hint: "Making and changing pictures in Image channels, and image bots." },
 ];
 
 export type AiRole = "small" | "fast" | "smart" | "code" | "embed" | "vision" | "image";

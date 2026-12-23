@@ -13,7 +13,7 @@ export const docsCore: ClientPlugin = {
     icon: "channel-docs",
     contributes: {
       channelTypes: [
-        { id: "docs", label: "Docs", description: "A tree of pages to write together", icon: "channel-docs", loader: "pages" },
+        { id: "docs", label: "Write", description: "Notes, articles, manuals or a novel, as a tree of pages", icon: "channel-docs", loader: "pages" },
       ],
     },
   },

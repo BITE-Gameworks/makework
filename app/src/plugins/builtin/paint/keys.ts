@@ -3,7 +3,7 @@
 import { chordLabel, createKeymap } from "../../../core/keymap";
 import { maskTool, tools } from "./tools";
 
-export const paintKeymap = createKeymap("paint", "Paint", [
+export const paintKeymap = createKeymap("paint", "Image", [
   ...[...tools, maskTool].map((t) => ({ id: `tool-${t.id}`, label: t.label, keys: [t.key], group: "Tools" })),
   { id: "erase-stroke", label: "Erase while pressed (pen eraser)", keys: ["Pen eraser"] },
   { id: "pick", label: "Pick a color while pressed", keys: ["Pen button"] },

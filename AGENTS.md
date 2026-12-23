@@ -107,8 +107,18 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
 - **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
   sought.
+- **Generating pictures and videos:** `builtin/generate/` (`PromptTools`, `PromptForge`, `LoraList`, `FileButton`,
+  `sampling`), used by any channel that offers it.
+- **Channel names:** a craft or medium is singular (Image, Write), a collection is plural (Files, Diagrams); decision 0100.
+  Ids keep their old words (`paint`, `sound`, `docs`, `diagram`).
 - **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see
   `paint/package.ts`).
+
+## Desktop first
+
+The desktop app is where the work happens. The browser and mobile versions are for chatting, calling, viewing things
+and jotting down tasks on the go. Don't hold a feature back or build a second version of it to make it work there:
+where something needs the desktop app, show a short notice that says so (`ui/Notice`) and keep viewing working if it is cheap.
 
 ## Code style
 

@@ -492,11 +492,15 @@ the Image tab) changes hue and saturation, light, levels or maps the colors to a
 use or the selection in it before it is applied.
 
 **frame (Paint)**:
-A layer or group outside any group, with what is clipped to it, played as one step of an animation, in the Video tab of the panels (`paint/VideoPanel.tsx`, no AI).
+A layer or group outside any group, with what is clipped to it, played as one step of an animation, in the Animate tab of the panels (`paint/AnimatePanel.tsx`, no AI).
 Layers play from the bottom up or the top down, and back again if asked; a layer can be in every frame (a background)
 or left out, and hidden layers are left out unless asked for. It exports as an MP4 or WebM video (encoded by the browser,
 written by `canvas/video.ts`; never transparent), an animated WebP, GIF or PNG, a sprite sheet, or a zip with a PNG per
 frame. The settings are kept on the device for each picture.
+
+**take (video)**:
+A video made by a video model (`generate/GenerateVideo.tsx`), kept until the app closes. Continuing one gives a new take with
+what happens next joined to it.
 
 **flattened picture**:
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
@@ -506,7 +510,8 @@ it, so they need no layers or strokes.
 With image generation on (Settings > Application), the Generate panel (in the Image tab of the panels, beside the Paint tab, with Upscale; LoRAs are added from a searchable list with their
 pictures, and stacked with a weight each) of a paint project makes a new picture or
 changes the picture with an image model (`paint/GeneratePanel.tsx`, through `ChannelContext.ai`). It works on the
-mask, else the selection, else the whole picture: that part, with some room around it when changing, is made at the
+mask, else the selection, else the whole picture; a change starts from the picture as it shows, the layer in use or a file
+(`paint/PictureSource.tsx`): that part, with some room around it when changing, is made at the
 model's own size (512 for SD 1.x, 768 for SD 2, 1024 for SDXL and newer models, by area) and put back as a new layer, kept inside the
 mask with a soft edge. LoRAs of the model's family can be added with a weight, and their trigger words added to the
 prompt. Earlier results stay in the panel to add again. Upscale makes a copy of the picture 2 or 4 times larger, with
@@ -519,7 +524,9 @@ backdrop's color, or by finding the subject with a cut-out model on this device 
 **mask**:
 Where image generation may change the picture, made with the Mask tool (shown while image generation is on) and
 tinted over the picture: painted, or found from clicks or a box by Segment Anything (`docs/ai.md`); clicking a point
-or Ctrl+Z takes it back. It stays on this device and is not part of the project.
+or Ctrl+Z takes it back. It is saved with the project a moment after it is changed, and
+everyone in the picture sees it (`mask` of the picture's row, a PNG in the workspace's content). Members without image generation
+have the tool while there is a mask, to clear it.
 
 ### Bookmarks
 

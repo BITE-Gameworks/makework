@@ -1,6 +1,6 @@
 {
   "id": "makework.sound",
-  "name": "Sound",
+  "name": "Audio",
   "version": "2",
   "author": "MakeWork",
   "description": "Collect sounds, search Freesound and arrange them on multitrack timelines with effects.",

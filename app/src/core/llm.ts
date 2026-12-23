@@ -15,6 +15,8 @@ export interface LlmOptions {
   schema?: Record<string, unknown>;
   maxTokens?: number;
   temperature?: number;
+  // False: models that think first answer at once instead (llama.cpp and others with chat templates).
+  think?: boolean;
   signal?: AbortSignal;
 }
 export interface LlmReply { text: string; promptTokens: number; completionTokens: number; tokensPerSecond: number | null; ms: number }
@@ -120,7 +122,13 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
     if (server.model?.trim()) body.model = server.model.trim();
     if (options.schema) body.response_format = { type: "json_schema", json_schema: { name: "reply", strict: true, schema: options.schema } };
     const started = Date.now();
-    const data = await request(server, "/v1/chat/completions", { method: "POST", body: JSON.stringify(body), signal: options.signal });
+    const ask = (extra = {}) => request(server, "/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, ...extra }), signal: options.signal });
+    // Some servers refuse settings they don't know.
+    const data = options.think === false
+      ? await ask({ chat_template_kwargs: { enable_thinking: false } }).catch((e) => {
+        if (e instanceof Error && /answered (400|422)/.test(e.message)) return ask();
+        throw e;
+      }) : await ask();
     const text = data?.choices?.[0]?.message?.content;
     if (typeof text !== "string") throw new Error("The language model server sent no text.");
     return {

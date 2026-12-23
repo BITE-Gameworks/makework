@@ -125,6 +125,8 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   Coder runs. Codex sub agents get the server on their command line (`MAKEWORK_MCP_URL`, `MAKEWORK_MCP_TOKEN` in
   terminals), since Codex reads `.codex/config.toml` only in folders it trusts. "Start fresh" removes the temporary Coders the sub
   agents left.
+- A terminal in its own window has the sidebar too: the page its tab is in tells the window what to show
+  (`code/awayTerminals.ts`), and a sub agent picked there opens in a window of its own.
 - The terminal sidebar's Tokens section shows what the tab's agent and its sub agents spent, read every few seconds
   from the agents' own records (`electron/agentUsage.js`): Claude Code's `~/.claude/projects/<folder>/`, Codex's
   `~/.codex/sessions/`, Copilot's `~/.copilot/session-state/` and OpenCode's SQLite database. A terminal reads its

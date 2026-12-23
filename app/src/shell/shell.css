@@ -2397,6 +2397,54 @@ button:disabled {
   margin: 0;
 }
 
+.ai-node-gpu {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+}
+
+.ai-node-gpu.off .ai-node-memory {
+  opacity: 0.5;
+}
+
+/* A card's memory: its models in the accent color, MakeWork, then other programs; what is left is free. */
+.ai-node-memory {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+}
+
+.ai-node-memory > span {
+  box-sizing: border-box;
+  flex: none;
+  border-right: 1px solid var(--mw-darker);
+}
+
+.ai-node-memory-key {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.5em;
+}
+
+:is(.ai-node-memory > span, .ai-node-memory-key).model {
+  background: var(--mw-accent);
+}
+
+.ai-node-memory > .model:nth-child(even) {
+  background: color-mix(in srgb, var(--mw-accent) 65%, var(--mw-darker));
+}
+
+:is(.ai-node-memory > span, .ai-node-memory-key).app {
+  background: var(--mw-success);
+}
+
+:is(.ai-node-memory > span, .ai-node-memory-key).other {
+  background: var(--mw-text-muted);
+}
+
 /* Program names and their memory in two lined-up columns. */
 .ai-node-programs {
   display: grid;

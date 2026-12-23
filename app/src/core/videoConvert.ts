@@ -7,10 +7,7 @@
 // (`npm run build:browser`) leaves ffmpeg.wasm out: its 32 MB core is too big for static hosts.
 import { FFmpeg, FFFSType } from "@ffmpeg/ffmpeg";
 import { desktop } from "./desktop";
-
-const wasmCore = import.meta.env.MODE === "browser"
-  ? null
-  : async () => ({ coreURL: (await import("@ffmpeg/core?url")).default, wasmURL: (await import("@ffmpeg/core/wasm?url")).default });
+import { wasmCore } from "./ffmpegCore";
 
 async function loadWasm(ffmpeg: FFmpeg) {
   if (!wasmCore) throw new ConvertError("Converting this video needs the MakeWork desktop app.");

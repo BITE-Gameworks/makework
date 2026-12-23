@@ -1,9 +1,8 @@
 import { Show } from "solid-js";
-import { rangeFill } from "../ui/range";
-import { gainAt, positionOf, positionSteps, volumeLabel } from "./loudness";
-import { maxVolume } from "./volume";
+import { rangeFill } from "./range";
+import { gainAt, maxVolume, positionOf, positionSteps, volumeLabel } from "./volumeScale";
 
-// 0 to 300% (or up to `max`), following perceived loudness (loudness.ts); double-click goes back to 100%. `onCommit` when the slider is let go.
+// 0 to 300% (or up to `max`), following perceived loudness (volumeScale.ts); double-click goes back to 100%. `onCommit` when the slider is let go.
 // `vertical`: the value on top, the slider standing up (a turned horizontal one, so it keeps the theme's look),
 // the label under it. `labelWidth` lines up sliders shown together whose labels differ in length.
 export default function VolumeSlider(props: {

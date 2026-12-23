@@ -13,7 +13,7 @@ import {
 import { defaultPttKey, isPushToTalk, pttKeyFromEvent, pttKeyLabel, type InputMode } from "./pushToTalk";
 import { call, micDb, micTesting, speakingSelf, toggleMicTest, transmitting } from "./state";
 import { loudnessSafety, micVolume, outputVolume, setLoudnessSafety, setMicVolume, setOutputVolume } from "./volume";
-import VolumeSlider from "./VolumeSlider";
+import VolumeSlider from "../ui/VolumeSlider";
 import "./voice.css";
 
 const choices: { value: NoiseSuppression; label: string; hint: string }[] = [
