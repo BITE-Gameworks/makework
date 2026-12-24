@@ -181,6 +181,8 @@ export interface ChannelContext {
   sources?: {
     channels(): SourceChannel[];
     list(channelId: number): Promise<SourceItem[]>;
+    // The item with a file to use, made now if there is none. Refuses what is itself made from this channel.
+    ready(channelId: number, itemId: number): Promise<SourceItem>;
     // Null when the user cancelled.
     add(channelId: number, file: File): Promise<SourceItem | null>;
     watch(channelId: number, refresh: () => void): () => void;
@@ -456,14 +458,20 @@ export type MentionRead = (table: string, where?: Record<string, string | number
 // A channel that can be connected to (its type has a MentionSource).
 export interface ConnectableChannel { id: number; name: string; category: string; icon: string; noun: string }
 
-// A file or folder of a FileSource. `url` is its newest version, "" for a folder.
-export interface SourceItem { id: number; parentId: number | null; kind: "folder" | "file"; name: string; mime: string; size: number; url: string }
+// A file or folder of a FileSource. `url` is its newest version, "" for a folder and for work no file was made of yet.
+export interface SourceItem {
+  id: number; parentId: number | null; kind: "folder" | "file"; name: string; mime: string; size: number; url: string;
+  // The files in other channels it is made from, so nothing ends up made from itself.
+  uses?: { channelId: number; itemId: number }[];
+}
 
 // A channel type whose files other channels can use, such as the sounds of a timeline. They keep the url of the
 // version they used, so a file changed or deleted here never breaks them.
 export interface FileSource {
   // Everything in the channel that isn't deleted.
   list(context: LinkContext): Promise<SourceItem[]>;
+  // Makes the file of an item without a url and gives its url. A source whose items are live work has it.
+  make?(context: LinkContext, itemId: number): Promise<string>;
   // Adds a file and gives its id, null when the user cancelled.
   add?(context: LinkContext, file: File): Promise<number | null>;
   // The kind of a link to one of the files (LinkTarget).

@@ -9,6 +9,7 @@ export const tables = {
   tracks: "makework_sound_tracks",
   regions: "makework_sound_regions",
   sources: "makework_sound_sources",
+  renders: "makework_sound_renders",
 } as const;
 
 export interface Clip {

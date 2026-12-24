@@ -11,6 +11,7 @@ type Row = Record<string, ApiValue>;
 
 export const tables = {
   nodes: "design_nodes", pages: "design_pages", colors: "design_colors", palettes: "design_palettes", values: "design_color_values",
+  renders: "design_renders",
 } as const;
 
 export interface NewNode {

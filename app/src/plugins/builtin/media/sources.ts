@@ -101,6 +101,8 @@ export function createSources(ctx: ChannelContext, options: {
       const items = itemsOf(link.channelId);
       return items && (items.get(link.itemId) ?? null);
     },
+    // The file to use, made first when it is live work nobody used before.
+    ready: (channelId: number, item: SourceItem) => ctx.sources!.ready(channelId, item.id),
     nameOf: (channelId: number) => available().find((c) => c.id === channelId)?.name ?? "",
   };
 }
@@ -128,5 +130,5 @@ export function followSources<T extends { id: number; url: string; link: FileLin
 // The version of its source a thing should show, when that isn't the one it was saved with.
 export function newerItem(sources: Pick<Sources, "linkedItem">, thing: { url: string; link: FileLink | null }): SourceItem | null {
   const item = thing.link && !thing.link.locked ? sources.linkedItem(thing.link) : null;
-  return item && item.url !== thing.url ? item : null;
+  return item?.url && item.url !== thing.url ? item : null;
 }

@@ -49,12 +49,13 @@ export default function PaintView(props: { context: ChannelContext }) {
 
   const [links, setLinks] = createSignal<FileLink[]>([]);
   const sources = createSources(ctx, { table: tables.sources, usable: isImageFile, linked: links });
-  const readSource = async (item: SourceItem) => {
+  const readSource = async (channelId: number, picked: SourceItem) => {
+    const item = await sources.ready(channelId, picked);
     const blob = await filesContent(ctx.files).read(item.url);
     if (!blob) throw new Error(`${item.name} hasn't synced to this device yet.`);
     return readPicture(new File([blob], item.name, { type: item.mime }));
   };
-  const pictureFromSource = async (item: SourceItem) => pictureFrom(await readSource(item), item.name.replace(/\.[^.]+$/, "") || "Image", target());
+  const pictureFromSource = async (channelId: number, item: SourceItem) => pictureFrom(await readSource(channelId, item), item.name.replace(/\.[^.]+$/, "") || "Image", target());
   const canPlace = () => !!activeFile() && canEdit();
   const place = (channelId: number, item: SourceItem) => controls!.place(channelId, item);
 
@@ -407,10 +408,10 @@ export default function PaintView(props: { context: ChannelContext }) {
           </Show>
         </div>
         <SourceTree ctx={ctx} sources={sources} canEdit={canEdit()} query="" what="pictures" hint="Connect a channel to place its pictures here. They follow new versions." onError={fail}
-          onOpen={(channelId, item) => void (canPlace() ? place(channelId, item) : pictureFromSource(item)).catch(fail)}
+          onOpen={(channelId, item) => void (canPlace() ? place(channelId, item) : pictureFromSource(channelId, item)).catch(fail)}
           menu={(channelId, item) => [
             { label: `Place in ${activeFile()?.name ?? "the open picture"}`, icon: "image", disabled: !canPlace(), action: () => void place(channelId, item).catch(fail) },
-            { label: "New picture from it", icon: "add", disabled: !canEdit(), action: () => void pictureFromSource(item).catch(fail) },
+            { label: "New picture from it", icon: "add", disabled: !canEdit(), action: () => void pictureFromSource(channelId, item).catch(fail) },
           ]} />
         <ResizeHandle edge="right" label="Resize pictures" setWidth={(w) => setPanelWidth("paint.explorer", w)} save={() => savePanelWidth("paint.explorer")} />
       </aside>

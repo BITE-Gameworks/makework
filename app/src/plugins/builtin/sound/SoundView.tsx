@@ -1,6 +1,6 @@
 // A sound channel: timelines and the sound library on the left, and the open timeline to edit, with its tabs under the toolbar.
 import SearchField from "../../../ui/SearchField";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import type { SoundResult, searchSounds } from "../../../core/userServer";
@@ -13,9 +13,11 @@ import TabClose from "../code/TabClose";
 import { createSound } from "./data";
 import { decode } from "../media/audioEngine";
 import { formatTime } from "../media/regions";
+import { refreshRenders } from "../media/renders";
 import { sourceDrag } from "../media/sources";
 import SourceTree, { draggedSource } from "../media/SourceTree";
-import { clipDrag, formatSize, isAudioFile, isFreesoundPreview, type Clip } from "./model";
+import { clipDrag, formatSize, isAudioFile, isFreesoundPreview, tables, type Clip } from "./model";
+import { timelineWork } from "./source";
 import TimelineEditor from "./Timeline";
 import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
@@ -46,11 +48,16 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     if (live.length !== open().length) setOpen(live);
     if (active() !== null && !live.includes(active()!)) setActive(live.at(-1) ?? null);
   });
+  refreshRenders(ctx, tables.renders, (id) => timelineWork(ctx.api, ctx.files!, ctx.channel.id, id));
   const openTimeline = (id: number) => {
     if (!open().includes(id)) setOpen([...open(), id]);
     setActive(id);
     panes.close();
   };
+  createEffect(() => {
+    const target = ctx.target();
+    if (target?.kind === "timeline" && byId().has(Number(target.id))) untrack(() => openTimeline(Number(target.id)));
+  });
   const close = (id: number) => {
     const list = open().filter((x) => x !== id);
     setOpen(list);
@@ -127,6 +134,11 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     { label: `Show in ${sound.sources.nameOf(clip.link!.channelId)}`, icon: "forward", action: () => ctx.sources!.open(clip.link!.channelId, clip.link!.itemId) },
     { label: "Follow new versions", icon: clip.link!.locked ? "link" : "check", disabled: !canEdit(), action: () => void sound.lockClip(clip.id, !clip.link!.locked).catch(fail) },
   ]);
+  // Plays a file of another channel; a timeline there is mixed first.
+  const listenTo = async (channelId: number, picked: SourceItem) => {
+    const item = await sound.sources.ready(channelId, picked);
+    setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url });
+  };
   const addSource = async (channelId: number, item: SourceItem) => {
     await sound.linkClip(channelId, item);
     setNotice(`Added ${item.name}`);
@@ -240,9 +252,9 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
           }</For>
         </div>
         <SourceTree ctx={ctx} sources={sound.sources} canEdit={canEdit()} query={filter()} what="sounds" hint="Connect a channel to use its files here. New sounds are then kept there." onError={fail}
-          onOpen={(channelId, item) => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url })}
+          onOpen={(channelId, item) => void listenTo(channelId, item).catch(fail)}
           menu={(channelId, item) => [
-            { label: "Listen", icon: "play", action: () => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url }) },
+            { label: "Listen", icon: "play", action: () => void listenTo(channelId, item).catch(fail) },
             { label: "Add to sounds", icon: "add", disabled: !canEdit(), action: () => void addSource(channelId, item).catch(fail) },
           ]} />
         <Show when={audition()} keyed>{(clip) =>

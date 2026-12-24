@@ -14,7 +14,7 @@ import {
 
 type Columns = Record<string, ApiValue>;
 type Ref = ReturnType<Changes["insert"]>;
-type Table = (typeof tables)[Exclude<keyof typeof tables, "sources">];
+type Table = (typeof tables)[Exclude<keyof typeof tables, "sources" | "renders">];
 type ListKey = "clips" | "timelines" | "tracks" | "regions";
 
 const listOf: Record<Table, ListKey> = {
@@ -148,9 +148,11 @@ export function createSound(ctx: ChannelContext) {
     return id!;
   }
   // A sound from a file in another channel: the one already here, unless that is locked to a version.
-  async function linkClip(channelId: number, item: SourceItem, credit: Credit = {}, duration = 0) {
-    const have = state.clips.find((c) => c.link?.channelId === channelId && c.link.itemId === item.id && !c.link.locked);
-    return have?.id ?? insertClip({
+  async function linkClip(channelId: number, picked: SourceItem, credit: Credit = {}, duration = 0) {
+    const have = state.clips.find((c) => c.link?.channelId === channelId && c.link.itemId === picked.id && !c.link.locked);
+    if (have) return have.id;
+    const item = await sources.ready(channelId, picked);
+    return insertClip({
       name: freeName(item.name), url: item.url, mime: item.mime, size: item.size, duration, link_channel: channelId, link_item: item.id, link_locked: false,
     }, credit);
   }

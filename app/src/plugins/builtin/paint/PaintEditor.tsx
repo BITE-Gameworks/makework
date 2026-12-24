@@ -1623,7 +1623,8 @@ export default function PaintEditor(props: {
     saveObject();
   };
 
-  const placePicture = async (channelId: number, item: SourceItem, at: Point = { x: doc.w / 2, y: doc.h / 2 }) => {
+  const placePicture = async (channelId: number, picked: SourceItem, at: Point = { x: doc.w / 2, y: doc.h / 2 }) => {
+    const item = await props.sources.ready(channelId, picked);
     const pixels = await readArt(item.url);
     await commitFloating();
     finishObject();

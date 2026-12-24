@@ -3,9 +3,10 @@ import { channelType } from "../core/channelTypes";
 import { linkContext, linkUrl, openLink } from "../core/links";
 import { canInChannel, findCategory, findChannel, workspaceApi, workspaces } from "../core/workspaces";
 import { fileSourceFor } from "./registry";
-import type { ChannelContext } from "./types";
+import { ShownError } from "../api/client";
+import type { ChannelContext, SourceItem } from "./types";
 
-export function channelSources(workspaceId: string): NonNullable<ChannelContext["sources"]> {
+export function channelSources(workspaceId: string, ownId: number): NonNullable<ChannelContext["sources"]> {
   const found = (channelId: number) => {
     const channel = findChannel(workspaceId, channelId);
     const source = channel && fileSourceFor(channel.type);
@@ -23,6 +24,29 @@ export function channelSources(workspaceId: string): NonNullable<ChannelContext[
     async list(channelId) {
       const { channel, source } = found(channelId);
       return source.list(linkContext(workspaceId, channel));
+    },
+    async ready(channelId, itemId) {
+      const items = new Map<number, SourceItem[]>();
+      const itemOf = async (link: { channelId: number; itemId: number }) => {
+        if (!items.has(link.channelId)) items.set(link.channelId, await this.list(link.channelId).catch(() => []));
+        return items.get(link.channelId)!.find((i) => i.id === link.itemId);
+      };
+      const item = await itemOf({ channelId, itemId });
+      if (!item) throw new ShownError("That file is no longer there.");
+      const seen = new Set<string>();
+      const waiting = [...(item.uses ?? [])];
+      while (waiting.length) {
+        const link = waiting.pop()!;
+        if (link.channelId === ownId) throw new ShownError(`${item.name} is made from something in this channel, so it can't be used here.`);
+        const key = `${link.channelId}:${link.itemId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        waiting.push(...((await itemOf(link))?.uses ?? []));
+      }
+      if (item.url) return item;
+      const { channel, source } = found(channelId);
+      if (!source.make) throw new ShownError("That file isn't there yet.");
+      return { ...item, url: await source.make(linkContext(workspaceId, channel), itemId) };
     },
     async add(channelId, file) {
       const { channel, source } = found(channelId);

@@ -204,7 +204,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
     webPages,
     convert,
-    sources: channelSources(props.workspaceId),
+    sources: channelSources(props.workspaceId, props.channel.id),
     share: (item) => share(props.workspaceId, item),
     reactions: (element, options) => {
       const [shown, setShown] = createSignal<ReactionSummary[]>([]);

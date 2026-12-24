@@ -30,7 +30,7 @@ import Canvas, { type CanvasControls } from "./Canvas";
 import ZoomBar from "../canvas/ZoomBar";
 import { createEditor, layers, type PanelTab, type Tool } from "./editor";
 import LayersPanel from "./LayersPanel";
-import { removeNodes, restoreNodes, updateNodes } from "./data";
+import { removeNodes, restoreNodes, tables, updateNodes } from "./data";
 import { boxAt, defaultProps, solid, type Point, type Props } from "./model";
 import PropertiesPanel from "./PropertiesPanel";
 import { boneMenu, deleteBone, rigFrameOf } from "./rigActions";
@@ -40,6 +40,8 @@ import { rigExportMenu } from "./rigExport";
 import { designHints, designKeymap, designTools as tools, keyLabel } from "./keys";
 import ShortcutsButton from "../../ShortcutsButton";
 import { panelWidth, savePanelWidth, setPanelWidth } from "./panels";
+import { refreshRenders } from "../media/renders";
+import { frameWork } from "./source";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { solidMount } from "../../solid";
 import Select from "../../../ui/Select";
@@ -56,6 +58,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   // A design is only usable with its images, so opening one keeps the channel synced on this device.
   ctx.files?.keep();
   const ed = createEditor(ctx);
+  if (ctx.files) refreshRenders(ctx, tables.renders, (id) => frameWork(ctx.api, ctx.files!, ctx.channel.id, id));
   const panes = createPanes<"layers" | "properties">("design");
   const uploadPlace = `${ctx.workspace.id}:${ctx.channel.id}`;
   const [spaceDown, setSpaceDown] = createSignal(false);

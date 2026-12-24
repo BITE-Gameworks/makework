@@ -1120,6 +1120,10 @@ A sound linked to a file in a Files channel stores the channel and file ids and 
 open view shows the newest version and a member who may edit saves it, outside the undo history. A thing locked to a version stays
 on it. When the file is gone the stored version stays, since the row still points at its content. New sounds are kept in
 the first connected channel that takes files.
+Live work is offered the same way: Audio's timelines, Image's pictures and Design's top frames. A file is made of it when
+it is first used (`FileSource.make`, `media/renders`), and again by whoever has the work open once it has changed. Each
+item says which files it uses, and one that is made from something in a channel can't be used there, so nothing ends up
+made from itself.
 In an Image picture the file is a placed picture: a layer with an object, like text, whose pixels are drawn from the
 file's version. The picture's open editor brings it up to date, since that means drawing the layer again; rasterized
 layers stay as they are.
