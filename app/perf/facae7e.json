@@ -1,0 +1,39 @@
+{
+  "name": "facae7e",
+  "tag": null,
+  "version": "1.1.7+facae7e",
+  "date": "2026-12-24T20:42:57.137Z",
+  "commit": "facae7e",
+  "commitDate": "2026-12-24T21:41:00+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-44-generic",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "cores": 12,
+    "memoryGB": 31,
+    "gpu": "NVIDIA GeForce RTX 3070 Ti\nNVIDIA GeForce RTX 3090",
+    "session": "wayland",
+    "window": {
+      "width": 2648,
+      "height": 1448,
+      "scale": 1.4500000476837158
+    }
+  },
+  "metrics": {
+    "startupMs": 1478,
+    "ramStartMB": 510,
+    "channelSwitchMs": 97,
+    "heapMB": 26.8,
+    "heapGrowthKBPerRound": 1763,
+    "detachedViews": 1,
+    "ramWorkspaceMB": 772,
+    "mainMB": 158,
+    "rendererMB": 315,
+    "gpuProcessMB": 227,
+    "vramMB": 328,
+    "cpuVisiblePct": 1.7,
+    "cpuHiddenPct": 0.3,
+    "ramHiddenMB": 704
+  },
+  "warnings": []
+}
