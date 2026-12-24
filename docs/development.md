@@ -4,8 +4,8 @@
 
 You need:
 
-1. **Node.js 24** and npm 11. Any installer works; [fnm](https://github.com/Schniz/fnm) is one (`fnm install 24`). In a
-   non-login shell without `node`, `eval "$(fnm env)"` puts it on the PATH.
+1. **Node.js 24** (24.15 or newer) and npm 11. Any installer works; [fnm](https://github.com/Schniz/fnm) is one
+   (`fnm install 24`). In a non-login shell without `node`, `eval "$(fnm env)"` puts it on the PATH.
 2. **Git.**
 3. **Rust, through [rustup](https://rustup.rs)**, for the browser channel's ad blocker (Brave's engine, `adblock-rs`,
    is compiled when it is installed). Use rustup rather than a distribution's `rustc`: the engine asks for a specific
@@ -29,13 +29,15 @@ Rust, then run `npm rebuild adblock-rs` in `app/` and restart.
 
 npm 11 runs install scripts only for packages listed under `allowScripts` in `app/package.json`. A new package with an
 install script needs `npm install-scripts approve <package>`. After installing, `app/scripts/clean-modules.mjs` deletes
-adblock-rs's Cargo build folder (about 200 MB). Deprecated and vulnerable packages deep in electron-builder's,
-mediasoup's and the Capacitor CLI's dependencies are replaced through `overrides` in `app/package.json` (decision
-0055); don't run `npm audit fix --force`, which "fixes" them by going back to electron-builder 24. `npm audit` still
-reports tar under node-gyp, which can't take tar 8 yet; `npm audit --omit=dev` checks what ships and must stay at 0.
-An override set for one package (`"@capacitor/cli": { ... }`) reaches everything below it, so node-gyp gets its own tar
-rule inside app-builder-lib's set, and in npm 10 it hides the top-level rules there, so a rule they need goes into the
-set too.
+adblock-rs's Cargo build folder (about 200 MB).
+
+Deprecated and vulnerable packages deep in the dependencies of electron-builder, mediasoup, the Capacitor CLI, Monaco
+and the Solid compiler are replaced through `overrides` in `app/package.json` (decision 0055). `npm audit` should report
+nothing; `npm audit --omit=dev` checks what ships and must stay at 0. Don't run `npm audit fix --force`: it "fixes"
+packages by going back to old versions of electron-builder and Monaco. An override set for one package
+(`"@capacitor/cli": { ... }`) reaches everything below it, and in npm 10 it hides the top-level rules there, so a rule
+they need goes into the set too. The audit doesn't see the copy of dompurify inside Monaco: an alias in
+`app/vite.config.ts` gives builds the version from `app/package.json` instead.
 
 ## Commands (in `app/`)
 

@@ -217,6 +217,7 @@ function NodeRow(props: { workspaceId: string; node: NodeInfo; run: (action: () 
     if (props.node.status === "pending") return `Asked ${relativeTime(props.node.createdAt)}`;
     if (props.node.status === "ignored") return decided() ? `Ignored by ${decided()}` : "Ignored";
     const reached = peer();
+    if (!props.node.described) return `Added ${relativeTime(props.node.createdAt)}, getting the workspace's data`;
     if (!reached) return "Not reached now";
     const parts = [reached.rtt === null ? "Online" : `Online, ${Math.round(reached.rtt)} ms`];
     if (reached.app) parts.push(`version ${reached.app}`);

@@ -13,6 +13,8 @@ export interface NodeInfo {
   name: string;
   status: NodeStatus;
   address: string;
+  // Whether it described itself yet: a node just added first gets the workspace's data.
+  described: boolean;
   url: string;
   page: string;
   city: string;
@@ -122,7 +124,7 @@ function toInfo(r: Record<string, unknown>): NodeInfo {
   const number = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
   return {
     id: Number(r.id), userId: Number(r.user_id), name: String(r.name ?? ""), status: (r.status as NodeStatus) ?? "pending",
-    address: String(r.address ?? ""), url: String(r.url ?? ""), page: String(r.page ?? ""), city: String(r.city ?? ""),
+    address: String(r.address ?? ""), described: typeof r.address === "string", url: String(r.url ?? ""), page: String(r.page ?? ""), city: String(r.city ?? ""),
     country: String(r.country ?? ""), lat: number(r.lat), lon: number(r.lon), decidedBy: number(r.decided_by),
     createdAt: String(r.created_at ?? ""),
   };

@@ -125,7 +125,8 @@ with an invite page path. The app finds the node in a room only that code opens 
 then WebRTC, like a workspace: no open port needed), checks the node's key against the code, adds the node's row
 already authorized, and sends it the workspace's id and room secret, sealed to the node's key. The node saves it in
 `node.json` and starts hosting it. It needs no invite: every member counts a node a member added as part of the
-workspace, and it gets the next room secret after a kick or ban like a member. Removing it in Workspace settings > Nodes
+workspace, and it gets the next room secret after a kick or ban like a member. It adds its address to that row once it
+has caught up with the workspace's data; if it added a row of its own meanwhile, it keeps the member's. Removing it in Workspace settings > Nodes
 shuts it out; `unhost` deletes its copy. Anyone with the code can make the node host their workspace, so keep it to
 yourself (`code --new` replaces it). `host <invite>` and `link` from before 2026-10-16 are gone.
 

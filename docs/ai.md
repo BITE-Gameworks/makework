@@ -94,6 +94,22 @@ never an embedding model, and one tuned for instructions before the others); sou
 `core/llm.ts` becomes the OpenAI-compatible adapter. The code plugin's and bookmarks' settings for servers go away,
 and `bots_defaults.server` moves into the workspace's AI settings.
 
+**Thinking** counts towards the tokens an answer may take and towards the model's context. A model that runs out of
+either while it thinks sends an empty answer, or half of one. So the OpenAI-compatible adapter (decision 0107):
+
+- limits thinking to two thirds of the answer's tokens, and turns it off for quick jobs (answers of up to 1,000 tokens,
+  such as tags and code suggestions) and for requests that ask for none (`think: false`: writing prompts for pictures
+  and videos). It does so where llama.cpp runs the model, on AI Nodes too; other servers aren't sent the limit, since
+  strict ones refuse a field they don't know. For `think: false` they get the setting many chat templates have
+  (`enable_thinking`), and are asked again without it when they refuse;
+- asks once more without thinking when the model was cut off before it wrote anything, or when its answer isn't in the
+  form asked for (half an answer never is);
+- then fails a request that asked for a form with `UnusableAnswer`, whose message is written for people: the model ran
+  out of room for its answer (with what to do when the request fills its context), or its answer wasn't usable. It also
+  holds what the answer cost, for whoever counts tokens. Plain text is passed on as it came.
+
+This happens where the source is asked: on the member's device, or on the node that passes the request on.
+
 ## Settings
 
 **Settings > AI** (the user's own):
@@ -167,7 +183,8 @@ with AI features on. A workspace shared with stays open in low memory mode.
 - **Who is asking:** members of a workspace with nodes reach each other through a node, which can't prove who wrote a
   message. Each share and request is signed with the member's account key, over the workspace, both devices, the time
   and the request.
-- **Who may use it:** members whose role has **Use nodes' AI**, and the sharer's own other devices.
+- **Who may use it:** members whose role has **Use nodes' AI**, and the sharer's own other devices, which list it as
+  shared from another of your devices.
 - **Whose are used:** only those of members someone with **Manage AI** authorized (`ai.sharers` in the workspace's
   settings), since the sharer can read what is asked and the answers drive agents. Others wait under **Waiting for
   authorization**. Sharing as a member with Manage AI authorizes yourself.
@@ -199,16 +216,17 @@ models; when one started by hand already runs, the app uses that one and starts 
 of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
 **Keep it on** below it puts the models on another drive, which may be disconnected (nodes.md, From the desktop app).
 
-**The app's graphics memory** (under it) leaves the card to models from the next start (`electron/background.js`). Its
-long explanation sits behind the "?" next to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show
-all the time); the line under it says only what the choice picked does.
-**None** draws without the graphics card; on an NVIDIA card under Wayland the app otherwise holds about 300 MiB at 4K,
-a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile budget flickered). On Wayland the
-frameless window never appears without the card, so the app starts again through XWayland (`--ozone-platform=x11`,
-`app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a screen in HDR mode (KWin treats
-XWayland windows differently), which the setting says. **Restart now** (`app:restart`, also under the Graphics choice)
-quits as usual and starts again (`dev.js`: exit code 76). **Automatic**, the default, is None while the app runs its own
-AI Node.
+**The app's graphics memory** (under it) is **As much as it needs** or **None**, which leaves the app's share of the
+card to models; a change applies from the next start (`electron/background.js`). The app keeps drawing with the card
+while it runs AI unless the person picks None (decision 0108). The setting's long explanation sits behind the "?" next
+to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show all the time); the line under it says only
+what the choice picked does.
+**None** draws without the graphics card, which makes the whole app slow. On an NVIDIA card under Wayland the app
+otherwise holds about 300 MiB at 4K, a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile
+budget flickered). On Wayland the frameless window never appears without the card, so the app starts again through
+XWayland (`--ozone-platform=x11`, `app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a
+screen in HDR mode (KWin treats XWayland windows differently), which the setting says. **Restart now** (`app:restart`,
+also under the Graphics choice) quits as usual and starts again (`dev.js`: exit code 76).
 
 To the app and to nodes it is an OpenAI-compatible server at its address, with a token as the key: everything
 else (spreading the work, roles, nodes passing it on) works as for any source. Its own routes under `/api/` manage
@@ -217,7 +235,8 @@ it, with the same token.
 ### Being found and pairing
 
 - **Same computer**: on start it writes `local.json` with its port and a token for this computer, readable only by
-  its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code.
+  its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code. It adds
+  the one it runs itself, and reads the token again at each start, so that one works without a system keychain too.
 - **Same network**: with `--lan` it listens on every network and answers mDNS questions for `_makework-ai._tcp`.
   **Find on the network** in Settings > AI lists those that answer. Without `--lan` it listens on localhost only.
 - **Pairing**: the app sends the code the AI Node shows and gets a token; the code then changes, so each works once.
@@ -642,7 +661,7 @@ make videos: nodes and AI Nodes shared by members don't pass them on yet.
 
 ### Audio models
 
-audio.cpp (`ainode/audiocpp.ts`, decision 0107) makes music, sound effects and speech, changes sounds and splits songs into
+audio.cpp (`ainode/audiocpp.ts`, decision 0109) makes music, sound effects and speech, changes sounds and splits songs into
 stems. It is installed from its own card on the AI Node's page. It has no Docker image, so it runs as a program also when the
 other models run in containers. Its models are a fixed list (`ainode/audioModels.ts`), each with its file's hash and an
 `AudioSpec` (`core/audioSpec.ts`) that says what it makes and takes. Get models has them under Audio models.

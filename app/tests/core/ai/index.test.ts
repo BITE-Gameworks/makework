@@ -10,7 +10,7 @@ const node = {
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
 const here = vi.hoisted(() => ({ aiNode: null as { url: string; name: string; token: string } | null }));
 vi.mock("../../../src/core/ai/aiNode", async (original) => ({ ...await original<object>(), localAiNode: async () => here.aiNode }));
-import { aiChatModels, aiComplete, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+import { aiChatModels, aiComplete, aiJson, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -61,6 +61,24 @@ describe("core/ai", () => {
     saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
     setOwnRole("smart", "big");
     expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big", sources: { big: "B", small: "A" } });
+  });
+
+  it("sends text cut inside an emoji so that a server can read it", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    const picture = { type: "image_url" as const, image_url: { url: "data:image/png;base64,AA==" } };
+    await aiComplete({}, [
+      { role: "system", content: "Whole 😀" },
+      { role: "user", content: [{ type: "text", text: "half 😀".slice(0, -1) }, picture] },
+    ]);
+    const { messages } = JSON.parse(String(vi.mocked(fetch).mock.lastCall![1]!.body));
+    expect(messages).toEqual([{ role: "system", content: "Whole 😀" }, { role: "user", content: [{ type: "text", text: "half \uFFFD" }, picture] }]);
+  });
+
+  it("says in plain words that a node's answer isn't in the form asked for", async () => {
+    setAiEnabled(true);
+    await expect(aiJson({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }], { type: "object" })).rejects.toThrow(/answer wasn't usable/);
   });
 
   it("falls back to the role's model when the picked one is gone", async () => {

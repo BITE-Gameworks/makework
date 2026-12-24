@@ -66,8 +66,14 @@ export default defineConfig(() => ({
   plugins: [solid(), reloadStateModules(), appContentSecurityPolicy(), weriftConsent({ mustApply: false }), builtinPackages(define)],
   define,
   worker: { format: "es" as const, plugins: () => [ortWasmByBytes()] },
-  // y-monaco still names Monaco's pre-0.57 ESM path; Monaco 0.57's export map exposes the same module here.
-  resolve: { alias: { "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api" } },
+  resolve: {
+    alias: {
+      // y-monaco still names Monaco's pre-0.57 ESM path; Monaco 0.57's export map exposes the same module here.
+      "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api",
+      // Monaco carries its own copy of dompurify, which npm audit and overrides don't reach: builds take ours.
+      "./dompurify/dompurify.js": "dompurify",
+    },
+  },
   // ffmpeg.wasm starts its worker from its own file; pre-bundled, that file isn't there in dev.
   optimizeDeps: {
     exclude: ["@ffmpeg/ffmpeg"],

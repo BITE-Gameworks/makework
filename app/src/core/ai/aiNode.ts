@@ -5,8 +5,9 @@ import { createEffect, createRoot, createSignal } from "solid-js";
 import { desktop, type NodeHostStatus } from "../desktop";
 import { ShownError } from "../../api/client";
 import { localFetch } from "../localFetch";
+import { tokenStorage } from "../secrets";
 import type { SafeSearch } from "../searxng";
-import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
+import { aiEnabled, hostsAiNode, holdSourceKey, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
 export type Fit = "gpu" | "partly" | "too-large";
 // Older AI Nodes leave out `id`, `on` and `uses`. `on`: models may use it; missing for cards they never use.
@@ -235,19 +236,22 @@ export function aiNodeApi(source: AiSource) {
 
 const deviceName = () => `MakeWork ${desktop ? `desktop (${desktop.platform})` : "in a browser"}`;
 
-function addSource(url: string, name: string, token: string): AiSource {
+// The key goes first: whatever shows the source asks the AI Node with it right away.
+async function addSource(url: string, name: string, token: string, keep: (id: string, token: string) => Promise<void>): Promise<AiSource> {
   const existing = ownSources().find((s) => s.aiNode && s.url === url);
   const source: AiSource = { id: existing?.id ?? newSourceId(), label: existing?.label || name, kind: "openai", url, aiNode: true };
+  await keep(source.id, token);
   saveOwnSource(source);
-  void setSourceKey(source.id, token);
   return source;
 }
 
 // Pairs with the AI Node at `url` using the code it shows, and adds it as a source.
 export async function pairAiNode(url: string, code: string): Promise<AiSource> {
+  // Each code works once, so not spent on a token that would be lost.
+  if (await tokenStorage() === "none") throw new ShownError("This system has no keychain, so the AI Node's token can't be kept here.");
   const address = /^https?:\/\//.test(url.trim()) ? url.trim().replace(/\/+$/, "") : `http://${url.trim().replace(/\/+$/, "")}`;
   const paired = await call<{ token: string; name: string }>(address, null, "/pair", { method: "POST", body: { code, name: deviceName() } });
-  return addSource(address, paired.name, paired.token);
+  return addSource(address, paired.name, paired.token, setSourceKey);
 }
 
 // Whether two addresses name the same server on this computer (localhost, 127.0.0.1 and ::1 alike).
@@ -266,9 +270,12 @@ export async function localAiNode(): Promise<{ url: string; name: string; token:
   return (await desktop?.aiNode?.local().catch(() => null)) ?? null;
 }
 
-export function connectLocalAiNode(found: { url: string; name: string; token: string | null }): AiSource {
+export async function connectLocalAiNode(found: { url: string; name: string; token: string | null }): Promise<AiSource> {
   if (!found.token) throw new Error("The AI Node on this computer left no token. Restart it.");
-  return addSource(found.url, found.name, found.token);
+  return addSource(found.url, found.name, found.token, (id, token) => setSourceKey(id, token).catch((e) => {
+    console.warn("The AI Node's token is kept only while the app runs:", e);
+    holdSourceKey(id, token);
+  }));
 }
 
 export async function findAiNodes(): Promise<{ url: string; name: string }[]> {
@@ -279,11 +286,14 @@ const [hostStatus, setHostStatus] = createSignal<NodeHostStatus | null>(null);
 // The state of the AI Node this desktop app runs itself, for Settings > AI.
 export { hostStatus as hostedAiNodeStatus };
 
-// Once it runs (or one started by hand already did), it becomes one of this device's sources.
+// Once it runs (or one started by hand already did), it becomes one of this device's sources. One that already is gets
+// its token again when the kept one is gone or old (a new keychain, the AI Node's data deleted).
 async function connectWhenUp(status: NodeHostStatus): Promise<void> {
   if (!status.running && !status.external) return;
   const found = await localAiNode();
-  if (found?.token && !ownSources().some((s) => s.aiNode && s.url === found.url)) connectLocalAiNode(found);
+  if (!found?.token) return;
+  const source = ownSources().find((s) => s.aiNode && s.url === found.url);
+  if (!source || await sourceKey(source.id) !== found.token) await connectLocalAiNode(found);
 }
 
 let hosting = false;

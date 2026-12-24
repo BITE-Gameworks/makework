@@ -2,7 +2,7 @@
 // this finds the sources that offer it (this device's own, the workspace's shared servers and the nodes that offer
 // AI) and sends the request to the one that has it with the least waiting. Plugins never name a server.
 import {
-  llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures,
+  jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, withText,
   type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
@@ -252,8 +252,12 @@ export async function aiNodeOffers(workspaceId: string): Promise<{ name: string;
   }));
 }
 
-export async function aiComplete(target: AiTarget, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
+// Text cut to a length can end in half an emoji, and llama.cpp refuses a request with one.
+const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\uFFFD");
+
+export async function aiComplete(target: AiTarget, given: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
   const { endpoint, model } = await resolve(target);
+  const messages = given.map((m) => withText(m, wellFormed));
   if (endpoint.node) {
     const { schema, maxTokens, temperature, think, signal } = options;
     const { reply } = await askNode(endpoint.node, { kind: "chat", model, messages, schema, maxTokens, temperature, think }, signal);
@@ -264,19 +268,10 @@ export async function aiComplete(target: AiTarget, messages: LlmMessage[], optio
   return llmComplete(server(endpoint, model), messages, options);
 }
 
-function parsedReply<T>(text: string): T {
-  try {
-    return JSON.parse(text) as T;
-  } catch (e) {
-    throw new ShownError(text ? "The language model's answer was cut off or garbled. Try again, or pick another model."
-      : "The language model gave no answer: it may have spent all its room on thinking. Try again, or pick another model.", { cause: e });
-  }
-}
-
 export async function aiJson<T>(target: AiTarget, messages: LlmMessage[], schema: Record<string, unknown>,
   options: Omit<LlmOptions, "schema"> = {}): Promise<{ value: T; reply: LlmReply }> {
   const reply = await aiComplete(target, messages, { ...options, schema });
-  return { value: parsedReply<T>(reply.text), reply };
+  return { value: jsonOf<T>(reply), reply };
 }
 
 const listed = async (e: Endpoint, model: string) => (await listOf(e).catch((): Listed => [])).find((m) => m.id === model);

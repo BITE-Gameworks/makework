@@ -270,7 +270,8 @@ state before it.
   (default 32): one more per round while every chunk is acked within a third of the idle timeout, halved when one
   takes more than half of it.
 - **What a member keeps.** `ContentLink` decides: its own uploads, synced files and channels up to the auto-download
-  size, and chat images. The rest stays a placeholder until opened.
+  size, and chat images. The rest stays a placeholder until opened, also its own uploads over that size on devices
+  other than the one that uploaded them. Files over that size download one at a time beside the smaller ones.
 - **Images inside a text** (a task's, a comment's) are asked for when they show (`shownContent`): from the nodes
   first, then from members. While nobody online has one it stays wanted for as long as it is on screen, and says so.
 - **Content of deleted rows** (`p2p/contentHold.ts`, decision 0097). A row marked `deleted` lets go of its content,

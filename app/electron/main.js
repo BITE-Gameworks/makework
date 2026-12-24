@@ -24,7 +24,7 @@ import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -1695,10 +1695,7 @@ app.on("will-quit", () => {
   void workspaceNode.stop();
   void searchHost.stop();
 });
-ipcMain.handle("ai-node:host", (_event, on) => {
-  noteHostsAi(!!on);
-  return on ? aiNodeHost.start() : aiNodeHost.stop();
-});
+ipcMain.handle("ai-node:host", (_event, on) => (on ? aiNodeHost.start() : aiNodeHost.stop()));
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
 // Whether its web search may run containers outside the Flatpak's sandbox. Without one there is nothing to allow.
 ipcMain.handle("ai-node:allow-outside", async (event, allowed) => {
