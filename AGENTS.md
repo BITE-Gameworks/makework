@@ -109,6 +109,11 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   sought.
 - **Generating pictures and videos:** `builtin/generate/` (`PromptTools`, `PromptForge`, `LoraList`, `FileButton`,
   `sampling`), used by any channel that offers it.
+- **Timelines, sound and effect chains:** `builtin/media/`: `createTimeline` (zoom, snapping, selection, dragging, splitting,
+  closing gaps), `createPlayback`, `createClipAudio`, drawn by `TimelineBar`, `TimelineTracks`, `TrackHead`, `RegionBox` and
+  `Waveform`; `EffectsChain` and `Slider` in panels; `regions.ts` for the edits themselves, `audioEngine` for mixing and
+  rendering, `timelineKeys` for shortcuts, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
+  and what its regions show.
 - **Channel names:** a craft or medium is singular (Image, Write), a collection is plural (Files, Diagrams); decision 0100.
   Ids keep their old words (`paint`, `sound`, `docs`, `diagram`).
 - **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see

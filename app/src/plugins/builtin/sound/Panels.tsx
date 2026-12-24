@@ -1,19 +1,20 @@
 // The panels beside a timeline: the selected region, its track, the master mix, Freesound and export.
 import { Checkbox } from "../../../ui/Checkbox";
-import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
-import StackList from "../../../ui/StackList";
+import { For, Show, createSignal, type JSX } from "solid-js";
 import type { SoundResult } from "../../../core/userServer";
 import { copyText } from "../../../core/clipboard";
 import { Icon } from "../../../theme/icons";
-import { rangeFill } from "../../../ui/range";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import type { Sound } from "./data";
-import { effectGroups, effectKinds, encodeWav, isSampleEffect, isSampleEffectType, kindOf, newEffect, type Effect, type Param, type WavFormat } from "./effects";
-import { exportRates, render, type Mix } from "./engine";
-import { formatTime, isFreesoundPreview, nonCommercial, regionEnd, trackColors, type Clip, type Region, type Timeline, type Track } from "./model";
+import { exportRates, render, type Mix } from "../media/audioEngine";
+import EffectsChain from "../media/EffectsChain";
+import { formatTime, regionEnd } from "../media/regions";
+import Slider from "../media/Slider";
+import { encodeWav, type WavFormat } from "../media/wav";
+import { isFreesoundPreview, nonCommercial, trackColors, type Clip, type Region, type Timeline, type Track } from "./model";
 import type { Search } from "./SoundView";
 
 export type PanelTab = "clip" | "track" | "mix" | "find";
@@ -33,7 +34,7 @@ export default function SoundPanels(props: {
   track: Track | null;
   regions: Region[];
   clips: Map<number, Clip>;
-  mix: () => Mix;
+  mix: () => Mix<Region, Track, Timeline>;
   range: { from: number; to: number } | null;
   bufferFor(clipId: number): Promise<AudioBuffer>;
   search?: Search;
@@ -47,113 +48,21 @@ export default function SoundPanels(props: {
   remove(): void;
 }) {
   return (
-    <div class="design-side-column sound-panels">
+    <div class="design-side-column media-panels">
       <nav class="settings-tabs design-tabs" aria-label="Panels">
         <For each={tabs}>{(t) =>
           <button class="settings-tab" classList={{ active: props.tab === t.id }} aria-current={props.tab === t.id} onClick={() => props.onTab(t.id)}>{t.label}</button>
         }</For>
       </nav>
-      <div class="sound-panel-tab mw-scroll-fade" hidden={props.tab !== "clip"}><ClipPanel {...props} /></div>
-      <div class="sound-panel-tab mw-scroll-fade" hidden={props.tab !== "track"}><TrackPanel {...props} /></div>
-      <div class="sound-panel-tab mw-scroll-fade" hidden={props.tab !== "mix"}><MixPanel {...props} /></div>
-      <div class="sound-panel-tab mw-scroll-fade" hidden={props.tab !== "find"}><FindPanel {...props} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "clip"}><ClipPanel {...props} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "track"}><TrackPanel {...props} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "mix"}><MixPanel {...props} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "find"}><FindPanel {...props} /></div>
     </div>
   );
 }
 
 type Props = Parameters<typeof SoundPanels>[0];
-
-// `onPreview` shows and plays each value while dragging; `onCommit` saves the final one, or `onCancel` ends an
-// unchanged drag.
-export function Slider(props: { label: string; value: number; min: number; max: number; step?: number; suffix?: string; decimals?: number;
-  curved?: boolean; scale?: number; disabled?: boolean; onCommit(v: number): void; onPreview?(v: number): void; onCancel?(): void; title?: string }) {
-  const [live, setLive] = createSignal<number | null>(null);
-  let start: number | null = null;
-  createEffect(on(() => props.value, () => { if (start === null) setLive(null); }, { defer: true }));
-  const value = () => live() ?? props.value;
-  const power = () => (props.curved ? 3 : 1);
-  const span = () => props.max - props.min;
-  const place = () => ((Math.min(props.max, Math.max(props.min, value())) - props.min) / span()) ** (1 / power());
-  const at = (p: number) => {
-    const v = props.min + p ** power() * span();
-    const grain = props.step ?? 0.01;
-    return Math.min(props.max, Math.max(props.min, Math.round(v / grain) * grain));
-  };
-  const input = (v: number) => {
-    start ??= props.value;
-    setLive(v);
-    props.onPreview?.(v);
-  };
-  const commit = () => {
-    const from = start;
-    const v = live();
-    start = null;
-    if (from === null || v === null) return;
-    if (v !== from) props.onCommit(v);
-    else props.onCancel?.();
-  };
-  return (
-    <label class="sound-slider" title={props.title ?? props.label}>
-      <span>{props.label}</span>
-      <input type="range" min={0} max={1} step={0.001} value={place()} disabled={props.disabled} style={rangeFill(place(), 0, 1)} aria-label={props.label}
-        onInput={(e) => input(at(e.currentTarget.valueAsNumber))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-      <NumberField label="" title={props.label} value={value()} min={props.min} max={props.max} step={props.step} scale={props.scale}
-        decimals={props.decimals ?? 2} suffix={props.suffix} onPreview={input} onCommit={(v) => { input(v); commit(); }} />
-    </label>
-  );
-}
-
-const paramSlider = (q: Param, value: number, disabled: boolean, commit: (v: number) => void, preview: (v: number) => void, cancel: () => void) =>
-  <Slider label={q.label} value={value} min={q.min} max={q.max} step={q.step ?? 1} curved={q.curved} disabled={disabled}
-    scale={q.unit === "%" ? 100 : 1} suffix={q.unit === "%" ? "%" : q.unit ? " " + q.unit : ""} decimals={q.unit === "%" ? 0 : (q.step ?? 1) < 0.01 ? 3 : (q.step ?? 1) < 1 ? 2 : 0}
-    onCommit={commit} onPreview={preview} onCancel={cancel} />;
-
-// An effect chain, processed top to bottom, listed like layers with the selected effect's settings below.
-// Sample effects change a region's decoded sound, so track and master chains (`live`) offer only the others.
-export function EffectsChain(props: {
-  effects: Effect[]; disabled: boolean; live?: boolean; onChange(effects: Effect[], label: string): void; onPreview(effects: Effect[]): void; onCancel(): void;
-}) {
-  const [selected, setSelected] = createSignal(0);
-  const options = effectGroups.flatMap((g) => effectKinds.filter((k) => k.group === g && !(props.live && isSampleEffect(k)))
-    .map((k) => ({ value: k.type, label: k.label, detail: g })));
-  const current = () => props.effects[Math.min(selected(), props.effects.length - 1)];
-  const index = () => props.effects.indexOf(current()!);
-  const change = (i: number, e: Partial<Effect>, label: string) =>
-    props.onChange(props.effects.map((x, j) => (j === i ? { ...x, ...e } : x)), label);
-  const move = (from: number, to: number) => {
-    const list = [...props.effects];
-    list.splice(to, 0, ...list.splice(from, 1));
-    props.onChange(list, "Reorder effects");
-    if (selected() === from) setSelected(to);
-  };
-  return (
-    <div class="sound-effects">
-      <Select label="Add effect" placeholder="Add effect" value={null} options={options} search disabled={props.disabled}
-        onChange={(type) => { props.onChange([...props.effects, newEffect(type)], "Add effect"); setSelected(props.effects.length); }} />
-      <Show when={props.effects.length} fallback={<p class="sound-hint">No effects yet.</p>}>
-        <p class="sound-hint">Effects run from top to bottom.</p>
-        <StackList items={props.effects} selected={index()} disabled={props.disabled} visible={(e) => e.on}
-          label={(e) => kindOf(e.type)!.label + (e.on ? "" : " (bypassed)") + (props.live && isSampleEffectType(e.type) ? " (regions only, off here)" : "")} onSelect={setSelected}
-          onToggle={(i) => change(i, { on: !props.effects[i]!.on }, kindOf(props.effects[i]!.type)!.label)}
-          onRemove={(i) => props.onChange(props.effects.filter((_, j) => j !== i), "Remove effect")} onMove={move} />
-        <Show when={current()}>{(e) => {
-          const kind = () => kindOf(e().type)!;
-          return (
-            <div class="sound-effect-params">
-              <For each={kind().params}>{(q) => paramSlider(q, e().values[q.id] ?? q.value, props.disabled,
-                (v) => change(index(), { values: { ...e().values, [q.id]: v } }, kind().label),
-                (v) => props.onPreview(props.effects.map((x, j) => (j === index() ? { ...x, values: { ...x.values, [q.id]: v } } : x))),
-                props.onCancel)}</For>
-              <Show when={kind().params.length}>
-                <button class="mw-button mw-box" disabled={props.disabled} onClick={() => change(index(), { values: newEffect(e().type).values }, "Reset effect")}><Icon name="undo" size={14} />Defaults</button>
-              </Show>
-            </div>
-          );
-        }}</Show>
-      </Show>
-    </div>
-  );
-}
 
 function ClipPanel(props: Props) {
   const cancel = () => void props.sound.endPreview();
@@ -170,8 +79,8 @@ function ClipPanel(props: Props) {
     const clip = props.clips.get(r.clipId);
     const buffer = await props.bufferFor(r.clipId);
     const solo: Mix = {
-      timeline: { ...props.timeline, gain: 1, effects: [] },
-      tracks: [{ id: -1, timelineId: r.timelineId, name: "", position: 0, gain: 1, pan: 0, mute: false, solo: false, mono: false, color: "", effects: [] }],
+      timeline: { gain: 1, effects: [] },
+      tracks: [{ id: -1, gain: 1, pan: 0, mute: false, solo: false, mono: false, effects: [] }],
       regions: [{ ...r, trackId: -1, start: 0 }], buffers: new Map([[r.clipId, buffer]]),
     };
     const out = await render(solo, 0, r.length);
@@ -181,13 +90,13 @@ function ClipPanel(props: Props) {
     props.onNotice(`Saved ${name} to the library`);
   }
   return (
-    <Show when={props.regions.length} fallback={<p class="sound-hint">Select a region on the timeline. Drag sounds from the library onto a track to add them.</p>}>
+    <Show when={props.regions.length} fallback={<p class="media-hint">Select a region on the timeline. Drag sounds from the library onto a track to add them.</p>}>
       <Section title={one() ? props.clips.get(one()!.clipId)?.name ?? "Region" : `${props.regions.length} regions`}>
         <Show when={one() && props.mix().buffers.get(one()!.clipId)}>{(audio) =>
-          <p class="sound-hint">Playback {audio().sampleRate / 1000} kHz · {audio().numberOfChannels === 1 ? "Mono" : audio().numberOfChannels + " channels"} · {one()!.effects.some((e) => e.on) ? "Processed region" : "Source audio"}</p>}
+          <p class="media-hint">Playback {audio().sampleRate / 1000} kHz · {audio().numberOfChannels === 1 ? "Mono" : audio().numberOfChannels + " channels"} · {one()!.effects.some((e) => e.on) ? "Processed region" : "Source audio"}</p>}
         </Show>
         <Show when={one() && props.clips.get(one()!.clipId)?.credit}><p class="sound-credit">{props.clips.get(one()!.clipId)!.credit}</p></Show>
-        <div class="sound-buttons">
+        <div class="media-buttons">
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.split}><Icon name="flip-h" size={14} />Split</button>
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.duplicate}><Icon name="copy" size={14} />Duplicate</button>
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.remove}><Icon name="delete" size={14} />Delete</button>
@@ -195,7 +104,7 @@ function ClipPanel(props: Props) {
       </Section>
       <Show when={one()} keyed>{(r) =>
         <Section title="Position">
-          <div class="sound-fields">
+          <div class="media-fields">
             <NumberField label="Start" title="Start on the timeline (seconds)" value={r.start} min={0} decimals={3} step={0.01} suffix=" s" onPreview={(start) => show({ start })} onCommit={(start) => set({ start }, "Move")} />
             <NumberField label="Length" title="Length on the timeline (seconds)" value={r.length} min={0.01} decimals={3} step={0.01} suffix=" s" onPreview={(length) => show({ length })} onCommit={(length) => set({ length }, "Trim")} />
             <NumberField label="Offset" title="Where in the sound the region starts (seconds)" value={r.offset} min={0} decimals={3} step={0.01} suffix=" s" onPreview={(offset) => show({ offset })} onCommit={(offset) => set({ offset }, "Slip")} />
@@ -220,7 +129,7 @@ function ClipPanel(props: Props) {
             speedFrom = [];
             void props.sound.setRegions(changes, "Speed").catch(props.onError);
           }} />
-        <div class="sound-buttons">
+        <div class="media-buttons">
           <For each={[-12, -5, -1, 1, 7, 12]}>{(semi) =>
             <button class="mw-button mw-box" disabled={disabled()} title={`Shift pitch ${semi > 0 ? "up" : "down"} ${Math.abs(semi)} semitones (changes speed)`}
               onClick={() => void props.sound.setRegions(props.regions.map((r) => { const rate = Math.min(4, Math.max(0.25, r.rate * 2 ** (semi / 12))); return { id: r.id, values: { rate, length: r.length * r.rate / rate } }; }), "Pitch").catch(props.onError)}>
@@ -234,7 +143,7 @@ function ClipPanel(props: Props) {
           onPreview={(effects) => show({ effects })} onCancel={cancel} />
       </Section>
       <Show when={one()}>
-        <button class="mw-button mw-box sound-wide" disabled={disabled()} title="Render this region with its effects as a new sound in the library"
+        <button class="mw-button mw-box media-wide" disabled={disabled()} title="Render this region with its effects as a new sound in the library"
           onClick={() => void bounce().catch(props.onError)}><Icon name="download" size={14} />Save as new sound</button>
       </Show>
     </Show>
@@ -243,7 +152,7 @@ function ClipPanel(props: Props) {
 
 function TrackPanel(props: Props) {
   return (
-    <Show when={props.track} keyed fallback={<p class="sound-hint">Select a track by clicking its header or lane.</p>}>{(t) => {
+    <Show when={props.track} keyed fallback={<p class="media-hint">Select a track by clicking its header or lane.</p>}>{(t) => {
       const set = (values: Partial<Track>, label: string) => void props.sound.setTrack(t.id, values, label).catch(props.onError);
       const show = (values: Partial<Track>) => props.sound.previewTrack(t.id, values);
       const cancel = () => void props.sound.endPreview();
@@ -256,7 +165,7 @@ function TrackPanel(props: Props) {
       };
       return <>
         <Section title="Track">
-          <input class="mw-input mw-box sound-wide" value={t.name} aria-label="Track name" disabled={!props.canEdit}
+          <input class="mw-input mw-box media-wide" value={t.name} aria-label="Track name" disabled={!props.canEdit}
             onChange={(e) => e.currentTarget.value.trim() && set({ name: e.currentTarget.value.trim() }, "Rename track")} />
           <div class="sound-colors">
             <For each={trackColors}>{(c) =>
@@ -267,7 +176,7 @@ function TrackPanel(props: Props) {
             onPreview={(v) => show({ gain: fromDb(v) })} onCancel={cancel} onCommit={(v) => set({ gain: fromDb(v) }, "Track volume")} />
           <Slider label="Pan" value={t.pan} min={-1} max={1} step={0.01} scale={100} decimals={0} disabled={!props.canEdit}
             onPreview={(pan) => show({ pan })} onCancel={cancel} onCommit={(pan) => set({ pan }, "Pan")} />
-          <div class="sound-buttons">
+          <div class="media-buttons">
             <button class="mw-button mw-box" aria-pressed={t.mute} classList={{ on: t.mute }} disabled={!props.canEdit} onClick={() => set({ mute: !t.mute }, "Mute")}>Mute</button>
             <button class="mw-button mw-box" aria-pressed={t.solo} classList={{ on: t.solo }} disabled={!props.canEdit} onClick={() => set({ solo: !t.solo }, "Solo")}>Solo</button>
             <button class="mw-button mw-box" aria-pressed={t.mono} classList={{ on: t.mono }} disabled={!props.canEdit} title="Mix the track's channels down to one, then pan it"
@@ -280,12 +189,12 @@ function TrackPanel(props: Props) {
           <EffectsChain effects={t.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
             onPreview={(effects) => show({ effects })} onCancel={cancel} />
         </Section>
-        <button class="mw-button mw-box sound-wide" title="This track alone as a stereo WAV, with its effects. More options are in Mix > Export."
+        <button class="mw-button mw-box media-wide" title="This track alone as a stereo WAV, with its effects. More options are in Mix > Export."
           onClick={() => void render(props.mix(), 0, Math.max(0.1, ...props.mix().regions.filter((r) => r.trackId === t.id).map(regionEnd)), { only: t.id })
             .then((out) => saveBlob(encodeWav(out), `${props.timeline.name} - ${t.name}.wav`.replace(/[\\/:*?"<>|]+/g, "-"))).catch(props.onError)}>
           <Icon name="download" size={14} />Download track
         </button>
-        <button class="mw-button mw-box sound-wide danger" disabled={!props.canEdit} onClick={() => void props.sound.deleteTrack(t.id).catch(props.onError)}><Icon name="delete" size={14} />Delete track</button>
+        <button class="mw-button mw-box media-wide danger" disabled={!props.canEdit} onClick={() => void props.sound.deleteTrack(t.id).catch(props.onError)}><Icon name="delete" size={14} />Delete track</button>
       </>;
     }}</Show>
   );
@@ -346,12 +255,12 @@ function FindPanel(props: Props) {
       <button class="icon-button" title="Search" aria-label="Search" disabled={busy()}><Icon name="search" /></button>
     </form>
     <Show when={!page()}>
-      <div class="sound-buttons">
+      <div class="media-buttons">
         <For each={["Footsteps", "Ambience", "Impact", "UI click", "Whoosh", "Explosion"]}>{(text) =>
           <button class="mw-button mw-box" disabled={busy()} onClick={() => { query.value = text; run(search(text)); }}>{text}</button>
         }</For>
       </div>
-      <p class="sound-hint">Adds the MP3 preview to the library with its creator and license. Check the license before shipping it.</p>
+      <p class="media-hint">Adds the MP3 preview to the library with its creator and license. Check the license before shipping it.</p>
     </Show>
     <div class="sound-results">
       <For each={results()}>{(r) =>
@@ -363,14 +272,14 @@ function FindPanel(props: Props) {
               {r.license.replace(/^https?:\/\/creativecommons.org\/(licenses\/|publicdomain\/)?/, "").replace(/\/$/, "")}</a></small></span>
           </div>
           <Show when={audition() === preview(r)}><audio class="sound-preview" controls autoplay src={preview(r)} onEnded={() => setAudition("")} onError={() => props.onNotice("Preview unavailable.")} /></Show>
-          <div class="sound-buttons">
+          <div class="media-buttons">
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} onClick={() => run(add(r, false))}><Icon name="add" size={14} />Library</button>
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} title="Add to the library and place at the cursor" onClick={() => run(add(r, true))}><Icon name="columns" size={14} />Timeline</button>
           </div>
         </div>
       }</For>
     </div>
-    <Show when={more()}><button class="mw-button mw-box sound-wide" disabled={busy()} onClick={() => run(search(term(), page() + 1))}>More results</button></Show>
+    <Show when={more()}><button class="mw-button mw-box media-wide" disabled={busy()} onClick={() => run(search(term(), page() + 1))}>More results</button></Show>
   </>;
 }
 
@@ -426,7 +335,7 @@ function ExportSections(props: Props) {
   const missing = () => props.mix().regions.some((r) => !props.mix().buffers.has(r.clipId));
   const formats = [{ value: 16 as WavFormat, label: "WAV 16-bit" }, { value: 24 as WavFormat, label: "WAV 24-bit" }, { value: 32 as WavFormat, label: "WAV 32-bit float" }];
   const Button = (p: { label: string; icon: string; title: string; run: () => Promise<void>; children?: JSX.Element }) =>
-    <button class="mw-button mw-box sound-wide" disabled={!!busy()} title={p.title} onClick={() => void job(p.label, p.run)}>
+    <button class="mw-button mw-box media-wide" disabled={!!busy()} title={p.title} onClick={() => void job(p.label, p.run)}>
       <Icon name={p.icon} size={14} />{busy() === p.label ? "Rendering…" : p.label}
     </button>;
   return <>
@@ -443,7 +352,7 @@ function ExportSections(props: Props) {
       <Select label="Sample rate" value={rate()} onChange={setRate} options={exportRates.map((r) => ({ value: r, label: `${r / 1000} kHz` }))} />
       <Checkbox class="sound-check" checked={normalize()} onChange={(on) => setNormalize(on)} label="Normalize each export to 99% peak" />
       <Checkbox class="sound-check" checked={tail()} onChange={(on) => setTail(on)} label="Let echoes and reverb ring out" />
-      <p class="sound-hint">{formatTime(span().from)} to {formatTime(span().to)}, {mono() ? "mono" : "stereo"} {rate() / 1000} kHz.</p>
+      <p class="media-hint">{formatTime(span().from)} to {formatTime(span().to)}, {mono() ? "mono" : "stereo"} {rate() / 1000} kHz.</p>
       <Show when={missing()}><p class="sound-warning">Some sounds haven't loaded on this device yet and would be silent.</p></Show>
     </Section>
     <Section title="Export">
@@ -464,9 +373,9 @@ function ExportSections(props: Props) {
       <Show when={restricted().length}>
         <p class="sound-warning">Not for commercial use: {restricted().map((c) => c.name).join(", ")}. Their licenses allow only non-commercial projects.</p>
       </Show>
-      <Show when={credits().length} fallback={<p class="sound-hint">No credited sounds in this timeline.</p>}>
+      <Show when={credits().length} fallback={<p class="media-hint">No credited sounds in this timeline.</p>}>
         <ul class="sound-credits"><For each={credits()}>{(c) => <li>{c}</li>}</For></ul>
-        <button class="mw-button mw-box sound-wide" onClick={() => void copyText(credits().join("\n"), "Copied credits")}><Icon name="copy" size={14} />Copy credits</button>
+        <button class="mw-button mw-box media-wide" onClick={() => void copyText(credits().join("\n"), "Copied credits")}><Icon name="copy" size={14} />Copy credits</button>
       </Show>
     </Section>
   </>;

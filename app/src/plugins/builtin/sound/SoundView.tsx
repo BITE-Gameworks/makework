@@ -11,12 +11,14 @@ import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import type { ChannelContext, MenuEntry } from "../../types";
 import TabClose from "../code/TabClose";
 import { createSound } from "./data";
-import { decode } from "./engine";
-import { clipDrag, formatSize, formatTime, isFreesoundPreview, type Clip } from "./model";
+import { decode } from "../media/audioEngine";
+import { formatTime } from "../media/regions";
+import { clipDrag, formatSize, isFreesoundPreview, type Clip } from "./model";
 import TimelineEditor from "./Timeline";
 import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
-import { soundHints, soundKeymap } from "./keys";
+import { timelineHints } from "../media/timelineKeys";
+import { soundKeymap } from "./keys";
 
 export type Search = (query: string, page: number) => ReturnType<typeof searchSounds>;
 
@@ -224,12 +226,12 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
       <main class="code-main">
         {/* A timeline's own toolbar has these; without one they keep the same place and look. */}
         <Show when={!activeTimeline()}>
-          <div class="sound-options">
+          <div class="media-options">
             <div class="view-tools view-history mw-box">
               <HistoryControls history={ctx.history} onError={fail} />
             </div>
             <div class="view-tools view-panes mw-box">
-              <ShortcutsButton ctx={ctx} keymaps={[soundKeymap, historyKeymap]} hints={soundHints} />
+              <ShortcutsButton ctx={ctx} keymaps={[soundKeymap, historyKeymap]} hints={timelineHints} />
             </div>
           </div>
           {tabsRow()}

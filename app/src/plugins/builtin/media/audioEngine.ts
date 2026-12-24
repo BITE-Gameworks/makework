@@ -1,6 +1,6 @@
 // Decoding, the mix graph and rendering. Playback and export build the same graph, on a live or an offline context.
-import { applySampleEffects, collectSources, connectEffects, effectsTail, isSampleEffectType, type Effect } from "./effects";
-import { levelAt, levelPoints, type Region, type Timeline, type Track } from "./model";
+import { applySampleEffects, collectSources, connectEffects, effectsTail, isSampleEffectType, type Effect } from "./audioEffects";
+import { levelAt, levelPoints, type Region } from "./regions";
 
 export const sampleRate = 44100;
 const peakBlock = 256;
@@ -86,7 +86,7 @@ export function drawPeaks(canvas: HTMLCanvasElement, peaks: Peaks, from: number,
 // Without sample effects it is the clip itself, played from the region's offset.
 const processed = new WeakMap<AudioBuffer, Map<string, AudioBuffer>>();
 const cacheSize = 32;
-export function regionSource(buffer: AudioBuffer, r: Pick<Region, "offset" | "length" | "rate" | "effects">): { buffer: AudioBuffer; offset: number } {
+export function regionSource(buffer: AudioBuffer, r: Pick<MixRegion, "offset" | "length" | "rate" | "effects">): { buffer: AudioBuffer; offset: number } {
   const active = r.effects.filter((e) => e.on && isSampleEffectType(e.type));
   if (!active.length) return { buffer, offset: r.offset };
   const from = Math.max(0, Math.floor(r.offset * buffer.sampleRate));
@@ -109,14 +109,18 @@ export function regionSource(buffer: AudioBuffer, r: Pick<Region, "offset" | "le
   return { buffer: result, offset: 0 };
 }
 
-export interface Mix {
-  timeline: Timeline;
-  tracks: Track[];
-  regions: Region[];
+export interface MixRegion extends Region { effects: Effect[] }
+export interface MixTrack { id: number; gain: number; pan: number; mute: boolean; solo: boolean; mono: boolean; effects: Effect[] }
+export interface MixMaster { gain: number; effects: Effect[] }
+export interface Mix<R extends MixRegion = MixRegion, T extends MixTrack = MixTrack, M extends MixMaster = MixMaster> {
+  timeline: M;
+  tracks: T[];
+  regions: R[];
+  // Decoded sound by clip id.
   buffers: Map<number, AudioBuffer>;
 }
 
-export const audible = (tracks: Track[]) => {
+export const audible = (tracks: MixTrack[]) => {
   const solo = tracks.some((t) => t.solo);
   return new Set(tracks.filter((t) => (solo ? t.solo : !t.mute)).map((t) => t.id));
 };

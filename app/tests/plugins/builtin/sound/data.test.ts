@@ -5,8 +5,10 @@ import { MockBackend } from "../../../../src/system/backend";
 import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../../../src/system/declared";
 import type { ClientPlugin } from "../../../../src/plugins/types";
 import manifest from "../../../../src/plugins/builtin/sound/manifest.json";
-import { applySampleEffects, encodeWav, newEffect, parseEffects } from "../../../../src/plugins/builtin/sound/effects";
-import { cutTime, levelAt, levelPoints, regionColumns, splitRegion, toRegion, type Region } from "../../../../src/plugins/builtin/sound/model";
+import { applySampleEffects, newEffect, parseEffects } from "../../../../src/plugins/builtin/media/audioEffects";
+import { cutTime, dragRegion, levelAt, levelPoints, snapTime, splitRegion, type Drag } from "../../../../src/plugins/builtin/media/regions";
+import { encodeWav } from "../../../../src/plugins/builtin/media/wav";
+import { regionColumns, toRegion, type Region } from "../../../../src/plugins/builtin/sound/model";
 import { createSound } from "../../../../src/plugins/builtin/sound/data";
 import { historyFor } from "../../../../src/core/history";
 import type { ChannelContext } from "../../../../src/plugins/types";
@@ -83,6 +85,18 @@ describe("sound", () => {
     expect(added).toEqual([expect.objectContaining({ start: 1, offset: 1.5, length: 1.5, fadeIn: 0 })]);
   });
 
+  it("drags regions within their clip and tracks", () => {
+    const drag = (values: Partial<Drag>): Drag => ({ mode: "move", ids: [1], dt: 0, tracks: 0, copy: false, value: 0, ...values });
+    const r = region({ trackId: 1, start: 2, offset: 1, length: 4, rate: 2 });
+    expect(dragRegion(r, drag({ dt: -5, tracks: 9 }), [1, 2], 20)).toMatchObject({ start: 0, trackId: 2 });
+    expect(dragRegion(r, drag({ mode: "trim-start", dt: -3 }), [1], 20)).toMatchObject({ start: 1.5, offset: 0, length: 4.5 });
+    expect(dragRegion(r, drag({ mode: "trim-end", dt: 50 }), [1], 20)).toMatchObject({ length: 9.5 });
+  });
+  it("snaps to the nearer of the grid and an edge in reach", () => {
+    expect(snapTime(1.1, 1, [], 0.05)).toBe(1);
+    expect(snapTime(1.3, 1, [1.32], 0.05)).toBe(1.32);
+    expect(snapTime(1.3, 1, [1.4], 0.05)).toBe(1);
+  });
   it("finds a region's level inside its fades", () => {
     const points = levelPoints(region({ start: 1, length: 4, gain: 0.5, fadeIn: 1, fadeOut: 2 }));
     expect([0, 1.5, 2.5, 4, 5].map((t) => levelAt(points, t))).toEqual([0, 0.25, 0.5, 0.25, 0]);

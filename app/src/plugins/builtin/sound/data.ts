@@ -5,6 +5,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { ApiValue } from "../../../api/types";
 import { Changes } from "../../batch";
 import type { ChannelContext } from "../../types";
+import type { TimelineEdit } from "../media/regions";
 import {
   isDeleted, regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColors, trackColumns,
   type Clip, type Region, type Timeline, type Track,
@@ -172,6 +173,12 @@ export function createSound(ctx: ChannelContext) {
       d.remove(tables.tracks, id);
     }),
 
+    // Changes made on the timeline: each region changed, removed or added, as one undo step.
+    editRegions: (label: string, icon: string, edit: TimelineEdit<Region>) => act(label, icon, (d) => {
+      for (const c of edit.changes ?? []) d.update(tables.regions, c.id, regionColumns(c.values));
+      for (const id of edit.removed ?? []) d.remove(tables.regions, id);
+      for (const r of edit.added ?? []) d.insert(tables.regions, regionValues(r));
+    }),
     addRegions: (regions: Omit<Region, "id">[], label = "Add sound") =>
       act(label, "add", (d) => { for (const r of regions) d.insert(tables.regions, regionValues(r)); }),
     draftRegion: (d: Draft, r: Omit<Region, "id" | "trackId">, trackId: number | Ref) =>

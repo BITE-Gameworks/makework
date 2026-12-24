@@ -4,12 +4,13 @@ import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
 import codeCss from "../code/code.css?inline";
 import designCss from "../design/design.css?inline";
+import mediaCss from "../media/media.css?inline";
 import viewsCss from "../views.css?inline";
 import manifest from "./manifest.json";
 import soundCss from "./sound.css?inline";
 import SoundView from "./SoundView";
 
-export const soundStyle = [viewsCss, codeCss, designCss, soundCss].join("\n");
+export const soundStyle = [viewsCss, codeCss, designCss, mediaCss, soundCss].join("\n");
 
 const plugin: ClientPlugin = {
   manifest: {
