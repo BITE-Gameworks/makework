@@ -1,0 +1,39 @@
+{
+  "name": "6cb13bc",
+  "tag": null,
+  "version": "1.1.7+6cb13bc",
+  "date": "2026-12-24T02:19:07.594Z",
+  "commit": "6cb13bc",
+  "commitDate": "2026-12-24T03:16:32+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-56-generic",
+    "cpu": "AMD Ryzen 5 1600 Six-Core Processor",
+    "cores": 12,
+    "memoryGB": 8,
+    "gpu": null,
+    "session": "wayland",
+    "window": {
+      "width": 1920,
+      "height": 1038,
+      "scale": 1
+    }
+  },
+  "metrics": {
+    "startupMs": 2843,
+    "ramStartMB": 401,
+    "channelSwitchMs": 127,
+    "heapMB": 23.9,
+    "heapGrowthKBPerRound": 1529,
+    "detachedViews": 0,
+    "ramWorkspaceMB": 654,
+    "mainMB": 175,
+    "rendererMB": 296,
+    "gpuProcessMB": 116,
+    "vramMB": null,
+    "cpuVisiblePct": 3.1,
+    "cpuHiddenPct": 0.2,
+    "ramHiddenMB": 597
+  },
+  "warnings": []
+}
