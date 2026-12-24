@@ -223,6 +223,12 @@ function Stage(props: { context: ChannelContext; workspaceId: string; channelId:
   const partyShown = () => !!props.party && (picked() === "party" || picked() === null);
   createEffect(on(props.context.target, (t) => t?.kind === partyLinkKind && setPicked("party")));
 
+  const showEveryone = () => (
+    <button class="mw-button mw-box voice-show-all" title="Show everyone" aria-label="Show everyone" onClick={() => setPicked("grid")}>
+      <Icon name="layout-grid" /><span>Show everyone</span>
+    </button>
+  );
+
   return (
     <div class="voice-stage mw-fade-only" ref={(el) => {
       setStage(el);
@@ -234,21 +240,23 @@ function Stage(props: { context: ChannelContext; workspaceId: string; channelId:
             <span class="voice-stage-title">
               <Show when={partyShown() && props.party} fallback={`${props.people.length} in call`}>
                 {(p) => <><Icon name="watch-party" /> Watch party: {p().title}
-                  <button class="mw-button mw-box voice-show-all" onClick={() => setPicked("grid")}>Show everyone</button></>}
+                  {showEveryone()}</>}
               </Show>
             </span>
           }>
             {(f) => (
               <span class="voice-stage-title">
                 <Avatar user={member(props.workspaceId, f().userId)} size={28} />
-                {f().kind === "camera"
-                  ? `${f().mine ? "Your" : `${name(f().userId)}'s`} camera`
-                  : f().soundOnly ? `${f().mine ? "You are" : `${name(f().userId)} is`} sharing sound`
-                  : `${f().mine ? "You are" : `${name(f().userId)} is`} sharing '${f().label}'`}
+                <span class="voice-stage-name">
+                  {f().kind === "camera"
+                    ? `${f().mine ? "Your" : `${name(f().userId)}'s`} camera`
+                    : f().soundOnly ? `${f().mine ? "You are" : `${name(f().userId)} is`} sharing sound`
+                    : `${f().mine ? "You are" : `${name(f().userId)} is`} sharing '${f().label}'`}
+                </span>
                 <Show when={f().kind === "screen" && !f().mine}>
                   <StreamVolume workspaceId={props.workspaceId} userId={f().userId} />
                 </Show>
-                <button class="mw-button mw-box voice-show-all" onClick={() => setPicked("grid")}>Show everyone</button>
+                {showEveryone()}
               </span>
             )}
           </Show>

@@ -1,6 +1,7 @@
 import * as XLSX from "@e965/xlsx";
 import type { PluginClient } from "../../../api/client";
-import { addSheet, setCells, tables, type WorkbookSheet } from "./data";
+import { addSheet, setCells, setSheet, tables, type WorkbookSheet } from "./data";
+import { FormulaBook, FormulaError, type CellValue } from "./formula";
 
 export interface ImportedSheet {
   name: string;
@@ -22,6 +23,7 @@ export async function importSheets(api: PluginClient, channelId: number, file: B
   for (const incoming of imported) {
     const { id } = await addSheet(api, channelId, incoming.name);
     firstId ??= id;
+    if (incoming.rows > 1000 || incoming.cols > 26) await setSheet(api, id, { rows: Math.max(1000, incoming.rows), cols: Math.max(26, incoming.cols) });
     for (let start = 0; start < incoming.cells.length; start += 400) {
       await setCells(api, id, incoming.cells.slice(start, start + 400));
     }
@@ -41,25 +43,26 @@ export function importWorkbook(bytes: Uint8Array, fileName: string, existingName
     const range = ref ? XLSX.utils.decode_range(ref) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
     const rows = range.e.r + 1;
     const cols = range.e.c + 1;
-    const area = rows * cols;
-    if (rows > maxImportRows || cols > maxImportCols || area > maxImportCells)
-      throw new Error(`Worksheet "${sourceName}" exceeds the import limit of ${maxImportCells.toLocaleString()} cells.`);
-    totalCells += area;
+    if (rows > maxImportRows || cols > maxImportCols)
+      throw new Error(`Worksheet "${sourceName}" exceeds the import limit of ${maxImportRows.toLocaleString()} rows and ${maxImportCols.toLocaleString()} columns.`);
+    // Calendars keep each day in the row of its date, so the filled cells count, not the area they span.
+    const filled = Object.keys(worksheet).filter((address) => !address.startsWith("!"));
+    totalCells += filled.length;
     if (totalCells > maxImportCells)
       throw new Error(`The workbook exceeds the import limit of ${maxImportCells.toLocaleString()} cells.`);
     const name = uniqueSheetName(/\.csv$/i.test(fileName) ? fileName.slice(0, -4) : sourceName, names);
     const cells: ImportedSheet["cells"] = [];
-    for (let row = range.s.r; row <= range.e.r; row++) {
-      for (let col = range.s.c; col <= range.e.c; col++) {
-        const cell = worksheet[XLSX.utils.encode_cell({ r: row, c: col })];
-        if (cell?.v === undefined || cell.v === null) continue;
-        const value = typeof cell.f === "string"
-          ? `=${cell.f}`
-          : cell.v instanceof Date
-            ? cell.v.toISOString().slice(0, 10)
-            : String(cell.v);
-        if (value !== "") cells.push({ row, col, value });
-      }
+    for (const address of filled) {
+      const cell = worksheet[address];
+      // A formula can come without its result.
+      if (typeof cell.f !== "string" && (cell.v === undefined || cell.v === null)) continue;
+      const { r: row, c: col } = XLSX.utils.decode_cell(address);
+      const value = typeof cell.f === "string"
+        ? `=${cell.f}`
+        : cell.v instanceof Date
+          ? cell.v.toISOString().slice(0, 10)
+          : String(cell.v);
+      if (value !== "") cells.push({ row, col, value });
     }
     return { name, rows, cols, cells };
   });
@@ -71,6 +74,8 @@ export function exportWorkbook(sheets: WorkbookSheet[], format: SheetFileFormat,
   const selected = sheets.find((sheet) => sheet.id === currentId) ?? sheets[0];
   if (!selected) throw new Error("There is no sheet to export.");
   const exported = format === "csv" ? [selected] : sheets;
+  const formulas = new FormulaBook(sheets.map(({ id, name }) => ({ id, name })), sheets.flatMap((sheet) =>
+    sheet.cells.map(({ row, col, value }) => ({ sheetId: sheet.id, row, col, value }))));
   const book = XLSX.utils.book_new();
   for (const sheet of exported) {
     const cellRows = sheet.cells.reduce((max, cell) => Math.max(max, cell.row + 1), 1);
@@ -81,7 +86,7 @@ export function exportWorkbook(sheets: WorkbookSheet[], format: SheetFileFormat,
     for (const cell of sheet.cells) {
       if (!cell.value.startsWith("=")) continue;
       const address = XLSX.utils.encode_cell({ r: cell.row, c: cell.col });
-      worksheet[address] = { t: "n", f: cell.value.slice(1) };
+      worksheet[address] = formulaCell(cell.value.slice(1), formulas.get(sheet.id, cell.row, cell.col));
     }
     XLSX.utils.book_append_sheet(book, worksheet, sheet.name.slice(0, 31) || "Sheet");
   }
@@ -89,6 +94,14 @@ export function exportWorkbook(sheets: WorkbookSheet[], format: SheetFileFormat,
     return new Blob([XLSX.utils.sheet_to_csv(book.Sheets[book.SheetNames[0]])], { type: "text/csv;charset=utf-8" });
   const data = XLSX.write(book, { bookType: format, type: "array" });
   return new Blob([data], { type: mimeType(format) });
+}
+
+// A formula with its result: some formats keep only the result, and programs show it until they calculate.
+function formulaCell(f: string, result: CellValue): XLSX.CellObject {
+  if (result instanceof FormulaError) return { t: "s", f, v: result.code };
+  if (result instanceof Date) return { t: "d", f, v: result };
+  if (typeof result === "boolean") return { t: "b", f, v: result };
+  return typeof result === "number" ? { t: "n", f, v: result } : { t: "s", f, v: result ?? "" };
 }
 
 export function safeWorkbookName(name: string): string {

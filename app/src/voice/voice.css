@@ -410,6 +410,7 @@
 }
 
 .voice-stage-header {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -421,6 +422,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -428,6 +430,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: var(--mw-text-large);
   color: var(--mw-text-muted);
 }
@@ -440,16 +443,33 @@
   white-space: nowrap;
 }
 
-/* Stage top bar: every camera and shared screen as a live thumbnail; click one to show it large. */
+.voice-stage-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.voice-stage-title > :not(.voice-stage-name) {
+  flex: none;
+}
+
+/* Stage top bar: every camera and shared screen as a live thumbnail; click one to show it large. One row, which scrolls
+   when a call has more than fit. */
 .voice-thumbs {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
   gap: 6px;
   max-width: 60%;
   padding: 4px;
+  overflow-x: auto;
   background: var(--mw-darker);
+}
+
+.voice-thumbs > * {
+  flex: none;
 }
 
 .voice-thumb {
@@ -827,7 +847,27 @@
 
 .voice-show-all {
   margin-left: 8px;
+  white-space: nowrap;
   font-size: var(--mw-text-small);
+}
+
+.voice-show-all .mw-icon {
+  display: none;
+}
+
+/* Little room beside the people in the call: the title keeps it, the button is an icon. */
+@container (max-width: 760px) {
+  .voice-show-all {
+    margin-left: 0;
+  }
+
+  .voice-show-all .mw-icon {
+    display: inline-block;
+  }
+
+  .voice-show-all span:not(.mw-icon) {
+    display: none;
+  }
 }
 
 .voice-tile-volume {
