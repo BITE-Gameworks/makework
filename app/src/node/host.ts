@@ -71,6 +71,8 @@ const keepEveryMs = 60_000;
 // not after every file: each start goes over every duty again.
 const keepQuietMs = 2_000;
 const keepMaxWaitMs = 3_000;
+// How long a node waits for the workspace's data before it adds its row anyway.
+const catchUpMaxMs = 10 * 60_000;
 // Under the 10 s a member waits for an answer (p2p/stream.ts); the fetch goes on and serves the next request.
 const onDemandMs = 8_000;
 // A fetch whose holders were all busy asks them again this much later, this many rounds in all.
@@ -227,6 +229,7 @@ export class HostedServer {
   private readonly writing = new Map<string, Promise<unknown>>();
   private registered = false;
   private profiling = false;
+  private merging = false;
   private keeping = false;
   private keepAgain = false;
   private keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -386,8 +389,9 @@ export class HostedServer {
       void this.applySecretRows().catch((e) => console.warn(`Workspace ${entry.id} secret update wasn't applied:`, e));
       // Authorized after it registered (a node hosted the old way): its name now.
       if (this.registered) {
-        const mine = nodeRows(ledger).find((n) => n.user_id === ledger.me);
-        if (mine) void this.ensureProfile(mine.name).catch((e) => console.warn(`[${this.label()}] profile not set:`, (e as Error).message));
+        const [mine, second] = nodeRows(ledger).filter((n) => n.user_id === ledger.me);
+        if (second) void this.mergeRows();
+        else if (mine) void this.ensureProfile(mine.name).catch((e) => console.warn(`[${this.label()}] profile not set:`, (e as Error).message));
       }
     }));
     this.timers.push(
@@ -944,6 +948,9 @@ export class HostedServer {
     await this.ledger.ready();
     if (this.closed) return;
     await quiet(this.ledger);
+    // Still catching up, the row a member added for it may not be here yet, and it would add a second one.
+    for (const end = Date.now() + catchUpMaxMs; !this.sync.isCaughtUp() && !this.closed && Date.now() < end;)
+      await new Promise((resolve) => setTimeout(resolve, 500));
     if (this.closed) return;
     try {
       const secret = this.sync.activeSecret();
@@ -1018,16 +1025,29 @@ export class HostedServer {
     return this.updatingSecret;
   }
 
+  // A member's row for this node can arrive after it added its own (the member's device was behind, or offline since).
+  private async mergeRows() {
+    if (this.merging) return;
+    this.merging = true;
+    try {
+      await this.register();
+    } catch (e) {
+      console.warn(`[${this.label()}] rows not merged:`, (e as Error).message);
+    } finally {
+      this.merging = false;
+    }
+  }
+
   private async register() {
     const description = this.describe();
-    const row = nodeRows(this.ledger).find((n) => n.user_id === this.ledger.me);
+    const [row, second] = nodeRows(this.ledger).filter((n) => n.user_id === this.ledger.me);
     // Its page path is a member's choice (Workspace settings > Nodes), not the node's.
     const values = {
       key_x: this.context.identity.key.x, key_y: this.context.identity.key.y, address: description.address, url: description.url,
       country: description.place?.country ?? "", city: description.place?.city ?? "",
       lat: description.place?.lat ?? null, lon: description.place?.lon ?? null,
     };
-    const same = row && Object.entries(values).every(([k, v]) => String((row as Record<string, unknown>)[k] ?? "") === String(v ?? ""));
+    const same = row && !second && Object.entries(values).every(([k, v]) => String((row as Record<string, unknown>)[k] ?? "") === String(v ?? ""));
     let name = row?.name ?? "node";
     if (!same) name = (await this.api.plugin("nodes").call<{ name: string }>("register", values)).name;
     await this.ensureProfile(name);

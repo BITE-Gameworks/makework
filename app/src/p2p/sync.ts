@@ -518,6 +518,7 @@ export class WorkspaceSync {
     const grouped = groups.count > 1 && groups.order.length > 0;
     const want = new Map<string, RoomSpec>();
     if (this.role === "node") {
+      this.settled ||= this.ledger.owner !== null && this.caughtUp();
       if (!grouped || groups.order[0] === 0) {
         want.set("hub", { id, passive: false });
         // The first group's nodes, where joiners without data find them, also wait for joiners in every open

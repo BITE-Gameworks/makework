@@ -62,7 +62,8 @@ export const nodes: MockPlugin = {
     };
 
     // Its page path is no part of it: a member with "Manage nodes" sets it (`add`, `set-page`).
-    onApi("register", "Adds or updates the signed-in node's own row; a new one waits for authorization. Returns { name }.", [
+    onApi("register", "Adds or updates the signed-in node's own row; a new one waits for authorization. Of several rows "
+      + "(added on devices that didn't know of each other's) it keeps one, a decided one first. Returns { name }.", [
       { name: "key_x", type: "text" },
       { name: "key_y", type: "text" },
       { name: "address", type: "text", required: false },
@@ -74,8 +75,12 @@ export const nodes: MockPlugin = {
     ], (r) => {
       const now = new Date().toISOString();
       const values = { ...r.args, updated_at: now };
-      const [mine] = data.select("nodes_nodes", { user_id: r.userId });
+      const rows = data.select("nodes_nodes", { user_id: r.userId }).sort((a, b) => Number(a.id) - Number(b.id));
+      const mine = rows.find((row) => row.status !== "pending") ?? rows[0];
       if (mine) {
+        // One decided otherwise stays: that is up to the members.
+        for (const row of rows)
+          if (row !== mine && (row.status === "pending" || row.status === mine.status)) data.delete("nodes_nodes", { id: row.id });
         data.update("nodes_nodes", values, { user_id: r.userId });
         return { name: String(mine.name) };
       }
