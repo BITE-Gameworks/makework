@@ -569,3 +569,44 @@ describe("images of tasks", () => {
     expect(link.undelivered()).toBe(0);
   });
 });
+
+describe("a big download", () => {
+  it("doesn't hold up the images of a chat", async () => {
+    const { link, at } = setup();
+    // The member's own upload from another device, over the auto-download limit.
+    const zip = at("files").insert("files_entries", { channel_id: 1, parent_id: null, kind: "file", name: "backup.zip", mime: "application/zip", size: 16e9, url: ref(0xb16), author_id: 1, deleted: false });
+    const message = at("chat").insert("chat_messages", { channel_id: 1, author_id: 2, body: "look" });
+    at("chat").insert("chat_attachments", { message_id: message, name: "a.png", mime: "image/png", size: 5_000, url: ref(0x5a) });
+    const asked: string[] = [];
+    vi.spyOn(link as unknown as { fetch(hash: string): Promise<boolean> }, "fetch").mockImplementation((hash) => {
+      asked.push(hash);
+      return hash === h(0xb16) ? new Promise(() => {}) : Promise.resolve(true);
+    });
+    link.setMark({ kind: "file", id: zip }, true);
+    await vi.waitFor(() => expect(asked).toEqual(expect.arrayContaining([h(0xb16), h(0x5a)])), 2_000);
+    expect(asked.filter((hash) => hash === h(0xb16))).toHaveLength(1);
+    link.close();
+  });
+
+  it("of the member's own file from another device waits until they open it, and a copy here is kept", async () => {
+    const { link, at } = setup();
+    const own = (name: string, size: number, n: number) => at("files").insert("files_entries", { channel_id: 1, parent_id: null, kind: "file", name, mime: "application/zip", size, url: ref(n), author_id: 1, deleted: false });
+    const zip = own("backup.zip", 16e9, 0xb17);
+    own("notes.zip", 5_000, 0x5b);
+    const asked: string[] = [];
+    vi.spyOn(link as unknown as { fetch(hash: string): Promise<boolean> }, "fetch").mockImplementation(async (hash) => {
+      asked.push(hash);
+      return true;
+    });
+    link.setMark({ kind: "channel", id: 1 }, true);
+    await vi.waitFor(() => expect(asked).toContain(h(0x5b)), 2_000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).not.toContain(h(0xb17));
+    // Still wanted, so nothing frees the copy of the device that uploaded it.
+    expect(link.wanted().has(h(0xb17))).toBe(true);
+
+    link.setMark({ kind: "file", id: zip }, true);
+    await vi.waitFor(() => expect(asked).toContain(h(0xb17)), 2_000);
+    link.close();
+  });
+});

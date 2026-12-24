@@ -96,6 +96,11 @@ export class ContentLink implements ContentSync {
   // Content a holder answered "busy" for, until when it waits to be asked for again.
   private readonly busyUntil = new Map<string, number>();
   private busyTimer: ReturnType<typeof setTimeout> | undefined;
+  // Of what is wanted, the files over the auto-download limit, as the last `wanted` found them, and those of them the
+  // member asked for here. The others are their own uploads: kept where they are, not fetched to their other devices.
+  private big = new Set<string>();
+  private bigAsked = new Set<string>();
+  private fetchingBig = false;
   private refreshing = false;
   private refreshAgain = false;
   private closed = false;
@@ -548,6 +553,15 @@ export class ContentLink implements ContentSync {
 
     // Larger content stays a pointer unless synced by itself.
     const fits = (size: unknown) => Number(size) <= ghostThresholdBytes();
+    const big = new Set<string>();
+    const bigAsked = new Set<string>();
+    const addSized = (url: unknown, size: unknown, asked: boolean) => {
+      add(url);
+      const hash = refHash(typeof url === "string" ? url : null);
+      if (!hash || fits(size)) return;
+      big.add(hash);
+      if (asked || this.retained.has(hash)) bigAsked.add(hash);
+    };
 
     const entries = this.rows("files", "files_entries");
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -586,7 +600,7 @@ export class ContentLink implements ContentSync {
     for (const entry of entries) {
       if (entry.kind !== "file" || !alive(entry)) continue;
       const channelId = Number(entry.channel_id);
-      if (kept(channelId, entry.author_id, () => marked("file", entry.id) || (fits(entry.size) && inSynced(entry)))) add(entry.url);
+      if (kept(channelId, entry.author_id, () => marked("file", entry.id) || (fits(entry.size) && inSynced(entry)))) addSized(entry.url, entry.size, marked("file", entry.id));
     }
 
     const messages = new Map(this.rows("chat", "chat_messages").map((m) => [m.id, m]));
@@ -596,7 +610,7 @@ export class ContentLink implements ContentSync {
       const image = String(a.mime ?? "").startsWith("image/");
       const channelId = Number(message.channel_id);
       if (kept(channelId, message.author_id, () => marked("attachment", a.id) ||
-        (fits(a.size) && (image || marked("channel", channelId))))) add(a.url);
+        (fits(a.size) && (image || marked("channel", channelId))))) addSized(a.url, a.size, marked("attachment", a.id));
     }
 
     for (const node of this.rows("design", "design_nodes")) {
@@ -649,6 +663,8 @@ export class ContentLink implements ContentSync {
         }
       }
     }
+    this.big = big;
+    this.bigAsked = bigAsked;
     return hashes;
   }
 
@@ -776,7 +792,8 @@ export class ContentLink implements ContentSync {
     }
   }
 
-  // Fetches what is missing one download at a time; changes during a long download are picked up after it.
+  // Fetches what is missing one download at a time, big files apart (`fetchBig`); changes during a download are picked
+  // up after it.
   private async refresh() {
     if (this.refreshing) {
       this.refreshAgain = true;
@@ -788,8 +805,11 @@ export class ContentLink implements ContentSync {
         this.refreshAgain = false;
         await this.mirrorNow();
         let fetched = false;
-        for (const hash of this.wanted()) {
+        const wanted = this.wanted();
+        void this.fetchBig().catch(reportFolderError);
+        for (const hash of wanted) {
           if (this.closed || this.refreshAgain) break;
+          if (this.big.has(hash)) continue;
           if (!(await hasContent(hash)) && !this.unavailable.has(hash) && !this.backingOff(hash)) fetched = (await this.fetch(hash)) || fetched;
         }
         if (fetched) await this.mirrorNow();
@@ -797,6 +817,28 @@ export class ContentLink implements ContentSync {
     } finally {
       this.refreshing = false;
       this.retryBusyLater(this.wanted());
+    }
+  }
+
+  // Files over the auto-download limit, one at a time beside the others: small ones (a chat's images) would wait hours
+  // for one. From the same peer the big one gives way (p2p/stream.ts `sliceMs`).
+  private async fetchBig() {
+    if (this.fetchingBig) return;
+    this.fetchingBig = true;
+    const tried = new Set<string>();
+    const next = async () => {
+      for (const hash of this.wanted())
+        if (this.bigAsked.has(hash) && !tried.has(hash) && !this.unavailable.has(hash) && !this.backingOff(hash) && !(await hasContent(hash))) return hash;
+      return null;
+    };
+    try {
+      for (let hash; !this.closed && (hash = await next());) {
+        tried.add(hash);
+        if (await this.fetch(hash)) await this.mirrorNow();
+      }
+    } finally {
+      this.fetchingBig = false;
+      if (!this.refreshing) this.retryBusyLater(this.wanted());
     }
   }
 
@@ -881,10 +923,11 @@ export class ContentLink implements ContentSync {
     this.refreshing = true;
     try {
       const wanted = this.wanted();
+      void this.fetchBig().catch(reportFolderError);
       let fetched = false;
       for (const hash of [...this.busyUntil.keys()]) {
         if (this.closed || this.refreshAgain) break;
-        if (!wanted.has(hash) || this.backingOff(hash)) continue;
+        if (!wanted.has(hash) || this.big.has(hash) || this.backingOff(hash)) continue;
         if (await hasContent(hash)) this.busyUntil.delete(hash);
         else fetched = (await this.fetch(hash)) || fetched;
       }
