@@ -34,12 +34,18 @@ else the Smart role's, from the sources of the device that hosts the bot. They a
 
 - `agents/loop.ts` runs one tool per step; results go back as text or pictures. `dispatch.ts` lets a leader hand tasks to
   helpers in the same process; a leader proposes helpers only when the plan spans at least two channels.
+- Each step's request fits the model's context, with 1,500 tokens left for the answer (`agents/fit.ts`, decision 0107).
+  The oldest chat is left out first, then the longest results are cut; the newest result keeps at least half of the
+  room. The instructions and the list of tools are never cut, and they grow with the bot's permissions: a bot allowed
+  everything can need more than 8,000 tokens for them alone.
 - Skills: the general ones are in `agents/skills*.ts` (search and overview, memory, web, channels). Where no skill
   fits, agents use the workspace's plugin API (`api_plugins`, `api_describe`, `api_read`, `api_call`; Coding agents
   below), so a feature needs no skill of its own to be usable: skills are for what a small model does often. A channel type's skills
   belong to its plugin: `ClientPlugin.agentSkills` and `agentIndex` in `plugins/builtin/<type>/agentSkills.ts`. Agents
   never name a plugin's tables.
-- One message per task: the answer, the operations performed as `steps`, and an Undo button if something changed.
+- One message per task: the answer, the operations performed as `steps`, and an Undo button if something changed. A
+  task that fails ends the same way, with the reason in place of the answer. A leader posts its helpers' reports even
+  when the model can't check them.
 - Soft locks (`agents/locks.ts`): `claimOrBusy` before changing an existing object; claims live 45 s and show to other
   devices through presence.
 - The workspace index (`bots_context`, `agents/library.ts`): a short summary and tags per page, chat channel or note,
@@ -128,6 +134,8 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   Coder runs. Codex sub agents get the server on their command line (`MAKEWORK_MCP_URL`, `MAKEWORK_MCP_TOKEN` in
   terminals), since Codex reads `.codex/config.toml` only in folders it trusts. "Start fresh" removes the temporary Coders the sub
   agents left.
+- A terminal in its own window has the sidebar too: the page its tab is in tells the window what to show
+  (`code/awayTerminals.ts`), and a sub agent picked there opens in a window of its own.
 - The terminal sidebar's Tokens section shows what the tab's agent and its sub agents spent, read every few seconds
   from the agents' own records (`electron/agentUsage.js`): Claude Code's `~/.claude/projects/<folder>/`, Codex's
   `~/.codex/sessions/`, Copilot's `~/.copilot/session-state/` and OpenCode's SQLite database. A terminal reads its

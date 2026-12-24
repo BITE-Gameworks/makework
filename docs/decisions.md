@@ -531,15 +531,22 @@ person's pad buttons mean nothing on another device), and the browser's `key` (i
 
 ## 0055 Vulnerable build tools get patched dependencies through overrides
 
-The audit warnings in glob, minimatch and tar come only from electron-builder and the Capacitor CLI; nothing that
-ships uses them. Overrides in `app/package.json` lift them to patched versions. tar's fix is version 8, a new API:
-app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same, but node-gyp pipes a download
-into `tar.extract()`, which version 8 no longer returns as a stream, so node-gyp keeps tar 7 and its warning stays
-until node-gyp moves. node-gyp only runs to compile a native module (none needs it: node-pty ships built, adblock-rs
-builds with cargo) and only unpacks headers from nodejs.org and electronjs.org. Rejected: Electron Forge (it uses the
-same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with node-gyp; its stable release can
-replace most of these overrides); tar 8 for node-gyp too (the first native module to compile would break the desktop
-build).
+The audit warnings in glob, minimatch, parse5, semver and tar come only from electron-builder, the Capacitor CLI and the
+Solid compiler; nothing that ships uses them. Overrides in `app/package.json` lift them to patched versions. Two of the
+fixes are new major versions:
+
+- tar 8 has a new API. app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same. node-gyp
+  takes it from 13.2 on, so `@electron/rebuild`, which asks for node-gyp 12, gets that one; it needs Node 22.22.2, or
+  24.15 on Node 24. Forcing tar 8 on node-gyp 12 would break the first native module to compile (none needs it:
+  node-pty ships built, adblock-rs builds with cargo).
+- parse5 8 comes as ES modules only, which Node loads for the Solid compiler's `require` from 20.19 and 22.12 on, the
+  versions Vite asks for too.
+
+dompurify does ship, in Bookmarks and as a copy inside Monaco's own files, which neither the audit nor an override
+reaches. An alias in `app/vite.config.ts` gives builds one version for both, the one in `app/package.json`.
+
+Rejected: Electron Forge (it uses the same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with
+node-gyp; its stable release can replace most of these overrides).
 
 ## 0056 Stash conflicts are resolved before the restore
 
@@ -1072,7 +1079,87 @@ otherwise still hold the images when the deletion reaches it, and nothing would 
 Older nodes ignore the column and drop the images at their next cleanup, as before. A workspace whose Tasks plugin is
 older has no column to say it in, so its prompt doesn't offer to delete images.
 
-## 0098 Web search runs on the AI Node, and Sear is a built-in plugin
+## 0098 Image models use a second graphics card only when one is too small
+
+stable-diffusion.cpp can split a model over cards, but its cards take turns, so a split is no faster than one card that
+holds the model, and a split model can't be run in pieces from memory. So a model that fits on the largest card runs
+there alone. When only its text encoders don't fit beside it they go to the second card, which saves loading both again
+for every picture, and only a model too large for one card is split. Always splitting was simpler, but slows models that
+fit. `sd-server` takes the placement only when it starts, so it starts again when the next model needs another; a job
+that is running is never stopped for it, and the next one then runs with the placement there is.
+
+## 0099 Videos are carried on from their last frames inside the model
+
+A longer video can start its next part from the last frame as a picture, which every video model can do, but a single
+frame says nothing of motion or sound, so both break at the cut. MiniMax H3 can instead keep the last 22 frames with
+their sound as the start of the new part, which stable-diffusion.cpp offers only through a script. Alone that isn't enough for models that run in
+a few steps, which settle the scene before the kept frames show through, so the first of them is also given as the first
+frame. The script reads
+only those frames and gives only the new ones, since its limit on a decoded video is under four seconds at 768p, and ffmpeg
+cuts and joins outside it. So carrying on needs ffmpeg on the AI Node's computer; making a video doesn't. Models that can't do
+this don't offer it (`continues` in their description).
+
+## 0100 Channels are named by craft or by what they collect, and media channels share their parts
+
+A channel named after a craft or a medium is singular (Design, Code, Write, Image, Audio, Video); one named after the things it
+collects is plural (Files, Tasks, Sheets, Diagrams). So Paint became Image, Sound became Audio, Docs became Write and Diagram
+became Diagrams. Only the names shown changed: type ids, plugin ids, tables, skills and folders keep the old words (`paint`,
+`sound`, `docs`, `diagram`), since workspaces' history refers to them.
+
+Video generation belongs in a Video channel, where a result is a clip, not in Image, which keeps animating its layers (the
+Animate tab). What several media channels need lives in shared folders without a channel of their own: `builtin/canvas/`,
+`builtin/generate/` for prompts, LoRAs and generating videos, and `builtin/media/` for the timeline,
+audio engine, audio and image effects, their settings and keyframes.
+Rejected: one channel for all media (its tools would crowd each other out), and each channel having its own copy.
+
+## 0101 Mediabunny reads and writes video files; ffmpeg does what the app's own codecs can't
+
+Mediabunny (MPL-2.0, which the GPL allows) takes video files apart and puts them together around the app's own codecs, so
+a frame is read by its exact time and an export has sound. ffmpeg stays for two things: AAC, which the app can't make on
+every system and MP4 players expect, and a readable copy of formats the app can't decode. Without ffmpeg (the
+hosted browser build) MP4 files carry Opus.
+Rejected: our own MP4 and WebM writers (no sound, no reading), mp4box (MP4 only), and ffmpeg for everything (slow to reach
+single frames, and its wasm build encodes pictures far slower than the app's codecs).
+
+## 0102 Things made from another channel's file keep the version they used and follow new ones
+
+A sound linked to a file in a Files channel stores the channel and file ids and the content of the version it used. An
+open view shows the newest version and a member who may edit saves it, outside the undo history. A thing locked to a version stays
+on it. When the file is gone the stored version stays, since the row still points at its content. New sounds are kept in
+the first connected channel that takes files.
+Live work is offered the same way: Audio's timelines, Image's pictures and Design's top frames. A file is made of it when
+it is first used (`FileSource.make`, `media/renders`), and again by whoever has the work open once it has changed. Each
+item says which files it uses, and one that is made from something in a channel can't be used there, so nothing ends up
+made from itself.
+In an Image picture the file is a placed picture: a layer with an object, like text, whose pixels are drawn from the
+file's version. The picture's open editor brings it up to date, since that means drawing the layer again; rasterized
+layers stay as they are.
+Rejected: only pointing at the file (deleting it would break every timeline), and copying it in (changes would have to
+be carried over by hand).
+
+## 0103 Video draws its preview and its export the same way, and edits with small copies
+
+One compositor draws a timeline's picture at a time, for the preview, the export, frames and rendered previews, so what
+is seen is what is saved. Its sound goes through Audio's engine. Preview and export differ only in where frames come from:
+the preview may use a clip's small copy, the export always reads the original.
+A region's look (place, effects, mask, title, transition, keys) is one JSON column, so a new kind of look needs no new table
+version. Keys are kept in the clip's own time, so cutting, trimming and moving a region leave them where they were.
+Whether small copies are made is a setting of the channel, since members fetch what others uploaded: a member who only
+watches or edits never fetches the originals.
+A timeline used as a clip and a camera clip are clips too, so every tool works on them.
+Rejected: ffmpeg for exports (a second renderer that would look different), and a separate setting per device (the
+uploader decides whether a copy exists).
+
+## 0104 Speech is written down on this device by Whisper, with our own decoding
+
+Whisper runs through ONNX Runtime, which the app has for masks and cut-outs, so it needs no AI Node and no upload, and one
+model covers a hundred languages. The spectrogram, Whisper's rules for times and reading its vocabulary are a few hundred
+lines of our own (`core/speech.ts`), which also run in tests without a browser.
+Rejected: transformers.js (a second copy of the runtime and its own downloads, for one model), whisper.cpp on the AI Node
+(only for those who run one, and another program to install), and the system's or a browser's speech service (sends the
+sound away).
+
+## 0105 Web search runs on the AI Node, and Sear is a built-in plugin
 
 Agents searched only in the desktop app, by reading DuckDuckGo's and Bing's result pages, which stops when those ask
 for a CAPTCHA. The AI Node can now run SearXNG in a container (Docker or Podman), off until its owner turns it
@@ -1129,7 +1216,7 @@ does it, streamed as pictures:
 - Members need the owner's leave to open pages, unlike for searches: pages load over the owner's internet connection, as
   if the owner had opened them.
 
-## 0099 A search plugin can have the app run SearXNG for this computer alone
+## 0106 A search plugin can have the app run SearXNG for this computer alone
 
 Web search took an AI Node: someone who only wanted to search had to turn on AI features and run one, or know a SearXNG
 server. The desktop app now runs the same container for a search plugin by itself, and Sear offers that where nothing
@@ -1150,3 +1237,36 @@ else can search.
 - In the Flatpak the app asks first, though it could start programs outside the sandbox without: in a terminal (0092)
   the person types what runs there, while this runs by itself. The answer is kept by the main process, out of the
   page's reach, and turning it off forgets it.
+
+## 0107 Thinking gets a part of an answer's room, and an answer cut off is asked for again without it
+
+Models such as Qwen3 think before they answer, and servers count that towards the answer's tokens and the model's
+context. When either ran out, the answer arrived empty: an agent that had searched the web said "Unexpected end of JSON
+input", and what it had found was lost.
+
+- Thinking stays on for agents, limited to two thirds of a step's tokens. Turning it off for everything would be
+  simpler, but agents use it to choose their next step, and people pick a model for how it thinks.
+- More tokens for each step would only move the problem: on a graphics card with 8 GB, the context is what runs out.
+- The limit is llama.cpp's own, and the context can run out before it is reached. So an answer that is cut is asked for
+  again without thinking, on every server. Reading the same request again is quick, since servers keep what they read
+  last.
+- An agent's older results are cut to fit instead of summarized by the model. A summary is one more request, as slow as
+  a step on a person's own computer, and it needs room of its own.
+- How many tokens a text takes is estimated from its bytes and corrected by what the model counted for the last request.
+  Counting exactly needs the model's own tokenizer, which most servers don't offer to run.
+- llama.cpp is known by what its `/props` says, and an AI Node says there which models it runs itself. The person isn't
+  asked what kind of server they have.
+
+## 0108 The app draws with the graphics card while it runs AI
+
+Models and the app share the graphics card's memory, and the app holds 200 to 350 MB of it. It gave that up by itself
+while it ran an AI Node, so the processor drew every frame. On a 2560x1440 screen it then scrolled at 23 frames a second
+instead of 55, and opening Settings showed 3 frames instead of 13 to 16.
+
+- Giving up the card is only ever the person's choice (**None**). Without it the app is slow all the time, while a model
+  gains only when it nearly fits on the card: on one with 8 GB, an 8B model with 2 of its 37 layers on the processor
+  wrote 34 tokens a second instead of 52.
+- The app doesn't decide by how well a model fits. The choice applies when the app starts, while models come and go, and
+  a model that partly runs on the processor still answers.
+- A model that answers on the same card doesn't slow the app down: it scrolled as smoothly as without one.
+- A saved "Automatic" from before counts as **As much as it needs**.

@@ -19,6 +19,7 @@ import { objectsPackage, objectsPlugin } from "./objects";
 import { searPlugin } from "./sear";
 import { dashboardPackage, dashboardPlugin } from "./dashboard";
 import { soundPackage, soundPlugin } from "./sound";
+import { videoPackage, videoPlugin } from "./video";
 import { viewersPlugin } from "../../viewers";
 import { voicePlugin } from "../../voice/plugin";
 
@@ -34,6 +35,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(objectsPlugin, { workspacePackage: objectsPackage });
   registerBuiltIn(dashboardPlugin, { workspacePackage: dashboardPackage });
   registerBuiltIn(soundPlugin, { workspacePackage: soundPackage });
+  registerBuiltIn(videoPlugin, { workspacePackage: videoPackage });
   registerBuiltIn(designPlugin, { workspacePackage: designPackage });
   registerBuiltIn(diagramPlugin, { workspacePackage: diagramPackage });
   registerBuiltIn(paintPlugin, { workspacePackage: paintPackage });

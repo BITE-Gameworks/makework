@@ -1373,28 +1373,7 @@ button.design-component-name:hover {
   pointer-events: none;
 }
 
-.design-timeline-key {
-  position: absolute;
-  top: 50%;
-  width: 9px;
-  height: 9px;
-  margin: -5px 0 0 -5px;
-  border: 1px solid var(--mw-text-muted);
-  background: var(--mw-light);
-  transform: rotate(45deg);
-  cursor: ew-resize;
-}
-
-.design-timeline-key.step {
-  transform: none;
-}
-
-.design-timeline-key.here {
-  border-color: var(--mw-accent);
-  background: var(--mw-accent);
-}
-
-.design-timeline-lane.slider .design-timeline-key {
+.design-timeline-lane.slider .media-key {
   top: 85%;
   width: 6px;
   height: 6px;

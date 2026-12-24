@@ -2,6 +2,8 @@
 import type { ChannelAi } from "../../plugins/types";
 import { aiOn } from "./settings";
 import { segmenter } from "./segment";
+import { speechLanguages } from "../speech";
+import { downloadSpeech, localSpeech, speechPlan, transcribe } from "./speech";
 import { cutoutMask, cutoutPlan, downloadCutout, localCutout } from "./cutout";
 
 export function channelAi(workspaceId: string): ChannelAi {
@@ -19,8 +21,14 @@ export function channelAi(workspaceId: string): ChannelAi {
     imageModels: async () => (await import(".")).aiImageModels(workspaceId),
     image: async (target, request, signal, onProgress) => (await import(".")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     upscale: async (request, signal, onProgress) => (await import(".")).aiUpscale({ workspaceId }, request, signal, onProgress),
+    video: {
+      models: async () => (await import(".")).aiVideoModels(workspaceId),
+      make: async (request, signal, onProgress) => (await import(".")).aiVideo({ workspaceId }, request, signal, onProgress),
+    },
+    seesPictures: async (target) => (await import(".")).aiSeesPictures({ ...target, workspaceId }),
     segmenter: () => segmenter(workspaceId),
     cutout: { downloaded: () => !!localCutout(), plan: cutoutPlan, download: downloadCutout, mask: cutoutMask },
+    speech: { languages: speechLanguages, downloaded: () => !!localSpeech(), plan: speechPlan, download: downloadSpeech, transcribe },
     setPicture: async (model, picture) => (await import(".")).aiSetImagePicture(workspaceId, model, picture),
   };
 }

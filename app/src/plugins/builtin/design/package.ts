@@ -2,11 +2,12 @@
 import { addStyle as addStyleOnce, followedHistory } from "../../packageKit";
 import type { ChannelContext, ClientPlugin } from "../../types";
 import canvasCss from "../canvas/canvas.css?inline";
+import keysCss from "../media/keys.css?inline";
 import viewsCss from "../views.css?inline";
 import designCss from "./design.css?inline";
 import { designCore } from "./plugin";
 
-const addStyle = () => addStyleOnce("makework-design-style", [viewsCss, canvasCss, designCss].join("\n"));
+const addStyle = () => addStyleOnce("makework-design-style", [viewsCss, canvasCss, designCss, keysCss].join("\n"));
 
 const designPackagePlugin: ClientPlugin = {
   ...designCore,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addCorner, deform, gridMesh, makeMesh, removeCorner, meshPieces, movePoint, paintWeights, rebind, weightsOf } from "../../../../src/plugins/builtin/design/mesh";
 import { identity } from "../../../../src/plugins/builtin/design/model";
-import { newAnimation, newParam, playedAnimation, poseRig, sample, shownState, stateChanges, withKey, withoutKeys, withParamKey, withParamStates } from "../../../../src/plugins/builtin/design/pose";
+import { newAnimation, newParam, playedAnimation, poseRig, shownState, stateChanges, withKey, withoutKeys, withParamKey, withParamStates } from "../../../../src/plugins/builtin/design/pose";
+import { sample } from "../../../../src/plugins/builtin/media/keyframes";
 import { addBone, boneWorlds, emptyRig, readRig, withBone } from "../../../../src/plugins/builtin/design/rig";
 import { frameTimes } from "../../../../src/plugins/builtin/design/rigExport";
 

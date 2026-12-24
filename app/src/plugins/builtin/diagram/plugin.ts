@@ -15,7 +15,7 @@ export const diagramCore: ClientPlugin = {
     icon: "channel-diagram",
     contributes: {
       channelTypes: [
-        { id: "diagram", label: "Diagram", description: "Flowcharts, UML and database diagrams", icon: "channel-diagram", loader: "canvas" },
+        { id: "diagram", label: "Diagrams", description: "Flowcharts, UML and database diagrams", icon: "channel-diagram", loader: "canvas" },
       ],
     },
   },

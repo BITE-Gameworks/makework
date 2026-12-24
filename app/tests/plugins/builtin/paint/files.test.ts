@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lineCells, pixelCells } from "../../../../src/plugins/builtin/paint/brushes";
 import { parseAbr, parseGbr } from "../../../../src/plugins/builtin/paint/brushFiles";
-import { colorsOfPixels, parsePalette, parsePaletteText, toGpl } from "../../../../src/plugins/builtin/paint/palettes";
+import { colorsOfPixels, parsePalette, parsePaletteText, toGpl } from "../../../../src/plugins/builtin/media/image/palettes";
 import { floodMask } from "../../../../src/plugins/builtin/paint/raster";
 
 const bytes = (text: string) => new TextEncoder().encode(text);

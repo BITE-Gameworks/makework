@@ -19,7 +19,7 @@ export const historyKinds: { id: HistoryKind; label: string }[] = [
   { id: "tasks", label: "Tasks" },
   { id: "artboards", label: "Artboards" },
   { id: "designs", label: "Designs" },
-  { id: "docs", label: "Docs" },
+  { id: "docs", label: "Write" },
   { id: "browser", label: "Browsers" },
   { id: "other", label: "Other" },
 ];

@@ -4,21 +4,29 @@ import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
 import codeCss from "../code/code.css?inline";
 import designCss from "../design/design.css?inline";
+import effectsCss from "../media/effects.css?inline";
+import mediaCss from "../media/media.css?inline";
+import sourcesCss from "../media/sources.css?inline";
 import viewsCss from "../views.css?inline";
 import manifest from "./manifest.json";
+import { timelineLinks } from "../media/timelineLinks";
+import { tables } from "./model";
+import { soundSource } from "./source";
 import soundCss from "./sound.css?inline";
 import SoundView from "./SoundView";
 
-export const soundStyle = [viewsCss, codeCss, designCss, soundCss].join("\n");
+export const soundStyle = [viewsCss, codeCss, designCss, effectsCss, sourcesCss, mediaCss, soundCss].join("\n");
 
 const plugin: ClientPlugin = {
   manifest: {
     ...(manifest as PluginManifest),
     icon: "channel-sound",
     contributes: { channelTypes: [
-      { id: "sound", label: "Sound", icon: "channel-sound", description: manifest.description, loader: "list" },
+      { id: "sound", label: "Audio", icon: "channel-sound", description: manifest.description, loader: "list" },
     ] },
   },
+  sources: { sound: soundSource },
+  links: { sound: timelineLinks(tables.timelines) },
   channelViews: { sound: solidView((p) => { addStyle("makework-sound-style", soundStyle); return SoundView(p); }) },
 };
 

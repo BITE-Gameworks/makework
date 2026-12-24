@@ -21,6 +21,7 @@ export interface PaintFile {
   grid: boolean;
   paletteId: number | null;
   image: string;          // the picture flattened, a content ref ("" until saved)
+  mask: string;           // where image generation may change it, a content ref ("": no mask)
 }
 
 export interface Layer {
@@ -83,7 +84,7 @@ export const toFile = (r: Row): PaintFile => ({
   id: Number(r.id), channelId: Number(r.channel_id), parentId: id(r.parent_id), kind: r.kind === "folder" ? "folder" : "file", name: String(r.name ?? "Untitled"),
   width: num(r.width, 1), height: num(r.height, 1), scale: num(r.scale, 1), background: String(r.background ?? ""),
   pixelArt: r.pixel_art === true, grid: r.grid === true, paletteId: id(r.palette_id),
-  image: String(r.image ?? ""),
+  image: String(r.image ?? ""), mask: String(r.mask ?? ""),
 });
 
 export const toLayer = (r: Row): Layer => ({

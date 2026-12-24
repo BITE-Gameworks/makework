@@ -12,14 +12,18 @@ import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import SliderField from "./SliderField";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import Skeleton from "../../../ui/Skeleton";
-import type { ChannelContext, MenuEntry } from "../../types";
+import type { ChannelContext, MenuEntry, SourceItem } from "../../types";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import TabClose from "../code/TabClose";
+import { readPicture } from "../canvas/loadImage";
+import { createSources, type FileLink } from "../media/sources";
+import SourceTree from "../media/SourceTree";
+import { isImageFile } from "./objects";
 import "../canvas/canvas.css";
 import "../code/code.css";
 import "../design/design.css";
 import { builtInBrushes, parseSettings, type Brush } from "./brushes";
-import { addFolder, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile } from "./data";
+import { addFolder, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile, tables } from "./data";
 import { importedSize, createBrushes, createFiles, createPalettes, type PaintFile } from "./model";
 import PaintEditor, { type EditorControls } from "./PaintEditor";
 import Dialog from "../../../ui/Dialog";
@@ -28,6 +32,8 @@ import { filesContent } from "./content";
 import { makeCanvas, uploadPng } from "./raster";
 import { renameKeymap } from "../../../core/keymap";
 import "../views.css";
+import "../media/effects.css";
+import "../generate/generate.css";
 import "./paint.css";
 
 export default function PaintView(props: { context: ChannelContext }) {
@@ -41,6 +47,18 @@ export default function PaintView(props: { context: ChannelContext }) {
   const panes = createPanes<"explorer">();
   const [error, setError] = createSignal("");
   const fail = (e: unknown) => setError(userMessage(e));
+
+  const [links, setLinks] = createSignal<FileLink[]>([]);
+  const sources = createSources(ctx, { table: tables.sources, usable: isImageFile, linked: links });
+  const readSource = async (channelId: number, picked: SourceItem) => {
+    const item = await sources.ready(channelId, picked);
+    const blob = await filesContent(ctx.files).read(item.url);
+    if (!blob) throw new Error(`${item.name} hasn't synced to this device yet.`);
+    return readPicture(new File([blob], item.name, { type: item.mime }));
+  };
+  const pictureFromSource = async (channelId: number, item: SourceItem) => pictureFrom(await readSource(channelId, item), item.name.replace(/\.[^.]+$/, "") || "Image", target());
+  const canPlace = () => !!activeFile() && canEdit();
+  const place = (channelId: number, item: SourceItem) => controls!.place(channelId, item);
 
   const brushes = createMemo<Brush[]>(() => [
     ...builtInBrushes,
@@ -239,12 +257,16 @@ export default function PaintView(props: { context: ChannelContext }) {
   };
 
   // A project's picture is drawn by its editor: one that isn't open opens first.
-  const download = async (f: PaintFile, withBackground: boolean) => {
+  const pngOf = async (f: PaintFile, withBackground: boolean) => {
     openFile(f.id);
     for (let waited = 0; waited < 10_000 && !(controls?.doc.file.id === f.id && controls.doc.layers.length); waited += 100)
       await new Promise((done) => setTimeout(done, 100));
     if (controls?.doc.file.id !== f.id) throw new Error(`${f.name} didn't load.`);
-    saveBlob(await controls.doc.png(withBackground), `${f.name}.png`);
+    return controls.doc.png(withBackground);
+  };
+  const download = async (f: PaintFile, withBackground: boolean) => saveBlob(await pngOf(f, withBackground), `${f.name}.png`);
+  const saveTo = async (f: PaintFile, channelId: number) => {
+    await ctx.sources!.add(channelId, new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" }));
   };
 
   const resize = async (f: PaintFile, v: ProjectValues) => {
@@ -275,6 +297,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         { label: "Open", icon: "channel-paint", action: () => openFile(f.id) },
         { label: "Download PNG", icon: "download", action: () => void download(f, true).catch(fail) },
         { label: "Download PNG without background", icon: "download", action: () => void download(f, false).catch(fail) },
+        ...(sources.target() ? [{ label: `Save PNG to ${sources.target()!.name}`, icon: "upload", action: () => void saveTo(f, sources.target()!.id).catch(fail) }] : []),
         "separator" as const,
       ] : []),
       { label: "New picture", icon: "add", disabled: !canEdit(), action: () => setCreating({ parentId: into }) },
@@ -385,6 +408,12 @@ export default function PaintView(props: { context: ChannelContext }) {
             <Show when={!rows().length}><p class="code-hint">No pictures yet. Make one, or drop images here.</p></Show>
           </Show>
         </div>
+        <SourceTree ctx={ctx} sources={sources} canEdit={canEdit()} query="" what="pictures" hint="Connect a channel to place its pictures here. They follow new versions." onError={fail}
+          onOpen={(channelId, item) => void (canPlace() ? place(channelId, item) : pictureFromSource(channelId, item)).catch(fail)}
+          menu={(channelId, item) => [
+            { label: `Place in ${activeFile()?.name ?? "the open picture"}`, icon: "image", disabled: !canPlace(), action: () => void place(channelId, item).catch(fail) },
+            { label: "New picture from it", icon: "add", disabled: !canEdit(), action: () => void pictureFromSource(channelId, item).catch(fail) },
+          ]} />
         <ResizeHandle edge="right" label="Resize pictures" setWidth={(w) => setPanelWidth("paint.explorer", w)} save={() => savePanelWidth("paint.explorer")} />
       </aside>
       <main class="code-main">
@@ -392,7 +421,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <Notice message={error()} onDismiss={() => setError("")} />
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
-            <PaintEditor ctx={pictureContext(f)} file={f} brushes={brushes()} installed={installed.value} palettes={palettes.value}
+            <PaintEditor ctx={pictureContext(f)} file={f} sources={sources} onLinks={setLinks} brushes={brushes()} installed={installed.value} palettes={palettes.value}
               onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} rotation={rotation()} tabs={<>
                 {tabsRow()}
                 <Collapse open={rotating()}>

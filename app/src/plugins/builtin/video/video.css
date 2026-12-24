@@ -1,0 +1,34 @@
+/* Video channels: the preview over the timeline. The timeline, library and panels are shared (media.css). */
+.video-preview { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 120px; background: var(--mw-darker); }
+.video-stage { position: relative; display: grid; flex: 1; place-items: center; min-height: 0; margin: 6px; overflow: hidden; }
+.video-stage:fullscreen { margin: 0; background: black; }
+.video-stage > canvas { display: block; background: black; }
+.video-preview-bar { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 8px 4px; }
+.video-preview-bar .media-hint { margin: 0; }
+.video-tracks { position: relative; display: flex; flex: none; max-height: 75%; min-height: 0; border-top: var(--mw-border-width) solid var(--mw-dark); }
+
+.video-handles { position: absolute; top: 50%; left: 50%; border: 1px solid var(--mw-accent); cursor: move; touch-action: none; }
+.video-handles.masking { border-style: dashed; cursor: default; }
+.video-flip { position: absolute; inset: 0; }
+.video-mask { position: absolute; border: 1px solid var(--mw-warning); cursor: move; }
+.video-mask.round { border-radius: 50%; }
+.video-handle { position: absolute; width: 11px; height: 11px; margin: -6px 0 0 -6px; border: 1px solid var(--mw-dark); border-radius: 50%; background: var(--mw-accent); cursor: nwse-resize; }
+.video-handle.turn { top: -20px; left: 50%; cursor: grab; }
+.video-mask .video-handle { background: var(--mw-warning); }
+
+.video-region-picture { flex: none; overflow: hidden; pointer-events: none; }
+.video-strip { display: block; width: 100%; height: 100%; }
+.video-region-text { display: block; padding: 4px 6px; overflow: hidden; color: var(--mw-text); font-size: var(--mw-text-small); text-overflow: ellipsis; white-space: nowrap; }
+.video-transition { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(to bottom right, color-mix(in srgb, var(--mw-text) 45%, transparent) 50%, transparent 50%); pointer-events: none; }
+.video-transition.alone { opacity: 0.5; }
+.video-region-key { position: absolute; bottom: 3px; width: 6px; height: 6px; margin-left: -3px; background: var(--mw-accent); transform: rotate(45deg); pointer-events: none; }
+
+.video-keys { position: relative; height: 22px; margin: 4px 0; background: var(--mw-darker); }
+.video-scope { display: block; width: 100%; margin-top: 4px; background: black; }
+.video-work { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px var(--mw-margin); background: var(--mw-darker); }
+.video-work > :nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.video-captions { display: flex; flex: none; gap: 6px; align-items: flex-start; padding: 6px var(--mw-margin); }
+.video-captions textarea { flex: 1; min-width: 0; }
+.media-panels .design-tabs { flex-wrap: wrap; }
+.video-speech { align-items: center; flex-wrap: wrap; }
+.video-speech .media-hint { flex: 1; }

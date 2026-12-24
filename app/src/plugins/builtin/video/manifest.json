@@ -1,0 +1,46 @@
+{
+  "id": "makework.video",
+  "name": "Video",
+  "version": "2",
+  "author": "MakeWork",
+  "description": "Cut videos on multitrack timelines, with titles, effects, color, sound and generated clips.",
+  "data": {
+    "type": "video",
+    "tables": {
+      "makework_video_clips": {
+        "channel": true,
+        "authored": "author_id",
+        "columns": {
+          "name": "text", "kind": "text", "url": "text", "preview_url": "text", "mime": "text", "size": "integer", "duration": "real",
+          "width": "integer", "height": "integer", "fps": "real", "has_sound": "bool", "link_channel": "integer", "link_item": "integer",
+          "link_locked": "bool", "made": "json", "author_id": "user", "deleted": "bool"
+        }
+      },
+      "makework_video_renders": { "channel": true, "columns": { "item_id": "integer", "url": "text", "made_from": "text" } },
+      "makework_video_sources": { "channel": true, "columns": { "source_id": "integer" } },
+      "makework_video_settings": { "channel": true, "columns": { "light_copies": "bool", "deleted": "bool" } },
+      "makework_video_timelines": {
+        "channel": true,
+        "columns": {
+          "name": "text", "width": "integer", "height": "integer", "fps": "real", "background": "text", "bpm": "real", "gain": "real",
+          "effects": "json", "deleted": "bool"
+        }
+      },
+      "makework_video_tracks": {
+        "channel": true,
+        "columns": {
+          "timeline_id": "integer", "name": "text", "position": "real", "gain": "real", "pan": "real", "mute": "integer", "solo": "integer",
+          "mono": "integer", "hidden": "integer", "color": "text", "effects": "json", "deleted": "bool"
+        }
+      },
+      "makework_video_regions": {
+        "channel": true,
+        "columns": {
+          "timeline_id": "integer", "track_id": "integer", "clip_id": "integer", "kind": "text", "start": "real", "offset": "real",
+          "length": "real", "gain": "real", "fade_in": "real", "fade_out": "real", "rate": "real", "effects": "json", "look": "json",
+          "steady": "json", "deleted": "bool"
+        }
+      }
+    }
+  }
+}

@@ -1,12 +1,13 @@
 // Terminals of code channels (desktop): a shell, or a Run's command, in the channel's run folder. They live here,
 // not in the view, so a running program keeps going (and keeps its output) while the member is elsewhere. A terminal
 // can be popped out into a terminal window (TerminalWindow.tsx); its tab stays here, marked away, until it returns.
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import { desktop, desktopError, type TerminalState } from "../../../core/desktop";
 import { openContextMenu } from "../../../ui/contextMenu";
+import { pageLink, type SidebarTerminal, type ToPage } from "./awayTerminals";
 import { themeColors } from "./editor";
 import { copyToClipboard } from "../../../ui/clipboard";
 import { openFile } from "../../../core/files";
@@ -127,6 +128,7 @@ function listen() {
   if (listening || !desktop?.code) return;
   listening = true;
   watchTheme();
+  linkWindows();
   desktop.code.onTerminal((process, event) => {
     if (event.returned) return void returned(process, event.returned);
     const owner = byProcess.get(process);
@@ -147,6 +149,35 @@ function listen() {
       update(owner.place, owner.key, { running: false, exitCode: event.exit });
     }
   });
+}
+
+export const sidebarTerminal = (t: CodeTerminal): SidebarTerminal => ({ ...t, shown: [...t.shown ?? []], process: processOfTerminal(t.key) });
+
+// Keeps the windows of popped-out terminals told of what their sidebar shows, and does what is asked there.
+function linkWindows() {
+  const send = (place: string, t: CodeTerminal) => {
+    const process = processOfTerminal(t.key);
+    if (process != null) link.send(process, { terminal: sidebarTerminal(t), agents: childTerminals(place, t.key).map(sidebarTerminal) });
+  };
+  const link = pageLink((message: ToPage) => {
+    const owner = byProcess.get(message.process);
+    const item = owner && terminalItem(owner.place, owner.key);
+    const entry = owner && live.get(owner.key);
+    if (!item || !entry) return;
+    if (message.kind === "hello") send(owner.place, item);
+    else if (message.kind === "shown") addShown(owner.place, owner.key, message.path);
+    else if (message.kind === "program") {
+      if (message.program !== undefined) entry.program = message.program;
+      if (message.windowTitle !== undefined) entry.windowTitle = message.windowTitle;
+      relabel(owner.place, owner.key);
+    } else if (childTerminals(owner.place, owner.key).some((t) => t.key === message.key)) {
+      if (message.kind === "open") void popOut(owner.place, message.key);
+      else closeTerminal(owner.place, message.key);
+    }
+  });
+  createRoot(() => createEffect(() => {
+    for (const [place, list] of Object.entries(terminals)) for (const t of list) if (t.away) send(place, t);
+  }));
 }
 
 const update = (place: string, key: number, changes: Partial<CodeTerminal>) => setTerminals(place, (t) => t.key === key, changes);
@@ -206,17 +237,33 @@ function collectImages(place: string, key: number, process: number, data: string
     collecting.delete(key);
     const term = live.get(key)?.term;
     if (!term) return;
-    const buffer = term.buffer.active;
-    const seen = new Set<string>();
-    for (let y = buffer.viewportY + 1; y <= buffer.viewportY + term.rows; y++) {
-      for (const match of logicalLine(term, y).text.matchAll(pathPattern)) {
-        const path = match[0];
-        if (seen.has(path) || !imageExtension.test(path) || terminalItem(place, key)?.shown?.includes(path)) continue;
-        seen.add(path);
-        void terminalPicture(process, path).then((url) => { if (url) addShown(place, key, path); });
-      }
-    }
+    picturesOnScreen(term, process, (path) => !!terminalItem(place, key)?.shown?.includes(path), (path) => addShown(place, key, path));
   }, collectMs));
+}
+
+function picturesOnScreen(term: Terminal, process: number, known: (path: string) => boolean, found: (path: string) => void) {
+  const buffer = term.buffer.active;
+  const seen = new Set<string>();
+  for (let y = buffer.viewportY + 1; y <= buffer.viewportY + term.rows; y++) {
+    for (const match of logicalLine(term, y).text.matchAll(pathPattern)) {
+      const path = match[0];
+      if (seen.has(path) || !imageExtension.test(path) || known(path)) continue;
+      seen.add(path);
+      void terminalPicture(process, path).then((url) => { if (url) found(path); });
+    }
+  }
+}
+
+// The same for a terminal window's screen: call the result as output comes.
+export function pictureCollector(term: Terminal, process: number, known: (path: string) => boolean, found: (path: string) => void): (data: string) => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (data) => {
+    if (timer || !/[.]|\n/.test(data)) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      picturesOnScreen(term, process, known, found);
+    }, collectMs);
+  };
 }
 
 // A picture under the pointer while it rests on a path in the output, placed by its size once loaded: above the

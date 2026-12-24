@@ -1,7 +1,7 @@
 // The terminal panel under the editor: a tab per terminal or Run, the active one's screen, and its height. A tab can
 // be popped out into a terminal window (the bar's button, its right-click menu, or dragged out of the window); while
 // it is out, the panel says so in its place.
-import { For, Show, createEffect, createResource, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { canPopOutWindows } from "../../../core/popout";
 import { Icon } from "../../../theme/icons";
 import { openContextMenu } from "../../../ui/contextMenu";
@@ -10,12 +10,11 @@ import { newWindowEntry } from "../../../shell/windowMenu";
 import { saveTerminalHeight, setTerminalHeight, terminalHeight } from "./panels";
 import TabClose from "./TabClose";
 import {
-  activeTerminal, attach, childTerminals, closeTerminal, fitTerminal, moveBack, popOut, processOfTerminal, rerun, setActiveTerminal,
-  setSessionId, showTerminalFile, stopTerminal, tabHint, tabTerminals, terminals, tabTitle, terminalPicture, viewAgent, viewedAgent, type CodeTerminal,
+  activeTerminal, attach, childTerminals, closeTerminal, fitTerminal, moveBack, popOut, rerun, setActiveTerminal,
+  setSessionId, sidebarTerminal, stopTerminal, tabHint, tabTerminals, terminals, tabTitle, viewAgent, viewedAgent, type CodeTerminal,
 } from "./terminals";
-import { agentsOpen, agentsWidth, saveAgentsWidth, setAgentsOpen, setAgentsWidth } from "./panels";
-import PanelSection from "../../../ui/PanelSection";
-import { desktop } from "../../../core/desktop";
+import TerminalSidebar, { SidebarButton, askUsage, spentPollMs, type Spent } from "./TerminalSidebar";
+import { agentsOpen } from "./panels";
 
 // How far a pressed tab moves before it is being dragged rather than clicked.
 const dragStart = 6;
@@ -24,34 +23,28 @@ const dragStart = 6;
 export default function TerminalPanel(props: { place: string; onNew: () => void; newLabel?: string; fill?: boolean; actions?: JSX.Element }) {
   let host!: HTMLDivElement;
   const list = () => tabTerminals(props.place);
+  const active = () => list().find((t) => t.key === activeTerminal(props.place));
   const agents = () => { const t = active(); return t ? childTerminals(props.place, t.key) : []; };
   // Tokens every agent here spent, by terminal key. Asked for with the sidebar closed too: the answer also names each
   // agent's session, which resuming needs.
   const [spent, setSpent] = createSignal<Record<number, Spent>>({});
   const askSpent = async () => {
-    if (!desktop?.code?.agentUsage) return;
-    const tree = (terminals[props.place] ?? []).filter((a) => a.agent);
-    if (!tree.length) return;
-    const byProcess = new Map(tree.flatMap((a) => { const p = processOfTerminal(a.key); return p == null ? [] : [[p, a.key] as const]; }));
-    const of = (id: number) => tree.find((a) => a.key === byProcess.get(id))!;
-    const answer: Record<number, Spent & { session: string }> = await desktop.code.agentUsage([...byProcess.keys()].map((id) => ({ id, agent: of(id).agent!, session: of(id).sessionId })))
-      .catch(() => ({}));
-    for (const [id, found] of Object.entries(answer)) setSessionId(props.place, byProcess.get(Number(id))!, found.session);
-    setSpent(Object.fromEntries(Object.entries(answer).map(([id, sums]) => [byProcess.get(Number(id))!, sums])));
+    const answer = await askUsage((terminals[props.place] ?? []).map(sidebarTerminal));
+    if (!answer) return;
+    for (const [key, found] of Object.entries(answer)) setSessionId(props.place, Number(key), found.session);
+    setSpent(answer);
   };
   const spentTimer = setInterval(() => void askSpent(), spentPollMs);
   onCleanup(() => clearInterval(spentTimer));
   createEffect(() => { void active()?.key; void agentsOpen(); void askSpent(); });
-  const treeSpent = () => [active(), ...agents()].reduce((sum, t) => sum + (t && spent()[t.key] ? totalOf(spent()[t.key]) : 0), 0);
   // The terminal in the main area: the active tab's, or one of its sub agents' when picked in the sidebar.
   const shownKey = () => { const t = active(); return t ? viewedAgent(t.key) ?? t.key : null; };
   // Shells and agents have the sidebar; Runs don't.
   const sidebarOffered = () => !!active() && !active()!.command && !active()!.away;
   const shownItem = () => agents().find((a) => a.key === shownKey()) ?? active();
-  const active = () => list().find((t) => t.key === activeTerminal(props.place));
   createEffect(() => {
     const key = shownKey();
-    if (key !== null && !active()?.away) requestAnimationFrame(() => attach(key, host));
+    if (key !== null && !shownItem()?.away) requestAnimationFrame(() => attach(key, host));
   });
   const resize = new ResizeObserver(() => {
     const key = shownKey();
@@ -144,116 +137,26 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
           <button class="icon-button" title="Open in new window" aria-label="Open in new window" onClick={() => out(active()!)}><Icon name="window-new" /></button>
         </Show>
         <Show when={sidebarOffered()}>
-          <button class="icon-button" classList={{ on: agentsOpen() }} title={agentsOpen() ? "Hide sidebar" : "Show sidebar"}
-            aria-label="Sidebar" aria-pressed={agentsOpen()} onClick={() => setAgentsOpen(!agentsOpen())}>
-            <Icon name={agentsOpen() ? "panel-close" : "panel-open"} />
-          </button>
+          <SidebarButton />
         </Show>
       </div>
-      <div class="code-terminal-body" classList={{ hidden: !!active()?.away }}>
-        <div class="code-terminal-host" ref={host} />
-        <Show when={sidebarOffered() && agentsOpen()}>
-          <aside class="code-terminal-agents" aria-label="Sidebar" style={{ width: agentsWidth() === null ? undefined : `${agentsWidth()}px` }}>
-            <ResizeHandle edge="left" label="Resize sidebar" setWidth={setAgentsWidth} save={saveAgentsWidth} />
-            <Show when={agents().length}>
-              <PanelSection title="Sub agents">
-                <button class="mw-list-row code-terminal-agent" classList={{ active: shownKey() === active()!.key }}
-                  onClick={() => viewAgent(active()!.key, null)}>
-                  <Icon name="terminal" size={14} /><span class="code-terminal-agent-name">{tabTitle(active()!)}</span>
-                </button>
-                <div class="code-terminal-agent-tree">
-                  <For each={agents()}>{(agent) =>
-                    <SubAgent place={props.place} agent={agent} shown={shownKey() === agent.key} onShow={() => viewAgent(active()!.key, agent.key)} />
-                  }</For>
-                </div>
-              </PanelSection>
-            </Show>
-            <Show when={treeSpent() > 0}>
-              <PanelSection title="Tokens">
-                <div class="code-terminal-tokens">
-                  <TokenLine label={tabTitle(active()!)} spent={spent()[active()!.key]} />
-                  <For each={agents()}>{(agent) => <TokenLine label={agent.role ?? agent.title} spent={spent()[agent.key]} />}</For>
-                  <Show when={agents().length}>
-                    <div class="code-terminal-token-total"><span>Total</span><span>{tokenText(treeSpent())}</span></div>
-                  </Show>
-                </div>
-              </PanelSection>
-            </Show>
-            <PanelSection title="Session files">
-              <Show when={shownItem()?.shown?.length} fallback={<p class="code-hint">Pictures and files the agent shows or names appear here.</p>}>
-                <For each={[...shownItem()!.shown!].reverse()}>{(path) => <ShownFile terminal={shownItem()!.key} path={path} />}</For>
-              </Show>
-            </PanelSection>
-          </aside>
-        </Show>
-      </div>
-      <Show when={active()?.away}>
-        <div class="code-terminal-away mw-fade-in">
-          <p class="code-hint">This terminal is in its own window.</p>
-          <div class="code-run-actions">
-            <button class="mw-button mw-box" onClick={() => out(active()!)}>Show window</button>
-            <button class="mw-button mw-box" onClick={() => moveBack(active()!.key)}>Move back</button>
+      <div class="code-terminal-body">
+        <div class="code-terminal-host" classList={{ hidden: !!shownItem()?.away }} ref={host} />
+        <Show when={shownItem()?.away}>
+          <div class="code-terminal-away mw-fade-in">
+            <p class="code-hint">This terminal is in its own window.</p>
+            <div class="code-run-actions">
+              <button class="mw-button mw-box" onClick={() => out(shownItem()!)}>Show window</button>
+              <button class="mw-button mw-box" onClick={() => moveBack(shownItem()!.key)}>Move back</button>
+            </div>
           </div>
-        </div>
-      </Show>
+        </Show>
+        <Show when={sidebarOffered() && agentsOpen()}>
+          <TerminalSidebar terminal={sidebarTerminal(active()!)} agents={agents().map(sidebarTerminal)} shown={shownKey()} spent={spent()}
+            onShow={(key) => viewAgent(active()!.key, key === active()!.key ? null : key)}
+            onRemove={(key) => closeTerminal(props.place, key)} />
+        </Show>
+      </div>
     </section>
-  );
-}
-
-// A picture or file an agent showed: a thumbnail for pictures, its path for the rest.
-function ShownFile(props: { terminal: number; path: string }) {
-  const process = () => processOfTerminal(props.terminal);
-  const [picture] = createResource(() => {
-    const id = process();
-    return id != null && /\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(props.path) ? { id, path: props.path } : null;
-  }, ({ id, path }) => terminalPicture(id, path));
-  const open = () => { const id = process(); if (id != null) void showTerminalFile(id, props.path); };
-  return (
-    <button class="mw-list-row code-terminal-shown-file" title={`Show ${props.path}`} onClick={open}>
-      <Show when={picture()} fallback={<Icon name="file" size={14} />}><img src={picture()!} alt="" /></Show>
-      <span>{props.path.split(/[\\/]/).pop()}</span>
-    </button>
-  );
-}
-
-// A sub agent's row in the sidebar: its role, state and last report; picking it shows its terminal in the main area.
-type Spent = { input: number; cacheWrite: number; cacheRead: number; output: number };
-const spentPollMs = 5000;
-const totalOf = (s: Spent) => s.input + s.cacheWrite + s.cacheRead + s.output;
-const tokenText = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
-
-// One agent's tokens: all it read and wrote, with the parts (cached reads cost about a tenth) on hover.
-function TokenLine(props: { label: string; spent?: Spent }) {
-  const detail = () => props.spent
-    ? `New input ${tokenText(props.spent.input)}, cache written ${tokenText(props.spent.cacheWrite)}, cache read ${tokenText(props.spent.cacheRead)}, output ${tokenText(props.spent.output)}`
-    : "Not found in its logs (Claude Code and Codex only)";
-  return (
-    <div class="code-terminal-token-line" title={detail()}>
-      <span>{props.label}</span><span>{props.spent ? tokenText(totalOf(props.spent)) : "–"}</span>
-    </div>
-  );
-}
-
-function SubAgent(props: { place: string; agent: CodeTerminal; shown: boolean; onShow: () => void }) {
-  const state = () => props.agent.starting ? "Starting"
-    : props.agent.running ? (props.agent.busy ? "Working" : props.agent.summary ? "Reported" : "Waiting")
-    : props.agent.exitCode === 0 ? "Done" : props.agent.exitCode === null ? "Stopped" : "Failed";
-  return (
-    <div class="mw-list-row code-terminal-agent code-terminal-agent-child" classList={{ active: props.shown }} role="button" tabIndex={0}
-      onClick={() => props.onShow()} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && props.onShow()}
-      title={props.agent.summary || props.agent.title}>
-      <span class={`code-terminal-agent-state ${state().toLowerCase()}`} aria-hidden="true" />
-      <span class="code-terminal-agent-text">
-        <span class="code-terminal-agent-name">{props.agent.title}</span>
-        <span class="code-terminal-agent-summary">{state() === "Waiting" ? "Waiting for input" : props.agent.summary || state()}</span>
-      </span>
-      <Show when={props.agent.running}>
-        <button class="icon-button" title="Stop" aria-label="Stop" onClick={(e) => { e.stopPropagation(); stopTerminal(props.agent.key); }}><Icon name="stop" size={14} /></button>
-      </Show>
-      <button class="icon-button" title="Remove: stops it and deletes its temporary bot" aria-label="Remove"
-        onClick={(e) => { e.stopPropagation(); stopTerminal(props.agent.key); closeTerminal(props.place, props.agent.key); }}>
-        <Icon name="delete" size={14} />
-      </button>
-    </div>
   );
 }

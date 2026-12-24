@@ -1,7 +1,7 @@
 // Finding a picture's subject without AI: the backdrop's color is worked out from the edges (even when it fades from one
 // shade to another), connected areas of it go, and what is left becomes a distance field: how far each pixel is inside
 // the outline. A distance field smooths, grows and shrinks cleanly, and its edge stays soft at any size.
-import { colorDistance, edgeColor, type Pixels } from "./keyout";
+import { colorDistance, edgeColor, type Pixels } from "../media/image/keyout";
 
 export interface ShapeOptions {
   // How far from the backdrop a color may be and still go (0 to 100).

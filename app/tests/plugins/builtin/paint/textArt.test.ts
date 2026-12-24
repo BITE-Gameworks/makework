@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bent } from "../../../../src/plugins/builtin/paint/textArt";
-import { along } from "../../../../src/plugins/builtin/paint/gradient";
+import { along } from "../../../../src/plugins/builtin/media/image/gradient";
 
 describe("bent text", () => {
   it("goes all the way round at full arc", () => {

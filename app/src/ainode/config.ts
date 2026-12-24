@@ -47,6 +47,8 @@ export interface ImageModel {
   baseModel: string;
   // The stable-diffusion.cpp recipe a checkpoint runs with.
   recipe: string | null;
+  // The recipe of the model a LoRA was made for, where its name doesn't say it.
+  madeFor?: string;
   // Path inside <data>/models/image.
   file: string;
   // The other files its recipe takes (text encoders, VAE) by slot, paths inside <data>/models/image; shared between models.
@@ -81,6 +83,8 @@ export interface AiNodeConfig {
   civitaiKey?: string;
   // Graphics memory to plan models for, in bytes, instead of what's free when one starts.
   graphicsBudget?: number;
+  // Graphics cards models may not use, by their ids (hardware.ts, Gpu).
+  cardsOff?: string[];
   // Running models unused this long stop, freeing their memory; a request starts them again. Missing: 15; 0: never.
   idleMinutes?: number;
   llama?: LlamaInstall;
@@ -120,6 +124,7 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     ...(stored.hfToken ? { hfToken: stored.hfToken } : {}),
     ...(stored.civitaiKey ? { civitaiKey: stored.civitaiKey } : {}),
     ...(stored.graphicsBudget ? { graphicsBudget: stored.graphicsBudget } : {}),
+    ...(stored.cardsOff?.length ? { cardsOff: stored.cardsOff } : {}),
     ...(stored.idleMinutes !== undefined ? { idleMinutes: stored.idleMinutes } : {}),
     ...(stored.llama ? { llama: stored.llama } : {}),
     ...(stored.sdcpp ? { sdcpp: stored.sdcpp } : {}),

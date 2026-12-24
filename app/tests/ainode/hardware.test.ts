@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsFor, fitOf, gfxName, gpuLayers, gpuPrograms, graphicsMemory, llamaBackend, nvidiaCards, oneCard, pickBackend, type Gpu,
+import { cardsFor, fitOf, gfxName, gpuLayers, graphicsMemory, largestWindow, llamaBackend, matchCards, nvidiaCards, nvidiaPrograms, programsOf, forImageModels, pickBackend, type Gpu,
   type Hardware } from "../../src/ainode/hardware";
 import { assetsFor, serverArgs } from "../../src/ainode/llama";
 
@@ -55,6 +55,28 @@ describe("graphics cards", () => {
     expect(pickBackend(machine({ platform: "darwin", arch: "arm64", gpus: [{ vendor: "apple", name: "M2", memory: 0, free: null }] }))).toBe("metal");
   });
 
+  it("leaves out cards turned off, but keeps the build that reaches them", () => {
+    const two = machine({ gpus: [nvidiaCard, { ...amdCard("gfx1100"), off: true }] });
+    expect(graphicsMemory(two)).toBe(20 * gib);
+    expect(pickBackend(two)).toBe("vulkan");
+    expect(fitOf(machine({ gpus: [{ ...nvidiaCard, off: true }] }), 4 * gib, gib)).toBe("partly");
+  });
+
+  it("tells which card a device is by its name, chip, maker and memory", () => {
+    const arc: Gpu = { vendor: "intel", name: "Intel graphics", memory: 16 * gib, free: null };
+    const [large, small] = [{ ...amdCard("gfx1100"), memory: 24 * gib }, { ...amdCard("gfx1102"), memory: 8 * gib }];
+    expect(matchCards([{ label: "AMD Ryzen 7 7700X 8-Core Processor (RADV RAPHAEL)" }, { label: "AMD Radeon RX 7600 (RADV NAVI33)" }, { label: "Intel(R) Arc(tm) A770 Graphics (DG2)" },
+      { label: "AMD Radeon RX 7900 XTX (RADV NAVI31)" }], [large, small, arc])).toEqual([null, small, arc, large]);
+    // Two of one kind: by the memory the list gives.
+    const twins = [{ ...nvidiaCard, name: "RTX 3090", free: 4 * gib }, { ...nvidiaCard, name: "RTX 3090", free: 23 * gib }];
+    expect(matchCards([{ label: "NVIDIA GeForce RTX 3090", memory: 24 * gib, free: 23 * gib }], twins)).toEqual([twins[1]]);
+  });
+
+  it("reads an Intel card's memory from its largest window", () => {
+    expect(largestWindow("0x00000000a0000000 0x00000000a0ffffff 0x0000000000140204\n0x0000000000000000 0x0000000000000000 0x0\n0x0000004000000000 0x00000043ffffffff 0x000000000014220c\n"))
+      .toBe(16 * gib);
+  });
+
   it("counts the free memory of every card the build reaches", () => {
     const mixed = machine({ gpus: [nvidiaCard, amdCard("gfx1100")] });
     expect(graphicsMemory(mixed)).toBe(34 * gib);
@@ -63,10 +85,12 @@ describe("graphics cards", () => {
     expect(graphicsMemory({ ...mixed, aiMemory: 10 * gib })).toBe(10 * gib);
   });
 
-  it("plans programs that use one card for the one with the most free", () => {
+  it("plans image models for the card with the most free, or all of them when splitting gives more", () => {
     const two = machine({ gpus: [amdCard("gfx1100", 6 * gib), amdCard("gfx1100", 12 * gib)], cuda: null });
-    expect(oneCard(two).aiMemory).toBe(12 * gib);
-    expect(oneCard({ ...two, aiMemory: 8 * gib }).aiMemory).toBe(8 * gib);
+    expect(forImageModels(two).aiMemory).toBe(14 * gib);
+    expect(forImageModels({ ...two, aiMemory: 8 * gib }).aiMemory).toBe(8 * gib);
+    const large = machine({ gpus: [amdCard("gfx1100", 21 * gib), amdCard("gfx1100", 8 * gib)], cuda: null });
+    expect(forImageModels(large).aiMemory).toBe(25 * gib);
   });
 
   it("reads NVIDIA's table of cards", () => {
@@ -125,7 +149,9 @@ describe("graphics memory", () => {
     const xml = process("/usr/bin/plasmashell", 325) + process("/opt/brave.com/brave/brave --type=gpu-process --x", 400)
       + process("/home/me/My Apps/electron --type=gpu-process", 300) + process("/opt/brave.com/brave/brave --type=renderer", 81)
       + process("C:\\Program Files\\Steam\\steam.exe", 0);
-    expect(gpuPrograms(xml)).toEqual([
+    const programs = nvidiaPrograms(`<gpu id="00000000:0C:00.0">${xml}</gpu><gpu id="00000000:01:00.0"></gpu>`);
+    expect(programs.get("0000:01:00.0")).toEqual([]);
+    expect(programsOf([{ ...nvidiaCard, programs: programs.get("0000:0c:00.0") }])).toEqual([
       { name: "brave", memory: 481 * 1024 ** 2 },
       { name: "plasmashell", memory: 325 * 1024 ** 2 },
       { name: "electron", memory: 300 * 1024 ** 2 },

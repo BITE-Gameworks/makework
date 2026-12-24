@@ -15,7 +15,6 @@ export const generatingKey = "generating";
 export const shareKey = "generatingShare";
 // Shared in steps of 5%, so it isn't sent for every step.
 export const sharedStep = (p: ImageProgress | null) => (p?.share == null ? null : Math.round(p.share * 20) / 20);
-export const progressText = (p: ImageProgress | null) => (p?.share == null ? "" : ` (${Math.round(p.share * 100)}%)`);
 
 // Segment Anything looks at pictures squashed to this square and answers masks of maskSide.
 export const samSide = 1024;
@@ -93,15 +92,6 @@ export function maskUrl(mask: HTMLCanvasElement, r: Region, size: { width: numbe
   w.fillRect(0, 0, white.width, white.height);
   c.drawImage(white, r.x, r.y, r.w, r.h, 0, 0, size.width, size.height);
   return out.toDataURL("image/png");
-}
-
-export function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("The model's picture could not be read."));
-    image.src = url;
-  });
 }
 
 // A layer the size of the picture with the model's picture put back over `r`, kept only inside the mask (with a soft

@@ -12,9 +12,10 @@ import { NoPages } from "./pages";
 import { SearchOff } from "./sear";
 import { otherModels, otherTarget } from "./others";
 import { civitaiLink, familyOf as imageFamily } from "./civitai";
-import type { ImageRequest, JobProgress } from "./sdcpp";
+import type { ImageRequest, JobProgress, VideoRequest } from "./sdcpp";
+import { VideoJobs } from "./videoJobs";
 import { upscalers } from "./upscalers";
-import { recipeDefaultsOf, severalFilesByRecipe } from "./imageFamilies";
+import { recipeDefaultsOf, severalFilesByRecipe, severalFilesOf, speedUpOf } from "./imageFamilies";
 import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
 import { awayMessage, maxPicture, type AiNodeService, type ImageSite } from "./service";
 
@@ -23,6 +24,8 @@ const apiBodyMax = 64 * 1024;
 const pageBodyMax = 1024 * 1024;
 // Chats carry pictures.
 const proxyBodyMax = 32 * 1024 * 1024;
+// A video to carry on comes whole.
+const videoBodyMax = 160 * 1024 * 1024;
 const pairTriesPerMinute = 5;
 // Searches and pages read together, by each token: search sites turn away computers that ask too much.
 const lookupsPerMinute = 60;
@@ -118,13 +121,38 @@ export function samPromptOf(body: Record<string, unknown>): SamPrompt {
 }
 
 // A large JSON body, such as one holding pictures.
-async function jsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function jsonBody(request: IncomingMessage, max = proxyBodyMax): Promise<Record<string, unknown>> {
   try {
-    return JSON.parse(String(await readBody(request, proxyBodyMax))) as Record<string, unknown>;
+    return JSON.parse(String(await readBody(request, max))) as Record<string, unknown>;
   } catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(400, "The request is not JSON.");
   }
+}
+
+const lorasOf = (body: Record<string, unknown>) => (Array.isArray(body.loras) ? body.loras.map((l: { model?: unknown; weight?: unknown }) => ({
+  model: String(l?.model ?? ""), weight: optionalNumber(l?.weight) ?? 1,
+})) : []);
+const plainBase64 = (value: unknown) => optionalText(value)?.replace(/^data:[^,]*,/, "");
+const mostReferences = 8;
+
+export function videoRequestOf(body: Record<string, unknown>): { model: string; loras: { model: string; weight: number }[]; request: Omit<VideoRequest, "frames"> & { seconds: number } } {
+  const prompt = String(body.prompt ?? "").trim();
+  if (!prompt) throw new HttpError(400, "Say what the video shows.");
+  const size = sizePattern.exec(String(body.size ?? "864x480"));
+  if (!size || Math.max(Number(size[1]), Number(size[2])) > 2048) throw new HttpError(400, "Give the size as WIDTHxHEIGHT, at most 2048 on a side.");
+  const references = (Array.isArray(body.references) ? body.references : []).map(plainBase64).filter((r): r is string => !!r).slice(0, mostReferences);
+  const [first, last, video] = [plainBase64(body.first), plainBase64(body.last), plainBase64(body.video)];
+  if (Number(!!first || !!last) + Number(!!references.length) + Number(!!video) > 1) throw new HttpError(400, "Give frames to start or end at, reference pictures, or a video to carry on: one of them.");
+  return {
+    model: String(body.model ?? ""),
+    loras: lorasOf(body),
+    request: {
+      prompt, negativePrompt: optionalText(body.negative_prompt), width: Number(size[1]), height: Number(size[2]), seconds: optionalNumber(body.seconds) ?? 5,
+      seed: optionalNumber(body.seed), steps: optionalNumber(body.steps), cfgScale: optionalNumber(body.cfg_scale), first, last, video,
+      ...(references.length ? { references } : {}),
+    },
+  };
 }
 
 export function imageRequestOf(body: Record<string, unknown>): { model: string; loras: { model: string; weight: number }[]; request: ImageRequest } {
@@ -132,12 +160,9 @@ export function imageRequestOf(body: Record<string, unknown>): { model: string; 
   if (!prompt) throw new HttpError(400, "Say what the image shows.");
   const size = sizePattern.exec(String(body.size ?? "512x512"));
   if (!size) throw new HttpError(400, "Give the size as WIDTHxHEIGHT.");
-  const loras = Array.isArray(body.loras) ? body.loras.map((l: { model?: unknown; weight?: unknown }) => ({
-    model: String(l?.model ?? ""), weight: optionalNumber(l?.weight) ?? 1,
-  })) : [];
   return {
     model: String(body.model ?? ""),
-    loras,
+    loras: lorasOf(body),
     request: {
       prompt,
       negativePrompt: optionalText(body.negative_prompt),
@@ -176,6 +201,8 @@ function forward(host: string, port: number, path: string, method: string, body:
 
 export function startAiServer(service: AiNodeService, onPaired: (name: string) => void): Server {
   let pairTries: number[] = [];
+  const videos = new VideoJobs();
+  setInterval(() => videos.sweep(), 60_000).unref();
 
   const deviceOf = (request: IncomingMessage): PairedDevice | undefined => {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
@@ -343,11 +370,14 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (path === "/v1/images/models" && method === "GET") {
       const { images, sdcpp } = service.settings();
       return send(response, 200, { object: "list", data: [
-        ...images.map((m) => {
-          const defaults = recipeDefaultsOf(m.recipe);
+        ...images.filter((m) => !(m.kind === "checkpoint" && m.recipe && severalFilesByRecipe(m.recipe)?.video)).map((m) => {
+          const defaults = m.kind === "lora" ? speedUpOf(m.name) : recipeDefaultsOf(m.recipe, m.name);
+          const recipe = m.recipe ?? m.madeFor;
+          const several = recipe ? severalFilesByRecipe(recipe) : null;
+          const version = recipe ?? severalFilesOf(m.baseModel, m.name)?.recipe;
           return {
-            id: m.id, object: "model", kind: m.kind, base_model: m.baseModel, family: (m.recipe && severalFilesByRecipe(m.recipe)?.family) ?? imageFamily(m.baseModel),
-            trained_words: m.trainedWords, ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}), ...(m.picture ? { picture: m.picture } : {}),
+            id: m.id, object: "model", kind: m.kind, base_model: m.baseModel, family: several?.family ?? imageFamily(m.baseModel, m.name),
+            ...(m.kind === "checkpoint" && several?.edit ? { edit: true } : {}), ...(version ? { version } : {}), trained_words: m.trainedWords, ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}), ...(m.picture ? { picture: m.picture } : {}),
           };
         }),
         ...(sdcpp ? upscalers.map((u) => ({ id: u.id, object: "model", kind: "upscaler", name: u.label, scale: u.scale })) : []),
@@ -384,7 +414,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     // How far the request sent with this `progress_id` is; null before it starts and after it ends.
     if (path === "/v1/images/progress" && method === "GET") {
       const now = imageProgress.get(url.searchParams.get("id") ?? "");
-      return send(response, 200, { progress: now ? { stage: now.stage, share: now.done !== null && now.total ? Math.min(1, now.done / now.total) : null } : null });
+      return send(response, 200, { progress: now ?? null });
     }
     if (path === "/v1/images/upscale" && method === "POST") {
       const body = await jsonBody(request);
@@ -410,6 +440,36 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
         throw new HttpError(/no image model|no LoRA|made for/.test(e.message) ? 404 : 503, e.message);
       }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: images.map((b64_json) => ({ b64_json })) });
+    }
+
+    // Videos are made as jobs, in the shape of OpenAI's: asked for, followed by their id, then fetched. The LoRAs for
+    // them are listed with the image models.
+    if (path === "/v1/videos/models" && method === "GET") {
+      return send(response, 200, { object: "list", data: service.settings().images.flatMap((m) => {
+        const several = m.kind === "checkpoint" && m.recipe ? severalFilesByRecipe(m.recipe) : null;
+        if (!several?.video) return [];
+        const defaults = recipeDefaultsOf(m.recipe, m.name);
+        return [{ id: m.id, object: "model", base_model: m.baseModel, family: several.family, version: several.recipe, video: several.video, ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}) }];
+      }) });
+    }
+    if (path === "/v1/videos" && method === "POST") {
+      const { model, loras, request: wanted } = videoRequestOf(await jsonBody(request, videoBodyMax));
+      const id = videos.start((signal, onProgress) => service.video(model, loras, wanted, signal, onProgress));
+      return send(response, 200, videos.get(id));
+    }
+    const video = /^\/v1\/videos\/(video_[\w-]+)(\/content)?$/.exec(path);
+    if (video && method === "DELETE") {
+      videos.remove(video[1]!);
+      return send(response, 200, {});
+    }
+    if (video && method === "GET") {
+      const view = videos.get(video[1]!);
+      if (!view) throw new HttpError(404, "That video is no longer kept.");
+      if (!video[2]) return send(response, 200, view);
+      // In base64, as the desktop app's way to plain http servers (core/localFetch.ts) carries only text.
+      const made = videos.video(video[1]!);
+      if (!made) throw new HttpError(409, "That video isn't done.");
+      return send(response, 200, { mime_type: made.type, b64_json: made.data.toString("base64") });
     }
 
     // Managing the AI Node, from the app.
@@ -495,6 +555,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       });
       if (typeof body.civitaiKey === "string") await service.setCivitaiKey(body.civitaiKey);
       if (body.runtime === "docker" || body.runtime === "local") await service.setRuntime(body.runtime);
+      if (typeof body.card === "string" && typeof body.on === "boolean") await service.setCard(body.card, body.on);
       const memory = (value: unknown) => (value === null ? null : typeof value === "number" && Number.isFinite(value) ? value : undefined);
       await service.setMemory({ graphicsBudget: memory(body.graphicsBudget), idleMinutes: memory(body.idleMinutes) });
       return send(response, 200, {});
@@ -502,7 +563,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     // Image models to download: `sites` is civitai, huggingface or both, comma-separated.
     if (path === "/api/images/search" && method === "GET") {
       const kind = url.searchParams.get("kind");
-      return send(response, 200, await service.searchImages(url.searchParams.get("q") ?? "", kind === "checkpoint" || kind === "lora" ? kind : null,
+      return send(response, 200, await service.searchImages(url.searchParams.get("q") ?? "", kind === "checkpoint" || kind === "lora" || kind === "video" ? kind : null,
         url.searchParams.get("adult") === "1", sitesOf(url), url.searchParams.get("for") || undefined));
     }
     if (path === "/api/images/recommended" && method === "GET") return send(response, 200, await service.recommendedImages(url.searchParams.get("adult") === "1", sitesOf(url)));
@@ -523,11 +584,12 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       service.dropDownload(decodeURIComponent(download[1]));
       return send(response, 200, {});
     }
-    const model = /^\/api\/models\/([^/]+)(?:\/(start|stop))?$/.exec(path);
+    const model = /^\/api\/models\/([^/]+)(?:\/(start|stop|to-images))?$/.exec(path);
     if (model) {
       const id = decodeURIComponent(model[1]);
       if (model[2] === "start" && method === "POST") await service.start(id);
       else if (model[2] === "stop" && method === "POST") await service.stop(id);
+      else if (model[2] === "to-images" && method === "POST") await service.moveToImages(id);
       else if (!model[2] && method === "DELETE") await service.remove(id);
       else if (!model[2] && method === "POST") {
         const body = await json(request);

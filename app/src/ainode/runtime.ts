@@ -6,6 +6,8 @@ export type RuntimeKind = "local" | "docker";
 
 // A started server: where it answers, what it prints, and its end.
 export interface Launched {
+  // Its process on this computer, where known: graphics memory is told by it.
+  pid: number | null;
   host: string;
   port: number;
   onOutput(listener: (text: string) => void): void;
@@ -21,6 +23,7 @@ export function launchProcess(binary: string, args: string[], port: number, opti
   });
   const exited = new Promise<void>((done) => child.once("close", () => done()));
   return {
+    pid: child.pid ?? null,
     host: "127.0.0.1",
     port,
     onOutput: (listener) => {

@@ -121,7 +121,7 @@
 .code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider { border-radius: var(--mw-radius); background: var(--mw-border); }
 .code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider:hover,
 .code-terminal-screen .xterm-scrollable-element > .scrollbar > .slider.active { background: var(--mw-accent); }
-.code-terminal-host.hidden, .code-terminal-body.hidden { display: none; }
+.code-terminal-host.hidden { display: none; }
 .code-terminal-body { display: flex; flex: 1; min-height: 0; }
 .code-terminal-body > .code-terminal-host { min-width: 0; }
 .code-terminal-shown-file { display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; text-align: left; }

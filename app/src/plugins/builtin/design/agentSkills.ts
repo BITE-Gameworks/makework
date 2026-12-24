@@ -95,7 +95,7 @@ export const designPictureSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_add_picture",
-  description: "Adds a paint channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
+  description: "Adds an Image channel's picture to a design as an image layer that keeps up with later painting. x and y are its top "
     + "left; width is its width in the design (empty: the picture's pixels, 8 times that for pixel art), its height follows. Use "
     + "design_animate on it after to play a sprite sheet. A picture that lies over other layers needs a clear background: generate it "
     + "with transparent 1.",
@@ -674,7 +674,7 @@ export const designBoardSkills: AgentSkill[] = [{
   },
 }, {
   name: "design_refresh_pictures",
-  description: "Redraws picture layers brought in from a paint channel (design_add_picture) from the paint picture as it is now, "
+  description: "Redraws picture layers brought in from an Image channel (design_add_picture) from the picture as it is now, "
     + "and says which changed. A design only redraws them by itself while someone has it open, so do this after painting, "
     + "removing a background or changing strokes, before looking at or exporting the design. layer: one layer's name or #id "
     + "(empty: every linked picture).",

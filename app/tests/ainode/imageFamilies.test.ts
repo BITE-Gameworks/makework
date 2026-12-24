@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Hardware } from "../../src/ainode/hardware";
-import { familyOfRepo, loadableFormat, partsFor, repoImageChoices, severalFilesOf, variantNamed } from "../../src/ainode/imageFamilies";
+import { familyOfRepo, loadableFormat, loraFamily, partsFor, recipeDefaultsOf, repoImageChoices, repoLoraChoices, severalFilesOf, variantNamed } from "../../src/ainode/imageFamilies";
 import { familyOf, pickFile, recipeOf } from "../../src/ainode/civitai";
 import { byBest } from "../../src/ainode/service";
 
@@ -24,6 +24,29 @@ describe("image models of several files", () => {
     expect(family("someone/illustrious-mix", ["OnomaAIResearch/Illustrious-XL-v1.0"])).toBe("sdxl-checkpoint");
     expect(family("someone/xl-mix", ["someone/another-mix"], ["stable-diffusion-xl"])).toBe("sdxl-checkpoint");
     expect(family("someone/a-finetune", ["someone/unknown"])).toBeNull();
+  });
+
+  it("tells a Qwen-Image finetune by its files, and offers its model without the text encoder", () => {
+    const found = familyOfRepo("someone/Qwen-Image-Edit-Mix-2511", [], [], "qwen_image");
+    expect(found && "several" in found && found.several.recipe).toBe("qwen-image-edit-2511");
+    expect(repoImageChoices([{ path: "text_encoder-Q4_K_M.gguf", size: 4 }, { path: "mix-Q4_K_M.gguf", size: 13 }], false).map((c) => c.path))
+      .toEqual(["mix-Q4_K_M.gguf"]);
+  });
+
+  it("offers a repo's LoRAs without its merged models, each for the version its name says", () => {
+    const files = [{ path: "Edit-2511-Lightning-4steps.safetensors", size: 8e8 }, { path: "edit_fp8_lightning.safetensors", size: 19e9 },
+      { path: "edit_split/block_0.safetensors", size: 3e8 }];
+    expect(repoLoraChoices(files).map((c) => c.id)).toEqual(["Edit-2511-Lightning-4steps.safetensors"]);
+    const [base, edit2511] = [severalFilesOf("Qwen")!, severalFilesOf("Qwen", "edit 2511")!];
+    expect(loraFamily(base, "Qwen-Image-Edit-2509-Lightning.safetensors").recipe).toBe("qwen-image-edit-2509");
+    expect(loraFamily(edit2511, "my-edit-lora.safetensors").recipe).toBe("qwen-image-edit-2511");
+    expect(loraFamily(base, "Qwen-Image-Lightning.safetensors").recipe).toBe("qwen-image");
+  });
+
+  it("takes few steps for models with a speed-up merged in", () => {
+    expect(recipeDefaultsOf("qwen-image-edit", "Edit Lightning 8steps")).toEqual({ steps: 8, cfg: 1 });
+    expect(recipeDefaultsOf("qwen-image-edit", "Edit Rapid AIO")).toEqual({ steps: 4, cfg: 1 });
+    expect(recipeDefaultsOf("qwen-image-edit", "Edit trained 20000 steps")).toEqual({ steps: 20, cfg: 4 });
   });
 
   it("downloads a checkpoint in one file or a GGUF, never diffusers' folders", () => {

@@ -6,26 +6,25 @@ import { paintDisk } from "./disk";
 import { paintExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { toFile } from "./model";
-import { effects } from "./effects";
-import { accelerated } from "./gpuEffects";
-import { anisotropicKuwahara } from "./kuwahara";
-import { parallelKuwahara } from "./parallelKuwahara";
+import { acceleratedEffects } from "../media/image/acceleratedEffects";
+import { paintSource } from "./source";
 import PaintView from "./PaintView";
 
 export const paintCore: ClientPlugin = {
-  imageEffects: effects.map((effect) => effect === anisotropicKuwahara ? { ...effect, previewSteps: parallelKuwahara } : accelerated(effect)),
+  imageEffects: acceleratedEffects,
   manifest: {
     ...(packageManifest as Pick<PluginManifest, "id" | "name" | "version" | "description" | "author" | "minApp" | "data">),
     icon: "channel-paint",
     contributes: {
       channelTypes: [
-        { id: "paint", label: "Paint", description: "Pictures and pixel art to paint, with layers and brushes", icon: "channel-paint", loader: "canvas" },
+        { id: "paint", label: "Image", description: "Paint, edit photos and generate pictures, with layers and effects", icon: "channel-paint", loader: "canvas" },
       ],
     },
   },
   channelViews: { paint: solidView(PaintView) },
   disk: { paint: paintDisk },
   exports: { paint: paintExports },
+  sources: { paint: paintSource },
   links: { paint: {
     async resolve(target, context) {
       if (target.kind !== "picture") return null;

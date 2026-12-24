@@ -288,6 +288,7 @@ const guideDocs = () => archive("guide", "docs", {
       `- [mood-board](${link("mood-board")}): a design canvas used as a mood board, to collect and arrange pictures.`,
       `- [lighthouses](${link("lighthouses")}): objects with typed fields and links between them, exported as JSON for games and tools.`,
       `- [soundtrack](${link("soundtrack")}) has three original sounds and an eight-second mix. Solo Beacon, bypass its echo on a region, then drag across the ruler and press L to loop the selection.`,
+      `- [trailer](${link("trailer")}): a short video cut from pictures, titles and sound. Press Space to play it, then select a picture and move its keys.`,
       `- [sprites](${link("sprites")}): pictures and pixel art with layers, brushes and palettes.`,
       `- [shared-files](${link("shared-files")}): folders and files everyone can open.`,
       "",
@@ -1159,12 +1160,63 @@ function soundtrack() {
   }, files);
 }
 
+// A twelve-second trailer cut from the drawn pictures, so it needs no video file.
+function trailer() {
+  const files = {};
+  const wave = (hz, t) => Math.sin(2 * Math.PI * hz * t);
+  const clip = (id, name, kind, mime, extra) => ({
+    id, channel_id: 1, name, kind, mime, preview_url: "", duration: 0, width: 0, height: 0, fps: 0, has_sound: kind === "audio",
+    made: "{}", author_id: GUIDE, deleted: false, ...extra,
+  });
+  const still = (id, name) => {
+    const { bytes, width, height } = picture(name);
+    return clip(id, name, "image", "image/png", { width, height, ...stored(files, bytes) });
+  };
+  const track = (id, name, position, color) => ({
+    id, channel_id: 1, timeline_id: 10, name, position, color, gain: 1, pan: 0, mute: 0, solo: 0, mono: 0, hidden: 0, effects: "[]", deleted: false,
+  });
+  const region = (id, track_id, clip_id, start, length, look = {}, extra = {}) => ({
+    id, channel_id: 1, timeline_id: 10, track_id, clip_id, kind: "clip", start, offset: 0, length, gain: 1, fade_in: 0, fade_out: 0, rate: 1,
+    effects: "[]", look: JSON.stringify(look), steady: "null", deleted: false, ...extra,
+  });
+  const moving = (from, to, length) => [{ t: 0, v: from, ease: "smooth" }, { t: length, v: to, ease: "smooth" }];
+  const title = (id, start, length, text, look = {}, style = {}) => region(id, 11, null, start, length, {
+    ...look,
+    title: {
+      text, font: "sans-serif", size: 84, weight: 700, italic: false, color: "#fff1c1", align: "center", outline: 0, outlineColor: "#000000",
+      shadow: 0.5, box: 0, boxColor: "#000000", lineHeight: 1.2, width: 0.85, caption: false, ...style,
+    },
+  }, { kind: "title", fade_in: 0.6, fade_out: 0.6 });
+  return archive("trailer", "video", {
+    makework_video_clips: [
+      still(1, "waves.png"), still(2, "sea-at-dusk.png"), still(3, "lighthouse.png"),
+      clip(4, "Night tide.wav", "audio", "audio/wav", {
+        duration: 12,
+        ...stored(files, audioClip(12, (t) => (0.2 + 0.05 * wave(0.25, t)) * (wave(110, t) + 0.6 * wave(165, t) + 0.4 * wave(220.4, t)))),
+      }),
+    ],
+    makework_video_timelines: [{
+      id: 10, channel_id: 1, name: "Lighthouse trailer", width: 1280, height: 720, fps: 30, background: "#0d1326", bpm: 120, gain: 0.8, effects: "[]", deleted: false,
+    }],
+    makework_video_tracks: [track(11, "Titles", 0, "#f6ad55"), track(12, "Pictures", 1, "#44b9ac"), track(13, "Sound", 2, "#937ce3")],
+    makework_video_regions: [
+      region(20, 12, 1, 0, 3.5, { fit: "fill", keys: { scale: moving(1, 1.15, 3.5) } }, { fade_in: 0.8 }),
+      region(21, 12, 2, 3.5, 5, { fit: "fill", transition: { type: "dissolve", length: 1 }, keys: { scale: moving(1.25, 1, 5), x: moving(-90, 0, 5) } }),
+      region(22, 12, 3, 8.5, 3.5, { fit: "fill", transition: { type: "wipe-right", length: 0.8 }, keys: { y: moving(160, 60, 3.5) } }, { fade_out: 1 }),
+      title(30, 0.8, 2.5, "Every light has a story"),
+      title(31, 4.6, 3.4, "Lighthouse", { keys: { scale: moving(0.9, 1.05, 3.4) } }, { size: 130 }),
+      title(32, 9.2, 2.6, "This autumn", { y: 240 }, { size: 64 }),
+      region(40, 13, 4, 0, 12, {}, { fade_in: 0.5, fade_out: 1.5 }),
+    ],
+  }, files);
+}
+
 async function main() {
   const files = sharedFiles();
   const channels = [
     welcome(), guideDocs(), general(), lounge(), botPlayground(), roadmap(), budget(), flows(),
     handbook(), website(), moodBoard(), lighthouses(), sprites(), await files.build(), helloWorld(), research(), readingList(),
-    workspaceHandbook(), launch(), soundtrack(),
+    workspaceHandbook(), launch(), soundtrack(), trailer(),
   ];
   await mkdir(outDir, { recursive: true });
   for (const old of await readdir(outDir)) if (old.endsWith(".zip")) await rm(join(outDir, old));

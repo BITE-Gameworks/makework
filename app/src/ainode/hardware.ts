@@ -4,10 +4,20 @@ import { execFile } from "node:child_process";
 import { readdir, readFile, realpath, statfs } from "node:fs/promises";
 import { basename } from "node:path";
 import { arch, cpus, freemem, platform, totalmem } from "node:os";
+import { linuxPrograms, programName, windowsGpus, windowsScript } from "./cardMemory";
 import { kvCacheBytes, type GgufInfo } from "./gguf";
+import { splitMemory } from "./imagePlacement";
 
 export type GpuVendor = "nvidia" | "amd" | "intel" | "apple" | "other";
+// A program on a card, with the graphics memory it holds there.
+export interface GpuProcess { pid: number; name: string; memory: number }
 export interface Gpu {
+  // Names it in the settings: its PCI address, else its name (detectHardware).
+  id?: string;
+  // Turned off for the AI Node in its settings (AiNodeService.detect).
+  off?: boolean;
+  // What runs on it, where the system tells.
+  programs?: GpuProcess[];
   vendor: GpuVendor;
   name: string;
   memory: number;
@@ -24,7 +34,7 @@ export interface Gpu {
 
 // The kind of build models run with: each reaches some of the cards.
 export type Backend = "cuda" | "rocm" | "vulkan" | "metal" | "cpu";
-// A program holding graphics memory, as far as the driver tells (NVIDIA only).
+// A program holding graphics memory, on all cards together.
 export interface GpuProgram { name: string; memory: number }
 export interface Hardware {
   platform: NodeJS.Platform;
@@ -50,25 +60,29 @@ const gib = 1024 ** 3;
 // What llama.cpp itself and the compute buffers take besides the model and its cache.
 const overhead = 0.8 * gib;
 
-function run(file: string, args: string[]): Promise<string> {
+function run(file: string, args: string[], timeout = 5000): Promise<string> {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: 5000, windowsHide: true }, (error, stdout) => resolve(error ? "" : String(stdout)));
+    execFile(file, args, { timeout, windowsHide: true }, (error, stdout) => resolve(error ? "" : String(stdout)));
   });
 }
 
-// "/opt/brave.com/brave/brave --type=gpu-process ..." is "brave"; paths may hold spaces.
-const programName = (command: string) => command.replace(/\s+--.*$/, "").split(/[\\/]/).pop()!.replace(/\.exe$/i, "") || command;
+// The programs on each card in `nvidia-smi -q -x`, by the card's PCI address; undefined where the driver doesn't say
+// how much they hold (Windows).
+export function nvidiaPrograms(xml: string): Map<string, GpuProcess[] | undefined> {
+  return new Map([...xml.matchAll(/<gpu id="([^"]+)">([\s\S]*?)<\/gpu>/g)].map(([, id, gpu]) => {
+    const blocks = [...gpu!.matchAll(/<process_info>([\s\S]*?)<\/process_info>/g)].map(([, block]) => ({
+      pid: Number(/<pid>\s*(\d+)/.exec(block!)?.[1]), command: /<process_name>([^<]*)</.exec(block!)?.[1]?.trim() ?? "",
+      mib: Number(/<used_memory>\s*(\d+)\s*MiB/.exec(block!)?.[1]),
+    }));
+    const told = blocks.filter((p) => p.command && p.mib);
+    return [pciSlot(id!), blocks.length && !told.length ? undefined : told.map((p) => ({ pid: p.pid, name: programName(p.command), memory: p.mib * 1024 ** 2 }))];
+  }));
+}
 
-// The programs in `nvidia-smi -q -x`.
-export function gpuPrograms(xml: string): GpuProgram[] {
+// Every card's programs by name, a program's processes together.
+export function programsOf(gpus: Gpu[]): GpuProgram[] {
   const byName = new Map<string, number>();
-  for (const [, block] of xml.matchAll(/<process_info>([\s\S]*?)<\/process_info>/g)) {
-    const command = /<process_name>([^<]*)</.exec(block)?.[1]?.trim() ?? "";
-    const mib = Number(/<used_memory>\s*(\d+)\s*MiB/.exec(block)?.[1]);
-    if (!command || !mib) continue;
-    const name = programName(command);
-    byName.set(name, (byName.get(name) ?? 0) + mib * 1024 ** 2);
-  }
+  for (const p of gpus.flatMap((g) => g.programs ?? [])) byName.set(p.name, (byName.get(p.name) ?? 0) + p.memory);
   return [...byName].map(([name, memory]) => ({ name, memory })).toSorted((a, b) => b.memory - a.memory);
 }
 
@@ -83,11 +97,12 @@ export function nvidiaCards(table: string): Gpu[] {
     }));
 }
 
-async function nvidia(): Promise<{ gpus: Gpu[]; cuda: string | null; programs: GpuProgram[] }> {
+async function nvidia(): Promise<{ gpus: Gpu[]; cuda: string | null }> {
   const gpus = nvidiaCards(await run("nvidia-smi", ["--query-gpu=index,name,memory.total,memory.free,pci.bus_id", "--format=csv,noheader,nounits"]));
-  if (!gpus.length) return { gpus, cuda: null, programs: [] };
+  if (!gpus.length) return { gpus, cuda: null };
   const xml = await run("nvidia-smi", ["-q", "-x"]);
-  return { gpus, cuda: /<cuda_version>\s*([\d.]+)/.exec(xml)?.[1] ?? null, programs: gpuPrograms(xml) };
+  const programs = nvidiaPrograms(xml);
+  return { gpus: gpus.map((g) => ({ ...g, programs: programs.get(g.slot ?? "") })), cuda: /<cuda_version>\s*([\d.]+)/.exec(xml)?.[1] ?? null };
 }
 
 // The chip a kernel `gfx_target_version` names: 110002 is gfx1102, 90010 is gfx90a (the last part is hexadecimal).
@@ -109,24 +124,39 @@ async function amdChips(): Promise<Map<number, string>> {
   return chips;
 }
 
+// The memory of an Intel card on Linux, which the kernel doesn't tell: the size of the largest window into it (the lines
+// of /sys/.../resource), all of the card's with resizable BAR on, as Arc cards need.
+export const largestWindow = (resource: string) => Math.max(0, ...resource.split("\n").map((line) => {
+  const [start, end] = line.split(" ").map(Number);
+  return end ? end - start! + 1 : 0;
+}));
+
 // AMD and Intel cards on Linux, from the kernel: no tools needed.
 async function linuxCards(): Promise<Gpu[]> {
   const cards: Gpu[] = [];
   const names = await readdir("/sys/class/drm").catch((): string[] => []);
   const chips = await amdChips();
+  let programs: Map<string, GpuProcess[]> | null = null;
   for (const card of names.filter((n) => /^card\d+$/.test(n))) {
     const dir = `/sys/class/drm/${card}/device`;
     const vendorId = (await readFile(`${dir}/vendor`, "utf8").catch(() => "")).trim();
     const vendor: GpuVendor | null = vendorId === "0x1002" ? "amd" : vendorId === "0x8086" ? "intel" : null;
     if (!vendor) continue;
-    const total = Number(await readFile(`${dir}/mem_info_vram_total`, "utf8").catch(() => "0"));
-    const used = Number(await readFile(`${dir}/mem_info_vram_used`, "utf8").catch(() => "0"));
+    let total = Number(await readFile(`${dir}/mem_info_vram_total`, "utf8").catch(() => "0"));
+    let used = Number(await readFile(`${dir}/mem_info_vram_used`, "utf8").catch(() => "0"));
     const product = (await readFile(`${dir}/product_name`, "utf8").catch(() => "")).trim();
     const renderNode = (await readdir(`${dir}/drm`).catch((): string[] => [])).find((n) => /^renderD\d+$/.test(n));
     const slot = await realpath(dir).then(basename, () => null);
+    programs ??= await linuxPrograms();
+    const held = programs.get(slot ?? "") ?? [];
+    // Integrated graphics sit on the first bus and share RAM.
+    if (vendor === "intel" && slot && !slot.startsWith("0000:00:")) {
+      total = largestWindow(await readFile(`${dir}/resource`, "utf8").catch(() => ""));
+      used = held.reduce((sum, p) => sum + p.memory, 0);
+    }
     cards.push({
-      vendor, name: product || (vendor === "amd" ? "AMD graphics" : "Intel graphics"), memory: total, free: total ? total - used : null,
-      slot, render: renderNode ? `/dev/dri/${renderNode}` : null,
+      vendor, name: product || (vendor === "amd" ? "AMD graphics" : "Intel graphics"), memory: total, free: total ? Math.max(0, total - used) : null,
+      slot, programs: held, render: renderNode ? `/dev/dri/${renderNode}` : null,
       gfx: renderNode && vendor === "amd" ? chips.get(Number(renderNode.slice("renderD".length))) ?? null : null,
     });
   }
@@ -134,6 +164,8 @@ async function linuxCards(): Promise<Gpu[]> {
 }
 
 async function windowsCards(): Promise<Gpu[]> {
+  const counted = windowsGpus(await run("powershell", ["-NoProfile", "-Command", windowsScript], 15_000));
+  if (counted.length) return counted;
   const out = await run("powershell", ["-NoProfile", "-Command",
     "Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.Name)|$($_.AdapterRAM)\" }"]);
   return out.split("\n").map((l) => l.trim().split("|")).filter((p) => p[0] && !/nvidia/i.test(p[0])).map(([name, ram]) => ({
@@ -152,25 +184,40 @@ async function cpuFlags(): Promise<{ avx2: boolean; avx512: boolean }> {
   return { avx2: /\bavx2\b/.test(flags), avx512: /\bavx512f\b/.test(flags) };
 }
 
+function withIds(gpus: Gpu[]): Gpu[] {
+  const names = gpus.map((g) => g.slot ?? g.name);
+  return gpus.map((g, i) => {
+    const before = names.slice(0, i).filter((n) => n === names[i]).length;
+    return { ...g, id: before ? `${names[i]} #${before + 1}` : names[i]! };
+  });
+}
+
 export async function detectHardware(dataDir: string): Promise<Hardware> {
   const os = platform();
-  const { gpus: nvidiaGpus, cuda, programs } = await nvidia();
+  const { gpus: nvidiaGpus, cuda } = await nvidia();
   const others = os === "linux" ? await linuxCards() : os === "win32" ? await windowsCards() : [];
   // Apple silicon shares memory with the graphics; macOS lets it use about three quarters.
   const apple: Gpu[] = os === "darwin" && arch() === "arm64"
     ? [{ vendor: "apple", name: "Apple silicon", memory: Math.round(totalmem() * 0.75), free: null }] : [];
+  // NVIDIA's tool knows its cards best, except what each program holds on Windows.
+  const counted = others.filter((g) => g.vendor === "nvidia");
+  const known = nvidiaGpus.map((g) => {
+    const at = g.programs ? -1 : counted.findIndex((c) => c.name === g.name);
+    return at < 0 ? g : { ...g, programs: counted.splice(at, 1)[0]!.programs };
+  });
+  const gpus = withIds([...known, ...others.filter((g) => g.vendor !== "nvidia" || !nvidiaGpus.length), ...apple]);
   const disk = await statfs(dataDir).catch(() => null);
   const list = cpus();
   return {
     platform: os,
     arch: arch(),
-    gpus: [...nvidiaGpus, ...others, ...apple],
+    gpus,
     cuda,
     ram: totalmem(),
     freeRam: freemem(),
     cpu: { name: list[0]?.model.trim() ?? "", cores: list.length, ...await cpuFlags() },
     freeDisk: disk ? disk.bavail * disk.bsize : null,
-    programs,
+    programs: programsOf(gpus),
   };
 }
 
@@ -183,7 +230,7 @@ export const usableCards = (hardware: Hardware) => hardware.gpus.filter((g) =>
 // The AMD chips llama.cpp's ROCm image is built for (its .devops/rocm.Dockerfile); older ones run with Vulkan.
 export const rocmChips = ["gfx908", "gfx90a", "gfx942", "gfx1030", "gfx1100", "gfx1101", "gfx1102", "gfx1150", "gfx1151", "gfx1200", "gfx1201"];
 
-// The build that reaches every card here, so one model can spread over all of them: CUDA when they are all NVIDIA
+// The build that reaches every card here (also those turned off, so turning one on needs no other build), so one model can spread over all of them: CUDA when they are all NVIDIA
 // cards with a driver for it, ROCm (`rocm`, where such a build is offered) when they are all AMD chips it supports,
 // else Vulkan, which runs on any maker's card and on a mix of them.
 export function pickBackend(hardware: Hardware, { rocm = false } = {}): Backend {
@@ -197,13 +244,43 @@ export function pickBackend(hardware: Hardware, { rocm = false } = {}): Backend 
 
 const backendOf = (hardware: Hardware) => hardware.backend ?? pickBackend(hardware);
 
-// The cards a build reaches.
-export function cardsFor(hardware: Hardware, backend: Backend): Gpu[] {
+// The cards a build reaches, for models to run on.
+export const cardsFor = (hardware: Hardware, backend: Backend): Gpu[] => reachedBy(hardware, backend).filter((g) => !g.off);
+
+// The same with the cards turned off for the AI Node.
+export function reachedBy(hardware: Hardware, backend: Backend): Gpu[] {
   const cards = usableCards(hardware);
   if (backend === "cuda") return cards.filter((g) => g.vendor === "nvidia");
   if (backend === "rocm") return cards.filter((g) => g.vendor === "amd");
   if (backend === "metal") return cards.filter((g) => g.vendor === "apple");
   return backend === "vulkan" ? cards.filter((g) => g.vendor !== "apple") : [];
+}
+
+const vendorNames: [RegExp, GpuVendor][] = [[/nvidia|geforce|quadro|tesla/i, "nvidia"], [/\bamd\b|radeon|radv/i, "amd"], [/intel|\barc\b/i, "intel"]];
+// The chips Mesa names AMD's cards by, for the kernel's names.
+const amdChipNames: Record<string, string> = { gfx1030: "NAVI21", gfx1031: "NAVI22", gfx1032: "NAVI23", gfx1034: "NAVI24", gfx1100: "NAVI31", gfx1101: "NAVI32",
+  gfx1102: "NAVI33", gfx1200: "NAVI44", gfx1201: "NAVI48" };
+
+// Which card each device a program lists is: `label` as the driver names it, with its memory where the list says it.
+// The surest pairs are taken first, so a card's twin or the integrated graphics doesn't take its place.
+export function matchCards(devices: { label: string; memory?: number; free?: number }[], gpus: Gpu[]): (Gpu | null)[] {
+  const near = (a: number | undefined, b: number | null) => !!a && !!b && Math.abs(a - b) < Math.max(a, b) * 0.1;
+  const pairs = devices.flatMap((device, d) => gpus.map((gpu, g) => {
+    const vendor = vendorNames.find(([pattern]) => pattern.test(device.label))?.[1];
+    const named = !!gpu.name && device.label.includes(gpu.name);
+    const chip = !!gpu.gfx && (device.label.includes(amdChipNames[gpu.gfx] ?? gpu.gfx) || device.label.includes(gpu.gfx));
+    const score = vendor && vendor !== gpu.vendor ? 0
+      : (named ? 8 : 0) + (chip ? 8 : 0) + (near(device.memory, gpu.memory) ? 4 : 0) + (vendor ? 2 : 0) + (near(device.free, gpu.free) ? 1 : 0);
+    return { d, g, score };
+  })).filter((p) => p.score).toSorted((a, b) => b.score - a.score || a.d - b.d || a.g - b.g);
+  const found: (Gpu | null)[] = devices.map(() => null);
+  const taken = new Set<number>();
+  for (const { d, g } of pairs) {
+    if (found[d] || taken.has(g)) continue;
+    found[d] = gpus[g]!;
+    taken.add(g);
+  }
+  return found;
 }
 
 // The graphics memory a model can use now: what was set aside for AI, else what the cards its build reaches have free
@@ -213,11 +290,11 @@ export function graphicsMemory(hardware: Hardware): number {
   return cardsFor(hardware, backendOf(hardware)).reduce((sum, g) => sum + (g.free ?? g.memory), 0);
 }
 
-// The hardware as a program that runs on one card sees it (stable-diffusion.cpp): the card with the most free.
-export function oneCard(hardware: Hardware): Hardware {
-  const free = (g: Gpu) => g.free ?? g.memory;
-  const best = cardsFor(hardware, backendOf(hardware)).reduce<Gpu | null>((a, g) => (!a || free(g) > free(a) ? g : a), null);
-  const memory = best ? free(best) : 0;
+// The hardware as stable-diffusion.cpp sees it: the card with the most free, or all of them where splitting a model
+// over them gives it more.
+export function forImageModels(hardware: Hardware): Hardware {
+  const free = cardsFor(hardware, backendOf(hardware)).map((g) => g.free ?? g.memory);
+  const memory = Math.max(0, ...free, free.length > 1 ? splitMemory(free) : 0);
   return { ...hardware, aiMemory: Math.min(memory, hardware.aiMemory ?? memory) };
 }
 

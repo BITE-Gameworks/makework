@@ -2,11 +2,12 @@
 // this finds the sources that offer it (this device's own, the workspace's shared servers and the nodes that offer
 // AI) and sends the request to the one that has it with the least waiting. Plugins never name a server.
 import {
-  llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures,
+  jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, withText,
   type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
 import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
+import { videoGenerate, videoModels, type VideoGenRequest, type VideoModelInfo } from "../videoGen";
 import { memberAiLinkOf } from "../../p2p/memberAi";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
@@ -51,6 +52,7 @@ function sharedEndpoints(workspaceId: string): Endpoint[] {
 const kindOff: Record<AiKind, string> = {
   text: "Language models are off on this device (Settings > Application).",
   image: "Image generation is off on this device (Settings > Application).",
+  speech: "Speech to text is off on this device (Settings > Application).",
 };
 
 async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<Endpoint[]> {
@@ -247,11 +249,15 @@ export async function aiNodeOffers(workspaceId: string): Promise<{ name: string;
   }));
 }
 
-export async function aiComplete(target: AiTarget, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
+// Text cut to a length can end in half an emoji, and llama.cpp refuses a request with one.
+const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\uFFFD");
+
+export async function aiComplete(target: AiTarget, given: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
   const { endpoint, model } = await resolve(target);
+  const messages = given.map((m) => withText(m, wellFormed));
   if (endpoint.node) {
-    const { schema, maxTokens, temperature, signal } = options;
-    const { reply } = await askNode(endpoint.node, { kind: "chat", model, messages, schema, maxTokens, temperature }, signal);
+    const { schema, maxTokens, temperature, think, signal } = options;
+    const { reply } = await askNode(endpoint.node, { kind: "chat", model, messages, schema, maxTokens, temperature, think }, signal);
     if (!reply) throw new Error("The node sent no answer.");
     return reply;
   }
@@ -262,7 +268,7 @@ export async function aiComplete(target: AiTarget, messages: LlmMessage[], optio
 export async function aiJson<T>(target: AiTarget, messages: LlmMessage[], schema: Record<string, unknown>,
   options: Omit<LlmOptions, "schema"> = {}): Promise<{ value: T; reply: LlmReply }> {
   const reply = await aiComplete(target, messages, { ...options, schema });
-  return { value: JSON.parse(reply.text) as T, reply };
+  return { value: jsonOf<T>(reply), reply };
 }
 
 const listed = async (e: Endpoint, model: string) => (await listOf(e).catch((): Listed => [])).find((m) => m.id === model);
@@ -368,6 +374,39 @@ export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "
     if (endpoint.node) return (await askNode(endpoint.node, { kind: "image", request: { ...request, model: picked } }, signal, onProgress)).images ?? [];
     return imageGenerate({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal, onProgress);
   }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`);
+}
+
+// Video models (docs/ai.md, Video models), on this member's own AI Nodes and the workspace's servers: nodes and members'
+// shared AI Nodes don't pass them on. Lists are asked for each time, as a picker opens.
+async function videoLists(workspaceId?: string) {
+  const all = (await endpoints(workspaceId, "image")).filter((e) => !e.node && e.source.kind !== "anthropic");
+  return Promise.all(all.map(async (endpoint) => {
+    const from: ImageServer = { baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined };
+    return { endpoint, from, models: await videoModels(from).catch((): VideoModelInfo[] => []) };
+  }));
+}
+
+export async function aiVideoModels(workspaceId?: string): Promise<VideoModelInfo[]> {
+  const lists = await videoLists(workspaceId);
+  const names = modelSources(lists.map((l) => l.endpoint), lists.map((l) => l.models.map((m) => m.id)));
+  const seen = new Map<string, VideoModelInfo>();
+  for (const m of lists.flatMap((l) => l.models)) if (!seen.has(m.id)) seen.set(m.id, { ...m, sources: [...names.get(m.id)!] });
+  return [...seen.values()];
+}
+
+// Makes a video on the AI Node with the model that has the least waiting from this device.
+export async function aiVideo(target: { workspaceId?: string }, request: VideoGenRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<Blob> {
+  const offering = (await videoLists(target.workspaceId)).filter((l) => l.models.some((m) => m.id === request.model));
+  if (!offering.length) throw new AiUnavailable(`No AI source offers ${request.model}.`);
+  const waiting = (l: (typeof offering)[number]) => sentImages.get(endpointKey(l.endpoint)) ?? 0;
+  const { endpoint, from } = offering.reduce((a, b) => (waiting(b) < waiting(a) ? b : a));
+  const key = endpointKey(endpoint);
+  sentImages.set(key, (sentImages.get(key) ?? 0) + 1);
+  try {
+    return await videoGenerate(from, request, signal, onProgress);
+  } finally {
+    sentImages.set(key, (sentImages.get(key) ?? 1) - 1);
+  }
 }
 
 // An AI Node of this member's that offers Segment Anything (nodes don't pass it on), or null.

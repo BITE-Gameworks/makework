@@ -5,6 +5,7 @@ import { filesDisk } from "./disk";
 import FilesView from "./FilesView";
 import { getEntry, searchEntries } from "./data";
 import { filesOverview } from "./overview";
+import { filesSource } from "./source";
 import { appVersion } from "../../../core/version";
 
 export const filesPlugin: ClientPlugin = {
@@ -26,6 +27,7 @@ export const filesPlugin: ClientPlugin = {
   channelViews: { files: solidView(FilesView) },
   overview: { files: filesOverview },
   disk: { files: filesDisk },
+  sources: { files: filesSource },
   links: {
     files: {
       async resolve(target, ctx) {

@@ -17,10 +17,12 @@ import { photoName } from "../../../core/photoCredit";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
 import { photoBox } from "../../../ui/photoFit";
 import { withoutBackground, type BackgroundRemoval } from "./background";
-import { generatingKey, loadImage, placedResult, regionUrl, sharedStep, shareKey } from "./generate";
+import { generatingKey, placedResult, regionUrl, sharedStep, shareKey } from "./generate";
 import { apart, inOrder, siblingsIn } from "./layerTree";
+import { loadImage } from "../canvas/loadImage";
 import { resample, resamplers } from "./resample";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
+import { kindOf } from "./objects";
 import { PaintDoc, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
 
 type Channel = { id: number; name: string };
@@ -186,7 +188,7 @@ function drawShapes(doc: PaintDoc, layer: Layer, shapes: Shape[], pixel: boolean
 
 export const paintSkills: AgentSkill[] = [{
   name: "paint_list",
-  description: "Lists the pictures of a paint channel with their folders, pixel sizes and layers.",
+  description: "Lists the pictures of an Image channel (type paint) with their folders, pixel sizes and layers.",
   args: { channel: "string" },
   permissions: ["read:paint"], channelType: "paint",
   async run(context, args) {
@@ -199,13 +201,13 @@ export const paintSkills: AgentSkill[] = [{
     return all.filter((f) => f.kind === "file").map((f) => {
       const { w, h } = pixelSize(f);
       const names = inOrder(apart(layers.filter((l) => Number(l.file_id) === f.id && l.deleted !== true).map((l) => toLayer(l as Parameters<typeof toLayer>[0]))).shown).filter((l) => l.kind !== "mask")
-        .map((l) => (l.kind === "group" ? `${l.name} (group of those before it)` : isObject(l) ? `${l.name} (editable ${l.object.includes('"type":"text"') ? "text" : "shape"}, not for painting on)` : l.name));
+        .map((l) => (l.kind === "group" ? `${l.name} (group of those before it)` : isObject(l) ? `${l.name} (${kindOf(l.object)}, not for painting on)` : l.name));
       return `"${path(f)}" ${w}x${h} pixels${f.pixelArt ? ", pixel art" : ""}${f.background ? `, background ${f.background}` : ", transparent"}; layers bottom to top: ${names.join(", ")}`;
     }).join("\n");
   },
 }, {
   name: "paint_new",
-  description: "Adds a picture to a paint channel. width and height are pixels; pixel_art 1 for hard pixels (sprites, icons: keep them small, like 16 to 64); background is like #ffffff, or empty for transparent.",
+  description: "Adds a picture to an Image channel (type paint). width and height are pixels; pixel_art 1 for hard pixels (sprites, icons: keep them small, like 16 to 64); background is like #ffffff, or empty for transparent.",
   args: { channel: "string", name: "string", width: "number", height: "number", pixel_art: "number", background: "string" },
   permissions: ["read:paint", "write:paint"], channelType: "paint",
   async run(context, args) {
@@ -384,7 +386,7 @@ export const paintSkills: AgentSkill[] = [{
   },
 }, {
   name: "paint_look",
-  description: "Shows you a picture of a paint channel as it looks now, to check what was painted.",
+  description: "Shows you a picture of an Image channel (type paint) as it looks now, to check what was painted.",
   args: { channel: "string", picture: "string" },
   permissions: ["read:paint"], channelType: "paint", sees: true,
   async run(context, args, env) {
@@ -445,7 +447,7 @@ async function photoCanvas(file: File): Promise<HTMLCanvasElement> {
 
 export const paintPhotoSkills: AgentSkill[] = [{
   name: "paint_add_photo",
-  description: "Adds a photo found with photos_search to a paint channel: as a new layer of a picture (`as` layer, the default), "
+  description: "Adds a photo found with photos_search to an Image channel (type paint): as a new layer of a picture (`as` layer, the default), "
     + `placed by fit (default contain), or as a new picture of its own size (\`as\` picture). ${photoFitHelp}. `
     + "The layer or picture is named with the photographer's credit; keep it.",
   args: { channel: "string", photo: "string", as: "string", picture: "string", fit: "string" },

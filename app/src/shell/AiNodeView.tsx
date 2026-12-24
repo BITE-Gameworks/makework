@@ -1,12 +1,11 @@
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, how it runs models
 // (as programs or in Docker) and on which cards, llama.cpp, its models, and models to get from Hugging Face, with how
 // each would run there; stable-diffusion.cpp and image models from Civitai.
-// An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, llama.cpp, its models,
-// and models to get from Hugging Face, with how each would run there; stable-diffusion.cpp and image models from Civitai.
 import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
+import CardMemory from "./CardMemory";
 import { aiNodeApi, fitLabels, sameServer, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode, type AiNodeStatus, type Fit,
   type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
@@ -127,7 +126,7 @@ function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void
   );
 }
 
-type Kind = "all" | "chat" | "vision" | "embeddings" | "checkpoint" | "lora";
+type Kind = "all" | "chat" | "vision" | "embeddings" | "checkpoint" | "video" | "lora";
 type Origin = "any" | "huggingface" | "civitai";
 // Hugging Face has the language models, Civitai the image models.
 const kindChoices: Record<Origin, { value: Kind; label: string }[]> = {
@@ -140,6 +139,7 @@ const kindChoices: Record<Origin, { value: Kind; label: string }[]> = {
   civitai: [
     { value: "all", label: "All kinds" },
     { value: "checkpoint", label: "Image models" },
+    { value: "video", label: "Video models" },
     { value: "lora", label: "LoRAs" },
   ],
   any: [
@@ -148,11 +148,12 @@ const kindChoices: Record<Origin, { value: Kind; label: string }[]> = {
     { value: "vision", label: "Sees pictures" },
     { value: "embeddings", label: "Embeddings" },
     { value: "checkpoint", label: "Image models" },
+    { value: "video", label: "Video models" },
     { value: "lora", label: "LoRAs" },
   ],
 };
 const originLabels: Record<Origin, string> = { any: "Any", huggingface: "Hugging Face", civitai: "Civitai" };
-const imageKind = (kind: Kind) => kind === "checkpoint" || kind === "lora";
+const imageKind = (kind: Kind) => kind === "checkpoint" || kind === "video" || kind === "lora";
 
 const sees = (m: ModelSummary) => m.pipeline === "image-text-to-text" || m.pipeline === "any-to-any" || m.pipeline === "image-to-text";
 const ofKind = (kind: Kind) => (m: ModelSummary) =>
@@ -245,13 +246,13 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     const { text, images } = asks();
     const [textFound, imagesFound] = await Promise.all([
       text && !imageKind(k) ? props.api.search(query()).catch(failed<ModelSummary>) : [],
-      images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), k === "checkpoint" || k === "lora" ? k : null, adult(), sites(), loraFor() || undefined).catch(failed<ImageModelSummary>) : [],
+      images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), imageKind(k) ? k as "checkpoint" | "video" | "lora" : null, adult(), sites(), loraFor() || undefined).catch(failed<ImageModelSummary>) : [],
     ]);
     setResults({ text: textFound, images: imagesFound });
     setSearching(false);
   };
   const kinds = () => (origin() === "huggingface" && withImages()
-    ? [...kindChoices.huggingface, { value: "checkpoint" as Kind, label: "Image models" }] : kindChoices[origin()]);
+    ? [...kindChoices.huggingface, { value: "checkpoint" as Kind, label: "Image models" }, { value: "video" as Kind, label: "Video models" }, { value: "lora" as Kind, label: "LoRAs" }] : kindChoices[origin()]);
   const pickOrigin = (next: Origin) => {
     setOrigin(next);
     if (!kinds().some((c) => c.value === kind())) setKind("all");
@@ -259,7 +260,7 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     if (results()) void search();
   };
   const shownText = (list: ModelSummary[] | undefined) => (list ?? []).filter(ofKind(kind()));
-  const shownImages = (list: ImageModelSummary[] | undefined) => (list ?? []).filter((m) => kind() === "all" || m.kind === kind());
+  const shownImages = (list: ImageModelSummary[] | undefined) => (list ?? []).filter((m) => kind() === "all" || (m.video ? "video" : m.kind) === kind());
   const rows = (found: Found, empty: string) => (
     <div class="ai-node-results" role="region" aria-label="Available models" tabIndex={0}>
       <For each={shownText(found.text)}>{(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}</For>
@@ -351,7 +352,7 @@ function ImageRow(props: { model: ImageModelSummary; api: Api; installed: Set<st
     }
   };
   const bases = () => [...new Set(props.model.versions.map((v) => v.baseModel))].join(", ");
-  const details = () => [site(), props.model.kind === "lora" ? "LoRA" : "Image model", bases(), `${props.model.downloads.toLocaleString()} downloads`,
+  const details = () => [site(), props.model.kind === "lora" ? "LoRA" : props.model.video ? "Video model" : "Image model", bases(), `${props.model.downloads.toLocaleString()} downloads`,
     props.model.creator ? `by ${props.model.creator}` : null].filter(Boolean).join(", ");
   type Version = ImageModelSummary["versions"][number];
   // The same columns in every row, so rows line up however long their text: version, fit, download, graphics memory.
@@ -382,6 +383,9 @@ function ImageRow(props: { model: ImageModelSummary; api: Api; installed: Set<st
           </div>
           <Show when={first().unsupported} fallback={facts(first())}>{(why) => <span class="hint">{why()}</span>}</Show>
           <span class="hint">{details()}</span>
+          <Show when={props.model.video?.terms}>
+            {(terms) => <span class="hint">{terms().text} <PageLink href={terms().url} site="its license" /></span>}
+          </Show>
         </div>
         {downloadButton(first().id)}
       </div>
@@ -421,7 +425,7 @@ const idleChoices = [
 function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<unknown>) => Promise<void>; api: Api; onHardware: () => Promise<void> }) {
   const [usersOpen, setUsersOpen] = createSignal(false);
   const hardware = () => props.status.hardware;
-  const free = () => hardware().gpus.reduce((sum, g) => sum + (g.free ?? 0), 0);
+  const free = () => hardware().gpus.reduce((sum, g) => sum + (g.on === false ? 0 : g.free ?? 0), 0);
   const running = () => props.status.models.some((m) => m.state !== "stopped");
   const setBudget = (text: string) => {
     const amount = Number(text);
@@ -431,8 +435,11 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
     <section class="ai-node-card mw-box">
       <h3>This computer</h3>
       <For each={hardware().gpus} fallback={<p>No graphics card found: models run on the CPU.</p>}>
-        {(g) => <p>{g.name}<br /><span class="hint">{sizeText(g.memory)}{g.free !== null ? `, ${sizeText(g.free)} free now` : ""}</span></p>}
+        {(g) => <CardMemory card={g} sizeText={sizeText} onUse={(on) => void props.act(() => props.api.setCard(g.id!, on))} />}
       </For>
+      <Show when={hardware().gpus.some((g) => g.on === false && g.uses?.some((u) => u.kind === "model"))}>
+        <p class="hint">Models on a card you turned off stay until they stop.</p>
+      </Show>
       <p class="hint">
         {sizeText(hardware().ram)} memory, {hardware().cpu.cores} threads{hardware().freeDisk !== null ? `, ${sizeText(hardware().freeDisk!)} free disk` : ""}
       </p>
@@ -509,7 +516,7 @@ function RunsModels(props: { status: AiNodeStatus; runtime: AiNodeRuntime; act: 
           {(d) => <p>{d.label}<br /><span class="hint">{d.name}, {sizeText(d.memory)}{on(d.name).length ? `: ${on(d.name).join(", ")}` : ""}</span></p>}
         </For>
         <Show when={(props.runtime.devices?.length ?? 0) > 1}>
-          <p class="hint">A model spreads over all of them, by what each has free.</p>
+          <p class="hint">A text model spreads over all of them, by what each has free. An image model does when it is too large for one.</p>
         </Show>
       </Show>
     </section>
@@ -636,7 +643,8 @@ const textCategories: { label: string; has: (m: AiNodeModel) => boolean }[] = [
   { label: "Embeddings", has: (m) => m.embeddings },
 ];
 const imageCategories: { label: string; has: (m: AiNodeImageModel) => boolean }[] = [
-  { label: "Image models", has: (m) => m.kind === "checkpoint" },
+  { label: "Image models", has: (m) => m.kind === "checkpoint" && !m.video },
+  { label: "Video models", has: (m) => !!m.video },
   { label: "LoRAs", has: (m) => m.kind === "lora" },
 ];
 
@@ -692,7 +700,14 @@ export default function AiNodeView(props: { source: AiSource }) {
       <span class="hint">
         {[sizeText(model.size), model.embeddings ? "embeddings" : null, model.mmproj ? "sees pictures" : null, model.license].filter(Boolean).join(", ")}
       </span>
-      <div class="ai-node-row">
+      <Show when={model.imageModel}>
+        <p class="warning">This is an image model, which llama.cpp can't run.</p>
+        <div class="ai-node-row">
+          <button class="mw-button primary mw-box" onClick={() => void act(() => api.moveToImages(model.id))}>Move to image models</button>
+          <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
+        </div>
+      </Show>
+      <Show when={!model.imageModel}><div class="ai-node-row">
         <Show when={model.state === "stopped" || model.state === "failed"}
           fallback={<button class="mw-button mw-box" onClick={() => void act(() => api.stop(model.id))}>Stop</button>}>
           <button class="mw-button mw-box" disabled={!state.status?.llama} onClick={() => void act(() => api.start(model.id))}>Start</button>
@@ -708,7 +723,7 @@ export default function AiNodeView(props: { source: AiSource }) {
             onChange={(splitMode) => void act(() => api.update(model.id, { splitMode }))} />
         </Show>
         <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
-      </div>
+      </div></Show>
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
         onConfirm={() => { setRemoving(null); void act(() => api.remove(model.id)); }} />

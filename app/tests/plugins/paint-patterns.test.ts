@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { expect, it, vi } from "vitest";
-import { effects } from "../../src/plugins/builtin/paint/effects";
+import { effects } from "../../src/plugins/builtin/media/image/effects";
 import { imageEffects, installPlugin, registerBuiltIn, setEnabled, uninstallPlugin } from "../../src/plugins/registry";
 
 vi.mock("../../src/core/db", () => ({ dbPut: vi.fn(), dbDelete: vi.fn() }));

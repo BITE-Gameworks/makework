@@ -1,7 +1,7 @@
 // The diagram view's shortcuts (core/keymap.ts), rebound from its Shortcuts panel.
 import { createKeymap } from "../../../core/keymap";
 
-export const diagramKeymap = createKeymap("diagram", "Diagram", [
+export const diagramKeymap = createKeymap("diagram", "Diagrams", [
   { id: "pan", label: "Pan while held", keys: ["Space"] },
   { id: "deselect", label: "Deselect", keys: ["Escape"] },
   { id: "delete", label: "Delete", keys: ["Delete", "Backspace"] },

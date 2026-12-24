@@ -91,7 +91,9 @@ export interface UserInfo {
 
 export type EffectValues = Record<string, number | string>;
 export type EffectParameter = { key: string; label: string } & (
-  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string }
+  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string;
+      // The number shown is the value times `scale` (100 for percentages). `curved` gives small values more of the slider.
+      scale?: number; curved?: boolean }
   | { type: "layer" | "palette"; default: 0 }
   | { type: "color"; default: string }
   | { type: "choice"; options: readonly string[]; default: string }
@@ -174,6 +176,19 @@ export interface ChannelContext {
     // connectable itself, so packages check for it too.
     parts?(channelId: number): Promise<{ noun: string; plural: string; names: string[] } | null>;
   };
+  // Files in other channels that things here can be made from (FileSource). Older apps have none, so packages check
+  // for it. channels() is reactive.
+  sources?: {
+    channels(): SourceChannel[];
+    list(channelId: number): Promise<SourceItem[]>;
+    // The item with a file to use, made now if there is none. Refuses what is itself made from this channel.
+    ready(channelId: number, itemId: number): Promise<SourceItem>;
+    // Null when the user cancelled.
+    add(channelId: number, file: File): Promise<SourceItem | null>;
+    watch(channelId: number, refresh: () => void): () => void;
+    // Goes to the file in its channel.
+    open(channelId: number, itemId: number): void;
+  };
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
@@ -184,6 +199,13 @@ export interface ChannelContext {
     // Opens the page in a window of its own, for the user to get past a site's check (a click, a captcha); take()
     // reads the page as it is then and closes the window.
     open(url: string): Promise<{ isOpen(): Promise<boolean>; take(): Promise<{ url: string; html: string }>; close(): void }>;
+  };
+  // Sound and video through ffmpeg. Older apps have none, so packages check for it.
+  convert?: {
+    // Sound (a WAV) as AAC in an .m4a.
+    aac(sound: Blob, signal?: AbortSignal): Promise<Blob>;
+    // The URL of a copy of a video that the app can decode (H.264 and AAC). `onProgress` hears the share done.
+    video(url: string, onProgress: (share: number) => void, signal?: AbortSignal): Promise<string>;
   };
   // Shows a live web page in `element`, filling it, in private browsing of this view's own: cookies and logins stay in
   // memory and are wiped when the view closes. The desktop app shows it itself, other devices through an AI Node that
@@ -377,7 +399,7 @@ export interface SearchServerState {
 export interface ChannelAi {
   on(kind: import("../core/ai").AiKind): boolean;
   json<T>(target: { model?: string; role?: import("../core/ai").AiRole }, messages: import("../core/llm").LlmMessage[],
-    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; signal?: AbortSignal }): Promise<T>;
+    schema: Record<string, unknown>, options?: { maxTokens?: number; temperature?: number; think?: boolean; signal?: AbortSignal }): Promise<T>;
   // The language models offered now, for a picker, and the one the role uses when none is picked. Optional: older apps
   // have none.
   chatModels?(role: import("../core/ai").AiRole): Promise<{ models: string[]; usual: string | null; sources?: Record<string, string> }>;
@@ -391,6 +413,13 @@ export interface ChannelAi {
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
   // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
   upscale(request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string>;
+  // Videos with sound, by the video models offered (docs/ai.md, Video models). Optional: older apps have none.
+  video?: {
+    models(): Promise<import("../core/videoGen").VideoModelInfo[]>;
+    make(request: import("../core/videoGen").VideoGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<Blob>;
+  };
+  // Whether the language model asked can look at pictures in a message. Optional: older apps have none.
+  seesPictures?(target: { model?: string; role?: import("../core/ai").AiRole }): Promise<boolean>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   segmenter(): Promise<import("../core/ai/segment").Segmenter | null>;
   // The cut-out model on this device, which finds a picture's subject: `downloaded` is reactive; `plan` is null without
@@ -400,6 +429,15 @@ export interface ChannelAi {
     plan(): Promise<{ size: number } | null>;
     download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
     mask(rgba: Uint8ClampedArray): Promise<Uint8Array | null>;
+  };
+  // The speech model on this device: `downloaded` is reactive; `transcribe` takes mono sound at 16 kHz and gives what is
+  // said in it with times in seconds, in one of `languages` or the one it hears. Optional: older apps have none.
+  speech?: {
+    languages: readonly string[];
+    downloaded(): boolean;
+    plan(): Promise<{ size: number }>;
+    download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
+    transcribe(sound: Float32Array, options?: { language?: string; signal?: AbortSignal; onProgress?(share: number): void }): Promise<{ parts: import("../core/speech").SpeechPart[]; language: string }>;
   };
   // Gives an image model or LoRA on this member's AI Nodes a new picture (a small data URL).
   setPicture(model: string, picture: string): Promise<void>;
@@ -528,6 +566,27 @@ export type MentionRead = (table: string, where?: Record<string, string | number
 
 // A channel that can be connected to (its type has a MentionSource).
 export interface ConnectableChannel { id: number; name: string; category: string; icon: string; noun: string }
+
+// A file or folder of a FileSource. `url` is its newest version, "" for a folder and for work no file was made of yet.
+export interface SourceItem {
+  id: number; parentId: number | null; kind: "folder" | "file"; name: string; mime: string; size: number; url: string;
+  // The files in other channels it is made from, so nothing ends up made from itself.
+  uses?: { channelId: number; itemId: number }[];
+}
+
+// A channel type whose files other channels can use, such as the sounds of a timeline. They keep the url of the
+// version they used, so a file changed or deleted here never breaks them.
+export interface FileSource {
+  // Everything in the channel that isn't deleted.
+  list(context: LinkContext): Promise<SourceItem[]>;
+  // Makes the file of an item without a url and gives its url. A source whose items are live work has it.
+  make?(context: LinkContext & Pick<ChannelContext, "convert" | "imageEffects">, itemId: number): Promise<string>;
+  // Adds a file and gives its id, null when the user cancelled.
+  add?(context: LinkContext, file: File): Promise<number | null>;
+  // The kind of a link to one of the files (LinkTarget).
+  linkKind: string;
+}
+export interface SourceChannel { id: number; name: string; category: string; icon: string; canAdd: boolean }
 
 export interface ExportInfo {
   id: number | string;
@@ -788,6 +847,7 @@ export interface ClientPlugin {
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
+  sources?: Record<string, FileSource>;          // by channel type id
   datasets?: Record<string, Record<string, DatasetProvider>>;
   homeCard?: Record<string, {
     label: string;

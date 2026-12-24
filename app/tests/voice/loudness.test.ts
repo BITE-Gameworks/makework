@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createLoudnessGuard, gainAt, positionOf } from "../../src/voice/loudness";
+import { gainAt, positionOf } from "../../src/ui/volumeScale";
+import { createLoudnessGuard } from "../../src/voice/loudness";
 
 const rate = 48000;
 const tone = (amplitude: number, seconds: number) => Float32Array.from({ length: rate * seconds }, (_, i) => amplitude * Math.sin(i / 10));

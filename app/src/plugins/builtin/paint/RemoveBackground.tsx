@@ -14,7 +14,7 @@ import { NumberField, Section } from "../design/fields";
 import { withoutBackground } from "./background";
 import type { GenerationHooks } from "./GeneratePanel";
 import { makeCanvas } from "./raster";
-import { hexOf } from "./keyout";
+import { hexOf } from "../media/image/keyout";
 
 type Method = "shape" | "color" | "auto";
 interface RemovalSettings { method: Method; color: string; tolerance: number; softness: number; fromEdges: boolean; keepColors: boolean; grow: number; feather: number; smooth: number; holes: boolean }

@@ -181,6 +181,14 @@ export default {
   `context.conversation(host?)`, a mount drawing that view with the channel's context and the API of `type`, kept
   under the channel's own id. A `SidePanelHost` takes the side panels it opens (search, threads) into the hosting view. Links into such a channel are also resolved and embedded by the conversation type's `links`.
 
+- `context.sources` (missing in older apps) reads files kept in other channels: `channels()`, `list(channelId)`,
+  `add(channelId, file)`, `watch(channelId, refresh)` and `open(channelId, itemId)`. Save the `url` of the version you
+  use beside the channel and file ids, so your rows still work after the file is changed or deleted. A channel type offers its
+  own files with `sources: { mytype: { linkKind, list, add } }`. Live work is offered the same way: the type's `make` renders an
+  item without a `url` to a file, `sources.ready(channelId, itemId)` gives the item with its file, made when needed, and
+  an item's `uses` names the files it is made from, so nothing is made from itself.
+- `context.convert` (missing in older apps) runs ffmpeg: `aac(sound)` makes an .m4a, and `video(url, onProgress)` gives the
+  URL of a copy that the app can decode.
 - **Connected channels:** a channel can be connected to another one and mention what is newest there, without either
   plugin knowing the other. A task board is connected to the version control channel its work happens in this way. The
   type that is connected to offers `mentions`:
@@ -489,7 +497,7 @@ a unique key, label and default.
 
 | Type | Fields | Value |
 | --- | --- | --- |
-| `number` | `min`, `max`, optional `step` and `suffix` | Number in the specified range |
+| `number` | `min`, `max`, optional `step`, `suffix`, `scale` (what the shown number is multiplied by) and `curved` (more of the slider for small numbers) | Number in the specified range |
 | `color` | No additional fields | Hex string such as `#4080ff` |
 | `choice` | `options`, an array of strings | One of those strings |
 | `layer` | Default 0 | Layer id, or 0 for the current stack input |
@@ -574,6 +582,32 @@ timeline or the selected range as WAV (16 or 24-bit, or 32-bit float, at 44.1 or
 mix, one WAV per track (stems) or a single track, a new sound in the library, or a `.timeline.json` with tracks,
 regions, effects and credits (creator, license and source) for tools and game engines. It lists the credits of the
 sounds used and warns about sounds whose license rules out commercial use.
+
+### Video
+
+A video channel has a library of clips and any number of timelines, laid out like Audio. It is a desktop tool: a
+browser that can't read videos frame by frame shows a notice. A clip is a video, a picture, a sound, another timeline, or several cameras that filmed the
+same scene (lined up by their sound). Clips come from files, from connected channels, or from the Generate panel, where a
+result carried on from an earlier one is placed after it.
+
+Dragging, trimming, snapping, splitting, fades, track mixing and sound effects are the ones Audio has. Video adds slipping
+a clip's content, rolling a cut, closing gaps, holding a frame, detaching sound, and cutting between cameras with 1 to 9.
+Each clip has a place, size, angle, crop, opacity, blend mode, speed (which may change over time), transition, mask and
+effects; nearly every value can have keys. An adjustment clip applies its look to everything below it. A mask can follow what
+it covers, a title can follow the mask, and Steady cancels a shaky camera. The Look panel has color grading, color
+tables (.cube) and scopes; Color to alpha keys out a green screen.
+
+Subtitles are titles marked as such: write them, split a text into them, have them written from what is said (Add >
+Subtitles from speech, for the selected range or the whole timeline, `ai.md`, Speech to text), or import and export SRT
+and VTT.
+
+A Video channel's timelines are offered to other channels as MP4 files, which other Video channels can place as clips.
+One is made when it is first used, and again once its timeline has rested for a minute after a change while its channel
+is open.
+
+Large videos get a small copy to edit with (Sync previews, per channel), and members fetch only that until they export.
+Render preview keeps a finished picture of a heavy part for smooth playback. Export writes MP4 or WebM, the
+whole timeline or the selected range, straight to disk; also a frame, the sound as WAV and the subtitles.
 
 ### Dashboard
 

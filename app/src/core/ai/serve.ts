@@ -3,7 +3,7 @@
 // workspace's limit.
 import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
 import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
-import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, type LlmServer } from "../llm";
+import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
 import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
 import { trimEnd } from "../text";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
@@ -182,13 +182,14 @@ export class AiServer {
         this.count(workspaceId, user, Math.ceil(request.texts.join("").length / charsPerToken));
         return { ok: true, vectors };
       }
-      const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, signal };
+      const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, think: request.think, signal };
       const reply = source.kind === "anthropic"
         ? await claudeComplete(source.key ?? null, request.model, request.messages, options)
         : await llmComplete(server(source, request.model), request.messages, options);
       this.count(workspaceId, user, reply.promptTokens + reply.completionTokens);
       return { ok: true, reply };
     } catch (e) {
+      if (e instanceof UnusableAnswer) this.count(workspaceId, user, e.reply.promptTokens + e.reply.completionTokens);
       return failure(source, e, signal);
     }
   }

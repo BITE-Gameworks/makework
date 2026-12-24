@@ -5,15 +5,13 @@ import type { MenuEntry } from "../../../ui/contextMenu";
 import Select from "../../../ui/Select";
 import type { Editor } from "./editor";
 import { NumberField } from "./fields";
-import type { Ease, RigAnimation, Track } from "./rig";
+import KeyMarks from "../media/KeyMarks";
+import { eases, keyAt, movedKey, near, withEaseAt, type Ease } from "../media/keyframes";
+import type { RigAnimation, Track } from "./rig";
 import type { RigView } from "./rigView";
 import { playedAnimation, rigLayers } from "./pose";
 import StatePicker from "./StatePicker";
 
-const eases: { value: Ease; label: string }[] = [
-  { value: "smooth", label: "Smooth" }, { value: "linear", label: "Linear" }, { value: "step", label: "Step" },
-];
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
 const seconds = (t: number) => `${t.toFixed(2)} s`;
 
 export default function Timeline(props: { editor: Editor; view: RigView; exportMenu: () => MenuEntry[]; openMenu: (e: MouseEvent, entries: MenuEntry[]) => void }) {
@@ -30,13 +28,13 @@ export default function Timeline(props: { editor: Editor; view: RigView; exportM
   const layers = createMemo(() => ed.topSelected().filter((id) => id !== v.frame() && ed.ancestors(id).includes(v.frame()!)));
   const keyed = createMemo(() => rigLayers({ node: ed.baseNode, children: ed.children }, frame()));
   const pickedTrack = (t: Track) => (t.kind === "bone" && t.id === picked()) || (t.kind === "layer" && layers().includes(keyed().get(t.id) ?? -1));
-  const keysHere = () => (v.animation()?.tracks ?? []).filter((t) => t.keys.some((k) => near(k.t, v.time())));
+  const keysHere = () => (v.animation()?.tracks ?? []).filter((t) => keyAt(t.keys, v.time()));
   const easeHere = () => {
     const list = keysHere().flatMap((t) => t.keys.filter((k) => near(k.t, v.time())).map((k) => k.ease));
     return list.length && list.every((e) => e === list[0]) ? list[0] : null;
   };
   const setEase = (ease: Ease) => v.saveAnimation("Change easing", (a) => ({
-    ...a, tracks: a.tracks.map((t) => ({ ...t, keys: t.keys.map((k) => (near(k.t, v.time()) ? { ...k, ease } : k)) })),
+    ...a, tracks: a.tracks.map((t) => ({ ...t, keys: withEaseAt(t.keys, v.time(), ease) })),
   }));
   const editAnimation = (label: string, part: Partial<RigAnimation>) => v.saveAnimation(label, (a) => ({ ...a, ...part }));
 
@@ -66,34 +64,13 @@ export default function Timeline(props: { editor: Editor; view: RigView; exportM
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
   };
-  // Dragging a key moves it in time; a click goes to it.
-  const dragKey = (e: PointerEvent, track: number, from: number) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
+  const seek = (time: number) => {
     v.setPlaying(false);
-    v.setTime(from);
-    let to = from;
-    const move = (m: PointerEvent) => {
-      to = snap(timeAt(m.clientX));
-      el.style.left = `${(to / (v.animation()?.length ?? 1)) * 100}%`;
-    };
-    const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      if (near(to, from) || !can()) return void (el.style.left = `${(from / (v.animation()?.length ?? 1)) * 100}%`);
-      v.saveAnimation("Move key", (a) => ({
-        ...a, tracks: a.tracks.map((t, i) => (i !== track ? t : {
-          ...t, keys: [...t.keys.filter((k) => !near(k.t, to)).map((k) => (near(k.t, from) ? { ...k, t: to } : k))].sort((x, y) => x.t - y.t),
-        })),
-      }));
-      v.setTime(to);
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    v.setTime(time);
+  };
+  const moveKey = (track: number, from: number, to: number) => {
+    v.saveAnimation("Move key", (a) => ({ ...a, tracks: a.tracks.map((t, i) => (i === track ? { ...t, keys: movedKey(t.keys, from, to) } : t)) }));
+    v.setTime(to);
   };
 
   const shownLook = (id: number) => ed.node(id)?.props;
@@ -209,14 +186,8 @@ export default function Timeline(props: { editor: Editor; view: RigView; exportM
               <div class="design-timeline-row" classList={{ picked: pickedTrack(track) }}>
                 <span class="design-timeline-label" title={trackLabel(track)}>{trackLabel(track)}</span>
                 <div class="design-timeline-lane" onPointerDown={scrub}>
-                  <For each={track.keys}>
-                    {(k) => (
-                      <span class="design-timeline-key" classList={{ here: near(k.t, v.time()), step: k.ease === "step" }}
-                        title={`${seconds(k.t)}: ${Math.round(k.v * 100) / 100}`}
-                        style={{ left: `${(k.t / (v.animation()?.length ?? 1)) * 100}%` }}
-                        onPointerDown={(e) => dragKey(e, i(), k.t)} />
-                    )}
-                  </For>
+                  <KeyMarks keys={track.keys} length={v.animation()?.length ?? 1} time={v.time()} canEdit={can()} timeAt={(x) => snap(timeAt(x))}
+                    title={(k) => `${seconds(k.t)}: ${Math.round(Number(k.v) * 100) / 100}`} onSeek={seek} onMove={(from, to) => moveKey(i(), from, to)} />
                   <span class="design-timeline-head" style={{ left: `${(v.time() / (v.animation()?.length ?? 1)) * 100}%` }} />
                 </div>
               </div>
@@ -247,7 +218,7 @@ export default function Timeline(props: { editor: Editor; view: RigView; exportM
                       <input type="range" aria-label={p.name} min={p.min} max={p.max} step={(p.max - p.min) / 100} value={value()}
                         onInput={(e) => v.setParams({ ...v.params(), [p.id]: Number(e.currentTarget.value) })} />
                       <For each={p.keys}>
-                        {(k) => <span class="design-timeline-key" title={`Key at ${k.at}`} style={{ left: `${((k.at - p.min) / (p.max - p.min)) * 100}%` }} />}
+                        {(k) => <span class="media-key" title={`Key at ${k.at}`} style={{ left: `${((k.at - p.min) / (p.max - p.min)) * 100}%` }} />}
                       </For>
                     </div>
                     <NumberField label="=" title="Slider value" min={p.min} max={p.max} step={(p.max - p.min) / 20} value={value()}

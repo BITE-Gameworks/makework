@@ -6,9 +6,9 @@ import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../
 import type { ClientPlugin } from "../../../../src/plugins/types";
 import manifest from "../../../../src/plugins/builtin/paint/manifest.json";
 import {
-  addFolder, addLayer, addPalette, addProject, addStroke, bakeLayer, listFiles, moveFile, removeFile, removeLayers, resizeFile, restoreFile, setImage, setLayer, tables,
+  addFolder, addLayer, addPalette, addProject, addStroke, bakeLayer, listFiles, moveFile, removeFile, removeLayers, resizeFile, restoreFile, setImage, setLayer, setMask, tables,
 } from "../../../../src/plugins/builtin/paint/data";
-import { loadProject } from "../../../../src/plugins/builtin/paint/model";
+import { loadProject, toFile } from "../../../../src/plugins/builtin/paint/model";
 
 // The tables as every member's app serves them: from the workspace's registration of the plugin, without its code.
 function setup() {
@@ -95,5 +95,16 @@ describe("paint data", () => {
     const api = setup();
     const { id } = await addPalette(api, 1, "Mine", ["#112233", "red", "#AABBCC"]);
     expect(JSON.parse(String((await api.read(tables.palettes, { id }))[0].colors))).toEqual(["#112233", "#aabbcc"]);
+  });
+
+  it("keeps the mask with the picture", async () => {
+    const api = setup();
+    const { id } = await addProject(api, 1, project("Masked"));
+    const mask = async () => toFile((await listFiles(api, 1)).find((f) => f.id === id)!).mask;
+    expect(await mask()).toBe("");
+    await setMask(api, id, `mwc:${"a".repeat(64)}`);
+    expect(await mask()).toBe(`mwc:${"a".repeat(64)}`);
+    await setMask(api, id, "");
+    expect(await mask()).toBe("");
   });
 });

@@ -23,13 +23,14 @@ import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
 import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
-import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "./palettes";
+import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "../media/image/palettes";
 import type { LayerOps } from "./layerOps";
+import { kindOf, parseObject } from "./objects";
 import { maskOf, ownerOf } from "./layerTree";
 import { withKey } from "./keys";
 import { makeCanvas, type PaintDoc } from "./raster";
-import { VideoSection } from "./VideoPanel";
-import type { VideoStore } from "./videoSettings";
+import { AnimateSection } from "./AnimatePanel";
+import type { AnimateStore } from "./animateSettings";
 import { brushSlot, saveToolsSoon, setToolSettings, toolSettings, swapColors, useColor, type Tool } from "./tools";
 import { SymmetrySection, ToolSection, type ToolHooks } from "./ToolPanel";
 
@@ -57,7 +58,7 @@ export function PaintPanels(props: {
   generation: GenerationHooks;
   adjust: AdjustHooks;
   tool: ToolHooks;
-  video: VideoStore;
+  video: AnimateStore;
   // What is selected as a picture, null when nothing is.
   selectedArea(): HTMLCanvasElement | null;
   onError(message: string): void;
@@ -125,9 +126,9 @@ export function PaintPanels(props: {
           }}
         </Show>
       </div>
-      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "video"}>
-        <VideoSection ctx={props.ctx} doc={props.doc} layers={props.layers} version={props.version}
-          onActiveLayer={props.onActiveLayer} shown={tab() === "video"} video={props.video} fail={failGenerating} />
+      <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "animate"}>
+        <AnimateSection ctx={props.ctx} doc={props.doc} layers={props.layers} version={props.version}
+          onActiveLayer={props.onActiveLayer} shown={tab() === "animate"} video={props.video} fail={failGenerating} />
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "paint"}>
         <Show when={!masking()}><ToolSection hooks={props.tool} /></Show>
@@ -145,8 +146,8 @@ export function PaintPanels(props: {
 
 type PanelProps = Parameters<typeof PaintPanels>[0] & { fail(e: unknown): void };
 
-type PanelTab = "paint" | "image" | "effects" | "video";
-const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }, { id: "effects", label: "Effects" }, { id: "video", label: "Video" }];
+type PanelTab = "paint" | "image" | "effects" | "animate";
+const panelTabs: { id: PanelTab; label: string }[] = [{ id: "paint", label: "Paint" }, { id: "image", label: "Image" }, { id: "effects", label: "Effects" }, { id: "animate", label: "Animate" }];
 const tabKey = "paint.panelTab";
 const [tab, setTab] = createSignal<PanelTab>(panelTabs.find((t) => t.id === readJson<string>(tabKey, "paint"))?.id ?? "paint");
 const chooseTab = (id: PanelTab) => {
@@ -513,7 +514,7 @@ function LayersSection(props: PanelProps) {
                 )}
               </Show>
               <Show when={isObject(l)}>
-                <span class="paint-layer-clip" title="Editable: double-click its picture to change it"><Icon name={l.object.includes('"type":"text"') ? "design-text" : "design-rect"} size={12} /></span>
+                <span class="paint-layer-clip" title={`This is still ${kindOf(l.object)}: double-click its picture to change it`}><Icon name={{ text: "design-text", shape: "design-rect", picture: "image" }[parseObject(l.object)?.type ?? "shape"]} size={12} /></span>
               </Show>
               <Show when={renaming() === l.id} fallback={<span class="paint-layer-name">{l.name}</span>}>
                 <input class="design-field-input design-grow" value={l.name} aria-label="Layer name" ref={(el) => requestAnimationFrame(() => el.select())}
@@ -564,6 +565,13 @@ function LayersSection(props: PanelProps) {
           </Show>
         </div>
       </Show>
+      <Show when={props.tool.object.link}>{(link) => <>
+        <p class="paint-hint">{link().gone ? "The file it is from is gone. The last version is kept." : `From ${link().from}.`}</p>
+        <Show when={!link().gone}>
+          <Checkbox label="Follow new versions" checked={link().follows} disabled={!props.canEdit} onChange={link().setFollows} />
+          <button class="mw-button mw-box" onClick={() => link().show()}>Show in {link().from}</button>
+        </Show>
+      </>}</Show>
       <Show when={active()?.kind === "mask"}><p class="paint-hint">Painting on the mask: the brush shows the layer, the eraser hides it.</p></Show>
       <Show when={owner()}>
         {(l) => (

@@ -64,6 +64,7 @@ export const lucide = {
   "channel-code": Code,
   "channel-paint": Paintbrush,
   "channel-sound": Volume2,
+  "channel-video": Clapperboard,
   "channel-bookmarks": Bookmark,
   "paint-brush": Brush,
   "paint-eraser": Eraser,

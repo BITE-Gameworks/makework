@@ -48,7 +48,8 @@ Before a new version is deployed (the version bump on `main`, `update_live_versi
 last version tag (`git log <tag>..`) and check that every new or changed feature is:
 
 1. in the changelog (`homepage/changelog/` in the hosting repository);
-2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/`;
+2. in the docs: `docs/` here, and the docs site in the hosting repository's `homepage/` (always its
+   `public/docs/latest/`, never a numbered folder: see `homepage/CLAUDE.md`);
 3. shown in the Explore MakeWork workspace where it can be: an example in its channels (`app/src/presets/explore/`,
    rebuilt with `node scripts/make-explore-preset.mjs`).
 
@@ -108,8 +109,37 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
 - **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
   sought.
+- **Generating pictures and videos:** `builtin/generate/` (`PromptTools`, `PromptForge`, `LoraList`, `FileButton`,
+  `sampling`), used by any channel that offers it.
+- **Timelines, sound and effect chains:** `builtin/media/`: `createTimeline` (zoom, snapping, selection, dragging, splitting,
+  closing gaps), `createPlayback`, `createClipAudio`, drawn by `TimelineBar`, `TimelineTracks`, `TrackHead`, `RegionBox` and
+  `Waveform`; `Slider` in panels; `regions.ts` for the edits themselves, `audioEngine` for mixing and
+  rendering, `MixPanels` for the sound settings of regions, tracks and the master, `timelineKeys` for shortcuts and undo,
+  `timelineLinks` for links to a time, `library` for the list of clips, `createRows` for a channel's rows, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
+  and what its regions show.
+- **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its
+  settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). Values
+  that change over time are keys (`media/keyframes`), shown on a lane by `KeyMarks`.
+- **Files from other channels:** a channel type offers its files with a `FileSource` (`ClientPlugin.sources`), views read
+  them through `ChannelContext.sources`, and `media/sources` (`createSources`, `followSources`) with `SourceTree` does the
+  connecting, listing, linking and following of new versions. No plugin names another one here.
+- **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
+  MP4 or WebM), both on Mediabunny. `canvas/blends` has the blend modes. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
+- **Models on this device:** `core/ai/deviceFiles` downloads and keeps their files; `ctx.ai.speech` writes down speech,
+  `speechCaptions` (`media/video/captions`) makes subtitles of it.
+- **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.
+  An effect says what it does on the graphics card (`gpuWork`), so effects in a row run without the picture coming back
+  between them (`gpu.ts`); it also works on the CPU (`apply`). A shader never writes to `result` by index: WebGL refuses it.
+- **Channel names:** a craft or medium is singular (Image, Write), a collection is plural (Files, Diagrams); decision 0100.
+  Ids keep their old words (`paint`, `sound`, `docs`, `diagram`).
 - **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see
   `paint/package.ts`).
+
+## Desktop first
+
+The desktop app is where the work happens. The browser and mobile versions are for chatting, calling, viewing things
+and jotting down tasks on the go. Don't hold a feature back or build a second version of it to make it work there:
+where something needs the desktop app, show a short notice that says so (`ui/Notice`) and keep viewing working if it is cheap.
 
 ## Code style
 

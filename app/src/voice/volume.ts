@@ -2,8 +2,8 @@
 // 0 to 3 (300%). Kept on this device; a member's user id is the same in every workspace, so their volume follows them.
 import { createSignal } from "solid-js";
 import { readJson, writeJson } from "../core/storage";
+import { maxVolume } from "../ui/volumeScale";
 
-export const maxVolume = 3;
 const key = "mw.voice.volumes";
 const streamKey = "mw.voice.streamVolumes";
 const micKey = "mw.voice.micVolume";

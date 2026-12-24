@@ -1,0 +1,39 @@
+{
+  "name": "d8ea644",
+  "tag": null,
+  "version": "1.1.7+d8ea644",
+  "date": "2026-12-24T03:52:24.079Z",
+  "commit": "d8ea644",
+  "commitDate": "2026-12-24T04:50:27+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-44-generic",
+    "cpu": "AMD Ryzen 5 5600 6-Core Processor",
+    "cores": 12,
+    "memoryGB": 31,
+    "gpu": "NVIDIA GeForce RTX 3070 Ti\nNVIDIA GeForce RTX 3090",
+    "session": "wayland",
+    "window": {
+      "width": 2648,
+      "height": 1448,
+      "scale": 1.4500000476837158
+    }
+  },
+  "metrics": {
+    "startupMs": 1160,
+    "ramStartMB": 493,
+    "channelSwitchMs": 96,
+    "heapMB": 21.6,
+    "heapGrowthKBPerRound": 443,
+    "detachedViews": 0,
+    "ramWorkspaceMB": 751,
+    "mainMB": 158,
+    "rendererMB": 302,
+    "gpuProcessMB": 222,
+    "vramMB": 454,
+    "cpuVisiblePct": 3.1,
+    "cpuHiddenPct": 0.4,
+    "ramHiddenMB": 690
+  },
+  "warnings": []
+}

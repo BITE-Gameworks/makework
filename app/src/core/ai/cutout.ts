@@ -5,12 +5,9 @@ import { readJson, writeJson } from "../storage";
 import { ShownError } from "../../api/client";
 import { cutoutFiles, cutoutModels, cutoutSide, type CutoutVariant } from "../cutout";
 import { ortWasm } from "../segment";
-import { fetchChecked } from "./segment";
+import { downloadFiles, graphicsAdapter, modelCaches, readFile } from "./deviceFiles";
 import type { CutoutWorkerReply, CutoutWorkerRequest } from "./cutout.worker";
 
-const cacheName = "mw-cutout";
-// Segment Anything's copy of the same WebGPU runtime, used rather than downloading it twice.
-const segmentCache = "mw-segment-anything";
 const storageKey = "ai.cutoutLocal";
 
 const [local, setLocal] = createSignal<CutoutVariant | null>(readJson<CutoutVariant | null>(storageKey, null));
@@ -18,32 +15,18 @@ export const localCutout = local;
 
 // What this device would download, or null without WebGPU: the 16-bit model when the card computes in 16 bits.
 export async function cutoutPlan(): Promise<{ variant: CutoutVariant; size: number } | null> {
-  type Adapter = { features: { has(name: string): boolean } };
-  const adapter = await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<Adapter | null> } }).gpu?.requestAdapter().catch(() => null);
+  const adapter = await graphicsAdapter();
   if (!adapter) return null;
   const variant: CutoutVariant = adapter.features.has("shader-f16") ? "fp16" : "fp32";
   const size = cutoutFiles(variant).reduce((sum, f) => sum + f.size, 0);
   return { variant, size };
 }
 
-async function cached(url: string): Promise<Response | undefined> {
-  return (await (await caches.open(cacheName)).match(url)) ?? (await (await caches.open(segmentCache)).match(url));
-}
-
 // Downloads the runtime and model; `onProgress` gets 0..1.
 export async function downloadCutout(onProgress: (share: number) => void, signal: AbortSignal): Promise<void> {
   const plan = await cutoutPlan();
   if (!plan) throw new ShownError("Removing backgrounds automatically needs a graphics card this app can use (WebGPU).");
-  const cache = await caches.open(cacheName);
-  let done = 0;
-  for (const f of cutoutFiles(plan.variant)) {
-    if (await cached(f.url)) {
-      done += f.size;
-      continue;
-    }
-    const bytes = await fetchChecked(f, (n) => onProgress((done += n) / plan.size), signal);
-    await cache.put(f.url, new Response(bytes));
-  }
+  await downloadFiles(modelCaches.cutout, cutoutFiles(plan.variant), onProgress, signal);
   writeJson(storageKey, plan.variant);
   setLocal(plan.variant);
 }
@@ -54,7 +37,7 @@ export async function removeCutout(): Promise<void> {
   loading = null;
   writeJson(storageKey, null);
   setLocal(null);
-  await caches.delete(cacheName);
+  await caches.delete(modelCaches.cutout);
 }
 
 let worker: Worker | null = null;
@@ -72,13 +55,9 @@ function ask(w: Worker, request: CutoutWorkerRequest, transfer: Transferable[] =
 
 function loadWorker(variant: CutoutVariant): Promise<Worker> {
   loading ??= (async () => {
-    const read = async (url: string) => {
-      const hit = await cached(url);
-      if (!hit) throw new ShownError("The cut-out model's files are missing: download it again in Settings > AI.");
-      return new Uint8Array(await hit.arrayBuffer());
-    };
-    const wasm = (await read(ortWasm.webgpu.url)).buffer;
-    const model = await read(cutoutModels[variant].url);
+    const missing = "The cut-out model's files are missing: download it again in Settings > AI.";
+    const wasm = (await readFile(ortWasm.webgpu, missing)).buffer;
+    const model = await readFile(cutoutModels[variant], missing);
     const w = new Worker(new URL("./cutout.worker.ts", import.meta.url), { type: "module" });
     w.onmessage = (event: MessageEvent<CutoutWorkerReply>) => {
       waiting.get(event.data.id)?.(event.data);

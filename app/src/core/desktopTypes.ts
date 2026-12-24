@@ -568,7 +568,7 @@ export interface BackgroundSettings {
 
 export type DisplayServerChoice = "auto" | "wayland" | "x11";
 
-export type AiGraphicsChoice = "auto" | "normal" | "none";
+export type AiGraphicsChoice = "normal" | "none";
 
 // "auto": the integrated GPU on a computer with a battery (a laptop), else the system's choice.
 export type GpuChoice = "auto" | "integrated" | "discrete";

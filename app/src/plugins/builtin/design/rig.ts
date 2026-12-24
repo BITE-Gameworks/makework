@@ -1,6 +1,7 @@
 // 2D rigs: a frame holds a tree of bones (`props.rig`) and layers inside it follow one bone each (`props.bone`), as
 // cut-out parts. A layer's saved box is where it is now: moving a bone moves the layers on it by as much as the bone
 // moved, so nothing else has to be stored to draw a pose.
+import type { Key } from "../media/keyframes";
 import { apply, boxAt, compose, normalizeAngle, rotate, type Box, type DesignNode, type Point, type Rigid } from "./model";
 
 export interface Bone {
@@ -22,19 +23,13 @@ export interface Rig {
 }
 
 // Animations: keys of bone values and layer looks over time (pose.ts plays them).
-export type Ease = "linear" | "smooth" | "step";
 export type BoneField = "x" | "y" | "rotation";
 // `state`: which of a state group's layers shows, counted from 0 at the bottom.
 export type LayerField = "opacity" | "visible" | "state";
-export interface TimeKey {
-  t: number;        // seconds
-  v: number;        // the value; visible is 1 or 0
-  ease: Ease;       // how the value goes on to the next key
-}
 export type Track =
-  | { kind: "bone"; id: string; field: BoneField; keys: TimeKey[] }
-  | { kind: "layer"; id: string; field: LayerField; keys: TimeKey[] }   // the layer's rigKey (pose.ts rigLayers)
-  | { kind: "param"; id: string; keys: TimeKey[] };
+  | { kind: "bone"; id: string; field: BoneField; keys: Key[] }
+  | { kind: "layer"; id: string; field: LayerField; keys: Key[] }   // the layer's rigKey (pose.ts rigLayers)
+  | { kind: "param"; id: string; keys: Key[] };
 
 export interface RigAnimation {
   id: string;
@@ -76,7 +71,7 @@ export function readRig(value: unknown): Rig | null {
     id: a.id, name: String(a.name ?? a.id), length: Math.max(0.05, Number(a.length) || 1), fps: Math.min(60, Math.max(1, Number(a.fps) || 12)),
     loop: a.loop !== false,
     tracks: list<Track>(a.tracks).filter((t) => t && (t.kind === "bone" || t.kind === "layer" || t.kind === "param"))
-      .map((t) => ({ ...t, ...(t.kind === "layer" ? { id: String(t.id) } : {}), keys: list<TimeKey>(t.keys).map((k) => ({ t: Number(k.t) || 0, v: Number(k.v) || 0, ease: k.ease ?? "smooth" })).sort((x, y) => x.t - y.t) })),
+      .map((t) => ({ ...t, ...(t.kind === "layer" ? { id: String(t.id) } : {}), keys: list<Key>(t.keys).map((k) => ({ t: Number(k.t) || 0, v: Number(k.v) || 0, ease: k.ease ?? "smooth" })).sort((x, y) => x.t - y.t) })),
   }));
   const params = list<RigParam>(raw.params).filter((p) => p && typeof p.id === "string").map((p): RigParam => {
     const min = Number(p.min) || 0;

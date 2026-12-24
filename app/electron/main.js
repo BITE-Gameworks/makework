@@ -24,7 +24,7 @@ import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, noteHostsAi, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -144,7 +144,7 @@ if (needsXWayland()) {
   else restartNow(app, [...process.argv.slice(1), "--ozone-platform=x11"]);
 }
 
-const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts"]);
+const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts", "fileSystem"]);
 
 // Sandboxed server UI (iframes) gets nothing; the app's own window gets what voice and chat need.
 function allowed(permission, url, isMainFrame) {
@@ -1695,10 +1695,7 @@ app.on("will-quit", () => {
   void workspaceNode.stop();
   void searchHost.stop();
 });
-ipcMain.handle("ai-node:host", (_event, on) => {
-  noteHostsAi(!!on);
-  return on ? aiNodeHost.start() : aiNodeHost.stop();
-});
+ipcMain.handle("ai-node:host", (_event, on) => (on ? aiNodeHost.start() : aiNodeHost.stop()));
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
 // Whether its web search may run containers outside the Flatpak's sandbox. Without one there is nothing to allow.
 ipcMain.handle("ai-node:allow-outside", async (event, allowed) => {

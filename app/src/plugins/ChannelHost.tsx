@@ -31,6 +31,8 @@ import { channelAi } from "../core/ai/channel";
 import { channelSearch } from "../core/webSearch";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
+import { convert } from "./convert";
+import { channelSources } from "./sources";
 import { webPages } from "./webPages";
 import { livePages } from "./livePages";
 import { share } from "../core/share";
@@ -211,6 +213,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
     webPages, showPage,
+    convert,
+    sources: channelSources(props.workspaceId, props.channel.id),
     share: (item) => share(props.workspaceId, item),
     reactions: (element, options) => {
       const [shown, setShown] = createSignal<ReactionSummary[]>([]);

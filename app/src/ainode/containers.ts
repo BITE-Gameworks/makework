@@ -1,7 +1,7 @@
 // What the AI Node runs in Docker (docs/ai.md, Docker): llama.cpp's and stable-diffusion.cpp's own images, in the
 // build for this computer's cards, and the cards and folders each container is given.
 import { createHash } from "node:crypto";
-import { cardsFor, cudaVersion, pickBackend, type Backend, type Gpu, type Hardware } from "./hardware";
+import { cudaVersion, pickBackend, type Backend, type Gpu, type Hardware, reachedBy } from "./hardware";
 import type { ContainerPlan } from "./docker";
 
 export const llamaRepo = "ghcr.io/ggml-org/llama.cpp";
@@ -53,7 +53,7 @@ export async function registryTags(prefix: string): Promise<string[]> {
 // stable-diffusion.cpp's images follow its main branch (no numbered builds): CUDA needs a driver for CUDA 12.6,
 // and it makes no ROCm image, so other cards (and a computer without one) take Vulkan.
 export function sdImage(hardware: Hardware): { backend: Backend; image: string } {
-  const cards = cardsFor(hardware, "vulkan");
+  const cards = reachedBy(hardware, "vulkan");
   const nvidiaOnly = cards.length > 0 && cards.every((g) => g.vendor === "nvidia");
   return nvidiaOnly && cudaVersion(hardware.cuda) >= 12.06 ? { backend: "cuda", image: `${sdRepo}:master-cuda` } : { backend: "vulkan", image: `${sdRepo}:master-vulkan` };
 }

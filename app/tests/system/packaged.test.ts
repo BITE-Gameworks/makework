@@ -11,6 +11,8 @@ import tasks from "../../src/plugins/builtin/tasks/manifest.json";
 
 const manifests = { docs, design, diagram, sheets, tasks } as Record<string, unknown>;
 
+const addedTables: Record<string, string[]> = { tasks: ["tasks_connections"], design: ["design_renders"] };
+
 describe("packaged built-ins", () => {
   for (const [name, manifest] of Object.entries(manifests))
     it(`registers ${name} as its built-in tables`, () => {
@@ -19,6 +21,6 @@ describe("packaged built-ins", () => {
       expect(packagedRegistrationProblem(name, declared)).toBeNull();
       // Tables and columns added after log version 13, which workspaces get from the registration.
       const added = packagedTables(declared)?.filter((t) => !packagedBuiltIn(name)!.tables.some((own) => own.name === t.name)).map((t) => t.name);
-      expect(added ?? null).toEqual(name === "tasks" ? ["tasks_connections"] : null);
+      expect(added ?? null).toEqual(addedTables[name] ?? null);
     });
 });

@@ -50,7 +50,7 @@ async function setUp({ version = "156.0.1.2" as string | null, exits = null as n
     const browser = exits === null ? FakeChromium.at(join(plan.mounts[0][0], "devtools.sock")) : null;
     if (browser) state.browsers.push(browser);
     return {
-      host: "", port: 0, onOutput: () => {},
+      host: "", port: 0, pid: null, onOutput: () => {},
       onExit: (listener) => void (exits !== null && listener(exits)),
       stop: async () => {
         browser?.end();

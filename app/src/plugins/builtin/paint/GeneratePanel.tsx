@@ -1,6 +1,5 @@
 // Image generation in a paint project (docs/ai.md), while that kind of AI is on: a new picture, or a change to the
 // picture inside the mask or selection. Each result can go in as a new layer above the one in use.
-import SearchField from "../../../ui/SearchField";
 import { For, Show, createEffect, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import { readJson, writeJson } from "../../../core/storage";
@@ -14,12 +13,16 @@ import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { resample, resamplers } from "./resample";
-import { generatingKey, loadImage, maskBounds, maskUrl, placedResult, progressText, regionUrl, shareKey, sharedStep, workRegion } from "./generate";
+import { generatingKey, maskBounds, maskUrl, placedResult, regionUrl, shareKey, sharedStep, workRegion } from "./generate";
+import { loadImage } from "../canvas/loadImage";
+import { ownSampling, progressOfJobs, progressText, stageText } from "../generate/sampling";
 import { makeCanvas, type PaintDoc, type Region } from "./raster";
 import { promptStyleOf } from "../../../core/promptStyles";
-import { earlierPrompts } from "./promptHistory";
+import { earlierPrompts } from "../generate/promptHistory";
 import { clearBackdrop, transparentPlan } from "./transparent";
-import { PromptButtons, PromptStyleHint, type PromptTarget } from "./PromptTools";
+import LoraList from "../generate/LoraList";
+import { SourceButtons, sourceLayer } from "./PictureSource";
+import { PromptButtons, PromptStyleHint, type PromptTarget } from "../generate/PromptTools";
 import PhotoSearch, { PhotoOption, photoName } from "../../../ui/PhotoSearch";
 import { photoBox, type PhotoFit } from "../../../ui/photoFit";
 import type { FoundPicture } from "../../../core/userServer";
@@ -58,6 +61,8 @@ interface GenerateSettings {
   model: string;
   loras: { model: string; weight: number }[];
   mode: Mode;
+  // What Change starts from, while no file is picked.
+  from: "picture" | "layer";
   strength: number;
   // 0: the model's own.
   steps: number;
@@ -73,7 +78,7 @@ interface GenerateSettings {
 }
 
 const storageKey = "paint.generate";
-const defaults: GenerateSettings = { prompt: "", negative: "", model: "", loras: [], mode: "new", strength: 0.6, steps: 0, cfg: 0, seed: null, count: 1, batch: false, transparent: false, upscaler: "", upscale: 2 };
+const defaults: GenerateSettings = { prompt: "", negative: "", model: "", loras: [], mode: "new", from: "picture", strength: 0.6, steps: 0, cfg: 0, seed: null, count: 1, batch: false, transparent: false, upscaler: "", upscale: 2 };
 const [settings, setSettings] = createStore<GenerateSettings>({ ...defaults, ...readJson<Partial<GenerateSettings>>(storageKey, {}) });
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const saveSoon = () => {
@@ -125,16 +130,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
     fail: (e) => props.fail(e),
   };
   const loraInfo = (id: string) => (models() ?? []).find((m) => m.id === id && m.kind === "lora");
-  // The LoRAs to add, those of the model's family first, found by name, base model or trigger words.
-  const [loraQuery, setLoraQuery] = createSignal("");
-  const loraChoices = () => {
-    const words = loraQuery().toLowerCase().split(/\s+/).filter(Boolean);
-    return (models() ?? [])
-      .filter((m) => m.kind === "lora" && !settings.loras.some((l) => l.model === m.id))
-      .filter((m) => words.every((w) => [m.id, m.baseModel, ...m.trainedWords].some((t) => t.toLowerCase().includes(w))))
-      .toSorted((a, b) => Number(b.family === family()) - Number(a.family === family()) || a.id.localeCompare(b.id));
-  };
-  const loraCount = () => (models() ?? []).filter((m) => m.kind === "lora").length;
+  const own = () => ownSampling(chosen(), settings.loras.map((l) => loraInfo(l.model)));
   // The newest result, made small, becomes the LoRA's picture.
   const [picturing, setPicturing] = createSignal<string | null>(null);
   const pictureFromResult = async (model: string) => {
@@ -157,6 +153,22 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
 
   const addWords = (words: string) => set("prompt", settings.prompt.trim() ? `${settings.prompt.trim()}, ${words}` : words);
 
+  // A file to change instead, kept while the panel is open.
+  const [file, setFile] = createSignal<{ pixels: HTMLCanvasElement; name: string } | null>(null);
+  const sourceName = () => file()?.name ?? (settings.from === "layer" ? props.generation.layer()?.name ?? "no painted, unlocked layer" : "the picture");
+  // The pixels to change, as large as the picture, and where a file's lie in it.
+  const sourcePixels = (): { pixels: HTMLCanvasElement; box: Region | null } => {
+    const picked = file();
+    if (!picked) return { pixels: settings.from === "layer" ? sourceLayer(props.generation).pixels : props.generation.picture(), box: null };
+    const { w, h } = props.doc;
+    const at = photoBox("contain", w, h, picked.pixels.width, picked.pixels.height);
+    const pixels = makeCanvas(w, h);
+    const c = pixels.getContext("2d")!;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(picked.pixels, at.x, at.y, at.w, at.h);
+    return { pixels, box: at };
+  };
+
   const generate = async () => {
     const current = running();
     if (current) return current.abort();
@@ -168,7 +180,13 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
     const bounds = mask ? maskBounds(mask) : null;
     if (mask && !bounds) return props.fail(new Error("The mask is empty."));
     const changing = settings.mode === "change";
-    const region = bounds ? (changing ? workRegion(bounds, doc.w, doc.h) : bounds) : { x: 0, y: 0, w: doc.w, h: doc.h };
+    let source: ReturnType<typeof sourcePixels> | null = null;
+    try {
+      if (changing) source = sourcePixels();
+    } catch (e) {
+      return props.fail(e);
+    }
+    const region = bounds ? (changing ? workRegion(bounds, doc.w, doc.h) : bounds) : source?.box ?? { x: 0, y: 0, w: doc.w, h: doc.h };
     const size = generationSize(region.w, region.h, familySide(family()));
     const stop = new AbortController();
     setRunning(stop);
@@ -179,11 +197,12 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         negativePrompt: settings.negative.trim() || undefined,
         width: size.width,
         height: size.height,
-        steps: settings.steps || undefined,
-        cfgScale: settings.cfg || undefined,
+        steps: settings.steps || (own().fromLora ? own().steps : undefined),
+        cfgScale: settings.cfg || (own().fromLora ? own().cfg : undefined),
         loras: settings.loras.filter((l) => loraInfo(l.model)?.family === family()),
-        ...(changing ? {
-          image: regionUrl(props.generation.picture(), region, size),
+        ...(source ? {
+          // Clear parts of a layer or file are white to the model.
+          image: regionUrl(source.pixels, region, size, file() || settings.from === "layer" ? "#ffffff" : undefined),
           mask: mask ? maskUrl(mask, region, size) : undefined,
           strength: settings.strength,
         } : {}),
@@ -205,7 +224,8 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
       const jobs = settings.batch ? 1 : settings.count;
       for (let i = 0; i < jobs && !stop.signal.aborted; i++) {
         const seed = settings.seed === null ? undefined : settings.seed + i;
-        await add(await ai().image({ model: model.id }, { ...request, count: settings.batch ? settings.count : 1, seed }, stop.signal, setProgress), i === 0);
+        await add(await ai().image({ model: model.id }, { ...request, count: settings.batch ? settings.count : 1, seed }, stop.signal,
+          (p) => setProgress(progressOfJobs(p, i, jobs))), i === 0);
       }
     } catch (e) {
       if (!stop.signal.aborted) props.fail(e);
@@ -247,71 +267,39 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
               set("model", id);
               set("steps", 0);
               set("cfg", 0);
+              if (checkpoints().find((m) => m.id === id)?.edit) set("mode", "change");
             }} />
           <PromptStyleHint target={promptTarget} />
         </Show>
-        <For each={settings.loras}>
-          {(lora, i) => {
-            const info = () => loraInfo(lora.model);
-            return (
-              <div class="paint-generate-lora mw-box" classList={{ incompatible: info()?.family !== family() }}>
-                <LoraPicture picture={info()?.picture} />
-                <span class="paint-generate-lora-name" title={info() ? info()!.baseModel : "Not offered now"}>{lora.model}</span>
-                <Show when={results().length && info()}>
-                  <button class="icon-button" title="Use the newest result as its picture" aria-label="Use the newest result as its picture"
-                    disabled={picturing() === lora.model} onClick={() => void pictureFromResult(lora.model)}>
-                    <Show when={picturing() === lora.model} fallback={<Icon name="image" size={14} />}><span class="mw-spinner" /></Show>
-                  </button>
-                </Show>
-                <NumberField label="Weight" title="How strongly the LoRA shows" value={lora.weight} min={-2} max={2} decimals={2} step={0.05}
-                  onCommit={(v) => set("loras", settings.loras.map((l, j) => (j === i() ? { ...l, weight: v } : l)))} />
-                <button class="icon-button" title="Take the LoRA away" aria-label="Take the LoRA away"
-                  onClick={() => set("loras", settings.loras.filter((_, j) => j !== i()))}><Icon name="close" size={14} /></button>
-                <Show when={info()?.trainedWords.length}>
-                  <div class="paint-generate-words">
-                    <For each={info()!.trainedWords}>
-                      {(word) => <button class="paint-generate-word mw-box" title="Add to the prompt" onClick={() => addWords(word)}>{word}</button>}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            );
-          }}
-        </For>
-        <Show when={loraCount()}>
-          <details class="paint-lora-browser">
-            <summary>Add a LoRA ({loraCount()})</summary>
-            <SearchField placeholder="Search LoRAs" label="Search LoRAs" value={loraQuery()} onInput={setLoraQuery} />
-            <div class="paint-lora-grid">
-              <For each={loraChoices()} fallback={<p class="paint-hint">No LoRA matches.</p>}>
-                {(m) => (
-                  <button class="paint-lora-card mw-box" disabled={m.family !== family()}
-                    title={m.family === family() ? `Add ${m.id} (${m.baseModel})` : `${m.id} is for ${m.baseModel}, not this model`}
-                    onClick={() => set("loras", [...settings.loras, { model: m.id, weight: 1 }])}>
-                    <LoraPicture picture={m.picture} />
-                    <span class="paint-lora-card-name">{m.id}</span>
-                    <span class="paint-lora-card-base">{[m.baseModel, ...(m.sources ?? [])].join(" · ")}</span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </details>
-        </Show>
+        <LoraList used={settings.loras} onUsed={(loras) => set("loras", loras)} models={models() ?? []} model={chosen()} onWord={addWords}
+          onPicture={results().length ? (id) => void pictureFromResult(id) : undefined} picturing={picturing()} />
         <Select label="What to make" value={settings.mode} options={modes} onChange={(mode) => set("mode", mode)} />
         <Show when={settings.mode === "change"}>
+          <div class="paint-generate-lora mw-box">
+            <span class="paint-generate-lora-name" title={sourceName()}>From: {sourceName()}</span>
+            <SourceButtons value={file() ? "file" : settings.from} fail={props.fail} onFile={(pixels, name) => setFile({ pixels, name })}
+              onPick={(kind) => {
+                setFile(null);
+                set("from", kind);
+              }} />
+          </div>
+        </Show>
+        <Show when={settings.mode === "change" && !chosen()?.edit}>
           <NumberField label="Strength" title="How much the picture may change (%)" value={settings.strength} min={0.05} max={1} scale={100} decimals={0}
             onCommit={(v) => set("strength", v)} />
         </Show>
         <p class="paint-hint">
-          {settings.mode === "change"
-            ? "Changes the picture inside the mask, or the selection, or all of it."
+          {chosen()?.edit && settings.mode === "new" ? "This model is made to change pictures, but a new picture starts without yours. Pick Change the picture to use it."
+            : chosen()?.edit ? "Follows the prompt as an instruction (\"make it night\"), inside the mask, or the selection, or all of it."
+            : settings.mode === "change"
+            ? "Changes it inside the mask, or the selection, or all of it."
             : "Makes a picture for the mask, or the selection, or the whole canvas."}
         </p>
         <div class="paint-generate-numbers">
-          <NumberField label="Steps" title="Sampling steps (empty: the model's own)" value={settings.steps || (chosen()?.steps ?? null)} min={1} max={150}
+          <NumberField label="Steps" title="Sampling steps (empty: the model's own)" value={settings.steps || (own().steps ?? null)} min={1} max={150}
             decimals={0} placeholder="Model's" onCommit={(v) => set("steps", v)} onClear={() => set("steps", 0)}
             button={{ label: "The model's steps", icon: "undo", disabled: !settings.steps, onClick: () => set("steps", 0) }} />
-          <NumberField label="CFG" title="How closely it follows the prompt (empty: the model's own)" value={settings.cfg || (chosen()?.cfg ?? null)} min={1}
+          <NumberField label="CFG" title="How closely it follows the prompt (empty: the model's own)" value={settings.cfg || (own().cfg ?? null)} min={1}
             max={30} decimals={1} step={0.5} placeholder="Model's" onCommit={(v) => set("cfg", v)} onClear={() => set("cfg", 0)}
             button={{ label: "The model's CFG", icon: "undo", disabled: !settings.cfg, onClick: () => set("cfg", 0) }} />
           <NumberField label="Seed" title="The same seed and settings make the same picture (empty: a new one each time)" value={settings.seed} min={0}
@@ -322,6 +310,11 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
               ? { label: "Made together, faster when the graphics card has room for them all: click to make them one after another", icon: "view-grid", pressed: true, onClick: () => set("batch", false) }
               : { label: "Made one after another: click to make them together, faster when the graphics card has room for them all", icon: "view-list", onClick: () => set("batch", true) }} />
         </div>
+        <Show when={own().fromLora}>
+          <p class="paint-hint">
+            {settings.steps || settings.cfg ? `A LoRA in use is made for ${own().steps} steps and CFG ${own().cfg}; you set your own.` : "Steps and CFG are lowered for the LoRA that speeds the model up."}
+          </p>
+        </Show>
         <Show when={settings.mode === "new"}>
           <Checkbox label="Clear background" checked={settings.transparent} onChange={(on) => set("transparent", on)} />
         </Show>
@@ -331,7 +324,10 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
           {running() ? `Stop${progressText(progress())}` : settings.mode === "change" ? "Change" : "Generate"}
         </button>
         <Show when={running() && progress()}>
-          {(p) => <ProgressBar value={p().share ?? 0} label={`Generating: ${p().stage}`} />}
+          {(p) => <>
+            <ProgressBar value={p().share ?? 0} label={`Generating: ${stageText(p())}`} />
+            <p class="paint-hint">{stageText(p())}</p>
+          </>}
         </Show>
         <Show when={results().length}>
           <div class="paint-generate-results">
@@ -412,14 +408,6 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
         </button>
       </div>
     </Section>
-  );
-}
-
-function LoraPicture(props: { picture?: string }) {
-  return (
-    <span class="paint-lora-picture">
-      <Show when={props.picture} fallback={<Icon name="image" size={16} />}>{(src) => <img src={src()} alt="" loading="lazy" />}</Show>
-    </span>
   );
 }
 

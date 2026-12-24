@@ -23,6 +23,7 @@ import bookmarksManifest from "../../src/plugins/builtin/bookmarks/manifest.json
 import objectsManifest from "../../src/plugins/builtin/objects/manifest.json";
 import dashboardManifest from "../../src/plugins/builtin/dashboard/manifest.json";
 import soundManifest from "../../src/plugins/builtin/sound/manifest.json";
+import videoManifest from "../../src/plugins/builtin/video/manifest.json";
 import paintManifest from "../../src/plugins/builtin/paint/manifest.json";
 import { personColumns } from "../../src/p2p/people";
 import preset from "../../src/presets/explore/preset.json";
@@ -31,7 +32,7 @@ const manifests: Record<string, MockManifest> = {
   chat: chat.manifest, docs: docs.manifest, tasks: tasks.manifest, voice: voice.manifest,
   browser: browser.manifest, design: design.manifest, diagram: diagram.manifest, files: files.manifest, git: git.manifest,
   sheets: sheets.manifest,
-  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest, dashboardManifest, soundManifest].map((manifest) => {
+  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest, dashboardManifest, soundManifest, videoManifest].map((manifest) => {
     const declared = resolveDeclared({ manifest } as unknown as ClientPlugin);
     return [declared.name, { ...declared, description: "" } as MockManifest];
   })),

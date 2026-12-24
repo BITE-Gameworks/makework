@@ -373,7 +373,9 @@ export class Docker {
       end = ended;
       exits.forEach((listener) => listener(ended.code, ended.error));
     });
+    const pid = await this.call<{ State?: { Pid?: number } }>("GET", `/containers/${id}/json`).then((c) => c?.State?.Pid || null, () => null);
     return {
+      pid,
       host: "127.0.0.1",
       port: plan.port ?? plan.containerPort,
       onOutput: (listener) => {

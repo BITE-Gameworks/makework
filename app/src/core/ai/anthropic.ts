@@ -59,6 +59,8 @@ export async function claudeComplete(apiKey: string | null, model: string, messa
   const system = messages.filter((m) => m.role === "system").map((m) => (typeof m.content === "string" ? m.content : "")).join("\n\n");
   const turns = messages.filter((m) => m.role !== "system")
     .map((m): Anthropic.MessageParam => ({ role: m.role as "user" | "assistant", content: blocks(m.content) }));
+  // Claude refuses schemas with limits on lengths; this turns them into descriptions.
+  const schema = options.schema && (await import("@anthropic-ai/sdk/lib/transform-json-schema")).transformJSONSchema(options.schema as Parameters<typeof import("@anthropic-ai/sdk/lib/transform-json-schema").transformJSONSchema>[0]);
   const short = (options.maxTokens ?? 512) <= 512;
   const started = Date.now();
   running++;
@@ -69,7 +71,7 @@ export async function claudeComplete(apiKey: string | null, model: string, messa
       ...(system ? { system } : {}),
       output_config: {
         effort: short ? "low" : "medium",
-        ...(options.schema ? { format: { type: "json_schema" as const, schema: options.schema } } : {}),
+        ...(schema ? { format: { type: "json_schema" as const, schema: schema as Record<string, unknown> } } : {}),
       },
     }, { signal: options.signal });
     if (response.stop_reason === "refusal") throw new Error("Claude declined this request.");

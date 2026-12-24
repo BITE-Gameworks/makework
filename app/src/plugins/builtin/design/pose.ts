@@ -1,27 +1,15 @@
 // A rig's pose at a moment of an animation with its parameters set: bone values, layer looks, and the layer boxes
 // that follow. Bones start from their saved values; animation keys replace values, then parameters add theirs.
+import { near, sample, withKeyAt, withoutKeyAt, type Ease } from "../media/keyframes";
 import type { Change, DesignNode, Rigid } from "./model";
 import {
-  boneWorlds, followBones, followersOf, type BoneField, type Ease, type Rig, type RigAnimation, type RigParam, type TimeKey, type Track,
+  boneWorlds, followBones, followersOf, type BoneField, type Rig, type RigAnimation, type RigParam, type Track,
 } from "./rig";
 
 export interface PoseState {
   animation: string | null;
   time: number;                       // seconds
   params: Record<string, number>;     // slider values set here, else each parameter's default
-}
-
-const eased = (ease: Ease, u: number) => (ease === "step" ? 0 : ease === "smooth" ? u * u * (3 - 2 * u) : u);
-
-// The value of keys at a time: held before the first and after the last.
-export function sample(keys: TimeKey[], t: number): number | undefined {
-  if (keys.length === 0) return undefined;
-  if (t <= keys[0].t) return keys[0].v;
-  for (let i = 0; i < keys.length - 1; i++) {
-    const [a, b] = [keys[i], keys[i + 1]];
-    if (t < b.t) return a.v + (b.v - a.v) * eased(a.ease, b.t > a.t ? (t - a.t) / (b.t - a.t) : 1);
-  }
-  return keys.at(-1)!.v;
 }
 
 // One value of a parameter's keys at a slider value, blended between the keys that have it.
@@ -191,8 +179,6 @@ export type TrackRef = Track extends infer T ? (T extends Track ? Omit<T, "keys"
 const sameTrack = (a: Track, b: TrackRef) =>
   a.kind === b.kind && a.id === b.id && (a.kind === "param" || ("field" in b && a.field === b.field));
 
-const keyTime = 1e-4;
-
 // The animation with a key set at time t (replacing one there).
 export function withKey(animation: RigAnimation, track: TrackRef, t: number, v: number, ease: Ease = "smooth"): RigAnimation {
   const tracks = animation.tracks.map((x) => ({ ...x, keys: [...x.keys] })) as Track[];
@@ -201,20 +187,16 @@ export function withKey(animation: RigAnimation, track: TrackRef, t: number, v: 
     found = { ...track, keys: [] } as Track;
     tracks.push(found);
   }
-  const old = found.keys.find((k) => Math.abs(k.t - t) < keyTime);
-  found.keys = [...found.keys.filter((k) => Math.abs(k.t - t) >= keyTime), { t, v, ease: old?.ease ?? ease }].sort((a, b) => a.t - b.t);
+  found.keys = withKeyAt(found.keys, t, v, ease);
   return { ...animation, tracks };
 }
 
 // The animation without the keys at time t of the given tracks (all tracks when left out).
 export function withoutKeys(animation: RigAnimation, t: number, match?: (track: Track) => boolean): RigAnimation {
-  const tracks = animation.tracks.map((x) => (match && !match(x) ? x : { ...x, keys: x.keys.filter((k) => Math.abs(k.t - t) >= keyTime) }))
+  const tracks = animation.tracks.map((x) => (match && !match(x) ? x : { ...x, keys: withoutKeyAt(x.keys, t) }))
     .filter((x) => x.keys.length > 0) as Track[];
   return { ...animation, tracks };
 }
-
-// The times that have keys, for the timeline's markers.
-export const keyTimes = (track: Track) => track.keys.map((k) => k.t);
 
 // A parameter with the given bones' values keyed at slider value `at`. The first key of a bone also keys its default,
 // so the parameter adds nothing there.
@@ -223,13 +205,13 @@ export const keyTimes = (track: Track) => track.keys.map((k) => k.t);
 export function withParamStates(param: RigParam, at: number, states: Record<string, number>, rest: Record<string, number>): RigParam {
   const keys = param.keys.map((k) => ({ ...k, states: { ...k.states } }));
   const keyAt = (value: number) => {
-    let k = keys.find((x) => Math.abs(x.at - value) < keyTime);
+    let k = keys.find((x) => near(x.at, value));
     if (!k) keys.push((k = { at: value, bones: {}, layers: {}, states: {} }));
     return k;
   };
   const target = keyAt(at);
   for (const [layer, state] of Object.entries(states)) {
-    if (!keys.some((k) => k !== target && k.states[layer] !== undefined) && Math.abs(at - param.value) >= keyTime) {
+    if (!keys.some((k) => k !== target && k.states[layer] !== undefined) && !near(at, param.value)) {
       const base = keyAt(param.value);
       base.states[layer] ??= rest[layer] ?? 0;
     }
@@ -247,7 +229,7 @@ export function withParamKey(param: RigParam, at: number, bones: Record<string, 
   rest: Record<string, Partial<Record<BoneField, number>>>, layers: Record<string, number> = {}, restLayers: Record<string, number> = {}): RigParam {
   let keys = param.keys.map((k) => ({ ...k, bones: { ...k.bones }, layers: { ...k.layers } }));
   const keyAt = (value: number) => {
-    let k = keys.find((x) => Math.abs(x.at - value) < keyTime);
+    let k = keys.find((x) => near(x.at, value));
     if (!k) {
       k = { at: value, bones: {}, layers: {} };
       keys.push(k);
@@ -256,14 +238,14 @@ export function withParamKey(param: RigParam, at: number, bones: Record<string, 
   };
   const target = keyAt(at);
   for (const [bone, values] of Object.entries(bones)) {
-    if (!keys.some((k) => k !== target && k.bones[bone]) && Math.abs(at - param.value) >= keyTime) {
+    if (!keys.some((k) => k !== target && k.bones[bone]) && !near(at, param.value)) {
       const base = keyAt(param.value);
       base.bones[bone] = { ...rest[bone], ...base.bones[bone] };
     }
     target.bones[bone] = { ...target.bones[bone], ...values };
   }
   for (const [layer, opacity] of Object.entries(layers)) {
-    if (!keys.some((k) => k !== target && k.layers[layer] !== undefined) && Math.abs(at - param.value) >= keyTime) {
+    if (!keys.some((k) => k !== target && k.layers[layer] !== undefined) && !near(at, param.value)) {
       const base = keyAt(param.value);
       base.layers[layer] ??= restLayers[layer] ?? 1;
     }

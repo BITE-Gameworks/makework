@@ -47,7 +47,7 @@ async function setUp({ image = "one" as string | null, found = {} as Partial<Fou
   const launch = vi.spyOn(Docker.prototype, "launch").mockImplementation(async (): Promise<Launched> => {
     engineState.running++;
     return {
-      host: "127.0.0.1", port, onOutput: () => {}, onExit: (listener) => void engineState.exits.push(listener),
+      host: "127.0.0.1", port, pid: null, onOutput: () => {}, onExit: (listener) => void engineState.exits.push(listener),
       stop: async () => void engineState.running--,
     };
   });

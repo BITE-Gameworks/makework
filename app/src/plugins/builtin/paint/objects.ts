@@ -1,5 +1,6 @@
 // Text and shapes kept as what they are, not as pixels: a layer with one is drawn from it, so it can still be edited.
 // Each sits in a box: its top left corner before turning, its size, and turned and flipped about its middle.
+import type { FileLink } from "../media/sources";
 import { placements, unchanged, type Matrix } from "./symmetry";
 import { hardenAlpha, drawShape, makeCanvas, type Region, type ShapeKind } from "./raster";
 import { noEffects, textArt, textSize, type TextStyle } from "./textArt";
@@ -31,14 +32,32 @@ export interface ShapeObject extends Placed, Size {
   tiled?: boolean;
 }
 
-export type PaintObject = TextObject | ShapeObject;
+// A picture from a file, in another channel when it has a link. `url` is the version it shows.
+export interface PictureObject extends Placed, Size { type: "picture"; name: string; url: string; link: FileLink | null }
+
+export type PaintObject = TextObject | ShapeObject | PictureObject;
+
+export const isImageFile = ({ name, mime }: { name: string; mime: string }) => mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(name);
+
+// A file's picture in the middle of `at`, as large as fits in the picture it is placed in.
+export function placedPicture(file: Pick<PictureObject, "name" | "url" | "link">, art: Size, room: Size, at: Point): PictureObject {
+  const k = Math.min(1, room.w / art.w, room.h / art.h);
+  const [w, h] = [Math.max(1, Math.round(art.w * k)), Math.max(1, Math.round(art.h * k))];
+  return { type: "picture", ...file, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w, h, angle: 0, flipX: false, flipY: false };
+}
+
+// The object showing another version of its file: as wide as before, about the same middle.
+export function withVersion(o: PictureObject, url: string, was: Size, is: Size): PictureObject {
+  const h = o.h * (is.h / is.w) / (was.h / was.w);
+  return { ...o, url, y: o.y + (o.h - h) / 2, h };
+}
 
 export function parseObject(json: string): PaintObject | null {
   if (!json) return null;
   try {
     const o = JSON.parse(json) as PaintObject;
     if (o.type === "text" && typeof o.text === "string") return { ...o, style: { ...noEffects, ...o.style } };
-    return o.type === "shape" && o.w >= 0 && o.h >= 0 ? o : null;
+    return (o.type === "shape" || (o.type === "picture" && typeof o.url === "string")) && o.w >= 0 && o.h >= 0 ? o : null;
   } catch {
     return null;
   }
@@ -106,6 +125,7 @@ export function refitted(o: PaintObject, scale: Point, by: Point): PaintObject {
   const size = sizeOf(o);
   const k = Math.sqrt(scale.x * scale.y);
   const next: PaintObject = o.type === "text" ? scaledText(o, k)
+    : o.type === "picture" ? { ...o, w: o.w * scale.x, h: o.h * scale.y }
     : { ...o, w: o.w * scale.x, h: o.h * scale.y, style: { ...o.style, width: o.style.width * k, corners: o.style.corners * k } };
   const now = sizeOf(next);
   return { ...next, x: (o.x + size.w / 2) * scale.x + by.x - now.w / 2, y: (o.y + size.h / 2) * scale.y + by.y - now.h / 2 };
@@ -118,17 +138,28 @@ export const shapeFrom = (shape: ShapeKind, a: Point, b: Point): Pick<ShapeObjec
 });
 
 // The object on a canvas of the picture's size, and the part it covers; null when nothing of it shows. `solid` leaves
-// its opacity out.
-export function drawObject(o: PaintObject, w: number, h: number, pixelArt: boolean, solid = false): { canvas: HTMLCanvasElement; bounds: Region } | null {
+// its opacity out. A picture is drawn from its file's `art`.
+export function drawObject(o: PaintObject, w: number, h: number, pixelArt: boolean, solid = false, art?: HTMLCanvasElement): { canvas: HTMLCanvasElement; bounds: Region } | null {
   const canvas = makeCanvas(w, h);
   const c = canvas.getContext("2d")!;
   const matrix = matrixOf(o, sizeOf(o));
   let bounds: Region;
   if (o.type === "text") {
-    const art = textArt(o.text, o.style, o.color, { x: 0, y: 0, w, h }, { matrix, width: o.width });
+    const lines = textArt(o.text, o.style, o.color, { x: 0, y: 0, w, h }, { matrix, width: o.width });
+    if (!lines) return null;
+    bounds = { x: lines.x, y: lines.y, w: lines.canvas.width, h: lines.canvas.height };
+    c.drawImage(lines.canvas, lines.x, lines.y);
+  } else if (o.type === "picture") {
+    const points = boxCorners(o);
+    const [x, y] = [Math.min(...points.map((p) => p.x)), Math.min(...points.map((p) => p.y))];
+    bounds = { x, y, w: Math.max(...points.map((p) => p.x)) - x, h: Math.max(...points.map((p) => p.y)) - y };
     if (!art) return null;
-    bounds = { x: art.x, y: art.y, w: art.canvas.width, h: art.canvas.height };
-    c.drawImage(art.canvas, art.x, art.y);
+    c.save();
+    c.transform(...matrix);
+    c.imageSmoothingEnabled = !pixelArt;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(art, 0, 0, o.w, o.h);
+    c.restore();
   } else {
     const { fill, outline, width, corners, twoColors } = o.style;
     const line = o.shape === "line";
@@ -156,7 +187,7 @@ export function drawObject(o: PaintObject, w: number, h: number, pixelArt: boole
     bounds = { x, y, w: Math.max(...places.map((q) => q.box.x1)) - x, h: Math.max(...places.map((q) => q.box.y1)) - y };
   }
   if (pixelArt) hardenAlpha(c, bounds);
-  if (solid || o.style.opacity >= 1) return { canvas, bounds };
+  if (solid || o.type === "picture" || o.style.opacity >= 1) return { canvas, bounds };
   const faint = makeCanvas(w, h);
   const f = faint.getContext("2d")!;
   f.globalAlpha = o.style.opacity;
@@ -164,6 +195,12 @@ export function drawObject(o: PaintObject, w: number, h: number, pixelArt: boole
   return { canvas: faint, bounds };
 }
 
+// What a layer still is, for messages about painting on it.
+export const kindOf = (json: string) => {
+  const o = parseObject(json);
+  return o?.type === "text" ? "editable text" : o?.type === "picture" ? "a placed picture" : "an editable shape";
+};
+
 // What a layer with it is called.
-export const nameOf = (o: PaintObject) => (o.type === "text" ? o.text.trim().split("\n")[0]!.slice(0, 40) || "Text" : { line: "Line", rect: "Rectangle", ellipse: "Ellipse" }[o.shape]);
+export const nameOf = (o: PaintObject) => (o.type === "text" ? o.text.trim().split("\n")[0]!.slice(0, 40) || "Text" : o.type === "picture" ? o.name : { line: "Line", rect: "Rectangle", ellipse: "Ellipse" }[o.shape]);
 

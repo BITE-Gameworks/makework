@@ -1,15 +1,15 @@
 // One open project: its picture to paint on, the tools above it, and the panels beside it (tool, color, brushes, layers).
 import { hasTextSelection } from "../../../ui/textSelection";
-import { removeLayers, setImage } from "./data";
+import { removeLayers, setImage, setMask } from "./data";
 import { For, Index, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
-import { detailedMessage, userMessage } from "../../../api/client";
+import { ShownError, detailedMessage, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { wheelPixels, wheelZoom } from "../../../ui/wheel";
 import { createLive } from "../../live";
-import type { ChannelContext } from "../../types";
+import type { ChannelContext, SourceItem } from "../../types";
 import { clampZoom, zoomAt, type Viewport } from "../canvas/camera";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { fontStack } from "../canvas/fonts";
@@ -18,9 +18,9 @@ import type { ImageEffect, EffectValues } from "../../types";
 import { rotatePoint, rotatedSize } from "./rotation";
 import { Impasto } from "./impasto";
 import { keepsLiquidMoving, LiquidStroke, modifyStroke } from "./modifiers";
-import { pasteAlpha } from "./effects";
+import { pasteAlpha } from "../media/image/effects";
 import type { AdjustHooks } from "./AdjustPanel";
-import { adjustPixels, changesNothing, type Adjustment } from "./adjust";
+import { adjustPixels, changesNothing, type Adjustment } from "../media/image/adjust";
 import { StrokeRenderer, isPixelTip, pulled, tipMask, type Brush } from "./brushes";
 import { isObject, loadProject, pixelSize, type InstalledBrush, type Layer, type Palette, type PaintFile } from "./model";
 import { paintHints, paintKeymap, withKey } from "./keys";
@@ -30,28 +30,31 @@ import { writeClipboardImage } from "../../../core/clipboard";
 import { filesContent } from "./content";
 import { layerOps } from "./layerOps";
 import { frameLayers, ghosts, showsIn } from "./frames";
-import { drawGradient } from "./gradient";
+import { drawGradient } from "../media/image/gradient";
 import { growMask } from "./selectMask";
 import { ownerOf, unitOf, units } from "./layerTree";
 import { PaintPanels, showToolTab } from "./Panels";
 import {
-  boxCorners, drawObject, matrixOf, nameOf, parseObject, resizedBy, shapeFrom, sizeOf, sized, through, toBox, type PaintObject, type ShapeObject,
+  boxCorners, drawObject, isImageFile, kindOf, matrixOf, nameOf, parseObject, placedPicture, resizedBy, shapeFrom, sizeOf, sized, through, toBox, withVersion, type PaintObject, type ShapeObject,
 } from "./objects";
 import { maxBrush, type ToolHooks } from "./ToolPanel";
-import { PaintDoc, clampRegion, drawShape, floodMask, hardenAlpha, makeCanvas, newLayer, type Preview, type Region, type ShapeKind } from "./raster";
+import { readPicture } from "../canvas/loadImage";
+import { followSources, sourceDrag, type FileLink, type Sources } from "../media/sources";
+import { draggedSource } from "../media/SourceTree";
+import { PaintDoc, clampRegion, decode, drawShape, floodMask, hardenAlpha, makeCanvas, newLayer, uploadPng, type Preview, type Region, type ShapeKind } from "./raster";
 import { RetouchStroke, type CloneSource } from "./retouch";
 import {
   changedRegion, corners, crop, drawFloating, fillSelection, grown, inverted, joined, keepInside, lift, loopsPath, placed, rectPoints, selectionCanvas,
   selectionFromMask, selectionOf, type Floating, type Placement, type SelectMode, type Selection,
 } from "./selection";
 import { placements, symmetryCenter, symmetryCopies } from "./symmetry";
-import { createVideoSettings } from "./videoSettings";
+import { createAnimateSettings } from "./animateSettings";
 import { ToneStroke } from "./tone";
 import { WarpStroke } from "./warp";
 import { focusWhenShown } from "../../../ui/focus";
 import { brushSlot, maskTool, retouchTools, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type RetouchTool, type Tool } from "./tools";
 import type { GenerationHooks } from "./GeneratePanel";
-import { generatingKey, objectMask, samSide, shareKey } from "./generate";
+import { generatingKey, maskBounds, objectMask, samSide, shareKey } from "./generate";
 import { regionSegmenter } from "../canvas/regions";
 import { ProgressBar } from "../../../ui/UploadList";
 
@@ -63,6 +66,8 @@ export interface EditorControls {
   // Adds the image as a new layer, in the middle and no larger than the picture, with the Move tool to place it.
   pasteAlpha(image: HTMLCanvasElement): Promise<void>;
   pasteLayer(image: CanvasImageSource & { width: number; height: number }): Promise<void>;
+  // Puts a file from another channel on a layer of its own.
+  place(channelId: number, item: SourceItem): Promise<void>;
   canEdit(): boolean;
 }
 
@@ -81,6 +86,7 @@ function inside(polygon: { x: number; y: number }[], p: { x: number; y: number }
   return hit;
 }
 const imageDelay = 4000;
+const maskDelay = 800;
 // How often swelling, pinching and twirling go on while the pointer is pressed, in ms.
 const warpEvery = 30;
 // Earlier and later frames of the onion skin.
@@ -94,6 +100,9 @@ export default function PaintEditor(props: {
   brushes: Brush[];
   installed: InstalledBrush[];
   palettes: Palette[];
+  sources: Sources;
+  // Hears which files in other channels the picture's layers are from.
+  onLinks(links: FileLink[]): void;
   onError(message: string): void;
   controls?(c: EditorControls): void;
   // Makes a project from pixels next to this one, and opens it.
@@ -145,7 +154,7 @@ export default function PaintEditor(props: {
   const layer = () => layers().find((l) => l.id === activeLayer()) ?? null;
 
   // With onion skin on, the picture shows only the frame the layer in use belongs to.
-  const video = createVideoSettings(ctx.workspace.id, props.file.id);
+  const video = createAnimateSettings(ctx.workspace.id, props.file.id);
   const frames = createMemo(() => frameLayers(units(layers()), video.settings));
   const shownFrame = createMemo(() => {
     const unit = video.settings.onion ? unitOf(layers(), activeLayer()) : null;
@@ -266,7 +275,7 @@ export default function PaintEditor(props: {
         mask.drawImage(image, 0, 0, data.width, data.height);
         pasteAlpha(data.data, mask.getImageData(0, 0, data.width, data.height).data);
       },
-    }, 1), pasteLayer: (image) => pasteLayer(image).catch(fail), canEdit: () => canEdit() && editable() !== false });
+    }, 1), pasteLayer: (image) => pasteLayer(image).catch(fail), place: (channelId, item) => placePicture(channelId, item), canEdit: () => canEdit() && editable() !== false });
   });
   createEffect(on(() => [props.file.width, props.file.height], () => requestAnimationFrame(fit), { defer: true }));
   const zoomBy = (factor: number) => {
@@ -279,9 +288,11 @@ export default function PaintEditor(props: {
     setView((v) => zoomAt(v, { x: box.width / 2, y: box.height / 2 }, props.file.scale / devicePixelRatio));
   };
 
-  // Image generation's mask: painted here, kept on this device only, shown tinted over the picture.
+  // Image generation's mask: saved with the project, shown tinted over the picture to everyone.
   const imagesOn = () => !!ctx.ai?.on("image");
-  const shownTools = () => (imagesOn() ? [...tools, maskTool] : tools);
+  // Without image generation the tool is there while there is a mask, to clear it.
+  const maskUsed = () => imagesOn() || hasMask();
+  const shownTools = () => (maskUsed() ? [...tools, maskTool] : tools);
   let mask: HTMLCanvasElement | null = null;
   let maskView!: HTMLCanvasElement;
   const [hasMask, setHasMask] = createSignal(false);
@@ -313,6 +324,67 @@ export default function PaintEditor(props: {
       c.stroke();
     }
   };
+
+  // The whole mask is saved a moment after it was last changed; a change by someone else in between gives way to it.
+  let maskSaved = "";
+  let maskTimer: ReturnType<typeof setTimeout> | undefined;
+  let maskSaving: Promise<void> | null = null;
+  let maskUnsharable = false;
+  const saveMask = async () => {
+    clearTimeout(maskTimer);
+    maskTimer = undefined;
+    const at = props.file;
+    const current = mask && hasMask() && maskBounds(mask) ? mask : null;
+    const ref = current ? await uploadPng(current, "mask.png", doc.content) : "";
+    if (ref === maskSaved && ref === at.mask) return;
+    await setMask(api, at.id, ref);
+    maskSaved = ref;
+  };
+  const maskChanged = () => {
+    if (!canEdit() || maskUnsharable) return;
+    clearTimeout(maskTimer);
+    maskTimer = setTimeout(() => {
+      maskTimer = undefined;
+      const before = maskSaving;
+      const saving = (async () => {
+        await before;
+        await saveMask();
+      })().catch((e) => {
+        // Said once: each stroke would say it again.
+        maskUnsharable = e instanceof ShownError;
+        fail(e);
+      }).finally(() => { if (maskSaving === saving) maskSaving = null; });
+      maskSaving = saving;
+    }, maskDelay);
+  };
+  const maskInUse = () => maskTimer !== undefined || !!maskSaving || gesture?.kind === "mask";
+  onCleanup(() => { if (maskTimer !== undefined) void saveMask().catch(() => {}); });
+  createEffect(on([() => props.file.mask, size], ([ref, { w, h }]) => {
+    // A mask of another size is from before a resize; undoing that brings it back.
+    if (mask && (mask.width !== w || mask.height !== h)) maskSaved = "";
+    else if (ref === maskSaved) return;
+    if (maskInUse()) return;
+    let gone = false;
+    onCleanup(() => { gone = true; });
+    void (async () => {
+      const image = await decode(ref, doc.content);
+      if (gone || maskInUse()) return image?.close();
+      if (ref && !image) return;
+      let next: HTMLCanvasElement | null = null;
+      if (image && image.width === w && image.height === h) {
+        next = makeCanvas(w, h);
+        next.getContext("2d")!.drawImage(image, 0, 0);
+      }
+      image?.close();
+      segmentRun++;
+      setSegmentBusy(null);
+      segmentSession = null;
+      mask = next;
+      maskSaved = ref;
+      setHasMask(!!next);
+      showMask();
+    })().catch(() => {});
+  }));
 
   // Masks from clicks or a box (Segment Anything, through ctx.ai): the picture is looked at once per change to it, and
   // each object found is added to the mask as it was before the object was started.
@@ -358,6 +430,7 @@ export default function PaintEditor(props: {
       mask = next;
       setHasMask(true);
       showMask();
+      maskChanged();
     } catch (e) {
       if (run === segmentRun) props.onError(detailedMessage(e));
     } finally {
@@ -385,6 +458,7 @@ export default function PaintEditor(props: {
     mask = session.base;
     setHasMask(!!session.base);
     showMask();
+    maskChanged();
   };
   // Clicking on a point takes it back; elsewhere adds one.
   const segmentClick = (at: Point, include: boolean) => {
@@ -416,12 +490,14 @@ export default function PaintEditor(props: {
     c.stroke();
     if (!erase) setHasMask(true);
     showMask();
+    maskChanged();
   };
   const clearMask = () => {
     segmentSession = null;
     mask = null;
     setHasMask(false);
     showMask();
+    maskChanged();
   };
   // The mask the model uses: the painted one, else the selection.
   const generationMask = (): HTMLCanvasElement | null => {
@@ -521,7 +597,7 @@ export default function PaintEditor(props: {
     showToolTab(t);
   };
   createEffect(() => {
-    if (tool() === "mask" && !imagesOn()) setTool("brush");
+    if (tool() === "mask" && !maskUsed()) setTool("brush");
   });
   createEffect(() => {
     if (tool() !== "mask" || segmentMode() !== "click") untrack(endSegment);
@@ -731,7 +807,7 @@ export default function PaintEditor(props: {
       return false;
     }
     if (isObject(l)) {
-      props.onError(`${l.name} is still editable as ${parseObject(l.object)?.type === "text" ? "text" : "a shape"}: rasterize it to change its pixels.`);
+      props.onError(`${l.name} is still ${kindOf(l.object)}: rasterize it to change its pixels.`);
       return false;
     }
     const held = ownerOf(layers(), l) ?? l;
@@ -1331,6 +1407,7 @@ export default function PaintEditor(props: {
   const [session, setSession] = createSignal<ObjectSession | null>(null);
   let sessions = 0;
   const withSettings = (o: PaintObject): PaintObject => {
+    if (o.type === "picture") return o;
     if (o.type === "text") {
       const { editable: _, ...style } = toolSettings.text;
       return { ...o, color: toolSettings.color, style: { ...style } };
@@ -1339,6 +1416,7 @@ export default function PaintEditor(props: {
     return { ...o, color: toolSettings.color, second: toolSettings.secondary, style: { ...style } };
   };
   const useSettingsOf = (o: PaintObject) => {
+    if (o.type === "picture") return;
     setToolSettings({ color: o.color, ...(o.type === "shape" ? { secondary: o.second } : {}) });
     if (o.type === "text") setToolSettings("text", o.style);
     else setToolSettings("shape", o.style);
@@ -1348,13 +1426,38 @@ export default function PaintEditor(props: {
     const s = session();
     return s && withSettings(s.object);
   };
-  const fits = (o: PaintObject, t = tool()) => t === "move" || (o.type === "text" ? t === "text" : t === o.shape);
+  const fits = (o: PaintObject, t = tool()) => t === "move" || (o.type === "text" ? t === "text" : o.type === "shape" && t === o.shape);
   const changeObject = (o: PaintObject) => batch(() => {
     useSettingsOf(o);
     setSession((s) => s && { ...s, object: o });
   });
   const blank = (o: PaintObject) => o.type === "text" && !o.text.trim();
-  const editsObject = (l: Layer | null) => (l && isObject(l) && !l.locked && l.visible && canEdit() ? parseObject(l.object) : null);
+  // The files of placed pictures, by the content they show, once they are read.
+  const [art, setArt] = createSignal<ReadonlyMap<string, HTMLCanvasElement>>(new Map());
+  const reading = new Map<string, Promise<HTMLCanvasElement>>();
+  const readArt = (url: string): Promise<HTMLCanvasElement> => {
+    const known = reading.get(url);
+    if (known) return known;
+    const read = filesContent(ctx.files).read(url).then(async (blob) => {
+      if (!blob) throw new Error("That picture hasn't synced to this device yet.");
+      const canvas = await readPicture(new File([blob], "The file", { type: blob.type }));
+      setArt((all) => new Map(all).set(url, canvas));
+      return canvas;
+    });
+    reading.set(url, read);
+    read.catch(() => reading.delete(url));
+    return read;
+  };
+  const pictureOf = (l: Layer) => {
+    const o = isObject(l) ? parseObject(l.object) : null;
+    return o?.type === "picture" ? o : null;
+  };
+  const editsObject = (l: Layer | null) => {
+    const o = l && isObject(l) && !l.locked && l.visible && canEdit() ? parseObject(l.object) : null;
+    if (o?.type !== "picture" || art().has(o.url)) return o;
+    void readArt(o.url).catch(() => {});
+    return null;
+  };
 
   const overObject = (o: PaintObject, p: Point) => {
     const size = sizeOf(o);
@@ -1375,7 +1478,7 @@ export default function PaintEditor(props: {
     const o = editsObject(l);
     if (!o) return;
     batch(() => {
-      if (!fits(o) || typing) setTool(o.type === "text" ? "text" : o.shape);
+      if (!fits(o) || typing) setTool(o.type === "text" ? "text" : o.type === "shape" ? o.shape : "move");
       setActiveLayer(l.id);
     });
     if (session()?.layerId !== l.id) loadObject(l, o);
@@ -1385,7 +1488,7 @@ export default function PaintEditor(props: {
     useSettingsOf(o);
     setSession({ key: ++sessions, layerId: l.id, object: o, saved: JSON.stringify(withSettings(o)), row: l.object, typing: false });
   });
-  createEffect(on([tool, () => layer()?.id, () => layer()?.object, () => layer()?.raster, () => layer()?.locked, () => layer()?.visible], () => {
+  createEffect(on([tool, () => layer()?.id, () => layer()?.object, () => layer()?.raster, () => layer()?.locked, () => layer()?.visible, art], () => {
     const l = layer();
     const s = session();
     const o = editsObject(l);
@@ -1410,8 +1513,8 @@ export default function PaintEditor(props: {
     objectPreview = null;
     redraw();
   };
-  const drawn = (o: PaintObject, solid = false) => drawObject(o, doc.w, doc.h, props.file.pixelArt, solid);
-  const keptEditable = (s: ObjectSession) => s.layerId !== null || (s.object.type === "text" ? toolSettings.text.editable : toolSettings.shape.editable);
+  const drawn = (o: PaintObject, solid = false) => drawObject(o, doc.w, doc.h, props.file.pixelArt, solid, o.type === "picture" ? untrack(art).get(o.url) : undefined);
+  const keptEditable = (s: ObjectSession) => s.layerId !== null || s.object.type === "picture" || (s.object.type === "text" ? toolSettings.text.editable : toolSettings.shape.editable);
   createEffect(() => {
     const s = session();
     const o = objectNow();
@@ -1484,7 +1587,7 @@ export default function PaintEditor(props: {
       if (l && art) {
         const inside = untrack(selection);
         if (inside) keepInside(art.canvas, inside);
-        doc.commit(l.id, art.canvas, art.bounds, "over", o.style.opacity, l.alphaLock).then((step) => record("Text", "design-text", step), fail);
+        doc.commit(l.id, art.canvas, art.bounds, "over", o.type === "picture" ? 1 : o.style.opacity, l.alphaLock).then((step) => record("Text", "design-text", step), fail);
       }
     }
     setSession(null);
@@ -1520,6 +1623,50 @@ export default function PaintEditor(props: {
     saveObject();
   };
 
+  const placePicture = async (channelId: number, picked: SourceItem, at: Point = { x: doc.w / 2, y: doc.h / 2 }) => {
+    const item = await props.sources.ready(channelId, picked);
+    const pixels = await readArt(item.url);
+    await commitFloating();
+    finishObject();
+    setSelection(null);
+    setTool("move");
+    const object = placedPicture({ name: item.name.replace(/\.[^.]+$/, ""), url: item.url, link: { channelId, itemId: item.id, locked: false } },
+      { w: pixels.width, h: pixels.height }, { w: doc.w, h: doc.h }, at);
+    setSession({ key: ++sessions, layerId: null, object, saved: "", row: "", typing: false });
+    saveObject();
+  };
+  const placedLayers = createMemo(() => layers().flatMap((l) => {
+    const o = pictureOf(l);
+    return o ? [{ id: l.id, url: o.url, link: o.link, layer: l, object: o }] : [];
+  }));
+  createEffect(() => props.onLinks(placedLayers().flatMap((p) => p.link ?? [])));
+  onCleanup(() => props.onLinks([]));
+  followSources({
+    sources: props.sources, saved: () => placedLayers().filter((p) => !p.layer.locked), canEdit,
+    async save({ id, url, object }, item) {
+      const [was, is] = await Promise.all([readArt(url), readArt(item.url)]);
+      const next = withVersion(object, item.url, { w: was.width, h: was.height }, { w: is.width, h: is.height });
+      // Changed meanwhile: the change is followed instead.
+      if (layers().find((l) => l.id === id)?.object !== JSON.stringify(object)) return;
+      await doc.setPixels(id, drawn(next)?.canvas ?? makeCanvas(doc.w, doc.h), { object: JSON.stringify(next) });
+    },
+  });
+  const dropPicture = async (data: DataTransfer, at: Point) => {
+    const source = draggedSource(data);
+    if (source) {
+      const item = props.sources.itemsOf(source.channelId)?.get(source.itemId);
+      return item && placePicture(source.channelId, item, at);
+    }
+    const to = props.sources.target();
+    for (const file of [...data.files].filter((f) => isImageFile({ name: f.name, mime: f.type }))) {
+      if (!to) await pasteLayer(await readPicture(file), file.name.replace(/\.[^.]+$/, ""));
+      else {
+        const item = await ctx.sources!.add(to.id, file);
+        if (item) await placePicture(to.id, item, at);
+      }
+    }
+  };
+
   const moveObject = (e: PointerEvent) => {
     const start = objectNow();
     if (!start || e.button !== 0) return;
@@ -1535,7 +1682,7 @@ export default function PaintEditor(props: {
     const size = sizeOf(start);
     follow(e, (p, _from, m) => {
       const at = toBox(start, size, p);
-      changeObject(resizedBy(start, handle, props.file.pixelArt && start.angle === 0 ? { x: Math.round(at.x), y: Math.round(at.y) } : at, m.shiftKey));
+      changeObject(resizedBy(start, handle, props.file.pixelArt && start.angle === 0 ? { x: Math.round(at.x), y: Math.round(at.y) } : at, m.shiftKey !== (start.type === "picture")));
     }, saveUnlessTyping);
   };
   const turnObject = (e: PointerEvent) => {
@@ -1700,7 +1847,7 @@ export default function PaintEditor(props: {
     if (!png || !await writeClipboardImage(png)) props.onError("The clipboard refused the picture. Click in the picture and try again.");
   };
 
-  const pasteLayer = async (image: CanvasImageSource & { width: number; height: number }) => {
+  const pasteLayer = async (image: CanvasImageSource & { width: number; height: number }, name = "Pasted") => {
     const scale = Math.min(1, doc.w / image.width, doc.h / image.height);
     const w = Math.max(1, Math.round(image.width * scale));
     const h = Math.max(1, Math.round(image.height * scale));
@@ -1709,7 +1856,7 @@ export default function PaintEditor(props: {
     c.imageSmoothingEnabled = !props.file.pixelArt;
     c.drawImage(image, Math.round((doc.w - w) / 2), Math.round((doc.h - h) / 2), w, h);
     await commitFloating();
-    await ops.add(await doc.upload(full), "Pasted");
+    await ops.add(await doc.upload(full), name);
     setSelection(null);
     setTool("move");
   };
@@ -1755,6 +1902,7 @@ export default function PaintEditor(props: {
           segmentRun++;
           mask = segmentSession.base;
           setHasMask(!!mask);
+          maskChanged();
           return endSegment();
         }
         return floating() ? cancelFloating() : setSelection(null);
@@ -1924,16 +2072,38 @@ export default function PaintEditor(props: {
     object: {
       get locked() {
         const l = layer();
-        return l && isObject(l) ? parseObject(l.object)?.type ?? null : null;
+        return l && isObject(l) ? kindOf(l.object) : null;
+      },
+      get link() {
+        const l = layer();
+        const link = l && pictureOf(l)?.link;
+        if (!link) return null;
+        const { id } = l;
+        return {
+          from: props.sources.nameOf(link.channelId), gone: props.sources.linkedItem(link) === null, follows: !link.locked,
+          setFollows: (on: boolean) => {
+            finishObject();
+            void saving.then(() => {
+              const now = layers().find((x) => x.id === id);
+              const picture = now && pictureOf(now);
+              if (now && picture?.link) return ops.describeObject(now, JSON.stringify({ ...picture, link: { ...picture.link, locked: !on } }), on ? "Follow new versions" : "Keep this version");
+            }).catch(fail);
+          },
+          show: () => ctx.sources!.open(link.channelId, link.itemId),
+        };
       },
       rasterize: () => {
         finishObject();
         void saving.then(() => ops.rasterize()).catch(fail);
       },
-      revert: () => void ops.revert((json) => {
-        const o = parseObject(json);
-        return o && (drawn(o)?.canvas ?? makeCanvas(doc.w, doc.h));
-      }).catch(fail),
+      revert: () => void (async () => {
+        const kept = parseObject(ownerOf(layers(), layer())?.object ?? "");
+        if (kept?.type === "picture") await readArt(kept.url);
+        await ops.revert((json) => {
+          const o = parseObject(json);
+          return o && (drawn(o)?.canvas ?? makeCanvas(doc.w, doc.h));
+        });
+      })().catch(fail),
       edit: () => {
         const l = layer();
         if (l) openObject(l, true);
@@ -2003,14 +2173,16 @@ export default function PaintEditor(props: {
               const there = tool() === "move" ? objectAt(toPixel(e), (o) => o.type === "text") : null;
               if (there) openObject(there, true);
             }}
-            onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}>
+            onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}
+            onDragOver={(e) => { if (canEdit() && [sourceDrag, "Files"].some((type) => e.dataTransfer?.types.includes(type))) e.preventDefault(); }}
+            onDrop={(e) => { e.preventDefault(); if (canEdit()) void dropPicture(e.dataTransfer!, toPixel(e)).catch(fail); }}>
             <Show when={toolSettings.tiled}><canvas ref={tilesView} class="paint-tiles" aria-hidden="true" /></Show>
             <div class="paint-rotated" style={{ transform: `rotate(${props.rotation}deg)`, "transform-origin": `${center().x}px ${center().y}px` }}>
               <div class="paint-frame" classList={{ transparent: !props.file.background }}
                 style={{ transform: `translate(${view().x}px, ${view().y}px)`, width: `${props.file.width * view().zoom}px`, height: `${props.file.height * view().zoom}px` }}>
                 <canvas ref={display} class="paint-canvas" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} />
                 <canvas ref={onionView} class="paint-onion-view" classList={{ pixelated: pixelated() }} width={size().w} height={size().h} aria-hidden="true" />
-                <canvas ref={maskView} class="paint-mask-view" classList={{ shown: hasMask() && imagesOn(), pixelated: pixelated() }} width={size().w} height={size().h} />
+                <canvas ref={maskView} class="paint-mask-view" classList={{ shown: hasMask(), pixelated: pixelated() }} width={size().w} height={size().h} />
                 <Show when={showGrid()}>
                   <div class="paint-grid" style={{ "background-size": `${ratio()}px ${ratio()}px` }} />
                 </Show>

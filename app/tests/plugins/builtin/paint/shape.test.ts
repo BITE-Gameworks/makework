@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cutByField, distanceTo, subjectField } from "../../../../src/plugins/builtin/paint/shape";
 import { scale2x } from "../../../../src/plugins/builtin/paint/resample";
 import { transparentPlan } from "../../../../src/plugins/builtin/paint/transparent";
-import type { Pixels } from "../../../../src/plugins/builtin/paint/keyout";
+import type { Pixels } from "../../../../src/plugins/builtin/media/image/keyout";
 
 // A red ring with a soft edge on a backdrop fading from light to darker green, with a little noise.
 function ring(side: number): Pixels {

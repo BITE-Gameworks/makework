@@ -234,7 +234,7 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
       async () => { await step?.redo(); await removeLayers(api, [mask.id]); }, "paint-layer-mask");
   };
 
-  // A new layer drawn from a text or shape. `made` hears its id before it is the one in use.
+  // A new layer drawn from a text, shape or picture. `made` hears its id before it is the one in use.
   const addObject = async (object: string, pixels: HTMLCanvasElement, name: string, made: (id: number) => void = () => {}) => {
     const { z, parentId } = place();
     const { id } = await addLayer(api, fileId(), name, z, await doc.upload(pixels), { ...inGroup(parentId), object });
@@ -249,6 +249,12 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const after = await doc.setPixels(l.id, pixels, { object, ...(renamed ? { name: renamed[1] } : {}) });
     record(label, () => bakeLayer(api, l.id, before, [], { object: l.object, ...(renamed ? { name: renamed[0] } : {}) }),
       () => bakeLayer(api, l.id, after, [], { object, ...(renamed ? { name: renamed[1] } : {}) }), "design-text");
+  };
+
+  // Changes what an object says without changing how it looks.
+  const describeObject = async (l: Pick<Layer, "id" | "object">, object: string, label: string) => {
+    await setLayer(api, l.id, { object });
+    record(label, () => setLayer(api, l.id, { object: l.object }), () => setLayer(api, l.id, { object }), "link");
   };
 
   const canRasterize = () => {
@@ -302,5 +308,5 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const next = list[list.indexOf(owner()!) + direction];
     if (next) onActiveLayer(next.id);
   };
-  return { change, add, duplicate, remove, moveNextTo, move, below, mergeDown, group, ungroup, addMask, applyMask, clear, select, addObject, setObject, canRasterize, canRevert, rasterize, revert };
+  return { change, add, duplicate, remove, moveNextTo, move, below, mergeDown, group, ungroup, addMask, applyMask, clear, select, addObject, setObject, describeObject, canRasterize, canRevert, rasterize, revert };
 }

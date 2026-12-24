@@ -138,12 +138,82 @@ export function jobRequest(request: ImageRequest, model: SdModel, loras: SdLora[
   };
 }
 
-export interface JobProgress { stage: string; done: number | null; total: number | null }
+// What a video request asks for, as the AI Node takes it. Pictures are data URLs or plain base64; `video` (base64) is
+// one to carry on.
+export interface VideoRequest {
+  prompt: string;
+  negativePrompt?: string;
+  width: number;
+  height: number;
+  frames: number;
+  seed?: number;
+  steps?: number;
+  cfgScale?: number;
+  first?: string;
+  last?: string;
+  references?: string[];
+  video?: string;
+}
+
+// sd-server's `POST /sdcpp/v1/vid_gen`, as an AVI: the one format with sound it writes without ffmpeg.
+export function videoJobRequest(request: VideoRequest, model: SdModel, loras: SdLora[]): Record<string, unknown> {
+  const sample: Record<string, unknown> = {};
+  if (request.steps !== undefined) sample.sample_steps = request.steps;
+  if (request.cfgScale !== undefined) sample.guidance = { txt_cfg: request.cfgScale };
+  return {
+    prompt: request.prompt,
+    negative_prompt: request.negativePrompt ?? "",
+    width: request.width,
+    height: request.height,
+    video_frames: request.frames,
+    seed: request.seed ?? -1,
+    ...(Object.keys(sample).length ? { sample_params: sample } : {}),
+    ...(request.first ? { init_image: request.first } : {}),
+    ...(request.last ? { end_image: request.last } : {}),
+    ...(request.references?.length ? { ref_images: request.references } : {}),
+    lora: loras.map((l) => ({ path: l.path, multiplier: l.weight })),
+    model: { recipe: model.recipe, models: model.files },
+    output_format: "avi",
+    output_compression: 95,
+  };
+}
+
+// `share`: of the whole job (0 to 1), null while it waits its turn.
+export interface JobProgress { stage: string; share: number | null }
+interface StageProgress { stage?: string; pass?: number; completed?: number | null; total?: number | null }
 interface Job {
   status: "queued" | "generating" | "completed" | "failed" | "cancelled";
-  result: { images?: { b64_json: string }[]; media?: { mime_type: string; b64_json?: string }[] } | null;
+  result: { images?: { b64_json: string }[]; b64_json?: string; media?: { mime_type: string; b64_json?: string }[] } | null;
   error: { message?: string } | null;
-  progress?: { stage?: string; completed?: number | null; total?: number | null };
+  progress?: StageProgress;
+}
+
+// How much of a job loading files and reading the prompt take, and what's left once every picture is sampled.
+const beforeSampling = 0.1;
+const afterSampling = 0.05;
+
+// sd-server counts each stage from zero: every file it loads, every picture it samples (`pictures` of them; 0 for an
+// upscale, which works in tiles). Gives the share of the whole job, which never goes back.
+export function jobShare(pictures: number): (progress: StageProgress) => number {
+  let share = 0;
+  let loads = 1;
+  let loaded = 0;
+  return ({ stage, pass = 0, completed, total }) => {
+    const part = total ? Math.min(1, (completed ?? 0) / total) : 0;
+    const sampled = pass >= pictures;
+    let now = 0;
+    if (stage === "loading") {
+      if (part < loaded) loads++;
+      loaded = part;
+      // How many files load isn't known: each takes half of what is left.
+      now = beforeSampling * (1 - 0.5 ** (loads - 1 + part));
+    } else if (stage === "sampling" && pictures) {
+      now = beforeSampling + (1 - beforeSampling - afterSampling) * Math.min(1, (Math.max(1, pass) - 1 + part) / pictures);
+    } else if (stage === "tiling" && !pictures) now = beforeSampling + (1 - beforeSampling) * part;
+    else if ((stage === "tiling" || stage === "vae_decode") && sampled) now = 1 - afterSampling * (1 - part);
+    share = Math.max(share, now);
+    return share;
+  };
 }
 
 // Upscales an image (the `input` bytes) with an ESRGAN model; DGL takes model paths only as literals. Upscalers take
@@ -157,8 +227,13 @@ export const upscaleScript = (modelPath: string) => `fn main(input) {
 export type SdState = "loading" | "ready" | "failed";
 const pollMs = 500;
 
-// sd-server's options: where it listens and the image models folder, as it sees them.
-export const sdArgs = (host: string, port: number, modelsDir: string) => ["--listen-ip", host, "--listen-port", String(port), "--model-dir", modelsDir];
+// sd-server's options: where it listens, the image models folder as it sees it, and what runs on which card
+// (imagePlacement.ts; null: its own choice). `ram`: the most GiB of memory it keeps weights in.
+export const sdArgs = (host: string, port: number, modelsDir: string, backend: string | null = null, ram: number | null = null) =>
+  ["--listen-ip", host, "--listen-port", String(port), "--model-dir", modelsDir, ...(backend ? ["--backend", backend] : []), ...(ram ? ["--max-ram", String(ram)] : [])];
+// It reads weights that don't fit from disk, but by itself leaves only 1 GiB free: too little for the jobs' own memory
+// and for the other programs, which slow to a crawl or are ended.
+export const weightRam = (free: number): number => Math.max(1, Math.round(Math.max(free / 2, free - 12 * 1024 ** 3) / 1024 ** 3));
 
 // The running `sd-server`, as a process or a container. `modelsDir`: the image models folder as it sees it.
 export class SdRun {
@@ -179,6 +254,10 @@ export class SdRun {
       this.fail(error ?? `sd-server stopped (${code ?? "signal"}): ${this.lastLines()}`, onChange);
     });
     void this.waitReady(onChange);
+  }
+
+  get pid(): number | null {
+    return this.server.pid;
   }
 
   get url(): string {
@@ -219,18 +298,26 @@ export class SdRun {
 
   // Runs a job to its end and gives the images as base64 PNGs. Stopping the signal cancels the job on the server.
   async generate(body: Record<string, unknown>, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string[]> {
-    const result = await this.run("img_gen", body, signal, onProgress);
+    const result = await this.run("img_gen", body, Number(body.batch_count) || 1, signal, onProgress);
     return (result?.images ?? []).map((i) => i.b64_json);
   }
 
   // Runs a DGL script with base64 inputs and gives the images it returns, as base64.
   async script(source: string, inputs: Record<string, string>, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string[]> {
     const body = { source, inputs: Object.fromEntries(Object.entries(inputs).map(([name, value]) => [name, { type: "bytes", value }])) };
-    const result = await this.run("dgl/jobs", body, signal, onProgress);
+    const result = await this.run("dgl/jobs", body, 0, signal, onProgress);
     return (result?.media ?? []).filter((m) => m.mime_type.startsWith("image/") && m.b64_json).map((m) => m.b64_json!);
   }
 
-  private async run(path: string, body: Record<string, unknown>, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<Job["result"]> {
+  // A video job, with sd-server's own request or a script: the video in base64.
+  async video(path: "vid_gen" | "dgl/jobs", body: Record<string, unknown>, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string> {
+    const result = await this.run(path, body, 1, signal, onProgress);
+    const video = result?.b64_json ?? result?.media?.find((m) => m.mime_type.startsWith("video/"))?.b64_json;
+    if (!video) throw new Error("stable-diffusion.cpp gave no video.");
+    return video;
+  }
+
+  private async run(path: string, body: Record<string, unknown>, pictures: number, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<Job["result"]> {
     const submitted = await fetch(`${this.url}/sdcpp/v1/${path}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
     });
@@ -239,14 +326,16 @@ export class SdRun {
     const cancel = () => void fetch(`${this.url}/sdcpp/v1/jobs/${job.id}/cancel`, { method: "POST" }).catch(() => {});
     signal.addEventListener("abort", cancel, { once: true });
     this.waiting++;
+    const shareOf = jobShare(pictures);
     try {
       for (;;) {
         signal.throwIfAborted();
         const state = await (await fetch(`${this.url}/sdcpp/v1/jobs/${job.id}`, { signal })).json() as Job;
         if (state.status === "completed") return state.result;
-        if (state.status === "failed") throw new Error(state.error?.message ?? "The image failed.");
-        if (state.status === "cancelled") throw new Error("The image was stopped.");
-        onProgress?.({ stage: state.progress?.stage ?? state.status, done: state.progress?.completed ?? null, total: state.progress?.total ?? null });
+        if (state.status === "failed") throw new Error(state.error?.message ?? "stable-diffusion.cpp failed.");
+        if (state.status === "cancelled") throw new Error("Stopped.");
+        const queued = state.status === "queued";
+        onProgress?.({ stage: queued ? "queued" : state.progress?.stage ?? state.status, share: queued ? null : shareOf(state.progress ?? {}) });
         await new Promise((r) => setTimeout(r, pollMs));
       }
     } finally {

@@ -8,14 +8,13 @@ import { defaultMaxSteps, runTask } from "../../../agents/loop";
 import { askerOf, beginJob, defaultTokenCap, isWorking, stopJob } from "../../../agents/jobs";
 import { registerWorker } from "../../../agents/dispatch";
 import { stepsDefaultKey, workspaceDefault } from "./settings";
-import { textOf, type LlmMessage } from "../../../core/llm";
+import type { LlmMessage } from "../../../core/llm";
 import { aiContextSize, aiDescribe, aiModelNames, aiModelOptions, type AiTarget } from "../../../core/ai";
 import type { BotContext, BotMessage, BotType } from "../../types";
 import { mcpPermission, workspaceMcpServers } from "../../../agents/mcp";
 import { workspaceApi } from "../../../core/workspaces";
 
 const historyLines = 12;
-const replyTokens = 400;
 const charsPerToken = 4;
 export const defaultPersona = "You are a helpful assistant in a team workspace.";
 
@@ -82,20 +81,6 @@ export async function recent(context: BotContext, message: BotMessage): Promise<
       : { role: "user" as const, content: `${context.member(m.author_id).displayName}: ${plain(context, m.body)}` });
 }
 
-// Drops the oldest history until the prompt fits the model's context, leaving room for the reply.
-export function fit(system: string, history: LlmMessage[], last: string, contextTokens: number | null): LlmMessage[] {
-  if (!contextTokens) return [{ role: "system", content: system }, ...history, { role: "user", content: last }];
-  const budget = (contextTokens - replyTokens - 64) * charsPerToken - system.length - last.length;
-  const kept: LlmMessage[] = [];
-  let used = 0;
-  for (const m of [...history].reverse()) {
-    used += textOf(m).length;
-    if (used > budget) break;
-    kept.unshift(m);
-  }
-  return [{ role: "system", content: system }, ...kept, { role: "user", content: last }];
-}
-
 const botRow = async (context: BotContext) => (await context.api.read("bots_bots", { user_id: context.bot.id }))[0];
 
 async function changeSetting(context: BotContext, call: { message: BotMessage }, key: string, value: string): Promise<string | null> {
@@ -140,7 +125,7 @@ export const agent: BotType = {
   description: "Answers when mentioned, thinking with a language model from Settings > AI on the device that runs it.",
   permissions: [
     "memory",
-    ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "paint", "browser", "bookmarks", "dashboard", "sound"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
+    ...["code", "files", "docs", "tasks", "sheets", "objects", "diagram", "design", "paint", "browser", "bookmarks", "dashboard", "sound", "video"].flatMap((plugin) => [`read:${plugin}`, `write:${plugin}`] as const),
     "read:git", "write:git", "read:channels", "write:channels", "web",
     "write:chat", "mcp:*",
   ],
@@ -245,12 +230,9 @@ export const agent: BotType = {
     },
   },
   async mention(context, message, text) {
-    const ai = aiOf(context);
-    const contextTokens = await aiContextSize(ai);
-    const history = fit("", await recent(context, message), "", contextTokens ? contextTokens - 1500 : null).slice(1, -1);
     await runTask(context, {
-      ai, persona: String(context.bot.config.persona || defaultPersona), asker: context.member(message.authorId).displayName,
-      askerId: message.authorId, request: plain(context, text), history, images: await attachedImages(context, message),
+      ai: aiOf(context), persona: String(context.bot.config.persona || defaultPersona), asker: context.member(message.authorId).displayName,
+      askerId: message.authorId, request: plain(context, text), history: await recent(context, message), images: await attachedImages(context, message),
       imageSide: Number(context.bot.config.imageSize) || defaultImageSide, channelId: message.channelId, threadId: message.threadId,
       onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
       forMember: message.authorId,

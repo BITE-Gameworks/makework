@@ -9,6 +9,8 @@ const panels = {
   "paint.explorer": { key: "paint.explorerWidth", min: 160, max: 480 },
   "paint.panels": { key: "paint.panelsWidth", min: 200, max: 520 },
   "sound.panels": { key: "sound.panelsWidth", min: 220, max: 560 },
+  "video.panels": { key: "video.panelsWidth", min: 240, max: 560 },
+  "video.timeline": { key: "video.timelineHeight", min: 160, max: 900 },
 } as const;
 
 export type CanvasPanel = keyof typeof panels;

@@ -1,6 +1,7 @@
 // What members do in a paint channel, as plain table reads and writes. The tables are a declared plugin's
 // (manifest.json), which every member replays without running this code, so older apps keep them by installing the
 // plugin's package from the workspace; the checks here run on the device making the change.
+import { paintBlends } from "../canvas/blends";
 import { ShownError, type PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { Changes } from "../../batch";
@@ -13,9 +14,10 @@ export const tables = {
   strokes: "makework_paint_strokes",
   brushes: "makework_paint_brushes",
   palettes: "makework_paint_palettes",
+  sources: "makework_paint_sources",
 } as const;
 
-export const paintBlends = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"];
+export { paintBlends };
 export const strokeModes = ["over", "erase", "copy"] as const;
 export type StrokeMode = (typeof strokeModes)[number];
 
@@ -161,6 +163,18 @@ export async function setImage(api: PluginClient, fileId: number, image: string)
   await api.update(tables.files, { image }, { id: fileId });
 }
 
+// Saves the mask for image generation (a content ref of its PNG, or "" for none).
+export async function setMask(api: PluginClient, fileId: number, mask: string) {
+  if (mask && !mask.startsWith("mwc:")) throw new ShownError("The mask must be saved as content.");
+  try {
+    await api.update(tables.files, { mask }, { id: fileId });
+  } catch (e) {
+    if (/column/i.test((e as Error).message))
+      throw new ShownError("The mask stays on this device: sharing it needs a newer Image plugin in this workspace. Update it from the bar above the picture.");
+    throw e;
+  }
+}
+
 // Sets a picture's size and resolution with its layers' new pixels (the caller resamples or crops them), dropping
 // the strokes painted since their old base images.
 export async function resizeFile(api: PluginClient, fileId: number, size: { width: number; height: number; scale: number }, layers: { id: number; hash: string; object?: string }[]) {
@@ -188,7 +202,7 @@ const newerColumns = async <T>(values: object, write: () => Promise<T>): Promise
     return await write();
   } catch (e) {
     if (["kind", "parent_id", "clip", "object", "raster"].some((c) => c in values) && /column/i.test((e as Error).message))
-      throw new ShownError("Layer groups, masks, clipping and editable text need a newer Paint in this workspace: update it from the bar above the picture.");
+      throw new ShownError("Layer groups, masks, clipping and editable text need a newer Image plugin in this workspace: update it from the bar above the picture.");
     throw e;
   }
 };

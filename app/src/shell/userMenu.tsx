@@ -21,7 +21,7 @@ import { appVersion, newerThanMine } from "../core/version";
 import { voiceChannelOf } from "../voice/state";
 import Diagnostics from "../voice/Diagnostics";
 import { setStreamVolume, setUserVolume, streamVolume, userVolume } from "../voice/volume";
-import VolumeSlider from "../voice/VolumeSlider";
+import VolumeSlider from "../ui/VolumeSlider";
 import { handleOf } from "../core/userServer";
 import { accountIdOf } from "../core/serverless";
 import { showNotice } from "../core/notices";

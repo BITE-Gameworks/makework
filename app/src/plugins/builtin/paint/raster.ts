@@ -1,5 +1,7 @@
 // A project's pixels on this device: each layer's base image with its strokes painted on, kept up to date as
 // strokes arrive (anyone's, in painting order), and the strokes this member paints, sent as patches.
+import type { PixelRect } from "../canvas/geometry";
+import { makeCanvas } from "../canvas/makeCanvas";
 import type { PluginClient } from "../../../api/client";
 import { lineCells } from "./brushes";
 import type { PaintContent } from "./content";
@@ -13,7 +15,7 @@ const inlineLimit = 200_000;
 // A layer with more strokes than this is baked into a new base image by the next member who paints on it.
 const bakeAfter = 48;
 
-export const makeCanvas = (w: number, h: number): HTMLCanvasElement => Object.assign(document.createElement("canvas"), { width: w, height: h });
+export { makeCanvas };
 const context = (c: HTMLCanvasElement) => c.getContext("2d", { willReadFrequently: true })!;
 
 export function pngBlob(c: HTMLCanvasElement): Promise<Blob> {
@@ -31,7 +33,7 @@ export async function uploadPng(c: HTMLCanvasElement, name: string, content: Pai
   return content.store(await pngBlob(c), name);
 }
 
-async function decode(data: string, content: PaintContent): Promise<ImageBitmap | null> {
+export async function decode(data: string, content: PaintContent): Promise<ImageBitmap | null> {
   if (!data) return null;
   const blob = data.startsWith("mwc:") ? await content.read(data)
     : new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "image/png" });
@@ -52,7 +54,7 @@ interface LayerState {
   applied: Stroke[];
 }
 
-export interface Region { x: number; y: number; w: number; h: number }
+export type Region = PixelRect;
 
 // A preview's layer when it will get one of its own: it shows over the whole picture.
 export const newLayer = -1;
