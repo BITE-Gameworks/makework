@@ -1,0 +1,39 @@
+{
+  "name": "c301476",
+  "tag": null,
+  "version": "1.1.7+c301476",
+  "date": "2026-12-24T17:39:11.991Z",
+  "commit": "c301476",
+  "commitDate": "2026-12-24T18:37:02+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-56-generic",
+    "cpu": "AMD Ryzen 5 1600 Six-Core Processor",
+    "cores": 12,
+    "memoryGB": 8,
+    "gpu": null,
+    "session": "wayland",
+    "window": {
+      "width": 1920,
+      "height": 1038,
+      "scale": 1
+    }
+  },
+  "metrics": {
+    "startupMs": 2547,
+    "ramStartMB": 388,
+    "channelSwitchMs": 121,
+    "heapMB": 22.7,
+    "heapGrowthKBPerRound": 163,
+    "detachedViews": 1,
+    "ramWorkspaceMB": 640,
+    "mainMB": 157,
+    "rendererMB": 311,
+    "gpuProcessMB": 101,
+    "vramMB": null,
+    "cpuVisiblePct": 2.6,
+    "cpuHiddenPct": 0.2,
+    "ramHiddenMB": 572
+  },
+  "warnings": []
+}
