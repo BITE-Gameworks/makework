@@ -277,6 +277,7 @@
     "dompurify": "3.4.17",
     "fflate": "^0.8.3",
     "fzstd": "^0.1.1",
+    "mediabunny": "1.66.8",
     "mediasoup-client": "^3.24.5",
     "monaco-editor": "0.57.0",
     "onnxruntime-web": "1.31.1",

@@ -11,7 +11,7 @@ import { ProgressBar } from "../../../ui/UploadList";
 import type { ChannelContext } from "../../types";
 import { encodeApng, encodeGif, type AnimationFrames } from "../canvas/animatedImage";
 import { encodeWebp } from "../canvas/animatedWebp";
-import { encodeVideo } from "../canvas/video";
+import { exportVideo } from "../media/video/write";
 import { NumberField, Section } from "../design/fields";
 import { withKey } from "./keys";
 import { frameLayers, playOrder, roleOf, sheetColumns, showsIn, type FrameRole } from "./frames";
@@ -121,7 +121,7 @@ export function AnimateSection(props: {
       const canvas = makeCanvas(w, h);
       if (isVideo(format)) {
         const background = props.doc.file.background || "#ffffff";
-        const blob = await encodeVideo(format, canvas, { fps: settings.fps, count: list.length * settings.times, signal: stop.signal, onProgress: progress },
+        const blob = await exportVideo(format, canvas, { fps: settings.fps, count: list.length * settings.times, signal: stop.signal, onProgress: progress },
           (i) => draw(canvas, list[i % list.length]!, background));
         stop.signal.throwIfAborted();
         saveBlob(blob, `${name}.${format}`);

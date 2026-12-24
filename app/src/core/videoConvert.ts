@@ -219,25 +219,28 @@ async function soundOf(src: string, onProgress: (fraction: number) => void, sign
     return system;
   }
   const input = await (await fetchVideo(src, signal)).blob();
-  return withWasm(onProgress, signal, async (ffmpeg, log) => {
-    await ffmpeg.createDir("/in");
-    await ffmpeg.mount(FFFSType.WORKERFS, { blobs: [{ name: "video", data: input }] }, "/in");
-    const code = await ffmpeg.exec(["-i", "/in/video", "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sound.m4a"]);
-    if (code !== 0) {
-      if (log.some((line) => /matches no streams/i.test(line))) {
-        sounds.set(src, null);
-        return null;
-      }
-      throw new ConvertError("ffmpeg couldn't read this video's sound.");
-    }
-    const output = await ffmpeg.readFile("sound.m4a");
-    if (typeof output === "string") throw new ConvertError("ffmpeg couldn't read this video's sound.");
-    const blob = new Blob([output as Uint8Array<ArrayBuffer>], { type: "audio/mp4" });
-    await remember(soundKey(src), blob);
-    const url = URL.createObjectURL(blob);
-    sounds.set(src, url);
-    return url;
-  });
+  const blob = await wasmSound(input, onProgress, signal);
+  if (blob) await remember(soundKey(src), blob);
+  const url = blob && URL.createObjectURL(blob);
+  sounds.set(src, url);
+  return url;
+}
+
+// A file's sound as AAC in an .m4a, or null without any.
+const wasmSound = (input: Blob, onProgress: (fraction: number) => void, signal: AbortSignal) => withWasm(onProgress, signal, async (ffmpeg, log) => {
+  await ffmpeg.createDir("/in");
+  await ffmpeg.mount(FFFSType.WORKERFS, { blobs: [{ name: "file", data: input }] }, "/in");
+  const code = await ffmpeg.exec(["-i", "/in/file", "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sound.m4a"]);
+  if (code !== 0 && log.some((line) => /matches no streams/i.test(line))) return null;
+  const output = code === 0 ? await ffmpeg.readFile("sound.m4a") : "";
+  if (typeof output === "string") throw new ConvertError("ffmpeg couldn't read this sound.");
+  return new Blob([output as Uint8Array<ArrayBuffer>], { type: "audio/mp4" });
+});
+
+export async function encodeAac(sound: Blob, signal: AbortSignal): Promise<Blob> {
+  const made = await wasmSound(sound, () => {}, signal);
+  if (!made) throw new ConvertError("There is no sound to convert.");
+  return made;
 }
 
 // Sound codecs Chromium decodes itself.

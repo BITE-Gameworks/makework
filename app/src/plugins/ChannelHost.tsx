@@ -30,6 +30,7 @@ import { mentionLookup } from "../messaging/mentions";
 import { channelAi } from "../core/ai/channel";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
+import { convert } from "./convert";
 import { webPages } from "./webPages";
 import { share } from "../core/share";
 import { mountWeb } from "./hostWeb";
@@ -201,6 +202,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
     webPages,
+    convert,
     share: (item) => share(props.workspaceId, item),
     reactions: (element, options) => {
       const [shown, setShown] = createSignal<ReactionSummary[]>([]);

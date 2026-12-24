@@ -117,6 +117,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its
   settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). Values
   that change over time are keys (`media/keyframes`), shown on a lane by `KeyMarks`.
+- **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
+  MP4 or WebM), both on Mediabunny. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
 - **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.
   An effect says what it does on the graphics card (`gpuWork`), so effects in a row run without the picture coming back
   between them (`gpu.ts`); it also works on the CPU (`apply`). A shader never writes to `result` by index: WebGL refuses it.

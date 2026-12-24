@@ -1104,3 +1104,12 @@ Animate tab). What several media channels need lives in shared folders without a
 `builtin/generate/` for prompts, LoRAs and generating videos, and `builtin/media/` for the timeline,
 audio engine, audio and image effects, their settings and keyframes.
 Rejected: one channel for all media (its tools would crowd each other out), and each channel having its own copy.
+
+## 0101 Mediabunny reads and writes video files; ffmpeg does what the app's own codecs can't
+
+Mediabunny (MPL-2.0, which the GPL allows) takes video files apart and puts them together around the app's own codecs, so
+a frame is read by its exact time and an export has sound. ffmpeg stays for two things: AAC, which the app can't make on
+every system and MP4 players expect, and a readable copy of formats the app can't decode. Without ffmpeg (the
+hosted browser build) MP4 files carry Opus.
+Rejected: our own MP4 and WebM writers (no sound, no reading), mp4box (MP4 only), and ffmpeg for everything (slow to reach
+single frames, and its wasm build encodes pictures far slower than the app's codecs).

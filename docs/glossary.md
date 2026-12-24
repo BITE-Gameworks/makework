@@ -495,7 +495,7 @@ use or the selection in it before it is applied.
 A layer or group outside any group, with what is clipped to it, played as one step of an animation, in the Animate tab of the panels (`paint/AnimatePanel.tsx`, no AI).
 Layers play from the bottom up or the top down, and back again if asked; a layer can be in every frame (a background)
 or left out, and hidden layers are left out unless asked for. It exports as an MP4 or WebM video (encoded by the browser,
-written by `canvas/video.ts`; never transparent), an animated WebP, GIF or PNG, a sprite sheet, or a zip with a PNG per
+written by `media/video/write.ts`; never transparent), an animated WebP, GIF or PNG, a sprite sheet, or a zip with a PNG per
 frame. The settings are kept on the device for each picture.
 
 **take (video)**:

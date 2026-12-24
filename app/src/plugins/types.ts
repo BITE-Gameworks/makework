@@ -187,6 +187,13 @@ export interface ChannelContext {
     // reads the page as it is then and closes the window.
     open(url: string): Promise<{ isOpen(): Promise<boolean>; take(): Promise<{ url: string; html: string }>; close(): void }>;
   };
+  // Sound and video through ffmpeg. Older apps have none, so packages check for it.
+  convert?: {
+    // Sound (a WAV) as AAC in an .m4a.
+    aac(sound: Blob, signal?: AbortSignal): Promise<Blob>;
+    // The URL of a copy of a video that the app can decode (H.264 and AAC). `onProgress` hears the share done.
+    video(url: string, onProgress: (share: number) => void, signal?: AbortSignal): Promise<string>;
+  };
   // The app's reactions bar in `element`, with its emoji picker; set() changes the reactions shown.
   reactions(element: HTMLElement, options: { placement?: "above" | "below"; onToggle(code: string): void }): {
     set(reactions: { code: string; count: number; users: number[] }[]): void; dispose(): void;
