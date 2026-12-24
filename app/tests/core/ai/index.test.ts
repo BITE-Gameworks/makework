@@ -8,7 +8,9 @@ const node = {
   aiStop: vi.fn(async () => true),
 };
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
-import { aiChatModels, aiComplete, aiModelNames, aiModelOptions, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+const here = vi.hoisted(() => ({ aiNode: null as { url: string; name: string; token: string } | null }));
+vi.mock("../../../src/core/ai/aiNode", async (original) => ({ ...await original<object>(), localAiNode: async () => here.aiNode }));
+import { aiChatModels, aiComplete, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -88,6 +90,47 @@ describe("core/ai", () => {
     setAiChoice("w", "own");
     await expect(aiComplete({ workspaceId: "w", model: "claude" }, [{ role: "user", content: "x" }])).rejects.toThrow(/No AI is set up/);
     setAiChoice("w", "both");
+  });
+
+  it("opens web pages with its own AI Node first, then with nodes that offer it", async () => {
+    const pages: { headers: Record<string, string>; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string; headers: Record<string, string> }) => {
+      if (url === "http://ainode/v1/search/status") return Response.json({ offered: true, pages: true });
+      if (url !== "http://ainode/v1/page") throw new TypeError("fetch failed");
+      pages.push({ headers: init!.headers, body: JSON.parse(init!.body!) });
+      return Response.json({ id: "mine", other: 1 });
+    }));
+    node.aiModels.mockImplementation(async (peer: string) => ({ models: [], ...(peer === "peer8" ? { pages: true } : { search: true }) }) as never);
+    node.aiRun.mockImplementation(async (_peer, request) => ((request as { ask?: { do: string } }).ask?.do === "open" ? { ok: true, shown: { id: "theirs" } } : { ok: false, error: "Try again later." }) as never);
+    setAiEnabled(true);
+    saveOwnSource({ id: "ainode", label: "Box", kind: "openai", url: "http://ainode", aiNode: true });
+    const [mine, theirs, ...rest] = await aiPageSources("w");
+    expect([mine.name, theirs.name, rest.length]).toEqual(["Box", "node#8", 0]);
+    expect((await aiSearchSources("w")).map((s) => s.name)).toEqual(["Box", "node#7"]);
+    const size = { width: 800, height: 600, scale: 1, touch: false };
+    expect(await mine.ask({ do: "open", size })).toEqual({ id: "mine" });
+    expect(pages[0].body).toEqual({ ask: { do: "open", size } });
+    expect(await theirs.ask({ do: "open", size })).toEqual({ id: "theirs" });
+    expect(node.aiRun).toHaveBeenLastCalledWith("peer8", { id: expect.any(String), kind: "page", ask: { do: "open", size } });
+    await expect(theirs.ask({ do: "copy", id: "theirs" })).rejects.toMatchObject({ name: "ShownError", message: "node#8: Try again later." });
+    node.aiModels.mockReset();
+    node.aiRun.mockReset();
+  });
+
+  it("tells whether this computer's AI Node searches, as it is now", async () => {
+    let offered = false;
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ offered }) })));
+    setAiEnabled(true);
+    here.aiNode = { url: "http://127.0.0.1:41434", name: "Box", token: "t" };
+    saveOwnSource({ id: "ainode", label: "Box", kind: "openai", url: "http://localhost:41434", aiNode: true });
+    expect(await aiNodeSearchesHere()).toBe(false);
+    offered = true;
+    expect(await aiNodeSearchesHere()).toBe(true);
+    expect((await aiSearchSources()).map((s) => s.name)).toEqual(["Box"]);
+    // One this app doesn't use.
+    here.aiNode = { ...here.aiNode, url: "http://127.0.0.1:50000" };
+    expect(await aiNodeSearchesHere()).toBe(false);
+    here.aiNode = null;
   });
 
   it("stops the request on the node when the asker stops it", async () => {

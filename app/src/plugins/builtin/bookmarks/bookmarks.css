@@ -565,6 +565,7 @@
   width: 100%;
   border: none;
   /* Pages are drawn for the browser's default white, not the app's theme. */
+  background: Canvas;
   color-scheme: light;
 }
 

@@ -1,5 +1,5 @@
 // What the AI Node does (docs/ai.md, AI Node): its models from Hugging Face, downloads, llama.cpp and the servers it
-// runs, as programs here or in Docker containers. server.ts puts this on the network.
+// runs, as programs here or in Docker containers, web search (sear.ts) and pages of the web (pages.ts). server.ts puts this on the network.
 import { freemem } from "node:os";
 import { unwatchFile, watchFile } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
@@ -13,6 +13,7 @@ import { cacheBytes, cardsFor, detectHardware, fitOf, graphicsMemory, forImageMo
 import { cardAccess, containerName, dockerBackend, imageBuild, insidePath, llamaRepo, llamaVariant, modelsInside, ownLabel, ownTag, portInside,
   registryTags, sdImage } from "./containers";
 import { Docker, findDocker, type ContainerPlan } from "./docker";
+import { Engines } from "./engine";
 import { parseDevices, placeModel, splitModes, type Device, type Placement, type SplitMode } from "./placement";
 import { launchProcess, runToEnd, type Launched, type RuntimeKind } from "./runtime";
 import { samplingFor } from "./families";
@@ -28,6 +29,8 @@ import { continueScript, minimaxOverlap } from "./continueScript";
 import { continueVideo, hasFfmpeg, toMp4 } from "./videoFiles";
 import { videoFrames, type VideoSpec } from "../core/videoSpec";
 import { AiNodeSegmenter } from "./segment";
+import { Pages, type PagesStatus } from "./pages";
+import { Sear, type SearStatus } from "./sear";
 
 export const awayMessage = "The drive with this AI Node's models isn't connected.";
 
@@ -95,6 +98,8 @@ export interface Status {
   graphicsBudget: number | null;
   idleMinutes: number | null;
   runtime: RuntimeView;
+  search: SearStatus;
+  pages: PagesStatus;
 }
 
 const contexts = [32768, 16384, 8192, 4096];
@@ -273,6 +278,10 @@ export class AiNodeService {
   private sdInstall: (Progress & { stop: AbortController }) | null = null;
   private readonly upscalerDownloads = new Map<string, Promise<void>>();
   readonly segmenter: AiNodeSegmenter;
+  // Web search, in a container whether or not models run in them.
+  readonly engines = new Engines();
+  readonly sear: Sear;
+  readonly pages: Pages;
   private sd: SdRun | null = null;
   private sdUsed = 0;
   private found: string | null = null;
@@ -306,6 +315,9 @@ export class AiNodeService {
     this.tag = ownTag(dir);
     this.folders = modelFolders(dir);
     this.segmenter = new AiNodeSegmenter(this.folders.segment, (job) => this.downloads.set("segment-anything", job), () => this.downloads.delete("segment-anything"));
+    const parts = { dir, tag: this.tag, engines: this.engines, settings: () => this.config, change: (edit: (c: AiNodeConfig) => void) => this.change(edit) };
+    this.sear = new Sear(parts);
+    this.pages = new Pages(parts);
   }
 
   async open(): Promise<void> {
@@ -330,6 +342,8 @@ export class AiNodeService {
     this.found = await foundLlama();
     await this.connectRuntime();
     await this.sortFiles().catch(() => {});
+    this.sear.open();
+    void this.pages.open();
     for (const model of this.config.models.filter((m) => m.autostart && !this.imageModels.has(m.id))) await this.start(model.id).catch(() => {});
     this.idleTimer = setInterval(() => this.stopIdle(), 30_000);
   }
@@ -550,11 +564,23 @@ export class AiNodeService {
     return next;
   }
 
+  async setSearch(on: boolean): Promise<void> {
+    await this.sear.setOn(on);
+    await this.pages.follow();
+    if (!on) await this.engines.close();
+  }
+
   // Whether the drive with this AI Node's data is disconnected: nothing runs or is written until it is back.
   away = false;
   setAway(away: boolean): void {
     this.away = away;
-    if (!away) return;
+    if (!away) {
+      this.sear.open();
+      void this.pages.open();
+      return;
+    }
+    void this.sear.stop();
+    void this.pages.stop();
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
@@ -568,7 +594,8 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
-    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop()]);
+    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop(), this.sear.stop(), this.pages.stop()])
+      .then(() => this.engines.close());
     await Promise.race([stopping, new Promise((done) => setTimeout(done, 10_000))]);
   }
 
@@ -626,6 +653,8 @@ export class AiNodeService {
         devices: this.devices,
         cardProblem: this.cardProblem,
       },
+      search: this.sear.status(),
+      pages: this.pages.status(),
     };
   }
 

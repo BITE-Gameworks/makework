@@ -19,6 +19,12 @@ function stepTab(by: number) {
   selectTab(list[(at + by + list.length) % list.length].id);
 }
 
+// The keys below as main writes them (electron/sharedBrowser.js), for those pressed in a web page (pageKeys.ts).
+export const shortcutPresses = [
+  "alt+arrowleft", "alt+arrowright", "mod+k", "mod+p", ...Array.from({ length: 9 }, (_, i) => `mod+${i + 1}`),
+  "mod+tab", "mod+shift+tab", "mod+t", "mod+shift+t", "mod+w",
+];
+
 export function onShortcut(e: KeyboardEvent): void {
   if (e.defaultPrevented) return;
   const run = shortcutFor(e);
@@ -26,6 +32,9 @@ export function onShortcut(e: KeyboardEvent): void {
   e.preventDefault();
   run();
 }
+
+// Whether a press is the app's: those in a web page from an AI Node (plugins/streamedPages.tsx) are the page's otherwise.
+export const isShortcut = (e: KeyboardEvent): boolean => shortcutFor(e) !== null;
 
 function shortcutFor(e: KeyboardEvent): (() => void) | null {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {

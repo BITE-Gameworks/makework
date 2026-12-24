@@ -1,5 +1,6 @@
 import { onCleanup, onMount } from "solid-js";
 import { goBack, goForward } from "../core/navigation";
+import { takePageKeys } from "./pageKeys";
 import MainView from "./MainView";
 import SidePanel from "./SidePanel";
 import TabBar from "./TabBar";
@@ -29,6 +30,7 @@ export default function PopoutShell() {
   };
   onMount(() => {
     document.addEventListener("keydown", onKey);
+    onCleanup(takePageKeys(["alt+arrowleft", "alt+arrowright"]));
     onCleanup(watchResets());
     watchProfile();
     watchSyncedPrefs();

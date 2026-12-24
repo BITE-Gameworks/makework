@@ -207,6 +207,12 @@ export interface ChannelContext {
     // The URL of a copy of a video that the app can decode (H.264 and AAC). `onProgress` hears the share done.
     video(url: string, onProgress: (share: number) => void, signal?: AbortSignal): Promise<string>;
   };
+  // Shows a live web page in `element`, filling it, in private browsing of this view's own: cookies and logins stay in
+  // memory and are wiped when the view closes. The desktop app shows it itself, other devices through an AI Node that
+  // opens web pages (docs/ai.md, Web pages), one at a time; null when nothing here can. Comes back once there is something
+  // to see, so a view shows its loading shape until then. Resting while the view is hidden is up to the app. Its own keys
+  // (Ctrl+K, Alt+Left) reach `element` as if pressed there. Optional: older apps have none, so packages check for it.
+  showPage?(element: HTMLElement, url: string, onChange: (state: PageState) => void): Promise<ShownPage | null>;
   // The app's reactions bar in `element`, with its emoji picker; set() changes the reactions shown.
   reactions(element: HTMLElement, options: { placement?: "above" | "below"; onToggle(code: string): void }): {
     set(reactions: { code: string; count: number; users: number[] }[]): void; dispose(): void;
@@ -289,10 +295,104 @@ export interface ChannelContext {
     search(source: import("../core/userServer").PictureSource, query: string, page: number): Promise<{ results: import("../core/userServer").FoundPicture[]; more: boolean }>;
     fetch(source: import("../core/userServer").PictureSource, picture: import("../core/userServer").FoundPicture): Promise<File>;
   };
+  // Web search with what this device has for it (docs/ai.md, Web search), the first that works: a search plugin
+  // (SearchProvider), AI Nodes, the desktop app. In a plugin that is a SearchProvider itself: only it and AI Nodes.
+  // Optional: older apps have none, so packages check for it.
+  search?: ChannelSearch;
   // Draws the workspace's conversation for this channel (ClientPlugin.conversation), for views that show one beside
   // their own. Missing when no plugin offers it, and in channels of the type that offers it. With `host`, the side
   // panels it opens (search, threads) go there instead of the app's side panel.
   conversation?: (host?: SidePanelHost) => Mount;
+}
+
+// A live web page as it is now (ChannelContext.showPage).
+export interface PageState {
+  url: string;
+  // "" until the page has one.
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  // Why there is no page to see, for the person; "" while there is.
+  error: string;
+  // The AI Node that opened the page, by name, when it isn't this app. Whoever runs it could see the page.
+  from?: string;
+}
+
+export interface ShownPage {
+  back(): void;
+  forward(): void;
+  reload(): void;
+  // Gives it the keyboard.
+  focus(): void;
+  close(): void;
+}
+
+export interface ChannelSearch {
+  // `from`: what answered, for showing it.
+  find(query: import("../core/searchResults").SearchQuery, signal?: AbortSignal): Promise<import("../core/searchResults").SearchReply & { from: string }>;
+  // A public page's text.
+  read(url: string, signal?: AbortSignal): Promise<import("../core/searchResults").WebPageText>;
+  // Whether anything here can search now.
+  ready?(): Promise<boolean>;
+  // For a SearchProvider's own view.
+  server?: SearchServer;
+}
+
+// Web search a plugin adds to the app, for agents and views, asked before the app's own ways. Neither side knows the
+// other: the app asks every plugin that is ready.
+export interface SearchProvider {
+  // Whether it is set up on this device (an address is set, or its server is on).
+  ready(context: SearchContext): boolean;
+  // Throws when it can't answer; the next way is tried then. `from`: what answered, when it isn't just the plugin.
+  search(query: import("../core/searchResults").SearchQuery, context: SearchContext, signal?: AbortSignal): Promise<import("../core/searchResults").SearchReply & { from?: string }>;
+  read?(url: string, context: SearchContext, signal?: AbortSignal): Promise<import("../core/searchResults").WebPageText>;
+}
+
+export interface SearchContext {
+  // The plugin's own settings and secrets, as in ChannelContext.
+  setting(key: string): unknown;
+  secret(key: string): Promise<string | null>;
+  // GET from a server the person set as an address in the plugin's settings, or from its SearchServer (refused for any
+  // other), also where a page can't reach it itself: the desktop app asks for it.
+  fetch(url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response>;
+  // Starts the plugin's SearchServer when it isn't up, and gives its address. Missing while it is off or can't run.
+  server?(): Promise<string>;
+}
+
+// A SearXNG of the plugin's own on this computer (docs/ai.md, On one computer): the desktop app runs it in a container
+// while it is used, once the person turned it on. Only this computer reaches it. Missing in the web and phone apps, and in
+// older ones.
+export interface SearchServer {
+  // Tells the state now and with every change, until the function it returns is called.
+  watch(onState: (state: SearchServerState) => void): () => void;
+  // On: it is downloaded when it isn't here, and started. In a Flatpak the person is asked, and it stays off when they say no.
+  setOn(on: boolean): Promise<void>;
+  // Starts it ahead of a search.
+  start(): Promise<void>;
+  // Tries again at once, after it failed.
+  again(): Promise<void>;
+  // Gets the newest version.
+  update(): Promise<void>;
+  // Deletes the download, while it is off.
+  remove(): Promise<void>;
+}
+
+export interface SearchServerState {
+  on: boolean;
+  // Whether its download is on this computer.
+  kept: boolean;
+  // "resting": it isn't running, and the next search starts it.
+  state: "resting" | "getting" | "starting" | "ready" | "failed";
+  version: string | null;
+  // Bytes of a download, `total` once it is known; an update that failed has an `error`.
+  progress: { done: number; total: number | null; error: string | null } | null;
+  // Why it doesn't run, for the person: programs to install for it, or what allows it in a terminal, when that is why.
+  error: string | null;
+  get: { name: string; url: string }[];
+  command: string | null;
+  // This computer's AI Node searches the web already.
+  aiNode: boolean;
 }
 
 // AI for a channel's view (docs/ai.md). `on` is reactive: a view shows its AI parts only while their kind is on.
@@ -765,6 +865,7 @@ export interface ClientPlugin {
   bots?: Record<string, BotType>;
   agentSkills?: Record<string, AgentSkill[]>;   // by channel type id
   agentIndex?: Record<string, AgentIndexer>;    // by channel type id
+  search?: SearchProvider;
   // Shown under the plugin in Settings > Plugins and kept on this device; views read them with context.setting.
   settings?: PluginSetting[];
   // What the plugin has set for a whole workspace, drawn in Workspace settings > Plugins and synced by the plugin itself.
@@ -791,9 +892,19 @@ export type PluginSetting = {
   // A text field with suggestions asked for when it shows, again when one of `dependsOn` changes (a workspace's models).
   | { type: "suggest"; default?: string; placeholder?: string; dependsOn?: string[];
       suggest: (value: (key: string) => unknown, secret: (key: string) => Promise<string | null>) => Promise<import("../ui/Combobox").Suggestion[]> }
-  // Something of the plugin's own drawn in place (a list of downloads with their sizes); `label` names it.
+  // Something of the plugin's own drawn in place (a list of downloads with their sizes); `label` names it. A package, with its
+  // own copy of the framework, draws into an element with `mount`; what that returns cleans up.
   | { type: "custom"; render: () => JSX.Element }
+  | { type: "custom"; mount: (element: HTMLElement, context: SettingContext) => void | (() => void) }
 );
+
+export interface SettingContext {
+  // The plugin's own settings: any key, declared or not.
+  setting(key: string): unknown;
+  set(key: string, value: unknown): void;
+  // For a SearchProvider.
+  searchServer?: SearchServer;
+}
 
 // What a bot may ask for. Approved by an admin when the bot is added; the bot gets nothing else.
 //   read:<plugin>  read that plugin's tables and watch its changes (tasks, git, files, members, channels)

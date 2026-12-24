@@ -65,6 +65,15 @@ MakeWork is built with the work of many people. Thank you all.
 - Icons found with the icon search in design channels come from Iconify (https://iconify.design); each set keeps
   its own license, shown under the search results.
 
+## Web search
+
+- **SearXNG** runs the AI Node's web search, in its own unmodified image, downloaded when search is turned on: GNU
+  Affero General Public License 3.0, the SearXNG contributors. https://github.com/searxng/searxng
+- **Chromium** opens web pages on the AI Node, from Debian's packages, downloaded when that is turned on: BSD 3-Clause
+  License, The Chromium Authors, with other licenses in its parts. https://www.chromium.org
+- The system calls its container may make start from Docker's default list, "default.json" from
+  https://github.com/moby/profiles: Apache License 2.0, The Moby Authors.
+
 ## Fonts
 
 All under the SIL Open Font License 1.1.

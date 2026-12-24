@@ -1,13 +1,7 @@
 // Public web pages and images through the desktop app (ChannelContext.webPages), for channel views and share targets.
 // Missing in the web app: a browser can't read other sites.
-import { desktop } from "../core/desktop";
+import { bridged, desktop } from "../core/desktop";
 import type { ChannelContext } from "./types";
-
-// The desktop side's own message, without Electron's "Error invoking remote method ..." around it.
-const bridged = <T,>(call: Promise<T>): Promise<T> =>
-  call.catch((e: unknown) => {
-    throw new Error(String(e instanceof Error ? e.message : e).replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
-  });
 
 const web = desktop?.web;
 

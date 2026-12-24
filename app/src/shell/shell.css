@@ -2509,6 +2509,17 @@ button:disabled {
   padding-left: var(--mw-margin);
 }
 
+.ai-node-search-on {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.ai-node-search-on > * {
+  align-self: stretch;
+}
+
 .ai-node-path {
   font-family: var(--mw-font-code);
   font-size: var(--mw-text-small);

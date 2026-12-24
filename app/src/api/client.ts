@@ -39,10 +39,14 @@ export class ShownError extends Error {
   }
 }
 
+// Also by name: a plugin's package has its own copy of these classes (vite.packages.ts), and the app's errors reach it.
+export const isShown = (error: unknown): error is ShownError => error instanceof ShownError || (error as Error | null)?.name === "ShownError";
+const isRefusal = (error: unknown): error is ApiRequestError => error instanceof ApiRequestError || (error as Error | null)?.name === "ApiRequestError";
+
 export function userMessage(error: unknown): string {
-  if (error instanceof ShownError) return error.message;
+  if (isShown(error)) return error.message;
   // Serverless policy refusals (p2p/policy.ts) are written for users.
-  if (error instanceof ApiRequestError) {
+  if (isRefusal(error)) {
     const shown = error.code === "access_denied" && error.message ? error.message : userMessages[error.code];
     return devBuild && error.message && error.message !== shown ? `${shown} (${error.code}: ${error.message})` : shown;
   }
@@ -53,7 +57,7 @@ export function userMessage(error: unknown): string {
 
 // For actions that run on this device as well: what went wrong there says more than the fallback above.
 export function detailedMessage(error: unknown): string {
-  const known = error instanceof ShownError || error instanceof ApiRequestError;
+  const known = isShown(error) || isRefusal(error);
   return !known && error instanceof Error && error.message ? error.message : userMessage(error);
 }
 

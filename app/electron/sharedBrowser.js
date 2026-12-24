@@ -1,6 +1,7 @@
-// Web pages in browser channels: a <webview> in the app's window, in its own session (cookies and logins apart
-// from the app). Guests get no Node, no preload but the ad blocker's (browserPreload.cjs) and no permissions beyond
-// fullscreen; new windows open in place.
+// Web pages in the app's window, each a <webview>: browser channels, whose sessions are kept on this computer, and
+// private pages, which channel views show (ChannelContext.showPage). Both have cookies and logins apart from the app.
+// Guests get no Node, no preload but the ad blocker's (browserPreload.cjs) and only the permissions named here; new
+// windows open in place.
 // Ads and trackers are blocked like in Brave (adblock.js), so members see the same page instead of each getting their
 // own ads.
 import { app, ipcMain, net, protocol, session, webContents } from "electron";
@@ -9,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { unzipSync } from "fflate";
 import { answerFrames, checkRequest, startAdblock } from "./adblock.js";
-import { followPublic } from "./webLookup.js";
+import { publicProxy } from "./publicProxy.js";
+import { followPublic, isPublicSite } from "./webLookup.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -29,18 +31,15 @@ function isExtensionPartition(partition) {
   return typeof partition === "string" && partition.length <= 512 && partition.startsWith(browserPartitionPrefix);
 }
 
-function setUpBrowserSession(partition) {
-  if (!isBrowserPartition(partition)) throw new Error("Invalid browser channel partition.");
-  const ses = session.fromPartition(partition);
-  if (browserSessions.has(ses)) return ses;
+// A session for pages: `permissions` are all they may have, `check` decides about each of their requests.
+function setUpPages(ses, permissions, check) {
   browserSessions.add(ses);
-  ses.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === "fullscreen"));
-  ses.setPermissionCheckHandler((_contents, permission) => permission === "fullscreen");
+  ses.setPermissionRequestHandler((_contents, permission, callback) => callback(permissions.includes(permission)));
+  ses.setPermissionCheckHandler((_contents, permission) => permissions.includes(permission));
   // Sites refuse sign-in in "embedded" browsers; the app's own name and Electron's are left out of the user agent.
   ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|makework)\/\S+/gi, ""));
   ses.registerPreloadScript({ type: "frame", filePath: path.join(here, "browserPreload.cjs") });
-  ses.webRequest.onBeforeRequest(checkRequest);
-  ses.webRequest.onCompleted(noteLoaded);
+  ses.webRequest.onBeforeRequest(check);
   if (!adblockFramesReady) {
     adblockFramesReady = true;
     answerFrames((contents) => browserSessions.has(contents.session));
@@ -49,20 +48,32 @@ function setUpBrowserSession(partition) {
     adblockStarted = true;
     void startAdblock();
   }
+}
+
+function setUpBrowserSession(partition) {
+  if (!isBrowserPartition(partition)) throw new Error("Invalid browser channel partition.");
+  const ses = session.fromPartition(partition);
+  if (browserSessions.has(ses)) return ses;
+  setUpPages(ses, ["fullscreen"], checkRequest);
+  ses.webRequest.onCompleted(noteLoaded);
   return ses;
 }
 
-// Call for the app's window: only http(s) pages in the browser partition may attach, with safe settings.
+// Call for the app's window: only http(s) pages in the browser partition, or in a private one of its own, may attach,
+// with safe settings.
 export function allowSharedBrowser(contents) {
   contents.once("destroyed", () => {
     for (const [guestId, hostId] of domRecordings) if (hostId === contents.id) domRecordings.delete(guestId);
   });
+  endPrivateWith(contents);
   contents.on("will-attach-webview", (event, webPreferences, params) => {
-    if (!isBrowserPartition(params.partition) || (params.src && params.src !== "about:blank" && !/^https?:\/\//i.test(params.src))) {
+    const privately = privateOwners.get(params.partition) === contents.id;
+    if (!(privately || isBrowserPartition(params.partition)) || (params.src && params.src !== "about:blank" && !/^https?:\/\//i.test(params.src))) {
       event.preventDefault();
       return;
     }
-    setUpBrowserSession(params.partition);
+    if (privately) Object.assign(webPreferences, privatePreferences);
+    else setUpBrowserSession(params.partition);
     delete webPreferences.preload;
     webPreferences.nodeIntegration = false;
     webPreferences.nodeIntegrationInSubFrames = false;
@@ -72,6 +83,7 @@ export function allowSharedBrowser(contents) {
     webPreferences.allowRunningInsecureContent = false;
   });
   contents.on("did-attach-webview", (_event, guest) => {
+    if (privateSessions.has(guest.session)) return guardPrivatePage(guest, contents);
     // Keys are played inside every member's copy, and editing commands only act on a focused page: only one window
     // has the system's focus.
     const emulateFocus = () => {
@@ -93,15 +105,223 @@ export function allowSharedBrowser(contents) {
       loadedBy.delete(guest.id);
     });
     guest.on("did-navigate", () => loadedBy.delete(guest.id));
-    guest.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url)) void guest.loadURL(url);
-      return { action: "deny" };
-    });
-    guest.on("will-navigate", (event, url) => {
-      if (!/^(https?|about|data|blob):/i.test(url)) event.preventDefault();
-    });
+    keepInPlace(guest);
   });
 }
+
+const clicksAndKeys = new Set(["mouseDown", "mouseUp", "keyDown"]);
+const touches = new Set(["touchStart", "touchEnd", "gestureTap"]);
+// A page opens windows and saves files only this soon after a click or key in it, as browsers have it.
+const actedMs = 5000;
+// By page (its webContents): when that last was.
+const actedAt = new WeakMap();
+const justActed = (page) => Date.now() - (actedAt.get(page) ?? 0) < actedMs;
+// By page: the address a person opened in it that hasn't come yet, null for a private page's first.
+const opening = new WeakMap();
+
+// A page stays in its view: its new windows open there too, and only for what someone clicked.
+function keepInPlace(guest) {
+  const acted = (types) => (event, { type }) => {
+    // Not with a key the app took.
+    if (types.has(type) && !event.defaultPrevented) actedAt.set(guest, Date.now());
+  };
+  // These two also tell of its inner frames (a video player, the PDF viewer); touches there aren't told of.
+  guest.on("before-mouse-event", acted(clicksAndKeys));
+  guest.on("before-input-event", acted(clicksAndKeys));
+  guest.on("input-event", acted(touches));
+  guest.on("did-navigate", () => {
+    actedAt.delete(guest);
+    opening.delete(guest);
+  });
+  guest.setWindowOpenHandler(({ url, referrer, postBody }) => {
+    if (/^https?:\/\//i.test(url) && justActed(guest)) {
+      opening.set(guest, new URL(url).href);
+      const form = postBody && { postData: postBody.data, extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ""}` };
+      guest.loadURL(url, { httpReferrer: referrer, ...form }).catch(() => {});
+    }
+    return { action: "deny" };
+  });
+  guest.on("will-navigate", (event, url) => {
+    if (!/^(https?|about|data|blob):/i.test(url)) event.preventDefault();
+  });
+}
+
+// ---- private pages: one view's web page, such as a search result. The view's session is in memory and wiped when it
+// closes; its pages reach only the public web, and the app's own shortcuts still work in them.
+
+const privatePrefix = "mw-private-";
+const privateSessions = new Set();
+// Each private partition in use, with the window (its webContents' id) it belongs to.
+const privateOwners = new Map();
+// Wiped ones to use again: Electron keeps a session until the app quits.
+const sparePartitions = [];
+let privateCount = 0;
+// By window: the keys that belong to the app also when pressed in a page.
+const appKeys = new Map();
+
+const privatePreferences = {
+  // Shows PDFs.
+  plugins: true,
+  autoplayPolicy: "document-user-activation-required",
+  // Its dictionaries would be downloaded.
+  spellcheck: false,
+  safeDialogs: true,
+  // Pages without a background of their own are white, as in a browser.
+  transparent: false,
+};
+
+// What a page loads from itself and from Chromium (its PDF viewer), without any network.
+const inBrowser = /^(data|blob|about|chrome|chrome-extension):/i;
+
+export async function checkPrivateRequest(details, callback) {
+  if (inBrowser.test(details.url)) return callback({});
+  const site = details.url.replace(/^ws/i, "http");
+  if (!/^https?:/i.test(site) || !(await isPublicSite(site))) {
+    if (details.resourceType === "mainFrame") tellNoPage(details.webContents, details.url, "refused");
+    return callback({ cancel: true });
+  }
+  checkRequest(details, callback);
+}
+
+// An address that never becomes a page, which Electron says nothing of: "refused", or a "file" to save.
+const tellNoPage = (page, address, why) => page?.hostWebContents?.send("private-pages:no-page", page.id, address, why);
+
+let proxyAddress = null;
+const startProxy = () => new Promise((resolve, reject) => {
+  const server = publicProxy();
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => resolve(`socks5://127.0.0.1:${server.address().port}`));
+});
+
+// Private pages connect through a proxy that checks each address as it connects. Behind a proxy of the person's own only
+// that one gets out, and it picks the addresses anyway.
+async function connectPrivately(ses) {
+  await ses.setProxy({ mode: "system" });
+  if (await ses.resolveProxy("https://example.com/") !== "DIRECT") return;
+  proxyAddress ??= startProxy();
+  await ses.setProxy({ proxyRules: await proxyAddress, proxyBypassRules: "<-loopback>" });
+}
+
+async function openPrivate(contents) {
+  const partition = sparePartitions.pop() ?? `${privatePrefix}${++privateCount}`;
+  const ses = session.fromPartition(partition);
+  if (!privateSessions.has(ses)) {
+    privateSessions.add(ses);
+    // The clipboard for pages' own Copy buttons: writing text only, never reading.
+    setUpPages(ses, ["fullscreen", "clipboard-sanitized-write"], (details, callback) => void checkPrivateRequest(details, callback));
+    ses.on("will-download", savePrivately);
+  }
+  await connectPrivately(ses);
+  privateOwners.set(partition, contents.id);
+  return partition;
+}
+
+async function closePrivate(partition) {
+  if (!privateOwners.delete(partition)) return;
+  const ses = session.fromPartition(partition);
+  // First its pages: one still running could store something again.
+  await Promise.all(webContents.getAllWebContents().filter((page) => page.session === ses).map((page) => new Promise((gone) => {
+    page.once("destroyed", gone);
+    page.close();
+  })));
+  const wiped = await Promise.allSettled([ses.clearStorageData(), ses.clearCache(), ses.clearAuthCache(), ses.clearHostResolverCache(),
+    ses.clearCodeCaches({}), ses.clearSharedDictionaryCache(), ses.closeAllConnections()]);
+  if (wiped.every((step) => step.status === "fulfilled")) sparePartitions.push(partition);
+}
+
+// A window that closes, reloads or crashes leaves its private pages behind.
+function endPrivateWith(contents) {
+  const { id } = contents;
+  const end = () => {
+    for (const [partition, owner] of privateOwners) if (owner === id) void closePrivate(partition);
+  };
+  contents.on("did-start-navigation", (details) => details.isMainFrame && !details.isSameDocument && end());
+  contents.on("render-process-gone", end);
+  contents.once("destroyed", () => {
+    end();
+    appKeys.delete(id);
+  });
+}
+
+// Only what a person clicked or opened is saved, where they say (Electron asks); a page can't start one by itself.
+function savePrivately(event, item, page) {
+  const opened = opening.get(page);
+  if (!item.hasUserGesture() && !justActed(page) && opened !== null && opened !== item.getURLChain()[0]) return event.preventDefault();
+  if (opened === null) tellNoPage(page, item.getURL(), "file");
+  item.once("done", (_event, state) => {
+    const host = page?.isDestroyed() === false ? page.hostWebContents : null;
+    if (state !== "cancelled") host?.send("private-pages:saved", item.getFilename(), state === "completed");
+  });
+}
+
+// "mod+shift+t": a key press as src/shell/shortcuts.ts writes it too.
+export const pressOf = ({ control, meta, alt, shift, key }) =>
+  [(control || meta) && "mod", alt && "alt", shift && "shift", key.toLowerCase()].filter(Boolean).join("+");
+
+function guardPrivatePage(guest, host) {
+  guardKeys(guest, host);
+  keepInPlace(guest);
+  opening.set(guest, null);
+  // Otherwise a page could reach this computer's network over WebRTC, past the check of its requests.
+  guest.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+  // Going back and closing never wait for a page's "Leave this site?".
+  guest.on("will-prevent-unload", (event) => event.preventDefault());
+}
+
+// Keys pressed in a page that are the app's own (shell/pageKeys.ts), and the two every browser has for reloading.
+function guardKeys(guest, host) {
+  const pass = ({ type, key, code, isAutoRepeat, control, meta, alt, shift }) => host.isDestroyed()
+    || host.send("private-pages:key", { type: type.toLowerCase(), key, code, repeat: isAutoRepeat, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift });
+  let talking = null;
+  const stopTalking = () => {
+    if (talking) pass({ ...talking, type: "keyUp" });
+    talking = null;
+  };
+  guest.on("before-input-event", (event, input) => {
+    const { presses, talk } = appKeys.get(host.id) ?? {};
+    if (input.type === "keyUp" && input.code === talking?.code) stopTalking();
+    if (input.type !== "keyDown") return;
+    // Push to talk. The page gets the key too: Chromium says nothing of letting go a key that was kept from it, and the
+    // microphone would stay on.
+    if (talk && input.code === talk.code && input.control === talk.ctrl && input.meta === talk.meta && input.alt === talk.alt && input.shift === talk.shift) {
+      if (input.isAutoRepeat) return;
+      talking = input;
+      return pass(input);
+    }
+    const press = pressOf(input);
+    if (press === "f5" || press === "mod+r") {
+      event.preventDefault();
+      guest.reload();
+    } else if (presses?.has(press)) {
+      event.preventDefault();
+      pass(input);
+    }
+  });
+  // The window's: a page in it isn't told.
+  host.on("blur", stopTalking);
+  guest.once("destroyed", () => {
+    host.off("blur", stopTalking);
+    stopTalking();
+  });
+}
+
+ipcMain.handle("private-pages:open", (event) => openPrivate(event.sender));
+ipcMain.handle("private-pages:close", (event, partition) => {
+  if (privateOwners.get(partition) === event.sender.id) return closePrivate(partition);
+});
+// While its view is hidden a page is muted, and its media paused in every frame.
+ipcMain.handle("private-pages:rest", async (event, guestId, resting) => {
+  const guest = ownGuest(event, guestId);
+  if (!guest || !privateSessions.has(guest.session)) return;
+  guest.setAudioMuted(resting === true);
+  if (resting !== true) return;
+  const pause = `document.querySelectorAll("video, audio").forEach((media) => media.pause())`;
+  await Promise.allSettled(guest.mainFrame.framesInSubtree.map((frame) => frame.executeJavaScript(pause)));
+});
+// `presses` as pressOf writes them; `talk`: the push-to-talk key (src/voice/pushToTalk.ts) while it is used, or null.
+ipcMain.on("private-pages:keys", (event, presses, talk) => {
+  if (Array.isArray(presses)) appKeys.set(event.sender.id, { presses: new Set(presses.map(String)), talk });
+});
 
 const extensionIdPattern = /^[a-p]{32}$/;
 const maxCrxBytes = 100 * 1024 * 1024;

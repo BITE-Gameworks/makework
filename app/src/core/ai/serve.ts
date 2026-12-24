@@ -4,7 +4,10 @@
 import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
 import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
 import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, type LlmServer } from "../llm";
+import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
+import { trimEnd } from "../text";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
+import type { PageAsk } from "../pageStream";
 
 export interface ServedSource { name: string; kind: "openai" | "anthropic"; url: string; key?: string }
 
@@ -13,6 +16,8 @@ const modelsTtlMs = 60_000;
 const charsPerToken = 4;
 // Images count against the same daily limit as text.
 export const tokensPerImage = 1000;
+// A window of an AI Node's browser closes by itself before this.
+const windowKeptMs = 15 * 60_000;
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
@@ -20,6 +25,9 @@ export class AiServer {
   private sources: { at: number; list: Promise<ServedSource[]> } | null = null;
   private readonly lists = new Map<string, { at: number; models: Promise<string[]> }>();
   private readonly imageLists = new Map<string, { at: number; models: Promise<ImageModelInfo[]> }>();
+  private readonly offering = new Map<string, { at: number; offers: Promise<WebOffers> }>();
+  // Which source opened a web page's window, and who asked for it: nobody else may use it.
+  private readonly windows = new Map<string, { source: ServedSource; asker: string; usedAt: number }>();
   // Image requests running or waiting at each source.
   private readonly imagesAt = new Map<string, number>();
   private readonly usage = new Map<string, number>();
@@ -71,6 +79,25 @@ export class AiServer {
     return models;
   }
 
+  // The first source that does what is asked of the web, if any.
+  private async webSource(does: (offers: WebOffers) => boolean): Promise<ServedSource | null> {
+    for (const source of await this.listSources()) {
+      if (source.kind === "anthropic") continue;
+      const key = `${source.url}|${source.key ?? ""}`;
+      let known = this.offering.get(key);
+      if (!known || Date.now() - known.at > modelsTtlMs) {
+        known = { at: Date.now(), offers: webOffers(at(source)).catch(() => noWebOffers) };
+        this.offering.set(key, known);
+      }
+      if (does(await known.offers)) return source;
+    }
+    return null;
+  }
+
+  private searchSource = () => this.webSource((offers) => offers.search);
+  // `own`: for the owner of the AI Node, on another of their devices.
+  private pageSource = (own: boolean) => this.webSource((offers) => offers.pages && (own || offers.sharedPages));
+
   private busy(source: ServedSource): number {
     return source.kind === "anthropic" ? claudeBusy() : llmBusy(server(source));
   }
@@ -92,7 +119,9 @@ export class AiServer {
     return known.catch(() => ({ vision: false, context: null }));
   }
 
-  async models(): Promise<AiModelsReply> {
+  // `own`: asked by the account whose sources these are.
+  async models(own = false): Promise<AiModelsReply> {
+    const [search, pages] = [this.searchSource(), this.pageSource(own)];
     const offered = new Map<string, { busy: number; source: ServedSource }>();
     for (const source of await this.listSources()) {
       for (const id of await this.modelsOf(source).catch((): string[] => [])) {
@@ -109,6 +138,8 @@ export class AiServer {
     return {
       models: await Promise.all([...offered].map(async ([id, { busy, source }]) => ({ id, busy, ...await this.info(source, id) }))),
       ...(images.size ? { images: [...images.values()] } : {}),
+      ...(await search ? { search: true } : {}),
+      ...(await pages ? { pages: true } : {}),
     };
   }
 
@@ -124,7 +155,10 @@ export class AiServer {
 
   // `dailyTokens`: the workspace's limit per member (0: none). A stopped request counts no tokens: its source didn't say
   // how many it used.
-  async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<AiRunReply> {
+  async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest,
+    { own = false, signal, onProgress }: { own?: boolean; signal?: AbortSignal; onProgress?: OnImageProgress } = {}): Promise<AiRunReply> {
+    // No model works on it, so it costs no tokens.
+    if (request.kind === "page") return this.page(`${workspaceId}|${user}`, own, request.ask, signal);
     if (dailyTokens > 0 && this.used(workspaceId, user) >= dailyTokens)
       return { ok: false, error: `You have used today's ${dailyTokens} tokens of this workspace's node AI.` };
     if (request.kind === "image") {
@@ -135,6 +169,7 @@ export class AiServer {
       const r = request.request;
       return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale(s, r, signal, onProgress)], signal);
     }
+    if (request.kind === "search" || request.kind === "read") return this.lookUp(workspaceId, user, request, signal);
     const candidates: ServedSource[] = [];
     for (const source of await this.listSources())
       if ((await this.modelsOf(source).catch((): string[] => [])).includes(request.model)) candidates.push(source);
@@ -154,10 +189,38 @@ export class AiServer {
       this.count(workspaceId, user, reply.promptTokens + reply.completionTokens);
       return { ok: true, reply };
     } catch (e) {
-      if (signal?.aborted) return { ok: false, error: "Stopped." };
-      // The source's address stays on this node.
-      const message = e instanceof Error ? e.message : String(e);
-      return { ok: false, error: source.url ? message.split(source.url.replace(/\/+$/, "")).join(source.name) : message };
+      return failure(source, e, signal);
+    }
+  }
+
+  // Searches the web or reads a page; what comes back counts as the tokens a model reads it in.
+  private async lookUp(workspaceId: string, user: number, request: AiRunRequest & { kind: "search" | "read" }, signal?: AbortSignal): Promise<AiRunReply> {
+    const source = await this.searchSource();
+    if (!source) return { ok: false, error: "This node doesn't search the web." };
+    try {
+      const answer = request.kind === "search" ? { found: await serverSearch(at(source), request.query, signal) } : { page: await serverRead(at(source), request.url, signal) };
+      this.count(workspaceId, user, Math.ceil(JSON.stringify(answer).length / charsPerToken));
+      return { ok: true, ...answer };
+    } catch (e) {
+      return failure(source, e, signal);
+    }
+  }
+
+  // Opens a web page's window, or does something in one `asker` opened.
+  private async page(asker: string, own: boolean, ask: PageAsk, signal?: AbortSignal): Promise<AiRunReply> {
+    for (const [id, { usedAt }] of this.windows) if (Date.now() - usedAt > windowKeptMs) this.windows.delete(id);
+    const opened = ask.do === "open" ? null : this.windows.get(ask.id);
+    if (ask.do !== "open" && opened?.asker !== asker) return { ok: true, shown: { closed: true } };
+    const source = opened?.source ?? await this.pageSource(own);
+    if (!source) return { ok: false, error: "This node doesn't open web pages." };
+    try {
+      const shown = await serverPage(at(source), ask, !own, signal);
+      const id = ask.do === "open" ? shown.id : ask.id;
+      if (shown.closed || ask.do === "close") this.windows.delete(id!);
+      else if (id) this.windows.set(id, { source, asker, usedAt: Date.now() });
+      return { ok: true, shown };
+    } catch (e) {
+      return failure(source, e, signal);
     }
   }
 
@@ -179,13 +242,19 @@ export class AiServer {
       this.count(workspaceId, user, images.length * tokensPerImage);
       return { ok: true, images };
     } catch (e) {
-      if (signal?.aborted) return { ok: false, error: "Stopped." };
-      const message = e instanceof Error ? e.message : String(e);
-      return { ok: false, error: message.split(source.url.replace(/\/+$/, "")).join(source.name) };
+      return failure(source, e, signal);
     } finally {
       this.imagesAt.set(source.url, waiting(source) - 1);
     }
   }
 }
 
+// What to tell the asker: the source's address stays here.
+function failure(source: ServedSource, e: unknown, signal?: AbortSignal): AiRunReply & { ok: false } {
+  if (signal?.aborted) return { ok: false, error: "Stopped." };
+  const message = e instanceof Error ? e.message : String(e);
+  return { ok: false, error: source.url ? message.split(trimEnd(source.url, "/")).join(source.name) : message };
+}
+
+const at = (source: ServedSource) => ({ baseUrl: source.url, apiKey: source.key });
 const server = (source: ServedSource, model?: string): LlmServer => ({ baseUrl: source.url, apiKey: source.key, model });

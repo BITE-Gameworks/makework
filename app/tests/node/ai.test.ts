@@ -51,6 +51,45 @@ describe("NodeAi", () => {
     expect(JSON.stringify(reply)).not.toContain("box:8080");
   });
 
+  it("passes on web search, counting what comes back, and says so only when a source has it", async () => {
+    const asked: string[] = [];
+    let offered = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith("/v1/search/status")) return Response.json({ offered });
+      if (url.includes("/v1/search?")) {
+        asked.push(url);
+        return Response.json({ results: [{ title: "A", url: "https://example.com/a", snippet: "s" }, { title: "B", url: "file:///etc/passwd", snippet: "" }] });
+      }
+      if (url.endsWith("/v1/read")) return JSON.parse(init!.body!).url.includes("10.0.0.1")
+        ? Response.json({ error: { message: "http://box:8080 says no" } }, { status: 422 }) : Response.json({ url: "https://example.com/a", text: "words", truncated: true });
+      return url.endsWith("/v1/models") ? Response.json({ data: [] }) : Response.json({}, { status: 404 });
+    }));
+    const node = open();
+    expect((await node.models()).search).toBe(true);
+    const found = await node.run("w", 5, 0, { kind: "search", query: { query: "a b", time: "day" } });
+    expect(found).toEqual({ ok: true, found: { results: [{ title: "A", url: "https://example.com/a", snippet: "s" }], answers: [], suggestions: [] } });
+    expect(asked).toEqual(["http://box:8080/v1/search?q=a+b&time=day"]);
+    expect(node.used("w", 5)).toBeGreaterThan(20);
+    expect(await node.run("w", 6, 0, { kind: "read", url: "https://example.com/a" })).toEqual({ ok: true, page: { url: "https://example.com/a", text: "words", truncated: true } });
+    expect(await node.run("w", 6, 0, { kind: "read", url: "http://10.0.0.1/" })).toEqual({ ok: false, error: "Box says no" });
+    expect(await node.run("w", 5, 10, { kind: "search", query: { query: "x" } })).toMatchObject({ ok: false, error: expect.stringMatching(/today's 10 tokens/) });
+    await node.close();
+    offered = false;
+    const without = open();
+    expect((await without.models()).search).toBeUndefined();
+    expect(await without.run("w", 5, 0, { kind: "search", query: { query: "x" } })).toEqual({ ok: false, error: "This node doesn't search the web." });
+  });
+
+  it("takes only searches and addresses that are well formed", () => {
+    expect(checkAiRequest({ id: "1", kind: "search", query: { query: " a  b ", page: 2, extra: "x" } })).toEqual({ id: "1", kind: "search", query: { query: "a b", page: 2 } });
+    expect(checkAiRequest({ kind: "search", query: { query: "" } })).toMatch(/something to search/);
+    expect(checkAiRequest({ kind: "search", query: { query: "x", category: "files" } })).toMatch(/category/);
+    expect(checkAiRequest({ kind: "search" })).toMatch(/something to search/);
+    expect(checkAiRequest({ id: "1", kind: "page", ask: { do: "copy", id: "w", more: 1 } })).toEqual({ id: "1", kind: "page", ask: { do: "copy", id: "w" } });
+    expect(checkAiRequest({ kind: "page", ask: { do: "go", id: "w", url: "file:///etc/passwd" } })).toMatch(/web address/);
+    expect(checkAiRequest({ kind: "read", url: "javascript:alert(1)" })).toMatch(/web address/);
+  });
+
   it("offers image models and makes images, counting each against the limit", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.endsWith("/v1/images/models")) return { ok: true, status: 200, json: async () => ({ data: [
@@ -73,18 +112,51 @@ describe("NodeAi", () => {
     expect(node.used("w", 5)).toBe(3 * tokensPerImage);
   });
 
+  it("passes on web pages, each window for whoever opened it, and counts no tokens for them", async () => {
+    const size = { width: 800, height: 600, scale: 1, touch: false };
+    const asked: { ask: { do: string }; others?: boolean }[] = [];
+    let status = { offered: true, pages: true, sharedPages: true };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith("/v1/search/status")) return Response.json(status);
+      if (!url.endsWith("/v1/page")) return url.endsWith("/v1/models") ? Response.json({ data: [] }) : Response.json({}, { status: 404 });
+      const body = JSON.parse(init!.body!);
+      asked.push(body);
+      if (body.ask.do === "open") return Response.json({ id: `w${asked.length}` });
+      return Response.json(body.ask.do === "copy" ? { text: "words" } : {});
+    }));
+    const node = open();
+    expect((await node.models()).pages).toBe(true);
+    const page = (user: number, ask: object, own = false) => node.run("w", user, 1, { kind: "page", ask } as never, { own });
+    expect(await page(5, { do: "open", size })).toEqual({ ok: true, shown: { id: "w1" } });
+    expect(await page(5, { do: "copy", id: "w1" })).toEqual({ ok: true, shown: { text: "words" } });
+    expect(await page(6, { do: "copy", id: "w1" })).toEqual({ ok: true, shown: { closed: true } });
+    expect(await page(5, { do: "close", id: "w1" })).toEqual({ ok: true, shown: {} });
+    expect(await page(5, { do: "copy", id: "w1" })).toEqual({ ok: true, shown: { closed: true } });
+    expect(asked.map((a) => [a.ask.do, a.others])).toEqual([["open", true], ["copy", true], ["close", true]]);
+    expect(node.used("w", 5)).toBe(0);
+    await node.close();
+    // An AI Node that opens pages for its owner only.
+    status = { ...status, sharedPages: false };
+    const own = open();
+    expect((await own.models()).pages).toBeUndefined();
+    expect((await own.models(true)).pages).toBe(true);
+    expect(await own.run("w", 5, 0, { kind: "page", ask: { do: "open", size } })).toEqual({ ok: false, error: "This node doesn't open web pages." });
+    expect(await own.run("w", 5, 0, { kind: "page", ask: { do: "open", size } }, { own: true })).toMatchObject({ ok: true });
+    expect(asked.at(-1)).not.toHaveProperty("others");
+  });
+
   it("stops requests, waiting or running, and counts no tokens for them", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
       if (url.endsWith("/v1/models")) return { ok: true, json: async () => ({ data: [{ id: "small" }] }) };
       if (url.includes("/props")) return { ok: true, json: async () => ({ total_slots: 1 }) };
-      if (url.endsWith("/v1/images/models")) return { ok: false, status: 404 };
+      if (url.endsWith("/v1/images/models") || url.endsWith("/v1/search/status")) return { ok: false, status: 404 };
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
     }));
     const node = ai = new NodeAi(mkdtempSync(join(tmpdir(), "nodeai-")), async () => [{ name: "Slow", kind: "openai", url: "http://slow:8080" }]);
     const first = new AbortController();
     const second = new AbortController();
-    const running = node.run("w", 5, 0, chat("small"), first.signal);
-    const waiting = node.run("w", 5, 0, chat("small"), second.signal);
+    const running = node.run("w", 5, 0, chat("small"), { signal: first.signal });
+    const waiting = node.run("w", 5, 0, chat("small"), { signal: second.signal });
     await vi.waitFor(async () => expect((await node.models()).models[0].busy).toBe(2));
     second.abort();
     expect(await waiting).toEqual({ ok: false, error: "Stopped." });

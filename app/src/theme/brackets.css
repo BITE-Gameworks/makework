@@ -2,7 +2,7 @@
    Drawn as backgrounds: they stay put while a panel scrolls, and need no extra elements. */
 
 :root[data-brackets] :is(
-  .workspace-bar, .channel-bar, .mw-dialog, .mw-popover, .start-page-forms,
+  .workspace-bar, .channel-bar, .mw-dialog, .mw-popover, .mw-frame, .start-page-forms,
   .tasks-column, .task-card.selected, .chat-message.selected
 ) {
   --arm: 8px;
@@ -27,7 +27,7 @@
 }
 
 /* In place of the lit edge glass gives these, which would lie over the brackets. */
-:root[data-brackets] :is(.workspace-bar, .channel-bar, .tasks-column) {
+:root[data-brackets] :is(.workspace-bar, .channel-bar, .mw-frame, .tasks-column) {
   box-shadow: var(--mw-shadow-panel);
 }
 

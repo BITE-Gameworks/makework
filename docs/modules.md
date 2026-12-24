@@ -42,8 +42,11 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   `ui.ts` (overlays, side panel, `narrow`), `storage.ts` (localStorage JSON), `liveText.ts` (shared Yjs text),
   `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
-  `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, and `builtin/<type>/` (chat, files, tasks, sheets,
-  objects, design, diagram, paint, sound, video, docs, code, git, browser, bots, agents). `builtin/generate/` holds what making pictures and videos with models shares, `builtin/media/` holds the timeline, audio engine, and the audio and image effects, `builtin/canvas/` holds the camera, geometry, snapping,
+  `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, `livePages.ts` (web pages in views: `desktopPages.ts`, or
+  `streamedPages.tsx` through an AI Node), and `builtin/<type>/` (chat, files, tasks, sheets, objects, design, diagram,
+  paint, sound, video, docs, code, git, browser, sear, bots, agents). `builtin/generate/` holds what making pictures and
+  videos with models shares, `builtin/media/` holds the timeline, audio engine, and the audio and image effects,
+  `builtin/canvas/` holds the camera, geometry, snapping,
   selection, export and touch helpers shared by design and diagram. Objects and paint are declared plugins that ship a
   package (decision 0048): `batch.ts` sends one action's changes as one commit, and `packageKit.ts` is what a package
   needs to run in an app that only installed it.
@@ -66,8 +69,9 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 ## Other folders
 
 - `app/electron/` the desktop main process: `main.js`, `preload.cjs`, `mirror.js` (readable folders), `gitOps.js`,
-  `sharedBrowser.js`, `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
-  servers, terminals, find in files), `folderWatch.js` (changes made to a run folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
+  `sharedBrowser.js`, `publicProxy.js` (lets web pages reach only the public web), `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
+  servers, terminals, find in files), `nodeHost.js` (the nodes and the AI Node the app runs itself), `searchHost.js` (web
+  search on this computer for search plugins), `folderWatch.js` (changes made to a run folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
   `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).
 - `app/scripts/` build, lint, packaging and playtest scripts.

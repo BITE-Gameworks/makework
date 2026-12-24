@@ -84,10 +84,22 @@ export function channelTypeInfo(id: string): ChannelTypeInfo | undefined {
     ?? records().flatMap((r) => r.plugin.manifest.contributes?.channelTypes ?? []).findLast((t) => t.id === id);
 }
 
-export function channelViewFor(type: string): { view: ChannelView; plugin: PluginManifest } | undefined {
-  const plugin = enabled().reverse().find((p) => p.channelViews?.[type]);
-  return plugin && { view: plugin.channelViews![type], plugin: plugin.manifest };
+export interface FoundView {
+  view: ChannelView;
+  plugin: PluginManifest;
+  // As the record's: it took a built-in's place by itself.
+  updatesBuiltIn: boolean;
 }
+
+export function channelViewFor(type: string): FoundView | undefined {
+  const record = records().findLast((r) => isEnabled(r.plugin.manifest.id) && r.plugin.channelViews?.[type]);
+  return record && { view: record.plugin.channelViews![type], plugin: record.plugin.manifest, updatesBuiltIn: !!record.updatesBuiltIn };
+}
+
+// What a channel that is already open shows once the plugins changed. A version the person put in shows at once; a
+// built-in's newer copy comes by itself, so the open view stays and nobody is interrupted while typing.
+export const viewToShow = (open: FoundView | undefined, now: FoundView): FoundView =>
+  open && (open.view === now.view || (now.updatesBuiltIn && open.plugin.id === now.plugin.id)) ? open : now;
 
 export function conversationView(): { type: string; view: ChannelView } | undefined {
   return enabled().reverse().find((p) => p.conversation)?.conversation;
@@ -124,6 +136,11 @@ export function fileSourceFor(type: string) {
 
 export function exportProviderFor(type: string): ExportProvider | undefined {
   return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
+}
+
+// Newest first, as with the other providers.
+export function searchProviders(): { plugin: PluginManifest; provider: import("./types").SearchProvider }[] {
+  return enabled().reverse().flatMap((p) => (p.search ? [{ plugin: p.manifest, provider: p.search }] : []));
 }
 
 export function homeCardFor(type: string) {
@@ -605,6 +622,8 @@ function checked(plugin: unknown): ClientPlugin {
     if (typeof view !== "function") fail(`channelViews.${type} must be a function`);
   for (const [id, viewer] of Object.entries(p.viewers ?? {}))
     if (typeof viewer !== "function") fail(`viewers.${id} must be a function`);
+  if (p.search !== undefined && (typeof p.search?.ready !== "function" || typeof p.search.search !== "function"))
+    fail("search needs ready and search functions");
   for (const info of m.contributes?.viewers ?? [])
     if (typeof info?.id !== "string" || typeof info.label !== "string") fail("each viewer needs an id and a label");
   return p;

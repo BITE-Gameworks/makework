@@ -30,6 +30,7 @@ import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
 import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { createNodeHost, nodeScript } from "./nodeHost.js";
+import { createSearchHost, outsideEnv, outsideQuestion } from "./searchHost.js";
 import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
@@ -1587,12 +1588,28 @@ const sendToAll = (channel, ...args) => {
 const nodeFolders = createNodeFolders(path.join(app.getPath("userData"), "node-folders.json"));
 const nodeFolder = (kind) => async () => ({ dir: (await nodeFolders.get(kind)).dir, here: await nodeFolders.here(kind) });
 const ownAiNode = async () => localAiNode((await nodeFolders.get("ai")).dir);
+const aiNodeScript = nodeScript(path.join(here, ".."), "dist-ainode", "makework-ai.mjs");
 const aiNodeHost = createNodeHost({
-  script: nodeScript(path.join(here, ".."), "dist-ainode", "makework-ai.mjs"), ready: /Pairing code:/,
+  script: aiNodeScript, ready: /Pairing code:/,
   missing: "This build of the app has no AI Node (run `npm run build:ainode`).",
   elsewhere: async () => !!await ownAiNode(), folder: nodeFolder("ai"),
+  env: async () => (await nodeFolders.noted("aiOutside") ? outsideEnv : {}),
   onChange: (status) => sendToAll("ai-node:host-status", status),
 });
+// Web search on this computer for search plugins, without an AI Node (electron/searchHost.js).
+const searchHost = createSearchHost({
+  dir: path.join(app.getPath("userData"), "search"), script: aiNodeScript, sandboxed: !!process.env.FLATPAK_ID,
+  ask: (event, question) => askPerson({ ...question, event }),
+  onChange: (status) => sendToAll("search-server:status", status),
+});
+ipcMain.handle("search-server:status", () => searchHost.status());
+ipcMain.handle("search-server:set-on", (event, plugin, name, on) => searchHost.setOn(event, String(plugin), String(name), !!on));
+ipcMain.handle("search-server:start", (_event, plugin) => searchHost.start(String(plugin)));
+ipcMain.handle("search-server:address", (_event, plugin) => searchHost.address(String(plugin)));
+ipcMain.handle("search-server:update", (_event, plugin) => searchHost.update(String(plugin)));
+ipcMain.handle("search-server:again", (_event, plugin) => searchHost.again(String(plugin)));
+ipcMain.handle("search-server:remove", (event) => searchHost.remove(event));
+ipcMain.handle("search-server:drop", (event, plugin) => searchHost.drop(event, String(plugin)));
 // The workspace node the app runs itself (Workspace settings > Nodes > Run a node on this computer), from the app's
 // start while that is on (docs/nodes.md, From the desktop app).
 const nodeStatusWithinMs = 30_000;
@@ -1601,7 +1618,7 @@ const callWorker = path.join(installed ? path.join(process.resourcesPath, "call-
 const workspaceNode = createNodeHost({
   script: nodeScript(path.join(here, ".."), "dist-node-app", "makework-node.mjs"), ready: /Node code/,
   missing: "This build of the app has no node (run `npm run build:node-app`).",
-  folder: nodeFolder("node"), env: { MEDIASOUP_WORKER_BIN: callWorker },
+  folder: nodeFolder("node"), env: async () => ({ MEDIASOUP_WORKER_BIN: callWorker }),
   // A running node writes its status every 10 s.
   elsewhere: async () => {
     const status = await fs.readFile(path.join((await nodeFolders.get("node")).dir, "status.json"), "utf8").then((t) => JSON.parse(t), () => null);
@@ -1676,12 +1693,22 @@ ipcMain.handle("node-folders:move", async (event, kind, to) => {
 app.on("will-quit", () => {
   void aiNodeHost.stop();
   void workspaceNode.stop();
+  void searchHost.stop();
 });
 ipcMain.handle("ai-node:host", (_event, on) => {
   noteHostsAi(!!on);
   return on ? aiNodeHost.start() : aiNodeHost.stop();
 });
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
+// Whether its web search may run containers outside the Flatpak's sandbox. Without one there is nothing to allow.
+ipcMain.handle("ai-node:allow-outside", async (event, allowed) => {
+  if (!process.env.FLATPAK_ID) return !!allowed;
+  const had = !!await nodeFolders.noted("aiOutside");
+  if (allowed && !had && !await askPerson({ ...outsideQuestion("the AI Node's web search"), event })) return false;
+  await nodeFolders.note("aiOutside", !!allowed);
+  aiNodeHost.tell({ outside: !!allowed });
+  return !!allowed;
+});
 ipcMain.handle("ai-node:local", () => ownAiNode());
 ipcMain.handle("ai-node:open-models", async () => {
   if (!await nodeFolders.here("ai")) return "The drive with the models isn't connected.";
@@ -1729,18 +1756,17 @@ ipcMain.handle("media:release", (_event, session) => mediaSource.release(String(
 // without it there are no terminals, the rest still works.
 let ptyModule;
 const loadPty = () => (ptyModule ??= import("@lydell/node-pty").then((m) => m.default ?? m, (e) => { console.warn("No terminals:", e.message); return null; }));
-const commandApproval = createCommandApproval({
-  file: path.join(app.getPath("userData"), "approved-commands.json"),
-  ask: async ({ event, message, detail, confirm, remember }) => {
-    const buttons = remember ? [`${confirm} once`, remember, "Cancel"] : [confirm, "Cancel"];
-    const cancelId = buttons.length - 1;
-    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
-      type: "warning", buttons, defaultId: cancelId, cancelId, noLink: true, message, detail,
-    });
-    if (remember && response === 0) return "once";
-    return response === cancelId - 1;
-  },
-});
+// Asks the person whether something may run on this computer.
+async function askPerson({ event, message, detail, confirm, remember }) {
+  const buttons = remember ? [`${confirm} once`, remember, "Cancel"] : [confirm, "Cancel"];
+  const cancelId = buttons.length - 1;
+  const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender), {
+    type: "warning", buttons, defaultId: cancelId, cancelId, noLink: true, message, detail,
+  });
+  if (remember && response === 0) return "once";
+  return response === cancelId - 1;
+}
+const commandApproval = createCommandApproval({ file: path.join(app.getPath("userData"), "approved-commands.json"), ask: askPerson });
 const approvalFor = (event) => ({ require: (what, question) => commandApproval.require(what, { ...question, event }) });
 const codeTools = createCodeTools({
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),

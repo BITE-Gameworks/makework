@@ -99,15 +99,6 @@ export function libraryFrom(rows: { items: Row[]; tags: Row[]; itemTags: Row[]; 
   return { items, tags, lists };
 }
 
-// The address a link shows as: its host without "www.".
-export function siteOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
 // A typed address, with https:// added to a bare host, or null when it isn't one.
 export function linkFrom(typed: string): string | null {
   const value = typed.trim();

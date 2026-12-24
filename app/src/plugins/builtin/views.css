@@ -244,3 +244,39 @@
   outline: var(--mw-border-width) solid var(--mw-accent);
   outline-offset: calc(-1 * var(--mw-border-width));
 }
+
+/* A window of its own inside a view, such as a web page with its bar, framed as the theme's panels. What fills it below
+   its bar gets `mw-frame-inside`: it has the theme's corners, and the frame's follow around them. */
+.mw-frame {
+  --edge: calc(var(--mw-gap) * 0.75);
+  height: auto;
+  margin: var(--mw-margin);
+  padding: var(--edge);
+  border-radius: min(2 * var(--mw-radius), var(--mw-radius) + var(--edge));
+  clip-path: var(--mw-clip);
+  background-color: var(--mw-glass-dark, var(--mw-dark));
+  box-shadow: var(--mw-card-shadow, inset 0 0 0 var(--mw-border-width) var(--mw-glass-edge, var(--mw-border)), var(--mw-shadow-panel));
+}
+
+.mw-frame > .view-header {
+  min-height: 0;
+  padding: 0 0 var(--edge);
+}
+
+.mw-frame > .mw-frame-inside {
+  overflow: hidden;
+  border-radius: var(--mw-radius);
+  clip-path: var(--mw-clip);
+  background: var(--mw-glass-light, var(--mw-light));
+}
+
+/* The corners are cut with the outline on them, so it goes on along the cuts. */
+:root[data-corners="cut"] .mw-frame {
+  --to: calc(50% + var(--mw-border-width));
+  background-image:
+    linear-gradient(135deg, var(--mw-border) var(--to), transparent 0),
+    linear-gradient(-45deg, var(--mw-border) var(--to), transparent 0);
+  background-position: left top, right bottom;
+  background-size: var(--mw-corner) var(--mw-corner);
+  background-repeat: no-repeat;
+}

@@ -1,0 +1,354 @@
+/* The results and the page opened over them lie on top of each other. Covered, the results only turn invisible, so they
+   keep their place. */
+.web-search {
+  container: web-search / inline-size;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.web-search-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+  outline: none;
+}
+
+.web-search-layer.covered,
+.web-search-page.covered {
+  visibility: hidden;
+}
+
+/* ---- the page */
+
+.web-search .icon-button:disabled {
+  color: var(--mw-text-disabled);
+}
+
+.web-search-address {
+  flex: 1 1 8em;
+  flex-wrap: nowrap;
+  min-width: 0;
+  height: 32px;
+  padding-inline: calc(var(--mw-margin) * 0.75);
+  color: var(--mw-text-muted);
+}
+
+.web-search-address > .mw-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.web-search-url {
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: calc(var(--mw-margin) / 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.web-search-url > b {
+  color: var(--mw-text);
+  font-weight: 500;
+}
+
+.web-search-from {
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Without room for it in the bar: a line of its own below. */
+@container web-search (max-width: 640px) {
+  .web-search-from {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+}
+
+.web-search-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.web-search-stage > * {
+  grid-area: 1 / 1;
+}
+
+/* The space beside the text is the box's own, as a title's larger letters would make its column wider than the text's. */
+.web-search-read {
+  overflow-y: auto;
+  padding: var(--mw-margin) max(var(--mw-margin), (100% - 70ch) / 2);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.web-search-read > h1 {
+  margin-block: 0;
+  font-size: var(--mw-text-title);
+}
+
+.web-search-read > p {
+  white-space: pre-line;
+}
+
+/* ---- the search */
+
+.web-search-field {
+  flex: 1 1 16em;
+}
+
+.web-search-tools {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+/* Over the field until the first search, then fading out as it moves up with it. */
+.web-search-brand {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--mw-margin) / 4);
+  margin: 0;
+  color: var(--mw-text);
+  font-size: calc(var(--mw-font-size) * 2); /* lint-allow: display size */
+  font-weight: 400;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--mw-duration) var(--mw-ease), visibility 0s linear var(--mw-duration);
+}
+
+.web-search-brand > .mw-icon {
+  color: var(--mw-accent);
+}
+
+.web-search-layer > .view-header {
+  position: relative;
+}
+
+.web-search-layer.start > .view-header {
+  justify-content: center;
+  gap: calc(var(--mw-margin) * 0.75);
+  width: min(46rem, 100%);
+  margin: max(0px, 42vh - 9rem) auto 0;
+}
+
+.web-search-layer.start .web-search-brand {
+  position: static;
+  flex: 1 0 100%;
+  opacity: 1;
+  visibility: visible;
+}
+
+.web-search-layer.start .web-search-field {
+  flex: 1 0 100%;
+  max-height: none;
+}
+
+.web-search-layer.start .web-search-field > input {
+  height: 38px;
+  font-size: var(--mw-text-large);
+}
+
+.web-search-layer.start > .web-search-results {
+  align-items: center;
+}
+
+.web-search-layer.start .web-search-empty {
+  text-align: center;
+}
+
+.web-search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: 0 var(--mw-margin) var(--mw-margin);
+}
+
+.web-search-results > * {
+  flex: none;
+}
+
+.web-search-empty,
+.web-search-answer,
+.web-search-suggestions,
+.web-search-snippet {
+  margin: 0;
+}
+
+.web-search-answer,
+.web-search-result,
+.web-search-coming {
+  width: 100%;
+  max-width: 84ch;
+}
+
+.web-search-answer,
+.web-search-result {
+  padding: calc(var(--mw-margin) * 0.75) var(--mw-margin);
+  background: var(--mw-glass-dark, var(--mw-dark));
+}
+
+/* Themes with outlines draw their own. */
+:root:not([data-outlines]) :is(.web-search-answer, .web-search-result) {
+  box-shadow: var(--mw-card-shadow, none);
+}
+
+.web-search-answer {
+  border-inline-start: 3px solid var(--mw-accent);
+}
+
+.web-search-coming {
+  height: 6em;
+}
+
+.web-search-result {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) * 0.75);
+  cursor: pointer;
+  transition: background-color var(--mw-duration) var(--mw-ease);
+}
+
+.web-search-letter {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  background: color-mix(in srgb, var(--mw-accent) 18%, transparent);
+  color: var(--mw-accent);
+  font-size: var(--mw-text-large);
+  font-weight: 600;
+}
+
+.web-search-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.web-search-site {
+  display: flex;
+  gap: calc(var(--mw-margin) / 2);
+  max-width: 100%;
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+  white-space: nowrap;
+}
+
+.web-search-place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.web-search-title {
+  font-size: var(--mw-text-large);
+  font-weight: 600;
+}
+
+.web-search-snippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--mw-text-muted);
+}
+
+.web-search-snippet > mark {
+  background: none;
+  color: var(--mw-text);
+  font-weight: 500;
+}
+
+.web-search-result > .icon-button {
+  flex: none;
+  opacity: 0;
+}
+
+.web-search-result:focus-within > .icon-button {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .web-search-result:hover {
+    background: var(--mw-glass-darker, var(--mw-darker));
+  }
+
+  .web-search-result:hover > .icon-button {
+    opacity: 1;
+  }
+
+  .web-search-result:hover .web-search-title {
+    text-decoration: underline;
+  }
+}
+
+@media (hover: none) {
+  .web-search-result > .icon-button {
+    opacity: 1;
+  }
+}
+
+.web-search-suggestions,
+.web-search-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+/* The server on this computer: offered among the results, and in the plugin's settings. */
+.web-search-offer,
+.web-search-settings {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.web-search-offer {
+  max-width: 70ch;
+  padding: var(--mw-margin);
+  background: var(--mw-glass-dark, var(--mw-dark));
+}
+
+.web-search-offer h3,
+.web-search-offer p,
+.web-search-settings p {
+  margin: 0;
+}
+
+.web-search-offer h3 {
+  font-size: var(--mw-text-large);
+  font-weight: 500;
+}
+
+.web-search-row,
+.web-search-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.web-search-download .mw-progress {
+  flex-basis: 100%;
+}

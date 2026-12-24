@@ -1151,3 +1151,82 @@ lines of our own (`core/speech.ts`), which also run in tests without a browser.
 Rejected: transformers.js (a second copy of the runtime and its own downloads, for one model), whisper.cpp on the AI Node
 (only for those who run one, and another program to install), and the system's or a browser's speech service (sends the
 sound away).
+
+## 0105 Web search runs on the AI Node, and Sear is a built-in plugin
+
+Agents searched only in the desktop app, by reading DuckDuckGo's and Bing's result pages, which stops when those ask
+for a CAPTCHA. The AI Node can now run SearXNG in a container (Docker or Podman), off until its owner turns it
+on, and gives it to agents, to members it is shared with and to other programs over MCP. It fits there because the AI
+Node already runs containers, has tokens and pairing, and is already shared through the mesh. The workspace node was
+the other place, but it is hardened to run no other programs.
+
+SearXNG's API has no login, so its port is open to the AI Node's computer only and everyone goes through the AI Node's
+tokens and limits. It runs from its own unmodified image: it is AGPL, and search sites change so often that a copy of
+ours would fall behind. A paid search API was the simpler choice, but it needs an account and a key, and sees every
+search.
+
+Tokens for other programs can only search. A coding agent keeps its token in a settings file, and a normal one could
+manage the whole AI Node.
+
+Members get search from a shared AI Node with no second switch: who may use nodes' AI, the daily limit and the
+sharer's authorization already say who is trusted with it.
+
+The rest of the app knows only that something can search. Plugins offer it (`SearchProvider`) and views use it
+(`context.search`), so core never names Sear or SearXNG's address setting, and another search engine can be added the
+same way. The desktop app makes a provider's requests, since a page can't reach a plain http server on the local network,
+and only to servers the person typed into the plugin's settings: a search needs no more than that.
+
+Sear, with its Search channel, is built in and on, like the other kinds of channels. A package to install from
+Settings > Plugins would keep it out of the way of people who never want a search channel. But then every member would
+have to install it before a Search channel opens for them, and the Plugins page would need a list for this one alone.
+Nothing runs or is asked until someone sets it up. The channel saves nothing, so Sear declares no data and ships no
+package. Its version is its own, written like the app's (`1.0.5`), so the Plugins page says which Sear an app has.
+
+Sear's own channel searches with SearXNG alone. The desktop app can also read search sites' pages, for agents; there
+it would send a private search somewhere the person didn't choose, without a word.
+
+Results open as live pages inside the Search channel. Opening them in the web browser took people out of the app for
+every result. A reader like Bookmarks' (an article's text, else a still copy) loses what a page does: videos, forms,
+PDFs, and the box a site has people tick to prove they aren't a program. The browser channel shows live pages, but it
+keeps them in the workspace for its members, and a search is private. So views got a tool of their own for private
+browsing (`context.showPage`). The cost is that a page's scripts run, which is why it reaches only the public web.
+
+SearXNG has no browser to use; it leaves pages to the person's own. In the desktop app that is the Chromium already in
+it. A separate Firefox or Brave can't sit inside the app's window, only be streamed there, with choppier scrolling and
+no sound. The web and phone apps can't show other sites at all, so for them a browser beside SearXNG on the AI Node
+does it, streamed as pictures:
+
+- It is Chromium from Debian. Brave would do too, but needs a package source of its own to trust, for an ad blocker
+  that isn't needed there.
+- Its image is made on the AI Node's computer, by running the installation in a container and keeping the result
+  (`commit`). Docker's old build API is on its way out, and the new one needs a client program.
+- Each person's window is a container of its own, not a private window of one shared browser: cookies, crashes and
+  memory stay apart, and closing it leaves nothing behind. It costs about 200 MB each and half a second to start.
+- Chromium's own sandbox stays on. Most guides for Chromium in a container turn it off, but pages are the least trusted
+  thing on that computer. So a computer that lets containers make no user namespaces can't open pages.
+- Pictures travel as whole answers through the AI Node's API, which nodes and members' apps already pass on. Video over
+  WebRTC would be smoother and have sound, but would need another way through the mesh.
+- Members need the owner's leave to open pages, unlike for searches: pages load over the owner's internet connection, as
+  if the owner had opened them.
+
+## 0106 A search plugin can have the app run SearXNG for this computer alone
+
+Web search took an AI Node: someone who only wanted to search had to turn on AI features and run one, or know a SearXNG
+server. The desktop app now runs the same container for a search plugin by itself, and Sear offers that where nothing
+else can search.
+
+- It is the AI Node's program with a command that does nothing but web search: no models, no pairing, and nothing other
+  devices could reach. So one place knows how SearXNG is run and locked in. Turning on the app's own AI Node unseen was
+  the smaller change, but it would bring along what people without AI features turned off.
+- SearXNG without a container would need a Python and its packages for every system, and would run with all of the
+  person's rights.
+- The app doesn't install Podman or Docker: that takes an administrator, and on Windows and macOS it is a large
+  program with terms of its own. It says what to get, with a link, and goes on once it runs. On Linux with Podman
+  nothing else is needed, since the app can start its service as the person.
+- It stops after 15 minutes without a search. It holds about 100 MB of memory, and starting it again takes about three
+  seconds.
+- Plugins get one tool for it (`SearchServer`), which runs SearXNG and nothing else: one for any container would hand a
+  plugin the whole computer. Core names no plugin; the switch and its words are Sear's.
+- In the Flatpak the app asks first, though it could start programs outside the sandbox without: in a terminal (0092)
+  the person types what runs there, while this runs by itself. The answer is kept by the main process, out of the
+  page's reach, and turning it off forgets it.

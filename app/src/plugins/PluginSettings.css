@@ -1,22 +1,28 @@
 .plugin-settings {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 0 var(--mw-margin);
+  display: flex;
+  flex-direction: column;
   max-width: 1200px;
   padding: 24px;
 }
 
-.plugin-toolbar,
-.plugin-settings > p,
-.plugin-settings > .warning {
-  grid-column: 1 / -1;
+/* Below the scrolling area's faded top edge. */
+.plugin-error {
+  position: sticky;
+  top: calc(var(--mw-margin) * 2);
+  z-index: 1;
 }
 
-.plugin-installed {
-  grid-column: 2;
-  grid-row: 3 / span 2;
+.plugin-error .mw-notice {
+  margin-inline: 0;
+}
+
+/* Each column stacks its own lists, so nothing in one moves the other. */
+.plugin-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 var(--mw-margin);
 }
 
 .plugin-toolbar {
@@ -117,16 +123,8 @@
 }
 
 @media (max-width: 760px) {
-  .plugin-settings {
+  .plugin-columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .plugin-toolbar,
-  .plugin-settings > p,
-  .plugin-settings > .warning,
-  .plugin-installed {
-    grid-column: 1;
-    grid-row: auto;
   }
 }
 

@@ -5,9 +5,9 @@
 import { Readability, isProbablyReaderable } from "@mozilla/readability";
 import DOMPurify from "dompurify";
 import { ShownError } from "../../../api/client";
+import { hostName } from "../../../core/text";
 import type { ChannelContext } from "../../types";
 import type { Preview } from "./data";
-import { siteOf } from "./model";
 
 type WebPages = NonNullable<ChannelContext["webPages"]>;
 
@@ -65,7 +65,7 @@ export function pageInfo(html: string, url: string): { title: string; descriptio
     title: squash(meta(doc, "og:title", "twitter:title") || doc.title || read?.title || ""),
     description: squash(meta(doc, "og:description", "twitter:description", "description") || read?.excerpt || ""),
     excerpt: squash(read?.textContent ?? doc.body?.textContent ?? "").slice(0, maxExcerpt),
-    site: squash(meta(doc, "og:site_name")) || siteOf(url),
+    site: squash(meta(doc, "og:site_name")) || hostName(url),
     image: absolute(meta(doc, "og:image", "og:image:url", "twitter:image", "twitter:image:src"), url),
     icon: absolute(iconHref, url),
   };
@@ -159,7 +159,7 @@ export function articleOf(page: { url: string; html: string }): ReadablePage | n
   }
   for (const a of content.querySelectorAll("a[href]")) a.setAttribute("href", absolute(a.getAttribute("href")!, page.url));
   return {
-    title: read.title || doc.title, byline: read.byline ?? "", site: read.siteName ?? siteOf(page.url), url: page.url,
+    title: read.title || doc.title, byline: read.byline ?? "", site: read.siteName ?? hostName(page.url), url: page.url,
     html: sanitize(content.querySelector("article")!.innerHTML),
   };
 }
@@ -191,12 +191,18 @@ const sanitizePage = (html: string) => DOMPurify.sanitize(html, {
 // Stylesheets may only point at data: urls; anything else would be fetched from the web when the copy is shown.
 const offline = (css: string) => css.replace(/@import[^;]*;/gi, "").replace(/url\(\s*(['"]?)(?!data:)[^)'"]*\1\s*\)/gi, "none");
 
+// DOMPurify drops a whole stylesheet with anything like a tag in it: a picture written into it ("<svg ...>"), a comment.
+// CSS reads the escape as the same character, except in a condition (width<600px), where a space does.
+export const withoutTags = (css: string) => css
+  .replace(/@(media|container)[^{;]*/gi, (rule) => rule.replace(/<(?=[\w/!])/g, "< "))
+  .replace(/<(?=[\w/!])/g, "\\3c ");
+
 async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, page: { url: string; html: string }): Promise<string> {
   const web = ctx.webPages;
   const files = ctx.files;
   if (!files) throw new ShownError("Pages can't be saved here.");
   const doc = parse(page.html, page.url);
-  const title = squash(doc.title) || siteOf(page.url);
+  const title = squash(doc.title) || hostName(page.url);
   const sheets: string[] = [];
   let cssSize = 0;
   for (const node of doc.querySelectorAll("style, link[rel~='stylesheet']")) {
@@ -207,7 +213,7 @@ async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, pag
     }
     if (cssSize + css.length > maxCss) continue;
     cssSize += css.length;
-    sheets.push(offline(css));
+    sheets.push(withoutTags(offline(css)));
   }
   for (const element of doc.querySelectorAll<HTMLElement>("[style]")) element.setAttribute("style", offline(element.getAttribute("style")!));
   for (const a of doc.querySelectorAll("a[href]")) a.setAttribute("href", absolute(a.getAttribute("href")!, page.url));
@@ -224,10 +230,10 @@ async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, pag
   }));
   const body = sanitizePage(doc.body.innerHTML);
   const header = doc.createElement("header");
-  const info = { kind: "page", title, byline: "", site: siteOf(page.url), url: page.url,
+  const info = { kind: "page", title, byline: "", site: hostName(page.url), url: page.url,
     htmlClass: doc.documentElement.className, bodyClass: doc.body.className };
   for (const [key, value] of Object.entries(info)) header.dataset[key] = value;
-  const styles = sheets.map((css) => `<style>${css.replace(/<\/style/gi, "<\\/style")}</style>`).join("");
+  const styles = sheets.map((css) => `<style>${css}</style>`).join("");
   const copy = `<!DOCTYPE html><meta charset="utf-8"><title>${escape(title)}</title>${header.outerHTML}<div data-mw-page>${styles}${body}</div>`;
   return (await files.store(new File([copy], "page.html", { type: "text/html" }))).url;
 }
@@ -244,6 +250,12 @@ export function savedAddress(html: string): string {
   return "";
 }
 
+// Pages hold still behind a dialog of theirs (cookies, sign up) until its scripts let go, which never happens in a copy.
+// Written to win over the page's own rules.
+const letGo = `:root:root:root, :root:root:root body { overflow: auto !important; }
+:root:root:root body { position: relative !important; }
+:root:root:root [aria-modal="true"] { display: none !important; }`;
+
 // A page copy as a document for a sandboxed frame: no scripts, nothing fetched (its pictures given as data urls), and
 // links opening outside it.
 export function pageFrame(page: ReadablePage, pictures: Map<string, string>): string {
@@ -254,7 +266,7 @@ export function pageFrame(page: ReadablePage, pictures: Map<string, string>): st
   }
   const policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
   return `<!DOCTYPE html><html class="${escape(page.htmlClass ?? "")}"><head><meta charset="utf-8">`
-    + `<meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"></head>`
+    + `<meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><style>${letGo}</style></head>`
     + `<body class="${escape(page.bodyClass ?? "")}">${doc.body.firstElementChild!.innerHTML}</body></html>`;
 }
 

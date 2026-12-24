@@ -15,7 +15,7 @@ export interface KeyAction {
 
 export const pointerChords = ["Pen button", "Pen eraser", "Middle button", "Back button", "Forward button"] as const;
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const storageKey = "keymap.overrides";
 const [overrides, setOverrides] = createStore<Record<string, Record<string, string[]>>>(readJson(storageKey, {}));
 const save = () => writeJson(storageKey, JSON.parse(JSON.stringify(overrides)));

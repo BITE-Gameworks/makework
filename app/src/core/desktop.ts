@@ -24,3 +24,9 @@ export function desktopError(e: unknown): ShownError {
   if (text.includes("No handler registered")) return new ShownError("Restart the app to finish updating it.", { cause: e });
   return new ShownError(text.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""), { cause: e });
 }
+
+// A desktop call that fails with the desktop side's own message.
+export const bridged = <T,>(call: Promise<T>): Promise<T> =>
+  call.catch((e: unknown) => {
+    throw desktopError(e);
+  });

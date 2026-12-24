@@ -2,11 +2,12 @@
 // (manifest.json), which every member replays without running this code; the checks here run on the device making
 // the change.
 import { ShownError, type PluginClient } from "../../../api/client";
+import { hostName } from "../../../core/text";
 import { encodeEmoji } from "../../../markdown/emoji";
 import { tagColorFor, tagNameOf } from "../../../ui/tagColors";
 import { Changes } from "../../batch";
 import { createLive } from "../../live";
-import { emptyLibrary, libraryFrom, linkFrom, live, siteOf, tables, type Library, type Row } from "./model";
+import { emptyLibrary, libraryFrom, linkFrom, live, tables, type Library, type Row } from "./model";
 
 const maxTitle = 300;
 const maxText = 20_000;
@@ -47,7 +48,7 @@ export async function addLink(api: PluginClient, channelId: number, typed: strin
   if (existing) throw new ShownError("That link is already saved here.");
   const at = now();
   return { id: await api.insert(tables.items, {
-    channel_id: channelId, kind: "link", url, site: siteOf(url), title: clip(extra.title ?? "", maxTitle), note: clip(extra.note ?? "", maxNote),
+    channel_id: channelId, kind: "link", url, site: hostName(url), title: clip(extra.title ?? "", maxTitle), note: clip(extra.note ?? "", maxNote),
     fetched: "", favorite: false, archived: false, auto_tagged: false, created_at: at, updated_at: at, deleted: false,
   }) };
 }
@@ -85,7 +86,7 @@ export async function editBookmark(api: PluginClient, id: number, changes: Bookm
   if (changes.url !== undefined && row.kind === "link") {
     const url = linkFrom(changes.url);
     if (!url) throw new ShownError("That isn't a web address (http or https).");
-    if (url !== row.url) Object.assign(values, { url, site: siteOf(url), fetched: "", saved: "", saved_at: "" });
+    if (url !== row.url) Object.assign(values, { url, site: hostName(url), fetched: "", saved: "", saved_at: "" });
   }
   if (Object.keys(values).length === 0) return;
   values.updated_at = now();

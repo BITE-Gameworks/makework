@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
+import type { SafeSearch } from "../core/searxng";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
 import type { LlamaInstall } from "./llama";
@@ -62,8 +63,13 @@ export interface ImageModel {
   picture?: string;
 }
 
-// A device or node that may use this AI Node; only the token's hash is kept.
-export interface PairedDevice { name: string; hash: string; created: string }
+// A device, node or program that may use this AI Node; only the token's hash is kept. `only`: it may search the web and
+// nothing else, for a coding agent's settings and the like.
+export interface PairedDevice { name: string; hash: string; created: string; only?: "search" }
+
+// Web search (sear.ts), once it was turned on. `safe`: how much adult content is left out; missing: moderate. `pages`: a
+// browser opens what it finds for devices that can't (pages.ts); `sharedPages`: for other members too.
+export interface SearchConfig { on: boolean; safe?: SafeSearch; pages?: boolean; sharedPages?: boolean }
 
 export interface AiNodeConfig {
   name: string;
@@ -87,6 +93,7 @@ export interface AiNodeConfig {
   runtime?: RuntimeKind;
   llamaImage?: DockerImage;
   sdImage?: DockerImage;
+  search?: SearchConfig;
   models: InstalledModel[];
   images: ImageModel[];
 }
@@ -124,6 +131,7 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     ...(stored.runtime === "docker" ? { runtime: stored.runtime } : {}),
     ...(stored.llamaImage ? { llamaImage: stored.llamaImage } : {}),
     ...(stored.sdImage ? { sdImage: stored.sdImage } : {}),
+    ...(stored.search ? { search: stored.search } : {}),
     models: stored.models ?? [],
     images: stored.images ?? [],
   };

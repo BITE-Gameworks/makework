@@ -14,7 +14,7 @@ import { setSidePanel, sidePanel, sidePanelShowing, toggleSidePanel } from "../c
 import GenericView from "./GenericView";
 import {
   channelViewFor, comparePluginVersions, conversationView, installPlugin, isByMakeWork, isEnabled, pluginAsset, pluginOfType, setEnabled, sharesWithWorkspace,
-  imageEffects, updatePlugin,
+  imageEffects, updatePlugin, viewToShow, type FoundView,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
 import { credentialNames, pluginCredential } from "../core/pluginCredentials";
@@ -28,11 +28,13 @@ import { channelDatasets } from "./datasets";
 import { connectableChannels, linkUrl, mentionParts, openLink, recentMentions, searchLinks } from "../core/links";
 import { mentionLookup } from "../messaging/mentions";
 import { channelAi } from "../core/ai/channel";
+import { channelSearch } from "../core/webSearch";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
 import { convert } from "./convert";
 import { channelSources } from "./sources";
 import { webPages } from "./webPages";
+import { livePages } from "./livePages";
 import { share } from "../core/share";
 import { mountWeb } from "./hostWeb";
 import { exportImage } from "../core/exportImage";
@@ -51,7 +53,7 @@ import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { parseDeclared } from "../system/declared";
 import ForgottenChannel from "../shell/ForgottenChannel";
 import { contentHosting } from "../p2p/nodes";
-import type { ChannelContext, ChannelView, Mount, SidePanelHost } from "./types";
+import type { ChannelContext, Mount, SidePanelHost } from "./types";
 import Reactions, { type ReactionSummary } from "../ui/Reactions";
 
 type Remote = { kind: "sandbox"; html: string } | { kind: "generic"; info: PluginInfo } | { kind: "none" };
@@ -113,7 +115,8 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
   // Panel keys are scoped to the channel, and its panels close when the channel's view goes away.
   const panelPrefix = `${props.workspaceId}:${props.channel.id}:`;
   const panelKey = (key: string) => panelPrefix + key;
-  onCleanup(() => sidePanel()?.key?.startsWith(panelPrefix) && setSidePanel(null));
+  const closePanels = () => sidePanel()?.key?.startsWith(panelPrefix) && setSidePanel(null);
+  onCleanup(closePanels);
 
   const presence = channelPresence(props.workspaceId, props.channel.id);
   let shownState: Parameters<typeof presence.set>[0] = null;
@@ -129,12 +132,18 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
   createEffect(on(active, (shown) => {
     presence.set(shown ? shownState : null);
     presence.moveCursor(shown ? shownCursor : null);
-    if (!shown && sidePanel()?.key?.startsWith(panelPrefix)) setSidePanel(null);
+    if (!shown) closePanels();
   }, { defer: true }));
   onCleanup(() => {
     presence.set(null);
     presence.moveCursor(null);
   });
+  // What a view left outside itself goes when another takes its place.
+  const clearTraces = () => {
+    closePanels();
+    setPresence(null);
+    moveCursor(null);
+  };
   const userOf = (id: number) => member(props.workspaceId, id);
   const cursorsOf = () => presence.cursorUsers().flatMap((userId) => {
     const at = presence.cursorOf(userId);
@@ -158,6 +167,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
   };
 
   const files = channelFiles(props.workspaceId, props.channel.id);
+  const showPage = livePages(props.workspaceId, active);
 
   const context = (): ChannelContext => {
     const workspace = { id: props.workspaceId, name: workspaces.byId[props.workspaceId]?.info.name ?? props.workspaceId };
@@ -202,7 +212,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       return { set: setSource, dispose };
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),
-    webPages,
+    webPages, showPage,
     convert,
     sources: channelSources(props.workspaceId, props.channel.id),
     share: (item) => share(props.workspaceId, item),
@@ -255,6 +265,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
       },
     },
     ai: channelAi(props.workspaceId),
+    search: channelSearch(props.workspaceId, pluginOfType(props.channel.type)?.plugin.manifest.id ?? ""),
     pictures: { on: pictureSearchOn, search: findPictures, fetch: fetchPicture },
     conversation: conversationMount(),
     };
@@ -317,11 +328,7 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
           )}
         </Match>
         <Match when={local()}>
-          {(found) => (
-            <ErrorBoundary fallback={(e) => <PluginError name={found().plugin.name} error={e} />}>
-              <PluginView view={found().view} context={context()} />
-            </ErrorBoundary>
-          )}
+          {(found) => <PluginView found={found()} context={context()} onReplaced={clearTraces} />}
         </Match>
         <Match when={remote.error}>
           <p class="channel-host-note warning">{userMessage(remote.error)}</p>
@@ -342,10 +349,29 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
   );
 }
 
-function PluginView(props: { view: ChannelView; context: ChannelContext }) {
-  return <MountPoint mount={(element) => props.view(element, props.context)} />;
+// The view of the channel's plugin. An update while the channel is open, also hidden, puts the new version's in its
+// place, starting afresh.
+function PluginView(props: { found: FoundView; context: ChannelContext; onReplaced: () => void }) {
+  const shown = createMemo<FoundView>((open) => viewToShow(open, props.found));
+  let replaces = false;
+  return (
+    <Show when={shown()} keyed>
+      {(found) => {
+        // The first one arrives with the channel's own slide.
+        const fade = replaces ? "mw-fade-in" : undefined;
+        onCleanup(() => {
+          replaces = true;
+          props.onReplaced();
+        });
+        return (
+          <ErrorBoundary fallback={(e) => <PluginError name={found.plugin.name} error={e} />}>
+            <MountPoint class={fade} mount={(element) => found.view(element, props.context)} />
+          </ErrorBoundary>
+        );
+      }}
+    </Show>
+  );
 }
-
 
 function PluginError(props: { name: string; error: unknown }) {
   console.error(`Plugin '${props.name}' failed:`, props.error);

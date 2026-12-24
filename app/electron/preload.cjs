@@ -244,6 +244,22 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       ipcRenderer.on("ai-node:host-status", listener);
       return () => ipcRenderer.off("ai-node:host-status", listener);
     },
+    allowOutside: (allowed) => ipcRenderer.invoke("ai-node:allow-outside", !!allowed),
+  },
+  searchServer: {
+    status: () => ipcRenderer.invoke("search-server:status"),
+    onStatus: (handler) => {
+      const listener = (_event, status) => handler(status);
+      ipcRenderer.on("search-server:status", listener);
+      return () => ipcRenderer.off("search-server:status", listener);
+    },
+    setOn: (plugin, name, on) => ipcRenderer.invoke("search-server:set-on", plugin, name, !!on),
+    start: (plugin) => ipcRenderer.invoke("search-server:start", plugin),
+    address: (plugin) => ipcRenderer.invoke("search-server:address", plugin),
+    update: (plugin) => ipcRenderer.invoke("search-server:update", plugin),
+    again: (plugin) => ipcRenderer.invoke("search-server:again", plugin),
+    remove: () => ipcRenderer.invoke("search-server:remove"),
+    drop: (plugin) => ipcRenderer.invoke("search-server:drop", plugin),
   },
   // The workspace node this app runs itself, and where both kinds of node keep their data.
   node: {
@@ -295,6 +311,27 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     takePage: (token) => ipcRenderer.invoke("web:take-page", token),
     closePage: (token) => ipcRenderer.invoke("web:close-page", token),
     image: (address) => ipcRenderer.invoke("web:image", address),
+  },
+  privatePages: {
+    open: () => ipcRenderer.invoke("private-pages:open"),
+    close: (partition) => ipcRenderer.invoke("private-pages:close", partition),
+    rest: (guestId, resting) => ipcRenderer.invoke("private-pages:rest", guestId, resting),
+    setKeys: (presses, talk) => ipcRenderer.send("private-pages:keys", presses, talk),
+    onKey: (handler) => {
+      const listener = (_event, press) => handler(press);
+      ipcRenderer.on("private-pages:key", listener);
+      return () => ipcRenderer.off("private-pages:key", listener);
+    },
+    onNoPage: (handler) => {
+      const listener = (_event, guestId, address, why) => handler(guestId, address, why);
+      ipcRenderer.on("private-pages:no-page", listener);
+      return () => ipcRenderer.off("private-pages:no-page", listener);
+    },
+    onSaved: (handler) => {
+      const listener = (_event, name, whole) => handler(name, whole);
+      ipcRenderer.on("private-pages:saved", listener);
+      return () => ipcRenderer.off("private-pages:saved", listener);
+    },
   },
   video: {
     hasFfmpeg: () => ipcRenderer.invoke("video:has-ffmpeg"),

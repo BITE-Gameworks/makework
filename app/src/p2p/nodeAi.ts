@@ -2,24 +2,32 @@
 // model's answer over the mesh. The node's side is node/ai.ts; a member's is core/ai.
 import type { ImageGenRequest, ImageModelInfo, ImageProgress, ImageUpscaleRequest } from "../core/imageGen";
 import type { LlmMessage, LlmReply } from "../core/llm";
+import { checkPageAsk, type PageAnswer, type PageAsk } from "../core/pageStream";
+import { checkSearchQuery, webAddress, type SearchQuery, type SearchReply, type WebPageText } from "../core/searchResults";
 
 export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop", progress: "ai-progress" } as const;
 
 // `busy`: requests the node has running or waiting for that model, for spreading the work. `vision` and `context`:
 // whether it takes pictures and its context size, when the node knows.
-// `images`: image models and LoRAs, from nodes that offer them.
-export type AiModelsReply = { models: { id: string; busy: number; vision?: boolean; context?: number | null }[]; images?: (ImageModelInfo & { busy: number })[] };
+// `images`: image models and LoRAs, from nodes that offer them. `search`: it searches the web and reads pages. `pages`: it
+// opens web pages for the asker.
+export type AiModelsReply = {
+  models: { id: string; busy: number; vision?: boolean; context?: number | null }[]; images?: (ImageModelInfo & { busy: number })[]; search?: true; pages?: true;
+};
 // `id`: the asker's name for the request, for stopping it (`ai-stop`).
 export type AiRunRequest = { id?: string } & (
   | { kind: "chat"; model: string; messages: LlmMessage[]; schema?: Record<string, unknown>; maxTokens?: number; temperature?: number; think?: boolean }
   | { kind: "embed"; model: string; texts: string[] }
   | { kind: "image"; request: ImageGenRequest }
-  | { kind: "upscale"; request: ImageUpscaleRequest });
+  | { kind: "upscale"; request: ImageUpscaleRequest }
+  | { kind: "search"; query: SearchQuery }
+  | { kind: "read"; url: string }
+  | { kind: "page"; ask: PageAsk });
 export type AiStopRequest = { id: string };
 // How far the image request `id` is; null when the node doesn't know.
 export type AiProgressRequest = { id: string };
 export type AiProgressReply = ImageProgress | null;
-export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[] } | { ok: false; error: string };
+export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[]; found?: SearchReply; page?: WebPageText; shown?: PageAnswer } | { ok: false; error: string };
 
 // A models answer as it arrives from a peer, with only what is well formed.
 export function readModelsReply(reply: unknown): AiModelsReply {
@@ -31,6 +39,8 @@ export function readModelsReply(reply: unknown): AiModelsReply {
       id: m.id, busy: Number(m.busy) || 0, vision: m.vision === true, context: Number(m.context) > 0 ? Number(m.context) : null,
     })),
     ...(images.length ? { images } : {}),
+    ...(r?.search === true ? { search: true } : {}),
+    ...(r?.pages === true ? { pages: true } : {}),
   };
 }
 
@@ -56,6 +66,18 @@ export function checkAiRequest(request: unknown): AiRunRequest | string {
     if (!u || typeof u.model !== "string" || !u.model.trim()) return "Name an upscaler.";
     if (typeof u.image !== "string" || !u.image.startsWith("data:image/")) return "Give the picture to upscale.";
     return r as AiRunRequest;
+  }
+  if (r.kind === "search") {
+    const query = checkSearchQuery((r as { query?: unknown }).query);
+    return typeof query === "string" ? query : { id: r.id, kind: "search", query };
+  }
+  if (r.kind === "read") {
+    const url = webAddress((r as { url?: unknown }).url);
+    return url ? { id: r.id, kind: "read", url } : "Give a web address to read.";
+  }
+  if (r.kind === "page") {
+    const ask = checkPageAsk((r as { ask?: unknown }).ask);
+    return typeof ask === "string" ? ask : { id: r.id, kind: "page", ask };
   }
   if (typeof r.model !== "string" || !r.model.trim()) return "Name a model.";
   if (r.kind === "chat") {

@@ -10,12 +10,19 @@ export interface NodeHostStatus {
   info: Record<string, unknown> | null;
   log: string[];
 }
+export interface NodeHost {
+  start(): Promise<NodeHostStatus>;
+  stop(): Promise<NodeHostStatus>;
+  status(): NodeHostStatus;
+  tell(message: Record<string, unknown>): void;
+  wanted(): boolean;
+}
 export function createNodeHost(options: {
-  script: string; ready: RegExp; missing: string;
-  elsewhere: () => Promise<boolean>;
+  script: string; command?: string; ready: RegExp; missing: string;
+  elsewhere?: () => Promise<boolean>;
   folder: () => Promise<{ dir: string; here: boolean }>;
   args?: (dir: string) => Promise<string[]>;
-  env?: Record<string, string>;
+  env?: () => Promise<Record<string, string>>;
   onChange?: (status: NodeHostStatus) => void;
-}): { start(): Promise<NodeHostStatus>; stop(): Promise<NodeHostStatus>; status(): NodeHostStatus; wanted(): boolean };
+}): NodeHost;
 export function nodeScript(appPath: string, ...file: string[]): string;

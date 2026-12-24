@@ -1,9 +1,15 @@
 // The AI Node on the network (docs/ai.md, AI Node): an OpenAI-compatible server for its running models, which is
-// what the app and nodes use it as, and the routes the app manages it through. Everything but `/ping` and `/pair`
-// needs a paired device's token.
+// what the app and nodes use it as, web search, and the routes the app manages it through. Everything but `/ping` and
+// `/pair` needs a paired device's token.
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { newPairCode, newToken, tokenHash } from "./config";
+import { newPairCode, newToken, tokenHash, type PairedDevice } from "./config";
+import { checkPageAsk } from "../core/pageStream";
+import { checkSearchQuery, type SearchQuery } from "../core/searchResults";
+import type { SafeSearch } from "../core/searxng";
+import { answerMcp } from "./mcp";
+import { NoPages } from "./pages";
+import { SearchOff } from "./sear";
 import { otherModels, otherTarget } from "./others";
 import { civitaiLink, familyOf as imageFamily } from "./civitai";
 import type { ImageRequest, JobProgress, VideoRequest } from "./sdcpp";
@@ -14,17 +20,23 @@ import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
 import { awayMessage, maxPicture, type AiNodeService, type ImageSite } from "./service";
 
 const apiBodyMax = 64 * 1024;
+// What a person does on a page may be pasting a long text.
+const pageBodyMax = 1024 * 1024;
 // Chats carry pictures.
 const proxyBodyMax = 32 * 1024 * 1024;
 // A video to carry on comes whole.
 const videoBodyMax = 160 * 1024 * 1024;
 const pairTriesPerMinute = 5;
+// Searches and pages read together, by each token: search sites turn away computers that ask too much.
+const lookupsPerMinute = 60;
 const repoPattern = /^[\w.-]+\/[\w.-]+$/;
 const imageSites = ["civitai", "huggingface"] as const;
 const sitesOf = (url: URL): ImageSite[] => {
   const asked = (url.searchParams.get("sites") ?? "civitai").split(",");
   return imageSites.filter((site) => asked.includes(site));
 };
+
+const lookupPaths = new Set(["/v1/search", "/v1/search/status", "/v1/read", "/mcp"]);
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -34,7 +46,7 @@ class HttpError extends Error {
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   // Chrome asks before a public page reaches a private address.
   "Access-Control-Allow-Private-Network": "true",
@@ -64,8 +76,8 @@ function readBody(request: IncomingMessage, max: number): Promise<Buffer> {
   });
 }
 
-async function json(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const body = await readBody(request, apiBodyMax);
+async function json(request: IncomingMessage, max = apiBodyMax): Promise<Record<string, unknown>> {
+  const body = await readBody(request, max);
   try {
     const value = body.length ? JSON.parse(String(body)) : {};
     if (!value || typeof value !== "object") throw new Error();
@@ -192,12 +204,68 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
   const videos = new VideoJobs();
   setInterval(() => videos.sweep(), 60_000).unref();
 
-  const authorized = (request: IncomingMessage) => {
+  const deviceOf = (request: IncomingMessage): PairedDevice | undefined => {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
-    if (!token) return false;
+    if (!token) return undefined;
     const hash = tokenHash(token);
-    return service.settings().devices.some((d) => sameText(d.hash, hash));
+    return service.settings().devices.find((d) => sameText(d.hash, hash));
   };
+
+  // When each token last looked something up, within the last minute.
+  const lookups = new Map<string, number[]>();
+  const countLookup = (device: PairedDevice) => {
+    const now = Date.now();
+    const recent = (lookups.get(device.hash) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= lookupsPerMinute) throw new HttpError(429, "Too many searches. Wait a minute.");
+    lookups.set(device.hash, [...recent, now]);
+  };
+
+  // Aborted when whoever asked goes away before the answer.
+  const goneSignal = (response: ServerResponse) => {
+    const gone = new AbortController();
+    response.on("close", () => {
+      if (!response.writableFinished) gone.abort();
+    });
+    return gone.signal;
+  };
+
+  // What a device may look up: counted, and stopped when it goes away.
+  const webFor = (device: PairedDevice, response: ServerResponse) => {
+    const gone = goneSignal(response);
+    const failed = (status: number) => (e: Error) => {
+      throw new HttpError(e instanceof SearchOff ? 404 : status, e.message);
+    };
+    return {
+      search: async (query: SearchQuery) => {
+        countLookup(device);
+        return service.sear.search(query, gone).catch(failed(503));
+      },
+      // What goes wrong is nearly always the page's doing.
+      read: async (address: string) => {
+        countLookup(device);
+        return service.sear.read(address).catch(failed(422));
+      },
+    };
+  };
+
+  // Web search (sear.ts): the API, and the same as tools for other programs over MCP.
+  async function lookUp(path: string, method: string, url: URL, device: PairedDevice, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (path === "/v1/search/status" && method === "GET") return send(response, 200, { offered: service.sear.offered, pages: service.pages.offered, sharedPages: service.pages.shared });
+    if (path === "/v1/search" && method === "GET") {
+      const asked = url.searchParams;
+      const query = checkSearchQuery({ query: asked.get("q"), category: asked.get("category"), time: asked.get("time"), language: asked.get("language"), page: asked.get("page") });
+      if (typeof query === "string") throw new HttpError(400, query);
+      return send(response, 200, await webFor(device, response).search(query));
+    }
+    if (path === "/v1/read" && method === "POST") return send(response, 200, await webFor(device, response).read(String((await json(request)).url ?? "")));
+    if (path === "/mcp" && method === "POST") {
+      const answer = await answerMcp(await json(request), webFor(device, response), service.version);
+      if (answer) return send(response, "error" in answer && answer.id === null ? 400 : 200, answer);
+      response.writeHead(202, cors).end();
+      return;
+    }
+    throw new HttpError(405, "Not allowed.");
+  }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", "http://ai-node");
@@ -226,9 +294,24 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       onPaired(name);
       return send(response, 200, { token, name: service.settings().name });
     }
-    if (!authorized(request)) throw new HttpError(401, "Pair with this AI Node first.");
+    const device = deviceOf(request);
+    if (!device) throw new HttpError(401, "Pair with this AI Node first.");
+    const looksUp = lookupPaths.has(path);
+    if (device.only === "search" && !looksUp) throw new HttpError(403, "This token only searches the web.");
 
     if (service.away) throw new HttpError(503, awayMessage);
+    if (looksUp) return lookUp(path, method, url, device, request, response);
+
+    // Web pages opened here (pages.ts). `others`: for a member who isn't this AI Node's owner.
+    if (path === "/v1/page" && method === "POST") {
+      const body = await json(request, pageBodyMax);
+      if (body.others === true && !service.pages.shared) throw new HttpError(403, "This AI Node opens web pages only for its owner.");
+      const ask = checkPageAsk(body.ask);
+      if (typeof ask === "string") throw new HttpError(400, ask);
+      return send(response, 200, await service.pages.ask(ask, device.hash, goneSignal(response)).catch((e: Error) => {
+        throw new HttpError(e instanceof NoPages ? 503 : 500, e.message);
+      }));
+    }
 
     // OpenAI-compatible, for the app's sources.
     if (path === "/health") return send(response, 200, { status: "ok" });
@@ -429,6 +512,37 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (path === "/api/llama/install" && method === "POST") {
       service.startInstall();
       return send(response, 200, {});
+    }
+    if (path === "/api/search" && method === "POST") {
+      const body = await json(request);
+      if (body.safe === 0 || body.safe === 1 || body.safe === 2) await service.sear.setSafe(body.safe satisfies SafeSearch);
+      if (typeof body.on === "boolean") await service.setSearch(body.on);
+      return send(response, 200, {});
+    }
+    if (path === "/api/pages" && method === "POST") {
+      const body = await json(request);
+      if (typeof body.shared === "boolean") await service.pages.setShared(body.shared);
+      if (typeof body.on === "boolean") await service.pages.setOn(body.on);
+      return send(response, 200, {});
+    }
+    if (path === "/api/pages/update" && method === "POST") {
+      service.pages.update();
+      return send(response, 200, {});
+    }
+    if (path === "/api/search/update" && method === "POST") {
+      service.sear.update();
+      return send(response, 200, {});
+    }
+    // A token for a program that only searches. One with that name before loses its own.
+    if (path === "/api/search/tokens" && method === "POST") {
+      const name = String((await json(request)).name ?? "").trim().slice(0, 80);
+      if (!name) throw new HttpError(400, "Name the program the token is for.");
+      if (service.settings().devices.some((d) => d.name === name && d.only !== "search")) throw new HttpError(409, `"${name}" is a paired device's name: pick another.`);
+      const token = newToken();
+      await service.change((c) => {
+        c.devices = [...c.devices.filter((d) => d.name !== name), { name, hash: tokenHash(token), created: new Date().toISOString(), only: "search" }];
+      });
+      return send(response, 200, { token });
     }
     if (path === "/api/settings" && method === "POST") {
       const body = await json(request);

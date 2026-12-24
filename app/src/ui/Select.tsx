@@ -51,7 +51,7 @@ export default function Select<T extends string | number>(props: {
   // The option marked in the list: the mark stays where it was while the list fades out after a pick.
   const marked = createMemo<T | null | undefined>((before) => (open() ? props.value : before));
   const chosen = () => props.options.find((o) => o.value === props.value);
-  const items = () => [...(list?.querySelectorAll<HTMLButtonElement>(".mw-menu-item:not(:disabled)") ?? [])];
+  const items = () => (list ? optionsIn(list) : []);
 
   const closeActive = () => close(false);
   const show = () => {
@@ -61,10 +61,8 @@ export default function Select<T extends string | number>(props: {
     setQuery("");
     setOpen(true);
     requestAnimationFrame(() => {
-      const selected = list?.querySelector<HTMLButtonElement>(".mw-menu-item.selected");
-      selected?.scrollIntoView({ block: "nearest" });
-      if (searchInput) searchInput.focus();
-      else (selected ?? items()[0])?.focus();
+      if (list) focusSelected(list);
+      searchInput?.focus();
     });
   };
   const close = (refocus = true) => {
@@ -79,23 +77,6 @@ export default function Select<T extends string | number>(props: {
     if (o.disabled) return;
     close();
     if (o.value !== props.value) props.onChange(o.value);
-  };
-
-  const onListKey = (e: KeyboardEvent) => {
-    const all = items();
-    const i = all.indexOf(document.activeElement as HTMLButtonElement);
-    const go = (j: number) => all[Math.max(0, Math.min(all.length - 1, j))]?.focus();
-    if (e.key === "ArrowDown") go(i + 1);
-    else if (e.key === "ArrowUp") go(i - 1);
-    else if (e.key === "Home") go(0);
-    else if (e.key === "End") go(all.length - 1);
-    else if (e.key === "Tab") return close(false);
-    else if (e.key.length === 1 && /\S/.test(e.key)) {
-      const next = [...all.slice(i + 1), ...all.slice(0, i + 1)].find((b) => b.textContent?.trim().toLowerCase().startsWith(e.key.toLowerCase()));
-      next?.focus();
-    } else return;
-    e.preventDefault();
-    e.stopPropagation();
   };
 
   return (
@@ -127,31 +108,76 @@ export default function Select<T extends string | number>(props: {
               else if (e.key === "Escape") { e.stopPropagation(); close(); }
             }} />
         </Show>
-        <div ref={list} class="mw-select-list mw-scroll-fade" role="listbox" tabIndex={-1} aria-label={props.label}
-          style={{ "min-width": `${Math.max(120, button?.offsetWidth ?? 0) - 14}px` }} onKeyDown={onListKey}>
-          <For each={shown()}>
-            {(o) => (
-              <button type="button" class="mw-menu-item" role="option" aria-selected={o.value === marked()}
-                classList={{ selected: o.value === marked(), "own-icon": !!o.icon, "mw-select-tree-row": !!o.guides, emphasis: !!o.emphasis }}
-                disabled={o.disabled} onClick={() => pick(o)}>
-                {/* A filtered list loses the tree's shape: its rows show their full label without guides. */}
-                <Show when={!query().trim() && o.guides?.length}>
-                  <span class="mw-select-guides" aria-hidden="true">
-                    <For each={o.guides}>{(g) => <span class={`mw-select-guide ${g}`} />}</For>
-                  </span>
-                </Show>
-                <Show when={o.swatch} fallback={<Show when={o.icon} fallback={<Icon name="check" size={14} />}><Icon name={o.icon!} size={14} /></Show>}>
-                  <span class="mw-select-swatch" style={{ background: o.swatch }} />
-                </Show>
-                <Show when={o.detail || o.guides} fallback={o.label}>
-                  <span class="mw-select-label">{query().trim() ? o.selectedLabel ?? o.label : o.label}</span>
-                  <Show when={o.detail}><span class="mw-select-detail">{o.detail}</span></Show>
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
+        <SelectList ref={(element) => (list = element)} options={shown()} value={marked()} label={props.label} filtered={!!query().trim()}
+          minWidth={Math.max(120, button?.offsetWidth ?? 0) - 14} onPick={pick} onLeave={() => close(false)} />
       </Popover>
+    </div>
+  );
+}
+
+const optionsIn = (list: HTMLElement) => [...list.querySelectorAll<HTMLButtonElement>(".mw-menu-item:not(:disabled)")];
+
+// Gives the keyboard to a list that just showed, at its chosen option.
+export function focusSelected(list: HTMLElement): void {
+  const selected = list.querySelector<HTMLButtonElement>(".mw-menu-item.selected");
+  selected?.scrollIntoView({ block: "nearest" });
+  (selected ?? optionsIn(list)[0])?.focus();
+}
+
+// A Select's options, also for a list something else opens (a web page's own, plugins/streamedPages.tsx).
+export function SelectList<T extends string | number>(props: {
+  options: SelectOption<T>[];
+  value: T | null | undefined;
+  label: string;
+  minWidth?: number;
+  filtered?: boolean;
+  onPick: (option: SelectOption<T>) => void;
+  // Tab leads out of it.
+  onLeave: () => void;
+  ref?: (list: HTMLDivElement) => void;
+}) {
+  let list!: HTMLDivElement;
+  const onKey = (e: KeyboardEvent) => {
+    const all = optionsIn(list);
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (j: number) => all[Math.max(0, Math.min(all.length - 1, j))]?.focus();
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(all.length - 1);
+    else if (e.key === "Tab") return props.onLeave();
+    else if (e.key.length === 1 && /\S/.test(e.key)) {
+      const next = [...all.slice(i + 1), ...all.slice(0, i + 1)].find((b) => b.textContent?.trim().toLowerCase().startsWith(e.key.toLowerCase()));
+      next?.focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  return (
+    <div ref={(element) => { list = element; props.ref?.(element); }} class="mw-select-list mw-scroll-fade" role="listbox" tabIndex={-1} aria-label={props.label}
+      style={{ "min-width": `${props.minWidth ?? 120}px` }} onKeyDown={onKey}>
+      <For each={props.options}>
+        {(o) => (
+          <button type="button" class="mw-menu-item" role="option" aria-selected={o.value === props.value}
+            classList={{ selected: o.value === props.value, "own-icon": !!o.icon, "mw-select-tree-row": !!o.guides, emphasis: !!o.emphasis }}
+            disabled={o.disabled} onClick={() => props.onPick(o)}>
+            {/* A filtered list loses the tree's shape: its rows show their full label without guides. */}
+            <Show when={!props.filtered && o.guides?.length}>
+              <span class="mw-select-guides" aria-hidden="true">
+                <For each={o.guides}>{(g) => <span class={`mw-select-guide ${g}`} />}</For>
+              </span>
+            </Show>
+            <Show when={o.swatch} fallback={<Show when={o.icon} fallback={<Icon name="check" size={14} />}><Icon name={o.icon!} size={14} /></Show>}>
+              <span class="mw-select-swatch" style={{ background: o.swatch }} />
+            </Show>
+            <Show when={o.detail || o.guides} fallback={o.label}>
+              <span class="mw-select-label">{props.filtered ? o.selectedLabel ?? o.label : o.label}</span>
+              <Show when={o.detail}><span class="mw-select-detail">{o.detail}</span></Show>
+            </Show>
+          </button>
+        )}
+      </For>
     </div>
   );
 }

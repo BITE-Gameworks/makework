@@ -19,12 +19,16 @@ import ResetPrompt from "./ResetPrompt";
 import FeedbackDialog from "./FeedbackDialog";
 import Notices from "./Notices";
 import QuickSwitcher from "./QuickSwitcher";
-import { onShortcut } from "./shortcuts";
+import { takePageKeys } from "./pageKeys";
+import { onShortcut, shortcutPresses } from "./shortcuts";
 import { opensDrawer, swipePx } from "./drawerSwipe";
 import { watchResets } from "../core/resets";
 import { watchProfile } from "../core/account";
 import { watchOwnProfile } from "../core/members";
 import { watchSyncedPrefs } from "../core/syncedPrefs";
+import { inputMode, pttKey } from "../voice/micSettings";
+import { isPushToTalk } from "../voice/pushToTalk";
+import { call } from "../voice/state";
 import "./shell.css";
 import ShareDialog from "./ShareDialog";
 
@@ -74,6 +78,7 @@ export default function Shell() {
     window.addEventListener("resize", updatePixelSize);
     onCleanup(() => window.removeEventListener("resize", updatePixelSize));
     document.addEventListener("keydown", onShortcut);
+    onCleanup(takePageKeys(shortcutPresses, () => (call() && isPushToTalk(inputMode()) ? pttKey() : null)));
     document.addEventListener("contextmenu", onContextMenu, true);
     onCleanup(() => document.removeEventListener("contextmenu", onContextMenu, true));
     onCleanup(watchResets());

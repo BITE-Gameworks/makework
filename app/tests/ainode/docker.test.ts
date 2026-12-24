@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { demux, Docker, findDocker, socketCandidates, type ContainerPlan } from "../../src/ainode/docker";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { demux, Docker, findDocker, runningEngine, socketCandidates, type ContainerPlan } from "../../src/ainode/docker";
 
 // A frame of a container's output as Docker sends it.
 const frame = (text: string, stream = 1) => {
@@ -16,11 +16,13 @@ const frame = (text: string, stream = 1) => {
 
 interface FakeContainer { id: string; name: string; body: { Labels: Record<string, string>; Cmd: string[] }; ended: () => void; done: Promise<void> }
 
-// Docker's Engine API, as much of it as the AI Node uses, on a socket in a temporary folder.
-function fakeEngine(socket: string) {
+// Docker's Engine API, as much of it as the AI Node uses, on a socket in a temporary folder. `oldest`: the oldest version of
+// the API it still takes.
+function fakeEngine(socket: string, oldest = 24) {
   const containers = new Map<string, FakeContainer>();
   const images = new Set<string>();
   const removed: string[] = [];
+  const kept: { container: string; image: string; changes: string }[] = [];
   let next = 1;
   const read = async (request: IncomingMessage) => {
     const parts: Buffer[] = [];
@@ -33,10 +35,11 @@ function fakeEngine(socket: string) {
   };
   const server: Server = createServer((request, response) => void (async () => {
     const url = new URL(request.url!, "http://docker");
-    const path = url.pathname.replace(/^\/v1\.41/, "");
+    const [, asked, path] = /^(?:\/v1\.(\d+))?(\/.*)$/.exec(url.pathname)!;
     const method = request.method;
+    if (asked && Number(asked) < oldest) return json(response, 400, { message: `client version 1.${asked} is too old. Minimum supported API version is 1.${oldest}` });
     const container = /^\/containers\/([^/]+)(?:\/(\w+))?$/.exec(path);
-    if (path === "/version") return json(response, 200, { Version: "5.0.0", Components: [{ Name: "Podman Engine", Version: "6.2.1" }] });
+    if (path === "/version") return json(response, 200, { Version: "5.0.0", MinAPIVersion: `1.${oldest}`, Components: [{ Name: "Podman Engine", Version: "6.2.1" }] });
     if (path === "/images/create" && method === "POST") {
       const image = `${url.searchParams.get("fromImage")}:${url.searchParams.get("tag")}`;
       response.writeHead(200, { "Content-Type": "application/json" });
@@ -53,6 +56,12 @@ function fakeEngine(socket: string) {
       images.add(image);
       return response.end(text.slice(40));
     }
+    if (path === "/commit" && method === "POST") {
+      const asked = (name: string) => url.searchParams.get(name) ?? "";
+      kept.push({ container: asked("container"), image: `${asked("repo")}:${asked("tag")}`, changes: asked("changes") });
+      images.add(`${asked("repo")}:${asked("tag")}`);
+      return json(response, 201, { Id: "sha256:kept" });
+    }
     const image = /^\/images\/(.+)\/json$/.exec(path);
     if (image) return images.has(decodeURIComponent(image[1])) ? json(response, 200, { Id: "sha256:abc" }) : json(response, 404, { message: "no such image" });
     if (path === "/containers/create" && method === "POST") {
@@ -63,8 +72,8 @@ function fakeEngine(socket: string) {
       let ended = () => {};
       const done = new Promise<void>((resolve) => (ended = resolve));
       containers.set(id, { id, name, body, ended, done });
-      // Containers that only list cards end on their own.
-      if (body.Cmd.includes("--list-devices")) setTimeout(ended, 20);
+      // Containers that only list cards or install something end on their own.
+      if (body.Cmd.some((part: string) => /^(--list-devices|install|break)$/.test(part))) setTimeout(ended, 20);
       return json(response, 201, { Id: id });
     }
     if (path === "/containers/json") {
@@ -90,12 +99,12 @@ function fakeEngine(socket: string) {
       }
       if (action === "wait") {
         await found.done;
-        return json(response, 200, { StatusCode: 0 });
+        return json(response, 200, { StatusCode: found.body.Cmd.includes("break") ? 100 : 0 });
       }
       if (action === "logs") {
         response.writeHead(200, { "Content-Type": "application/vnd.docker.raw-stream" });
         if (found.body.Cmd.includes("--list-devices")) return response.end(Buffer.concat([frame("Available devices:\n"), frame("  Vulkan0: Card (8192 MiB, 6000 MiB free)\n", 2)]));
-        response.write(frame("server is listening\n"));
+        response.write(frame(found.body.Cmd.includes("break") ? "E: Unable to locate package\n" : "server is listening\n"));
         if (url.searchParams.get("follow") !== "1") return response.end();
         await found.done;
         return response.end();
@@ -104,7 +113,7 @@ function fakeEngine(socket: string) {
     json(response, 404, { message: `no route ${method} ${path}` });
   })());
   return {
-    containers, removed,
+    containers, removed, kept,
     listen: () => new Promise<void>((resolve) => server.listen(socket, resolve)),
     close: () => new Promise<void>((resolve) => {
       server.closeAllConnections();
@@ -135,10 +144,39 @@ describe("Docker", () => {
   });
 
   it("finds the engine on the user's socket first, and tells Podman from Docker", async () => {
-    expect(socketCandidates({ DOCKER_HOST: "unix:///own.sock", XDG_RUNTIME_DIR: "/run/user/1" })).toEqual([
-      "/own.sock", "/var/run/docker.sock", "/run/user/1/docker.sock", "/run/user/1/podman/podman.sock", "/run/podman/podman.sock",
+    expect(socketCandidates({ DOCKER_HOST: "unix:///own.sock", XDG_RUNTIME_DIR: "/run/user/1", HOME: "/home/me" }, "linux")).toEqual([
+      "/own.sock", "/var/run/docker.sock", "/run/user/1/docker.sock", "/home/me/.docker/desktop/docker.sock", "/run/user/1/podman/podman.sock", "/run/podman/podman.sock",
     ]);
-    expect(docker.engine).toEqual({ socket: join(dir, "docker.sock"), engine: "podman", version: "6.2.1" });
+    expect(docker.engine).toEqual({ socket: join(dir, "docker.sock"), api: "/v1.41", engine: "podman", version: "6.2.1" });
+  });
+
+  it("knows where Docker Desktop and Podman Desktop answer on Windows and macOS", async () => {
+    expect(socketCandidates({ DOCKER_HOST: "npipe:////./pipe/own" }, "win32")).toEqual(["//./pipe/own", "//./pipe/docker_engine", "//./pipe/podman-machine-default"]);
+    const onMac = socketCandidates({ HOME: "/Users/me", TMPDIR: "/var/folders/x/T/" }, "darwin");
+    expect(onMac).toEqual(expect.arrayContaining(["/var/run/docker.sock", "/Users/me/.docker/run/docker.sock", "/var/folders/x/T/podman/podman-machine-default-api.sock"]));
+    // Windows has no file to look at for a pipe: it is asked right away.
+    expect((await runningEngine({ DOCKER_HOST: `npipe://${join(dir, "docker.sock")}` }, "win32")).engine?.engine).toBe("podman");
+  });
+
+  it("asks an engine that gave up older versions of its API by one it takes", async () => {
+    const newer = fakeEngine(join(dir, "newer.sock"), 44);
+    await newer.listen();
+    try {
+      const { engine: found } = await runningEngine({ DOCKER_HOST: `unix://${join(dir, "newer.sock")}` }, "linux");
+      expect(found?.api).toBe("/v1.44");
+      expect(await new Docker(found!).containers("makework.ai-node", "abc")).toEqual([]);
+    } finally {
+      await newer.close();
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("says when this user may not use the engine", async () => {
+    const closed = fakeEngine(join(dir, "closed.sock"));
+    await closed.listen();
+    await chmod(join(dir, "closed.sock"), 0);
+    const { engine: found, problem } = await runningEngine({ DOCKER_HOST: `npipe://${join(dir, "closed.sock")}` }, "win32").finally(() => closed.close());
+    expect(found).toBeNull();
+    expect(problem).toContain("docker-users group");
   });
 
   it("pulls an image, telling the bytes of the layers known so far", async () => {
@@ -170,6 +208,28 @@ describe("Docker", () => {
     expect(await exited).toBe(0);
     expect(engine.removed).toEqual(["c1"]);
     expect(await docker.containers("makework.ai-node", "abc")).toEqual([]);
+  });
+
+  it("keeps what an installation leaves as an image", async () => {
+    let printed = "";
+    const options = { onText: (text: string) => void (printed += text), labels: () => ({ version: `1"${printed.length > 0}` }), signal: new AbortController().signal };
+    await docker.bake(plan("install", ["install"], null), "localhost/made:latest", options);
+    expect(printed).toBe("server is listening\n");
+    expect(engine.kept).toEqual([{ container: "c1", image: "localhost/made:latest", changes: 'LABEL version="1\\"true"' }]);
+    expect(engine.containers.size).toBe(0);
+    await expect(docker.bake(plan("install", ["break"], null), "localhost/made:latest", options)).rejects.toThrow("code 100: E: Unable to locate package");
+    expect(engine.kept).toHaveLength(1);
+    expect(engine.containers.size).toBe(0);
+  });
+
+  it("stops an installation on request", async () => {
+    const stop = new AbortController();
+    const baking = docker.bake(plan("install", ["wait"], null), "localhost/made:latest", { onText: () => {}, labels: () => ({}), signal: stop.signal });
+    await vi.waitFor(() => expect(engine.containers.size).toBe(1));
+    stop.abort();
+    await expect(baking).rejects.toThrow();
+    expect(engine.kept).toEqual([]);
+    expect(engine.containers.size).toBe(0);
   });
 
   it("replaces a container left with the same name", async () => {
