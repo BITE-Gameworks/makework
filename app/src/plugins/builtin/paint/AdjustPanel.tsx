@@ -1,8 +1,10 @@
 // Color adjustments of the layer in use, tried live on the picture until applied.
 import SearchField from "../../../ui/SearchField";
 import { readJson, removeKey, writeJson } from "../../../core/storage";
-import StackList from "../../../ui/StackList";
-import { stackedEffect, type EffectStep } from "../media/image/effectStack";
+import { defaultValues, type EffectSetting } from "../media/effectSettings";
+import type { InputParameter } from "../media/EffectFields";
+import EffectStack from "../media/EffectStack";
+import { settingKind, stackedEffect, stepOf, type EffectStep } from "../media/image/effectStack";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import ColorPicker from "../../../ui/ColorPicker";
@@ -110,7 +112,10 @@ export function AdjustSection(props: { adjust: AdjustHooks; canEdit: boolean; ca
   );
 }
 
-type Draft = Omit<EffectStep, "effect"> & { label: string; category?: string };
+// Drafts from before effects had one format in every channel.
+interface OldDraft { label: string; values: EffectValues; amount: number; visible: boolean }
+const readDraft = (d: EffectSetting | OldDraft): EffectSetting =>
+  ("type" in d ? d : { type: d.label, on: d.visible, values: { ...d.values, amount: d.amount } });
 
 export function EffectsSection(props: {
   layers: { id: number; name: string }[];
@@ -119,11 +124,11 @@ export function EffectsSection(props: {
   extract(): void; canExtract: boolean; adjust: AdjustHooks; effects?: ImageEffect[]; shown: boolean; disabled: boolean; fail(error: unknown): void;
 }) {
   const [category, setCategory] = createSignal("All");
-  const [stack, setStack] = createSignal(readJson<Draft[]>(props.draftKey, []));
-  const [selected, setSelected] = createSignal(0);
-  const resolve = (item: Draft) => props.effects?.find((effect) => effect.label === item.label && effect.category === item.category);
+  const [stack, setStack] = createSignal(readJson<(EffectSetting | OldDraft)[]>(props.draftKey, []).map(readDraft));
+  const effects = createMemo(() => new Map((props.effects ?? []).map((effect) => [effect.label, { effect, kind: settingKind(effect) }])));
+  const resolve = (item: EffectSetting) => effects().get(item.type)?.effect;
   const missing = () => stack().some((item) => {
-    if (!item.visible) return false;
+    if (!item.on) return false;
     const effect = resolve(item);
     return !effect || effect.parameters?.some((field) => {
       const id = Number(item.values[field.key]);
@@ -149,30 +154,15 @@ export function EffectsSection(props: {
     }
     return result;
   };
-  const current = () => {
-    const item = stack()[selected()];
-    return item && resolve(item);
-  };
-  const updateStack = (items: Draft[], index: number) => {
+  const updateStack = (items: EffectSetting[]) => {
     setStack(items);
-    setSelected(index);
     if (items.length) writeJson(props.draftKey, items);
     else removeKey(props.draftKey);
   };
-  const edit = (patch: Partial<Draft>, index = selected()) =>
-    updateStack(stack().map((item, i) => i === index ? { ...item, ...patch } : item), selected());
-  const move = (from: number, to: number) => {
-    const items = stack().slice();
-    if (from === to || to < 0 || to >= items.length) return;
-    const active = items[selected()]!;
-    items.splice(to, 0, ...items.splice(from, 1));
-    updateStack(items, items.indexOf(active));
-  };
-  const remove = (index: number) => {
-    const items = stack().filter((_, i) => i !== index);
-    const active = items.indexOf(stack()[selected()]!);
-    updateStack(items, active >= 0 ? active : Math.max(0, Math.min(index, items.length - 1)));
-  };
+  const inputOptions = ({ type }: InputParameter) => [
+    { value: 0, label: type === "layer" ? "Current input" : "Extract from image" },
+    ...(type === "layer" ? props.layers : props.palettes.filter((p) => p.colors.length)).map(({ id, name }) => ({ label: name, value: id })),
+  ];
   const categories = createMemo(() => [...new Set((props.effects ?? []).map((effect) => effect.category ?? "Other"))]);
   const [search, setSearch] = createSignal("");
   const [recent, setRecent] = createSignal(readJson<string[]>("paint.recentEffects", []));
@@ -191,7 +181,7 @@ export function EffectsSection(props: {
     if (effect.parameters?.some((p) => p.type === "layer" || p.type === "palette")) return;
     const image = ctx.getImageData(0, 0, 48, 24);
     try {
-      effect.apply(image, 0.5, Object.fromEntries((effect.parameters ?? []).map((p) => [p.key, p.default])));
+      effect.apply(image, 0.5, defaultValues(effect.parameters));
       ctx.putImageData(image, 0, 0);
     } catch {
       // The plain sample stays.
@@ -202,17 +192,16 @@ export function EffectsSection(props: {
     (category() === "All" || (effect.category ?? "Other") === category()) && effect.label.toLowerCase().includes(search().trim().toLowerCase())));
   const choose = (effect: ImageEffect) => {
     writeJson("paint.recentEffects", setRecent([effectKey(effect), ...recent().filter((key) => key !== effectKey(effect))].slice(0, 4)));
-    const values = Object.fromEntries((effect.parameters ?? []).map((p) => [p.key, p.default]));
-    updateStack([...stack(), { label: effect.label, category: effect.category, values, amount: 0.5, visible: true }], stack().length);
+    const { type, parameters } = settingKind(effect);
+    updateStack([...stack(), { type, on: true, values: defaultValues(parameters) }]);
   };
-  const change = (key: string, value: string | number) => edit({ values: { ...stack()[selected()]!.values, [key]: value } });
   const [busy, setBusy] = createSignal(false);
-  const reset = () => updateStack([], 0);
+  const reset = () => updateStack([]);
   createEffect(() => {
     const enabled = props.shown && !props.disabled && !busy() && !missing();
     const effect = enabled ? stackedEffect(stack().flatMap((item) => {
       const effect = resolve(item);
-      return effect ? [{ ...item, effect }] : [];
+      return effect ? [stepOf(effect, item)] : [];
     }), inputs) : undefined;
     props.adjust.previewEffect(effect, 1);
   });
@@ -246,59 +235,14 @@ export function EffectsSection(props: {
           <Select label="Effect" placeholder="Add effect" value={-1}
             disabled={busy() || props.disabled} options={visible().map(({ label }, value) => ({ label, value }))}
             onChange={(value) => choose(visible()[value]!)} />
-          <Show when={stack().length}>
-            <p class="paint-hint">Effects run from top to bottom. Apply merges visible effects into the layer.</p>
-            <StackList items={stack()} selected={selected()} disabled={busy()} visible={(item) => item.visible}
-              label={(item) => <>{item.label}{!resolve(item) && " (unavailable)"}</>}
-              onSelect={setSelected} onToggle={(i) => edit({ visible: !stack()[i]!.visible }, i)} onRemove={remove} onMove={move} />
-          </Show>
-          <Show when={current() && !current()?.parameters?.length}>
-            <SliderField label="Amount" title="Strength or size (%)" min={0.01} max={1} scale={100} value={stack()[selected()]?.amount ?? 0.5}
-              disabled={busy() || props.disabled} onChange={(amount) => edit({ amount })} />
-          </Show>
-          <div class="paint-effect-fields">
-            <Show when={current()?.presets}>{(presets) => (
-              <Select label="Preset" placeholder="Choose preset" value={-1} disabled={busy() || props.disabled}
-                options={presets().map(({ label }, value) => ({ label, value }))} onChange={(i) => {
-                  const defaults = Object.fromEntries((current()?.parameters ?? []).map((p) => [p.key, p.default]));
-                  edit({ values: { ...defaults, ...presets()[i]!.values } });
-                }} />
-            )}</Show>
-            <For each={current()?.parameters}>{(field) => {
-              const value = () => stack()[selected()]?.values[field.key] ?? field.default;
-              const update = (next: string | number) => change(field.key, next);
-              if (field.type === "number") return (
-                <SliderField label={field.label} title={field.label} min={field.min} max={field.max} step={field.step}
-                  decimals={String(field.step ?? 1).split(".")[1]?.length ?? 0} suffix={field.suffix}
-                  value={Number(value())} disabled={busy() || props.disabled} onChange={update} />
-              );
-              if (field.type === "layer" || field.type === "palette") return (
-                <div class="paint-effect-option"><span>{field.label}</span>
-                  <Select label={field.label} value={Number(value())} disabled={busy() || props.disabled} onChange={(id: number) => update(id)}
-                    options={[{ value: 0, label: field.type === "layer" ? "Current input" : "Extract from image" },
-                      ...(field.type === "layer" ? props.layers : props.palettes.filter((p) => p.colors.length))
-                        .map(({ id, name }) => ({ label: name, value: id }))]} />
-                </div>
-              );
-              if (field.type === "choice") return (
-                <div class="paint-effect-option"><span>{field.label}</span>
-                  <Select label={field.label} value={String(value())} disabled={busy() || props.disabled}
-                    options={field.options.map((item) => ({ label: item, value: item }))} onChange={update} />
-                </div>
-              );
-              return (
-                <div class="paint-effect-option"><span>{field.label}</span>
-                  <ColorPicker class="paint-swatch small mw-box" value={String(value())} label={field.label} disabled={busy() || props.disabled}
-                    style={{ "--swatch": String(value()) }} onPreview={update} onPick={update} />
-                </div>
-              );
-            }}</For>
-          </div>
+          <EffectStack effects={stack()} kindOf={(type) => effects().get(type)?.kind} disabled={busy() || props.disabled} inputs={inputOptions}
+            onChange={updateStack} onPreview={updateStack} onCancel={() => {}} />
+          <Show when={stack().length}><p class="paint-hint">Apply merges the effects that are on into the layer.</p></Show>
           <Show when={props.disabled}><p class="paint-hint">{props.reason}</p></Show>
           <Show when={missing()}><p class="paint-hint">Choose a valid input or remove unavailable effects to preview this stack.</p></Show>
           <div class="design-paint">
             <button class="mw-button primary mw-box design-grow" disabled={props.disabled || busy() || !props.adjust.effectReady()}
-              onClick={() => void apply().catch(props.fail)}>{busy() ? "Applying…" : !props.disabled && !missing() && stack().some((s) => s.visible) && !props.adjust.effectReady() ? "Preparing preview…" : "Apply"}</button>
+              onClick={() => void apply().catch(props.fail)}>{busy() ? "Applying…" : !props.disabled && !missing() && stack().some((s) => s.on) && !props.adjust.effectReady() ? "Preparing preview…" : "Apply"}</button>
             <button class="mw-button mw-box" disabled={busy() || !stack().length} onClick={reset}>Reset</button>
           </div>
           <Show when={props.adjust.progress() !== null}>
@@ -306,7 +250,7 @@ export function EffectsSection(props: {
             <ProgressBar value={props.adjust.progress() ?? 0} label="Effect preview" />
           </Show>
           <Show when={category() === "Utility"}>
-            <button class="mw-button mw-box" disabled={!props.canExtract || busy() || !!current()} onClick={props.extract}>Extract palette</button>
+            <button class="mw-button mw-box" disabled={!props.canExtract || busy() || !!stack().length} onClick={props.extract}>Extract palette</button>
             <p class="paint-hint">To paste as alpha, paste an image and choose Paste as alpha.</p>
           </Show>
         </div>

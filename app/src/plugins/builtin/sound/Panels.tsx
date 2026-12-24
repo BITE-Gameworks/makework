@@ -10,7 +10,7 @@ import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import type { Sound } from "./data";
 import { exportRates, render, type Mix } from "../media/audioEngine";
-import EffectsChain from "../media/EffectsChain";
+import AudioEffectStack from "../media/AudioEffectStack";
 import { formatTime, regionEnd } from "../media/regions";
 import Slider from "../media/Slider";
 import { encodeWav, type WavFormat } from "../media/wav";
@@ -139,7 +139,7 @@ function ClipPanel(props: Props) {
         </div>
       </Section>
       <Section title="Effects">
-        <EffectsChain effects={props.regions[0]!.effects} disabled={disabled()} onChange={(effects, label) => set({ effects }, label)}
+        <AudioEffectStack effects={props.regions[0]!.effects} disabled={disabled()} onChange={(effects, label) => set({ effects }, label)}
           onPreview={(effects) => show({ effects })} onCancel={cancel} />
       </Section>
       <Show when={one()}>
@@ -186,7 +186,7 @@ function TrackPanel(props: Props) {
           </div>
         </Section>
         <Section title="Track effects">
-          <EffectsChain effects={t.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
+          <AudioEffectStack effects={t.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
             onPreview={(effects) => show({ effects })} onCancel={cancel} />
         </Section>
         <button class="mw-button mw-box media-wide" title="This track alone as a stereo WAV, with its effects. More options are in Mix > Export."
@@ -212,7 +212,7 @@ function MixPanel(props: Props) {
         onPreview={(bpm) => show({ bpm })} onCancel={cancel} onCommit={(bpm) => set({ bpm }, "Tempo")} />
     </Section>
     <Section title="Master effects">
-      <EffectsChain effects={props.timeline.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
+      <AudioEffectStack effects={props.timeline.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
         onPreview={(effects) => show({ effects })} onCancel={cancel} />
     </Section>
     <ExportSections {...props} />

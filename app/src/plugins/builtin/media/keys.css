@@ -1,0 +1,7 @@
+/* Keys on a lane (KeyMarks). */
+.media-key {
+  position: absolute; top: 50%; width: 9px; height: 9px; margin: -5px 0 0 -5px; border: 1px solid var(--mw-text-muted);
+  background: var(--mw-light); transform: rotate(45deg); cursor: ew-resize;
+}
+.media-key.step { transform: none; }
+.media-key.here { border-color: var(--mw-accent); background: var(--mw-accent); }

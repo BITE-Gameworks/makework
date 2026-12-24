@@ -426,7 +426,7 @@ a unique key, label and default.
 
 | Type | Fields | Value |
 | --- | --- | --- |
-| `number` | `min`, `max`, optional `step` and `suffix` | Number in the specified range |
+| `number` | `min`, `max`, optional `step`, `suffix`, `scale` (what the shown number is multiplied by) and `curved` (more of the slider for small numbers) | Number in the specified range |
 | `color` | No additional fields | Hex string such as `#4080ff` |
 | `choice` | `options`, an array of strings | One of those strings |
 | `layer` | Default 0 | Layer id, or 0 for the current stack input |

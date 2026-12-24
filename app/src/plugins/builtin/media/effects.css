@@ -1,0 +1,13 @@
+/* Sliders and effect settings, the same in every channel. */
+.media-hint { color: var(--mw-text-muted); font-size: var(--mw-text-small); margin: 4px 0; }
+.media-slider, .media-effect-field { display: grid; grid-template-columns: 70px 1fr 72px; align-items: center; gap: 6px; margin: 3px 0; }
+.media-slider > span, .media-effect-field > span { color: var(--mw-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-slider input[type="range"] { min-width: 0; }
+.media-effects { display: flex; flex-direction: column; gap: 4px; }
+/* Labels share a column as wide as the longest needs. */
+.media-effect-fields { display: grid; grid-template-columns: fit-content(45%) 1fr 72px; gap: 6px; padding: 6px 0 0; }
+.media-effect-fields > * { grid-column: 1 / -1; }
+.media-effect-fields > :is(.media-slider, .media-effect-field) { grid-template-columns: subgrid; margin: 0; }
+.media-effect-field > :last-child { grid-column: 2 / -1; }
+.media-swatch { width: 22px; height: 22px; padding: 0; border: var(--mw-border-width) solid var(--mw-border); background: var(--swatch); cursor: pointer; }
+.media-effect-field > .media-swatch { justify-self: end; }

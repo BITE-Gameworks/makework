@@ -1102,5 +1102,5 @@ became Diagrams. Only the names shown changed: type ids, plugin ids, tables, ski
 Video generation belongs in a Video channel, where a result is a clip, not in Image, which keeps animating its layers (the
 Animate tab). What several media channels need lives in shared folders without a channel of their own: `builtin/canvas/`,
 `builtin/generate/` for prompts, LoRAs and generating videos, and `builtin/media/` for the timeline,
-audio engine, audio effects and image effects. Keyframes are to follow.
+audio engine, audio and image effects, their settings and keyframes.
 Rejected: one channel for all media (its tools would crowd each other out), and each channel having its own copy.

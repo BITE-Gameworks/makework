@@ -91,7 +91,9 @@ export interface UserInfo {
 
 export type EffectValues = Record<string, number | string>;
 export type EffectParameter = { key: string; label: string } & (
-  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string }
+  | { type: "number"; min: number; max: number; default: number; step?: number; suffix?: string;
+      // The number shown is the value times `scale` (100 for percentages). `curved` gives small values more of the slider.
+      scale?: number; curved?: boolean }
   | { type: "layer" | "palette"; default: 0 }
   | { type: "color"; default: string }
   | { type: "choice"; options: readonly string[]; default: string }

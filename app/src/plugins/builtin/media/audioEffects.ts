@@ -1,21 +1,23 @@
 // Effects for regions, tracks and the master bus. Sample effects change the decoded samples before playback;
 // node effects build a Web Audio chain, so playback and export sound the same.
+import type { EffectKind, EffectSetting, NumberParameter } from "./effectSettings";
 
-export interface Param { id: string; label: string; min: number; max: number; value: number; step?: number; unit?: string; curved?: boolean }
-export interface Effect { type: string; on: boolean; values: Record<string, number> }
+export interface Effect extends EffectSetting { values: Record<string, number> }
 export type Channels = Float32Array[];
 
-interface Base { type: string; label: string; group: string; params: Param[] }
+interface Base extends EffectKind { category: string; parameters: NumberParameter[] }
 interface SampleEffect extends Base { samples(data: Channels, values: Record<string, number>, rate: number): Channels }
 interface NodeEffect extends Base {
   // Extra seconds the effect keeps sounding after its input ends.
   tail?(values: Record<string, number>): number;
   build(context: BaseAudioContext, values: Record<string, number>): { input: AudioNode; output: AudioNode };
 }
-export type EffectKind = SampleEffect | NodeEffect;
+export type AudioEffectKind = SampleEffect | NodeEffect;
 
-const p = (id: string, label: string, min: number, max: number, value: number, extra: Partial<Param> = {}): Param =>
-  ({ id, label, min, max, value, ...extra });
+interface Extra { step?: number; unit?: string; curved?: boolean }
+const p = (key: string, label: string, min: number, max: number, initial: number, { step, unit, curved }: Extra = {}): NumberParameter => ({
+  type: "number", key, label, min, max, default: initial, step, curved, ...(unit === "%" ? { scale: 100, suffix: "%" } : unit ? { suffix: ` ${unit}` } : {}),
+});
 const mix = p("mix", "Mix", 0, 1, 0.35, { step: 0.01, unit: "%" });
 
 const map = (data: Channels, f: (x: number, i: number, c: number) => number) =>
@@ -27,9 +29,9 @@ function peak(data: Channels) {
   return max;
 }
 
-function filter(type: BiquadFilterType, frequency: Param, extra: Param[] = []): Omit<NodeEffect, "type" | "label" | "group"> {
+function filter(type: BiquadFilterType, frequency: NumberParameter, extra: NumberParameter[] = []): Omit<NodeEffect, "type" | "label" | "category"> {
   return {
-    params: [frequency, ...extra],
+    parameters: [frequency, ...extra],
     build(context, v) {
       const node = context.createBiquadFilter();
       node.type = type;
@@ -99,14 +101,14 @@ function curve(drive: number, kind: "soft" | "hard" | "fold") {
   });
 }
 
-export const effectKinds: EffectKind[] = [
+export const effectKinds: AudioEffectKind[] = [
   // Level and shape
-  { type: "gain", label: "Amplify", group: "Level", params: [p("db", "Gain", -24, 24, 0, { step: 0.5, unit: "dB" })],
+  { type: "gain", label: "Amplify", category: "Level", parameters: [p("db", "Gain", -24, 24, 0, { step: 0.5, unit: "dB" })],
     build(c, v) { const g = c.createGain(); g.gain.value = 10 ** (v.db! / 20); return { input: g, output: g }; } },
-  { type: "normalize", label: "Normalize", group: "Level", params: [p("db", "Peak", -12, 0, -1, { step: 0.5, unit: "dB" })],
+  { type: "normalize", label: "Normalize", category: "Level", parameters: [p("db", "Peak", -12, 0, -1, { step: 0.5, unit: "dB" })],
     samples(d, v) { const m = peak(d); const k = m ? 10 ** (v.db! / 20) / m : 1; return map(d, (x) => x * k); } },
-  { type: "compressor", label: "Compressor", group: "Level",
-    params: [p("threshold", "Threshold", -60, 0, -24, { unit: "dB" }), p("ratio", "Ratio", 1, 20, 4, { step: 0.5 }),
+  { type: "compressor", label: "Compressor", category: "Level",
+    parameters: [p("threshold", "Threshold", -60, 0, -24, { unit: "dB" }), p("ratio", "Ratio", 1, 20, 4, { step: 0.5 }),
       p("attack", "Attack", 0, 0.5, 0.003, { step: 0.001, unit: "s" }), p("release", "Release", 0.01, 1, 0.25, { step: 0.01, unit: "s" }),
       p("makeup", "Makeup", 0, 24, 6, { step: 0.5, unit: "dB" })],
     build(c, v) {
@@ -116,14 +118,14 @@ export const effectKinds: EffectKind[] = [
       comp.connect(makeup);
       return { input: comp, output: makeup };
     } },
-  { type: "limiter", label: "Limiter", group: "Level", params: [p("ceiling", "Ceiling", -12, 0, -1, { step: 0.5, unit: "dB" })],
+  { type: "limiter", label: "Limiter", category: "Level", parameters: [p("ceiling", "Ceiling", -12, 0, -1, { step: 0.5, unit: "dB" })],
     build(c, v) {
       const comp = c.createDynamicsCompressor();
       comp.threshold.value = v.ceiling!; comp.knee.value = 0; comp.ratio.value = 20; comp.attack.value = 0.001; comp.release.value = 0.05;
       return { input: comp, output: comp };
     } },
-  { type: "gate", label: "Noise gate", group: "Level",
-    params: [p("threshold", "Threshold", -80, -10, -45, { unit: "dB" }), p("hold", "Hold", 0.005, 0.5, 0.05, { step: 0.005, unit: "s" })],
+  { type: "gate", label: "Noise gate", category: "Level",
+    parameters: [p("threshold", "Threshold", -80, -10, -45, { unit: "dB" }), p("hold", "Hold", 0.005, 0.5, 0.05, { step: 0.005, unit: "s" })],
     samples(d, v, rate) {
       const limit = 10 ** (v.threshold! / 20);
       const hold = Math.round(v.hold! * rate);
@@ -139,8 +141,8 @@ export const effectKinds: EffectKind[] = [
       }
       return map(d, (x, i) => x * open[i]!);
     } },
-  { type: "tremolo", label: "Tremolo", group: "Level",
-    params: [p("rate", "Rate", 0.1, 20, 5, { step: 0.1, unit: "Hz", curved: true }), p("depth", "Depth", 0, 1, 0.6, { step: 0.01, unit: "%" })],
+  { type: "tremolo", label: "Tremolo", category: "Level",
+    parameters: [p("rate", "Rate", 0.1, 20, 5, { step: 0.1, unit: "Hz", curved: true }), p("depth", "Depth", 0, 1, 0.6, { step: 0.01, unit: "%" })],
     build(c, v) {
       const g = c.createGain();
       g.gain.value = 1 - v.depth! / 2;
@@ -148,16 +150,16 @@ export const effectKinds: EffectKind[] = [
       return { input: g, output: g };
     } },
   // Filters and tone
-  { type: "lowpass", label: "Low pass", group: "Filter",
+  { type: "lowpass", label: "Low pass", category: "Filter",
     ...filter("lowpass", p("frequency", "Cutoff", 20, 20000, 2000, { unit: "Hz", curved: true }), [p("q", "Resonance", 0.1, 20, 0.7, { step: 0.1 })]) },
-  { type: "highpass", label: "High pass", group: "Filter",
+  { type: "highpass", label: "High pass", category: "Filter",
     ...filter("highpass", p("frequency", "Cutoff", 20, 20000, 200, { unit: "Hz", curved: true }), [p("q", "Resonance", 0.1, 20, 0.7, { step: 0.1 })]) },
-  { type: "bandpass", label: "Band pass", group: "Filter",
+  { type: "bandpass", label: "Band pass", category: "Filter",
     ...filter("bandpass", p("frequency", "Center", 20, 20000, 1000, { unit: "Hz", curved: true }), [p("q", "Width", 0.1, 20, 1, { step: 0.1 })]) },
-  { type: "notch", label: "Notch", group: "Filter",
+  { type: "notch", label: "Notch", category: "Filter",
     ...filter("notch", p("frequency", "Center", 20, 20000, 60, { unit: "Hz", curved: true }), [p("q", "Width", 0.1, 30, 10, { step: 0.1 })]) },
-  { type: "eq", label: "3-band EQ", group: "Filter",
-    params: [p("low", "Low", -18, 18, 0, { step: 0.5, unit: "dB" }), p("mid", "Mid", -18, 18, 0, { step: 0.5, unit: "dB" }),
+  { type: "eq", label: "3-band EQ", category: "Filter",
+    parameters: [p("low", "Low", -18, 18, 0, { step: 0.5, unit: "dB" }), p("mid", "Mid", -18, 18, 0, { step: 0.5, unit: "dB" }),
       p("midFrequency", "Mid freq", 200, 8000, 1000, { unit: "Hz", curved: true }), p("high", "High", -18, 18, 0, { step: 0.5, unit: "dB" })],
     build(c, v) {
       const low = c.createBiquadFilter(); low.type = "lowshelf"; low.frequency.value = 250; low.gain.value = v.low!;
@@ -166,7 +168,7 @@ export const effectKinds: EffectKind[] = [
       low.connect(mid).connect(high);
       return { input: low, output: high };
     } },
-  { type: "telephone", label: "Telephone", group: "Filter", params: [p("drive", "Grit", 0, 1, 0.3, { step: 0.01, unit: "%" })],
+  { type: "telephone", label: "Telephone", category: "Filter", parameters: [p("drive", "Grit", 0, 1, 0.3, { step: 0.01, unit: "%" })],
     build(c, v) {
       const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 400;
       const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
@@ -174,8 +176,8 @@ export const effectKinds: EffectKind[] = [
       hp.connect(lp).connect(shaper);
       return { input: hp, output: shaper };
     } },
-  { type: "autowah", label: "Filter sweep", group: "Filter",
-    params: [p("rate", "Rate", 0.05, 10, 0.5, { step: 0.05, unit: "Hz", curved: true }), p("frequency", "Center", 100, 5000, 800, { unit: "Hz", curved: true }),
+  { type: "autowah", label: "Filter sweep", category: "Filter",
+    parameters: [p("rate", "Rate", 0.05, 10, 0.5, { step: 0.05, unit: "Hz", curved: true }), p("frequency", "Center", 100, 5000, 800, { unit: "Hz", curved: true }),
       p("depth", "Depth", 0, 1, 0.8, { step: 0.01, unit: "%" }), p("q", "Resonance", 0.5, 20, 6, { step: 0.1 })],
     build(c, v) {
       const f = c.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = v.frequency!; f.Q.value = v.q!;
@@ -183,8 +185,8 @@ export const effectKinds: EffectKind[] = [
       return { input: f, output: f };
     } },
   // Time and space
-  { type: "echo", label: "Echo", group: "Space",
-    params: [p("time", "Delay", 0.02, 2, 0.3, { step: 0.01, unit: "s" }), p("feedback", "Feedback", 0, 0.95, 0.4, { step: 0.01, unit: "%" }), mix],
+  { type: "echo", label: "Echo", category: "Space",
+    parameters: [p("time", "Delay", 0.02, 2, 0.3, { step: 0.01, unit: "s" }), p("feedback", "Feedback", 0, 0.95, 0.4, { step: 0.01, unit: "%" }), mix],
     tail: (v) => v.time! * Math.min(40, Math.ceil(Math.log(0.001) / Math.log(Math.max(0.01, v.feedback!)))),
     build(c, v) {
       return blend(c, v.mix!, (input) => {
@@ -194,8 +196,8 @@ export const effectKinds: EffectKind[] = [
         return delay;
       });
     } },
-  { type: "pingpong", label: "Ping-pong delay", group: "Space",
-    params: [p("time", "Delay", 0.02, 1.5, 0.25, { step: 0.01, unit: "s" }), p("feedback", "Feedback", 0, 0.9, 0.5, { step: 0.01, unit: "%" }), mix],
+  { type: "pingpong", label: "Ping-pong delay", category: "Space",
+    parameters: [p("time", "Delay", 0.02, 1.5, 0.25, { step: 0.01, unit: "s" }), p("feedback", "Feedback", 0, 0.9, 0.5, { step: 0.01, unit: "%" }), mix],
     tail: (v) => v.time! * 2 * Math.min(30, Math.ceil(Math.log(0.001) / Math.log(Math.max(0.01, v.feedback!)))),
     build(c, v) {
       return blend(c, v.mix!, (input) => {
@@ -211,8 +213,8 @@ export const effectKinds: EffectKind[] = [
         return merger;
       });
     } },
-  { type: "reverb", label: "Reverb", group: "Space",
-    params: [p("size", "Size", 0.2, 8, 2, { step: 0.1, unit: "s" }), p("decay", "Decay", 0.5, 8, 3, { step: 0.1 }),
+  { type: "reverb", label: "Reverb", category: "Space",
+    parameters: [p("size", "Size", 0.2, 8, 2, { step: 0.1, unit: "s" }), p("decay", "Decay", 0.5, 8, 3, { step: 0.1 }),
       p("brightness", "Brightness", 0.05, 1, 0.6, { step: 0.01, unit: "%" }), mix],
     tail: (v) => v.size!,
     build(c, v) {
@@ -223,8 +225,8 @@ export const effectKinds: EffectKind[] = [
         return conv;
       });
     } },
-  { type: "chorus", label: "Chorus", group: "Space",
-    params: [p("rate", "Rate", 0.05, 5, 0.8, { step: 0.05, unit: "Hz" }), p("depth", "Depth", 0, 0.01, 0.003, { step: 0.0005, unit: "s" }), p("mix", "Mix", 0, 1, 0.5, { step: 0.01, unit: "%" })],
+  { type: "chorus", label: "Chorus", category: "Space",
+    parameters: [p("rate", "Rate", 0.05, 5, 0.8, { step: 0.05, unit: "Hz" }), p("depth", "Depth", 0, 0.01, 0.003, { step: 0.0005, unit: "s" }), p("mix", "Mix", 0, 1, 0.5, { step: 0.01, unit: "%" })],
     build(c, v) {
       return blend(c, v.mix!, (input) => {
         const delay = c.createDelay(0.1); delay.delayTime.value = 0.02;
@@ -233,8 +235,8 @@ export const effectKinds: EffectKind[] = [
         return delay;
       });
     } },
-  { type: "flanger", label: "Flanger", group: "Space",
-    params: [p("rate", "Rate", 0.05, 5, 0.25, { step: 0.05, unit: "Hz" }), p("depth", "Depth", 0, 0.005, 0.002, { step: 0.0001, unit: "s" }),
+  { type: "flanger", label: "Flanger", category: "Space",
+    parameters: [p("rate", "Rate", 0.05, 5, 0.25, { step: 0.05, unit: "Hz" }), p("depth", "Depth", 0, 0.005, 0.002, { step: 0.0001, unit: "s" }),
       p("feedback", "Feedback", 0, 0.9, 0.6, { step: 0.01, unit: "%" }), p("mix", "Mix", 0, 1, 0.5, { step: 0.01, unit: "%" })],
     build(c, v) {
       return blend(c, v.mix!, (input) => {
@@ -245,8 +247,8 @@ export const effectKinds: EffectKind[] = [
         return delay;
       });
     } },
-  { type: "phaser", label: "Phaser", group: "Space",
-    params: [p("rate", "Rate", 0.05, 5, 0.4, { step: 0.05, unit: "Hz" }), p("frequency", "Center", 200, 4000, 1000, { unit: "Hz", curved: true }),
+  { type: "phaser", label: "Phaser", category: "Space",
+    parameters: [p("rate", "Rate", 0.05, 5, 0.4, { step: 0.05, unit: "Hz" }), p("frequency", "Center", 200, 4000, 1000, { unit: "Hz", curved: true }),
       p("mix", "Mix", 0, 1, 0.5, { step: 0.01, unit: "%" })],
     build(c, v) {
       return blend(c, v.mix!, (input) => {
@@ -259,7 +261,7 @@ export const effectKinds: EffectKind[] = [
         return last;
       });
     } },
-  { type: "widen", label: "Stereo width", group: "Space", params: [p("width", "Width", 0, 2, 1.5, { step: 0.01, unit: "%" })],
+  { type: "widen", label: "Stereo width", category: "Space", parameters: [p("width", "Width", 0, 2, 1.5, { step: 0.01, unit: "%" })],
     build(c, v) {
       const input = c.createChannelSplitter(2);
       const merger = c.createChannelMerger(2);
@@ -274,8 +276,8 @@ export const effectKinds: EffectKind[] = [
       return { input, output: merger };
     } },
   // Character
-  { type: "distortion", label: "Distortion", group: "Character",
-    params: [p("drive", "Drive", 0, 1, 0.4, { step: 0.01, unit: "%" }), p("style", "Soft, hard, fold", 0, 2, 0, { step: 1 }), p("tone", "Tone", 500, 16000, 6000, { unit: "Hz", curved: true }),
+  { type: "distortion", label: "Distortion", category: "Character",
+    parameters: [p("drive", "Drive", 0, 1, 0.4, { step: 0.01, unit: "%" }), p("style", "Soft, hard, fold", 0, 2, 0, { step: 1 }), p("tone", "Tone", 500, 16000, 6000, { unit: "Hz", curved: true }),
       p("mix", "Mix", 0, 1, 1, { step: 0.01, unit: "%" })],
     build(c, v) {
       return blend(c, v.mix!, (input) => {
@@ -287,8 +289,8 @@ export const effectKinds: EffectKind[] = [
         return tone;
       });
     } },
-  { type: "bitcrush", label: "Bitcrusher", group: "Character",
-    params: [p("bits", "Bits", 1, 16, 8, { step: 1 }), p("downsample", "Downsample", 1, 40, 4, { step: 1 })],
+  { type: "bitcrush", label: "Bitcrusher", category: "Character",
+    parameters: [p("bits", "Bits", 1, 16, 8, { step: 1 }), p("downsample", "Downsample", 1, 40, 4, { step: 1 })],
     samples(d, v) {
       const levels = 2 ** (v.bits! - 1);
       const hold = Math.max(1, Math.round(v.downsample!));
@@ -301,13 +303,13 @@ export const effectKinds: EffectKind[] = [
         return out;
       });
     } },
-  { type: "ringmod", label: "Ring modulator", group: "Character",
-    params: [p("frequency", "Frequency", 1, 2000, 30, { unit: "Hz", curved: true }), p("mix", "Mix", 0, 1, 1, { step: 0.01, unit: "%" })],
+  { type: "ringmod", label: "Ring modulator", category: "Character",
+    parameters: [p("frequency", "Frequency", 1, 2000, 30, { unit: "Hz", curved: true }), p("mix", "Mix", 0, 1, 1, { step: 0.01, unit: "%" })],
     samples(d, v, rate) {
       const w = (2 * Math.PI * v.frequency!) / rate;
       return map(d, (x, i) => x * (1 - v.mix! + v.mix! * Math.sin(w * i)));
     } },
-  { type: "robot", label: "Robot", group: "Character", params: [p("frequency", "Pitch", 30, 400, 110, { unit: "Hz" })],
+  { type: "robot", label: "Robot", category: "Character", parameters: [p("frequency", "Pitch", 30, 400, 110, { unit: "Hz" })],
     samples(d, v, rate) {
       const period = Math.round(rate / v.frequency!);
       return d.map((ch) => {
@@ -317,30 +319,30 @@ export const effectKinds: EffectKind[] = [
       });
     } },
   // Edit
-  { type: "reverse", label: "Reverse", group: "Edit", params: [], samples: (d) => d.map((ch) => ch.slice().reverse()) },
-  { type: "invert", label: "Invert phase", group: "Edit", params: [], samples: (d) => map(d, (x) => -x) },
-  { type: "mono", label: "Mono", group: "Edit", params: [],
+  { type: "reverse", label: "Reverse", category: "Edit", parameters: [], samples: (d) => d.map((ch) => ch.slice().reverse()) },
+  { type: "invert", label: "Invert phase", category: "Edit", parameters: [], samples: (d) => map(d, (x) => -x) },
+  { type: "mono", label: "Mono", category: "Edit", parameters: [],
     samples: (d) => { const sum = Float32Array.from(d[0]!, (_, i) => d.reduce((s, ch) => s + ch[i]!, 0) / d.length); return d.map(() => sum.slice()); } },
-  { type: "swap", label: "Swap channels", group: "Edit", params: [], samples: (d) => d.length > 1 ? [d[1]!, d[0]!, ...d.slice(2)] : d },
-  { type: "stutter", label: "Stutter", group: "Edit",
-    params: [p("slice", "Slice", 0.02, 1, 0.125, { step: 0.005, unit: "s" }), p("repeats", "Repeats", 2, 8, 2, { step: 1 })],
+  { type: "swap", label: "Swap channels", category: "Edit", parameters: [], samples: (d) => d.length > 1 ? [d[1]!, d[0]!, ...d.slice(2)] : d },
+  { type: "stutter", label: "Stutter", category: "Edit",
+    parameters: [p("slice", "Slice", 0.02, 1, 0.125, { step: 0.005, unit: "s" }), p("repeats", "Repeats", 2, 8, 2, { step: 1 })],
     samples(d, v, rate) {
       const slice = Math.max(1, Math.round(v.slice! * rate));
       const block = slice * v.repeats!;
       return d.map((ch) => Float32Array.from(ch, (_, i) => ch[Math.floor(i / block) * block + (i % slice)] ?? 0));
     } },
-  { type: "dcfix", label: "Remove DC offset", group: "Edit", params: [],
+  { type: "dcfix", label: "Remove DC offset", category: "Edit", parameters: [],
     samples: (d) => d.map((ch) => { const mean = ch.reduce((s, x) => s + x, 0) / (ch.length || 1); return ch.map((x) => x - mean); }) },
 ];
 
-export const effectGroups = [...new Set(effectKinds.map((k) => k.group))];
+export const effectGroups = [...new Set(effectKinds.map((k) => k.category))];
 export const kindOf = (type: string) => effectKinds.find((k) => k.type === type);
-export const isSampleEffect = (k: EffectKind): k is SampleEffect => "samples" in k;
+export const isSampleEffect = (k: AudioEffectKind): k is SampleEffect => "samples" in k;
 export const isSampleEffectType = (type: string) => { const kind = kindOf(type); return !!kind && isSampleEffect(kind); };
 
 export function newEffect(type: string): Effect {
   const kind = kindOf(type)!;
-  return { type, on: true, values: Object.fromEntries(kind.params.map((q) => [q.id, q.value])) };
+  return { type, on: true, values: Object.fromEntries(kind.parameters.map((q) => [q.key, q.default])) };
 }
 
 export function parseEffects(value: unknown): Effect[] {

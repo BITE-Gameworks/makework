@@ -1,6 +1,16 @@
 // Several effects as one, run from top to bottom.
-import type { EffectInputs, EffectValues, ImageEffect } from "../../../types";
+import type { EffectInputs, EffectParameter, EffectValues, ImageEffect } from "../../../types";
+import type { EffectKind, EffectSetting } from "../effectSettings";
 import { drawChain, needsPixels, runsOnGpu, type GpuEffect, type GpuWork } from "./gpu";
+
+// An image effect as a setting's kind. One without settings of its own has an amount.
+const amount: EffectParameter = { type: "number", key: "amount", label: "Amount", min: 0.01, max: 1, default: 0.5, step: 0.01, scale: 100, suffix: "%" };
+export const settingKind = (effect: ImageEffect): EffectKind =>
+  ({ type: effect.label, label: effect.label, category: effect.category, presets: effect.presets, parameters: effect.parameters?.length ? effect.parameters : [amount] });
+
+// A kept setting as a step of a stack.
+export const stepOf = (effect: ImageEffect, { values, on }: EffectSetting): EffectStep =>
+  ({ effect, values, amount: Number(values.amount ?? amount.default), visible: on });
 
 export interface EffectStep {
   effect: ImageEffect;

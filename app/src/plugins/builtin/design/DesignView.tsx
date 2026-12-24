@@ -44,6 +44,7 @@ import ResizeHandle from "../../../ui/ResizeHandle";
 import { solidMount } from "../../solid";
 import Select from "../../../ui/Select";
 import "../views.css";
+import "../media/keys.css";
 import "./design.css";
 import { copyToClipboard } from "../../../ui/clipboard";
 

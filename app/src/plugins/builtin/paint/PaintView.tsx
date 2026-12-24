@@ -28,6 +28,7 @@ import { filesContent } from "./content";
 import { makeCanvas, uploadPng } from "./raster";
 import { renameKeymap } from "../../../core/keymap";
 import "../views.css";
+import "../media/effects.css";
 import "./paint.css";
 
 export default function PaintView(props: { context: ChannelContext }) {

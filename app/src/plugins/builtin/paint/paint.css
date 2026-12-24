@@ -996,32 +996,32 @@
   text-align: right;
 }
 
-:is(.paint-modifiers, .paint-effect-fields) {
+.paint-modifiers {
   display: grid;
   gap: calc(var(--mw-margin) / 2);
 }
 
-:is(.paint-modifiers, .paint-effect-fields) .paint-adjust-row {
+.paint-modifiers .paint-adjust-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--mw-margin) / 4);
 }
 
-:is(.paint-modifiers, .paint-effect-fields) .design-field {
+.paint-modifiers .design-field {
   grid-row: 1;
   background: transparent;
 }
 
-:is(.paint-modifiers, .paint-effect-fields) .design-field-label {
+.paint-modifiers .design-field-label {
   justify-content: flex-start;
   color: var(--mw-text-muted);
 }
 
-:is(.paint-modifiers, .paint-effect-fields) .design-field-input {
+.paint-modifiers .design-field-input {
   background: var(--mw-darker);
 }
 
-:is(.paint-modifiers, .paint-effect-fields) input[type="range"] {
+.paint-modifiers input[type="range"] {
   width: 100%;
   margin: 0;
 }
@@ -1244,13 +1244,6 @@
 .paint-modifier {
   display: flex;
   align-items: center;
-  gap: calc(var(--mw-margin) / 2);
-}
-
-.paint-effect-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: calc(var(--mw-margin) / 2);
 }
 
