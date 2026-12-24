@@ -35,20 +35,25 @@ function update() {
   }
 }
 
+// Outside `trackEyes`, so the observer that lives on doesn't hold the first icon it was made for.
+function noteVisible(entries: IntersectionObserverEntry[]) {
+  for (const entry of entries) {
+    if (entry.isIntersecting) visible.add(entry.target as SVGSVGElement);
+    else visible.delete(entry.target as SVGSVGElement);
+  }
+  if (pointer && !frame && visible.size) frame = requestAnimationFrame(update);
+}
+
+function movePointer(e: PointerEvent) {
+  pointer = { x: e.clientX, y: e.clientY };
+  if (!frame && visible.size) frame = requestAnimationFrame(update);
+}
+
 function listen() {
   if (listening) return;
   listening = true;
-  addEventListener("pointermove", (e) => {
-    pointer = { x: e.clientX, y: e.clientY };
-    if (!frame && visible.size) frame = requestAnimationFrame(update);
-  }, { passive: true });
-  observer = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) visible.add(entry.target as SVGSVGElement);
-      else visible.delete(entry.target as SVGSVGElement);
-    }
-    if (pointer && !frame && visible.size) frame = requestAnimationFrame(update);
-  });
+  addEventListener("pointermove", movePointer, { passive: true });
+  observer = new IntersectionObserver(noteVisible);
 }
 
 // Icons on screen whose blink is due blink once; hidden ones (a hidden kept view still intersects) skip their turn.

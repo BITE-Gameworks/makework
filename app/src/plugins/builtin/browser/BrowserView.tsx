@@ -20,6 +20,7 @@ import {
   restoreBookmark, savePage, storedPage,
   type Bookmark,
 } from "./data";
+import { PageAnswers } from "./pageAnswers";
 import {
   addressFor, buttonOf, domChunkSize, electedHost, isBrowserMessage, browserProtocol, keyInput, maxDomChunks, maxResourceChunks, minPageHeight, modifiersOf,
   pageWidth, sharedShortcut, syncModes, wheel,
@@ -290,10 +291,12 @@ export default function BrowserView(props: { context: ChannelContext }) {
       return null;
     }
   };
+  const answers = new PageAnswers();
+  onCleanup(() => answers.leave());
   const run = async (code: string, gesture = false): Promise<unknown> => {
     if (failed || guestId() === null) return null;
     try {
-      return await view!.executeJavaScript(code, gesture);
+      return await answers.wait(view!.executeJavaScript(code, gesture));
     } catch {
       return null;
     }
