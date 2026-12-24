@@ -106,9 +106,9 @@ export default function PictureSearch(props: {
 }
 
 // "Photo by <name> on <site>", both linked: the form Unsplash's API guidelines ask for wherever a photo shows.
-export function PictureCredit(props: { credit: NonNullable<FoundPicture["credit"]>; class?: string }) {
+function PictureCredit(props: { credit: NonNullable<FoundPicture["credit"]> }) {
   return (
-    <span class={`mw-picture-credit ${props.class ?? ""}`} title={`Photo by ${props.credit.name} on ${props.credit.site}`}>
+    <span class="mw-picture-credit" title={`Photo by ${props.credit.name} on ${props.credit.site}`}>
       Photo by <a href={props.credit.link} target="_blank" rel="noreferrer">{props.credit.name}</a> on{" "}
       <a href={props.credit.siteLink} target="_blank" rel="noreferrer">{props.credit.site}</a>
     </span>

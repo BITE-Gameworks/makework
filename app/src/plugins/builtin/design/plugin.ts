@@ -8,6 +8,7 @@ import DesignView from "./DesignView";
 import { designExports } from "./exportProvider";
 import packageManifest from "./manifest.json";
 import { kindIcons } from "./model";
+import { designCredits } from "./credits";
 import { designSource } from "./source";
 import { designOverview } from "./overview";
 
@@ -26,6 +27,7 @@ export const designCore: ClientPlugin = {
   disk: { design: designDisk },
   exports: { design: designExports },
   sources: { design: designSource },
+  credits: { design: designCredits },
   links: {
     design: {
       async resolve(target, ctx) {

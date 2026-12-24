@@ -124,6 +124,11 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Files from other channels:** a channel type offers its files with a `FileSource` (`ClientPlugin.sources`), views read
   them through `ChannelContext.sources`, and `media/sources` (`createSources`, `followSources`) with `SourceTree` does the
   connecting, listing, linking and following of new versions. No plugin names another one here.
+- **Credits** (author, license, source, AI model): one shape in every channel, `Credit` from `core/credits` (reading, merging,
+  license names, the text of a credits file). A type lists its own with a `CreditSource` (`ClientPlugin.credits`), and
+  `core/creditList` follows the links between channels. On screen: `ui/Credits` (`CreditList`, `CreditSummary`,
+  `CreditsDialog`) and `media/TimelineCredits` beside an export. `core/photoCredit` for found photos. Work made of
+  other work (a mix, merged layers, an upscaled copy) keeps the credits of all of it.
 - **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
   MP4 or WebM), both on Mediabunny. `canvas/blends` has the blend modes. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
 - **Models on this device:** `core/ai/deviceFiles` downloads and keeps their files; `ctx.ai.speech` writes down speech,

@@ -28,6 +28,8 @@ import { importedSize, createBrushes, createFiles, createPalettes, type PaintFil
 import PaintEditor, { type EditorControls } from "./PaintEditor";
 import Dialog from "../../../ui/Dialog";
 import ProjectDialog, { type ProjectValues } from "./ProjectDialog";
+import type { Credit } from "../../../core/credits";
+import { creditValues, pastedCredits } from "./credits";
 import { filesContent } from "./content";
 import { makeCanvas, uploadPng } from "./raster";
 import { renameKeymap } from "../../../core/keymap";
@@ -56,7 +58,7 @@ export default function PaintView(props: { context: ChannelContext }) {
     if (!blob) throw new Error(`${item.name} hasn't synced to this device yet.`);
     return readPicture(new File([blob], item.name, { type: item.mime }));
   };
-  const pictureFromSource = async (channelId: number, item: SourceItem) => pictureFrom(await readSource(channelId, item), item.name.replace(/\.[^.]+$/, "") || "Image", target());
+  const pictureFromSource = async (channelId: number, item: SourceItem) => pictureFrom(await readSource(channelId, item), item.name.replace(/\.[^.]+$/, "") || "Image", target(), [{ title: item.name, link: { channelId, itemId: item.id } }]);
   const canPlace = () => !!activeFile() && canEdit();
   const place = (channelId: number, item: SourceItem) => controls!.place(channelId, item);
 
@@ -183,9 +185,9 @@ export default function PaintView(props: { context: ChannelContext }) {
       },
     },
   });
-  const pictureFrom = async (c: HTMLCanvasElement, name: string, parentId: number | null) => {
+  const pictureFrom = async (c: HTMLCanvasElement, name: string, parentId: number | null, credits: Credit[]) => {
     const hash = await uploadPng(c, `${name}.png`, filesContent(ctx.files));
-    const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, name), ...importedSize(c.width, c.height), background: "", hash });
+    const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, name), ...importedSize(c.width, c.height), background: "", hash, ...creditValues(credits) });
     ctx.history.push({ label: "Create picture " + name, icon: "add", undo: () => removeFile(api, id),
       redo: async () => { await restoreFile(api, id); openFile(id); } });
     openFile(id);
@@ -197,7 +199,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         const bitmap = await createImageBitmap(file);
         const c = makeCanvas(bitmap.width, bitmap.height);
         c.getContext("2d")!.drawImage(bitmap, 0, 0);
-        await pictureFrom(c, file.name.replace(/\.[^.]+$/, "") || "Image", parentId);
+        await pictureFrom(c, file.name.replace(/\.[^.]+$/, "") || "Image", parentId, [{ title: file.name }]);
       } catch (e) {
         fail(e);
       }
@@ -209,7 +211,7 @@ export default function PaintView(props: { context: ChannelContext }) {
   const pastedPicture = async (c: HTMLCanvasElement) => {
     setPasted(null);
     const f = activeFile();
-    await pictureFrom(c, "Pasted", f ? f.parentId : target());
+    await pictureFrom(c, "Pasted", f ? f.parentId : target(), pastedCredits(c));
   };
   const pastedLayer = async (c: HTMLCanvasElement) => {
     setPasted(null);
@@ -422,7 +424,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
           {(f) => (
             <PaintEditor ctx={pictureContext(f)} file={f} sources={sources} onLinks={setLinks} brushes={brushes()} installed={installed.value} palettes={palettes.value}
-              onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name) => pictureFrom(pixels, name, f.parentId)} rotation={rotation()} tabs={<>
+              onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name, credits) => pictureFrom(pixels, name, f.parentId, credits)} rotation={rotation()} tabs={<>
                 {tabsRow()}
                 <Collapse open={rotating()}>
                   <div class="paint-rotation" data-paint-rotation="">

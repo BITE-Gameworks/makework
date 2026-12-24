@@ -1,3 +1,4 @@
+import { parseCredits, type Credit } from "../../../core/credits";
 import type { ApiValue } from "../../../api/types";
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import { readMesh, type Mesh } from "./mesh";
@@ -177,8 +178,8 @@ export interface Props {
   animation: SpriteAnimation | null;
   // An image imported from another channel's export: its link, to bring the picture up to date.
   source: string | null;
-  // A photo found on the web (Unsplash): who to credit, shown in its properties.
-  credit: { name: string; link: string; site: string; siteLink: string } | null;
+  // Whose picture an image is, or which model's.
+  credits: Credit[];
   rig: Rig | null;         // frames: the bones that layers inside them follow (rig.ts)
   bone: string | null;     // the bone of the nearest rigged frame around this layer that it follows
   mesh: Mesh | null;       // images: triangles that bend with that frame's bones (mesh.ts), instead of following one
@@ -252,7 +253,7 @@ export function defaultProps(kind: NodeKind): Props {
     fills: [], strokes: [], radius: 0, radii: null, corners: "round", effects: [], exports: [], opacity: 1, visible: true, locked: false, clip: false, mask: false,
     text: "", textStyle: { ...defaultTextStyle }, sizing: "width", svg: "", tint: null, vector: null,
     main: false, instanceOf: null, master: null, overrides: [], variantSet: false, interactions: [], scroll: "none",
-    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null, credit: null, rig: null, bone: null, mesh: null, rigKey: null, states: false,
+    constraints: { h: "left", v: "top" }, atlas: null, animation: null, source: null, credits: [], rig: null, bone: null, mesh: null, rigKey: null, states: false,
   };
   switch (kind) {
     case "frame": return { ...base, fills: [solid("#ffffff")], clip: true };
@@ -295,8 +296,7 @@ function parseProps(kind: NodeKind, text: ApiValue): Props {
     if (typeof props.bone !== "string") props.bone = null;
     props.mesh = readMesh(props.mesh);
     props.states = props.states === true;
-    const c = props.credit;
-    props.credit = c && [c.name, c.link, c.site, c.siteLink].every((v) => typeof v === "string") ? c : null;
+    props.credits = parseCredits(props.credits);
   } catch {
     // Unreadable props keep the defaults.
   }

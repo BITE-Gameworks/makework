@@ -1,5 +1,5 @@
-import { For, Index, Show } from "solid-js";
-import { PictureCredit } from "../../../ui/PictureSearch";
+import { For, Index, Show, createSignal } from "solid-js";
+import { CreditSummary, CreditsDialog } from "../../../ui/Credits";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
 import { align, deleteExportFiles, distribute, flip, propsChanges, saveExportFiles, setProps, textSize, type Align } from "./actions";
@@ -42,6 +42,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
   const ed = props.editor;
   const nodes = () => ed.topSelected().map((id) => ed.node(id)!).filter(Boolean);
   const first = () => nodes()[0];
+  const [crediting, setCrediting] = createSignal<DesignNode | null>(null);
   // The value all selected layers share, else null ("Mixed").
   const common = <T,>(get: (n: DesignNode) => T): T | null => {
     const list = nodes();
@@ -185,9 +186,17 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
             <button class="icon-button" title="Flip vertical (Shift+V)" aria-label="Flip vertical" onClick={() => flip(ed, "y")}><Icon name="flip-v" /></button>
           </div>
 
+          <Show when={nodes().length === 1 && first()!.kind === "image" && (!first()!.props.source || first()!.props.credits.length)}>
+            <Section title="Credits">
+              <CreditSummary credits={first()!.props.credits} onEdit={ed.canEdit() ? () => setCrediting(first()!) : undefined} />
+            </Section>
+          </Show>
+          <Show when={crediting()} keyed>{(n) =>
+            <CreditsDialog name={n.name} credits={n.props.credits} onClose={() => setCrediting(null)} onSave={(credits) => setProps(ed, "Change credits", (x) => (x.id === n.id ? { credits } : null))} />
+          }</Show>
+
           <Section title="Geometry">
             <strong>{nodes().length === 1 ? first()!.name : nodes().length + " layers"}</strong>
-            <Show when={nodes().length === 1 && first()!.props.credit}>{(credit) => <PictureCredit credit={credit()} class="standalone design-hint" />}</Show>
             <div class="design-grid">
               <NumberField label="X" title="X, from the left of its frame" value={common((n) => n.x)} {...numberProps("Move", (_, v) => ({ x: v }))} />
               <NumberField label="Y" title="Y, from the top of its frame" value={common((n) => n.y)} {...numberProps("Move", (_, v) => ({ y: v }))} />

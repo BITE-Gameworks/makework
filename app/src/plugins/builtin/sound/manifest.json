@@ -1,7 +1,7 @@
 {
   "id": "makework.sound",
   "name": "Audio",
-  "version": "5",
+  "version": "6",
   "author": "MakeWork",
   "description": "Collect sounds, search Freesound, generate music, effects and speech, and arrange them on multitrack timelines with effects.",
   "data": {
@@ -9,7 +9,7 @@
     "tables": {
       "makework_sound_clips": {
         "channel": true,
-        "columns": { "name": "text", "url": "text", "credit": "text", "author": "text", "license": "text", "source": "text", "mime": "text", "size": "integer", "duration": "real", "link_channel": "integer", "link_item": "integer", "link_locked": "bool", "deleted": "bool" }
+        "columns": { "name": "text", "url": "text", "credit": "text", "author": "text", "license": "text", "source": "text", "credits": "text", "mime": "text", "size": "integer", "duration": "real", "link_channel": "integer", "link_item": "integer", "link_locked": "bool", "deleted": "bool" }
       },
       "makework_sound_sources": { "channel": true, "columns": { "source_id": "integer" } },
       "makework_sound_renders": { "channel": true, "columns": { "item_id": "integer", "url": "text", "made_from": "text" } },

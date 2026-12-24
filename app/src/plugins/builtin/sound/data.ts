@@ -1,16 +1,16 @@
 // The channel's clips and timelines, and what can be done to them.
 import { createMemo } from "solid-js";
+import { ShownError } from "../../../api/client";
+import type { Credit } from "../../../core/credits";
 import type { ChannelContext, SourceItem } from "../../types";
 import { createRows, freeName, type Columns, type Draft, type Ref } from "../media/createRows";
 import type { TimelineEdit } from "../media/regions";
 import { createSources, followSources, newerItem } from "../media/sources";
 import {
-  clipColumns, isAudioFile, regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColumns,
+  clipColumns, creditColumns, isAudioFile, regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColumns,
   type Clip, type Region, type Timeline, type Track,
 } from "./model";
 import { trackColors } from "../media/colors";
-
-export interface ClipCredit { author?: string; license?: string; source?: string }
 
 export function createSound(ctx: ChannelContext) {
   const { state, loaded, load, act, preview, endPreview } = createRows<{ clips: Clip; timelines: Timeline; tracks: Track; regions: Region }>(ctx, {
@@ -34,32 +34,33 @@ export function createSound(ctx: ChannelContext) {
     const item = newerItem(sources, clip);
     return item ? { ...clip, url: item.url, mime: item.mime, size: item.size, duration: 0 } : clip;
   }));
-  type Credit = ClipCredit & { text?: string };
-  async function insertClip(values: Columns, credit: Credit) {
-    const [id] = await act("Add sound", "add", (d) => void d.insert(tables.clips, {
-      ...values, credit: credit.text ?? "", author: credit.author ?? "", license: credit.license ?? "", source: credit.source ?? "",
-    }));
+  async function insertClip(values: Columns, credits: Credit[]) {
+    const columns = creditColumns(credits);
+    const [id] = await act("Add sound", "add", (d) => void d.insert(tables.clips, { ...values, ...columns })).catch((e) => {
+      if (columns.credits && /column/i.test((e as Error).message)) throw new ShownError("Keeping several credits with a sound needs a newer Audio plugin in this workspace: update it from the bar above.");
+      throw e;
+    });
     return id!;
   }
   // A sound from a file in another channel: the one already here, unless that is locked to a version.
-  async function linkClip(channelId: number, picked: SourceItem, credit: Credit = {}, duration = 0) {
+  async function linkClip(channelId: number, picked: SourceItem, credits: Credit[] = [], duration = 0) {
     const have = state.clips.find((c) => c.link?.channelId === channelId && c.link.itemId === picked.id && !c.link.locked);
     if (have) return have.id;
     const item = await sources.ready(channelId, picked);
     return insertClip({
       name: freeName(item.name, state.clips), url: item.url, mime: item.mime, size: item.size, duration, link_channel: channelId, link_item: item.id, link_locked: false,
-    }, credit);
+    }, credits);
   }
 
   return {
     state, clips, sources, loaded, load, tracksOf, regionsOf, act, endPreview,
 
     // A new sound, its file kept in the connected channel that takes files, else here. Null when the user cancelled.
-    async addClip(file: File, credit: Credit = {}, duration = 0) {
+    async addClip(file: File, credits: Credit[] = [], duration = 0) {
       const to = sources.target();
-      if (!to) return ctx.files!.upload(file, ({ url, name, mime, size }) => insertClip({ url, name: freeName(name, state.clips), mime, size, duration }, credit));
+      if (!to) return ctx.files!.upload(file, ({ url, name, mime, size }) => insertClip({ url, name: freeName(name, state.clips), mime, size, duration }, credits));
       const item = await ctx.sources!.add(to.id, file);
-      return item && linkClip(to.id, item, credit, duration);
+      return item && linkClip(to.id, item, credits, duration);
     },
     linkClip,
     lockClip: (id: number, locked: boolean) => act(locked ? "Keep this version" : "Follow new versions", "link", (d) => {
@@ -67,6 +68,10 @@ export function createSound(ctx: ChannelContext) {
       d.update(tables.clips, id, { link_locked: locked, ...(url ? { url } : {}) });
     }),
     renameClip: (id: number, name: string) => act("Rename sound", "rename", (d) => d.update(tables.clips, id, { name })),
+    creditClip: (id: number, credits: Credit[]) => act("Change credits", "rename", (d) => {
+      const several = (state.clips.find((c) => c.id === id)?.credits.length ?? 0) > 1;
+      d.update(tables.clips, id, { ...(several ? { credits: "" } : {}), ...creditColumns(credits) });
+    }),
     async deleteClip(id: number) {
       if (state.regions.some((r) => r.clipId === id)) throw new Error("Remove this sound from the timelines that use it first.");
       await act("Delete sound", "delete", (d) => d.remove(tables.clips, id));

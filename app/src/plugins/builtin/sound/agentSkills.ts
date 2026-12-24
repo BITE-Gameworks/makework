@@ -12,7 +12,7 @@ import { decode, resample } from "../media/audioEngine";
 import { trackColors } from "../media/colors";
 import { freeName } from "../media/createRows";
 import { encodeWav } from "../media/wav";
-import { regionColumns, tables, toClip, toRegion, toTimeline, toTrack, trackColumns, type Clip } from "./model";
+import { regionColumns, tables, toClip, toRegion, toTimeline, toTrack, trackColumns, creditColumns, type Clip } from "./model";
 
 const rows = (context: BotContext, table: string, channel: { id: number }) => rowsOfChannels(context, "sound", table, [channel]) as Promise<Parameters<typeof toClip>[0][]>;
 const clipsOf = async (context: BotContext, channel: Channel) => (await rows(context, tables.clips, channel)).map(toClip);
@@ -64,7 +64,7 @@ async function keep(context: BotContext, channel: Channel, made: MadeAudio[], na
     const length = (await decode(file.blob)).duration;
     const upload = await prepareUpload(new File([file.blob], own, { type: "audio/wav" }), { workspaceId: context.workspaceId });
     const clip = changes.insert(tables.clips, {
-      channel_id: channel.id, name: own, url: upload.url, mime: "audio/wav", size: upload.file.size, duration: length, credit: `Made with ${model.name}`,
+      channel_id: channel.id, name: own, url: upload.url, mime: "audio/wav", size: upload.file.size, duration: length, ...creditColumns([{ made: `Made with ${model.name}` }]),
     });
     taken.push({ name: own });
     added.push({ name: own, length });

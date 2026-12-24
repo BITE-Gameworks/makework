@@ -1,0 +1,52 @@
+.mw-credits {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) * 0.75);
+  overflow-wrap: anywhere;
+}
+
+.mw-credits h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+.mw-credits p {
+  margin: 0;
+}
+
+.mw-credits ul {
+  margin: 0;
+  padding-left: 1.1em;
+  color: var(--mw-text-muted);
+}
+
+.mw-credit-check h4 {
+  color: var(--mw-warning);
+}
+
+.mw-credits .mw-credit-note,
+.mw-credit-where {
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+}
+
+.mw-credit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mw-credit-form,
+.mw-credit-form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mw-credit-form fieldset {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--mw-border);
+}

@@ -382,7 +382,7 @@ export default function VideoEditor(props: EditorProps) {
   // Generated sound in the clips, and on the timeline too when `onTimeline`: a track for each of its files.
   async function addSound(take: AudioTake, onTimeline: boolean) {
     const start = take.from?.at ?? timeline.cursor();
-    const ids = await props.importFiles(take.files.map((file) => takeFile(take, file)), { made: { prompt: take.prompt, model: take.model, credit: takeCredit(take).text } });
+    const ids = await props.importFiles(take.files.map((file) => takeFile(take, file)), { made: { prompt: take.prompt, model: take.model, credits: [takeCredit(take)] } });
     if (!onTimeline || !ids.length) return props.onNotice(`Added ${take.name} to the clips`);
     await video.act("Add generated sound", "add", (d) => ids.forEach((clipId, i) => {
       const file = take.files[i]!;
@@ -554,7 +554,7 @@ export default function VideoEditor(props: EditorProps) {
             onSeek={timeline.seek} onError={fail} onNotice={props.onNotice} watchPicture={(watch) => { watchers.add(watch); return () => watchers.delete(watch); }}
             split={() => run(timeline.split())} duplicate={() => run(timeline.duplicate())} remove={() => run(timeline.remove())} detachSound={detachSound} freeze={() => run(freeze())}
             trackMask={() => run(trackMask())} steady={(s) => run(steady(s))} followMask={() => run(followMask())} cutToCamera={cutToCamera}
-            sourceTarget={video.sources.target} addFile={(file) => props.importFiles([file])} />
+            sourceTarget={video.sources.target} addFile={(file, credits) => props.importFiles([file], { made: { credits } })} />
           <ResizeHandle edge="left" label="Resize panels" setWidth={(w) => setPanelWidth("video.panels", w)} save={() => savePanelWidth("video.panels")} />
         </div>
       </div>

@@ -187,6 +187,13 @@ export default {
   own files with `sources: { mytype: { linkKind, list, add } }`. Live work is offered the same way: the type's `make` renders an
   item without a `url` to a file, `sources.ready(channelId, itemId)` gives the item with its file, made when needed, and
   an item's `uses` names the files it is made from, so nothing is made from itself.
+- **Credits:** a channel type says what its work is made with through `credits: { mytype: { list(context, { items, all }) } }`,
+  and gets "Export credits" in the menus of its channels and their categories. Each credit is
+  `{ title, author, license, source, made, link }`: `made` names the AI model and voice, and `link: { channelId, itemId }`
+  a file of another channel, whose own credits the app adds. `items` are ids as in the type's `sources` (null: the whole
+  channel); `all` also asks for what is kept but not used. Give one with only a title for a file nobody has credited, so it
+  shows as still to be sorted out, and none for work made in the channel itself. A view gets the credits of one of its
+  items, links followed, with `context.credits(itemId)` (missing in older apps).
 - `context.convert` (missing in older apps) runs ffmpeg: `aac(sound)` makes an .m4a, and `video(url, onProgress)` gives the
   URL of a copy that the app can decode.
 - **Connected channels:** a channel can be connected to another one and mention what is newest there, without either

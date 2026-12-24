@@ -6,6 +6,7 @@ import { prepareUpload } from "../../../core/files";
 import { linkUrl } from "../../../core/links";
 import { Changes } from "../../batch";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
+import { creditValues, creditsOf, layerCredits } from "./credits";
 import { addLayer, addProject, setFile, setImage, setLayer, tables } from "./data";
 import { importedSize, isObject, loadProject, pixelSize, toFile, toLayer, type Layer, type PaintFile } from "./model";
 import type { PaintContent } from "./content";
@@ -13,7 +14,8 @@ import { localCutout, cutoutMask } from "../../../core/ai/cutout";
 import type { ImageProgress } from "../../../core/imageGen";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
-import { photoName } from "../../../core/photoCredit";
+import { mergeCredits } from "../../../core/credits";
+import { photoCredit, photoName } from "../../../core/photoCredit";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
 import { photoBox } from "../../../ui/photoFit";
 import { withoutBackground, type BackgroundRemoval } from "./background";
@@ -337,12 +339,12 @@ export const paintSkills: AgentSkill[] = [{
     if (!target) {
       const { width, height, scale, pixelArt, parentId } = opened.file;
       const hash = await opened.doc.content.store(blob, `${name}.png`);
-      const added = await addProject(opened.api, channel.id, { parentId, name: to, width, height, scale, pixelArt, background: "", hash });
+      const added = await addProject(opened.api, channel.id, { parentId, name: to, width, height, scale, pixelArt, background: "", hash, ...creditValues(layerCredits(layer)) });
       await setLayer(opened.api, added.layer_id, { name });
       return `Copied "${layer.name}" to the new picture "${to}" in #${channel.name}.`;
     }
     const there = await open(context, channel, target.id);
-    const { id } = await addLayer(there.api, target.id, name, topZ(there.layers));
+    const { id } = await addLayer(there.api, target.id, name, topZ(there.layers), undefined, creditValues(layerCredits(layer)));
     const { layers, strokes } = await loadProject(there.api, target.id);
     await there.doc.sync(there.file, layers, strokes);
     await there.doc.replace(id, pixels, { x: 0, y: 0 });
@@ -380,7 +382,7 @@ export const paintSkills: AgentSkill[] = [{
     const name = String(args.name ?? "").trim() || `${file.name} x${scale}`;
     await addProject(opened.api, channel.id, {
       parentId: file.parentId, name, width: (w * scale) / file.scale, height: (h * scale) / file.scale, scale: file.scale, pixelArt: file.pixelArt,
-      background: plain ? file.background : "", hash: await opened.doc.content.store(blob, `${name}.png`),
+      background: plain ? file.background : "", hash: await opened.doc.content.store(blob, `${name}.png`), ...creditValues(creditsOf(opened.layers)),
     });
     return `Made "${name}" (${w * scale}x${h * scale}) in #${channel.name} with ${plain ? plain.label : wanted}.`;
   },
@@ -468,7 +470,7 @@ export const paintPhotoSkills: AgentSkill[] = [{
       let fileName = base;
       for (let i = 2; !free(fileName); i++) fileName = `${base} (${i})`;
       const { layer_id } = await addProject(api, channel.id, {
-        parentId: null, name: fileName, width: photo.width, height: photo.height, scale: 1, pixelArt: false, background: "", hash,
+        parentId: null, name: fileName, width: photo.width, height: photo.height, scale: 1, pixelArt: false, background: "", hash, ...creditValues([photoCredit(picture)]),
       });
       await setLayer(api, layer_id, { name: name.slice(0, 80) });
       return `Added the picture "${fileName}" (${photo.width}x${photo.height} pixels) to #${channel.name}.`;
@@ -478,7 +480,7 @@ export const paintPhotoSkills: AgentSkill[] = [{
     const pixels = makeCanvas(w, h);
     pixels.getContext("2d")!.drawImage(photo, box.x, box.y, box.w, box.h);
     const z = topZ(opened.layers);
-    const { id } = await addLayer(opened.api, opened.file.id, name.slice(0, 80), z);
+    const { id } = await addLayer(opened.api, opened.file.id, name.slice(0, 80), z, undefined, creditValues([photoCredit(picture)]));
     const { layers, strokes } = await loadProject(opened.api, opened.file.id);
     await opened.doc.sync(opened.file, layers, strokes);
     await opened.doc.replace(id, pixels, { x: 0, y: 0 });
@@ -560,6 +562,9 @@ export const paintAiSkills: AgentSkill[] = [{
     const name = String(args.layer ?? "").trim() || `Generated: ${prompt.slice(0, 40)}`;
     const layer = await layerFor(opened, name);
     await opened.doc.replace(layer.id, pixels, { x: 0, y: 0 });
+    const credits = mergeCredits([{ made: `Made with ${model?.id ?? "an image model"}` }], image ? creditsOf(opened.layers) : []);
+    // Refused by workspaces with an older plugin, which the picture doesn't depend on.
+    await setLayer(opened.api, layer.id, creditValues(credits)).catch((e) => console.warn("The picture's credits weren't kept:", e));
     await saveImage(opened);
     return `Made "${layer.name}" on "${opened.file.name}" in #${channel.name} (${size.width}x${size.height} from the model, scaled to ${w}x${h})`
       + `${plan ? `, with a clear background (${plan.native ? "made transparent by the model" : `a ${plan.color} backdrop removed`})` : ""}. Look at it with paint_look before going on.`;

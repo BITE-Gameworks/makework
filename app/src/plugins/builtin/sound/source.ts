@@ -1,12 +1,12 @@
 // An Audio channel's timelines as sounds other channels can use: their mix, kept as a file (media/renders).
 import type { PluginClient } from "../../../api/client";
-import type { ChannelFiles, FileSource } from "../../types";
+import type { ChannelFiles, CreditSource, FileSource } from "../../types";
 import { decode, render, type Mix } from "../media/audioEngine";
 import { readContent } from "../media/content";
 import { encodeOpus } from "../media/opus";
 import { timelineEnd } from "../media/regions";
 import { keepRender, rendersIn, type Work } from "../media/renders";
-import { isDeleted, tables, toClip, toRegion, toTimeline, toTrack } from "./model";
+import { creditsWithLinks, isDeleted, tables, toClip, toRegion, toTimeline, toTrack } from "./model";
 
 const mixRate = 48000;
 
@@ -55,5 +55,13 @@ export const soundSource: FileSource = {
     const work = await timelineWork(api, files!, channel.id, itemId);
     if (!work) throw new Error("That timeline is empty.");
     return keepRender({ api, files: files!, channelId: channel.id, table: tables.renders }, itemId, work);
+  },
+};
+
+export const soundCredits: CreditSource = {
+  async list({ api, channel }, { items, all }) {
+    const { clips, regions } = await rowsOf(api, channel.id);
+    const used = new Set(regions.filter((r) => !items || items.includes(r.timelineId)).map((r) => r.clipId));
+    return clips.filter((c) => all || used.has(c.id)).flatMap(creditsWithLinks);
   },
 };

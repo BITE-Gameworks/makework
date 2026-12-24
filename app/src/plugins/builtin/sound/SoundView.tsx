@@ -4,6 +4,8 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import type { SoundResult, searchSounds } from "../../../core/userServer";
+import { creditLine, isStated } from "../../../core/credits";
+import { CreditsDialog } from "../../../ui/Credits";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
@@ -59,7 +61,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     for (const file of audio) {
       let duration = 0;
       try { duration = (await decode(file)).duration; } catch { /* stored anyway; decoding is tried again on use */ }
-      await sound.addClip(file, {}, duration);
+      await sound.addClip(file, [], duration);
     }
     const skipped = list.length - audio.length;
     const added = audio.length === 1 ? `Added ${audio[0]!.name}` : audio.length ? `Added ${audio.length} sounds` : "No sounds added";
@@ -72,7 +74,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     const response = await fetch(url);
     if (!response.ok) throw new Error("Could not download the preview.");
     const file = new File([await response.blob()], r.name.replace(/\.[a-z0-9]+$/i, "") + ".mp3", { type: "audio/mpeg" });
-    const id = await sound.addClip(file, { text: [r.username, r.license, r.url].join(" · "), author: r.username, license: r.license, source: r.url }, r.duration);
+    const id = await sound.addClip(file, [{ author: r.username, license: r.license, source: r.url }], r.duration);
     setNotice(`Added ${r.name}`);
     return id;
   }
@@ -128,6 +130,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     return item ? addSource(source.channelId, item) : importFiles([...(data?.files ?? [])]);
   };
 
+  const [crediting, setCrediting] = createSignal<Clip | null>(null);
   function clipMenu(e: MouseEvent, clip: Clip) {
     e.preventDefault();
     const entries: MenuEntry[] = [
@@ -135,6 +138,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
       { label: "Open original", icon: "open-external", action: () => ctx.files!.open(clip) },
       ...(clip.link ? linkEntries(clip) : []),
       { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(clip.id) },
+      { label: "Edit credits", icon: "info", disabled: !canEdit(), action: () => setCrediting(clip) },
       { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteClip(clip.id).catch(fail) },
     ];
     ctx.openContextMenu(e, entries);
@@ -186,7 +190,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         <div class="code-tree mw-scroll-fade media-clips" role="tree" aria-label="Sounds">
           <For each={clips()} fallback={<p class="code-hint">{sound.state.clips.length ? "No matching sounds." : "Import, record or find sounds on Freesound. Drop files here."}</p>}>{(clip) =>
             <div class="code-tree-item media-clip" classList={{ selected: selectedClip() === clip.id }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()}
-              title={clip.credit ? `${clip.name}\n${clip.credit}` : clip.name}
+              title={[clip.name, ...clip.credits.map((c) => creditLine(c))].join("\n")}
               onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, String(clip.id)); e.dataTransfer!.effectAllowed = "copy"; }}
               onClick={() => setSelectedClip(clip.id)} onDblClick={() => listen(clip)} onContextMenu={(e) => clipMenu(e, clip)}>
               <button class="icon-button media-listen" aria-label={isPlaying(clip) ? "Stop" : "Listen"} title={isPlaying(clip) ? "Stop" : "Listen"}
@@ -194,7 +198,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
                 <Icon name={isPlaying(clip) ? "stop" : "play"} size={14} />
               </button>
               <Show when={renaming() === clip.id} fallback={
-                <span class="code-tree-name media-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}{linkText(clip)}</small></span>
+                <span class="code-tree-name media-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credits.some(isStated) ? " · credited" : ""}{linkText(clip)}</small></span>
               }>
                 <RenameInput value={clip.name} onDone={(name) => renamed(name, (n) => sound.renameClip(clip.id, n))} />
               </Show>
@@ -237,6 +241,9 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         }>{(timeline) =>
           <TimelineEditor ctx={ctx} sound={sound} timeline={timeline} search={props.search} addFound={addFound}
             importFiles={importFiles} onError={fail} onNotice={setNotice} tabs={tabsRow()} />
+        }</Show>
+        <Show when={crediting()} keyed>{(clip) =>
+          <CreditsDialog name={clip.name} credits={clip.credits} onClose={() => setCrediting(null)} onSave={(credits) => void sound.creditClip(clip.id, credits).catch(fail)} />
         }</Show>
       </main>
     </div>

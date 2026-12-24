@@ -1,6 +1,7 @@
 // A paint channel on disk: every picture as an image of how it looks (a PNG saved a little after painting stops, or
 // the image it was made from until then), in folders like the channel's. A picture changed in another program is taken
 // back, images added to the folder become new pictures, and moved or renamed files move or rename their picture.
+import { creditValues } from "./credits";
 import { addFolder, addLayer, addProject, moveFile, removeFile, renameFile, resizeFile, setImage, setLayer, tables } from "./data";
 import { mimeOfName, suffixedName, withExtension } from "../../../core/fileNames";
 import type { PluginClient } from "../../../api/client";
@@ -94,7 +95,7 @@ export const paintDisk: DiskLayout = {
       return parentId;
     };
     const addPicture = async (name: string, parentId: number | null, hash: string, size: { width: number; height: number }) =>
-      addProject(api, context.channel.id, { parentId, name, ...importedSize(size.width, size.height), background: "", hash: `mwc:${hash}` });
+      addProject(api, context.channel.id, { parentId, name, ...importedSize(size.width, size.height), background: "", hash: `mwc:${hash}`, ...creditValues([{ title: name }]) });
 
     for (const change of changes) {
       try {

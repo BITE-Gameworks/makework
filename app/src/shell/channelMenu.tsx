@@ -21,6 +21,7 @@ import type { MenuEntry } from "../ui/contextMenu";
 import { playSound } from "../theme/sounds";
 import { isInCall, joinVoice, leaveVoice } from "../voice/state";
 import ChannelDetails from "./ChannelDetails";
+import { creditsEntry } from "./ExportCredits";
 import VisibilityPanel from "./VisibilityPanel";
 import type { VisibilityTarget } from "../p2p/visibility";
 import { copyLink, linkUrl } from "../core/links";
@@ -107,6 +108,7 @@ export function channelMenu(workspaceId: string, channel: Channel, renaming = fa
       action: () => setSidePanel({ title: "Channel details", render: () => <ChannelDetails workspaceId={workspaceId} channel={channel} /> }),
     },
     ...(isServerless(workspaceId) ? [{ label: "Export as .zip", icon: "download", action: () => void exportZip(workspaceId, channel) }] : []),
+    ...creditsEntry(workspaceId, channel.name, [channel]),
     ...(can(workspaceId, "manage_channels") ? [{ label: "Permissions", icon: "lock", action: () => showVisibility(workspaceId, "channel", channel.id) }] : []),
     ...(can(workspaceId, "manage_channels") ? ["separator" as const, {
       render: () => (
@@ -151,8 +153,10 @@ async function exportCategoryZip(workspaceId: string, category: Category, channe
 // Right-click menu of a category header in the channel bar.
 export function categoryMenu(workspaceId: string, category: Category, onAddChannel: () => void, renaming = false): MenuEntry[] {
   const channels = workspaces.byId[workspaceId]?.channels.filter((c) => c.categoryId === category.id) ?? [];
-  const exportEntry: MenuEntry[] = isServerless(workspaceId)
-    ? [{ label: "Export as .zip", icon: "download", action: () => void exportCategoryZip(workspaceId, category, channels) }] : [];
+  const exportEntry: MenuEntry[] = [
+    ...(isServerless(workspaceId) ? [{ label: "Export as .zip", icon: "download", action: () => void exportCategoryZip(workspaceId, category, channels) }] : []),
+    ...creditsEntry(workspaceId, category.name, channels),
+  ];
   if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }, ...exportEntry];
   const what = channels.length === 0 ? "" : channels.length === 1 ? " and its channel" : ` and its ${channels.length} channels`;
   return [

@@ -70,13 +70,6 @@
   color: inherit;
 }
 
-.mw-picture-credit.standalone {
-  position: static;
-  padding: 0;
-  background: none;
-  white-space: normal;
-}
-
 .mw-picture-hint {
   grid-column: 1 / -1;
   font-size: var(--mw-text-small);

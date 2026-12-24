@@ -1,5 +1,6 @@
 // The timeline as a file: a video, its sound, one frame, or its subtitles.
 import { Show, createSignal, onCleanup } from "solid-js";
+import { mergeCredits, type Credit } from "../../../core/credits";
 import { Icon } from "../../../theme/icons";
 import { Checkbox } from "../../../ui/Checkbox";
 import { saveBlob } from "../../../ui/saveBlob";
@@ -8,18 +9,19 @@ import { ProgressBar } from "../../../ui/UploadList";
 import type { ChannelContext, ImageEffect, SourceChannel } from "../../types";
 import { Section } from "../design/fields";
 import { writeSrt, writeVtt } from "../media/video/captions";
+import { TimelineCredits } from "../media/TimelineCredits";
 import type { VideoContainer } from "../media/video/write";
 import { encodeWav } from "../media/wav";
 import type { VideoData } from "./data";
-import type { Project } from "./compositor";
-import type { Timeline } from "./model";
+import { clipsIn, type Project } from "./compositor";
+import { creditsWithLinks, type Timeline } from "./model";
 
 export interface ExportProps {
-  ctx: ChannelContext; video: VideoData; timeline: Timeline; effects: ImageEffect[]; canEdit: boolean;
+  ctx: ChannelContext; shown: boolean; video: VideoData; timeline: Timeline; effects: ImageEffect[]; canEdit: boolean;
   range: { from: number; to: number } | null; end: number; cursor: number;
   sourceTarget(): SourceChannel | undefined;
   // Adds a finished file to the channel's clips.
-  addFile(file: File): Promise<unknown>;
+  addFile(file: File, credits: Credit[]): Promise<unknown>;
   onError(e: unknown): void; onNotice(text: string): void;
 }
 
@@ -93,7 +95,7 @@ export default function ExportPanel(props: ExportProps) {
   const keep = async () => {
     const file = await makeFile();
     if (!file) return;
-    await props.addFile(file);
+    await props.addFile(file, credits());
     props.onNotice(`Added ${file.name} to the clips`);
   };
   const send = async (to: SourceChannel) => {
@@ -110,6 +112,7 @@ export default function ExportPanel(props: ExportProps) {
     const canvas = await work((signal) => renderFrame({ ...job(signal), from: Math.min(props.cursor, Math.max(0, props.end - 1 / props.timeline.fps)) }));
     canvas?.toBlob((blob) => blob && saveBlob(blob, `${base()} ${props.cursor.toFixed(2)}.png`), "image/png");
   };
+  const credits = () => mergeCredits(...clipsIn(project, props.timeline.id).map(creditsWithLinks));
   const captions = () => props.video.regionsOf(props.timeline.id).filter((r) => r.look.title?.caption)
     .map((r) => ({ start: r.start, end: r.start + r.length, text: r.look.title!.text })).sort((a, b) => a.start - b.start);
   const run = (make: () => Promise<unknown>) => () => void make().catch(props.onError);
@@ -140,5 +143,6 @@ export default function ExportPanel(props: ExportProps) {
         </Show>
       </div>
     </Section>
+    <TimelineCredits ctx={props.ctx} timeline={props.timeline} changes={props.shown ? JSON.stringify(credits()) : ""} shown={props.shown} fail={props.onError} />
   </>;
 }

@@ -1,3 +1,4 @@
+import { parseCredits, type Credit } from "../../../core/credits";
 import type { Row } from "../../../api/types";
 import { parseEffects } from "../media/audioEffects";
 import type { MixMaster, MixRegion, MixTrack } from "../media/audioEngine";
@@ -19,13 +20,23 @@ export type ClipKind = "video" | "image" | "audio" | "timeline" | "cameras";
 // One recording of a scene filmed by several cameras; `offset` is when it starts, in the clip's seconds.
 export interface Camera { clipId: number; offset: number }
 // What a clip was made from: generated from a prompt (`take`), a timeline used as a clip, or several cameras.
-export interface Made { prompt?: string; model?: string; take?: string; credit?: string; timelineId?: number; cameras?: Camera[] }
+export interface Made { prompt?: string; model?: string; take?: string; credits?: Credit[]; timelineId?: number; cameras?: Camera[] }
 export interface Clip {
   id: number; name: string; kind: ClipKind; url: string;
   // A small copy to edit with, so the original is only fetched for export.
   previewUrl: string;
   mime: string; size: number; duration: number; width: number; height: number; fps: number; hasSound: boolean;
   link: FileLink | null; made: Made;
+}
+// Who and what a clip is credited to. One a model made says so without anyone writing it down.
+export const clipCredits = ({ made }: Pick<Clip, "made">): Credit[] =>
+  (made.credits ? parseCredits(made.credits) : made.model ? [{ made: `Made with ${made.model}` }] : []);
+// The same to keep with work made of it: named, and with the file it is from.
+export function creditsWithLinks(clip: Clip): Credit[] {
+  if (clip.kind === "timeline" || clip.kind === "cameras") return [];
+  const from = clip.link ? { link: { channelId: clip.link.channelId, itemId: clip.link.itemId } } : {};
+  const credits = clipCredits(clip);
+  return credits.length ? credits.map((c) => ({ title: clip.name, ...c, ...(c.link ? {} : from) })) : [{ title: clip.name, ...from }];
 }
 export interface Timeline extends MixMaster { id: number; name: string; width: number; height: number; fps: number; background: string; bpm: number }
 export interface Track extends MixTrack { timelineId: number; name: string; position: number; color: string; hidden: boolean }

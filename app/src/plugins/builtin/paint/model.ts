@@ -1,4 +1,5 @@
 // A paint channel's projects, layers, strokes, brushes and palettes as the view uses them (the tables: data.ts).
+import { parseCredits, type Credit } from "../../../core/credits";
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { createLive } from "../../live";
@@ -46,6 +47,8 @@ export interface Layer {
   raster: boolean;
   // A rasterized group: a layer with its own pixels, what was in it kept out of sight to go back to.
   wasGroup: boolean;
+  // Whose pictures, or which model's, its pixels are made of.
+  credits: Credit[];
 }
 
 export type StrokeMode = "over" | "erase" | "copy";
@@ -91,7 +94,7 @@ export const toLayer = (r: Row): Layer => ({
   id: Number(r.id), fileId: Number(r.file_id), kind: r.kind === "mask" || (r.kind === "group" && r.raster !== true) ? r.kind : "layer", parentId: id(r.parent_id), clip: r.clip === true,
   name: String(r.name ?? "Layer"), z: num(r.z), visible: r.visible !== false,
   opacity: num(r.opacity, 1), blend: String(r.blend || "normal"), locked: r.locked === true, alphaLock: r.alpha_lock === true, hash: String(r.hash ?? ""),
-  object: String(r.object ?? ""), raster: r.raster === true, wasGroup: r.kind === "group" && r.raster === true,
+  object: String(r.object ?? ""), raster: r.raster === true, wasGroup: r.kind === "group" && r.raster === true, credits: parseCredits(r.credits),
 });
 
 export const toStroke = (r: Row): Stroke => ({

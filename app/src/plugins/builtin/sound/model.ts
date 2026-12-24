@@ -1,4 +1,5 @@
 import type { Row } from "../../../api/types";
+import { parseCredits, type Credit } from "../../../core/credits";
 import { parseEffects, type Effect } from "../media/audioEffects";
 import type { MixRegion, MixTrack } from "../media/audioEngine";
 import { trackColors } from "../media/colors";
@@ -14,7 +15,7 @@ export const tables = {
 } as const;
 
 export interface Clip {
-  id: number; name: string; url: string; credit: string; author: string; license: string; source: string;
+  id: number; name: string; url: string; credits: Credit[];
   mime: string; size: number; duration: number;
   // The file in another channel this sound is from.
   link: FileLink | null;
@@ -30,9 +31,28 @@ export const isFreesoundPreview = (url: string) => /^https:\/\/([\w-]+\.)*freeso
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : fallback);
 
+// One credit is kept in columns of its own, several (a mix of sounds) as JSON in `credits`.
+function creditsOf(r: Row): Credit[] {
+  const several = parseCredits(r.credits);
+  return several.length ? several : parseCredits([{ made: r.credit, author: r.author, license: r.license, source: r.source }]);
+}
+export function creditColumns(credits: Credit[]): Record<string, string> {
+  const one = credits[0] ?? {};
+  const plain = credits.length < 2 && !one.link && !one.title;
+  return {
+    credit: "", author: "", license: "", source: "",
+    ...(plain ? { credit: one.made ?? "", author: one.author ?? "", license: one.license ?? "", source: one.source ?? "" } : { credits: JSON.stringify(credits) }),
+  };
+}
+
+// A clip's credits to keep with a sound made of it: named, and with the file it is from.
+export const creditsWithLinks = ({ name, credits, link }: Pick<Clip, "name" | "credits" | "link">): Credit[] => {
+  const from = link ? { link: { channelId: link.channelId, itemId: link.itemId } } : {};
+  return credits.length ? credits.map((c) => ({ title: name, ...c, ...(c.link ? {} : from) })) : [{ title: name, ...from }];
+};
+
 export const toClip = (r: Row): Clip => ({
-  id: r.id, name: String(r.name ?? ""), url: String(r.url ?? ""), credit: String(r.credit ?? ""),
-  author: String(r.author ?? ""), license: String(r.license ?? ""), source: String(r.source ?? ""), mime: String(r.mime ?? ""),
+  id: r.id, name: String(r.name ?? ""), url: String(r.url ?? ""), credits: creditsOf(r), mime: String(r.mime ?? ""),
   size: num(r.size, 0), duration: num(r.duration, 0),
   link: num(r.link_item, 0) ? { channelId: num(r.link_channel, 0), itemId: num(r.link_item, 0), locked: r.link_locked === true } : null,
 });
@@ -49,8 +69,8 @@ export const toRegion = (r: Row): Region => ({
   rate: num(r.rate, 1), effects: parseEffects(r.effects),
 });
 
-export const clipColumns = ({ link, ...clip }: Clip) =>
-  ({ ...clip, link_channel: link?.channelId ?? null, link_item: link?.itemId ?? null, link_locked: link?.locked ?? false });
+export const clipColumns = ({ link, credits, ...clip }: Clip) =>
+  ({ ...clip, credits: "", ...creditColumns(credits), link_channel: link?.channelId ?? null, link_item: link?.itemId ?? null, link_locked: link?.locked ?? false });
 
 // Region fields as their columns.
 export function regionColumns(r: Partial<Region>) {
@@ -87,6 +107,5 @@ export function timelineColumns(t: Partial<Timeline>) {
 export const isDeleted = (r: Row) => !!r.deleted;
 
 // Licenses that rule out commercial use (Creative Commons NC).
-export const nonCommercial = (license: string) => /\bby(-sa)?-nc|non-?commercial/i.test(license);
 
 export const formatSize = (n: number) => n < 1048576 ? Math.ceil(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";

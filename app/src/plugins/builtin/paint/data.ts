@@ -87,6 +87,8 @@ export interface NewProject {
   pixelArt: boolean;
   // An image for the first layer (an imported picture), as a content ref.
   hash?: string;
+  // What that image is made with (Layer.credits), as JSON.
+  credits?: string;
 }
 
 const layerValues = (channelId: ApiValue, fileId: ApiValue | { $id: number }, name: string, z: number, hash: string) => ({
@@ -99,14 +101,16 @@ export async function addProject(api: PluginClient, channelId: number, p: NewPro
   await checkParent(api, channelId, p.parentId);
   await checkUnique(api, channelId, p.parentId, name);
   const hash = p.hash?.startsWith("mwc:") ? p.hash : "";
-  const changes = new Changes();
-  const file = changes.insert(tables.files, {
-    channel_id: channelId, parent_id: p.parentId, kind: "file", name, ...checkSize(p.width, p.height, p.scale),
-    background: cleanBackground(p.background), pixel_art: p.pixelArt, grid: p.pixelArt, palette_id: null, image: hash,
-    created_at: now(), updated_at: now(), deleted: false,
+  const [id, layerId] = await newerColumns<LayerValues, (number | null)[]>(p.credits ? { credits: p.credits } : {}, (values) => {
+    const changes = new Changes();
+    const file = changes.insert(tables.files, {
+      channel_id: channelId, parent_id: p.parentId, kind: "file", name, ...checkSize(p.width, p.height, p.scale),
+      background: cleanBackground(p.background), pixel_art: p.pixelArt, grid: p.pixelArt, palette_id: null, image: hash,
+      created_at: now(), updated_at: now(), deleted: false,
+    });
+    changes.insert(tables.layers, { ...layerValues(channelId, file, "Layer 1", 1, hash), ...(values as Row) });
+    return changes.send(api);
   });
-  changes.insert(tables.layers, layerValues(channelId, file, "Layer 1", 1, hash));
-  const [id, layerId] = await changes.send(api);
   return { id: id!, layer_id: layerId! };
 }
 
@@ -193,14 +197,19 @@ export async function resizeFile(api: PluginClient, fileId: number, size: { widt
 
 export type LayerValues = Partial<{
   name: string; z: number; visible: boolean; opacity: number; blend: string; locked: boolean; alpha_lock: boolean; parent_id: number | null; clip: boolean;
-  object: string; raster: boolean;
+  object: string; raster: boolean; credits: string;
 }>;
 
 // Groups, masks, clipping, editable text and shapes, and rasterizing need columns that workspaces with an older Paint don't have.
-const newerColumns = async <T>(values: object, write: () => Promise<T>): Promise<T> => {
+// Credits do too, but work isn't refused over them: only a change of the credits alone is.
+const newerColumns = async <V extends object, T>(values: V, write: (values: V) => Promise<T>): Promise<T> => {
   try {
-    return await write();
+    return await write(values);
   } catch (e) {
+    if ("credits" in values && /column/i.test((e as Error).message)) {
+      const { credits: _, ...rest } = values;
+      return newerColumns(rest as V, write);
+    }
     if (["kind", "parent_id", "clip", "object", "raster"].some((c) => c in values) && /column/i.test((e as Error).message))
       throw new ShownError("Layer groups, masks, clipping and editable text need a newer Image plugin in this workspace: update it from the bar above the picture.");
     throw e;
@@ -210,8 +219,8 @@ const newerColumns = async <T>(values: object, write: () => Promise<T>): Promise
 export async function addLayer(api: PluginClient, fileId: number, name: string, z: number, hash?: string,
   values: LayerValues & { kind?: "group" | "mask" } = {}): Promise<{ id: number }> {
   const file = await rowOf(api, tables.files, fileId, "picture");
-  const row = { ...layerValues(file.channel_id, fileId, name, z, hash?.startsWith("mwc:") ? hash : ""), ...values } as Row;
-  return { id: await newerColumns(values, () => api.insert(tables.layers, row)) };
+  const row = layerValues(file.channel_id, fileId, name, z, hash?.startsWith("mwc:") ? hash : "") as Row;
+  return { id: await newerColumns(values, (kept) => api.insert(tables.layers, { ...row, ...kept })) };
 }
 
 export async function setLayer(api: PluginClient, layerId: number, values: LayerValues) {
@@ -219,7 +228,10 @@ export async function setLayer(api: PluginClient, layerId: number, values: Layer
   if (values.blend !== undefined && !paintBlends.includes(values.blend)) throw new ShownError(`Blends: ${paintBlends.join(", ")}.`);
   if (values.opacity !== undefined) clean.opacity = Math.min(1, Math.max(0, values.opacity));
   if (values.name !== undefined) clean.name = values.name.slice(0, maxName) || "Layer";
-  await newerColumns(values, () => api.update(tables.layers, { ...clean, updated_at: now() }, { id: layerId }));
+  await newerColumns(clean, (kept) => {
+    if (!Object.keys(kept).length) throw new ShownError("Credits need a newer Image plugin in this workspace: update it from the bar above the picture.");
+    return api.update(tables.layers, { ...kept, updated_at: now() }, { id: layerId });
+  });
 }
 
 // Deletes or brings back layers as one change (a group with everything in it).
@@ -240,10 +252,12 @@ export async function addStroke(api: PluginClient, at: { channelId: number; file
 // Sets a layer's base image to its pixels with these strokes painted in, and drops the strokes, as one change (with
 // what else changes about the layer).
 export async function bakeLayer(api: PluginClient, layerId: number, hash: string, strokeIds: number[], values: LayerValues = {}) {
-  const changes = new Changes();
-  for (const id of strokeIds.slice(0, dropBatch)) changes.delete(tables.strokes, { id, layer_id: layerId });
-  changes.update(tables.layers, { hash, ...values, updated_at: now() }, { id: layerId });
-  await newerColumns(values, () => changes.send(api));
+  await newerColumns(values, (kept) => {
+    const changes = new Changes();
+    for (const id of strokeIds.slice(0, dropBatch)) changes.delete(tables.strokes, { id, layer_id: layerId });
+    changes.update(tables.layers, { hash, ...kept, updated_at: now() }, { id: layerId });
+    return changes.send(api);
+  });
 }
 
 export const addBrush = async (api: PluginClient, channelId: number, b: { name: string; tip: string; settings: string; source: string }) => ({

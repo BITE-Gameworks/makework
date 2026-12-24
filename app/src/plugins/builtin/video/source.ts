@@ -1,14 +1,15 @@
 // A Video channel's timelines as videos other channels can use, kept as files (media/renders).
+import { mergeCredits } from "../../../core/credits";
 import type { PluginClient } from "../../../api/client";
-import type { ChannelContext, FileSource, ImageEffect } from "../../types";
+import type { ChannelContext, CreditSource, FileSource, ImageEffect } from "../../types";
 import { timelineEnd } from "../media/regions";
 import { keepRender, rendersIn, type Work } from "../media/renders";
 import { clipsIn, type Project } from "./compositor";
-import { tables, toClip, toRegion, toTimeline, toTrack, type Timeline } from "./model";
+import { creditsWithLinks, tables, toClip, toRegion, toTimeline, toTrack, type Clip, type Timeline } from "./model";
 
 type Reads = Pick<ChannelContext, "files" | "convert"> & { imageEffects?(): ImageEffect[] };
 
-async function readProject(api: PluginClient, channelId: number): Promise<Project & { timelines: Timeline[] }> {
+async function readProject(api: PluginClient, channelId: number): Promise<Project & { clips: Clip[]; timelines: Timeline[] }> {
   const [clips, timelines, tracks, regions] = await Promise.all(
     [tables.clips, tables.timelines, tables.tracks, tables.regions].map(async (t) => (await api.read(t, { channel_id: channelId })).filter((r) => !r.deleted)));
   const all = { timelines: timelines!.map(toTimeline), tracks: tracks!.map(toTrack).sort((a, b) => a.position - b.position || a.id - b.id), regions: regions!.map(toRegion) };
@@ -18,7 +19,7 @@ async function readProject(api: PluginClient, channelId: number): Promise<Projec
     return [clip.id, inner ? { ...clip, width: inner.width, height: inner.height, fps: inner.fps, hasSound: true, duration: timelineEnd(regionsOf(inner.id)) } : clip];
   }));
   return {
-    timelines: all.timelines, clip: (id) => byId.get(id), timeline: (id) => all.timelines.find((t) => t.id === id),
+    clips: [...byId.values()], timelines: all.timelines, clip: (id) => byId.get(id), timeline: (id) => all.timelines.find((t) => t.id === id),
     tracksOf: (id) => all.tracks.filter((t) => t.timelineId === id), regionsOf,
   };
 }
@@ -60,5 +61,13 @@ export const videoSource: FileSource = {
     const work = await timelineWork(api, { files, convert, imageEffects }, channel.id, itemId);
     if (!work) throw new Error("That timeline is empty.");
     return keepRender({ api, files: files!, channelId: channel.id, table: tables.renders }, itemId, work);
+  },
+};
+
+export const videoCredits: CreditSource = {
+  async list({ api, channel }, { items, all }) {
+    const project = await readProject(api, channel.id);
+    const clips = all ? project.clips : (items ?? project.timelines.map((t) => t.id)).flatMap((id) => clipsIn(project, id));
+    return mergeCredits(clips.flatMap(creditsWithLinks));
   },
 };

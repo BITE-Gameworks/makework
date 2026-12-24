@@ -2,7 +2,7 @@
 import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createSignal, type JSX } from "solid-js";
 import type { SoundResult } from "../../../core/userServer";
-import { copyText } from "../../../core/clipboard";
+import { creditLine, isStated, mergeCredits } from "../../../core/credits";
 import { Icon } from "../../../theme/icons";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
@@ -14,7 +14,8 @@ import { exportRates, render, type Mix } from "../media/audioEngine";
 import { MasterPanel, RegionSound, TrackPanel } from "../media/MixPanels";
 import { formatTime, regionEnd } from "../media/regions";
 import { encodeWav, type WavFormat } from "../media/wav";
-import { isFreesoundPreview, nonCommercial, type Clip, type Region, type Timeline, type Track } from "./model";
+import { TimelineCredits } from "../media/TimelineCredits";
+import { creditsWithLinks, isFreesoundPreview, type Clip, type Region, type Timeline, type Track } from "./model";
 import type { Search } from "./SoundView";
 
 export type PanelTab = "clip" | "track" | "mix" | "find" | "generate";
@@ -86,7 +87,7 @@ function ClipPanel(props: Props) {
     const out = await render(solo, 0, r.length);
     const name = `${(clip?.name ?? "Sound").replace(/\.[^.]+$/, "")} edit.wav`;
     await props.sound.addClip(new File([encodeWav(out, 16)], name, { type: "audio/wav" }),
-      { text: clip?.credit, author: clip?.author, license: clip?.license, source: clip?.source }, out.duration);
+      clip?.link ? creditsWithLinks(clip) : clip?.credits, out.duration);
     props.onNotice(`Saved ${name} to the library`);
   }
   return (
@@ -95,7 +96,7 @@ function ClipPanel(props: Props) {
         <Show when={one() && props.mix().buffers.get(one()!.clipId)}>{(audio) =>
           <p class="media-hint">Playback {audio().sampleRate / 1000} kHz · {audio().numberOfChannels === 1 ? "Mono" : audio().numberOfChannels + " channels"} · {one()!.effects.some((e) => e.on) ? "Processed region" : "Source audio"}</p>}
         </Show>
-        <Show when={one() && props.clips.get(one()!.clipId)?.credit}><p class="sound-credit">{props.clips.get(one()!.clipId)!.credit}</p></Show>
+        <For each={one() ? props.clips.get(one()!.clipId)?.credits.filter(isStated) : []}>{(credit) => <p class="sound-credit">{creditLine(credit)}</p>}</For>
         <div class="media-buttons">
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.split}><Icon name="flip-h" size={14} />Split</button>
           <button class="mw-button mw-box" disabled={disabled()} onClick={props.duplicate}><Icon name="copy" size={14} />Duplicate</button>
@@ -237,8 +238,7 @@ function ExportSections(props: Props) {
   const trackName = (id: number) => props.mix().tracks.find((t) => t.id === id)?.name ?? "Track";
   const used = () => props.mix().tracks.filter((t) => props.mix().regions.some((r) => r.trackId === t.id));
   const usedClips = () => [...new Set(props.mix().regions.map((r) => r.clipId))].map((id) => props.clips.get(id)).filter((c): c is Clip => !!c);
-  const credits = () => usedClips().filter((c) => c.credit).map((c) => `${c.name}: ${c.credit}`);
-  const restricted = () => usedClips().filter((c) => nonCommercial(c.license));
+  const credits = () => mergeCredits(...usedClips().map(creditsWithLinks));
   const timelineFile = () => {
     const m = props.mix();
     const data = {
@@ -247,7 +247,7 @@ function ExportSections(props: Props) {
         name: t.name, gain: t.gain, pan: t.pan, mute: t.mute, solo: t.solo, mono: t.mono, color: t.color, effects: t.effects,
         regions: m.regions.filter((r) => r.trackId === t.id).map((r) => {
           const c = props.clips.get(r.clipId);
-          return { sound: c?.name, credit: c?.credit || undefined, author: c?.author || undefined, license: c?.license || undefined, source: c?.source || undefined, start: r.start, offset: r.offset, length: r.length, gain: r.gain, fadeIn: r.fadeIn, fadeOut: r.fadeOut, rate: r.rate, effects: r.effects };
+          return { sound: c?.name, credits: c?.credits.length ? c.credits : undefined, start: r.start, offset: r.offset, length: r.length, gain: r.gain, fadeIn: r.fadeIn, fadeOut: r.fadeOut, rate: r.rate, effects: r.effects };
         }),
       })),
     };
@@ -285,19 +285,11 @@ function ExportSections(props: Props) {
       }} />
       <Button label="Save mix to library" icon="add" title="Add the mix as a sound in this channel" run={async () => {
         const out = await renderMix();
-        await props.sound.addClip(new File([encodeWav(out, 16)], base() + (which() === "range" && props.range ? " range mix.wav" : " mix.wav"), { type: "audio/wav" }), { text: credits().join("; ") }, out.duration);
+        await props.sound.addClip(new File([encodeWav(out, 16)], base() + (which() === "range" && props.range ? " range mix.wav" : " mix.wav"), { type: "audio/wav" }), credits(), out.duration);
         props.onNotice("Saved the mix to the library");
       }} />
       <Button label="Download timeline file" icon="columns" title="Tracks, regions, effects and credits as JSON, for tools and game engines" run={async () => saveBlob(timelineFile(), `${base()}.timeline.json`)} />
     </Section>
-    <Section title="Credits">
-      <Show when={restricted().length}>
-        <p class="media-warning">Not for commercial use: {restricted().map((c) => c.name).join(", ")}. Their licenses allow only non-commercial projects.</p>
-      </Show>
-      <Show when={credits().length} fallback={<p class="media-hint">No credited sounds in this timeline.</p>}>
-        <ul class="sound-credits"><For each={credits()}>{(c) => <li>{c}</li>}</For></ul>
-        <button class="mw-button mw-box media-wide" onClick={() => void copyText(credits().join("\n"), "Copied credits")}><Icon name="copy" size={14} />Copy credits</button>
-      </Show>
-    </Section>
+    <TimelineCredits ctx={props.ctx} timeline={props.timeline} changes={JSON.stringify(credits())} shown={props.tab === "mix"} fail={props.onError} />
   </>;
 }

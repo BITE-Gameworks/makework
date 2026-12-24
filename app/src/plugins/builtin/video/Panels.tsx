@@ -78,7 +78,7 @@ export default function VideoPanels(props: PanelProps) {
         <TrackPanel store={props.store} track={props.track} tracks={props.tracks} canEdit={props.canEdit()} onError={props.onError} />
       </div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "timeline"}><TimelinePanel {...props} /></div>
-      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "export"}><ExportPanel {...props} canEdit={props.canEdit()} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "export"}><ExportPanel {...props} canEdit={props.canEdit()} shown={props.tab === "export"} /></div>
       <Show when={videos() || sounds()}>
         <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "generate"}>
           <Show when={videos()}>

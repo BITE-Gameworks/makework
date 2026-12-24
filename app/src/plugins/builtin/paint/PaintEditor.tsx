@@ -28,6 +28,8 @@ import ShortcutsButton from "../../ShortcutsButton";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { writeClipboardImage } from "../../../core/clipboard";
 import { filesContent } from "./content";
+import type { Credit } from "../../../core/credits";
+import { creditsOf, layerCredits, pastedCredits, rememberCopy } from "./credits";
 import { layerOps } from "./layerOps";
 import { frameLayers, ghosts, showsIn } from "./frames";
 import { drawGradient } from "../media/image/gradient";
@@ -106,7 +108,7 @@ export default function PaintEditor(props: {
   onError(message: string): void;
   controls?(c: EditorControls): void;
   // Makes a project from pixels next to this one, and opens it.
-  onNewPicture(pixels: HTMLCanvasElement, name: string): Promise<void>;
+  onNewPicture(pixels: HTMLCanvasElement, name: string, credits: Credit[]): Promise<void>;
   // The open pictures' tabs, under the toolbar.
   rotation: number;
   tabs?: JSX.Element;
@@ -515,13 +517,14 @@ export default function PaintEditor(props: {
       doc.composite(c.getContext("2d")!, null, true);
       return c;
     },
-    place: async (pixels, name) => {
+    place: async (pixels, name, credits) => {
       if (!canEdit()) return;
-      await ops.add(await doc.upload(pixels), name);
+      await ops.add(await doc.upload(pixels), name, credits);
     },
+    credits: (of) => (of === "layer" ? layerCredits(layer()!) : creditsOf([...layers(), ...project.value.stored])),
     clearMask,
     name: () => props.file.name,
-    newPicture: (pixels, name) => props.onNewPicture(pixels, name),
+    newPicture: (pixels, name, credits) => props.onNewPicture(pixels, name, credits),
     layer: () => {
       const l = layer();
       const pixels = l && !l.locked && !isObject(l) ? doc.pixels(l.id) : null;
@@ -1659,7 +1662,10 @@ export default function PaintEditor(props: {
     }
     const to = props.sources.target();
     for (const file of [...data.files].filter((f) => isImageFile({ name: f.name, mime: f.type }))) {
-      if (!to) await pasteLayer(await readPicture(file), file.name.replace(/\.[^.]+$/, ""));
+      if (!to) {
+        const name = file.name.replace(/\.[^.]+$/, "");
+        await pasteLayer(await readPicture(file), name, [{ title: name }]);
+      }
       else {
         const item = await ctx.sources!.add(to.id, file);
         if (item) await placePicture(to.id, item, at);
@@ -1843,11 +1849,12 @@ export default function PaintEditor(props: {
     const pixels = f ? null : l && doc.pixels(l.id);
     const source = f ? f.source : pixels && lift(l!.id, pixels, selection())?.source;
     if (!source) return props.onError("There is nothing on this layer to copy.");
+    if (l) rememberCopy(source, layerCredits(l));
     const png = await new Promise<Blob | null>((done) => source.toBlob(done, "image/png"));
     if (!png || !await writeClipboardImage(png)) props.onError("The clipboard refused the picture. Click in the picture and try again.");
   };
 
-  const pasteLayer = async (image: CanvasImageSource & { width: number; height: number }, name = "Pasted") => {
+  const pasteLayer = async (image: CanvasImageSource & { width: number; height: number }, name = "Pasted", credits = pastedCredits(image)) => {
     const scale = Math.min(1, doc.w / image.width, doc.h / image.height);
     const w = Math.max(1, Math.round(image.width * scale));
     const h = Math.max(1, Math.round(image.height * scale));
@@ -1856,7 +1863,7 @@ export default function PaintEditor(props: {
     c.imageSmoothingEnabled = !props.file.pixelArt;
     c.drawImage(image, Math.round((doc.w - w) / 2), Math.round((doc.h - h) / 2), w, h);
     await commitFloating();
-    await ops.add(await doc.upload(full), name);
+    await ops.add(await doc.upload(full), name, credits);
     setSelection(null);
     setTool("move");
   };

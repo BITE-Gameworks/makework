@@ -22,7 +22,7 @@ import { fitPaths, smoothThrough, type Anchor } from "./vector";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { imageForModel } from "../../../agents/images";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
-import { photoName } from "../../../core/photoCredit";
+import { photoCredit, photoName } from "../../../core/photoCredit";
 import { photoBox } from "../../../ui/photoFit";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";
@@ -89,7 +89,7 @@ export const designPictureSkills: AgentSkill[] = [{
     await context.cursor(channel.id, frame ? { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 });
     const [id] = await addNodes(context.write("design"), channel.id, [{
       kind: "image", name: name.slice(0, 60), parent_id: frame?.id ?? null, ...box,
-      props: { ...defaultProps("image"), credit: picture.credit ?? null }, url: upload.url, thumb: upload.thumb ?? null,
+      props: { ...defaultProps("image"), credits: [photoCredit(picture)] }, url: upload.url, thumb: upload.thumb ?? null,
     }]);
     return `Added "${name}" (#${id}, ${Math.round(box.width)}x${Math.round(box.height)}) to ${frame ? `"${frame.name}" in ` : ""}#${channel.name}.`;
   },

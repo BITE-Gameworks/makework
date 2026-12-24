@@ -1,5 +1,7 @@
 // Layer changes, each with its undo step: from the layers panel and from shortcuts.
+import { mergeCredits, type Credit } from "../../../core/credits";
 import type { ChannelContext } from "../../types";
+import { creditValues, creditsOf } from "./credits";
 import { addLayer, bakeLayer, removeLayers, setLayer, type LayerValues } from "./data";
 import { clipRuns, maskOf, ownerOf, siblingsIn, withInside } from "./layerTree";
 import { isObject, type Layer } from "./model";
@@ -17,7 +19,7 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
   // The layer in use, or what the mask in use masks.
   const owner = () => ownerOf(layers(), active());
   const valuesOf = (l: Layer) => ({
-    name: l.name, z: l.z, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alpha_lock: l.alphaLock, parent_id: l.parentId, clip: l.clip,
+    name: l.name, z: l.z, visible: l.visible, opacity: l.opacity, blend: l.blend, locked: l.locked, alpha_lock: l.alphaLock, parent_id: l.parentId, clip: l.clip, credits: JSON.stringify(l.credits),
   });
   // With what rasterized groups keep, which is deleted and brought back with them.
   const everythingIn = (l: Layer) => withInside([...layers(), ...stored()], l).map((x) => x.id);
@@ -46,9 +48,9 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
   const inGroup = (parentId: number | null): LayerValues => (parentId === null ? {} : { parent_id: parentId });
   const count = (kind: Layer["kind"]) => layers().filter((l) => l.kind === kind).length;
 
-  const add = async (hash?: string, name?: string) => {
+  const add = async (hash?: string, name?: string, credits: Credit[] = []) => {
     const { z, parentId } = place();
-    const { id } = await addLayer(api, fileId(), name ?? `Layer ${count("layer") + 1}`, z, hash, inGroup(parentId));
+    const { id } = await addLayer(api, fileId(), name ?? `Layer ${count("layer") + 1}`, z, hash, { ...inGroup(parentId), ...creditValues(credits) });
     onActiveLayer(id);
     edited();
     record("Add layer", () => removeLayers(api, [id]), () => removeLayers(api, [id], false));
@@ -59,7 +61,7 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
   const copyOf = async (l: Layer, name: string, z: number, parentId: number | null): Promise<number[]> => {
     const pixels = doc.pixels(l.id);
     const { id } = await addLayer(api, fileId(), name, z, pixels ? await doc.upload(pixels) : undefined, {
-      ...inGroup(parentId), ...(l.kind === "layer" ? {} : { kind: l.kind }), ...(l.object ? { object: l.object, raster: l.raster } : {}), ...(l.clip ? { clip: true } : {}), visible: l.visible, opacity: l.opacity, blend: l.blend,
+      ...inGroup(parentId), ...(l.kind === "layer" ? {} : { kind: l.kind }), ...(l.object ? { object: l.object, raster: l.raster } : {}), ...(l.clip ? { clip: true } : {}), ...creditValues(l.credits), visible: l.visible, opacity: l.opacity, blend: l.blend,
     });
     const ids = [id];
     for (const child of layers().filter((x) => x.parentId === l.id)) ids.push(...await copyOf(child, child.name, child.z, id));
@@ -128,7 +130,7 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const flat = doc.flat(group.id);
     if (!flat) return;
     const { id } = await addLayer(api, fileId(), group.name, group.z, await doc.upload(flat), {
-      ...inGroup(group.parentId), ...(group.clip ? { clip: true } : {}), visible: group.visible, opacity: group.opacity, blend: group.blend,
+      ...inGroup(group.parentId), ...(group.clip ? { clip: true } : {}), ...creditValues(creditsOf(withInside([...layers(), ...stored()], group))), visible: group.visible, opacity: group.opacity, blend: group.blend,
     });
     const gone = everythingIn(group);
     await removeLayers(api, gone);
@@ -163,6 +165,11 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const gone = [...everythingIn(upper), ...layers().filter((x) => x.kind === "mask" && x.parentId === lower.id).map((x) => x.id)];
     // What is merged onto a text or shape makes pixels of it.
     const [was, is]: LayerValues[] = isObject(lower) ? [{ raster: false }, { raster: true }] : [{}, {}];
+    const added = creditsOf(withInside([...layers(), ...stored()], upper));
+    if (added.length) {
+      was!.credits = JSON.stringify(lower.credits);
+      is!.credits = JSON.stringify(mergeCredits(lower.credits, added));
+    }
     await bakeLayer(api, lower.id, after, doc.strokeIds(lower.id), is);
     await removeLayers(api, gone);
     onActiveLayer(lower.id);

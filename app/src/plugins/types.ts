@@ -2,6 +2,7 @@
 import type { JSX } from "solid-js";
 import type { PluginClient } from "../api/client";
 import type { Row } from "../api/types";
+import type { Credit } from "../core/credits";
 import type { JsonRow } from "../system/data";
 import type { SoundName, ThemeFile } from "../theme/schema";
 
@@ -189,6 +190,9 @@ export interface ChannelContext {
     // Goes to the file in its channel.
     open(channelId: number, itemId: number): void;
   };
+  // The credits of what something here is made with (an id as in the type's CreditSource), with those of the files it
+  // takes from other channels. Missing in older apps.
+  credits?(itemId: number): Promise<import("../core/creditList").CreditList>;
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
@@ -595,6 +599,13 @@ export interface FileSource {
   // The kind of a link to one of the files (LinkTarget).
   linkKind: string;
 }
+// What a channel type's work is made with, for its credits.
+export interface CreditSource {
+  // `items`: only what these are made with (ids as in its FileSource); null is the whole channel. `all`: also what the
+  // channel keeps without using it. One that is from another channel says so in `link`, and the app adds what that is
+  // made with; one without an author, license or source is shown as still to be credited.
+  list(context: LinkContext, options: { items: number[] | null; all: boolean }): Promise<Credit[]>;
+}
 export interface SourceChannel { id: number; name: string; category: string; icon: string; canAdd: boolean }
 
 export interface ExportInfo {
@@ -857,6 +868,7 @@ export interface ClientPlugin {
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
   sources?: Record<string, FileSource>;          // by channel type id
+  credits?: Record<string, CreditSource>;        // by channel type id
   datasets?: Record<string, Record<string, DatasetProvider>>;
   homeCard?: Record<string, {
     label: string;

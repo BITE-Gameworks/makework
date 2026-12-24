@@ -12,7 +12,7 @@ import viewsCss from "../views.css?inline";
 import manifest from "./manifest.json";
 import { timelineLinks } from "../media/timelineLinks";
 import { tables } from "./model";
-import { soundSource } from "./source";
+import { soundCredits, soundSource } from "./source";
 import soundCss from "./sound.css?inline";
 import SoundView from "./SoundView";
 
@@ -27,6 +27,7 @@ const plugin: ClientPlugin = {
     ] },
   },
   sources: { sound: soundSource },
+  credits: { sound: soundCredits },
   links: { sound: timelineLinks(tables.timelines) },
   channelViews: { sound: solidView((p) => { addStyle("makework-sound-style", soundStyle); return SoundView(p); }) },
 };

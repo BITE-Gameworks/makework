@@ -6,6 +6,12 @@ project; general programming terms don't belong here.
 
 ## Language
 
+**credit**:
+Who made something a work uses, under which license, where it is from, and the AI model and voice if one made it
+(`core/credits`). Clips, layers and pictures keep them; "Export credits" lists those of a channel or category. What has no
+credit yet, no license, or one without commercial use is listed first, to sort out.
+_Avoid_: attribution, copyright
+
 **place**:
 The rough location (`{lat, lon, country}`) a member optionally shares with the Nodes page. Sent only
 when the member opted in. A map answer always has a place field, but it is `null` when not shared.

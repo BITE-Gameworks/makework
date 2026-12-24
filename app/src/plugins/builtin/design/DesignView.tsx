@@ -5,6 +5,7 @@ import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste"
 import IconSearch from "../../../ui/IconSearch";
 import PhotoSearch, { photoName } from "../../../ui/PhotoSearch";
 import { photoBox, type PhotoFit } from "../../../ui/photoFit";
+import { photoCredit } from "../../../core/photoCredit";
 import type { FoundPicture } from "../../../core/userServer";
 import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
@@ -71,9 +72,9 @@ export default function DesignView(props: { context: ChannelContext }) {
   const undoKeys = historyKeys(ctx.history, fail);
 
   // `source` links an image to the export it was imported from (`refreshSource`); `density` is its pixels per unit;
-  // `fit` places an image in the frame it lands in, instead of at its own size; `credit` is a found photo's.
-  interface ImageOptions { source?: string | null; density?: number; fit?: PhotoFit; credit?: Props["credit"] }
-  const addImages = (files: File[], at: Point, { source = null, density = 1, fit = "original", credit = null }: ImageOptions = {}) => ed.run(async () => {
+  // `fit` places an image in the frame it lands in, instead of at its own size; `credits` are a found photo's.
+  interface ImageOptions { source?: string | null; density?: number; fit?: PhotoFit; credits?: Props["credits"] }
+  const addImages = (files: File[], at: Point, { source = null, density = 1, fit = "original", credits = [] }: ImageOptions = {}) => ed.run(async () => {
     const images = files.filter((f) => f.type.startsWith("image/"));
     if (images.length === 0) throw new Error("Only images can be added to a design.");
     const parent = ed.frameAt(at);
@@ -91,7 +92,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           : boxAt({ origin: { x, y: at.y - height / 2 }, angle: 0 }, ed.world(parent), width, height);
         x += width + 20;
         const [added] = await ed.add([{
-          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: { ...defaultProps("image"), source, credit },
+          kind: "image", name: file.name.replace(/\.[^.]+$/, ""), parent_id: parent, ...box, props: { ...defaultProps("image"), source, credits },
           url: upload.url, thumb: upload.thumb,
         }], "", false);
         return added;
@@ -198,7 +199,7 @@ export default function DesignView(props: { context: ChannelContext }) {
   const photosPanel = "design-photos";
   const insertPhoto = async (file: File, picture: FoundPicture, fit: PhotoFit) => {
     const at = photoSpot ?? canvas.toWorld(canvas.center());
-    await addImages([new File([file], photoName(picture) + file.name.slice(file.name.lastIndexOf(".")), { type: file.type })], at, { fit, credit: picture.credit ?? null });
+    await addImages([new File([file], photoName(picture) + file.name.slice(file.name.lastIndexOf(".")), { type: file.type })], at, { fit, credits: [photoCredit(picture)] });
   };
   const photosView = () => solidMount(() => (
     <div class="design-photos">

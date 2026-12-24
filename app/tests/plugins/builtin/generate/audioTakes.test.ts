@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { nonCommercial } from "../../../../src/plugins/builtin/sound/model";
+import { groupCredits, isNonCommercial } from "../../../../src/core/credits";
 import { takeCredit, takeName } from "../../../../src/plugins/builtin/generate/audioTakes";
 
 it("names sounds by their prompt, or by what they were made from", () => {
@@ -13,8 +13,8 @@ it("credits the voice a sound is said in, with its license", () => {
   const voice = { name: "Sailor", kind: "rvc" as const, author: "Ann", license: "CC BY-NC 4.0 (not for commercial use)", source: "" };
   const credit = takeCredit({ model: "RVC", voice });
   expect(credit).toMatchObject({ author: "Ann", license: voice.license });
-  expect(credit.text).toContain("by Ann");
-  expect(nonCommercial(credit.license!)).toBe(true);
-  expect(takeCredit({ model: "RVC", voice: { ...voice, license: "" } }).text).toContain("license not stated");
-  expect(takeCredit({ model: "ACE-Step" })).toEqual({ text: "Made with ACE-Step" });
+  expect(isNonCommercial(credit.license)).toBe(true);
+  const unknown = takeCredit({ model: "RVC", voice: { ...voice, author: "", license: "" } });
+  expect(groupCredits([unknown]).check.map((g) => g.title)).toEqual(["License not stated"]);
+  expect(takeCredit({ model: "ACE-Step" })).toEqual({ made: "Made with ACE-Step" });
 });

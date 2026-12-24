@@ -2,6 +2,8 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { historyKeymap } from "../../../core/keymap";
+import { creditLine } from "../../../core/credits";
+import { CreditsDialog } from "../../../ui/Credits";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
 import { refreshRenders } from "../media/renders";
@@ -22,7 +24,7 @@ import { describeFile, fetchClip, lightCopy, needsLightCopy, readClipSound } fro
 import { createVideo } from "./data";
 import VideoEditor, { emptyClip } from "./Editor";
 import { videoKeymap } from "./keys";
-import { clipDrag, clipIcon, kindOfFile, type Clip } from "./model";
+import { clipCredits, clipDrag, clipIcon, kindOfFile, type Clip } from "./model";
 
 const formatSize = (bytes: number) => (bytes < 1024 ** 2 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(2)} GB`);
 
@@ -152,6 +154,7 @@ export default function VideoView(props: { context: ChannelContext }) {
   ].filter(Boolean).join(" · ");
   const pick = (e: MouseEvent, id: number) => setPicked(e.ctrlKey || e.metaKey ? (picked().includes(id) ? picked().filter((x) => x !== id) : [...picked(), id]) : [id]);
 
+  const [crediting, setCrediting] = createSignal<Clip | null>(null);
   function clipMenu(e: MouseEvent, clip: Clip) {
     e.preventDefault();
     if (!picked().includes(clip.id)) setPicked([clip.id]);
@@ -167,6 +170,7 @@ export default function VideoView(props: { context: ChannelContext }) {
         { label: "Follow new versions", icon: clip.link.locked ? "link" : "check", disabled: locked, action: () => run(video.setClip(clip.id, { link: { ...clip.link!, locked: !clip.link!.locked }, url: video.clips().get(clip.id)!.url }, "Follow new versions", "link")) },
       ] : []),
       { label: "Rename", icon: "rename", disabled: locked, action: () => setRenaming(clip.id) },
+      ...(clip.kind !== "timeline" && clip.kind !== "cameras" ? [{ label: "Edit credits", icon: "info", disabled: locked, action: () => setCrediting(clip) }] : []),
       { label: ids.length > 1 ? "Delete these" : "Delete", icon: "delete", disabled: locked, action: () => run(video.deleteClips(ids)) },
     ]);
   }
@@ -214,7 +218,7 @@ export default function VideoView(props: { context: ChannelContext }) {
         <div class="media-filter"><SearchField placeholder="Filter clips" label="Filter clips" value={filter()} onInput={setFilter} /></div>
         <div class="code-tree mw-scroll-fade media-clips" role="tree" aria-label="Clips">
           <For each={shown()} fallback={<p class="code-hint">{listed().length ? "No matching clips." : "Import videos, pictures and sound, or drop them here."}</p>}>{(clip) =>
-            <div class="code-tree-item media-clip" classList={{ selected: picked().includes(clip.id) }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()} title={[clip.made.prompt || clip.name, clip.made.credit].filter(Boolean).join("\n")}
+            <div class="code-tree-item media-clip" classList={{ selected: picked().includes(clip.id) }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()} title={[clip.made.prompt || clip.name, ...clipCredits(clip).map((c) => creditLine(c))].join("\n")}
               onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, (picked().includes(clip.id) ? picked() : [clip.id]).join(",")); e.dataTransfer!.effectAllowed = "copy"; }}
               onClick={(e) => pick(e, clip.id)} onDblClick={() => clip.url && ctx.files!.open(clip)} onContextMenu={(e) => clipMenu(e, clip)}>
               <Icon name={clipIcon[clip.kind]} size={15} />
@@ -247,6 +251,9 @@ export default function VideoView(props: { context: ChannelContext }) {
         }>{(timeline) =>
           <VideoEditor ctx={ctx} video={video} timeline={timeline} tabs={tabsRow()} importFiles={(files, made) => importFiles(files, made)} linkSource={linkSource}
             openTimeline={openTimeline} insert={insert()} onInserted={() => setInsert(null)} onError={fail} onNotice={setNotice} />
+        }</Show>
+        <Show when={crediting()} keyed>{(clip) =>
+          <CreditsDialog name={clip.name} credits={clipCredits(clip)} onClose={() => setCrediting(null)} onSave={(credits) => run(video.setClip(clip.id, { made: { ...clip.made, credits } }, "Change credits", "rename"))} />
         }</Show>
       </main>
     </div>

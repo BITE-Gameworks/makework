@@ -7,6 +7,7 @@ import { paintExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { toFile } from "./model";
 import { acceleratedEffects } from "../media/image/acceleratedEffects";
+import { paintCredits } from "./credits";
 import { paintSource } from "./source";
 import PaintView from "./PaintView";
 
@@ -25,6 +26,7 @@ export const paintCore: ClientPlugin = {
   disk: { paint: paintDisk },
   exports: { paint: paintExports },
   sources: { paint: paintSource },
+  credits: { paint: paintCredits },
   links: { paint: {
     async resolve(target, context) {
       if (target.kind !== "picture") return null;

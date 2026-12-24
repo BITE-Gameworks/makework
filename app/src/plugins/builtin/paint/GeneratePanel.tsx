@@ -25,6 +25,8 @@ import { SourceButtons, sourceLayer } from "./PictureSource";
 import { PromptButtons, PromptStyleHint, type PromptTarget } from "../generate/PromptTools";
 import PhotoSearch, { PhotoOption, photoName } from "../../../ui/PhotoSearch";
 import { photoBox, type PhotoFit } from "../../../ui/photoFit";
+import { mergeCredits, type Credit } from "../../../core/credits";
+import { photoCredit } from "../../../core/photoCredit";
 import type { FoundPicture } from "../../../core/userServer";
 
 // Tells the others which picture is being generated or upscaled in, and how far it is, so their canvas shows it.
@@ -44,11 +46,13 @@ export interface GenerationHooks {
   mask(): HTMLCanvasElement | null;
   // The picture as it shows, background included.
   picture(): HTMLCanvasElement;
-  place(pixels: HTMLCanvasElement, name: string): Promise<void>;
+  place(pixels: HTMLCanvasElement, name: string, credits: Credit[]): Promise<void>;
+  // What the picture, or the layer in use, is made with.
+  credits(of: "picture" | "layer"): Credit[];
   clearMask(): void;
   name(): string;
   // A new project next to this one, opened.
-  newPicture(pixels: HTMLCanvasElement, name: string): Promise<void>;
+  newPicture(pixels: HTMLCanvasElement, name: string, credits: Credit[]): Promise<void>;
   // The layer being painted on, and replacing its pixels as one step to undo; null when it's locked or there is none.
   layer(): { name: string; pixels: HTMLCanvasElement } | null;
   replaceLayer(pixels: HTMLCanvasElement, label: string, icon: string): Promise<void>;
@@ -95,7 +99,7 @@ const modes = [
   { value: "change" as const, label: "Change the picture" },
 ];
 
-interface Result { url: string; region: Region; mask: HTMLCanvasElement | null; prompt: string }
+interface Result { url: string; region: Region; mask: HTMLCanvasElement | null; prompt: string; credits: Credit[] }
 
 // Paint's largest side (data.ts).
 const largestPicture = 8192;
@@ -208,6 +212,8 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         } : {}),
       };
       const prompt = settings.prompt.trim();
+      const changed = file();
+      const credits = mergeCredits([{ made: `Made with ${model.id}` }], !changing ? [] : changed ? [{ title: changed.name }] : props.generation.credits(settings.from));
       earlierPrompts.add({ prompt, negative: settings.negative.trim(), model: model.id });
       const add = async (images: string[], first: boolean) => {
         const clean = clear ? await Promise.all(images.map(async (url) => {
@@ -216,7 +222,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
           canvas.getContext("2d")!.drawImage(image, 0, 0);
           return (await clearBackdrop(canvas, false)).toDataURL("image/png");
         })) : images;
-        const made = clean.map((url) => ({ url, region, mask, prompt }));
+        const made = clean.map((url) => ({ url, region, mask, prompt, credits }));
         setResults((list) => [...made, ...list].slice(0, 12));
         if (first && made[0]) await place(made[0]);
       };
@@ -238,7 +244,7 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
   const place = async (result: Result) => {
     const image = await loadImage(result.url);
     const pixels = placedResult(image, result.region, { w: props.doc.w, h: props.doc.h }, result.mask);
-    await props.generation.place(pixels, `Generated: ${result.prompt.slice(0, 40)}`);
+    await props.generation.place(pixels, `Generated: ${result.prompt.slice(0, 40)}`, result.credits);
   };
 
   return (
@@ -388,7 +394,7 @@ export function UpscaleSection(props: { ctx: ChannelContext; doc: PaintDoc; gene
         c.drawImage(image, 0, 0, out.width, out.height);
       }
       if (stop.signal.aborted) return;
-      await props.generation.newPicture(out, `${props.generation.name()} x${scale}`);
+      await props.generation.newPicture(out, `${props.generation.name()} x${scale}`, props.generation.credits("picture"));
     } catch (e) {
       if (!stop.signal.aborted) props.fail(e);
     } finally {
@@ -437,13 +443,13 @@ export function FindPictureSection(props: { ctx: ChannelContext; doc: PaintDoc; 
       if (target() === "picture") {
         const pixels = makeCanvas(image.naturalWidth, image.naturalHeight);
         pixels.getContext("2d")!.drawImage(image, 0, 0);
-        await props.generation.newPicture(pixels, photoName(picture));
+        await props.generation.newPicture(pixels, photoName(picture), [photoCredit(picture)]);
         return;
       }
       const box = photoBox(fit, props.doc.w, props.doc.h, image.naturalWidth, image.naturalHeight);
       const pixels = makeCanvas(props.doc.w, props.doc.h);
       pixels.getContext("2d")!.drawImage(image, box.x, box.y, box.w, box.h);
-      await props.generation.place(pixels, photoName(picture));
+      await props.generation.place(pixels, photoName(picture), [photoCredit(picture)]);
     } finally {
       URL.revokeObjectURL(url);
     }

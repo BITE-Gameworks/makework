@@ -15,7 +15,7 @@ import { setPluginThemes } from "../theme/store";
 import { dataNameOf, declaredTypeOf, resolveDeclared, extendsDeclaredSchema, type DeclaredManifest } from "../system/declared";
 import { packagedBuiltIn } from "../system/packaged";
 import { plugins as serverPlugins } from "../p2p/plugins";
-import type { ChannelTypeInfo, ChannelView, ClientPlugin, DiskLayout, ExportProvider, FileViewer, LinkProvider, MentionSource, OverviewProvider, PluginManifest, ShareTarget, ViewerInfo } from "./types";
+import type { ChannelTypeInfo, ChannelView, ClientPlugin, CreditSource, DiskLayout, ExportProvider, FileViewer, LinkProvider, MentionSource, OverviewProvider, PluginManifest, ShareTarget, ViewerInfo } from "./types";
 import { setBotLookSource } from "../ui/botLook";
 
 export interface PluginRecord {
@@ -132,6 +132,10 @@ export function mentionSourceFor(type: string): MentionSource | undefined {
 
 export function fileSourceFor(type: string) {
   return enabled().reverse().find((p) => p.sources?.[type])?.sources?.[type];
+}
+
+export function creditSourceFor(type: string): CreditSource | undefined {
+  return enabled().reverse().find((p) => p.credits?.[type])?.credits?.[type];
 }
 
 export function exportProviderFor(type: string): ExportProvider | undefined {

@@ -112,7 +112,7 @@ export default function TimelineEditor(props: TimelineProps) {
   async function addTake(take: AudioTake, place: boolean) {
     const added: { clipId: number; name: string; length: number }[] = [];
     for (const file of take.files) {
-      const clipId = await sound.addClip(takeFile(take, file), takeCredit(take), file.seconds);
+      const clipId = await sound.addClip(takeFile(take, file), [takeCredit(take)], file.seconds);
       if (clipId === null) return;
       added.push({ clipId, name: file.name || take.name, length: file.seconds });
     }

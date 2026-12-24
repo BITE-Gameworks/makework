@@ -24,6 +24,9 @@ import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
 import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
 import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "../media/image/palettes";
+import { creditLine } from "../../../core/credits";
+import { CreditsDialog } from "../../../ui/Credits";
+import { layerCredits } from "./credits";
 import type { LayerOps } from "./layerOps";
 import { kindOf, parseObject } from "./objects";
 import { maskOf, ownerOf } from "./layerTree";
@@ -439,6 +442,7 @@ function LayersSection(props: PanelProps) {
   const renaming = () => props.renamingLayer;
   const setRenaming = (id: number | null) => props.onRenamingLayer(id);
 
+  const [crediting, setCrediting] = createSignal<Layer | null>(null);
   const { change, add, duplicate, remove, move, moveNextTo, below, mergeDown, group, ungroup, addMask, applyMask, canRasterize, canRevert } = props.ops;
   // The layer in use, or the one whose mask is.
   const owner = () => ownerOf(props.layers, active());
@@ -596,14 +600,21 @@ function LayersSection(props: PanelProps) {
               aria-pressed={l().alphaLock} disabled={!props.canEdit} onClick={() => change(l(), { alpha_lock: !l().alphaLock }, "Lock transparency")}>
               <Icon name="design-opacity" />
             </button>
+            <button class="icon-button" classList={{ on: layerCredits(l()).length > 0 }} title={creditsTitle(l())} aria-label="Credits" disabled={!props.canEdit}
+              onClick={() => setCrediting({ ...l() })}><Icon name="info" /></button>
             <button class="icon-button" title="Move up" aria-label="Move up" disabled={!props.canEdit} onClick={() => move(1)}><Icon name="sort-up" /></button>
             <button class="icon-button" title="Move down" aria-label="Move down" disabled={!props.canEdit} onClick={() => move(-1)}><Icon name="sort-down" /></button>
           </div>
         )}
       </Show>
+      <Show when={crediting()} keyed>{(l) =>
+        <CreditsDialog name={l.name} credits={l.credits} onClose={() => setCrediting(null)} onSave={(credits) => change(l, { credits: JSON.stringify(credits) }, "Change credits")} />
+      }</Show>
     </Section>
   );
 }
+
+const creditsTitle = (l: Layer) => ["Credits: who made what is on this layer", ...layerCredits(l).map((c) => creditLine(c))].join("\n");
 
 // A small picture of a layer, redrawn when the picture changes.
 function LayerThumb(props: { doc: PaintDoc; id: number; version: number; on: boolean; mask?: boolean }) {

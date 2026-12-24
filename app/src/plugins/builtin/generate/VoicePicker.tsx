@@ -4,6 +4,7 @@ import { Show, createEffect, createResource, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { AudioModelInfo } from "../../../core/audioGen";
 import { leastClipSeconds, mostClipSeconds, type SavedVoice } from "../../../core/savedVoice";
+import { commonLicenses } from "../../../core/credits";
 import { Checkbox } from "../../../ui/Checkbox";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Select from "../../../ui/Select";
@@ -15,7 +16,7 @@ import { FileButton } from "./FileButton";
 
 const clipRate = 24000;
 const otherLicense = "other";
-const licenses = ["CC0 (public domain)", "CC BY 4.0", "CC BY-NC 4.0 (not for commercial use)", "My own voice", "Used with the speaker's permission", "Generated, not a real person"];
+const licenses = [...commonLicenses, "My own voice", "Used with the speaker's permission", "Generated, not a real person"];
 export const voiceWarning = "Only add voices you have permission to use. Don't use a voice to impersonate, deceive or harass anyone. Many shared voices copy real "
   + "actors or characters from games and films: a license from whoever made the file doesn't cover the voice itself.";
 

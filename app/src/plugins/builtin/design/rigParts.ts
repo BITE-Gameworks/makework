@@ -1,4 +1,5 @@
 // Image layers in a rig: their meshes, and one picture cut into a part for each bone with Segment Anything.
+import { imageCredits } from "./credits";
 import { ShownError } from "../../../api/client";
 import type { Segmenter } from "../../../core/ai/segment";
 import type { ImageGenRequest, ImageModelInfo } from "../../../core/imageGen";
@@ -568,7 +569,7 @@ export function splitNodes(n: DesignNode, parts: (SplitPart & { url: string; thu
     const at = compose(pictureWorld, { origin: { x: part.box.x, y: part.box.y }, angle: 0 });
     return {
       kind: "image", name: part.name, parent_id: n.parentId, z, ...boxAt(at, parent, part.box.width, part.box.height),
-      props: { ...defaultProps("image"), bone: part.bone ?? (rig && toLayer ? nearestBoneTo(rig.rig, toLayer, part.middle) : null) },
+      props: { ...defaultProps("image"), credits: imageCredits(n), bone: part.bone ?? (rig && toLayer ? nearestBoneTo(rig.rig, toLayer, part.middle) : null) },
       url: part.url, thumb: part.thumb,
     };
   });

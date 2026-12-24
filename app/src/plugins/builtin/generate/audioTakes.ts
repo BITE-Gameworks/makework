@@ -3,6 +3,7 @@
 import { createSignal } from "solid-js";
 import type { AudioGenRequest, AudioModelInfo } from "../../../core/audioGen";
 import type { AudioAction } from "../../../core/audioSpec";
+import type { Credit } from "../../../core/credits";
 import type { SavedVoice } from "../../../core/savedVoice";
 import type { ImageProgress } from "../../../core/imageGen";
 import type { ChannelAi } from "../../types";
@@ -47,11 +48,9 @@ export function takeName(request: Pick<AudioGenRequest, "action" | "prompt" | "l
 }
 
 // What a library keeps on where a take is from: its model, and the voice with its maker and license.
-export function takeCredit(take: Pick<AudioTake, "model" | "voice">): { text: string; author?: string; license?: string; source?: string } {
-  const { voice } = take;
-  if (!voice) return { text: `Made with ${take.model}` };
-  const about = [voice.author && `by ${voice.author}`, voice.license || "license not stated", voice.source].filter(Boolean).join(", ");
-  return { text: `Made with ${take.model} in the voice "${voice.name}" (${about})`, author: voice.author, license: voice.license, source: voice.source };
+export function takeCredit({ model, voice }: Pick<AudioTake, "model" | "voice">): Credit {
+  if (!voice) return { made: `Made with ${model}` };
+  return { made: `Made with ${model} in the voice "${voice.name}"`, author: voice.author || (voice.license ? "" : "an unknown author"), license: voice.license, source: voice.source };
 }
 
 // A file of a take, named for a library.

@@ -1255,3 +1255,17 @@ Performances can be said in a character's voice, from the RVC files people share
   The license is asked for, never guessed, and "not stated" shows as a warning wherever the voice is used.
 - Agents can't use them: a person should decide what is said in a voice that may be someone's.
 - There is no list of voices to browse in the app: most shared ones copy real actors, and offering them would be our choice.
+
+## 0109 Credits are kept with the things themselves, in one shape
+
+Work leaves the app with other people's sounds, photos and models in it, so the list of who to credit has to be right.
+
+- Each clip, layer and picture keeps its own credits, and every channel type keeps the same fields. A separate list per
+  channel would need someone to keep it up to date.
+- Types list what they use and only name a link into another channel. The app follows it, so no plugin knows another,
+  and a video gets the credits of the mix it plays.
+- Only what is used is listed at first, since a library holds much that never ships.
+- An imported file has no known author. It is listed as having no credit until someone says where it is from or that it is
+  their own, as leaving it out would make the list look complete.
+- Work made of other work keeps the credits of all of it, so a merged layer or a saved mix still names everyone.
+- The license is shown as it was given. The app points out licenses without commercial use, but gives no legal advice.
