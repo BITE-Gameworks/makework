@@ -15,7 +15,6 @@
     "build:rpm": "npm run build:web && electron-builder --linux rpm --x64 --publish never",
     "build:flatpak": "npm run build:web && electron-builder --linux flatpak --x64 --publish never",
     "build:win": "npm run build:web && electron-builder --win nsis --x64 --publish never",
-    "build:mac": "npm run build:web && electron-builder --mac dmg --publish never",
     "build:android": "node scripts/android.mjs",
     "build:node": "vite build --config vite.node.config.ts && node scripts/node-package.mjs",
     "build:node-app": "vite build --config vite.node.config.ts --mode app",
@@ -247,17 +246,6 @@
     },
     "nsis": {
       "artifactName": "${productName}-Setup-${version}.${ext}"
-    },
-    "mac": {
-      "target": "dmg",
-      "category": "public.app-category.social-networking",
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "MakeWork uses the microphone for calls.",
-        "NSCameraUsageDescription": "MakeWork uses the camera for calls."
-      }
     }
   },
   "dependencies": {

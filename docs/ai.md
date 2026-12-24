@@ -15,11 +15,11 @@ sources the first time the app starts. The agents' old workspace server address 
 per-bot addresses are not carried over: add them as a source in Settings > AI or Workspace settings > AI.
 
 Step 2 is built too: nodes that offer AI (below). So is step 3, the AI Node for text: `npm run build:ainode`, then
-`npm run pack:ainode -- --os linux|darwin|win --arch x64|arm64` packs it with Node.js into `dist-ainode-pack/`
+`npm run pack:ainode -- --os linux|win --arch x64|arm64` packs it with Node.js into `dist-ainode-pack/`
 (`resources/ainode/` has its launchers and README); `build:web` builds it too, for the desktop app. Tried end to end
 on Linux with CUDA: the app runs its own AI Node, installs llama.cpp, downloads models, and agents answer through it.
-The release workflow packs it for Linux, macOS and Windows (x64), starts each pack on its system and puts them in the
-release; the download page links them. Not tried: Metal builds, running models on Windows and macOS, and an AI Node on
+The release workflow packs it for Linux and Windows (x64), starts each pack on its system and puts them in the
+release; the download page links them. Not tried: running models on Windows, and an AI Node on
 another computer over `--lan`.
 
 Step 3 also has its table of model families' sampling settings and offers Ollama and LM Studio through the AI Node
@@ -352,10 +352,10 @@ rootless one included. Without either the page says why (none found, or a socket
 
 The AI Node can search the web for agents (Sear, decision 0105): **Web search** on its page, or `start --search`. Off
 until its owner turns it on, whether models run in containers or not. It needs a program that runs containers: Podman or
-Docker on Linux, Docker Desktop or Podman Desktop on Windows and macOS.
+Docker on Linux, Docker Desktop or Podman Desktop on Windows.
 
 - **The container** (`ainode/sear.ts`): SearXNG's own image (`ghcr.io/searxng/searxng`), unmodified, with a new secret at
-  each start. Its settings go in as text and are written inside: on Windows and macOS containers run in a virtual
+  each start. Its settings go in as text and are written inside: on Windows containers run in a virtual
   machine, which may not see a folder of this computer. It is published on 127.0.0.1 only, runs as its own user with no
   capabilities, a read-only system, 1 GB of memory at most and no log (`locked` in `ainode/docker.ts`). Turning search
   off, or quitting the AI Node, removes it. **Update** gets a newer image, which it needs now and then, since search
@@ -387,7 +387,7 @@ plugins are the only ways. In a search plugin's own view only that plugin and AI
 what to search with, so another way never steps in.
 
 Tried on Linux with rootless Podman, its service running or started by the app, and in the Flatpak. Not tried: Docker
-itself, Windows and macOS (what to check there: `docs/testing.md`), and the AI Node running in a container.
+itself, Windows (what to check there: `docs/testing.md`), and the AI Node running in a container.
 
 ### On one computer
 

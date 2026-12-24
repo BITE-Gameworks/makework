@@ -71,7 +71,7 @@ nothing is written to the empty mount point, and the node starts when the drive 
 goes away stops. An AI Node keeps running, stops its models and downloads and answers that its drive isn't connected
 (503), so other sources take over.
 
-**Other systems** (macOS, Windows): `makework-node.tar.gz` needs Node.js 22 or newer and npm, and fetches its packages
+**Other systems** (Windows): `makework-node.tar.gz` needs Node.js 22 or newer and npm, and fetches its packages
 and the call worker when installed:
 
 ```sh

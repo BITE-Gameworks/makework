@@ -7,7 +7,7 @@ everything it runs on (Node.js included).
 
 ## Start
 
-- Linux and macOS: in a terminal in this folder, `./makework-ai start`
+- Linux: in a terminal in this folder, `./makework-ai start`
 - Windows: open `makework-ai.cmd`, or run `makework-ai start` in this folder
 
 It prints a pairing code. Then in MakeWork, turn on Settings > Application > Use AI features, and in Settings > AI:
@@ -33,7 +33,7 @@ The AI Node must run with `--lan` for a node on another computer to reach it.
 ## Searching the web
 
 The AI Node can search the web for agents, with SearXNG in a container only this computer reaches. That needs Podman or
-Docker (on Windows and macOS: Docker Desktop or Podman Desktop). It is off until you turn it on: **Web search** on its
+Docker (on Windows: Docker Desktop or Podman Desktop). It is off until you turn it on: **Web search** on its
 page, or `./makework-ai start --search`.
 
 Claude Code, Codex and other programs get it as tools over MCP, with a token that can do nothing else:

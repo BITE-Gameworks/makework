@@ -1,6 +1,6 @@
 // Updating the installed app in place: the release the download page points at, from its GitHub release, checked
 // against the digest GitHub keeps for each file. The Windows installer, the AppImage and the deb and rpm packages
-// update themselves; macOS (not notarized) and Flatpak keep the download page.
+// update themselves; Flatpak keeps the download page.
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";

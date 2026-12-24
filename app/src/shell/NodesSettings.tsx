@@ -644,8 +644,7 @@ function AddNode(props: { workspaceId: string }) {
         </ol>
         <p class="hint">
           To update it, run <code>install.sh</code> from a newer download. Its workspaces and files stay in{" "}
-          <code>/var/lib/makework-node</code>. For macOS and Windows, the download page has a version that runs on
-          Node.js.
+          <code>/var/lib/makework-node</code>. For Windows, the download page has a version that runs on Node.js.
         </p>
       </Collapse>
     </div>

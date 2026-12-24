@@ -71,14 +71,13 @@ In `app/`; everything goes to `app/release/`.
 | `npm run build:deb` / `build:rpm` | one of them | as above |
 | `npm run build:flatpak` | `.flatpak` bundle | `flatpak-builder` and the Flathub remote added with `--user`; the first build installs the Electron base app and SDK, about 1 GB |
 | `npm run build:win` | NSIS installer | Windows (from Linux only with wine) |
-| `npm run build:mac` | dmg for this Mac's processor | macOS |
 | `npm run build:desktop` | this system's default targets | |
 | `npm run build:android` | `MakeWork-<version>.apk` (below) | JDK 21 and the Android SDK (platform 36), `ANDROID_HOME` set |
 | `npm run build:browser` | the browser version to host (`dist/`), without ffmpeg.wasm (over Cloudflare Pages' 25 MiB file limit) | |
 
 electron-builder packages only the `build.files` whitelist in `package.json`: a new file the main process imports must
-be added there, and tests stay out of it. The desktop packages aren't code signed: Windows shows SmartScreen's warning, macOS gets an
-ad-hoc signature. The Android app is a Capacitor wrapper of the web build (`capacitor.config.json`, `app/android/`); no
+be added there, and tests stay out of it. The desktop packages aren't code signed: Windows shows SmartScreen's warning.
+There is no macOS app (decision 0115). The Android app is a Capacitor wrapper of the web build (`capacitor.config.json`, `app/android/`); no
 iOS build, which needs a Mac. It allows no Android backup or device transfer (the WebView's storage holds the device's
 keys, and a restored copy would be the same device twice) and no plain HTTP.
 
@@ -124,8 +123,7 @@ npm run bump_version -- major    # 1.2.8 -> 2.0.0
 ```
 
 To release, push a tag with the current version (`git tag v1.2.7 && git push origin v1.2.7`).
-`.github/workflows/release.yml` builds every package on GitHub's Linux, Windows and macOS runners (macOS for Intel and
-Apple Silicon) and the APK, and puts them in a draft release with `latest.json`.
+`.github/workflows/release.yml` builds every package on GitHub's Linux and Windows runners and the APK, and puts them in a draft release with `latest.json`.
 
 The node, the AI Node and the servers are released on their own, only when they changed (decision 0088).
 `npm run release_parts` in `app/` lists which changed since their last release: the node and AI Node by
@@ -151,7 +149,7 @@ desktop OAuth client secret from the repository secret `GOOGLE_DESKTOP_CLIENT_SE
 start and every 6 hours and offer an update when it names a newer version, so publish it after the packages.
 Installed apps update themselves from that release where they can (`electron/update.js`): the Windows installer, the
 AppImage, the deb and the rpm, each by its file name above and checked against the digest GitHub keeps for it, so
-renaming a release file breaks updating. macOS and Flatpak open the download page.
+renaming a release file breaks updating. Flatpak opens the download page.
 
 ## Code quality
 

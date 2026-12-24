@@ -35,7 +35,7 @@ jobs:
       - run: npm run build:ainode
       - name: Pack
         run: |
-          for target in linux-x64 linux-arm64 darwin-x64 darwin-arm64 win-x64; do
+          for target in linux-x64 linux-arm64 win-x64; do
             npm run pack:ainode -- --os "${target%-*}" --arch "${target#*-}"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -54,10 +54,6 @@ jobs:
             file: makework-ai-linux-x64.tar.gz
           - runner: ubuntu-24.04-arm
             file: makework-ai-linux-arm64.tar.gz
-          - runner: macos-15-intel
-            file: makework-ai-darwin-x64.tar.gz
-          - runner: macos-15
-            file: makework-ai-darwin-arm64.tar.gz
           - runner: windows-latest
             file: makework-ai-win-x64.zip
     runs-on: ${{ matrix.runner }}

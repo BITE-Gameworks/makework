@@ -1339,3 +1339,15 @@ The app read the code of every channel type at start, though most people open a 
 - Workspace packages (`.mwp`) stay one file with their view in it.
 Rejected: loading every part of a plugin apart. Agents' skills use the same code as exports and are needed at start to say what
 agents can do, so little would be saved.
+
+## 0115 No macOS app after 1.2.0
+
+Nobody working on MakeWork has a Mac to try it on, and releases waited on GitHub's Mac runners, which are often short.
+Windows and Linux cover nearly everyone.
+
+- Releases have no dmg and no AI Node for macOS. On a Mac, MakeWork runs in the browser.
+- The web app keeps its Mac handling (Cmd in shortcuts, `core/keymap.ts`).
+- The desktop app's and AI Node's own macOS code stays where it is small and harms nothing, but is neither built nor tried.
+  New code needs no macOS case.
+
+Rejected: publishing Mac builds nobody has started.

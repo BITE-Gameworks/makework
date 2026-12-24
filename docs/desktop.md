@@ -121,11 +121,6 @@ The first run after upgrading asks again because earlier prompts did not explain
   Names written to disk go through `safeSegment` (device names, trailing dots, reserved characters).
 - Windows and macOS file names ignore case: never have two modules whose names differ only in case.
 
-## macOS
-
-- Ad-hoc signed (`identity: "-"`, Apple Silicon needs a signature) without the hardened runtime; the microphone and
-  camera usage texts are in `extendInfo`.
-
 ## Updates
 
 - `core/updates.ts` asks the main process for the version the download page offers (`latest.json`) and shows a notice
@@ -133,7 +128,7 @@ The first run after upgrading asks again because earlier prompts did not explain
   AppImage, a deb or rpm install) the button downloads that release's file from GitHub, checks its SHA-256 against
   the digest GitHub lists, installs it and restarts. The Windows installer runs silently once the app has quit and
   starts the new version (`--force-run`); deb and rpm install through `pkexec`, which asks for the system password.
-  macOS (not notarized), Flatpak and dev runs open the download page instead.
+  Flatpak and dev runs open the download page instead.
 
 ## Graphics and power
 

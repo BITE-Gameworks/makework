@@ -1,7 +1,7 @@
 // Packs the AI Node (docs/ai.md) with Node.js for one system, into dist-ainode-pack/: makework-ai-<os>-<arch>.tar.gz,
 // or .zip for Windows. The build has no packages of its own, so a pack is the bundle, Node.js and the launchers from
 // resources/ainode. Run `npm run build:ainode` first.
-//   node scripts/pack-ainode.mjs [--os linux|darwin|win] [--arch x64|arm64]
+//   node scripts/pack-ainode.mjs [--os linux|win] [--arch x64|arm64]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,15 +10,14 @@ import { parseArgs } from "node:util";
 import { isMain } from "./isMain.mjs";
 import { expectedHash, newestRuntime } from "./pack-node.mjs";
 
-export const targets = ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win-x64", "win-arm64"];
+export const targets = ["linux-x64", "linux-arm64", "win-x64", "win-arm64"];
 const runtimeBase = "https://nodejs.org/dist";
 
 /** Node.js's archive for a system, and where its program is inside. */
 export function runtimeOf(version, os, arch) {
   const folder = `node-${version}-${os}-${arch}`;
   if (os === "win") return { file: `${folder}.zip`, folder, program: `${folder}/node.exe`, license: `${folder}/LICENSE` };
-  const file = os === "linux" ? `${folder}.tar.xz` : `${folder}.tar.gz`;
-  return { file, folder, program: `${folder}/bin/node`, license: `${folder}/LICENSE` };
+  return { file: `${folder}.tar.xz`, folder, program: `${folder}/bin/node`, license: `${folder}/LICENSE` };
 }
 
 async function download(url) {

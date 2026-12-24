@@ -10,7 +10,7 @@ The app is in `app/` (TypeScript, SolidJS, Vite; Electron for desktop, Capacitor
 
 ## Installing
 
-Each [release](https://github.com/BITE-Gameworks/makework/releases) has a package for every platform. None of them is
+Each [release](https://github.com/BITE-Gameworks/makework/releases) has packages for Windows, Linux and Android. None of them is
 code signed yet.
 
 - **Ubuntu, Linux Mint, Debian:** `sudo apt install ./makework_<version>_amd64.deb`. It recommends `git`, which git
@@ -21,10 +21,9 @@ code signed yet.
   (`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`).
 - **AppImage (any distribution, no install):** make it executable and run it. Ubuntu 24.04 needs `libfuse2t64`.
 - **Windows:** run `MakeWork-Setup-<version>.exe`. SmartScreen warns about an unknown publisher: More info > Run anyway.
-- **macOS:** `MakeWork-<version>-arm64.dmg` for Apple Silicon, `-x64` for Intel. Drag MakeWork to Applications. As it
-  isn't notarized, the first start needs right-click > Open.
 - **Android:** install `MakeWork-<version>.apk` (allow installs from your browser or file manager when asked).
-- **Browser:** https://app.makework.dev.
+- **Browser:** https://app.makework.dev. Also the way to use MakeWork on a Mac: 1.2.0 was the last version with a
+  macOS app.
 
 ## Building from source
 
