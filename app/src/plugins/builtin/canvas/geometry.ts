@@ -3,6 +3,9 @@ export interface Point {
   y: number;
 }
 
+// Pixels of a picture.
+export interface PixelRect { x: number; y: number; w: number; h: number }
+
 export interface Rect {
   left: number;
   top: number;

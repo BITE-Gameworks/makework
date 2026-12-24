@@ -113,11 +113,11 @@ const reaction = effect("Reaction-diffusion", "Noise", [
     for (let c = 0; c < 3; c++) data[4 * i + c] = low[c] + (high[c] - low[c]) * clamp(b[i] * 2.5);
     data[4 * i + 3] = 255;
   }
-}, (_, v) => [
+}, (_, v) => ({ passes: [
   { shader: initialize, uniforms: v },
   ...Array.from({ length: v.iterations }, () => ({ shader: diffuse, uniforms: v })),
   { shader: develop, uniforms: v },
-], 4, [{ label: "Coral", values: { feed: 0.054, kill: 0.062, iterations: 200 } }, { label: "Spots", values: { feed: 0.037, kill: 0.065, db: 0.36, iterations: 400 } }]);
+] }), 4, [{ label: "Coral", values: { feed: 0.054, kill: 0.062, iterations: 200 } }, { label: "Spots", values: { feed: 0.037, kill: 0.065, db: 0.36, iterations: 400 } }]);
 
 // Two 16-bit concentrations share one RGBA8 texture.
 const chemicals = shader + `

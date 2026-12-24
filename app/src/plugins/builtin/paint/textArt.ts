@@ -1,7 +1,7 @@
 // Text drawn with effects: bent lines, outlines, glow, shadow, depth, bevel and color fills. Effect sizes are shares of
 // the text's size, so a look stays the same at any size.
 import { fontStack } from "../canvas/fonts";
-import { rgbOf } from "./gradient";
+import { rgbOf } from "../media/image/gradient";
 import { makeCanvas, type Region } from "./raster";
 import { distances } from "./selectMask";
 import type { Matrix } from "./symmetry";

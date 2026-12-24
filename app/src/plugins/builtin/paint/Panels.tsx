@@ -23,7 +23,7 @@ import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
 import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, setPalette } from "./data";
 import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
-import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "./palettes";
+import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "../media/image/palettes";
 import type { LayerOps } from "./layerOps";
 import { maskOf, ownerOf } from "./layerTree";
 import { withKey } from "./keys";

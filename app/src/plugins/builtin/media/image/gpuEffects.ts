@@ -1,9 +1,8 @@
-import type { EffectValues, ImageEffect } from "../../types";
-import { drawPasses, header } from "./gpu";
+import type { EffectValues } from "../../../types";
+import { header, needsPixels, onGpu, type GpuEffect, type GpuWork } from "./gpu";
 
 export const common = header + `
-uniform int rowOffset;
-ivec2 position() { return ivec2(gl_FragCoord.xy) + ivec2(0, rowOffset); }
+ivec2 position() { return ivec2(gl_FragCoord.xy); }
 vec4 pixel(ivec2 p) { return texelFetch(source, clamp(p, ivec2(0), textureSize(source,0)-1), 0); }
 float hashCell(ivec2 p) {
   uint n = uint(p.x) * 374761393u + uint(p.y) * 668265263u;
@@ -153,37 +152,37 @@ void main() {
   ivec2 p = position();
   int w = textureSize(source,0).x;
   int shift = int(floor((hashCell(ivec2(int(seed),p.y/int(band))) - 0.5) * displacement * float(w) / 3.0 + 0.5));
-  result = pixel(p);
+  vec4 value = pixel(p);
   ivec2 s=textureSize(source,0);
   ivec2 d=ivec2(floor(radial*vec2(2*p+1-s)/vec2(s)+.5))+ivec2(shift,0);
   for(int c=0;c<3;c++){
     ivec2 q=p+(1-c)*d+ivec2(int(vec3(red,green,blue)[c]),0);
     q.x=q.x<0?w-1-((-q.x-1)%w):q.x%w;
-    result[c]=pixel(q)[c];
+    value[c]=pixel(q)[c];
   }
+  result=value;
 }`;
 
-export function* gpuEffect(effect: ImageEffect, image: ImageData, v: EffectValues) {
-  const label = effect.label;
+function shaderWork(label: string, image: ImageData | null, v: EffectValues): GpuWork | typeof needsPixels | undefined {
   if (label === "Box blur" || label === "Gaussian blur") {
     const axes = v.axis === "Both" ? [1, 0] : [Number(v.axis === "Horizontal")];
-    return yield* drawPasses(image, axes.map((horizontal) => ({
+    return { passes: axes.map((horizontal) => ({
       shader: blurShader, uniforms: { horizontal, radius: Number(v.radius), gaussian: Number(label === "Gaussian blur") },
-    })), Number(v.radius));
+    })), cost: Number(v.radius) };
   }
   if (label === "Denoise" || label === "Kuwahara") {
-    return yield* drawPasses(image, [{ shader: smoothShader, uniforms: {
+    return { passes: [{ shader: smoothShader, uniforms: {
       radius: Number(v.radius), strength: Number(v.strength) / 100, kuwahara: Number(label === "Kuwahara"),
-    } }], Number(v.radius) ** 2);
+    } }], cost: Number(v.radius) ** 2 };
   }
   if (label === "Glitch") {
-    return yield* drawPasses(image, [{ shader: glitchShader, uniforms: {
+    return { passes: [{ shader: glitchShader, uniforms: {
       red: Number(v.red ?? 0), green: Number(v.green ?? 0), blue: Number(v.blue ?? 0), radial: Number(v.radial ?? 0),
       seed: Number(v.seed), band: Number(v.band), displacement: Number(v.shift) / 100,
-    } }]);
+    } }] };
   }
   if (label === "Voronoi noise" || label === "Simplex noise") {
-    return yield* drawPasses(image, [{ shader: noiseShader, uniforms: {
+    return { passes: [{ shader: noiseShader, uniforms: {
       warp: Number(v.warp ?? 0)/100, seamless: Number(v.seamless === "On"), ridged: Number(v.fractal === "Ridged"),
       octaves: Number(v.octaves ?? 1), persistence: Number(v.persistence ?? 50)/100, lacunarity: Number(v.lacunarity ?? 2),
       cells: Number(label === "Voronoi noise"), seed: Number(v.seed ?? 0), jitter: Number(v.jitter ?? 100) / 100,
@@ -191,22 +190,20 @@ export function* gpuEffect(effect: ImageEffect, image: ImageData, v: EffectValue
       lowColor: parseInt(String(v.low).slice(1), 16), highColor: parseInt(String(v.high).slice(1), 16),
       metric: ["Euclidean", "Manhattan", "Chebyshev"].indexOf(String(v.metric)),
       mode: ["F1", "F2", "F2 - F1", "Cell value"].indexOf(String(v.mode)),
-    } }], 8);
+    } }], cost: 8 };
   }
   const mode = ["Emboss", "Relief", "Depth to normal map", "Bevel"].indexOf(label);
-  if (mode < 0) return false;
-  const alpha = v.source === "Alpha" || (v.source === "Auto" && image.data.some((a, i) => i % 4 === 3 && a < 255));
-  return yield* drawPasses(image, [{ shader: edgeShader, uniforms: {
+  if (mode < 0) return;
+  if (v.source === "Auto" && !image) return needsPixels;
+  const alpha = v.source === "Alpha" || (v.source === "Auto" && image!.data.some((a, i) => i % 4 === 3 && a < 255));
+  return { passes: [{ shader: edgeShader, uniforms: {
     lighting: v.output === "Light normal map" ? 2 : Number(v.output === "Lit height"), altitude: Number(v.elevation ?? 45)*Math.PI/180,
     mode, strength: Number(v.strength) / 100, distancePx: Number(v.step),
     angle: Number(v.angle ?? 225) * Math.PI / 180, alphaHeight: Number(alpha),
-  } }], mode === 3 ? Number(v.step) : 1);
+  } }], cost: mode === 3 ? Number(v.step) : 1 };
 }
 
-export function accelerated(effect: ImageEffect): ImageEffect {
-  return { ...effect, *previewSteps(image, amount, values, inputs) {
-    if (values && (yield* gpuEffect(effect, image, values))) return;
-    if (effect.previewSteps) yield* effect.previewSteps(image, amount, values, inputs);
-    else effect.apply(image, amount, values, inputs);
-  } };
+export function accelerated(effect: GpuEffect): GpuEffect {
+  if (effect.gpuWork) return effect;
+  return onGpu(effect, (image, _amount, values) => values && shaderWork(effect.label, image, values));
 }

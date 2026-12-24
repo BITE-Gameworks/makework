@@ -1,8 +1,8 @@
 // The pixel work behind the paint tools that runs without a canvas.
 import { describe, expect, it } from "vitest";
-import { adjustPixels, neutral } from "../../../../src/plugins/builtin/paint/adjust";
+import { adjustPixels, neutral } from "../../../../src/plugins/builtin/media/image/adjust";
 import { pulled } from "../../../../src/plugins/builtin/paint/brushes";
-import { ditheredPixels } from "../../../../src/plugins/builtin/paint/gradient";
+import { ditheredPixels } from "../../../../src/plugins/builtin/media/image/gradient";
 import { healed } from "../../../../src/plugins/builtin/paint/heal";
 import { growMask, traceMask } from "../../../../src/plugins/builtin/paint/selectMask";
 import { applied, placements, symmetryCopies, wraps, type SymmetrySettings } from "../../../../src/plugins/builtin/paint/symmetry";

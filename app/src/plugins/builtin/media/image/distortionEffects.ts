@@ -1,4 +1,4 @@
-import { rgbToHsv } from "../../../ui/color";
+import { rgbToHsv } from "../../../../ui/color";
 import { choice, clamp, effect, luma, number, radians, random, seed, shader, strength, wrap } from "./effectTools";
 
 function remap(kind: number) {
@@ -47,7 +47,9 @@ function remap(kind: number) {
         const p = v.boundary === 1 ? wrap(w, height) * width + wrap(u, width) : clamp(w, height - 1) * width + clamp(u, width - 1);
         for (let c = 0; c < 4; c++) data[i + c] = src[4 * p + c];
       }
-    }, (_, v, inputs) => [{ uniforms: { ...v, kind, useMap: Number(!!inputs?.layers.map) }, shader: remapShader, auxiliary: inputs?.layers.map }]);
+    }, (_, v, inputs) => ({
+      passes: [{ uniforms: { ...v, kind, useMap: Number(!!inputs?.layers.map) }, shader: remapShader }], auxiliary: inputs?.layers.map,
+    }));
 }
 
 const remapShader = shader + `
@@ -142,12 +144,13 @@ void main(){
   float shift=mode>0.?(hashCell(ivec2(p.y,int(seed)))-.5)*jitter:0.;
   ivec2 q=p+nearest(d*dot(d,d)*curve/25.*s+vec2(shift,0.));
   if(outside(q)){result=vec4(0.);return;}
-  result=pixel(q);
+  vec4 value=pixel(q);
   for(int c=0;c<3;c++){
     float mask=mode==0. && p.x%3!=c?.86:1.;
-    result[c]=.5*(result[c]+pixel(q+ivec2((c-1)*int(bleed),0))[c])*mask*(1.-float(p.y%2)*scan/100.)
+    value[c]=.5*(value[c]+pixel(q+ivec2((c-1)*int(bleed),0))[c])*mask*(1.-float(p.y%2)*scan/100.)
       +(hashCell(p+ivec2(int(seed),0))-.5)*noise/100.;
   }
+  result=value;
 }`, 2, [{ label: "CRT", values: {} }, { label: "VHS", values: { mode: "VHS", curve: 0, scan: 8, noise: 16, bleed: 4, jitter: 6 } }]);
 
 const mixer = effect("Channel mixer", "Utility",

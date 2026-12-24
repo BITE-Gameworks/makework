@@ -114,6 +114,9 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   `Waveform`; `EffectsChain` and `Slider` in panels; `regions.ts` for the edits themselves, `audioEngine` for mixing and
   rendering, `timelineKeys` for shortcuts, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
   and what its regions show.
+- **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.
+  An effect says what it does on the graphics card (`gpuWork`), so effects in a row run without the picture coming back
+  between them (`gpu.ts`); it also works on the CPU (`apply`). A shader never writes to `result` by index: WebGL refuses it.
 - **Channel names:** a craft or medium is singular (Image, Write), a collection is plural (Files, Diagrams); decision 0100.
   Ids keep their old words (`paint`, `sound`, `docs`, `diagram`).
 - **Package styles:** `addStyle` from `plugins/packageKit`, with the shared CSS the view uses joined in (see

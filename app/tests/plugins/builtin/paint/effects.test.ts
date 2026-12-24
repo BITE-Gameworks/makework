@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { effects, pasteAlpha } from "../../../../src/plugins/builtin/paint/effects";
-import { extractPalette } from "../../../../src/plugins/builtin/paint/palettes";
+import { effects, pasteAlpha } from "../../../../src/plugins/builtin/media/image/effects";
+import { extractPalette } from "../../../../src/plugins/builtin/media/image/palettes";
 
 function run(label: string, bytes: number[], width: number, amount = 0.1) {
   const data = new Uint8ClampedArray(bytes);

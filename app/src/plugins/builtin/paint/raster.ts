@@ -1,5 +1,6 @@
 // A project's pixels on this device: each layer's base image with its strokes painted on, kept up to date as
 // strokes arrive (anyone's, in painting order), and the strokes this member paints, sent as patches.
+import type { PixelRect } from "../canvas/geometry";
 import { makeCanvas } from "../canvas/makeCanvas";
 import type { PluginClient } from "../../../api/client";
 import { lineCells } from "./brushes";
@@ -53,7 +54,7 @@ interface LayerState {
   applied: Stroke[];
 }
 
-export interface Region { x: number; y: number; w: number; h: number }
+export type Region = PixelRect;
 
 // A preview's layer when it will get one of its own: it shows over the whole picture.
 export const newLayer = -1;

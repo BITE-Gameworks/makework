@@ -5,7 +5,7 @@ import Select from "../../../ui/Select";
 import { Checkbox } from "../../../ui/Checkbox";
 import FontField from "../canvas/FontField";
 import { ColorField, NumberField, Section } from "../design/fields";
-import type { GradientKind } from "./gradient";
+import type { GradientKind } from "../media/image/gradient";
 import { withKey } from "./keys";
 import type { SelectMode } from "./selection";
 import SliderField from "./SliderField";

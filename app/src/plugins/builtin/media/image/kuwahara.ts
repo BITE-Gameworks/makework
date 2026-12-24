@@ -1,4 +1,4 @@
-import type { ImageEffect, EffectValues } from "../../types";
+import type { ImageEffect, EffectValues } from "../../../types";
 
 const sectors = 8;
 const directions = 32;

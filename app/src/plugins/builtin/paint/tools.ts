@@ -5,7 +5,7 @@ import { fluidDefaults } from "./fluid";
 import { brushDefaults, type Modifiers } from "./modifiers";
 import type { SelectMode } from "./selection";
 import type { SymmetrySettings } from "./symmetry";
-import type { GradientKind } from "./gradient";
+import type { GradientKind } from "../media/image/gradient";
 import type { ShapeStyle } from "./objects";
 import { noEffects, type TextStyle } from "./textArt";
 import type { ToneRange } from "./tone";

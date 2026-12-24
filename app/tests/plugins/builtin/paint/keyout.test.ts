@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lastOwn } from "../../../../src/plugins/builtin/paint/agentSkills";
-import { adjustEdge, applyMask, edgeColor, keyOut, type Pixels } from "../../../../src/plugins/builtin/paint/keyout";
+import { adjustEdge, applyMask, edgeColor, keyOut, type Pixels } from "../../../../src/plugins/builtin/media/image/keyout";
 
 // A green backdrop with a red square in the middle, and green inside the square at (4, 4).
 function picture(): Pixels {

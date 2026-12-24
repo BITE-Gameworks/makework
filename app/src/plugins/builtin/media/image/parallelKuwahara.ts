@@ -1,10 +1,8 @@
-import { gpuKuwahara } from "./gpuKuwahara";
 import KuwaharaWorker from "./kuwaharaWorker?worker&inline";
 import { filter, filterRadius } from "./kuwahara";
-import type { EffectValues } from "../../types";
+import type { EffectValues } from "../../../types";
 
 export function* parallelKuwahara(image: ImageData, amount: number, values?: EffectValues) {
-  if (yield* gpuKuwahara(image, amount, values)) return;
   const { width, height, data } = image;
   const count = Math.min(6, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1, Math.floor(height / 64));
   if (count < 2 || width * height < 100000 || typeof Worker === "undefined") {

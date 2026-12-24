@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { stackedEffect, type EffectStep } from "../../../../src/plugins/builtin/paint/effectStack";
+import { stackedEffect, type EffectStep } from "../../../../src/plugins/builtin/media/image/effectStack";
 
 const add: EffectStep = {
   amount: 1, visible: true, values: { increment: 3 },

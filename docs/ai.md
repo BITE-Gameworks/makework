@@ -571,7 +571,7 @@ step to undo (`paint/background.ts`):
   It shares Segment Anything's copy of the WebGPU runtime when that is downloaded. Known not to run on an 8 GB NVIDIA
   card on Linux: its 16- and 32-way Splits need 17 storage buffers where the card's limit is 16, and past that (Splits
   in two levels) it runs out of memory, with 16-bit shaders too. Agents use it only when they ask for it (`method: auto`).
-- **By the backdrop's color** (always, no model; `paint/keyout.ts`): the most common color along the edges, or one
+- **By the backdrop's color** (always, no model; `media/image/keyout.ts`): the most common color along the edges, or one
   picked, with a tolerance and a softness. Pixels that mix subject and backdrop become partly clear with the
   backdrop's share taken out of their color, so no fringe of it stays. By default only the backdrop reached from the
   edges goes, so the same color inside the subject stays. **Keep colors as they are** (`keep_colors`) only fades those

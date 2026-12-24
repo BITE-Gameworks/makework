@@ -1,5 +1,5 @@
 import { filter } from "./kuwahara";
-import type { EffectValues } from "../../types";
+import type { EffectValues } from "../../../types";
 
 interface Job {
   data: Uint8ClampedArray;

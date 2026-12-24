@@ -2,13 +2,13 @@
 import SearchField from "../../../ui/SearchField";
 import { readJson, removeKey, writeJson } from "../../../core/storage";
 import StackList from "../../../ui/StackList";
-import { stackedEffect, type EffectStep } from "./effectStack";
+import { stackedEffect, type EffectStep } from "../media/image/effectStack";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import ColorPicker from "../../../ui/ColorPicker";
 import Select from "../../../ui/Select";
 import { Section } from "../design/fields";
-import { changesNothing, neutral, type AdjustKind, type Adjustment, type Adjustments } from "./adjust";
+import { changesNothing, neutral, type AdjustKind, type Adjustment, type Adjustments } from "../media/image/adjust";
 import { ProgressBar } from "../../../ui/UploadList";
 import type { EffectInputs, ImageEffect, EffectValues } from "../../types";
 import SliderField from "./SliderField";

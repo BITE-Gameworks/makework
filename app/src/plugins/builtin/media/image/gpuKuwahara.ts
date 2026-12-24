@@ -1,5 +1,5 @@
-import { drawPasses, header } from "./gpu";
-import type { EffectValues } from "../../types";
+import { header, type GpuWork } from "./gpu";
+import type { EffectValues } from "../../../types";
 import { filterRadius } from "./kuwahara";
 
 // Encode the same orientation and elongation bins used by the CPU in two 8-bit channels.
@@ -28,9 +28,8 @@ void main() {
 const sectorFilter = header + `
 uniform sampler2D axes;
 uniform float radius, threshold, blend;
-uniform int rowOffset;
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy) + ivec2(0, rowOffset);
+  ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 original = texelFetch(source, p, 0);
   if (original.a == 0.0) { result = original; return; }
   vec2 shape = floor(texelFetch(axes, p, 0).rg * 255.0 + 0.5);
@@ -80,12 +79,12 @@ void main() {
   result = vec4(original.rgb + blend * total.rgb / (255.0 * total.a), original.a);
 }`;
 
-export function* gpuKuwahara(image: ImageData, amount: number, values?: EffectValues) {
+export function kuwaharaWork(amount: number, values?: EffectValues): GpuWork {
   const radius = filterRadius(amount, values);
-  return yield* drawPasses(image, [
+  return { cost: radius * radius, passes: [
     { shader: orientation, uniforms: { anisotropy: Number(values?.anisotropy ?? 100) / 100 } },
     { shader: sectorFilter, uniforms: {
       radius, threshold: Number(values?.sharpness ?? 20), blend: Number(values?.blend ?? 100) / 100,
     }, useAxes: true },
-  ], radius * radius);
+  ] };
 }

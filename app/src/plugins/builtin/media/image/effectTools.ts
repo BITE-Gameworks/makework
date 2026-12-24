@@ -1,5 +1,5 @@
-import type { EffectInputs, EffectParameter, EffectValues, ImageEffect } from "../../types";
-import { drawPasses, type Pass } from "./gpu";
+import type { EffectInputs, EffectParameter, EffectValues, ImageEffect } from "../../../types";
+import { onGpu, type GpuEffect } from "./gpu";
 import { common } from "./gpuEffects";
 
 export const number = (key: string, label: string, min: number, max: number, initial: number, suffix = "", step = 1): EffectParameter =>
@@ -36,10 +36,10 @@ ivec2 nearest(vec2 p) { return ivec2(floor(p+.5)); }
 
 export type Settings = Record<string, number>;
 type Render = (image: ImageData, v: Settings, inputs?: EffectInputs) => Generator<number> | void;
-type Plan = (image: ImageData, v: Settings, inputs?: EffectInputs) => Pass[] | undefined;
+type Plan = (image: ImageData | null, v: Settings, inputs?: EffectInputs) => ReturnType<NonNullable<GpuEffect["gpuWork"]>>;
 
 export function effect(label: string, category: string, parameters: EffectParameter[], render: Render,
-  gpu?: string | Plan, cost = 1, presets?: ImageEffect["presets"]): ImageEffect {
+  gpu?: string | Plan, cost = 1, presets?: ImageEffect["presets"]): GpuEffect {
   const settings = (values: EffectValues = {}) => {
     const v: Settings = {};
     for (const field of parameters) {
@@ -50,18 +50,22 @@ export function effect(label: string, category: string, parameters: EffectParame
     }
     return v;
   };
-  return {
+  const plain: ImageEffect = {
     label, category, parameters, presets,
     apply(image, _amount, values, inputs) {
       const steps = render(image, settings(values), inputs);
       if (steps) while (!steps.next().done) continue;
     },
     *previewSteps(image, _amount, values, inputs) {
-      const v = settings(values);
-      const passes = typeof gpu === "string" ? [{ shader: gpu, uniforms: v }] : gpu?.(image, v, inputs);
-      if (passes && (yield* drawPasses(image, passes, cost))) return;
-      const steps = render(image, v, inputs);
+      const steps = render(image, settings(values), inputs);
       if (steps) yield* steps;
     },
   };
+  if (!gpu) return plain;
+  return onGpu(plain, (image, _amount, values, inputs) => {
+    const v = settings(values);
+    if (typeof gpu === "string") return { passes: [{ shader: gpu, uniforms: v }], cost };
+    const work = gpu(image, v, inputs);
+    return typeof work === "object" ? { cost, ...work } : work;
+  });
 }

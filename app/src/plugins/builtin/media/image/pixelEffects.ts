@@ -1,11 +1,12 @@
-import type { EffectInputs } from "../../types";
+import type { EffectInputs } from "../../../types";
 import { pattern } from "./gradient";
 import { extractPalette } from "./palettes";
 import { colorDistance, keyOut } from "./keyout";
 import { choice, clamp, color, effect, luma, number, random, rgb, shader, strength, type Settings } from "./effectTools";
+import { needsPixels } from "./gpu";
 
-function palette(image: ImageData, v: Settings, inputs?: EffectInputs) {
-  return (inputs?.palettes.palette ?? extractPalette(image.data, v.colors)).map((hex) => rgb(parseInt(hex.slice(1), 16)));
+function palette(image: ImageData | null, v: Settings, inputs?: EffectInputs) {
+  return (inputs?.palettes.palette ?? extractPalette(image!.data, v.colors)).map((hex) => rgb(parseInt(hex.slice(1), 16)));
 }
 
 function threshold(x: number, y: number, mode: number) {
@@ -53,12 +54,13 @@ const reduction = effect("Palette reduction", "Pixel art", [
   }
 }, (image, v, inputs) => {
   if (v.dither === 2 || typeof OffscreenCanvas === "undefined") return;
+  if (!v.mode && !image && !inputs?.palettes.palette) return needsPixels;
   const colors = v.mode ? [[0, 0, 0]] : palette(image, v, inputs);
   if (!colors.length) return;
   const data = new Uint8ClampedArray(colors.length * 4);
   colors.forEach((c, i) => data.set(c, i * 4));
-  return [{
-    auxiliary: { data, width: colors.length, height: 1 }, uniforms: v, shader: shader + `
+  return { auxiliary: { data, width: colors.length, height: 1 }, passes: [{
+    uniforms: v, shader: shader + `
 uniform float mode, levels, dither, strength;
 void main() {
   ivec2 p=position(); result=pixel(p);
@@ -84,7 +86,7 @@ void main() {
     float d=dot(diff,diff);
     if(d<best) { best=d; result.rgb=c; }
   }
-}` }];
+}` }] };
 }, 64, [{ label: "Retro 16", values: { colors: 16, dither: "Ordered" } }, { label: "Poster", values: { mode: "Posterize", levels: 4 } }]);
 
 const replace = effect("Replace color", "Utility", [
@@ -111,7 +113,7 @@ const key = effect("Color to alpha", "Utility", [
 ], (image, v) => keyOut(image, {
   color: rgb(v.backdrop) as [number, number, number], tolerance: v.tolerance,
   softness: v.softness, fromEdges: !!v.area
-}), (_, v) => v.area ? undefined : [{
+}), (_, v) => v.area ? undefined : { passes: [{
   uniforms: v, shader: shader + `
 uniform float backdrop,tolerance,softness;
 void main(){
@@ -122,7 +124,7 @@ void main(){
   float keep=clamp((dist-tolerance)/max(.5,softness),0.,1.);
   if(keep<=.004)result.a=0.;
   else result=vec4((result.rgb-(1.-keep)*a)/keep,result.a*keep);
-}`}]);
+}`}] });
 
 const radius = number("radius", "Radius", 1, 12, 1, "px");
 const shape = choice("shape", "Shape", ["Square", "Round", "Diamond"]);

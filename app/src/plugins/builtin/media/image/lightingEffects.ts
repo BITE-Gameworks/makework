@@ -78,8 +78,8 @@ function halo(shadow: boolean) {
       }
       if (!inner) data[i + 3] = 255 * alpha;
     }
-  }, (_, v) => [{ shader: blur, uniforms: { ...flags(v), horizontal: 1 } }, { shader: blur, uniforms: { ...flags(v), horizontal: 0 } },
-  { shader: composite, uniforms: flags(v) }], 32);
+  }, (_, v) => ({ passes: [{ shader: blur, uniforms: { ...flags(v), horizontal: 1 } }, { shader: blur, uniforms: { ...flags(v), horizontal: 0 } },
+  { shader: composite, uniforms: flags(v) }] }), 32);
 }
 
 const material = effect("Material maps", "Lighting", [
@@ -205,6 +205,6 @@ const distance = effect("Distance field", "Utility", [
       data[4 * p + 3] = 255;
     }
   }
-}, (_, v) => [{ shader: horizontalDistance, uniforms: v }, { shader: verticalDistance, uniforms: v }], 64);
+}, (_, v) => ({ passes: [{ shader: horizontalDistance, uniforms: v }, { shader: verticalDistance, uniforms: v }] }), 64);
 
 export const lightingEffects = [halo(false), halo(true), material, rays, distance];

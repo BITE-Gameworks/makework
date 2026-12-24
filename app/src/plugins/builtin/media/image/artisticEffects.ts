@@ -116,15 +116,16 @@ const halftone = effect("Halftone", "Style", [
 }, shader + `
 uniform float mode,size,angle,ink,paper;
 void main(){
-  ivec2 p=position();result=pixel(p);float gray=luma(result);
+  ivec2 p=position();vec4 value=pixel(p);float gray=luma(value);
   for(int c=0;c<3;c++){
     float a=radians(angle+(mode==2.?float(c)*30.:0.));
     vec2 d=mat2(cos(a),sin(a),-sin(a),cos(a))*vec2(p);
     float f=dot(cos(d*6.283185307/size),vec2(.25))+.5;
-    float t=mode==2.?result[c]:gray;
-    float bg=mode==1.?result[c]:mode==2.?1.:rgb(paper)[c];
-    result[c]=mix(bg,mode==2.?0.:rgb(ink)[c],clamp((f-t)*size+.5,0.,1.));
+    float t=mode==2.?value[c]:gray;
+    float bg=mode==1.?value[c]:mode==2.?1.:rgb(paper)[c];
+    value[c]=mix(bg,mode==2.?0.:rgb(ink)[c],clamp((f-t)*size+.5,0.,1.));
   }
+  result=value;
 }`, 4);
 
 const sketch = effect("Sketch", "Style", [

@@ -2,7 +2,7 @@
 // model's mask.
 import { cutoutSide } from "../../../core/cutout";
 import { makeCanvas } from "./raster";
-import { adjustEdge, applyMask, edgeColor, keyOut, rgbOfHex, type EdgeOptions, type Rgb } from "./keyout";
+import { adjustEdge, applyMask, edgeColor, keyOut, rgbOfHex, type EdgeOptions, type Rgb } from "../media/image/keyout";
 import { cutByField, subjectField, type ShapeOptions } from "./shape";
 
 // The outline is found in a picture at most this large: its distances scale up smoothly.

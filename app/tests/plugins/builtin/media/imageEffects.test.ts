@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import type { EffectInputs, EffectValues } from "../../../../src/plugins/types";
-import { effects } from "../../../../src/plugins/builtin/paint/effects";
-import { stackedEffect } from "../../../../src/plugins/builtin/paint/effectStack";
-import { accelerated } from "../../../../src/plugins/builtin/paint/gpuEffects";
+import { effects } from "../../../../src/plugins/builtin/media/image/effects";
+import { stackedEffect } from "../../../../src/plugins/builtin/media/image/effectStack";
+import { needsPixels } from "../../../../src/plugins/builtin/media/image/gpu";
+import { accelerated } from "../../../../src/plugins/builtin/media/image/gpuEffects";
 
 function image(width: number, height: number) {
   const data = Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => (i * 73 + Math.floor(i / 7)) % 256);
@@ -103,4 +104,13 @@ it.each(effect("Reaction-diffusion").presets!)("keeps light and dark regions in 
   const red = input.data.filter((_, i) => i % 4 === 0);
   expect(red.filter((n) => n < 80).length).toBeGreaterThan(red.length / 6);
   expect(red.filter((n) => n > 170).length).toBeGreaterThan(red.length / 6);
+});
+
+it("asks for the picture only when the settings depend on its pixels", () => {
+  const work = (name: string, values: EffectValues, inputs?: EffectInputs) => accelerated(effect(name)).gpuWork!(null, 1, values, inputs);
+  const bevel = { source: "Auto", strength: 50, step: 2 };
+  expect(work("Bevel", bevel)).toBe(needsPixels);
+  expect(work("Bevel", { ...bevel, source: "Alpha" })).toMatchObject({ passes: [{}] });
+  expect(work("Color to alpha", {})).toMatchObject({ passes: [{}] });
+  expect(work("Color to alpha", { area: "Edges only" })).toBeUndefined();
 });

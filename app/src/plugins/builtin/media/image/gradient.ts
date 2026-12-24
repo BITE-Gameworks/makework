@@ -1,5 +1,5 @@
 // The gradient tool: from one color to another (or to nothing) along a line or out from a point.
-import type { Region } from "./raster";
+import type { PixelRect } from "../../canvas/geometry";
 
 type Point = { x: number; y: number };
 type Rgb = [number, number, number];
@@ -43,7 +43,7 @@ export function along(kind: Gradient["kind"], a: Point, b: Point, p: Point): num
   return Math.min(1, Math.max(0, t));
 }
 
-export function ditheredPixels(g: Gradient, a: Point, b: Point, r: Region): Uint8ClampedArray<ArrayBuffer> {
+export function ditheredPixels(g: Gradient, a: Point, b: Point, r: PixelRect): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(r.w * r.h * 4);
   const from = rgbOf(g.from);
   const to = g.to === null ? null : rgbOf(g.to);
@@ -56,7 +56,7 @@ export function ditheredPixels(g: Gradient, a: Point, b: Point, r: Region): Uint
 }
 
 // Draws it over `r`, respecting the context's clip unless dithered.
-export function drawGradient(ctx: CanvasRenderingContext2D, g: Gradient, a: Point, b: Point, r: Region) {
+export function drawGradient(ctx: CanvasRenderingContext2D, g: Gradient, a: Point, b: Point, r: PixelRect) {
   if (g.dither) return ctx.putImageData(new ImageData(ditheredPixels(g, a, b, r), r.w, r.h), r.x, r.y);
   const fill = g.kind === "linear" ? ctx.createLinearGradient(a.x, a.y, b.x, b.y)
     : g.kind === "mirror" ? ctx.createLinearGradient(2 * a.x - b.x, 2 * a.y - b.y, b.x, b.y)

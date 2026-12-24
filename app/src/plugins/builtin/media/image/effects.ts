@@ -1,5 +1,5 @@
 import { anisotropicKuwahara } from "./kuwahara";
-import type { ImageEffect, EffectValues } from "../../types";
+import type { ImageEffect, EffectValues } from "../../../types";
 import { choice, clamp, number, random, seamless } from "./effectTools";
 import { artisticEffects } from "./artisticEffects";
 import { distortionEffects } from "./distortionEffects";
