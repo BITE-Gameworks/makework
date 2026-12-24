@@ -1,5 +1,6 @@
 // Talking to an AI Node (src/ainode/, docs/ai.md): pairing with it, which makes it one of this device's sources, and
 // managing its models. The types mirror src/ainode/service.ts.
+import type { AudioKind } from "../audioSpec";
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { desktop, type NodeHostStatus } from "../desktop";
 import { ShownError } from "../../api/client";
@@ -97,6 +98,16 @@ export interface ImageModelSummary {
   // `memory`: the graphics memory to run it on the card whole (0 when unknown).
   versions: { id: string; name: string; baseModel: string; family: string | null; size: number; download: number; memory: number; adult: boolean; unsupported: string | null; fit: Fit | null; best?: boolean }[];
 }
+// audio.cpp and the audio models it runs, those here marked (docs/ai.md, Audio models).
+export interface AiNodeAudioModel { id: string; name: string; about: string; kind: AudioKind; size: number; memory: number; license: string; page: string; fit: Fit; installed: boolean }
+export interface AiNodeAudio {
+  audiocpp: { build: string; backend: string } | null;
+  install: AiNodeProgress | null;
+  state: "loading" | "ready" | "failed" | "stopped";
+  error: string | null;
+  running: string | null;
+  models: AiNodeAudioModel[];
+}
 export interface AiNodeStatus {
   name: string;
   version: string;
@@ -114,6 +125,7 @@ export interface AiNodeStatus {
   sdState?: "loading" | "ready" | "failed" | "stopped";
   sdError?: string | null;
   images?: AiNodeImageModel[];
+  audio?: AiNodeAudio;
   hasCivitaiKey?: boolean;
   // Ollama and LM Studio on the AI Node's computer, when they run: their models are offered as "<id>/<model>".
   others?: { id: string; label: string; url: string; models: string[] }[];
@@ -192,6 +204,10 @@ export function aiNodeApi(source: AiSource) {
       go<ImageModelSummary[]>(`/api/images/search?q=${encodeURIComponent(query)}&sites=${sites.join(",")}${kind ? `&kind=${kind}` : ""}${adult ? "&adult=1" : ""}${forModel ? `&for=${encodeURIComponent(forModel)}` : ""}`),
     recommendedImages: (adult: boolean, sites: ImageSite[]) => go<ImageModelSummary[]>(`/api/images/recommended?sites=${sites.join(",")}${adult ? "&adult=1" : ""}`),
     removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    installAudio: () => go("/api/audiocpp/install", { method: "POST" }),
+    removeAudio: () => go("/api/audiocpp/remove", { method: "POST" }),
+    downloadAudioModel: (id: string) => go("/api/audio", { method: "POST", body: { id } }),
+    removeAudioModel: (id: string) => go(`/api/audio/${encodeURIComponent(id)}`, { method: "DELETE" }),
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
     setCard: (card: string, on: boolean) => go("/api/settings", { method: "POST", body: { card, on } }),

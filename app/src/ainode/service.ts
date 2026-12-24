@@ -1,5 +1,5 @@
 // What the AI Node does (docs/ai.md, AI Node): its models from Hugging Face, downloads, llama.cpp and the servers it
-// runs, as programs here or in Docker containers, web search (sear.ts) and pages of the web (pages.ts). server.ts puts this on the network.
+// runs, as programs here or in Docker containers, sound (audio.ts), web search (sear.ts) and pages of the web (pages.ts). server.ts puts this on the network.
 import { freemem } from "node:os";
 import { unwatchFile, watchFile } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
@@ -28,6 +28,7 @@ import { upscalers } from "./upscalers";
 import { continueScript, minimaxOverlap } from "./continueScript";
 import { continueVideo, hasFfmpeg, toMp4 } from "./videoFiles";
 import { videoFrames, type VideoSpec } from "../core/videoSpec";
+import { AiNodeAudio, type AudioStatus } from "./audio";
 import { AiNodeSegmenter } from "./segment";
 import { Pages, type PagesStatus } from "./pages";
 import { Sear, type SearStatus } from "./sear";
@@ -37,6 +38,8 @@ export const awayMessage = "The drive with this AI Node's models isn't connected
 // Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
 const defaultIdleMinutes = 15;
 const lowMemory = 3 * 1024 ** 3;
+// A text model unused this long gives its memory to a model that needs it.
+const quietMs = 2 * 60_000;
 
 export interface Progress { text: string; done: number; total: number | null; error: string | null }
 
@@ -100,6 +103,7 @@ export interface Status {
   runtime: RuntimeView;
   search: SearStatus;
   pages: PagesStatus;
+  audio: AudioStatus;
 }
 
 const contexts = [32768, 16384, 8192, 4096];
@@ -278,6 +282,7 @@ export class AiNodeService {
   private sdInstall: (Progress & { stop: AbortController }) | null = null;
   private readonly upscalerDownloads = new Map<string, Promise<void>>();
   readonly segmenter: AiNodeSegmenter;
+  readonly audio: AiNodeAudio;
   // Web search, in a container whether or not models run in them.
   readonly engines = new Engines();
   readonly sear: Sear;
@@ -318,6 +323,14 @@ export class AiNodeService {
     const parts = { dir, tag: this.tag, engines: this.engines, settings: () => this.config, change: (edit: (c: AiNodeConfig) => void) => this.change(edit) };
     this.sear = new Sear(parts);
     this.pages = new Pages(parts);
+    this.audio = new AiNodeAudio({
+      dir, models: this.folders.audio, settings: parts.settings, change: parts.change,
+      hardware: async () => (this.hardware = await this.detect()),
+      makeRoom: () => this.makeRoom(),
+      track: (id, job) => this.downloads.set(id, job),
+      untrack: (id) => this.downloads.delete(id),
+      tracked: (id) => this.downloads.has(id) && !this.downloads.get(id)!.error,
+    });
   }
 
   async open(): Promise<void> {
@@ -329,6 +342,7 @@ export class AiNodeService {
       const found = await findFile(join(this.dir, folder, `${installed.build}-${installed.backend}`), basename(installed.server)).catch(() => null);
       if (found) installed.server = found;
     }
+    await this.audio.open();
     await writeAiConfig(this.dir, this.config);
     // `forget` and `code --new` change the file while the AI Node runs.
     watchFile(join(this.dir, "ai-node.json"), { interval: 2000 }, () => {
@@ -426,6 +440,8 @@ export class AiNodeService {
       const { estimate, note } = this.sdNeed ? imageUse(this.sdCards, this.sdBackend, this.sdNeed) : { estimate: {}, note: {} };
       servers.push({ label: this.sdModel ?? "Image models", pid: this.sd.pid, estimate, note });
     }
+    const audio = this.audio.server();
+    if (audio) servers.push(audio);
     return servers;
   }
 
@@ -498,6 +514,7 @@ export class AiNodeService {
     // Its weights can take most of the memory: they go sooner when other programs need it.
     const sdMinutes = freemem() < lowMemory ? Math.min(0.5, minutes) : minutes;
     if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > sdMinutes * 60_000) void this.stopSd();
+    if (this.audio.loaded && !this.audio.busy && Date.now() - this.audio.used > sdMinutes * 60_000) void this.audio.stop();
     if (this.segmenter.loaded && Date.now() - this.segmenter.used > minutes * 60_000) this.segmenter.unload();
   }
 
@@ -528,7 +545,7 @@ export class AiNodeService {
 
   stopAll(): Promise<void> {
     const stopping = [...this.runs.keys()].map((id) => this.stop(id));
-    stopping.push(this.stopSd());
+    stopping.push(this.stopSd(), this.audio.stop());
     this.segmenter.unload();
     return Promise.all(stopping).then(() => {});
   }
@@ -584,6 +601,7 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
+    void this.audio.close();
     void this.stopAll();
   }
 
@@ -594,9 +612,16 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
-    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop(), this.sear.stop(), this.pages.stop()])
+    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop(), this.audio.close(), this.sear.stop(), this.pages.stop()])
       .then(() => this.engines.close());
     await Promise.race([stopping, new Promise((done) => setTimeout(done, 10_000))]);
+  }
+
+  // Stops image models nobody waits for, and text models nothing was asked of lately, for a model that needs the card.
+  private async makeRoom(): Promise<void> {
+    if (this.sd && !this.sdJobs) await this.stopSd();
+    const quiet = Date.now() - quietMs;
+    await Promise.all([...this.runs].filter(([id, run]) => run.state === "ready" && (this.lastUsed.get(id) ?? 0) < quiet).map(([id]) => this.stop(id)));
   }
 
   private llamaServer(): string | null {
@@ -655,6 +680,7 @@ export class AiNodeService {
       },
       search: this.sear.status(),
       pages: this.pages.status(),
+      audio: this.audio.status(this.planned()),
     };
   }
 

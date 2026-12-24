@@ -109,12 +109,13 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
 - **Zoom on a canvas:** `canvas/ZoomBar`. **Media:** `ui/VideoPlayer`; audio uses `<audio controls>` so it can be
   sought.
-- **Generating pictures and videos:** `builtin/generate/` (`PromptTools`, `PromptForge`, `LoraList`, `FileButton`,
-  `sampling`), used by any channel that offers it.
+- **Generating pictures, videos and sounds:** `builtin/generate/` (`PromptTools`, `PromptForge`, `LoraList`, `FileButton`,
+  `sampling`, `createElapsed`, `GenerateVideo`, `GenerateAudio`, `VoicePicker`), used by any channel that offers it. Work on an AI Node that
+  takes minutes goes through `core/mediaJob`.
 - **Timelines, sound and effect chains:** `builtin/media/`: `createTimeline` (zoom, snapping, selection, dragging, splitting,
   closing gaps), `createPlayback`, `createClipAudio`, drawn by `TimelineBar`, `TimelineTracks`, `TrackHead`, `RegionBox` and
   `Waveform`; `Slider` in panels; `regions.ts` for the edits themselves, `audioEngine` for mixing and
-  rendering, `MixPanels` for the sound settings of regions, tracks and the master, `timelineKeys` for shortcuts and undo,
+  rendering, `pickedSound` for what is selected as one sound, `MixPanels` for the sound settings of regions, tracks and the master, `timelineKeys` for shortcuts and undo,
   `timelineLinks` for links to a time, `library` for the list of clips, `createRows` for a channel's rows, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
   and what its regions show.
 - **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its

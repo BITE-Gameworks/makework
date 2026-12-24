@@ -3,7 +3,7 @@ import { continueScript } from "../../src/ainode/continueScript";
 import { familyOfRepo, repoVideoChoices, variantNamed } from "../../src/ainode/imageFamilies";
 import { videoJobRequest } from "../../src/ainode/sdcpp";
 import { videoRequestOf } from "../../src/ainode/server";
-import { VideoJobs } from "../../src/ainode/videoJobs";
+import { MediaJobs } from "../../src/ainode/mediaJobs";
 
 describe("video models", () => {
   it("tells a repo's variants apart, and HyperFlow from MiniMax H3", () => {
@@ -40,10 +40,10 @@ describe("video models", () => {
   });
 
   it("follows jobs, keeps finished ones a while and stops those nobody asks after", async () => {
-    const jobs = new VideoJobs();
+    const jobs = new MediaJobs("video");
     const done = jobs.start(async (_, onProgress) => {
       onProgress({ stage: "sampling", share: 0.5 });
-      return { type: "video/mp4", data: Buffer.from("x") };
+      return [{ type: "video/mp4", data: Buffer.from("x") }];
     }, 0);
     let stopped = false;
     const left = jobs.start((signal) => new Promise((_, reject) => signal.addEventListener("abort", () => {
@@ -53,7 +53,7 @@ describe("video models", () => {
     expect(jobs.get(done, 0)).toMatchObject({ status: "in_progress", progress: { share: 0.5 } });
     await new Promise((r) => setTimeout(r));
     expect(jobs.get(done, 5 * 60_000)?.status).toBe("completed");
-    expect(jobs.video(done)?.type).toBe("video/mp4");
+    expect(jobs.files(done)[0]?.type).toBe("video/mp4");
     expect([stopped, jobs.get(left, 5 * 60_000)]).toEqual([true, null]);
   });
 });

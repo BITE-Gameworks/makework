@@ -14,9 +14,9 @@ export const otherVersion = (lora: SampledModel | undefined, model: SampledModel
 
 const stages: Record<string, string> = {
   queued: "Waiting its turn", loading: "Loading the model", conditioning: "Reading the prompt", vae_encode: "Reading the picture",
-  sampling: "Making the picture", vae_decode: "Finishing the picture",
+  sampling: "Making the picture", vae_decode: "Finishing the picture", making: "Making the picture",
 };
-export const stageText = (p: ImageProgress, what: "picture" | "video" = "picture") => stages[p.stage]?.replace(/(Making|Finishing) the picture/, `$1 the ${what}`) ?? "Working";
+export const stageText = (p: ImageProgress, what: "picture" | "video" | "sound" = "picture") => stages[p.stage]?.replace(/(Making|Finishing) the picture/, `$1 the ${what}`) ?? "Working";
 // The progress of job `index` of `jobs` run one after another, as part of them all.
 export const progressOfJobs = (p: ImageProgress, index: number, jobs: number): ImageProgress =>
   ({ ...p, share: p.share === null && !index ? null : (index + (p.share ?? 0)) / jobs });

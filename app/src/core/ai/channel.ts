@@ -25,6 +25,13 @@ export function channelAi(workspaceId: string): ChannelAi {
       models: async () => (await import(".")).aiVideoModels(workspaceId),
       make: async (request, signal, onProgress) => (await import(".")).aiVideo({ workspaceId }, request, signal, onProgress),
     },
+    audio: {
+      models: async () => (await import(".")).aiAudioModels(workspaceId),
+      make: async (request, signal, onProgress) => (await import(".")).aiAudio({ workspaceId }, request, signal, onProgress),
+      voices: async () => (await import(".")).aiAudioVoices(workspaceId),
+      addVoice: async (model, voice) => (await import(".")).aiAddAudioVoice(workspaceId, model, voice),
+      removeVoice: async (id) => (await import(".")).aiRemoveAudioVoice(workspaceId, id),
+    },
     seesPictures: async (target) => (await import(".")).aiSeesPictures({ ...target, workspaceId }),
     segmenter: () => segmenter(workspaceId),
     cutout: { downloaded: () => !!localCutout(), plan: cutoutPlan, download: downloadCutout, mask: cutoutMask },

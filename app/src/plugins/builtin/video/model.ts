@@ -19,7 +19,7 @@ export type ClipKind = "video" | "image" | "audio" | "timeline" | "cameras";
 // One recording of a scene filmed by several cameras; `offset` is when it starts, in the clip's seconds.
 export interface Camera { clipId: number; offset: number }
 // What a clip was made from: generated from a prompt (`take`), a timeline used as a clip, or several cameras.
-export interface Made { prompt?: string; model?: string; take?: string; timelineId?: number; cameras?: Camera[] }
+export interface Made { prompt?: string; model?: string; take?: string; credit?: string; timelineId?: number; cameras?: Camera[] }
 export interface Clip {
   id: number; name: string; kind: ClipKind; url: string;
   // A small copy to edit with, so the original is only fetched for export.

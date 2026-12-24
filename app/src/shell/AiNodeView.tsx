@@ -1,14 +1,15 @@
 // An AI Node's own page, opened from Settings > AI (docs/ai.md, AI Node): what its computer has, how it runs models
 // (as programs or in Docker) and on which cards, llama.cpp, its models, and models to get from Hugging Face, with how
-// each would run there; stable-diffusion.cpp and image models from Civitai.
+// each would run there; stable-diffusion.cpp and image models from Civitai; audio.cpp and its audio models.
 import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
 import CardMemory from "./CardMemory";
-import { aiNodeApi, fitLabels, sameServer, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode, type AiNodeStatus, type Fit,
+import { aiNodeApi, fitLabels, sameServer, type AiNodeAudioModel, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode, type AiNodeStatus, type Fit,
   type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
+import { audioKinds } from "../core/audioSpec";
 import type { SafeSearch } from "../core/searxng";
 import { copyText } from "../core/clipboard";
 import { trimEnd } from "../core/text";
@@ -126,7 +127,7 @@ function ModelRow(props: { model: ModelSummary; api: Api; onDownload: () => void
   );
 }
 
-type Kind = "all" | "chat" | "vision" | "embeddings" | "checkpoint" | "video" | "lora";
+type Kind = "all" | "chat" | "vision" | "embeddings" | "checkpoint" | "video" | "lora" | "audio";
 type Origin = "any" | "huggingface" | "civitai";
 // Hugging Face has the language models, Civitai the image models.
 const kindChoices: Record<Origin, { value: Kind; label: string }[]> = {
@@ -157,7 +158,7 @@ const imageKind = (kind: Kind) => kind === "checkpoint" || kind === "video" || k
 
 const sees = (m: ModelSummary) => m.pipeline === "image-text-to-text" || m.pipeline === "any-to-any" || m.pipeline === "image-to-text";
 const ofKind = (kind: Kind) => (m: ModelSummary) =>
-  kind === "all" || (!imageKind(kind) && (kind === "embeddings" ? m.embeddings : kind === "vision" ? sees(m) : !m.embeddings));
+  kind === "all" || (kind !== "audio" && !imageKind(kind) && (kind === "embeddings" ? m.embeddings : kind === "vision" ? sees(m) : !m.embeddings));
 
 // What is seldom changed: tokens for the places models come from, kept on the AI Node, and what Civitai may list.
 function SearchSettings(props: {
@@ -207,8 +208,41 @@ function SearchSettings(props: {
   );
 }
 
+// A model audio.cpp runs, to get. They are a fixed list, so searching only narrows it.
+function AudioRow(props: { model: AiNodeAudioModel; api: Api; onDownload: () => void }) {
+  const [error, setError] = createSignal("");
+  const download = async () => {
+    setError("");
+    try {
+      await props.api.downloadAudioModel(props.model.id);
+      showToast("Downloading");
+      props.onDownload();
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  };
+  return (
+    <div class="ai-node-model mw-box">
+      <div class="ai-node-pick">
+        <div class="ai-node-pick-text">
+          <div class="ai-node-row">
+            <strong>{props.model.name}</strong>
+            <PageLink href={props.model.page} site="Hugging Face" />
+            <FitNote fit={props.model.fit} />
+          </div>
+          <span class="hint">{props.model.about}</span>
+          <span class="hint">{[audioKindLabel(props.model), sizeText(props.model.size), `${sizeText(props.model.memory)} graphics memory`, props.model.license].join(", ")}</span>
+        </div>
+        <button class="mw-button mw-box" disabled={props.model.installed} onClick={() => void download()}>{props.model.installed ? "Downloaded" : "Download"}</button>
+      </div>
+      <Show when={error()}><p class="warning">{error()}</p></Show>
+    </div>
+  );
+}
+const audioKindLabel = (m: AiNodeAudioModel) => audioKinds.find((k) => k.value === m.kind)?.label;
+
 // Models found in one search or recommended, from each place asked.
-interface Found { text: ModelSummary[]; images: ImageModelSummary[] }
+interface Found { text: ModelSummary[]; images: ImageModelSummary[]; query?: string }
 
 function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Promise<unknown>) => Promise<void>; onDownload: () => void }) {
   const [query, setQuery] = createSignal("");
@@ -245,14 +279,15 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
     const k = kind();
     const { text, images } = asks();
     const [textFound, imagesFound] = await Promise.all([
-      text && !imageKind(k) ? props.api.search(query()).catch(failed<ModelSummary>) : [],
+      text && k !== "audio" && !imageKind(k) ? props.api.search(query()).catch(failed<ModelSummary>) : [],
       images && (k === "all" || imageKind(k)) ? props.api.searchImages(query(), imageKind(k) ? k as "checkpoint" | "video" | "lora" : null, adult(), sites(), loraFor() || undefined).catch(failed<ImageModelSummary>) : [],
     ]);
-    setResults({ text: textFound, images: imagesFound });
+    setResults({ text: textFound, images: imagesFound, query: query() });
     setSearching(false);
   };
-  const kinds = () => (origin() === "huggingface" && withImages()
+  const mediaKinds = () => (origin() === "huggingface" && withImages()
     ? [...kindChoices.huggingface, { value: "checkpoint" as Kind, label: "Image models" }, { value: "video" as Kind, label: "Video models" }, { value: "lora" as Kind, label: "LoRAs" }] : kindChoices[origin()]);
+  const kinds = () => (props.status.audio && origin() !== "civitai" ? [...mediaKinds(), { value: "audio" as Kind, label: "Audio models" }] : mediaKinds());
   const pickOrigin = (next: Origin) => {
     setOrigin(next);
     if (!kinds().some((c) => c.value === kind())) setKind("all");
@@ -261,13 +296,23 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
   };
   const shownText = (list: ModelSummary[] | undefined) => (list ?? []).filter(ofKind(kind()));
   const shownImages = (list: ImageModelSummary[] | undefined) => (list ?? []).filter((m) => kind() === "all" || (m.video ? "video" : m.kind) === kind());
-  const rows = (found: Found, empty: string) => (
+  const shownAudio = (searched: string) => {
+    if (origin() === "civitai" || (kind() !== "all" && kind() !== "audio")) return [];
+    const words = searched.toLowerCase().split(/\s+/).filter(Boolean);
+    return (props.status.audio?.models ?? []).filter((m) => {
+      const about = `${m.id} ${m.name} ${m.about} ${audioKindLabel(m)} audio`.toLowerCase();
+      return words.every((word) => about.includes(word));
+    });
+  };
+  // `searched`: what the results are for, empty for the recommended ones.
+  const rows = (found: Found, empty: string, searched = "") => (
     <div class="ai-node-results" role="region" aria-label="Available models" tabIndex={0}>
       <For each={shownText(found.text)}>{(model) => <ModelRow model={model} api={props.api} onDownload={props.onDownload} />}</For>
       <For each={shownImages(found.images)}>
         {(model) => <ImageRow model={model} api={props.api} installed={installed()} onDownload={props.onDownload} />}
       </For>
-      <Show when={!shownText(found.text).length && !shownImages(found.images).length}><p class="hint">{empty}</p></Show>
+      <For each={shownAudio(searched)}>{(model) => <AudioRow model={model} api={props.api} onDownload={props.onDownload} />}</For>
+      <Show when={!shownText(found.text).length && !shownImages(found.images).length && !shownAudio(searched).length}><p class="hint">{empty}</p></Show>
     </div>
   );
   const placeholder = () => ({
@@ -278,6 +323,7 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
   const recommendHint = () => [
     asks().text ? `${props.status.models.length ? "Popular" : "Start with one of these: popular"} language models that run well on this computer, each in the quantization that fits best` : null,
     asks().images ? "image models that run here (FLUX.1, Z-Image Turbo, MiniMax H3 Image, SD 1.5 and SDXL with Pony and Illustrious), the ones that fit on the graphics card first, then LoRAs for them" : null,
+    props.status.audio ? "audio models for music, sound effects, speech and splitting songs" : null,
   ].filter(Boolean).join("; ") + ".";
   return (
     <section class="ai-node-column">
@@ -320,7 +366,7 @@ function GetModels(props: { api: Api; status: AiNodeStatus; act: (work: () => Pr
         {(found) => (
           <>
             <button class="mw-button mw-box ai-node-back" onClick={() => { setQuery(""); setResults(null); }}>Back to recommended</button>
-            {rows(found, "Nothing found.")}
+            {rows(found, "Nothing found.", found.query)}
           </>
         )}
       </Show>
@@ -685,6 +731,8 @@ export default function AiNodeView(props: { source: AiSource }) {
   const [removing, setRemoving] = createSignal<string | null>(null);
   const [removingLlama, setRemovingLlama] = createSignal(false);
   const [removingSd, setRemovingSd] = createSignal(false);
+  const [removingAudio, setRemovingAudio] = createSignal(false);
+  const audioHere = () => (state.status?.audio?.models ?? []).filter((m) => m.installed);
   const docker = () => state.status?.runtime?.kind === "docker";
   // Row split is offered where the build has it and there are cards to share.
   const canSplit = () => (state.status?.runtime?.splitModes.length ?? 0) > 1 && (state.status?.runtime?.devices?.length ?? 0) > 1;
@@ -741,6 +789,19 @@ export default function AiNodeView(props: { source: AiSource }) {
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
         onConfirm={() => { setRemoving(null); void act(() => api.removeImageModel(model.id)); }} />
+    </div>
+  );
+  const audioRow = (model: AiNodeAudioModel) => (
+    <div class="ai-node-model mw-box">
+      <div class="ai-node-row">
+        <strong>{model.name}</strong>
+        <FitNote fit={model.fit} />
+        <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
+      </div>
+      <span class="hint">{[audioKindLabel(model), sizeText(model.size), model.license].join(", ")}</span>
+      <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
+        question={`Remove ${model.name} and its ${sizeText(model.size)} of files from this AI Node?`}
+        onConfirm={() => { setRemoving(null); void act(() => api.removeAudioModel(model.id)); }} />
     </div>
   );
   return (
@@ -802,6 +863,30 @@ export default function AiNodeView(props: { source: AiSource }) {
                     onConfirm={() => { setRemovingSd(false); void act(api.removeSd); }} />
                 </section>
               </Show>
+              <Show when={s().audio}>{(audio) => (
+                <section class="ai-node-card mw-box">
+                  <h3>audio.cpp</h3>
+                  <p>
+                    {audio().audiocpp
+                      ? `Build ${audio().audiocpp!.build}, ${audio().audiocpp!.backend}${audio().state === "ready" ? ", running" : audio().state === "loading" ? ", starting" : ""}`
+                      : "Not installed. It makes music, sound effects and speech with audio models."}
+                  </p>
+                  <Show when={docker()}><p class="hint">It has no Docker image, so it runs as a program on this computer.</p></Show>
+                  <Show when={audio().error}><p class="warning">{audio().error}</p></Show>
+                  <Show when={audio().install}>{(job) => <Progress {...job()} />}</Show>
+                  <div class="ai-node-row">
+                    <Show when={!audio().install || audio().install!.error}>
+                      <button class="mw-button mw-box" onClick={() => void act(api.installAudio)}>{audio().audiocpp ? "Update" : "Install"}</button>
+                    </Show>
+                    <Show when={audio().audiocpp}>
+                      <button class="mw-button mw-box" onClick={() => setRemovingAudio(true)}>Remove</button>
+                    </Show>
+                  </div>
+                  <ConfirmPrompt open={removingAudio()} confirmLabel="Remove" onCancel={() => setRemovingAudio(false)}
+                    question="Remove audio.cpp from this AI Node? The audio models stay."
+                    onConfirm={() => { setRemovingAudio(false); void act(api.removeAudio); }} />
+                </section>
+              )}</Show>
               <For each={s().others ?? []}>{(other) => (
                 <section class="ai-node-card mw-box mw-fade-in">
                   <h3>{other.label}</h3>
@@ -822,7 +907,7 @@ export default function AiNodeView(props: { source: AiSource }) {
               <For each={s().downloads}>
                 {(d) => <Progress {...d} onStop={() => void act(() => api.dropDownload(d.id))} />}
               </For>
-              <Show when={!s().models.length && !(s().images ?? []).length && !s().downloads.length}>
+              <Show when={!s().models.length && !(s().images ?? []).length && !audioHere().length && !s().downloads.length}>
                 <p class="hint">None yet: pick one under Get models.</p>
               </Show>
               <For each={textCategories}>
@@ -842,6 +927,11 @@ export default function AiNodeView(props: { source: AiSource }) {
                   </Show>
                 )}
               </For>
+              <Show when={audioHere().length}>
+                <h4 class="ai-node-category">Audio models</h4>
+                <Show when={!s().audio?.audiocpp}><p class="hint">Install audio.cpp to run them.</p></Show>
+                <For each={audioHere()}>{(model) => audioRow(model)}</For>
+              </Show>
             </section>
             <GetModels api={api} status={s()} act={act} onDownload={() => void refetch()} />
           </div>

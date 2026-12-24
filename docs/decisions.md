@@ -1230,3 +1230,28 @@ else can search.
 - In the Flatpak the app asks first, though it could start programs outside the sandbox without: in a terminal (0092)
   the person types what runs there, while this runs by itself. The answer is kept by the main process, out of the
   page's reach, and turning it off forgets it.
+
+## 0107 Audio models run in audio.cpp, from a fixed list
+
+Channels make and change sound with AI as they do pictures and videos: on an AI Node, asked through `core/ai`.
+
+- audio.cpp (Apache 2.0) is to sound what llama.cpp and stable-diffusion.cpp are to text and pictures: one program with builds
+  for each system and graphics card, and GGUF models. The usual Python projects would each need their own environment of
+  several gigabytes. It is young, so its answers are read in one file (`ainode/audiocpp.ts`).
+- The models are a list in the app and not a search: each kind of model takes other options, and few are converted. Each one
+  listed has a license that allows any use of what it makes, and a hash its download is checked against.
+- One process per model, started again to change models, keeps memory simple: stopping it gives everything back.
+- Sounds are jobs like videos, as a song can take longer than a request may stay open. Both use the same code.
+- Audio is a kind of AI with a switch of its own, since someone may want pictures without it.
+
+## 0108 Saved voices stay on the AI Node, with a license and a promise
+
+Performances can be said in a character's voice, from the RVC files people share or from a clip.
+
+- Both kinds are offered, as neither replaces the other: RVC voices exist for many characters and stay closer to them, but
+  need training; Chatterbox needs only a clip, so a generated voice can be used again.
+- Voices are kept on the AI Node and not in the channel. A channel would hand a copy of someone's voice to every member, for good.
+- Nothing can tell whether a voice may be used, so whoever adds one is told what isn't allowed and says they have permission.
+  The license is asked for, never guessed, and "not stated" shows as a warning wherever the voice is used.
+- Agents can't use them: a person should decide what is said in a voice that may be someone's.
+- There is no list of voices to browse in the app: most shared ones copy real actors, and offering them would be our choice.

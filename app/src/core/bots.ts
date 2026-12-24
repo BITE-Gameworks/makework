@@ -345,6 +345,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     aiImage: async (target, request, signal, onProgress) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     aiUpscale: async (request, signal, onProgress) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal, onProgress),
     aiImageModels: async () => (await import("./ai")).aiImageModels(workspaceId),
+    aiAudio: async (request, signal, onProgress) => (await import("./ai")).aiAudio({ workspaceId }, request, signal, onProgress),
+    aiAudioModels: async () => (await import("./ai")).aiAudioModels(workspaceId),
     aiSegmenter: async () => (await import("./ai/segment")).segmenter(workspaceId),
     call: botCall,
     bot: { id: botUser, type: String(row.type), nickname: String(row.nickname), config },

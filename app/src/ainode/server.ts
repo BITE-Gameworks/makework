@@ -13,7 +13,10 @@ import { SearchOff } from "./sear";
 import { otherModels, otherTarget } from "./others";
 import { civitaiLink, familyOf as imageFamily } from "./civitai";
 import type { ImageRequest, JobProgress, VideoRequest } from "./sdcpp";
-import { VideoJobs } from "./videoJobs";
+import { audioActions } from "../core/audioSpec";
+import type { SavedVoice } from "../core/savedVoice";
+import type { AudioRequest } from "./audiocpp";
+import { MediaJobs } from "./mediaJobs";
 import { upscalers } from "./upscalers";
 import { recipeDefaultsOf, severalFilesByRecipe, severalFilesOf, speedUpOf } from "./imageFamilies";
 import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
@@ -24,8 +27,8 @@ const apiBodyMax = 64 * 1024;
 const pageBodyMax = 1024 * 1024;
 // Chats carry pictures.
 const proxyBodyMax = 32 * 1024 * 1024;
-// A video to carry on comes whole.
-const videoBodyMax = 160 * 1024 * 1024;
+// A video to carry on or a sound to change comes whole.
+const mediaBodyMax = 160 * 1024 * 1024;
 const pairTriesPerMinute = 5;
 // Searches and pages read together, by each token: search sites turn away computers that ask too much.
 const lookupsPerMinute = 60;
@@ -155,6 +158,44 @@ export function videoRequestOf(body: Record<string, unknown>): { model: string; 
   };
 }
 
+const actions: readonly string[] = ["make", "split", "restyle", "redo", "extend", "layer", "revoice"] satisfies AudioRequest["action"][];
+const mostText = 10_000;
+const shortText = (value: unknown, most = 1000) => optionalText(value)?.trim().slice(0, most) || undefined;
+
+export function audioRequestOf(body: Record<string, unknown>): { model: string; request: AudioRequest } {
+  const action = optionalText(body.action) ?? "make";
+  if (!actions.includes(action)) throw new HttpError(400, `There is no action ${action}.`);
+  if (typeof body.prompt === "string" && body.prompt.length > mostText) throw new HttpError(400, `Write at most ${mostText.toLocaleString("en")} characters.`);
+  const audio = plainBase64(body.audio);
+  if (action !== "make" && !audio) throw new HttpError(400, "Give the sound to change.");
+  return {
+    model: String(body.model ?? ""),
+    request: {
+      action: action as AudioRequest["action"], prompt: String(body.prompt ?? "").trim(), negativePrompt: shortText(body.negative_prompt), lyrics: shortText(body.lyrics, mostText),
+      seconds: optionalNumber(body.seconds), seed: optionalNumber(body.seed), steps: optionalNumber(body.steps), bpm: optionalNumber(body.bpm), key: shortText(body.key, 40),
+      voice: shortText(body.voice, 60), direction: shortText(body.direction), language: shortText(body.language, 20),
+      ...(action === "make" ? {} : { audio }), from: optionalNumber(body.from), to: optionalNumber(body.to), keep: optionalNumber(body.keep), layer: shortText(body.layer, 60),
+      savedVoice: shortText(body.savedVoice, 60), pitch: optionalNumber(body.pitch),
+    },
+  };
+}
+
+const refused = (e: Error): never => {
+  throw new HttpError(400, e.message);
+};
+
+// `allowed`: whoever adds the voice says they may use it.
+export function newVoiceOf(body: Record<string, unknown>): { details: Omit<SavedVoice, "id" | "index">; file: Buffer } {
+  const name = shortText(body.name, 80);
+  const file = plainBase64(body.file);
+  if (!name) throw new HttpError(400, "Name the voice.");
+  if (body.kind !== "rvc" && body.kind !== "clip") throw new HttpError(400, "A voice is an RVC file or a clip.");
+  if (!file) throw new HttpError(400, "Give the voice's file.");
+  if (body.allowed !== true) throw new HttpError(400, "Only add voices you have permission to use.");
+  const about = (value: unknown) => shortText(value, 300) ?? "";
+  return { details: { name, kind: body.kind, author: about(body.author), license: about(body.license), source: about(body.source) }, file: Buffer.from(file, "base64") };
+}
+
 export function imageRequestOf(body: Record<string, unknown>): { model: string; loras: { model: string; weight: number }[]; request: ImageRequest } {
   const prompt = String(body.prompt ?? "").trim();
   if (!prompt) throw new HttpError(400, "Say what the image shows.");
@@ -201,8 +242,12 @@ function forward(host: string, port: number, path: string, method: string, body:
 
 export function startAiServer(service: AiNodeService, onPaired: (name: string) => void): Server {
   let pairTries: number[] = [];
-  const videos = new VideoJobs();
-  setInterval(() => videos.sweep(), 60_000).unref();
+  const videos = new MediaJobs("video");
+  const sounds = new MediaJobs("audio");
+  setInterval(() => {
+    videos.sweep();
+    sounds.sweep();
+  }, 60_000).unref();
 
   const deviceOf = (request: IncomingMessage): PairedDevice | undefined => {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
@@ -453,8 +498,8 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       }) });
     }
     if (path === "/v1/videos" && method === "POST") {
-      const { model, loras, request: wanted } = videoRequestOf(await jsonBody(request, videoBodyMax));
-      const id = videos.start((signal, onProgress) => service.video(model, loras, wanted, signal, onProgress));
+      const { model, loras, request: wanted } = videoRequestOf(await jsonBody(request, mediaBodyMax));
+      const id = videos.start(async (signal, onProgress) => [await service.video(model, loras, wanted, signal, onProgress)]);
       return send(response, 200, videos.get(id));
     }
     const video = /^\/v1\/videos\/(video_[\w-]+)(\/content)?$/.exec(path);
@@ -467,9 +512,51 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       if (!view) throw new HttpError(404, "That video is no longer kept.");
       if (!video[2]) return send(response, 200, view);
       // In base64, as the desktop app's way to plain http servers (core/localFetch.ts) carries only text.
-      const made = videos.video(video[1]!);
+      const [made] = videos.files(video[1]!);
       if (!made) throw new HttpError(409, "That video isn't done.");
       return send(response, 200, { mime_type: made.type, b64_json: made.data.toString("base64") });
+    }
+
+    // Sound the same way: a job can give several files (a song's stems), fetched one at a time by their number.
+    if (path === "/v1/audio/models" && method === "GET")
+      return send(response, 200, { object: "list", data: service.audio.installed().map((m) => ({ id: m.id, object: "model", name: m.name, license: m.license, audio: m.spec })) });
+    if (path === "/v1/audio/jobs" && method === "POST") {
+      const { model, request: wanted } = audioRequestOf(await jsonBody(request, mediaBodyMax));
+      const entry = service.audio.installed().find((m) => m.id === model);
+      if (!entry) throw new HttpError(404, `There is no audio model ${model} on this AI Node.`);
+      if (!audioActions(entry.spec).includes(wanted.action)) throw new HttpError(400, `${entry.name} can't do that.`);
+      if (wanted.action === "make" && !wanted.prompt) throw new HttpError(400, entry.spec.kind === "speech" || entry.spec.kind === "voice" ? "Write what is said." : "Say what it sounds like.");
+      return send(response, 200, sounds.get(sounds.start((signal, onProgress) => service.audio.make(model, wanted, signal, onProgress))));
+    }
+    if (path === "/v1/audio/voices" && method === "GET") return send(response, 200, { object: "list", data: service.audio.voices.list() });
+    if (path === "/v1/audio/voices" && method === "POST") {
+      const { details, file } = newVoiceOf(await jsonBody(request, mediaBodyMax));
+      return send(response, 200, await service.audio.voices.add(details, file).catch(refused));
+    }
+    const voice = /^\/v1\/audio\/voices\/([\w-]+)(\/index)?$/.exec(path);
+    if (voice && voice[2] && method === "POST") {
+      const { file } = await jsonBody(request, mediaBodyMax);
+      await service.audio.voices.addIndex(voice[1]!, Buffer.from(plainBase64(file) ?? "", "base64")).catch(refused);
+      return send(response, 200, {});
+    }
+    if (voice && !voice[2] && method === "DELETE") {
+      await service.audio.voices.remove(voice[1]!).catch(refused);
+      return send(response, 200, {});
+    }
+    const sound = /^\/v1\/audio\/jobs\/(audio_[\w-]+)(?:\/files(?:\/(\d+))?)?$/.exec(path);
+    if (sound && method === "DELETE") {
+      sounds.remove(sound[1]!);
+      return send(response, 200, {});
+    }
+    if (sound && method === "GET") {
+      const view = sounds.get(sound[1]!);
+      if (!view) throw new HttpError(404, "That sound is no longer kept.");
+      const files = sounds.files(sound[1]!);
+      if (path.endsWith("/files")) return send(response, 200, { files: files.map((f) => ({ name: f.name ?? "", mime_type: f.type })) });
+      if (sound[2] === undefined) return send(response, 200, view);
+      const made = files[Number(sound[2])];
+      if (!made) throw new HttpError(409, "That sound isn't done.");
+      return send(response, 200, { mime_type: made.type, name: made.name ?? "", b64_json: made.data.toString("base64") });
     }
 
     // Managing the AI Node, from the app.
@@ -489,6 +576,23 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     }
     if (path === "/api/sdcpp/remove" && method === "POST") {
       await service.removeSd();
+      return send(response, 200, {});
+    }
+    if (path === "/api/audiocpp/install" && method === "POST") {
+      service.audio.startInstall();
+      return send(response, 200, {});
+    }
+    if (path === "/api/audiocpp/remove" && method === "POST") {
+      await service.audio.remove();
+      return send(response, 200, {});
+    }
+    if (path === "/api/audio" && method === "POST") {
+      service.audio.startDownload(String((await json(request)).id ?? ""));
+      return send(response, 200, {});
+    }
+    const audio = /^\/api\/audio\/([^/]+)$/.exec(path);
+    if (audio && method === "DELETE") {
+      await service.audio.removeModel(decodeURIComponent(audio[1]!));
       return send(response, 200, {});
     }
     if (path === "/api/images" && method === "POST") {

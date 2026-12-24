@@ -577,6 +577,9 @@ and reverb ring out at the end, loops run on without gaps, and sliders are heard
 Each action (a split, a cut, a drop onto a new track) is one undo step; deleted timelines, tracks, regions and sounds
 come back with undo.
 
+While audio AI is on, the Generate panel makes music, sound effects and speech, and changes what is selected: in a new style, with a part
+made anew, carried on, with another instrument, or split into stems ([ai.md](ai.md), Audio models).
+
 The download button over the timeline saves the mix as WAV. The Export section of the Mix panel renders the whole
 timeline or the selected range as WAV (16 or 24-bit, or 32-bit float, at 44.1 or 48 kHz), in stereo or mono, as one
 mix, one WAV per track (stems) or a single track, a new sound in the library, or a `.timeline.json` with tracks,

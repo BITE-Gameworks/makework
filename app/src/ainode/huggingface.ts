@@ -189,7 +189,7 @@ export async function modelChoices(repo: string, token?: string | null): Promise
   };
 }
 
-export const fileUrl = (repo: string, path: string) => `${hub}/${repo}/resolve/main/${path.split("/").map(encodeURIComponent).join("/")}`;
+export const fileUrl = (repo: string, path: string, revision = "main") => `${hub}/${repo}/resolve/${revision}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 export function remoteGgufInfo(repo: string, path: string, token?: string | null): Promise<GgufInfo> {
   return ggufInfoFrom(async (start, end) => {

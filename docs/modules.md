@@ -44,8 +44,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
   `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, `livePages.ts` (web pages in views: `desktopPages.ts`, or
   `streamedPages.tsx` through an AI Node), and `builtin/<type>/` (chat, files, tasks, sheets, objects, design, diagram,
-  paint, sound, video, docs, code, git, browser, sear, bots, agents). `builtin/generate/` holds what making pictures and
-  videos with models shares, `builtin/media/` holds the timeline, audio engine, and the audio and image effects,
+  paint, sound, video, docs, code, git, browser, sear, bots, agents). `builtin/generate/` holds what making pictures,
+  videos and sounds with models shares, `builtin/media/` holds the timeline, audio engine, and the audio and image effects,
   `builtin/canvas/` holds the camera, geometry, snapping,
   selection, export and touch helpers shared by design and diagram. Objects and paint are declared plugins that ship a
   package (decision 0048): `batch.ts` sends one action's changes as one commit, and `packageKit.ts` is what a package

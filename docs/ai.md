@@ -43,9 +43,9 @@ default and set per device like the rest of that page. While it is off:
   this device runs no AI work;
 - no AI Node is looked for and none is announced to this device.
 
-Under it, two more switches, both on by default, turn each kind of AI on and off (`aiOn(kind)` in `core/ai`):
-**Language models** (agentic bots, code suggestions, bookmark tags and summaries) and **Image generation** (paint
-channels and image bots). A kind that is off works as if AI were off for it: its features are hidden, its roles are
+Under it, a switch for each kind, all on by default, turn each kind of AI on and off (`aiOn(kind)` in `core/ai`):
+**Language models** (agentic bots, code suggestions, bookmark tags and summaries), **Image generation** (paint
+channels and image bots), **Audio generation** (Audio and Video channels) and **Speech to text** (subtitles). A kind that is off works as if AI were off for it: its features are hidden, its roles are
 not shown in Settings > AI, bot types that need it (`BotType.ai`) are not offered for new bots, and `core/ai` refuses
 its requests.
 
@@ -619,7 +619,7 @@ Models are listed under Video models in Get models, kept in `images` with the ot
 `GET /v1/videos/models`, not with the image models. Their LoRAs are listed with the image models' LoRAs.
 
 A video takes minutes, longer than a request may stay open, so it is a job in the shape of OpenAI's videos API
-(`ainode/videoJobs.ts`): `POST /v1/videos` answers an `id`; `GET /v1/videos/<id>` its `status` and `progress`;
+(`ainode/mediaJobs.ts`): `POST /v1/videos` answers an `id`; `GET /v1/videos/<id>` its `status` and `progress`;
 `GET /v1/videos/<id>/content` the video in base64 (`b64_json`, `mime_type`), as the desktop app's relay for servers on the local network
 carries only text; `DELETE` stops or forgets it. A job nobody asks after for three minutes is stopped, and a finished one is kept for ten.
 The request takes `model`, `prompt`, `negative_prompt`, `size`, `seconds`, `seed`, `steps`, `cfg_scale`, `loras`, and one of: `first`
@@ -635,10 +635,67 @@ converts it itself, more slowly, and videos can't be carried on.
 for sd-server (`ainode/continueScript.ts`) keeps those and their sound as the start of a new video and makes what follows;
 ffmpeg joins both. The whole video can be 60 seconds.
 
-**Generate video** (`generate/GenerateVideo.tsx`) is made for the coming Video channel; no channel shows it yet. Frames come
+**Generate video** (`generate/GenerateVideo.tsx`) is in the Video channel's Generate panel. Frames come
 from the project or a file. Results stay until the app closes, also when the channel is closed
 (`generate/videoTakes.ts`), to save, continue, or add as clips. Only a member's own AI Nodes and the workspace's servers
 make videos: nodes and AI Nodes shared by members don't pass them on yet.
+
+### Audio models
+
+audio.cpp (`ainode/audiocpp.ts`, decision 0107) makes music, sound effects and speech, changes sounds and splits songs into
+stems. It is installed from its own card on the AI Node's page. It has no Docker image, so it runs as a program also when the
+other models run in containers. Its models are a fixed list (`ainode/audioModels.ts`), each with its file's hash and an
+`AudioSpec` (`core/audioSpec.ts`) that says what it makes and takes. Get models has them under Audio models.
+
+| Model | Makes | Download | Graphics memory (estimate) |
+| --- | --- | --- | --- |
+| ACE-Step 1.5 Turbo | songs and music, changes to them | 9.9 GB (Q8: 6 GB) | 12.3 GB (Q8: 8 GB) |
+| ACE-Step 1.5 Base | the same, slower, and adds instruments | 9.9 GB | 12.3 GB |
+| MOSS-SoundEffect 2 | sound effects, up to 30 seconds | 6.5 GB (Q8: 3.9 GB) | 8.4 GB (Q8: 5.9 GB) |
+| Qwen3 TTS Voices, Voice Design | speech in ten languages, with a ready voice or one described | 2.8 GB each | 4.2 GB |
+| HTDemucs | a song's stems, four or six | under 100 MB | 1.5 GB |
+| RVC | a recording in another voice, from a shared voice file | 1.2 GB | 2.6 GB |
+| Chatterbox | the same from a clip of the voice, and speech in it | 1.9 GB | 3.8 GB |
+
+One model is loaded at a time, in an `audiocpp_server` of its own, on the card with the most free memory that holds it whole. When
+none does, sd-server and language models nobody used for two minutes are stopped first; then it runs on the processor.
+
+Making a sound is a job like a video (`ainode/mediaJobs.ts`; the app's side is `core/mediaJob.ts`): `POST /v1/audio/jobs` answers an
+`id`, `GET /v1/audio/jobs/<id>` its `status` and `progress` (stages only: audio.cpp doesn't tell how far it is), `GET …/files` what
+was made, `GET …/files/<n>` one file in base64, and `DELETE` stops or forgets it. `GET /v1/audio/models` lists the models with their
+specs. A request has `model`, `action`, `prompt`, `negative_prompt`, `lyrics`, `seconds`, `seed`, `steps`, `bpm`, `key`, `voice`, `direction`,
+`language`, and to change a sound `audio` (a WAV at the spec's rate, base64). The actions:
+
+- `make`: from words. For speech the prompt is what is said, and `direction` how, or the voice to make.
+- `restyle`: the same tune in another style; `keep` (0 to 1) is how much of it stays.
+- `redo`: the part between `from` and `to` made anew.
+- `extend`: `seconds` more after the end, which is a redo of a part past the end.
+- `layer`: another instrument (`layer`) that fits the sound.
+- `split`: stems, a file each.
+- `revoice`: a recording said by a saved voice (`savedVoice`), keeping its timing and feeling; `pitch` moves an RVC voice by semitones.
+
+**Generate sound** (`generate/GenerateAudio.tsx`) is in the Generate panel of Audio and Video channels while **Audio generation** is
+on. What it changes is the selected regions, else the selected range as heard, or a file (`media/pickedSound.ts`). Results stay until
+the app closes (`generate/audioTakes.ts`), to hear, save, change again, or add: to the library, or on new tracks at the cursor or where the sound they
+were made from starts. Only a member's own AI Nodes and the workspace's servers make sounds, as with videos.
+
+Agents have `sound_list`, `sound_models`, `sound_generate` and `sound_edit` (`sound/agentSkills.ts`).
+
+### Voices
+
+Saved voices are what RVC and Chatterbox speak in (`core/savedVoice.ts`, `ainode/voices.ts`). An RVC voice is a `.pth` file made by
+training, as people share them, with an optional `.index` file that brings it closer to the voice. A clip voice is 3 to 30 seconds of
+someone speaking, such as a sound made here: **Save as voice** on generated speech makes one. RVC only changes a recording; Chatterbox also reads text.
+The voices packed in RVC's own file have no known license, so the app doesn't offer them.
+
+They are kept in the AI Node's `models/audio/voices` and not in the channel, so adding one doesn't send copies to every member.
+Everyone who can use that AI Node can use them. `GET /v1/audio/voices` lists them, `POST` adds one (`name`, `kind`, `author`, `license`, `source`, `file`, and
+`allowed: true`), `POST …/<id>/index` its index, and `DELETE …/<id>` removes it. A request goes to an AI Node that has its voice.
+
+Adding a voice (`generate/VoicePicker.tsx`) asks for its license, warns against using voices without permission or to impersonate others, and
+needs a tick that says so. The license shows beside the voice and goes into the credits of what it makes, so the Audio channel's export
+lists it and warns when it rules out commercial use. Agents don't get voices, as they may be a real person's. audio.cpp reads `.pth` files, which can carry
+programs, with a reader of its own that runs nothing in them.
 
 ### Prompt Forge
 

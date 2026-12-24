@@ -91,7 +91,8 @@ export function createSound(ctx: ChannelContext) {
     addTrack: async (timelineId: number) =>
       (await act("Add track", "add", (d) => void d.insert(tables.tracks, trackColumns(nextTrack(timelineId)))))[0]!,
     // Inserts a track in a draft, for actions that put regions on it.
-    draftTrack: (d: Draft, timelineId: number) => d.insert(tables.tracks, trackColumns(nextTrack(timelineId))),
+    // `index` counts the tracks one draft adds.
+    draftTrack: (d: Draft, timelineId: number, values: Partial<Track> = {}, index = 0) => d.insert(tables.tracks, trackColumns({ ...nextTrack(timelineId, index), ...values })),
     setTrack: (id: number, values: Partial<Track>, label = "Change track") =>
       act(label, "rename", (d) => d.update(tables.tracks, id, trackColumns(values))),
     previewTrack: (id: number, values: Partial<Track>) => preview(tables.tracks, id, values),
@@ -118,9 +119,9 @@ export function createSound(ctx: ChannelContext) {
     deleteRegions: (ids: number[]) => act("Delete regions", "delete", (d) => { for (const id of ids) d.remove(tables.regions, id); }),
   };
 
-  function nextTrack(timelineId: number) {
+  function nextTrack(timelineId: number, index = 0) {
     const list = tracksOf(timelineId);
-    return { ...newTrack(timelineId, list.length), position: (list.at(-1)?.position ?? -1) + 1 };
+    return { ...newTrack(timelineId, list.length + index), position: (list.at(-1)?.position ?? -1) + 1 + index };
   }
 }
 

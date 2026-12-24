@@ -1,9 +1,9 @@
 {
   "id": "makework.sound",
   "name": "Audio",
-  "version": "4",
+  "version": "5",
   "author": "MakeWork",
-  "description": "Collect sounds, search Freesound and arrange them on multitrack timelines with effects.",
+  "description": "Collect sounds, search Freesound, generate music, effects and speech, and arrange them on multitrack timelines with effects.",
   "data": {
     "type": "sound",
     "tables": {

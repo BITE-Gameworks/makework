@@ -502,6 +502,16 @@ frame. The settings are kept on the device for each picture.
 A video made by a video model (`generate/GenerateVideo.tsx`), kept until the app closes. Continuing one gives a new take with
 what happens next joined to it.
 
+**take (audio)**:
+A sound made by an audio model (`generate/GenerateAudio.tsx`), kept until the app closes. A song split into stems is one take with a
+file for each.
+
+**voice (saved)**:
+A voice kept on an AI Node to speak in: an RVC voice file, or a clip of a voice (`core/savedVoice.ts`).
+
+**stem**:
+One part of a song by itself, such as its vocals or drums.
+
 **flattened picture**:
 The whole picture as one PNG, saved a few seconds after painting stops. The readable folder, `$` embeds and agents read
 it, so they need no layers or strokes.

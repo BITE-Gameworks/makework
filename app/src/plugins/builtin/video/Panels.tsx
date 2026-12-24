@@ -8,6 +8,7 @@ import FontField from "../canvas/FontField";
 import { makeCanvas } from "../canvas/makeCanvas";
 import { ColorField, NumberField, Section } from "../design/fields";
 import { FileButton } from "../generate/FileButton";
+import { GenerateAudioSection, type AudioProject } from "../generate/GenerateAudio";
 import { GenerateVideoSection, type VideoProject } from "../generate/GenerateVideo";
 import { KeyButton } from "../media/EffectFields";
 import EffectStack from "../media/EffectStack";
@@ -47,6 +48,7 @@ export interface PanelProps extends Pick<ExportProps, "sourceTarget" | "addFile"
   masking: boolean; onMasking(on: boolean): void;
   work: Work | null;
   generating: VideoProject;
+  generatingSound: AudioProject;
   onSeek(time: number): void; onError(e: unknown): void; onNotice(text: string): void;
   // Hears every picture the preview shows.
   watchPicture(watch: (canvas: HTMLCanvasElement) => void): () => void;
@@ -57,10 +59,12 @@ export interface PanelProps extends Pick<ExportProps, "sourceTarget" | "addFile"
 }
 
 export default function VideoPanels(props: PanelProps) {
+  const videos = () => !!props.ctx.ai?.video && props.ctx.ai.on("image");
+  const sounds = () => !!props.ctx.ai?.audio && props.ctx.ai.on("audio");
   return (
     <div class="design-side-column media-panels">
       <nav class="settings-tabs design-tabs" aria-label="Panels">
-        <For each={tabs.filter((t) => t.id !== "generate" || props.ctx.ai?.video)}>{(t) =>
+        <For each={tabs.filter((t) => t.id !== "generate" || videos() || sounds())}>{(t) =>
           <button class="settings-tab" classList={{ active: props.tab === t.id }} aria-current={props.tab === t.id} onClick={() => props.onTab(t.id)}>{t.label}</button>
         }</For>
       </nav>
@@ -75,9 +79,14 @@ export default function VideoPanels(props: PanelProps) {
       </div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "timeline"}><TimelinePanel {...props} /></div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "export"}><ExportPanel {...props} canEdit={props.canEdit()} /></div>
-      <Show when={props.ctx.ai?.video}>
+      <Show when={videos() || sounds()}>
         <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "generate"}>
-          <GenerateVideoSection ctx={props.ctx} project={props.generating} canEdit={props.canEdit()} shown={props.tab === "generate"} fail={props.onError} />
+          <Show when={videos()}>
+            <GenerateVideoSection ctx={props.ctx} project={props.generating} canEdit={props.canEdit()} shown={props.tab === "generate"} fail={props.onError} />
+          </Show>
+          <Show when={sounds()}>
+            <GenerateAudioSection ctx={props.ctx} project={props.generatingSound} canEdit={props.canEdit()} shown={props.tab === "generate"} fail={props.onError} />
+          </Show>
         </div>
       </Show>
     </div>

@@ -87,6 +87,6 @@ export function timelineColumns(t: Partial<Timeline>) {
 export const isDeleted = (r: Row) => !!r.deleted;
 
 // Licenses that rule out commercial use (Creative Commons NC).
-export const nonCommercial = (license: string) => /\/by(-sa)?-nc|noncommercial/i.test(license);
+export const nonCommercial = (license: string) => /\bby(-sa)?-nc|non-?commercial/i.test(license);
 
 export const formatSize = (n: number) => n < 1048576 ? Math.ceil(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";

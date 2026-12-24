@@ -196,6 +196,16 @@ export async function render(mix: Mix, from: number, to: number, options: { only
   return context.startRendering();
 }
 
+// A sound at another sample rate, in stereo at most.
+export async function resample(buffer: AudioBuffer, rate: number): Promise<AudioBuffer> {
+  const context = new OfflineAudioContext(Math.min(2, buffer.numberOfChannels), Math.max(1, Math.ceil(buffer.duration * rate)), rate);
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.start();
+  return context.startRendering();
+}
+
 // Live playback on one context for the view's life. Each play builds its graph into its own bus, which a stop
 // disconnects; loops schedule the next pass ahead of time, so they run on without gaps.
 export class Player {

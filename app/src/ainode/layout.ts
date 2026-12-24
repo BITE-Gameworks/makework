@@ -1,5 +1,5 @@
 // Where the AI Node keeps models in its data folder (docs/ai.md): all under models/, next to the programs that run
-// them (llama.cpp/, sd.cpp/), so they are easy to find and move by hand.
+// them (llama.cpp/, sd.cpp/, audio.cpp/), so they are easy to find and move by hand.
 import { mkdir, readdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ export const modelFolders = (dir: string) => ({
   text: join(dir, "models", "text"),
   image: join(dir, "models", "image"),
   segment: join(dir, "models", "segment"),
+  audio: join(dir, "models", "audio"),
 });
 
 const exists = (path: string) => stat(path).then(() => true, () => false);
@@ -17,7 +18,7 @@ export async function moveToModelFolders(dir: string): Promise<void> {
   const folders = modelFolders(dir);
   const models = join(dir, "models");
   if (await exists(models) && !await exists(folders.text)) {
-    const old = (await readdir(models)).filter((name) => !["text", "image", "segment"].includes(name));
+    const old = (await readdir(models)).filter((name) => !["text", "image", "segment", "audio"].includes(name));
     await mkdir(folders.text, { recursive: true });
     for (const name of old) await rename(join(models, name), join(folders.text, name));
   }

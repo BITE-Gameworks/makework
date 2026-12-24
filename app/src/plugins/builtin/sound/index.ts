@@ -2,11 +2,14 @@ import { account, accountKey } from "../../../core/account";
 import { searchSounds } from "../../../core/userServer";
 import { addStyle } from "../../packageKit";
 import { solidView } from "../../solid";
+import { soundAiSkills, soundIndex, soundSkills } from "./agentSkills";
 import plugin, { soundStyle } from "./package";
 import SoundView from "./SoundView";
 
 export const soundPlugin = {
   ...plugin,
+  agentSkills: { sound: [...soundSkills, ...soundAiSkills] },
+  agentIndex: { sound: soundIndex },
   channelViews: { sound: solidView(({ context }) => {
     addStyle("makework-sound-style", soundStyle);
     return SoundView({ context, search(query, page) {

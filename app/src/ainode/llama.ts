@@ -67,7 +67,7 @@ function unpack(archive: string, into: string): Promise<void> {
 
 // Archives with one folder inside give its contents: the program and the CUDA runtime's libraries, from two archives
 // on Windows, must end up side by side.
-async function unpackFlat(archive: string, target: string): Promise<void> {
+export async function unpackFlat(archive: string, target: string): Promise<void> {
   const scratch = `${archive}.unpacked`;
   await rm(scratch, { recursive: true, force: true });
   await mkdir(scratch, { recursive: true });

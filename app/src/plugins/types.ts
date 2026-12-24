@@ -418,6 +418,15 @@ export interface ChannelAi {
     models(): Promise<import("../core/videoGen").VideoModelInfo[]>;
     make(request: import("../core/videoGen").VideoGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<Blob>;
   };
+  // Music, sound effects and speech, and changes to a sound (docs/ai.md, Audio models). Optional: older apps have none.
+  audio?: {
+    models(): Promise<import("../core/audioGen").AudioModelInfo[]>;
+    make(request: import("../core/audioGen").AudioGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<import("../core/audioGen").MadeAudio[]>;
+    // Voices to speak in, kept on an AI Node.
+    voices(): Promise<import("../core/savedVoice").SavedVoice[]>;
+    addVoice(model: string, voice: import("../core/savedVoice").NewVoice): Promise<import("../core/savedVoice").SavedVoice>;
+    removeVoice(id: string): Promise<void>;
+  };
   // Whether the language model asked can look at pictures in a message. Optional: older apps have none.
   seesPictures?(target: { model?: string; role?: import("../core/ai").AiRole }): Promise<boolean>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
@@ -987,6 +996,9 @@ export interface BotContext {
     onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string[]>;
   readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string>;
   readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
+  readonly aiAudio: (request: import("../core/audioGen").AudioGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) =>
+    Promise<import("../core/audioGen").MadeAudio[]>;
+  readonly aiAudioModels: () => Promise<import("../core/audioGen").AudioModelInfo[]>;
   // Segment Anything, on this device or an AI Node; null when neither has it.
   readonly aiSegmenter: () => Promise<import("../core/ai/segment").Segmenter | null>;
   readonly bot: { id: number; type: string; nickname: string; config: Record<string, unknown> };

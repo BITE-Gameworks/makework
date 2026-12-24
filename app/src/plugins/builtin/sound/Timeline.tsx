@@ -19,6 +19,8 @@ import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
 import { encodeWav } from "../media/wav";
 import Waveform from "../media/Waveform";
+import { pickedSound } from "../media/pickedSound";
+import { takeCredit, takeFile, type AudioTake } from "../generate/audioTakes";
 import type { Sound } from "./data";
 import { saveBlob } from "../../../ui/saveBlob";
 import { clipDrag, type Region, type Timeline, type Track } from "./model";
@@ -60,7 +62,7 @@ export default function TimelineEditor(props: TimelineProps) {
     clipLength: (r) => audio.bufferOf(r.clipId)?.duration ?? Infinity,
     edit: sound.editRegions,
     onSeek: (time) => playback.seek(time),
-    onPickRegion: () => { if (tab() !== "clip" && tab() !== "track") setTab("clip"); },
+    onPickRegion: () => { if (tab() !== "clip" && tab() !== "track" && tab() !== "generate") setTab("clip"); },
     onError: fail, onNotice: props.onNotice,
   });
 
@@ -104,6 +106,20 @@ export default function TimelineEditor(props: TimelineProps) {
     if (clip) void addClipAt(Number(clip), trackId, time).catch(fail);
     else if (source) void addSourceAt(source, trackId, time).catch(fail);
     else if (files.length) void addFilesAt(files, trackId, time).catch(fail);
+  }
+
+  // A generated sound in the library, and on the timeline too when `place`: a track for each of its files.
+  async function addTake(take: AudioTake, place: boolean) {
+    const added: { clipId: number; name: string; length: number }[] = [];
+    for (const file of take.files) {
+      const clipId = await sound.addClip(takeFile(take, file), takeCredit(take), file.seconds);
+      if (clipId === null) return;
+      added.push({ clipId, name: file.name || take.name, length: file.seconds });
+    }
+    if (!place) return props.onNotice(`Added ${take.name} to the library`);
+    const start = take.from?.at ?? timeline.cursor();
+    await sound.act("Add generated sound", "add", (d) => added.forEach(({ clipId, name, length }, i) =>
+      sound.draftRegion(d, { timelineId: id, clipId, start, offset: 0, length, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [] }, sound.draftTrack(d, id, { name }, i))));
   }
 
   const run = (work: Promise<unknown>) => void work.catch(fail);
@@ -150,6 +166,10 @@ export default function TimelineEditor(props: TimelineProps) {
         <div class="design-side media-side" ref={panes.ref("panels")} classList={panes.classes("panels", "right")} style={{ width: panelWidth("sound.panels") ? `${panelWidth("sound.panels")}px` : undefined }}>
           <SoundPanels tab={tab()} onTab={setTab} ctx={ctx} sound={sound} timeline={props.timeline} track={activeTrack()} regions={timeline.selectedRegions()}
             clips={clipById()} mix={mix} range={timeline.range()} bufferFor={audio.need} search={props.search} addFound={props.addFound}
+            generating={{
+              picked: () => pickedSound(mix(), timeline.selectedRegions(), timeline.range(), (r) => clipById().get(r.clipId)?.name ?? "Sound"),
+              bpm: () => props.timeline.bpm, add: addTake,
+            }}
             addAtCursor={(clipId) => addClipAt(clipId, timeline.activeTrack(), timeline.cursor())} canEdit={canEdit()} onError={fail} onNotice={props.onNotice}
             split={() => run(timeline.split())} duplicate={() => run(timeline.duplicate())} remove={() => run(timeline.remove())} />
           <ResizeHandle edge="left" label="Resize panels" setWidth={(w) => setPanelWidth("sound.panels", w)} save={() => savePanelWidth("sound.panels")} />

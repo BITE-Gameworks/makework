@@ -1,4 +1,6 @@
 // A timeline of pictures and sound: the preview above, tracks below, and panels beside.
+import { takeCredit, takeFile, type AudioTake } from "../generate/audioTakes";
+import { pickedSound } from "../media/pickedSound";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack, type JSX } from "solid-js";
 import { historyKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
@@ -377,6 +379,18 @@ export default function VideoEditor(props: EditorProps) {
       (d) => { if (crowded) video.draftEdit(d, openGap(onTrack, start, length)); });
   }
 
+  // Generated sound in the clips, and on the timeline too when `onTimeline`: a track for each of its files.
+  async function addSound(take: AudioTake, onTimeline: boolean) {
+    const start = take.from?.at ?? timeline.cursor();
+    const ids = await props.importFiles(take.files.map((file) => takeFile(take, file)), { made: { prompt: take.prompt, model: take.model, credit: takeCredit(take).text } });
+    if (!onTimeline || !ids.length) return props.onNotice(`Added ${take.name} to the clips`);
+    await video.act("Add generated sound", "add", (d) => ids.forEach((clipId, i) => {
+      const file = take.files[i]!;
+      const track = video.draftTrack(d, id, false, { name: file.name || take.name });
+      video.draftRegion(d, { ...plainRegion, timelineId: id, kind: "clip", clipId, start, length: file.seconds, look: { ...plainLook } }, track);
+    }));
+  }
+
   let controls!: PreviewControls;
   const watchers = new Set<(canvas: HTMLCanvasElement) => void>();
   const rendered = async () => {
@@ -533,6 +547,10 @@ export default function VideoEditor(props: EditorProps) {
           <VideoPanels tab={tab()} onTab={setTab} ctx={ctx} video={video} store={store} edit={edit} timeline={props.timeline} track={activeTrack()} tracks={tracks()} regions={timeline.selectedRegions()}
             clips={video.clips()} effects={effects()} range={timeline.range()} end={timeline.end()} cursor={timeline.cursor()} masking={masking()} onMasking={setMasking} work={work()} canEdit={canEdit}
             generating={{ size: () => ({ w: props.timeline.width, h: props.timeline.height }), frame: () => controls.frame(), add: addTake, picked }}
+            generatingSound={{
+              picked: () => pickedSound(mix(), timeline.selectedRegions(), timeline.range(), (r) => project.clip(r.clipId)?.name ?? "Sound"),
+              bpm: () => props.timeline.bpm, add: addSound,
+            }}
             onSeek={timeline.seek} onError={fail} onNotice={props.onNotice} watchPicture={(watch) => { watchers.add(watch); return () => watchers.delete(watch); }}
             split={() => run(timeline.split())} duplicate={() => run(timeline.duplicate())} remove={() => run(timeline.remove())} detachSound={detachSound} freeze={() => run(freeze())}
             trackMask={() => run(trackMask())} steady={(s) => run(steady(s))} followMask={() => run(followMask())} cutToCamera={cutToCamera}

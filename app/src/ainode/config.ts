@@ -4,6 +4,8 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import type { SafeSearch } from "../core/searxng";
+import type { SavedVoice } from "../core/savedVoice";
+import type { AudioInstall } from "./audiocpp";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
 import type { LlamaInstall } from "./llama";
@@ -89,6 +91,7 @@ export interface AiNodeConfig {
   idleMinutes?: number;
   llama?: LlamaInstall;
   sdcpp?: SdInstall;
+  audiocpp?: AudioInstall;
   // Models run in Docker containers, from these images; missing: as programs on this computer.
   runtime?: RuntimeKind;
   llamaImage?: DockerImage;
@@ -96,6 +99,10 @@ export interface AiNodeConfig {
   search?: SearchConfig;
   models: InstalledModel[];
   images: ImageModel[];
+  // The audio models here, by their ids (audioModels.ts).
+  audio: string[];
+  // Voices to speak in (voices.ts).
+  voices: SavedVoice[];
 }
 
 export function aiDataDir(fromArgs?: string): string {
@@ -128,12 +135,15 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     ...(stored.idleMinutes !== undefined ? { idleMinutes: stored.idleMinutes } : {}),
     ...(stored.llama ? { llama: stored.llama } : {}),
     ...(stored.sdcpp ? { sdcpp: stored.sdcpp } : {}),
+    ...(stored.audiocpp ? { audiocpp: stored.audiocpp } : {}),
     ...(stored.runtime === "docker" ? { runtime: stored.runtime } : {}),
     ...(stored.llamaImage ? { llamaImage: stored.llamaImage } : {}),
     ...(stored.sdImage ? { sdImage: stored.sdImage } : {}),
     ...(stored.search ? { search: stored.search } : {}),
     models: stored.models ?? [],
     images: stored.images ?? [],
+    audio: stored.audio ?? [],
+    voices: stored.voices ?? [],
   };
 }
 

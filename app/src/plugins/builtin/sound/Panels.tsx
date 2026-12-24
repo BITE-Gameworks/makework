@@ -1,4 +1,4 @@
-// The panels beside a timeline: the selected region, its track, the master mix, Freesound and export.
+// The panels beside a timeline: the selected region, its track, the master mix, Freesound, export and generated sounds.
 import { Checkbox } from "../../../ui/Checkbox";
 import { For, Show, createSignal, type JSX } from "solid-js";
 import type { SoundResult } from "../../../core/userServer";
@@ -8,6 +8,7 @@ import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
+import { GenerateAudioSection, type AudioProject } from "../generate/GenerateAudio";
 import type { Sound } from "./data";
 import { exportRates, render, type Mix } from "../media/audioEngine";
 import { MasterPanel, RegionSound, TrackPanel } from "../media/MixPanels";
@@ -16,9 +17,9 @@ import { encodeWav, type WavFormat } from "../media/wav";
 import { isFreesoundPreview, nonCommercial, type Clip, type Region, type Timeline, type Track } from "./model";
 import type { Search } from "./SoundView";
 
-export type PanelTab = "clip" | "track" | "mix" | "find";
+export type PanelTab = "clip" | "track" | "mix" | "find" | "generate";
 const tabs: { id: PanelTab; label: string }[] = [
-  { id: "clip", label: "Clip" }, { id: "track", label: "Track" }, { id: "mix", label: "Mix" }, { id: "find", label: "Find" },
+  { id: "clip", label: "Clip" }, { id: "track", label: "Track" }, { id: "mix", label: "Mix" }, { id: "find", label: "Find" }, { id: "generate", label: "Generate" },
 ];
 
 export default function SoundPanels(props: {
@@ -36,6 +37,7 @@ export default function SoundPanels(props: {
   search?: Search;
   addFound(r: SoundResult): Promise<number | null>;
   addAtCursor(clipId: number): Promise<void>;
+  generating: AudioProject;
   canEdit: boolean;
   onError(e: unknown): void;
   onNotice(text: string): void;
@@ -43,10 +45,11 @@ export default function SoundPanels(props: {
   duplicate(): void;
   remove(): void;
 }) {
+  const generates = () => !!props.ctx.ai?.audio && props.ctx.ai.on("audio");
   return (
     <div class="design-side-column media-panels">
       <nav class="settings-tabs design-tabs" aria-label="Panels">
-        <For each={tabs}>{(t) =>
+        <For each={tabs.filter((t) => t.id !== "generate" || generates())}>{(t) =>
           <button class="settings-tab" classList={{ active: props.tab === t.id }} aria-current={props.tab === t.id} onClick={() => props.onTab(t.id)}>{t.label}</button>
         }</For>
       </nav>
@@ -54,6 +57,11 @@ export default function SoundPanels(props: {
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "track"}><SoundTrackPanel {...props} /></div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "mix"}><MixPanel {...props} /></div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "find"}><FindPanel {...props} /></div>
+      <Show when={generates()}>
+        <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "generate"}>
+          <GenerateAudioSection ctx={props.ctx} project={props.generating} canEdit={props.canEdit} shown={props.tab === "generate"} fail={props.onError} />
+        </div>
+      </Show>
     </div>
   );
 }

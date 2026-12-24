@@ -214,7 +214,7 @@ export default function VideoView(props: { context: ChannelContext }) {
         <div class="media-filter"><SearchField placeholder="Filter clips" label="Filter clips" value={filter()} onInput={setFilter} /></div>
         <div class="code-tree mw-scroll-fade media-clips" role="tree" aria-label="Clips">
           <For each={shown()} fallback={<p class="code-hint">{listed().length ? "No matching clips." : "Import videos, pictures and sound, or drop them here."}</p>}>{(clip) =>
-            <div class="code-tree-item media-clip" classList={{ selected: picked().includes(clip.id) }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()} title={clip.made.prompt ?? clip.name}
+            <div class="code-tree-item media-clip" classList={{ selected: picked().includes(clip.id) }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()} title={[clip.made.prompt || clip.name, clip.made.credit].filter(Boolean).join("\n")}
               onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, (picked().includes(clip.id) ? picked() : [clip.id]).join(",")); e.dataTransfer!.effectAllowed = "copy"; }}
               onClick={(e) => pick(e, clip.id)} onDblClick={() => clip.url && ctx.files!.open(clip)} onContextMenu={(e) => clipMenu(e, clip)}>
               <Icon name={clipIcon[clip.kind]} size={15} />

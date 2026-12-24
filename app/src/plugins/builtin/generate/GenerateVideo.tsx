@@ -17,6 +17,7 @@ import { NumberField, Section } from "../design/fields";
 import { ownSampling, progressText, stageText } from "./sampling";
 import LoraList from "./LoraList";
 import { readPicture } from "../canvas/loadImage";
+import { createElapsed } from "./createElapsed";
 import { FileButton } from "./FileButton";
 import PromptForge from "./PromptForge";
 import { earlierVideoPrompts, savedVideoPrompts } from "./promptHistory";
@@ -203,16 +204,7 @@ export function GenerateVideoSection(props: { ctx: ChannelContext; project: Vide
     }
   };
 
-  const [now, setNow] = createSignal(Date.now());
-  createEffect(() => {
-    if (!making() || !props.shown) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    onCleanup(() => clearInterval(timer));
-  });
-  const elapsed = () => {
-    const passed = Math.max(0, Math.round((now() - (making()?.since ?? now())) / 1000));
-    return `${Math.floor(passed / 60)}:${String(passed % 60).padStart(2, "0")}`;
-  };
+  const elapsed = createElapsed(() => making()?.since, () => props.shown);
 
   return (
     <Section title="Generate video" actions={
