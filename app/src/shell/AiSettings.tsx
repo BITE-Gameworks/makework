@@ -186,9 +186,8 @@ function HostAiNode() {
 }
 
 const graphicsNotes: Record<AiGraphicsChoice, string> = {
-  auto: "None while the app runs AI on this computer, so models get its graphics memory; else as much as it needs.",
   normal: "The app draws with the graphics card as usual.",
-  none: "The app draws without the graphics card, leaving about 300 MB more to models.",
+  none: "Models get about 300 MB more. The processor then draws the app, which makes all of it slow.",
 };
 
 // How much of the graphics card the app itself takes, so models get the rest (electron/background.js).
@@ -204,20 +203,22 @@ function AiGraphics() {
         <span>The app's graphics memory</span>
         <Select<AiGraphicsChoice> label="The app's graphics memory" value={saved()!.aiGraphics} onChange={(choice) => void change(choice)}
           options={[
-            { value: "auto", label: "Automatic" },
             { value: "normal", label: "As much as it needs" },
             { value: "none", label: "None" },
           ]} />
         <HelpButton label="About the app's graphics memory">
           <p>
-            None draws the app without the graphics card, leaving its memory to models (about 300 MB on a 4K screen);
-            animations and video then take more processor time.
+            The app and the models share the graphics card's memory. The app takes about 300 MB of it, which only matters
+            for a model that nearly fits on the card: with a little more room it answers faster.
+          </p>
+          <p>
+            None leaves that memory to models. The processor then draws the app, so scrolling, animations and video get
+            slow, more so on a large screen, and windows can't be see-through.
           </p>
           <p>
             On Linux with Wayland the app then runs through XWayland: it can look softer with fractional scaling, and
             darker on a screen in HDR mode.
           </p>
-          <p>Automatic is None while the app runs AI on this computer, else as much as it needs.</p>
         </HelpButton>
       </div>
       <p class="hint">{graphicsNotes[saved()!.aiGraphics!]}</p>

@@ -94,6 +94,22 @@ never an embedding model, and one tuned for instructions before the others); sou
 `core/llm.ts` becomes the OpenAI-compatible adapter. The code plugin's and bookmarks' settings for servers go away,
 and `bots_defaults.server` moves into the workspace's AI settings.
 
+**Thinking** counts towards the tokens an answer may take and towards the model's context. A model that runs out of
+either while it thinks sends an empty answer, or half of one. So the OpenAI-compatible adapter (decision 0107):
+
+- limits thinking to two thirds of the answer's tokens, and turns it off for quick jobs (answers of up to 1,000 tokens,
+  such as tags and code suggestions) and for requests that ask for none (`think: false`: writing prompts for pictures
+  and videos). It does so where llama.cpp runs the model, on AI Nodes too; other servers aren't sent the limit, since
+  strict ones refuse a field they don't know. For `think: false` they get the setting many chat templates have
+  (`enable_thinking`), and are asked again without it when they refuse;
+- asks once more without thinking when the model was cut off before it wrote anything, or when its answer isn't in the
+  form asked for (half an answer never is);
+- then fails a request that asked for a form with `UnusableAnswer`, whose message is written for people: the model ran
+  out of room for its answer (with what to do when the request fills its context), or its answer wasn't usable. It also
+  holds what the answer cost, for whoever counts tokens. Plain text is passed on as it came.
+
+This happens where the source is asked: on the member's device, or on the node that passes the request on.
+
 ## Settings
 
 **Settings > AI** (the user's own):
@@ -199,16 +215,17 @@ models; when one started by hand already runs, the app uses that one and starts 
 of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
 **Keep it on** below it puts the models on another drive, which may be disconnected (nodes.md, From the desktop app).
 
-**The app's graphics memory** (under it) leaves the card to models from the next start (`electron/background.js`). Its
-long explanation sits behind the "?" next to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show
-all the time); the line under it says only what the choice picked does.
-**None** draws without the graphics card; on an NVIDIA card under Wayland the app otherwise holds about 300 MiB at 4K,
-a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile budget flickered). On Wayland the
-frameless window never appears without the card, so the app starts again through XWayland (`--ozone-platform=x11`,
-`app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a screen in HDR mode (KWin treats
-XWayland windows differently), which the setting says. **Restart now** (`app:restart`, also under the Graphics choice)
-quits as usual and starts again (`dev.js`: exit code 76). **Automatic**, the default, is None while the app runs its own
-AI Node.
+**The app's graphics memory** (under it) is **As much as it needs** or **None**, which leaves the app's share of the
+card to models; a change applies from the next start (`electron/background.js`). The app keeps drawing with the card
+while it runs AI unless the person picks None (decision 0108). The setting's long explanation sits behind the "?" next
+to it (`ui/HelpButton.tsx`, for any setting whose help is too long to show all the time); the line under it says only
+what the choice picked does.
+**None** draws without the graphics card, which makes the whole app slow. On an NVIDIA card under Wayland the app
+otherwise holds about 300 MiB at 4K, a fixed cost that no tile budget, renderer or GL backend lowered (a 64 MB tile
+budget flickered). On Wayland the frameless window never appears without the card, so the app starts again through
+XWayland (`--ozone-platform=x11`, `app.relaunch`; `dev.js` restarts on exit code 75); there it looks darker on a
+screen in HDR mode (KWin treats XWayland windows differently), which the setting says. **Restart now** (`app:restart`,
+also under the Graphics choice) quits as usual and starts again (`dev.js`: exit code 76).
 
 To the app and to nodes it is an OpenAI-compatible server at its address, with a token as the key: everything
 else (spreading the work, roles, nodes passing it on) works as for any source. Its own routes under `/api/` manage

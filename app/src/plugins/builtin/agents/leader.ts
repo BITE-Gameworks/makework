@@ -1,12 +1,12 @@
 import { dispatch } from "../../../agents/dispatch";
-import { aiComplete, aiContextSize, aiJson, aiSeesPictures } from "../../../core/ai";
+import { aiComplete, aiJson, aiSeesPictures } from "../../../core/ai";
 import { taskSkills } from "../../../agents/skills";
 import { withLinks } from "../../../agents/links";
 import { runTask } from "../../../agents/loop";
 import { leaderLook, superAiName } from "../bots/identity";
 import type { BotCommand, BotContext, BotMessage, BotType } from "../../types";
 import { beginJob, JobEnded, type Job } from "../../../agents/jobs";
-import { agent, attachedImages, defaultPersona, fit, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
+import { agent, attachedImages, defaultPersona, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
 import { beginWork, endWork } from "../../../agents/work";
 import { helperRows, powerOff, readyHelper } from "../../../agents/helpers";
 
@@ -150,9 +150,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
     channelId: message.channelId, threadId: message.threadId, onUsage: (reply: Parameters<typeof record>[1]) => record(context.bot.id, reply), job, maxSteps: await stepLimitOf(context),
   };
   const single = async () => {
-    const contextTokens = await aiContextSize(ai);
-    const history = fit("", await recent(context, message), "", contextTokens ? contextTokens - 1500 : null).slice(1, -1);
-    await runTask(context, { ...common, extraSystem: leaderNote, request, history, images: await attachedImages(context, message), imageSide: Number(context.bot.config.imageSize) || undefined });
+    await runTask(context, { ...common, extraSystem: leaderNote, request, history: await recent(context, message), images: await attachedImages(context, message), imageSide: Number(context.bot.config.imageSize) || undefined });
   };
   if (!worthHelpers()) { await single(); return null; }
 
@@ -213,16 +211,19 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
     job.check();
     for (const [i, r] of reports) await context.log(`Report ${i + 1} from ${r.helper}${r.ok ? "" : " (failed)"}: ${r.report.replace(/\s+/g, " ")}`);
     const summary = [...reports.entries()].sort(([a], [b]) => a - b).map(([, r]) => `- ${r.title} (${r.helper})${r.ok ? "" : " FAILED"}: ${r.report}`).join("\n");
+    // The reports are posted even when the model can't check them.
     const review = await aiComplete(ai, [
       { role: "system", content: `You lead a team of helper agents. They finished the tasks you gave them. Check their reports against the request, `
         + `then tell the user briefly what was done and what failed or looks wrong (reports marked FAILED, or reports that don't match the task). Plain text, no tool calls.` },
       { role: "user", content: `${asker} asked: ${request}\n\nReports:\n${summary}` },
-    ], { maxTokens: 400 });
-    onUsage(review);
+    ], { maxTokens: 400 }).then((reply) => {
+      onUsage(reply);
+      return reply.text;
+    }, (e: unknown) => `I could not check these reports: ${e instanceof Error ? e.message : String(e)}`);
     job.check();
-    await context.log(`Review: ${review.text.replace(/\s+/g, " ")}`);
+    await context.log(`Review: ${review.replace(/\s+/g, " ")}`);
     endWork(context.bot.id);
-    await context.post(message.channelId, await withLinks(context, `<@${message.authorId}> ${review.text}\n\n**Reports**\n${summary}`, [message.authorId]),
+    await context.post(message.channelId, await withLinks(context, `<@${message.authorId}> ${review}\n\n**Reports**\n${summary}`, [message.authorId]),
       { threadId: thread, buttons: [{ label: "Undo all of it", command: "/undo" }] });
   } finally {
     endWork(context.bot.id);

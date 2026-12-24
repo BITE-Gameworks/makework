@@ -3,8 +3,9 @@ import { withLinks } from "./links";
 import { beginWork, endWork } from "./work";
 import { beginJob, defaultTokenCap, JobEnded, type Job } from "./jobs";
 import { defaultImageSide } from "./images";
-import type { LlmMessage, LlmReply } from "../core/llm";
-import { aiJson, aiSeesPictures, type AiTarget } from "../core/ai";
+import { fitMessages, tokensOf } from "./fit";
+import { UnusableAnswer, type LlmMessage, type LlmReply } from "../core/llm";
+import { aiContextSize, aiJson, aiSeesPictures, type AiTarget } from "../core/ai";
 import { channelTypeHints, isLookup } from "./skillKit";
 import { lockedAbilities, taskSkills } from "./skills";
 import { agentSource } from "./source";
@@ -13,6 +14,8 @@ import { releaseAll } from "./locks";
 import type { BotContext } from "../plugins/types";
 
 export const defaultMaxSteps = 12;
+// Room for one step: what the model thinks and what it answers.
+const stepTokens = 1500;
 
 type Step = { tool: string; args: Record<string, any> };
 type Usable = { name: string; description: string; args: Record<string, "string" | "number">; schema?: Record<string, unknown> };
@@ -110,16 +113,19 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
     + (options.extraSystem ? `${options.extraSystem}\n` : "")
     + `Tools:\n`
     + usable.map(describeSkill).join("\n");
-  const messages: LlmMessage[] = [
-    { role: "system", content: system },
-    ...options.history,
-    {
-      role: "user",
-      content: sees && options.images?.length
-        ? [{ type: "text", text: `${options.asker}: ${options.request}` }, ...options.images.map((url) => ({ type: "image_url" as const, image_url: { url } }))]
-        : `${options.asker}: ${options.request}`,
-    },
-  ];
+  const request: LlmMessage = {
+    role: "user",
+    content: sees && options.images?.length
+      ? [{ type: "text", text: `${options.asker}: ${options.request}` }, ...options.images.map((url) => ({ type: "image_url" as const, image_url: { url } }))]
+      : `${options.asker}: ${options.request}`,
+  };
+  // The steps so far, each followed by its result.
+  const work: LlmMessage[] = [];
+  const contextTokens = await aiContextSize(options.ai);
+  // A small context keeps less free: the tools alone take most of it.
+  const limit = contextTokens ? contextTokens - Math.min(stepTokens, contextTokens / 4) : Infinity;
+  // How many tokens the model counts for each one estimated here.
+  let scale = 1;
   const stepLimit = Math.max(1, Math.min(50, Math.round(options.maxSteps ?? defaultMaxSteps)));
   const schema = schemaFor(usable);
   const target = { threadId: options.threadId };
@@ -163,13 +169,33 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
   async function steps(): Promise<TaskResult> {
     // A helper reports to its leader by name, in the thread everyone can read.
     const speak = (text: string) => (options.role === "helper" && options.leader ? `<@${options.leader.id}> ${text}` : options.role === "helper" ? text : `<@${options.askerId}> ${text}`);
-    for (let step = 0; step < stepLimit; step++) {
-      job.check();
-      const { value, reply } = await aiJson<Step>(options.ai, messages, schema, { maxTokens: 1500, signal: job.signal }).catch((e) => { job.check(); throw e; });
+    const giveUp = async (why: string): Promise<TaskResult> => {
+      const stopped = `I could not finish: ${why}`;
+      await finish(speak(stopped));
+      return { ok: false, text: stopped };
+    };
+    const count = (reply: LlmReply) => {
       options.onUsage(reply);
       job.add(reply.promptTokens + reply.completionTokens);
+    };
+    for (let step = 0; step < stepLimit; step++) {
       job.check();
-      messages.push({ role: "assistant", content: reply.text });
+      const sent = fitMessages({ system: { role: "system", content: system }, history: options.history, request, work }, limit / scale);
+      let answer: { value: Step; reply: LlmReply };
+      try {
+        answer = await aiJson<Step>(options.ai, sent, schema, { maxTokens: stepTokens, signal: job.signal });
+      } catch (e) {
+        job.check();
+        if (e instanceof UnusableAnswer) count(e.reply);
+        const why = e instanceof Error ? e.message : String(e);
+        await context.log(`The model gave no answer: ${why}`);
+        return giveUp(why);
+      }
+      const { value, reply } = answer;
+      count(reply);
+      if (reply.promptTokens) scale = reply.promptTokens / tokensOf(sent);
+      job.check();
+      work.push({ role: "assistant", content: reply.text });
       await context.log(`Thinking (${reply.completionTokens} tokens, ${(reply.ms / 1000).toFixed(1)} s): ${reply.text.replace(/\s+/g, " ")}`);
       if (value.tool === "reply" || (value.tool === "fail" && options.role === "helper")) {
         const failed = value.tool === "fail";
@@ -183,7 +209,7 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
       const call = `${changes}|${value.tool} ${JSON.stringify(value.args)}`;
       if (seen.has(call)) {
         await context.log(`Skipped a repeated call: ${call.slice(call.indexOf("|") + 1)}`);
-        messages.push({ role: "user", content: `You already did exactly that and have its result above. Do the next step, or use reply now.` });
+        work.push({ role: "user", content: `You already did exactly that and have its result above. Do the next step, or use reply now.` });
         if (++repeats >= 2) {
           const done = lines.length ? `I did what I could. ${lines.join(" ")}` : "I could not find a way to do that.";
           await finish(speak(lines.length ? "I did what I could; the operations are listed above." : done));
@@ -207,8 +233,8 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
           lines.push(text);
           changes++;
         }
-        forgetOldPictures(messages);
-        messages.push({
+        forgetOldPictures([request, ...work]);
+        work.push({
           role: "user",
           content: pictures.length
             ? [{ type: "text", text: `Result of ${skill.name}: ${text}` }, ...pictures.map((url) => ({ type: "image_url" as const, image_url: { url } }))]
@@ -218,12 +244,8 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
         if (e instanceof JobEnded) throw e;
         const text = e instanceof Error ? e.message : String(e);
         await context.log(`${value.tool} failed: ${text}`);
-        messages.push({ role: "user", content: `Error from ${value.tool}: ${text}` });
-        if (++failures >= 3) {
-          const stopped = `I could not finish: ${text}`;
-          await finish(speak(stopped));
-          return { ok: false, text: stopped };
-        }
+        work.push({ role: "user", content: `Error from ${value.tool}: ${text}` });
+        if (++failures >= 3) return giveUp(text);
       }
     }
     const stopped = `I stopped after ${stepLimit} steps. What I did so far: ${lines.join(" ")}`;

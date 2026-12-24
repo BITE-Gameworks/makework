@@ -531,15 +531,22 @@ person's pad buttons mean nothing on another device), and the browser's `key` (i
 
 ## 0055 Vulnerable build tools get patched dependencies through overrides
 
-The audit warnings in glob, minimatch and tar come only from electron-builder and the Capacitor CLI; nothing that
-ships uses them. Overrides in `app/package.json` lift them to patched versions. tar's fix is version 8, a new API:
-app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same, but node-gyp pipes a download
-into `tar.extract()`, which version 8 no longer returns as a stream, so node-gyp keeps tar 7 and its warning stays
-until node-gyp moves. node-gyp only runs to compile a native module (none needs it: node-pty ships built, adblock-rs
-builds with cargo) and only unpacks headers from nodejs.org and electronjs.org. Rejected: Electron Forge (it uses the
-same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with node-gyp; its stable release can
-replace most of these overrides); tar 8 for node-gyp too (the first native module to compile would break the desktop
-build).
+The audit warnings in glob, minimatch, parse5, semver and tar come only from electron-builder, the Capacitor CLI and the
+Solid compiler; nothing that ships uses them. Overrides in `app/package.json` lift them to patched versions. Two of the
+fixes are new major versions:
+
+- tar 8 has a new API. app-builder-lib and the Capacitor CLI only call it with a `file`, which works the same. node-gyp
+  takes it from 13.2 on, so `@electron/rebuild`, which asks for node-gyp 12, gets that one; it needs Node 22.22.2, or
+  24.15 on Node 24. Forcing tar 8 on node-gyp 12 would break the first native module to compile (none needs it:
+  node-pty ships built, adblock-rs builds with cargo).
+- parse5 8 comes as ES modules only, which Node loads for the Solid compiler's `require` from 20.19 and 22.12 on, the
+  versions Vite asks for too.
+
+dompurify does ship, in Bookmarks and as a copy inside Monaco's own files, which neither the audit nor an override
+reaches. An alias in `app/vite.config.ts` gives builds one version for both, the one in `app/package.json`.
+
+Rejected: Electron Forge (it uses the same `@electron` packages and node-gyp); electron-builder 27 (still an alpha with
+node-gyp; its stable release can replace most of these overrides).
 
 ## 0056 Stash conflicts are resolved before the restore
 
@@ -1230,3 +1237,36 @@ else can search.
 - In the Flatpak the app asks first, though it could start programs outside the sandbox without: in a terminal (0092)
   the person types what runs there, while this runs by itself. The answer is kept by the main process, out of the
   page's reach, and turning it off forgets it.
+
+## 0107 Thinking gets a part of an answer's room, and an answer cut off is asked for again without it
+
+Models such as Qwen3 think before they answer, and servers count that towards the answer's tokens and the model's
+context. When either ran out, the answer arrived empty: an agent that had searched the web said "Unexpected end of JSON
+input", and what it had found was lost.
+
+- Thinking stays on for agents, limited to two thirds of a step's tokens. Turning it off for everything would be
+  simpler, but agents use it to choose their next step, and people pick a model for how it thinks.
+- More tokens for each step would only move the problem: on a graphics card with 8 GB, the context is what runs out.
+- The limit is llama.cpp's own, and the context can run out before it is reached. So an answer that is cut is asked for
+  again without thinking, on every server. Reading the same request again is quick, since servers keep what they read
+  last.
+- An agent's older results are cut to fit instead of summarized by the model. A summary is one more request, as slow as
+  a step on a person's own computer, and it needs room of its own.
+- How many tokens a text takes is estimated from its bytes and corrected by what the model counted for the last request.
+  Counting exactly needs the model's own tokenizer, which most servers don't offer to run.
+- llama.cpp is known by what its `/props` says, and an AI Node says there which models it runs itself. The person isn't
+  asked what kind of server they have.
+
+## 0108 The app draws with the graphics card while it runs AI
+
+Models and the app share the graphics card's memory, and the app holds 200 to 350 MB of it. It gave that up by itself
+while it ran an AI Node, so the processor drew every frame. On a 2560x1440 screen it then scrolled at 23 frames a second
+instead of 55, and opening Settings showed 3 frames instead of 13 to 16.
+
+- Giving up the card is only ever the person's choice (**None**). Without it the app is slow all the time, while a model
+  gains only when it nearly fits on the card: on one with 8 GB, an 8B model with 2 of its 37 layers on the processor
+  wrote 34 tokens a second instead of 52.
+- The app doesn't decide by how well a model fits. The choice applies when the app starts, while models come and go, and
+  a model that partly runs on the processor still answers.
+- A model that answers on the same card doesn't slow the app down: it scrolled as smoothly as without one.
+- A saved "Automatic" from before counts as **As much as it needs**.
