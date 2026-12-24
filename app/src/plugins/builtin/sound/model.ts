@@ -1,6 +1,7 @@
 import type { Row } from "../../../api/types";
 import { parseEffects, type Effect } from "../media/audioEffects";
 import type { MixRegion, MixTrack } from "../media/audioEngine";
+import { trackColors } from "../media/colors";
 import type { FileLink } from "../media/sources";
 
 export const tables = {
@@ -26,8 +27,6 @@ export const isAudioFile = ({ name, mime }: { name: string; mime: string }) => m
 
 export const clipDrag = "application/x-makework-sound-clip";
 export const isFreesoundPreview = (url: string) => /^https:\/\/([\w-]+\.)*freesound\.org\//i.test(url);
-
-export const trackColors = ["#5b8def", "#e0795a", "#58b37f", "#c46fd6", "#d8b44a", "#4fb9c4", "#e06b8f", "#8a8f98"];
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : fallback);
 

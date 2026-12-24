@@ -13,3 +13,13 @@ export async function readContent(files: ChannelFiles, url: string): Promise<Blo
   }
   return null;
 }
+
+// Where a file can be read in parts, once it is here. Waits for as long as it takes, until `signal` stops it.
+export async function contentUrl(files: ChannelFiles, url: string, signal?: AbortSignal): Promise<string> {
+  for (;;) {
+    signal?.throwIfAborted();
+    const src = files.src(url);
+    if (src) return src;
+    await new Promise((done) => setTimeout(done, step));
+  }
+}

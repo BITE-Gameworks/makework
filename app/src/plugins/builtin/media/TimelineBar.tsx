@@ -6,12 +6,14 @@ import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { NumberField } from "../design/fields";
 import type { Playback } from "./createPlayback";
-import { grids, type TimelineView } from "./createTimeline";
+import { grids, type Grid, type TimelineView } from "./createTimeline";
 import { formatTime } from "./regions";
 
 export default function TimelineBar(props: {
   ctx: ChannelContext; timeline: TimelineView; playback: Playback;
   bpm: number; onTempo(bpm: number): void;
+  // What can be snapped to, the usual beats and seconds unless given.
+  grids?: Grid[];
   // What opening a gap is called, such as "Insert silence".
   gapLabel: string;
   // Beside the zoom, such as a download button; and at the end, such as the shortcuts and panel buttons.
@@ -36,7 +38,7 @@ export default function TimelineBar(props: {
       <Show when={p.clipped()}><button class="mw-button" style={{ color: "var(--mw-danger)" }} title="Output reached full scale. Click to clear." onClick={p.clearClipped}>Clip</button></Show>
       <div class="view-tools mw-box" role="toolbar" aria-label="Timing">
         <button class="mw-button mw-box" title="Switch ruler between beats and time" onClick={() => t.setBeatsMode(!t.beatsMode())}>{t.beatsMode() ? "Beats" : "Time"}</button>
-        Snap <Select label="Snap to" value={t.grid()} options={grids} onChange={t.setGrid} class="media-grid" />
+        Snap <Select label="Snap to" value={t.grid()} options={props.grids ?? grids} onChange={t.setGrid} class="media-grid" />
         <NumberField label="BPM" title="Tempo in beats per minute" value={props.bpm} min={20} max={400} decimals={0} onCommit={props.onTempo} />
       </div>
       <div class="view-tools mw-box" role="toolbar" aria-label="Edit">

@@ -14,7 +14,8 @@ import AudioEffectStack from "../media/AudioEffectStack";
 import { formatTime, regionEnd } from "../media/regions";
 import Slider from "../media/Slider";
 import { encodeWav, type WavFormat } from "../media/wav";
-import { isFreesoundPreview, nonCommercial, trackColors, type Clip, type Region, type Timeline, type Track } from "./model";
+import { isFreesoundPreview, nonCommercial, type Clip, type Region, type Timeline, type Track } from "./model";
+import { trackColors } from "../media/colors";
 import type { Search } from "./SoundView";
 
 export type PanelTab = "clip" | "track" | "mix" | "find";
@@ -167,9 +168,9 @@ function TrackPanel(props: Props) {
         <Section title="Track">
           <input class="mw-input mw-box media-wide" value={t.name} aria-label="Track name" disabled={!props.canEdit}
             onChange={(e) => e.currentTarget.value.trim() && set({ name: e.currentTarget.value.trim() }, "Rename track")} />
-          <div class="sound-colors">
+          <div class="media-colors">
             <For each={trackColors}>{(c) =>
-              <button class="sound-color mw-box" classList={{ on: t.color === c }} style={{ background: c }} aria-label={c} disabled={!props.canEdit} onClick={() => set({ color: c }, "Track color")} />
+              <button class="media-color mw-box" classList={{ on: t.color === c }} style={{ background: c }} aria-label={c} disabled={!props.canEdit} onClick={() => set({ color: c }, "Track color")} />
             }</For>
           </div>
           <Slider label="Volume" value={db(t.gain)} min={-60} max={6} step={0.5} suffix=" dB" decimals={1} disabled={!props.canEdit}
@@ -350,10 +351,10 @@ function ExportSections(props: Props) {
       <Select label="Channels" value={mono() ? "mono" : "stereo"} onChange={(v) => setMono(v === "mono")}
         options={[{ value: "stereo", label: "Stereo" }, { value: "mono", label: "Mono (mixed down)" }]} />
       <Select label="Sample rate" value={rate()} onChange={setRate} options={exportRates.map((r) => ({ value: r, label: `${r / 1000} kHz` }))} />
-      <Checkbox class="sound-check" checked={normalize()} onChange={(on) => setNormalize(on)} label="Normalize each export to 99% peak" />
-      <Checkbox class="sound-check" checked={tail()} onChange={(on) => setTail(on)} label="Let echoes and reverb ring out" />
+      <Checkbox class="media-check" checked={normalize()} onChange={(on) => setNormalize(on)} label="Normalize each export to 99% peak" />
+      <Checkbox class="media-check" checked={tail()} onChange={(on) => setTail(on)} label="Let echoes and reverb ring out" />
       <p class="media-hint">{formatTime(span().from)} to {formatTime(span().to)}, {mono() ? "mono" : "stereo"} {rate() / 1000} kHz.</p>
-      <Show when={missing()}><p class="sound-warning">Some sounds haven't loaded on this device yet and would be silent.</p></Show>
+      <Show when={missing()}><p class="media-warning">Some sounds haven't loaded on this device yet and would be silent.</p></Show>
     </Section>
     <Section title="Export">
       <Button label="Download" icon="download" title="WAV files as chosen above" run={async () => {
@@ -371,7 +372,7 @@ function ExportSections(props: Props) {
     </Section>
     <Section title="Credits">
       <Show when={restricted().length}>
-        <p class="sound-warning">Not for commercial use: {restricted().map((c) => c.name).join(", ")}. Their licenses allow only non-commercial projects.</p>
+        <p class="media-warning">Not for commercial use: {restricted().map((c) => c.name).join(", ")}. Their licenses allow only non-commercial projects.</p>
       </Show>
       <Show when={credits().length} fallback={<p class="media-hint">No credited sounds in this timeline.</p>}>
         <ul class="sound-credits"><For each={credits()}>{(c) => <li>{c}</li>}</For></ul>

@@ -33,6 +33,7 @@ import { makeCanvas, uploadPng } from "./raster";
 import { renameKeymap } from "../../../core/keymap";
 import "../views.css";
 import "../media/effects.css";
+import "../generate/generate.css";
 import "./paint.css";
 
 export default function PaintView(props: { context: ChannelContext }) {

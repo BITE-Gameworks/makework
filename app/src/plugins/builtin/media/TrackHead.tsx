@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createSignal, type JSX } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import type { MixTrack } from "./audioEngine";
 
@@ -7,6 +7,8 @@ export interface HeadTrack extends MixTrack { name: string; color: string }
 // A track's name, mute, solo, mono, volume and pan beside its lane. `onPreview` shows a value while it is dragged.
 export default function TrackHead(props: {
   track: HeadTrack; level: number; active: boolean; canEdit: boolean;
+  // More buttons beside mute and solo.
+  children?: JSX.Element;
   onSelect(): void; onChange(values: Partial<HeadTrack>, label: string): void; onPreview(values: Partial<HeadTrack>): void;
 }) {
   const t = () => props.track;
@@ -24,6 +26,7 @@ export default function TrackHead(props: {
           <button class="media-toggle wide" classList={{ on: t().mono }} aria-pressed={t().mono} title={t().mono ? "Mono: channels mixed into one. Click for stereo." : "Stereo. Click to mix down to mono."}
             disabled={!props.canEdit} onClick={() => props.onChange({ mono: !t().mono }, t().mono ? "Stereo track" : "Mono track")}>{t().mono ? "Mono" : "Stereo"}</button>
           <button class="media-toggle solo" classList={{ on: t().solo }} aria-pressed={t().solo} title={t().solo ? "Turn off solo" : "Solo"} disabled={!props.canEdit} onClick={() => props.onChange({ solo: !t().solo }, "Solo")}>S</button>
+          {props.children}
           <Show when={t().effects.some((e) => e.on)}><span class="media-fx-badge" title={t().effects.filter((e) => e.on).map((e) => e.type).join(", ")}>FX</span></Show>
         </div>
         <label class="media-mini" title="Track volume">

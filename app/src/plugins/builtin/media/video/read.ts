@@ -11,6 +11,8 @@ export interface Video {
   frameAt(time: number): Promise<VideoSample>;
   // The frames showing at times in order, each decoded once; for playing and export. Whoever takes them closes them.
   frames(times: Iterable<number>): AsyncGenerator<VideoSample, void, unknown>;
+  // Every frame from the one showing at `time` on. Whoever takes them closes them.
+  from(time: number): AsyncGenerator<{ frame: VideoSample; at: number }, void, unknown>;
   // All of the sound, starting with the picture. Null without any.
   sound(): Promise<AudioBuffer | null>;
   close(): void;
@@ -56,6 +58,9 @@ async function readable(input: { dispose(): void; getPrimaryAudioTrack(): Return
     async *frames(times) {
       const places = function* () { for (const time of times) yield place(time); };
       for await (const frame of sink.samplesAtTimestamps(places())) yield shown(frame);
+    },
+    async *from(time) {
+      for await (const frame of sink.samples(place(time))) yield { frame, at: frame.timestamp - start };
     },
     async sound() {
       if (!audio) return null;

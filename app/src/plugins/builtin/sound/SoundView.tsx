@@ -1,18 +1,17 @@
 // A sound channel: timelines and the sound library on the left, and the open timeline to edit, with its tabs under the toolbar.
 import SearchField from "../../../ui/SearchField";
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import type { SoundResult, searchSounds } from "../../../core/userServer";
-import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import type { ChannelContext, MenuEntry, SourceItem } from "../../types";
-import TabClose from "../code/TabClose";
 import { createSound } from "./data";
 import { decode } from "../media/audioEngine";
 import { formatTime } from "../media/regions";
+import { RenameInput, TimelineList, TimelineTabs, createOpenTimelines } from "../media/library";
 import { refreshRenders } from "../media/renders";
 import { sourceDrag } from "../media/sources";
 import SourceTree, { draggedSource } from "../media/SourceTree";
@@ -36,36 +35,16 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   const [notice, setNotice] = createSignal("");
   const fail = (e: unknown) => setError(userMessage(e));
 
-  const openKey = `sound.open.${ctx.workspace.id}.${ctx.channel.id}`;
-  const [open, setOpen] = createSignal<number[]>(readJson(openKey, []));
-  const [active, setActive] = createSignal<number | null>(readJson(`${openKey}.active`, open()[0] ?? null));
-  createEffect(() => writeJson(openKey, open()));
-  createEffect(() => writeJson(`${openKey}.active`, active()));
-  const byId = createMemo(() => new Map(sound.state.timelines.map((t) => [t.id, t])));
-  createEffect(() => {
-    if (!sound.loaded()) return;
-    const live = open().filter((id) => byId().has(id));
-    if (live.length !== open().length) setOpen(live);
-    if (active() !== null && !live.includes(active()!)) setActive(live.at(-1) ?? null);
-  });
+  const timelines = createOpenTimelines(ctx, { key: "sound", timelines: () => sound.state.timelines, loaded: sound.loaded });
   refreshRenders(ctx, tables.renders, (id) => timelineWork(ctx.api, ctx.files!, ctx.channel.id, id));
   const openTimeline = (id: number) => {
-    if (!open().includes(id)) setOpen([...open(), id]);
-    setActive(id);
+    timelines.show(id);
     panes.close();
-  };
-  createEffect(() => {
-    const target = ctx.target();
-    if (target?.kind === "timeline" && byId().has(Number(target.id))) untrack(() => openTimeline(Number(target.id)));
-  });
-  const close = (id: number) => {
-    const list = open().filter((x) => x !== id);
-    setOpen(list);
-    if (active() === id) setActive(list.at(-1) ?? null);
   };
 
   const [filter, setFilter] = createSignal("");
-  const [renaming, setRenaming] = createSignal<string | null>(null);
+  const [renaming, setRenaming] = createSignal<number | null>(null);
+  const [renamingTimeline, setRenamingTimeline] = createSignal<number | null>(null);
   const [selectedClip, setSelectedClip] = createSignal<number | null>(null);
   // What plays in the library: a sound here or a file in another channel.
   const [audition, setAudition] = createSignal<{ key: string; name: string; url: string } | null>(null);
@@ -155,7 +134,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
       { label: "Listen", icon: "play", action: () => listen(clip) },
       { label: "Open original", icon: "open-external", action: () => ctx.files!.open(clip) },
       ...(clip.link ? linkEntries(clip) : []),
-      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(`clip:${clip.id}`) },
+      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(clip.id) },
       { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteClip(clip.id).catch(fail) },
     ];
     ctx.openContextMenu(e, entries);
@@ -164,61 +143,32 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     e.preventDefault();
     ctx.openContextMenu(e, [
       { label: "Open", icon: "open-external", action: () => openTimeline(id) },
-      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(`timeline:${id}`) },
+      { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenamingTimeline(id) },
       { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteTimeline(id).catch(fail) },
     ]);
   }
 
   const [dropping, setDropping] = createSignal(false);
 
-  const rename = (value: string, commit: (name: string) => Promise<void>) => {
+  const renamed = (name: string | null, save: (name: string) => Promise<unknown>) => {
     setRenaming(null);
-    if (value.trim()) void commit(value.trim()).catch(fail);
+    if (name) void save(name).catch(fail);
   };
-  const RenameInput = (p: { value: string; commit: (name: string) => Promise<void> }) =>
-    <input class="code-rename" value={p.value} aria-label="Name" ref={(el) => requestAnimationFrame(() => el.select())}
-      onKeyDown={(e) => { if (e.key === "Enter") rename(e.currentTarget.value, p.commit); if (e.key === "Escape") setRenaming(null); }}
-      onBlur={(e) => rename(e.currentTarget.value, p.commit)} onClick={(e) => e.stopPropagation()} />;
 
   // The open timelines' tabs: under the editor's toolbar, or alone with none open.
-  const activeTimeline = () => (active() !== null ? byId().get(active()!) : undefined);
-  const tabsRow = () => (
-    <div class="code-tabs-row">
-      <PaneButton panes={panes} pane="explorer" icon="folder" label="Library" />
-      <div class="code-tabs mw-scroll-fade">
-        <For each={open()}>{(id) => <Show when={byId().get(id)}>{(t) =>
-          <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
-            onContextMenu={(e) => timelineMenu(e, id)}>
-            <Icon name="columns" size={14} /><span class="sound-tab-name" title={t().name}>{t().name}</span>
-            <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
-          </button>}</Show>}</For>
-      </div>
-    </div>
-  );
+  const tabsRow = () => <TimelineTabs timelines={timelines} onMenu={timelineMenu}><PaneButton panes={panes} pane="explorer" icon="folder" label="Library" /></TimelineTabs>;
 
   return (
-    <div class="code-view sound-view">
-      <aside class="code-explorer sound-explorer" classList={{ ...panes.classes("explorer", "left"), dropping: dropping() }}
+    <div class="code-view media-library-view">
+      <aside class="code-explorer media-explorer" classList={{ ...panes.classes("explorer", "left"), dropping: dropping() }}
         onDragOver={(e) => { if (["Files", sourceDrag].some((type) => e.dataTransfer?.types.includes(type))) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
         onDrop={(e) => { e.preventDefault(); setDropping(false); if (canEdit()) void addDropped(e.dataTransfer).catch(fail); }}>
+        <TimelineList timelines={sound.state.timelines} active={timelines.active()} canEdit={canEdit()} renaming={renamingTimeline()} onRename={setRenamingTimeline}
+          onOpen={openTimeline} onNew={() => void newTimeline().catch(fail)} onMenu={timelineMenu}
+          onRenamed={(id, name) => void sound.setTimeline(id, { name }, "Rename timeline").catch(fail)} />
         <div class="code-explorer-head">
-          <span>Timelines</span>
-          <button class="icon-button" title="New timeline" aria-label="New timeline" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" /></button>
-        </div>
-        <div class="code-tree sound-timelines" role="tree" aria-label="Timelines">
-          <For each={sound.state.timelines} fallback={<p class="code-hint">No timelines yet.</p>}>{(t) =>
-            <div class="code-tree-item" classList={{ selected: active() === t.id }} style={{ "--depth": 0 }} role="treeitem"
-              onClick={() => openTimeline(t.id)} onContextMenu={(e) => timelineMenu(e, t.id)} onDblClick={() => canEdit() && setRenaming(`timeline:${t.id}`)}>
-              <Icon name="columns" size={15} />
-              <Show when={renaming() === `timeline:${t.id}`} fallback={<span class="code-tree-name">{t.name}</span>}>
-                <RenameInput value={t.name} commit={async (name) => void await sound.setTimeline(t.id, { name }, "Rename timeline")} />
-              </Show>
-            </div>
-          }</For>
-        </div>
-        <div class="code-explorer-head">
-          <span>Sounds <small class="sound-count">{sound.state.clips.length}</small></span>
+          <span>Sounds <small class="media-count">{sound.state.clips.length}</small></span>
           <button class="icon-button" classList={{ "sound-recording": !!recording() }} title={recording() ? "Stop recording" : "Record from the microphone"}
             aria-label={recording() ? "Stop recording" : "Record"} disabled={!canEdit()} onClick={() => void record().catch(fail)}>
             <Icon name={recording() ? "stop" : "mic"} />
@@ -230,23 +180,23 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         }</Show>
         <input ref={picker} type="file" multiple hidden accept="audio/*"
           onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importFiles(list).catch(fail); }} />
-        <div class="sound-filter">
+        <div class="media-filter">
           <SearchField placeholder="Filter sounds" label="Filter sounds" value={filter()} onInput={setFilter} />
         </div>
-        <div class="code-tree mw-scroll-fade sound-clips" role="tree" aria-label="Sounds">
+        <div class="code-tree mw-scroll-fade media-clips" role="tree" aria-label="Sounds">
           <For each={clips()} fallback={<p class="code-hint">{sound.state.clips.length ? "No matching sounds." : "Import, record or find sounds on Freesound. Drop files here."}</p>}>{(clip) =>
-            <div class="code-tree-item sound-clip" classList={{ selected: selectedClip() === clip.id }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()}
+            <div class="code-tree-item media-clip" classList={{ selected: selectedClip() === clip.id }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()}
               title={clip.credit ? `${clip.name}\n${clip.credit}` : clip.name}
               onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, String(clip.id)); e.dataTransfer!.effectAllowed = "copy"; }}
               onClick={() => setSelectedClip(clip.id)} onDblClick={() => listen(clip)} onContextMenu={(e) => clipMenu(e, clip)}>
-              <button class="icon-button sound-listen" aria-label={isPlaying(clip) ? "Stop" : "Listen"} title={isPlaying(clip) ? "Stop" : "Listen"}
+              <button class="icon-button media-listen" aria-label={isPlaying(clip) ? "Stop" : "Listen"} title={isPlaying(clip) ? "Stop" : "Listen"}
                 onClick={(e) => { e.stopPropagation(); listen(clip); }}>
                 <Icon name={isPlaying(clip) ? "stop" : "play"} size={14} />
               </button>
-              <Show when={renaming() === `clip:${clip.id}`} fallback={
-                <span class="code-tree-name sound-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}{linkText(clip)}</small></span>
+              <Show when={renaming() === clip.id} fallback={
+                <span class="code-tree-name media-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}{linkText(clip)}</small></span>
               }>
-                <RenameInput value={clip.name} commit={async (name) => void await sound.renameClip(clip.id, name)} />
+                <RenameInput value={clip.name} onDone={(name) => renamed(name, (n) => sound.renameClip(clip.id, n))} />
               </Show>
             </div>
           }</For>
@@ -265,7 +215,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
       </aside>
       <main class="code-main">
         {/* A timeline's own toolbar has these; without one they keep the same place and look. */}
-        <Show when={!activeTimeline()}>
+        <Show when={!timelines.current()}>
           <div class="media-options">
             <div class="view-tools view-history mw-box">
               <HistoryControls history={ctx.history} onError={fail} />
@@ -278,8 +228,8 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
         </Show>
         <Notice message={error()} onDismiss={() => setError("")} />
         <Notice tone="info" message={error() ? "" : notice()} onDismiss={() => setNotice("")} />
-        <Show when={activeTimeline()} keyed fallback={
-          <div class="code-empty sound-empty">
+        <Show when={timelines.current()} keyed fallback={
+          <div class="code-empty media-empty">
             <Icon name="volume" size={40} />
             <p>{sound.state.timelines.length ? "Open a timeline to arrange sounds." : "Make a timeline, then drag sounds onto its tracks."}</p>
             <button class="mw-button primary mw-box" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" />New timeline</button>

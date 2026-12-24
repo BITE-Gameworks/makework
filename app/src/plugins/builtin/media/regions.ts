@@ -14,7 +14,7 @@ export interface TimelineEdit<R extends Region = Region> {
   added?: Omit<R, "id">[];
 }
 
-export type DragMode = "move" | "trim-start" | "trim-end" | "fade-in" | "fade-out" | "gain";
+export type DragMode = "move" | "trim-start" | "trim-end" | "fade-in" | "fade-out" | "gain" | "slip" | "roll";
 export interface Drag { mode: DragMode; ids: number[]; dt: number; tracks: number; copy: boolean; value: number }
 
 export const regionEnd = (r: Pick<Region, "start" | "length">) => r.start + r.length;
@@ -58,6 +58,33 @@ export function cutTime<R extends Region>(regions: R[], from: number, to: number
   return { changes: changes as TimelineEdit<R>["changes"], removed, added };
 }
 
+// Removes regions and moves what is after them on their tracks earlier, so no gap is left.
+export function closeGaps<R extends Region>(regions: R[], ids: number[]): TimelineEdit<R> {
+  const gone = regions.filter((r) => ids.includes(r.id));
+  const changes = regions.filter((r) => !ids.includes(r.id)).flatMap((r) => {
+    const before = gone.filter((g) => g.trackId === r.trackId && g.start < r.start).reduce((sum, g) => sum + g.length, 0);
+    return before ? [{ id: r.id, values: { start: Math.max(0, r.start - before) } as Partial<R> }] : [];
+  });
+  return { removed: ids, changes };
+}
+
+// Opens `length` seconds at `at` for something new: what is after moves later, and what is across it is cut in two.
+export function openGap<R extends Region>(regions: R[], at: number, length: number): TimelineEdit<R> {
+  const changes: { id: number; values: Partial<R> }[] = [];
+  const added: Omit<R, "id">[] = [];
+  for (const r of regions) {
+    if (r.start >= at - 0.005) changes.push({ id: r.id, values: { start: r.start + length } as Partial<R> });
+    else {
+      const { id, ...rest } = r;
+      const halves = splitRegion(rest as Omit<R, "id"> & Omit<Region, "id">, at);
+      if (!halves) continue;
+      changes.push({ id, values: halves[0] as Partial<R> });
+      added.push({ ...halves[1], start: halves[1].start + length });
+    }
+  }
+  return { changes, added };
+}
+
 // A region's level over time as points (timeline seconds, gain) joined by straight lines.
 export function levelPoints(r: Pick<Region, "start" | "length" | "gain" | "fadeIn" | "fadeOut">): [number, number][] {
   const fadeIn = Math.min(r.fadeIn, r.length);
@@ -78,19 +105,25 @@ export function levelAt(points: [number, number][], t: number) {
   return points.at(-1)![1];
 }
 
-// A region with a drag applied. `order` is the tracks from top to bottom, `source` the clip's length in seconds.
-export function dragRegion<R extends Region>(r: R, d: Drag, order: number[], source: number): R {
+// A region with a drag applied. `order` is the tracks from top to bottom, `source` the clip's length in seconds, null for
+// one that has no start or end (a still picture).
+export function dragRegion<R extends Region>(r: R, d: Drag, order: number[], source: number | null): R {
+  const longest = source ?? Infinity;
   switch (d.mode) {
     case "move": {
       const index = Math.max(0, Math.min(order.length - 1, order.indexOf(r.trackId) + d.tracks));
       return { ...r, start: Math.max(0, r.start + d.dt), trackId: order[index] ?? r.trackId };
     }
     case "trim-start": {
-      const dt = Math.max(-r.offset / r.rate, -r.start, Math.min(r.length - 0.01, d.dt));
+      const dt = Math.max(source === null ? -Infinity : -r.offset / r.rate, -r.start, Math.min(r.length - 0.01, d.dt));
       return { ...r, start: r.start + dt, offset: r.offset + dt * r.rate, length: r.length - dt };
     }
     case "trim-end":
-      return { ...r, length: Math.max(0.01, Math.min((source - r.offset) / r.rate, r.length + d.dt)) };
+      return { ...r, length: Math.max(0.01, Math.min((longest - r.offset) / r.rate, r.length + d.dt)) };
+    // Shows another part of the clip in the same place.
+    case "slip": return source === null ? r : { ...r, offset: Math.max(0, Math.min(Math.max(0, longest - r.length * r.rate), r.offset - d.dt * r.rate)) };
+    // Moves the cut between two regions: the first of `ids` ends there and the second starts there.
+    case "roll": return dragRegion(r, { ...d, mode: d.ids[0] === r.id ? "trim-end" : "trim-start" }, order, source);
     case "fade-in": return { ...r, fadeIn: Math.max(0, Math.min(r.length - r.fadeOut, r.fadeIn + d.dt)) };
     case "fade-out": return { ...r, fadeOut: Math.max(0, Math.min(r.length - r.fadeIn, r.fadeOut - d.dt)) };
     case "gain": return { ...r, gain: Math.max(0, Math.min(4, r.gain * 10 ** (d.value / 20))) };

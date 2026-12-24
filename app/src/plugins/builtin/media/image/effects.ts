@@ -1,3 +1,4 @@
+import { gradeEffects } from "./gradeEffects";
 import { anisotropicKuwahara } from "./kuwahara";
 import type { ImageEffect, EffectValues } from "../../../types";
 import { choice, clamp, number, random, seamless } from "./effectTools";
@@ -268,7 +269,7 @@ function smooth(kuwahara: boolean): ImageEffect {
 }
 
 export const effects: ImageEffect[] = [
-  ...pixelEffects, ...textureEffects, ...lightingEffects, ...artisticEffects, ...distortionEffects,
+  ...gradeEffects, ...pixelEffects, ...textureEffects, ...lightingEffects, ...artisticEffects, ...distortionEffects,
   noise("Voronoi noise", true), noise("Simplex noise", false), smooth(false),
   blur("Gaussian blur", true), blur("Box blur", false),
   surface("Emboss", "emboss"), surface("Relief", "relief"), bevel,

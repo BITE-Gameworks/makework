@@ -1,7 +1,7 @@
 // A timeline's view state and editing, whatever its clips hold: zoom, snapping, the cursor and range, selection,
 // dragging, splitting and closing gaps. `TimelineTracks` draws it and `createPlayback` plays it.
 import { createEffect, createMemo, createSignal } from "solid-js";
-import { cutTime, dragRegion, formatTime, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
+import { closeGaps, cutTime, dragRegion, formatTime, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
 
 const minZoom = 4;
 const maxZoom = 2000;
@@ -10,8 +10,9 @@ export const grids = [
   { value: 0, label: "No snap" }, { value: 4, label: "Bar" }, { value: 1, label: "Beat" },
   { value: 0.5, label: "1/8" }, { value: 0.25, label: "1/16" }, { value: -1, label: "Seconds" },
 ];
+export type Grid = (typeof grids)[number];
 const dragLabels: Record<DragMode, string> = {
-  move: "Move", "trim-start": "Trim", "trim-end": "Trim", "fade-in": "Fade in", "fade-out": "Fade out", gain: "Region volume",
+  move: "Move", "trim-start": "Trim", "trim-end": "Trim", "fade-in": "Fade in", "fade-out": "Fade out", gain: "Region volume", slip: "Slip", roll: "Move the cut",
 };
 
 export interface TimeRange { from: number; to: number }
@@ -23,8 +24,12 @@ export interface TimelineOptions<R extends Region> {
   tracks(): { id: number }[];
   regions(): R[];
   bpm(): number;
-  // How long a region's clip is in seconds, Infinity while unknown.
-  clipLength(r: R): number;
+  // How long a region's clip is in seconds: Infinity while unknown, null for a still one that has no end.
+  clipLength(r: R): number | null;
+  // Seconds a frame takes, where everything starts and ends on frames.
+  frame?(): number;
+  // What the grid starts as.
+  grid?: number;
   canEdit(): boolean;
   // Saves an action as one undo step and returns the added regions' ids.
   edit(label: string, icon: string, change: TimelineEdit<R>): Promise<number[]>;
@@ -41,8 +46,8 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
   const [zoom, setZoom] = createSignal(saved.zoom ?? 60);
   const [trackHeight, setTrackHeight] = createSignal(saved.height ?? 96);
   const [waveZoom, setWaveZoom] = createSignal(saved.waveZoom ?? 1);
-  const [beatsMode, setBeatsMode] = createSignal(saved.beats ?? (saved.grid ?? 1) > 0);
-  const [grid, setGrid] = createSignal(saved.grid ?? 1);
+  const [beatsMode, setBeatsMode] = createSignal(saved.beats ?? (saved.grid ?? options.grid ?? 1) > 0);
+  const [grid, setGrid] = createSignal(saved.grid ?? options.grid ?? 1);
   createEffect(() => localStorage.setItem(options.viewKey, JSON.stringify({ zoom: zoom(), grid: grid(), beats: beatsMode(), height: trackHeight(), waveZoom: waveZoom() })));
   const [cursor, setCursor] = createSignal(0);
   const [range, setRange] = createSignal<TimeRange | null>(null);
@@ -80,9 +85,13 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
 
   // Snap targets: the grid, the cursor and other regions' edges, within 8 pixels.
   function snap(t: number, ignore: number[] = []) {
-    if (!grid()) return t;
+    if (!grid()) return onFrame(t);
     const edges = regions().filter((r) => !ignore.includes(r.id)).flatMap((r) => [r.start, regionEnd(r)]);
-    return snapTime(t, step(), [cursor(), ...edges], 8 / zoom());
+    return onFrame(snapTime(t, step(), [cursor(), ...edges], 8 / zoom()));
+  }
+  function onFrame(t: number) {
+    const frame = options.frame?.();
+    return frame ? Math.round(t / frame) * frame : t;
   }
 
   // Ruler marks at a spacing that suits the zoom.
@@ -121,8 +130,8 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     options.onSeek(time);
   }
 
-  async function split(at = cursor()) {
-    const candidates = selected().length ? selectedRegions() : regions().filter((r) => r.trackId === activeTrack());
+  async function split(at = cursor(), everywhere = false) {
+    const candidates = everywhere ? regions() : selected().length ? selectedRegions() : regions().filter((r) => r.trackId === activeTrack());
     const parts = candidates.map((r) => ({ id: r.id, halves: splitRegion<Omit<R, "id"> & Omit<Region, "id">>(withoutId(r), at) }));
     const cut = parts.filter((p) => p.halves);
     if (!cut.length) return onNotice("Put the cursor inside a selected region to split it.");
@@ -142,6 +151,24 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     setSelected([]);
     await edit("Delete regions", "delete", { removed: ids });
   }
+  async function removeAndClose() {
+    const ids = selected();
+    if (!ids.length) return;
+    setSelected([]);
+    await edit("Delete and close the gap", "remove", closeGaps(regions().map((r) => ({ ...r })), ids));
+  }
+  // Ends or starts regions at the cursor.
+  async function trimToCursor(side: "trim-start" | "trim-end") {
+    const at = cursor();
+    const list = (selected().length ? selectedRegions() : regions().filter((r) => r.trackId === activeTrack())).filter((r) => at > r.start && at < regionEnd(r));
+    if (!list.length) return onNotice("Put the cursor inside a selected region to trim it.");
+    await edit("Trim", "rename", { changes: list.map((r) => {
+      const dt = at - (side === "trim-start" ? r.start : regionEnd(r));
+      return { id: r.id, values: dragRegion({ ...r }, { mode: side, ids: [r.id], dt, tracks: 0, copy: false, value: 0 }, trackOrder(), options.clipLength(r)) };
+    }) });
+  }
+  // One frame, or a step of the grid where there are none.
+  const stepBy = (direction: number) => seek(Math.max(0, onFrame(cursor() + direction * (options.frame?.() ?? (grid() ? step() : 0.1)))));
   // Cuts the time range out of every track and closes the gap.
   async function rippleDelete() {
     const r = range();
@@ -163,7 +190,8 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     await edit(label, "rename", { changes: list.map((r) => ({ id: r.id, values: { start: Math.max(0, r.start + by) } as Partial<R> })) });
   }
 
-  // Pointer work on a region: edges trim, top corners fade, the rest moves (Alt copies).
+  // Pointer work on a region: edges trim (Ctrl moves the cut to the next region too, Alt closes or opens the gap), top
+  // corners fade, the rest moves (Alt copies, Ctrl slips the clip inside).
   function regionDown(e: PointerEvent, regionId: number) {
     const r = regions().find((g) => g.id === regionId);
     if (e.button !== 0 || !r) return;
@@ -171,24 +199,36 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     e.preventDefault();
     focus();
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const mode = canEdit() ? dragModeAt(e, r, box) : "move";
-    const ids = selected().includes(r.id) && mode === "move" ? selected() : [r.id];
-    if (!e.shiftKey || mode !== "move") setSelected(ids);
+    const found = canEdit() ? dragModeAt(e, r, box) : "move";
+    const ripple = e.altKey && (found === "trim-start" || found === "trim-end");
+    const beside = e.ctrlKey && (found === "trim-start" || found === "trim-end") ? regions().find((g) => g.trackId === r.trackId && g.id !== r.id
+      && Math.abs(found === "trim-end" ? g.start - regionEnd(r) : regionEnd(g) - r.start) < 0.01) : undefined;
+    const mode: DragMode = beside ? "roll" : found;
+    const pair = beside && (found === "trim-end" ? [r, beside] : [beside, r]);
+    const ids = pair ? pair.map((g) => g.id) : selected().includes(r.id) && mode === "move" ? selected() : [r.id];
+    if (!e.shiftKey || mode !== "move") setSelected(pair ? [r.id] : ids);
     else setSelected(selected().includes(r.id) ? selected().filter((s) => s !== r.id) : [...selected(), r.id]);
     setActiveTrack(r.trackId);
     options.onPickRegion?.();
     if (!canEdit()) return;
     const x0 = e.clientX;
     const y0 = e.clientY;
-    const startEdge = mode === "trim-end" ? regionEnd(r) : mode === "fade-out" ? regionEnd(r) - r.fadeOut : mode === "fade-in" ? r.start + r.fadeIn : r.start;
+    const startEdge = found === "trim-end" ? regionEnd(r) : mode === "fade-out" ? regionEnd(r) - r.fadeOut : mode === "fade-in" ? r.start + r.fadeIn : r.start;
     let moved = false;
     const move = (m: PointerEvent) => {
       if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return;
       moved = true;
       const raw = (m.clientX - x0) / zoom();
       const target = mode === "fade-in" || mode === "fade-out" || m.shiftKey ? startEdge + raw : snap(startEdge + raw, ids);
+      let dt = target - startEdge;
+      if (pair) {
+        // As far as both can go, so they still meet.
+        const [first, second] = pair.map((g, i) => dragRegion(g, { mode: i ? "trim-start" : "trim-end", ids: [g.id], dt, tracks: 0, copy: false, value: 0 }, [], options.clipLength(g)));
+        const allowed = [regionEnd(first!) - regionEnd(pair[0]!), second!.start - pair[1]!.start];
+        dt = dt > 0 ? Math.min(...allowed) : Math.max(...allowed);
+      }
       setDrag({
-        mode, ids, dt: target - startEdge, copy: mode === "move" && m.altKey,
+        mode, ids, dt, copy: mode === "move" && m.altKey,
         tracks: mode === "move" ? Math.round((m.clientY - y0) / trackHeight()) : 0, value: (y0 - m.clientY) / 4,
       });
     };
@@ -199,7 +239,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
       window.removeEventListener("pointercancel", up);
       const d = drag();
       setDrag(null);
-      if (d && moved) void drop(d).catch(onError);
+      if (d && moved) void drop(d, ripple).catch(onError);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -214,13 +254,21 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     if (e.clientY - box.top < 12 && Math.min(nearIn, nearOut) < reach) return nearIn <= nearOut ? "fade-in" : "fade-out";
     if (px < edge) return "trim-start";
     if (px > box.width - edge) return "trim-end";
-    return e.ctrlKey && e.shiftKey ? "gain" : "move";
+    return e.ctrlKey ? (e.shiftKey ? "gain" : "slip") : "move";
   }
-  async function drop(d: Drag) {
+  async function drop(d: Drag, ripple = false) {
     const order = trackOrder();
     const after = regions().filter((g) => d.ids.includes(g.id)).map((g) => dragRegion({ ...g }, d, order, options.clipLength(g)));
     if (d.copy) setSelected(await edit("Copy", "add", { added: after.map(withoutId) }));
-    else await edit(dragLabels[d.mode], "rename", { changes: after.map((g) => ({ id: g.id, values: g })) });
+    else if (ripple) {
+      const [now] = after;
+      const was = regions().find((g) => g.id === now!.id)!;
+      const by = now!.length - was.length;
+      const later = regions().filter((g) => g.trackId === was.trackId && g.id !== was.id && g.start >= regionEnd(was) - 0.005);
+      await edit("Trim and close the gap", "rename", { changes: [
+        { id: was.id, values: { ...now!, start: was.start } }, ...later.map((g) => ({ id: g.id, values: { start: Math.max(0, g.start + by) } as Partial<R> })),
+      ] });
+    } else await edit(dragLabels[d.mode], "rename", { changes: after.map((g) => ({ id: g.id, values: g })) });
   }
 
   // Dragging on the ruler or empty lane space places the cursor and selects a time range.
@@ -255,7 +303,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     cursor, setCursor, range, setRange, loop, setLoop, selected, setSelected, activeTrack, setActiveTrack,
     end, length, x, ticks, snap, timeAt, focus, seek, zoomTo, fit,
     selectedRegions, shownRegion: (id: number) => shownById().get(id), regionIdsOn: (trackId: number) => laneIds().get(trackId) ?? noIds,
-    split, duplicate, remove, rippleDelete, insertGap, nudge, regionDown, timeDown,
+    split, duplicate, remove, removeAndClose, trimToCursor, stepBy, rippleDelete, insertGap, nudge, regionDown, timeDown,
     setEditor: (el: HTMLElement) => { editor = el; },
     setScroller: (el: HTMLElement) => { scroller = el; },
     setViewWidth,

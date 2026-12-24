@@ -9,6 +9,8 @@ export interface VideoExport {
   sound?: AudioBuffer | null;
   // Makes AAC (an .m4a) where the app itself can't, which MP4 players expect (ChannelContext.convert).
   aac?(sound: Blob, signal?: AbortSignal): Promise<Blob>;
+  // Where the file is written as it is made, for long ones. Without it the video is made in memory.
+  file?: FileSystemWritableFileStream;
   signal?: AbortSignal;
   onProgress?(share: number): void;
 }
@@ -17,11 +19,14 @@ const soundBitrate = 192_000;
 // Seconds between key frames.
 const keyEvery = 2;
 
-// Draws each of `count` frames with `draw(i)` and encodes it. `onProgress` hears the share done.
-export async function exportVideo(container: VideoContainer, canvas: HTMLCanvasElement, options: VideoExport, draw: (i: number) => void | Promise<void>): Promise<Blob> {
+// Draws each of `count` frames with `draw(i)` and encodes it. `onProgress` hears the share done. Gives the video, or null
+// when it went to a file.
+export function exportVideo(container: VideoContainer, canvas: HTMLCanvasElement, options: VideoExport & { file?: undefined }, draw: (i: number) => void | Promise<void>): Promise<Blob>;
+export function exportVideo(container: VideoContainer, canvas: HTMLCanvasElement, options: VideoExport, draw: (i: number) => void | Promise<void>): Promise<Blob | null>;
+export async function exportVideo(container: VideoContainer, canvas: HTMLCanvasElement, options: VideoExport, draw: (i: number) => void | Promise<void>): Promise<Blob | null> {
   const { fps, count, sound, signal } = options;
   if (typeof VideoEncoder === "undefined") throw new Error("This browser can't make videos: export an animated picture instead.");
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, Quality, getFirstEncodableVideoCodec } = await import("mediabunny");
+  const { BufferTarget, StreamTarget, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, Quality, getFirstEncodableVideoCodec } = await import("mediabunny");
   // H.264 needs even sides: the last row and column are doubled.
   const even = (v: number) => (container === "mp4" ? v + (v % 2) : v);
   const [width, height] = [even(canvas.width), even(canvas.height)];
@@ -30,8 +35,9 @@ export async function exportVideo(container: VideoContainer, canvas: HTMLCanvasE
   const codec = await getFirstEncodableVideoCodec(container === "mp4" ? ["avc"] : ["vp9", "vp8"], { width, height, quality });
   if (!codec) throw new Error(`This device can't make a ${width} by ${height} ${container === "mp4" ? "MP4" : "WebM"} video: pick a smaller size, or ${container === "mp4" ? "WebM" : "MP4"}.`);
 
-  const target = new BufferTarget();
-  const output = new Output({ format: container === "mp4" ? new Mp4OutputFormat({ fastStart: "in-memory" }) : new WebMOutputFormat(), target });
+  const memory = options.file ? null : new BufferTarget();
+  const target = memory ?? new StreamTarget(options.file as unknown as ConstructorParameters<typeof StreamTarget>[0], { chunked: true });
+  const output = new Output({ format: container === "mp4" ? new Mp4OutputFormat({ fastStart: memory ? "in-memory" : false }) : new WebMOutputFormat(), target });
   const pictures = new CanvasSource(sized, { codec, quality, keyFrameInterval: keyEvery, latencyMode: "quality" });
   try {
     output.addVideoTrack(pictures, { frameRate: fps });
@@ -58,7 +64,7 @@ export async function exportVideo(container: VideoContainer, canvas: HTMLCanvasE
     if (output.state !== "finalized") await output.cancel().catch(() => {});
     throw e;
   }
-  return new Blob([target.buffer!], { type: `video/${container}` });
+  return memory && new Blob([memory.buffer!], { type: `video/${container}` });
 }
 
 // The sound as a track: AAC in MP4 and Opus in WebM, or in MP4 too when nothing here makes AAC.

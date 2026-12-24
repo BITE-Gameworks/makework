@@ -41,6 +41,24 @@ export function sample<V extends number | string>(keys: readonly Key<V>[], t: nu
   return keys.at(-1)!.v;
 }
 
+// The area under keys from 0 to `t`: how far something has come whose speed they set.
+export function integrate(keys: readonly Key[], t: number): number {
+  if (!keys.length) return 0;
+  const upTo = (end: number) => {
+    let area = keys[0]!.v * Math.min(end, keys[0]!.t);
+    for (let i = 0; i < keys.length && keys[i]!.t < end; i++) {
+      const [a, b] = [keys[i]!, keys[i + 1]];
+      if (!b) return area + a.v * (end - a.t);
+      const span = b.t - a.t;
+      const u = Math.min(1, (end - a.t) / span);
+      const eased = a.ease === "step" ? 0 : a.ease === "smooth" ? u ** 3 - u ** 4 / 2 : u * u / 2;
+      area += span * (a.v * u + (b.v - a.v) * eased);
+    }
+    return area;
+  };
+  return upTo(t) - upTo(0);
+}
+
 export const keyAt = <V extends number | string>(keys: readonly Key<V>[], t: number) => keys.find((k) => near(k.t, t));
 
 const inOrder = <V extends number | string>(keys: Key<V>[]) => keys.sort((a, b) => a.t - b.t);

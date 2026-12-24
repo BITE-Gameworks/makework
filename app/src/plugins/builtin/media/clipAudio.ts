@@ -6,7 +6,10 @@ import { decode, peaksOf, type Peaks } from "./audioEngine";
 
 export interface AudioClip { id: number; url: string }
 
-export function createClipAudio(options: { files: NonNullable<ChannelContext["files"]>; clip(id: number): AudioClip | undefined; used(): number[] }) {
+export function createClipAudio(options: { files: NonNullable<ChannelContext["files"]>; clip(id: number): AudioClip | undefined; used(): number[];
+  // Reads a clip's sound out of its file, as a sound file unless given.
+  read?(clip: AudioClip): Promise<AudioBuffer>;
+}) {
   const { files } = options;
   const [buffers, setBuffers] = createStore<Record<number, AudioBuffer | "error">>({});
   const peaks = new Map<number, Peaks>();
@@ -28,14 +31,18 @@ export function createClipAudio(options: { files: NonNullable<ChannelContext["fi
 
   async function load(clip: AudioClip) {
     if (!files.src(clip.url)) await arrived(clip.url);
-    const blob = await files.blob(clip.url);
-    if (!blob) throw new Error("That sound hasn't synced to this device yet.");
-    const buffer = await decode(blob);
+    const buffer = await (options.read ?? readSound)(clip);
     peaks.set(clip.id, peaksOf(buffer));
     decoded.set(clip.id, clip.url);
     setBuffers(clip.id, buffer);
     setVersion((v) => v + 1);
     return buffer;
+  }
+
+  async function readSound(clip: AudioClip) {
+    const blob = await files.blob(clip.url);
+    if (!blob) throw new Error("That sound hasn't synced to this device yet.");
+    return decode(blob);
   }
 
   createEffect(() => {
