@@ -1,21 +1,27 @@
 import type { Row } from "../../../api/types";
 import { parseEffects, type Effect } from "../media/audioEffects";
 import type { MixRegion, MixTrack } from "../media/audioEngine";
+import type { FileLink } from "../media/sources";
 
 export const tables = {
   clips: "makework_sound_clips",
   timelines: "makework_sound_timelines",
   tracks: "makework_sound_tracks",
   regions: "makework_sound_regions",
+  sources: "makework_sound_sources",
 } as const;
 
 export interface Clip {
   id: number; name: string; url: string; credit: string; author: string; license: string; source: string;
   mime: string; size: number; duration: number;
+  // The file in another channel this sound is from.
+  link: FileLink | null;
 }
 export interface Timeline { id: number; name: string; bpm: number; gain: number; effects: Effect[] }
 export interface Track extends MixTrack { timelineId: number; name: string; position: number; color: string }
 export interface Region extends MixRegion { timelineId: number }
+
+export const isAudioFile = ({ name, mime }: { name: string; mime: string }) => mime.startsWith("audio/") || /\.(wav|mp3|ogg|oga|flac|m4a|aac|opus)$/i.test(name);
 
 export const clipDrag = "application/x-makework-sound-clip";
 export const isFreesoundPreview = (url: string) => /^https:\/\/([\w-]+\.)*freesound\.org\//i.test(url);
@@ -28,6 +34,7 @@ export const toClip = (r: Row): Clip => ({
   id: r.id, name: String(r.name ?? ""), url: String(r.url ?? ""), credit: String(r.credit ?? ""),
   author: String(r.author ?? ""), license: String(r.license ?? ""), source: String(r.source ?? ""), mime: String(r.mime ?? ""),
   size: num(r.size, 0), duration: num(r.duration, 0),
+  link: num(r.link_item, 0) ? { channelId: num(r.link_channel, 0), itemId: num(r.link_item, 0), locked: r.link_locked === true } : null,
 });
 export const toTimeline = (r: Row): Timeline => ({
   id: r.id, name: String(r.name ?? "Timeline"), bpm: num(r.bpm, 120), gain: num(r.gain, 1), effects: parseEffects(r.effects),
@@ -41,6 +48,9 @@ export const toRegion = (r: Row): Region => ({
   offset: num(r.offset, 0), length: num(r.length, 1), gain: num(r.gain, 1), fadeIn: num(r.fade_in, 0), fadeOut: num(r.fade_out, 0),
   rate: num(r.rate, 1), effects: parseEffects(r.effects),
 });
+
+export const clipColumns = ({ link, ...clip }: Clip) =>
+  ({ ...clip, link_channel: link?.channelId ?? null, link_item: link?.itemId ?? null, link_locked: link?.locked ?? false });
 
 // Region fields as their columns.
 export function regionColumns(r: Partial<Region>) {

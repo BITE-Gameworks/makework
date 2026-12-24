@@ -178,6 +178,12 @@ export default {
   `context.conversation(host?)`, a mount drawing that view with the channel's context and the API of `type`, kept
   under the channel's own id. A `SidePanelHost` takes the side panels it opens (search, threads) into the hosting view. Links into such a channel are also resolved and embedded by the conversation type's `links`.
 
+- `context.sources` (missing in older apps) reads files kept in other channels: `channels()`, `list(channelId)`,
+  `add(channelId, file)`, `watch(channelId, refresh)` and `open(channelId, itemId)`. Save the `url` of the version you
+  use beside the channel and file ids, so your rows still work after the file is changed or deleted. A channel type offers its
+  own files with `sources: { mytype: { linkKind, list, add } }`.
+- `context.convert` (missing in older apps) runs ffmpeg: `aac(sound)` makes an .m4a, and `video(url, onProgress)` gives the
+  URL of a copy that the app can decode.
 - **Connected channels:** a channel can be connected to another one and mention what is newest there, without either
   plugin knowing the other. A task board is connected to the version control channel its work happens in this way. The
   type that is connected to offers `mentions`:

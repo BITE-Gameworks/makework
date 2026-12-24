@@ -118,6 +118,10 @@ export function mentionSourceFor(type: string): MentionSource | undefined {
   return enabled().reverse().find((p) => p.mentions?.[type])?.mentions?.[type];
 }
 
+export function fileSourceFor(type: string) {
+  return enabled().reverse().find((p) => p.sources?.[type])?.sources?.[type];
+}
+
 export function exportProviderFor(type: string): ExportProvider | undefined {
   return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
 }

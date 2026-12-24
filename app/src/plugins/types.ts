@@ -176,6 +176,17 @@ export interface ChannelContext {
     // connectable itself, so packages check for it too.
     parts?(channelId: number): Promise<{ noun: string; plural: string; names: string[] } | null>;
   };
+  // Files in other channels that things here can be made from (FileSource). Older apps have none, so packages check
+  // for it. channels() is reactive.
+  sources?: {
+    channels(): SourceChannel[];
+    list(channelId: number): Promise<SourceItem[]>;
+    // Null when the user cancelled.
+    add(channelId: number, file: File): Promise<SourceItem | null>;
+    watch(channelId: number, refresh: () => void): () => void;
+    // Goes to the file in its channel.
+    open(channelId: number, itemId: number): void;
+  };
   // Offers the item to the workspace's channels that take it ("Send to..."): the user picks one.
   share(item: ShareItem): void;
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
@@ -445,6 +456,21 @@ export type MentionRead = (table: string, where?: Record<string, string | number
 // A channel that can be connected to (its type has a MentionSource).
 export interface ConnectableChannel { id: number; name: string; category: string; icon: string; noun: string }
 
+// A file or folder of a FileSource. `url` is its newest version, "" for a folder.
+export interface SourceItem { id: number; parentId: number | null; kind: "folder" | "file"; name: string; mime: string; size: number; url: string }
+
+// A channel type whose files other channels can use, such as the sounds of a timeline. They keep the url of the
+// version they used, so a file changed or deleted here never breaks them.
+export interface FileSource {
+  // Everything in the channel that isn't deleted.
+  list(context: LinkContext): Promise<SourceItem[]>;
+  // Adds a file and gives its id, null when the user cancelled.
+  add?(context: LinkContext, file: File): Promise<number | null>;
+  // The kind of a link to one of the files (LinkTarget).
+  linkKind: string;
+}
+export interface SourceChannel { id: number; name: string; category: string; icon: string; canAdd: boolean }
+
 export interface ExportInfo {
   id: number | string;
   name: string;
@@ -704,6 +730,7 @@ export interface ClientPlugin {
   exports?: Record<string, ExportProvider>;     // by channel type id
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
+  sources?: Record<string, FileSource>;          // by channel type id
   datasets?: Record<string, Record<string, DatasetProvider>>;
   homeCard?: Record<string, {
     label: string;

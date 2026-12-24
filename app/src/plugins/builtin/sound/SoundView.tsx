@@ -8,12 +8,14 @@ import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
-import type { ChannelContext, MenuEntry } from "../../types";
+import type { ChannelContext, MenuEntry, SourceItem } from "../../types";
 import TabClose from "../code/TabClose";
 import { createSound } from "./data";
 import { decode } from "../media/audioEngine";
 import { formatTime } from "../media/regions";
-import { clipDrag, formatSize, isFreesoundPreview, type Clip } from "./model";
+import { sourceDrag } from "../media/sources";
+import SourceTree, { draggedSource } from "../media/SourceTree";
+import { clipDrag, formatSize, isAudioFile, isFreesoundPreview, type Clip } from "./model";
 import TimelineEditor from "./Timeline";
 import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
@@ -58,13 +60,16 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   const [filter, setFilter] = createSignal("");
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [selectedClip, setSelectedClip] = createSignal<number | null>(null);
-  const [audition, setAudition] = createSignal<number | null>(null);
-  const clips = createMemo(() => sound.state.clips.filter((c) => c.name.toLowerCase().includes(filter().trim().toLowerCase())));
+  // What plays in the library: a sound here or a file in another channel.
+  const [audition, setAudition] = createSignal<{ key: string; name: string; url: string } | null>(null);
+  const isPlaying = (clip: Clip) => audition()?.key === `clip:${clip.id}`;
+  const listen = (clip: Clip) => setAudition(isPlaying(clip) ? null : { key: `clip:${clip.id}`, name: clip.name, url: clip.url });
+  const clips = createMemo(() => sound.clips().filter((c) => c.name.toLowerCase().includes(filter().trim().toLowerCase())));
   let picker!: HTMLInputElement;
   let player: HTMLAudioElement | undefined;
 
   async function importFiles(list: File[]) {
-    const audio = list.filter((file) => file.type.startsWith("audio/") || /\.(wav|mp3|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name));
+    const audio = list.filter((file) => isAudioFile({ name: file.name, mime: file.type }) || /\.webm$/i.test(file.name));
     for (const file of audio) {
       let duration = 0;
       try { duration = (await decode(file)).duration; } catch { /* stored anyway; decoding is tried again on use */ }
@@ -115,11 +120,29 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     setRecording({ stop: () => recorder.state !== "inactive" && recorder.stop(), started: Date.now() });
   }
 
+  const isGone = (clip: Clip) => !!clip.link && sound.sources.linkedItem(clip.link) === null;
+  const linkText = (clip: Clip) => (!clip.link ? "" : isGone(clip) ? " · source gone, last version kept"
+    : ` · ${sound.sources.nameOf(clip.link.channelId)}${clip.link.locked ? ", one version" : ""}`);
+  const linkEntries = (clip: Clip): MenuEntry[] => (isGone(clip) ? [] : [
+    { label: `Show in ${sound.sources.nameOf(clip.link!.channelId)}`, icon: "forward", action: () => ctx.sources!.open(clip.link!.channelId, clip.link!.itemId) },
+    { label: "Follow new versions", icon: clip.link!.locked ? "link" : "check", disabled: !canEdit(), action: () => void sound.lockClip(clip.id, !clip.link!.locked).catch(fail) },
+  ]);
+  const addSource = async (channelId: number, item: SourceItem) => {
+    await sound.linkClip(channelId, item);
+    setNotice(`Added ${item.name}`);
+  };
+  const addDropped = (data: DataTransfer | null) => {
+    const source = data && draggedSource(data);
+    const item = source && sound.sources.itemsOf(source.channelId)?.get(source.itemId);
+    return item ? addSource(source.channelId, item) : importFiles([...(data?.files ?? [])]);
+  };
+
   function clipMenu(e: MouseEvent, clip: Clip) {
     e.preventDefault();
     const entries: MenuEntry[] = [
-      { label: "Listen", icon: "play", action: () => setAudition(clip.id) },
+      { label: "Listen", icon: "play", action: () => listen(clip) },
       { label: "Open original", icon: "open-external", action: () => ctx.files!.open(clip) },
+      ...(clip.link ? linkEntries(clip) : []),
       { label: "Rename", icon: "rename", disabled: !canEdit(), action: () => setRenaming(`clip:${clip.id}`) },
       { label: "Delete", icon: "delete", disabled: !canEdit(), action: () => void sound.deleteClip(clip.id).catch(fail) },
     ];
@@ -134,7 +157,6 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     ]);
   }
 
-  const auditioned = () => sound.state.clips.find((c) => c.id === audition());
   const [dropping, setDropping] = createSignal(false);
 
   const rename = (value: string, commit: (name: string) => Promise<void>) => {
@@ -165,9 +187,9 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   return (
     <div class="code-view sound-view">
       <aside class="code-explorer sound-explorer" classList={{ ...panes.classes("explorer", "left"), dropping: dropping() }}
-        onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+        onDragOver={(e) => { if (["Files", sourceDrag].some((type) => e.dataTransfer?.types.includes(type))) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)}
-        onDrop={(e) => { e.preventDefault(); setDropping(false); if (canEdit()) void importFiles([...(e.dataTransfer?.files ?? [])]).catch(fail); }}>
+        onDrop={(e) => { e.preventDefault(); setDropping(false); if (canEdit()) void addDropped(e.dataTransfer).catch(fail); }}>
         <div class="code-explorer-head">
           <span>Timelines</span>
           <button class="icon-button" title="New timeline" aria-label="New timeline" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" /></button>
@@ -204,20 +226,26 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
             <div class="code-tree-item sound-clip" classList={{ selected: selectedClip() === clip.id }} style={{ "--depth": 0 }} role="treeitem" draggable={canEdit()}
               title={clip.credit ? `${clip.name}\n${clip.credit}` : clip.name}
               onDragStart={(e) => { e.dataTransfer!.setData(clipDrag, String(clip.id)); e.dataTransfer!.effectAllowed = "copy"; }}
-              onClick={() => setSelectedClip(clip.id)} onDblClick={() => setAudition(audition() === clip.id ? null : clip.id)} onContextMenu={(e) => clipMenu(e, clip)}>
-              <button class="icon-button sound-listen" aria-label={audition() === clip.id ? "Stop" : "Listen"} title={audition() === clip.id ? "Stop" : "Listen"}
-                onClick={(e) => { e.stopPropagation(); setAudition(audition() === clip.id ? null : clip.id); }}>
-                <Icon name={audition() === clip.id ? "stop" : "play"} size={14} />
+              onClick={() => setSelectedClip(clip.id)} onDblClick={() => listen(clip)} onContextMenu={(e) => clipMenu(e, clip)}>
+              <button class="icon-button sound-listen" aria-label={isPlaying(clip) ? "Stop" : "Listen"} title={isPlaying(clip) ? "Stop" : "Listen"}
+                onClick={(e) => { e.stopPropagation(); listen(clip); }}>
+                <Icon name={isPlaying(clip) ? "stop" : "play"} size={14} />
               </button>
               <Show when={renaming() === `clip:${clip.id}`} fallback={
-                <span class="code-tree-name sound-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}</small></span>
+                <span class="code-tree-name sound-clip-name">{clip.name}<small>{clip.duration ? formatTime(clip.duration, false) + " · " : ""}{formatSize(clip.size)}{clip.credit ? " · credited" : ""}{linkText(clip)}</small></span>
               }>
                 <RenameInput value={clip.name} commit={async (name) => void await sound.renameClip(clip.id, name)} />
               </Show>
             </div>
           }</For>
         </div>
-        <Show when={auditioned()} keyed>{(clip) =>
+        <SourceTree ctx={ctx} sources={sound.sources} canEdit={canEdit()} query={filter()} what="sounds" onError={fail}
+          onOpen={(channelId, item) => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url })}
+          menu={(channelId, item) => [
+            { label: "Listen", icon: "play", action: () => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url }) },
+            { label: "Add to sounds", icon: "add", disabled: !canEdit(), action: () => void addSource(channelId, item).catch(fail) },
+          ]} />
+        <Show when={audition()} keyed>{(clip) =>
           <Show when={ctx.files!.src(clip.url)} fallback={<p class="code-hint">Fetching {clip.name}…</p>}>{(src) =>
             <audio ref={player} class="sound-audition" controls autoplay src={src()} onEnded={() => setAudition(null)} />
           }</Show>

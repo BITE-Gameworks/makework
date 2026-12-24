@@ -11,6 +11,8 @@ import { createPlayback } from "../media/createPlayback";
 import { createTimeline } from "../media/createTimeline";
 import RegionBox from "../media/RegionBox";
 import { regionEnd } from "../media/regions";
+import { sourceDrag } from "../media/sources";
+import { draggedSource } from "../media/SourceTree";
 import TimelineBar from "../media/TimelineBar";
 import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
@@ -47,7 +49,7 @@ export default function TimelineEditor(props: TimelineProps) {
   const id = props.timeline.id;
   const tracks = createMemo(() => sound.tracksOf(id));
   const regions = createMemo(() => sound.regionsOf(id));
-  const clipById = createMemo(() => new Map(sound.state.clips.map((c) => [c.id, c])));
+  const clipById = createMemo(() => new Map(sound.clips().map((c) => [c.id, c])));
   const panes = createPanes<"panels">("sound");
   const [tab, setTab] = createSignal<PanelTab>("clip");
 
@@ -66,7 +68,7 @@ export default function TimelineEditor(props: TimelineProps) {
   const mix = createMemo<Mix<Region, Track, Timeline> & { key: string }>((previous) => {
     const buffers = audio.all();
     const parts = { timeline: { ...props.timeline }, tracks: tracks().map((t) => ({ ...t })), regions: regions().map((r) => ({ ...r })) };
-    const key = JSON.stringify([parts, [...buffers.keys()]]);
+    const key = JSON.stringify([parts, [...buffers.keys()], audio.version()]);
     return previous?.key === key ? previous : { ...parts, buffers, key };
   });
   const playback = createPlayback({ timeline, mix, loading: audio.loading, onNotice: props.onNotice });
@@ -91,10 +93,16 @@ export default function TimelineEditor(props: TimelineProps) {
       time += c.duration;
     }
   }
+  async function addSourceAt(file: { channelId: number; itemId: number }, trackId: number | null, time: number) {
+    const item = sound.sources.itemsOf(file.channelId)?.get(file.itemId);
+    if (item) await addClipAt(await sound.linkClip(file.channelId, item), trackId, time);
+  }
   function drop(data: DataTransfer, trackId: number | null, time: number) {
     const clip = data.getData(clipDrag);
+    const source = draggedSource(data);
     const files = [...data.files];
     if (clip) void addClipAt(Number(clip), trackId, time).catch(fail);
+    else if (source) void addSourceAt(source, trackId, time).catch(fail);
     else if (files.length) void addFilesAt(files, trackId, time).catch(fail);
   }
 
@@ -136,7 +144,7 @@ export default function TimelineEditor(props: TimelineProps) {
               onChange={(values, label) => run(sound.setTrack(track.id, values, label))} onPreview={(values) => sound.previewTrack(track.id, values)} />}
             tools={<button class="mw-button" title="Waveform magnification only. Audio gain stays unchanged." onClick={() => timeline.setWaveZoom(timeline.waveZoom() === 8 ? 1 : timeline.waveZoom() * 2)}>{timeline.waveZoom()}×</button>}
             onAddTrack={() => run(sound.addTrack(id).then(timeline.setActiveTrack))}
-            accepts={(types) => types.includes(clipDrag) || types.includes("Files")} onDrop={drop}
+            accepts={(types) => [clipDrag, sourceDrag, "Files"].some((type) => types.includes(type))} onDrop={drop}
             newTrackText="Drop a sound here for a new track" emptyText="Drop a sound here to start" />
         </div>
         <div class="design-side media-side" ref={panes.ref("panels")} classList={panes.classes("panels", "right")} style={{ width: panelWidth("sound.panels") ? `${panelWidth("sound.panels")}px` : undefined }}>

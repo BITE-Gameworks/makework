@@ -117,6 +117,9 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its
   settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). Values
   that change over time are keys (`media/keyframes`), shown on a lane by `KeyMarks`.
+- **Files from other channels:** a channel type offers its files with a `FileSource` (`ClientPlugin.sources`), views read
+  them through `ChannelContext.sources`, and `media/sources` (`createSources`, `followSources`) with `SourceTree` does the
+  connecting, listing, linking and following of new versions. No plugin names another one here.
 - **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
   MP4 or WebM), both on Mediabunny. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
 - **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.

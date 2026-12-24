@@ -1113,3 +1113,12 @@ every system and MP4 players expect, and a readable copy of formats the app can'
 hosted browser build) MP4 files carry Opus.
 Rejected: our own MP4 and WebM writers (no sound, no reading), mp4box (MP4 only), and ffmpeg for everything (slow to reach
 single frames, and its wasm build encodes pictures far slower than the app's codecs).
+
+## 0102 Things made from another channel's file keep the version they used and follow new ones
+
+A sound linked to a file in a Files channel stores the channel and file ids and the content of the version it used. An
+open view shows the newest version and a member who may edit saves it, outside the undo history. A thing locked to a version stays
+on it. When the file is gone the stored version stays, since the row still points at its content. New sounds are kept in
+the first connected channel that takes files.
+Rejected: only pointing at the file (deleting it would break every timeline), and copying it in (changes would have to
+be carried over by hand).

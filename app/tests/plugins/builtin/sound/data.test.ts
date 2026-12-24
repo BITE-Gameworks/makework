@@ -105,7 +105,7 @@ describe("sound", () => {
   it("undoes and redoes with the same rows, one step per action", async () => {
     const api = await soundApi();
     const history = historyFor("sound-test");
-    const ctx = { api, channel: { id: 1 }, history } as unknown as ChannelContext;
+    const ctx = { api, channel: { id: 1 }, history, active: () => true, can: () => true } as unknown as ChannelContext;
     const sound = createRoot(() => createSound(ctx));
     const timeline = await sound.addTimeline("Timeline");
     const [track] = sound.tracksOf(timeline);
@@ -127,7 +127,7 @@ describe("sound", () => {
   it("saves a previewed value with the value from before the preview for undo", async () => {
     const api = await soundApi();
     const history = historyFor("sound-preview-test");
-    const sound = createRoot(() => createSound({ api, channel: { id: 1 }, history } as unknown as ChannelContext));
+    const sound = createRoot(() => createSound({ api, channel: { id: 1 }, history, active: () => true, can: () => true } as unknown as ChannelContext));
     const timeline = await sound.addTimeline("Timeline");
     sound.previewTimeline(timeline, { gain: 0.5 });
     sound.previewTimeline(timeline, { gain: 0.25 });
