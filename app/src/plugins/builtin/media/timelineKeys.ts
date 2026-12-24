@@ -1,4 +1,5 @@
 // The shortcuts every timeline has; a channel makes its own keymap from them, so people can rebind each.
+import { historyKeys, type History } from "../../../core/history";
 import type { KeyAction, Keymap } from "../../../core/keymap";
 import type { Playback } from "./createPlayback";
 import type { TimelineView } from "./createTimeline";
@@ -39,7 +40,7 @@ export const timelineHints: [string, string][] = [
 ];
 
 // Runs the shortcut a key press on a timeline stands for.
-export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineView, playback: Playback) {
+export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineView, playback: Playback, history: History) {
   if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
   const edit = (work: () => Promise<unknown>) => () => { if (t.canEdit()) void work().catch(t.onError); };
   const actions: Record<string, () => void> = {
@@ -65,7 +66,7 @@ export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineVie
     "nudge-right": edit(() => t.nudge(1)),
   };
   const action = keymap.find(e);
-  if (!action || !actions[action]) return;
+  if (!action || !actions[action]) return historyKeys(history, t.onError)(e);
   e.preventDefault();
   t.focus();
   actions[action]();

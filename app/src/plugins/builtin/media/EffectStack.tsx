@@ -1,7 +1,8 @@
 import { Show, createEffect, createSignal, on } from "solid-js";
 import StackList from "../../../ui/StackList";
+import type { EffectValues } from "../../types";
 import type { EffectKind, EffectSetting } from "./effectSettings";
-import EffectFields, { type InputParameter } from "./EffectFields";
+import EffectFields, { type InputParameter, type KeyedSettings } from "./EffectFields";
 
 // Effects run from top to bottom, listed like layers, with the picked one's settings below. A new one is picked.
 export default function EffectStack<E extends EffectSetting>(props: {
@@ -10,6 +11,9 @@ export default function EffectStack<E extends EffectSetting>(props: {
   note?(effect: E): string;
   onChange(effects: E[], label: string): void; onPreview(effects: E[]): void; onCancel(): void;
   inputs?(parameter: InputParameter): { value: number; label: string }[];
+  // For effects whose settings can change over time, and what those settings are now.
+  keyed?(index: number): KeyedSettings;
+  valuesOf?(effect: E): EffectValues;
 }) {
   const [picked, setPicked] = createSignal(0);
   createEffect(on(() => props.effects.length, (now, before) => { if (before !== undefined && now > before) setPicked(now - 1); }));
@@ -37,7 +41,7 @@ export default function EffectStack<E extends EffectSetting>(props: {
         onSelect={setPicked} onToggle={(i) => props.onChange(changed(i, { on: !props.effects[i]!.on } as Partial<E>), labelOf(props.effects[i]!))}
         onRemove={remove} onMove={move} />
       <Show when={kind()}>{(k) =>
-        <EffectFields kind={k()} values={props.effects[index()]!.values} disabled={props.disabled} inputs={props.inputs}
+        <EffectFields kind={k()} values={props.valuesOf?.(props.effects[index()]!) ?? props.effects[index()]!.values} disabled={props.disabled} inputs={props.inputs} keyed={props.keyed?.(index())}
           onChange={(values, label) => props.onChange(changed(index(), { values } as Partial<E>), label)}
           onPreview={(values) => props.onPreview(changed(index(), { values } as Partial<E>))} onCancel={props.onCancel} />
       }</Show>

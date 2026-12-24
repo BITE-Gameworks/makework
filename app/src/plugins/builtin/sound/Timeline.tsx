@@ -125,7 +125,7 @@ export default function TimelineEditor(props: TimelineProps) {
     }}</Show>;
 
   return (
-    <div ref={timeline.setEditor} class="media-editor" tabIndex={-1} onKeyDown={(e) => timelineKeyDown(e, soundKeymap, timeline, playback)}>
+    <div ref={timeline.setEditor} class="media-editor" tabIndex={-1} onKeyDown={(e) => timelineKeyDown(e, soundKeymap, timeline, playback, ctx.history)}>
       <TimelineBar ctx={ctx} timeline={timeline} playback={playback} bpm={props.timeline.bpm} gapLabel="Insert silence"
         onTempo={(bpm) => run(sound.setTimeline(id, { bpm }, "Change tempo"))}
         tools={<button class="icon-button" title="Download the mix (WAV). More formats, stems and the timeline file are in Mix > Export." aria-label="Download mix"

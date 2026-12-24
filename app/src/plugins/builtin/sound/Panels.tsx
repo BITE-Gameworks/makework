@@ -10,21 +10,16 @@ import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
 import type { Sound } from "./data";
 import { exportRates, render, type Mix } from "../media/audioEngine";
-import AudioEffectStack from "../media/AudioEffectStack";
+import { MasterPanel, RegionSound, TrackPanel } from "../media/MixPanels";
 import { formatTime, regionEnd } from "../media/regions";
-import Slider from "../media/Slider";
 import { encodeWav, type WavFormat } from "../media/wav";
 import { isFreesoundPreview, nonCommercial, type Clip, type Region, type Timeline, type Track } from "./model";
-import { trackColors } from "../media/colors";
 import type { Search } from "./SoundView";
 
 export type PanelTab = "clip" | "track" | "mix" | "find";
 const tabs: { id: PanelTab; label: string }[] = [
   { id: "clip", label: "Clip" }, { id: "track", label: "Track" }, { id: "mix", label: "Mix" }, { id: "find", label: "Find" },
 ];
-
-const db = (gain: number) => 20 * Math.log10(Math.max(0.0001, gain));
-const fromDb = (value: number) => (value <= -60 ? 0 : 10 ** (value / 20));
 
 export default function SoundPanels(props: {
   tab: PanelTab;
@@ -56,7 +51,7 @@ export default function SoundPanels(props: {
         }</For>
       </nav>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "clip"}><ClipPanel {...props} /></div>
-      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "track"}><TrackPanel {...props} /></div>
+      <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "track"}><SoundTrackPanel {...props} /></div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "mix"}><MixPanel {...props} /></div>
       <div class="media-panel-tab mw-scroll-fade" hidden={props.tab !== "find"}><FindPanel {...props} /></div>
     </div>
@@ -66,14 +61,10 @@ export default function SoundPanels(props: {
 type Props = Parameters<typeof SoundPanels>[0];
 
 function ClipPanel(props: Props) {
-  const cancel = () => void props.sound.endPreview();
   const one = () => (props.regions.length === 1 ? props.regions[0]! : null);
   const set = (values: Partial<Region>, label: string) =>
     void props.sound.setRegions(props.regions.map((r) => ({ id: r.id, values })), label).catch(props.onError);
   const show = (values: Partial<Region>) => props.sound.previewRegions(props.regions.map((r) => ({ id: r.id, values })));
-  // Speed keeps each region's source part, so its length changes with it.
-  const speed = (rate: number) => props.regions.map((r) => ({ id: r.id, values: { rate, length: r.length * r.rate / rate } }));
-  let speedFrom: { id: number; rate: number; length: number }[] = [];
   const disabled = () => !props.canEdit;
   async function bounce() {
     const r = one()!;
@@ -112,37 +103,7 @@ function ClipPanel(props: Props) {
           </div>
         </Section>
       }</Show>
-      <Section title="Shape">
-        <Slider label="Volume" value={db(props.regions[0]!.gain)} min={-60} max={12} step={0.5} suffix=" dB" decimals={1} disabled={disabled()}
-          onPreview={(v) => show({ gain: fromDb(v) })} onCancel={cancel} onCommit={(v) => set({ gain: fromDb(v) }, "Region volume")} />
-        <Slider label="Fade in" value={props.regions[0]!.fadeIn} min={0} max={Math.max(0.1, Math.min(...props.regions.map((r) => r.length)))} step={0.01} suffix=" s" disabled={disabled()}
-          onPreview={(fadeIn) => show({ fadeIn })} onCancel={cancel} onCommit={(fadeIn) => set({ fadeIn }, "Fade in")} />
-        <Slider label="Fade out" value={props.regions[0]!.fadeOut} min={0} max={Math.max(0.1, Math.min(...props.regions.map((r) => r.length)))} step={0.01} suffix=" s" disabled={disabled()}
-          onPreview={(fadeOut) => show({ fadeOut })} onCancel={cancel} onCommit={(fadeOut) => set({ fadeOut }, "Fade out")} />
-        <Slider label="Speed" title="Playback speed; pitch follows" value={props.regions[0]!.rate} min={0.25} max={4} step={0.01} curved suffix="x" disabled={disabled()}
-          onPreview={(rate) => {
-            if (!speedFrom.length) speedFrom = props.regions.map((r) => ({ id: r.id, rate: r.rate, length: r.length }));
-            props.sound.previewRegions(speedFrom.map((r) => ({ id: r.id, values: { rate, length: r.length * r.rate / rate } })));
-          }}
-          onCancel={() => { speedFrom = []; cancel(); }}
-          onCommit={(rate) => {
-            const changes = speedFrom.length ? speedFrom.map((r) => ({ id: r.id, values: { rate, length: r.length * r.rate / rate } })) : speed(rate);
-            speedFrom = [];
-            void props.sound.setRegions(changes, "Speed").catch(props.onError);
-          }} />
-        <div class="media-buttons">
-          <For each={[-12, -5, -1, 1, 7, 12]}>{(semi) =>
-            <button class="mw-button mw-box" disabled={disabled()} title={`Shift pitch ${semi > 0 ? "up" : "down"} ${Math.abs(semi)} semitones (changes speed)`}
-              onClick={() => void props.sound.setRegions(props.regions.map((r) => { const rate = Math.min(4, Math.max(0.25, r.rate * 2 ** (semi / 12))); return { id: r.id, values: { rate, length: r.length * r.rate / rate } }; }), "Pitch").catch(props.onError)}>
-              {semi > 0 ? "+" : ""}{semi}
-            </button>
-          }</For>
-        </div>
-      </Section>
-      <Section title="Effects">
-        <AudioEffectStack effects={props.regions[0]!.effects} disabled={disabled()} onChange={(effects, label) => set({ effects }, label)}
-          onPreview={(effects) => show({ effects })} onCancel={cancel} />
-      </Section>
+      <RegionSound store={props.sound} regions={props.regions} canEdit={props.canEdit} pitch onError={props.onError} />
       <Show when={one()}>
         <button class="mw-button mw-box media-wide" disabled={disabled()} title="Render this region with its effects as a new sound in the library"
           onClick={() => void bounce().catch(props.onError)}><Icon name="download" size={14} />Save as new sound</button>
@@ -151,71 +112,22 @@ function ClipPanel(props: Props) {
   );
 }
 
-function TrackPanel(props: Props) {
+function SoundTrackPanel(props: Props) {
+  const download = async (t: Track) => {
+    const end = Math.max(0.1, ...props.mix().regions.filter((r) => r.trackId === t.id).map(regionEnd));
+    saveBlob(encodeWav(await render(props.mix(), 0, end, { only: t.id })), `${props.timeline.name} - ${t.name}.wav`.replace(/[\\/:*?"<>|]+/g, "-"));
+  };
   return (
-    <Show when={props.track} keyed fallback={<p class="media-hint">Select a track by clicking its header or lane.</p>}>{(t) => {
-      const set = (values: Partial<Track>, label: string) => void props.sound.setTrack(t.id, values, label).catch(props.onError);
-      const show = (values: Partial<Track>) => props.sound.previewTrack(t.id, values);
-      const cancel = () => void props.sound.endPreview();
-      const tracks = () => props.mix().tracks;
-      const index = () => tracks().findIndex((x) => x.id === t.id);
-      const swap = (by: number) => {
-        const other = tracks()[index() + by];
-        if (!other) return;
-        void props.sound.setTracks([{ id: t.id, values: { position: other.position } }, { id: other.id, values: { position: t.position } }], "Move track").catch(props.onError);
-      };
-      return <>
-        <Section title="Track">
-          <input class="mw-input mw-box media-wide" value={t.name} aria-label="Track name" disabled={!props.canEdit}
-            onChange={(e) => e.currentTarget.value.trim() && set({ name: e.currentTarget.value.trim() }, "Rename track")} />
-          <div class="media-colors">
-            <For each={trackColors}>{(c) =>
-              <button class="media-color mw-box" classList={{ on: t.color === c }} style={{ background: c }} aria-label={c} disabled={!props.canEdit} onClick={() => set({ color: c }, "Track color")} />
-            }</For>
-          </div>
-          <Slider label="Volume" value={db(t.gain)} min={-60} max={6} step={0.5} suffix=" dB" decimals={1} disabled={!props.canEdit}
-            onPreview={(v) => show({ gain: fromDb(v) })} onCancel={cancel} onCommit={(v) => set({ gain: fromDb(v) }, "Track volume")} />
-          <Slider label="Pan" value={t.pan} min={-1} max={1} step={0.01} scale={100} decimals={0} disabled={!props.canEdit}
-            onPreview={(pan) => show({ pan })} onCancel={cancel} onCommit={(pan) => set({ pan }, "Pan")} />
-          <div class="media-buttons">
-            <button class="mw-button mw-box" aria-pressed={t.mute} classList={{ on: t.mute }} disabled={!props.canEdit} onClick={() => set({ mute: !t.mute }, "Mute")}>Mute</button>
-            <button class="mw-button mw-box" aria-pressed={t.solo} classList={{ on: t.solo }} disabled={!props.canEdit} onClick={() => set({ solo: !t.solo }, "Solo")}>Solo</button>
-            <button class="mw-button mw-box" aria-pressed={t.mono} classList={{ on: t.mono }} disabled={!props.canEdit} title="Mix the track's channels down to one, then pan it"
-              onClick={() => set({ mono: !t.mono }, t.mono ? "Stereo track" : "Mono track")}>Mono</button>
-            <button class="icon-button" title="Move up" aria-label="Move track up" disabled={!props.canEdit || index() <= 0} onClick={() => swap(-1)}><Icon name="sort-up" /></button>
-            <button class="icon-button" title="Move down" aria-label="Move track down" disabled={!props.canEdit || index() >= tracks().length - 1} onClick={() => swap(1)}><Icon name="sort-down" /></button>
-          </div>
-        </Section>
-        <Section title="Track effects">
-          <AudioEffectStack effects={t.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
-            onPreview={(effects) => show({ effects })} onCancel={cancel} />
-        </Section>
-        <button class="mw-button mw-box media-wide" title="This track alone as a stereo WAV, with its effects. More options are in Mix > Export."
-          onClick={() => void render(props.mix(), 0, Math.max(0.1, ...props.mix().regions.filter((r) => r.trackId === t.id).map(regionEnd)), { only: t.id })
-            .then((out) => saveBlob(encodeWav(out), `${props.timeline.name} - ${t.name}.wav`.replace(/[\\/:*?"<>|]+/g, "-"))).catch(props.onError)}>
-          <Icon name="download" size={14} />Download track
-        </button>
-        <button class="mw-button mw-box media-wide danger" disabled={!props.canEdit} onClick={() => void props.sound.deleteTrack(t.id).catch(props.onError)}><Icon name="delete" size={14} />Delete track</button>
-      </>;
-    }}</Show>
+    <TrackPanel store={props.sound} track={props.track} tracks={props.mix().tracks} canEdit={props.canEdit} onError={props.onError}>
+      <button class="mw-button mw-box media-wide" title="This track alone as a stereo WAV, with its effects. More options are in Mix > Export."
+        onClick={() => void download(props.track!).catch(props.onError)}><Icon name="download" size={14} />Download track</button>
+    </TrackPanel>
   );
 }
 
 function MixPanel(props: Props) {
-  const set = (values: Partial<Timeline>, label: string) => void props.sound.setTimeline(props.timeline.id, values, label).catch(props.onError);
-  const show = (values: Partial<Timeline>) => props.sound.previewTimeline(props.timeline.id, values);
-  const cancel = () => void props.sound.endPreview();
   return <>
-    <Section title="Master">
-      <Slider label="Volume" value={db(props.timeline.gain)} min={-60} max={12} step={0.5} suffix=" dB" decimals={1} disabled={!props.canEdit}
-        onPreview={(v) => show({ gain: fromDb(v) })} onCancel={cancel} onCommit={(v) => set({ gain: fromDb(v) }, "Master volume")} />
-      <Slider label="Tempo" value={props.timeline.bpm} min={20} max={300} step={1} decimals={0} suffix=" bpm" disabled={!props.canEdit}
-        onPreview={(bpm) => show({ bpm })} onCancel={cancel} onCommit={(bpm) => set({ bpm }, "Tempo")} />
-    </Section>
-    <Section title="Master effects">
-      <AudioEffectStack effects={props.timeline.effects} disabled={!props.canEdit} live onChange={(effects, label) => set({ effects }, label)}
-        onPreview={(effects) => show({ effects })} onCancel={cancel} />
-    </Section>
+    <MasterPanel store={props.sound} timeline={props.timeline} canEdit={props.canEdit} onError={props.onError} />
     <ExportSections {...props} />
   </>;
 }

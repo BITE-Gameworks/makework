@@ -148,7 +148,7 @@
 .media-listen { flex: none; width: 24px; height: 24px; opacity: 1; }
 .media-clip:hover .media-listen, .media-clip.selected .media-listen { opacity: 1; }
 .media-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--mw-margin); color: var(--mw-text-muted); }
-.media-empty .mw-icon { color: var(--mw-accent); }
+.media-empty > .mw-icon { color: var(--mw-accent); }
 .media-colors { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .media-color { width: 22px; height: 22px; padding: 0; border-radius: 50%; cursor: pointer; }
 .media-color.on { box-shadow: 0 0 0 2px var(--mw-dark), 0 0 0 3.5px var(--mw-text); }

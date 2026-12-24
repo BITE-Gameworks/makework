@@ -7,7 +7,7 @@ export default function RegionBox(props: {
   region: MixRegion; zoom: number; name: string; selected: boolean; muted: boolean;
   // Shown over the region when it can't be drawn yet.
   status?: string; failed?: boolean;
-  onPointerDown(e: PointerEvent): void; onDblClick(): void; children: JSX.Element;
+  onPointerDown(e: PointerEvent): void; onDblClick(): void; onContextMenu?(e: MouseEvent): void; children: JSX.Element;
 }) {
   const r = () => props.region;
   const width = () => Math.max(2, r().length * props.zoom);
@@ -17,7 +17,7 @@ export default function RegionBox(props: {
   const ghost = () => r().id < 0;
   return (
     <div class="media-region" classList={{ selected: props.selected || ghost(), ghost: ghost(), failed: props.failed, muted: props.muted }}
-      style={{ left: `${r().start * props.zoom}px`, width: `${width()}px` }} onPointerDown={(e) => props.onPointerDown(e)} onDblClick={() => props.onDblClick()}
+      style={{ left: `${r().start * props.zoom}px`, width: `${width()}px` }} onPointerDown={(e) => props.onPointerDown(e)} onDblClick={() => props.onDblClick()} onContextMenu={(e) => props.onContextMenu?.(e)}
       title={`${props.name}\n${formatTime(r().start)} to ${formatTime(regionEnd(r()))}${r().rate !== 1 ? `\nSpeed ${r().rate.toFixed(2)}x` : ""}\nDrag edges to trim, top corners to fade, Alt-drag to copy`}>
       <div class="media-region-label"><span>{props.name}</span>
         <Show when={r().effects.some((e) => e.on)}><small>FX</small></Show>

@@ -15,6 +15,8 @@ export interface Take {
   height: number;
   seconds: number;
   at: number;
+  // The one it carries on, which it starts with, and that one's length.
+  continues?: { id: string; seconds: number };
 }
 
 const mostTakes = 12;
@@ -60,13 +62,13 @@ async function playable(blob: Blob, signal: AbortSignal): Promise<Blob> {
 }
 
 // One video at a time. Gives null when it was stopped.
-export async function makeTake(ai: NonNullable<ChannelAi["video"]>, request: VideoGenRequest): Promise<Take | null> {
+export async function makeTake(ai: NonNullable<ChannelAi["video"]>, request: VideoGenRequest, continues?: Take["continues"]): Promise<Take | null> {
   if (making()) throw new Error("A video is being made already.");
   const stop = new AbortController();
   setMaking({ stop, progress: null, since: Date.now() });
   try {
     const made = await ai.make(request, stop.signal, (progress) => setMaking((m) => m && { ...m, progress }));
-    const take = await takeOf(await playable(made, stop.signal), { prompt: request.prompt, model: request.model });
+    const take = { ...(await takeOf(await playable(made, stop.signal), { prompt: request.prompt, model: request.model })), continues };
     setTakes((list) => {
       for (const old of list.slice(mostTakes - 1)) URL.revokeObjectURL(old.url);
       return [take, ...list].slice(0, mostTakes);

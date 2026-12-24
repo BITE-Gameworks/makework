@@ -35,6 +35,7 @@
         { "name": "mood-board", "type": "design", "file": "channels/mood-board.zip" },
         { "name": "lighthouses", "type": "objects", "file": "channels/lighthouses.zip" },
         { "name": "soundtrack", "type": "sound", "file": "channels/soundtrack.zip" },
+        { "name": "trailer", "type": "video", "file": "channels/trailer.zip" },
         { "name": "sprites", "type": "paint", "file": "channels/sprites.zip" },
         { "name": "shared-files", "type": "files", "file": "channels/shared-files.zip" }
       ]

@@ -1,6 +1,7 @@
 // What members do in a paint channel, as plain table reads and writes. The tables are a declared plugin's
 // (manifest.json), which every member replays without running this code, so older apps keep them by installing the
 // plugin's package from the workspace; the checks here run on the device making the change.
+import { paintBlends } from "../canvas/blends";
 import { ShownError, type PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { Changes } from "../../batch";
@@ -16,7 +17,7 @@ export const tables = {
   sources: "makework_paint_sources",
 } as const;
 
-export const paintBlends = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"];
+export { paintBlends };
 export const strokeModes = ["over", "erase", "copy"] as const;
 export type StrokeMode = (typeof strokeModes)[number];
 

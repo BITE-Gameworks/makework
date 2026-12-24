@@ -112,7 +112,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Timelines, sound and effect chains:** `builtin/media/`: `createTimeline` (zoom, snapping, selection, dragging, splitting,
   closing gaps), `createPlayback`, `createClipAudio`, drawn by `TimelineBar`, `TimelineTracks`, `TrackHead`, `RegionBox` and
   `Waveform`; `Slider` in panels; `regions.ts` for the edits themselves, `audioEngine` for mixing and
-  rendering, `timelineKeys` for shortcuts, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
+  rendering, `MixPanels` for the sound settings of regions, tracks and the master, `timelineKeys` for shortcuts and undo,
+  `timelineLinks` for links to a time, `library` for the list of clips, `createRows` for a channel's rows, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
   and what its regions show.
 - **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its
   settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). Values
@@ -121,7 +122,7 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   them through `ChannelContext.sources`, and `media/sources` (`createSources`, `followSources`) with `SourceTree` does the
   connecting, listing, linking and following of new versions. No plugin names another one here.
 - **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
-  MP4 or WebM), both on Mediabunny. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
+  MP4 or WebM), both on Mediabunny. `canvas/blends` has the blend modes. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
 - **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.
   An effect says what it does on the graphics card (`gpuWork`), so effects in a row run without the picture coming back
   between them (`gpu.ts`); it also works on the CPU (`apply`). A shader never writes to `result` by index: WebGL refuses it.

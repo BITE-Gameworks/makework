@@ -19,7 +19,7 @@ Each `.zip` holds a single `channel.json`, the format `core/channelArchive.ts` r
 
 - `channel.type` is the plugin that backs the channel (`chat`, `docs`, `tasks`, `voice`, ...).
 - `tables` holds the rows that plugin keeps, exactly as its manifest describes them (`src/system/*.ts`, or
-  `manifest.json` for plugins like objects, paint and bookmarks, which the preset adds to the workspace first):
+  `manifest.json` for plugins like objects, paint, video and bookmarks, which the preset adds to the workspace first):
   the column names must match and the values must fit their types (text, bigint, timestamp, ...).
 - `channel_id: 1` and references between rows (`parent_id`, `thread_id`, `message_id`, ...) are placeholders;
   importing a channel gives everything a fresh id.
@@ -32,7 +32,7 @@ Each `.zip` holds a single `channel.json`, the format `core/channelArchive.ts` r
   it with the planned numeric id before loading the dashboard. The launch dashboard reads the roadmap
   this way. Its website metrics come from a separate CSV snapshot.
 - The generator synthesizes the soundtrack as three mono PCM WAV files. Playback requires no network
-  connection. The welcome illustration is also available as a layered painting in sprites.
+  connection. The trailer is cut from the drawn pictures, so the preset holds no video file. The welcome illustration is also available as a layered painting in sprites.
 - Text links to other preset channels as `makework://explore/<channel>`, or to a row in one as
   `makework://explore/<channel>/<kind>/<row id>` (archive ids, e.g. `/export/table:1`). `core/explorePreset.ts`
   picks the new ids before importing and writes these as real links.

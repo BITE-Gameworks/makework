@@ -143,7 +143,7 @@ if (needsXWayland()) {
   else restartNow(app, [...process.argv.slice(1), "--ozone-platform=x11"]);
 }
 
-const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts"]);
+const grantedPermissions = new Set(["media", "display-capture", "fullscreen", "notifications", "clipboard-read", "clipboard-sanitized-write", "local-fonts", "fileSystem"]);
 
 // Sandboxed server UI (iframes) gets nothing; the app's own window gets what voice and chat need.
 function allowed(permission, url, isMainFrame) {

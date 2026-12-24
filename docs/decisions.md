@@ -1129,3 +1129,16 @@ file's version. The picture's open editor brings it up to date, since that means
 layers stay as they are.
 Rejected: only pointing at the file (deleting it would break every timeline), and copying it in (changes would have to
 be carried over by hand).
+
+## 0103 Video draws its preview and its export the same way, and edits with small copies
+
+One compositor draws a timeline's picture at a time, for the preview, the export, frames and rendered previews, so what
+is seen is what is saved. Its sound goes through Audio's engine. Preview and export differ only in where frames come from:
+the preview may use a clip's small copy, the export always reads the original.
+A region's look (place, effects, mask, title, transition, keys) is one JSON column, so a new kind of look needs no new table
+version. Keys are kept in the clip's own time, so cutting, trimming and moving a region leave them where they were.
+Whether small copies are made is a setting of the channel, since members fetch what others uploaded: a member who only
+watches or edits never fetches the originals.
+A timeline used as a clip and a camera clip are clips too, so every tool works on them.
+Rejected: ffmpeg for exports (a second renderer that would look different), and a separate setting per device (the
+uploader decides whether a copy exists).

@@ -10,7 +10,7 @@ const map = {
   "channel-chat": "talk", "channel-voice": "hunting-horn", "channel-git": "tree-branch", "channel-files": "open-chest",
   "channel-tasks": "checklist", "channel-design": "pencil-ruler", "channel-docs": "open-book", "docs-page": "scroll-unfurled",
   "docs-preview": "eyeball", "docs-edit": "quill", "channel-stats": "histogram", "channel-table": "stone-tablet",
-  "channel-sound": "lyre", "channel-paint": "paint-brush", "channel-bookmarks": "bookmark", "channel-objects": "cubes",
+  "channel-sound": "lyre", "channel-video": "clapperboard", "channel-paint": "paint-brush", "channel-bookmarks": "bookmark", "channel-objects": "cubes",
   metrics: "chart", "channel-artboard": "wood-frame", "channel-browser": "world", "channel-other": "scroll-unfurled", settings: "cog", search: "magnifying-glass",
   profile: "viking-helmet", "sign-out": "exit-door", volume: "speaker", speaker: "speaker", "volume-off": "speaker-off",
   admin: "anvil", camera: "video-camera", "screen-share": "crystal-ball", mic: "microphone", headset: "headphones",

@@ -84,6 +84,8 @@ export interface VideoProject {
   frame(): HTMLCanvasElement | null;
   // Puts a video in the project, after the one it carries on when that is there.
   add(take: Take): Promise<void>;
+  // The clip picked in the project, as something to carry on. `id` names it in a take's `continues`.
+  picked?(): { id: string; name: string; file(): Promise<File> } | null;
 }
 
 export function GenerateVideoSection(props: { ctx: ChannelContext; project: VideoProject; canEdit: boolean; shown: boolean; fail(e: unknown): void }) {
@@ -161,7 +163,7 @@ export function GenerateVideoSection(props: { ctx: ChannelContext; project: Vide
         last: usesLast() ? fitted(last()!.canvas, width, height) : undefined,
         references: mode() === "references" ? references().map((r) => within(r.canvas, referenceSide)) : undefined,
         video: from?.blob,
-      });
+      }, from ? { id: from.id, seconds: from.seconds } : undefined);
       // The next part goes on from this one.
       if (made && from && source() === from) setSource(made);
     } catch (e) {
@@ -176,9 +178,9 @@ export function GenerateVideoSection(props: { ctx: ChannelContext; project: Vide
     set("prompt", "");
     setForging(true);
   };
-  const pickSource = async (file: File) => {
+  const pickSource = async (file: File, id?: string) => {
     try {
-      const take = await takeOf(file, { prompt: "", model: "" });
+      const take = { ...(await takeOf(file, { prompt: "", model: "" })), ...(id ? { id } : {}) };
       if (take.seconds > mostContinuedSeconds) {
         URL.revokeObjectURL(take.url);
         throw new Error(`Pick a video of at most ${mostContinuedSeconds} seconds.`);
@@ -254,6 +256,10 @@ export function GenerateVideoSection(props: { ctx: ChannelContext; project: Vide
                 </Show>
                 <Show when={takes()[0] && source() !== takes()[0]}>
                   <button class="mw-button mw-box" onClick={() => setSource(takes()[0]!)}>Newest</button>
+                </Show>
+                <Show when={props.project.picked?.()}>
+                  {(clip) => <button class="mw-button mw-box" title={`Carry on ${clip().name}`}
+                    onClick={() => void clip().file().then((file) => pickSource(file, clip().id)).catch(props.fail)}>Clip</button>}
                 </Show>
                 <FileButton accept="video/*" label="Pick a video file" onFile={(file) => void pickSource(file)} />
               </div>

@@ -8,12 +8,23 @@ import Slider from "./Slider";
 
 export type InputParameter = Extract<EffectParameter, { type: "layer" | "palette" }>;
 
+export interface KeyedSettings { state(key: string): KeyState; toggle(key: string): void }
+export type KeyState = "none" | "some" | "here";
+
+export function KeyButton(props: { label: string; state: KeyState; disabled: boolean; onToggle(): void }) {
+  const title = () => (props.state === "here" ? `Remove the key of ${props.label} here` : `Set a key of ${props.label} here, so it changes over time`);
+  return <button type="button" class="media-key-button" classList={{ some: props.state !== "none", here: props.state === "here" }} title={title()} aria-label={title()}
+    aria-pressed={props.state === "here"} disabled={props.disabled} onClick={() => props.onToggle()} />;
+}
+
 // An effect's presets and settings. `onPreview` shows values while they are dragged and `onChange` keeps them.
 export default function EffectFields(props: {
   kind: EffectKind; values: EffectValues; disabled: boolean;
   onChange(values: EffectValues, label: string): void; onPreview(values: EffectValues): void; onCancel(): void;
   // What can be picked for a setting that takes a layer or palette; 0 is its default.
   inputs?(parameter: InputParameter): { value: number; label: string }[];
+  // Where settings can change over time: whether one does, and has a key now; and a press on its key button.
+  keyed?: KeyedSettings;
 }) {
   const fields = () => props.kind.parameters ?? [];
   const valueOf = (p: EffectParameter) => props.values[p.key] ?? p.default;
@@ -26,8 +37,8 @@ export default function EffectFields(props: {
         <Select label="Preset" placeholder="Choose preset" value={-1} disabled={props.disabled} options={presets().map(({ label }, value) => ({ label, value }))}
           onChange={(i) => props.onChange({ ...defaultValues(fields()), ...presets()[i]!.values }, `${props.kind.label}: ${presets()[i]!.label}`)} />
       }</Show>
-      <For each={fields()}>{(p) =>
-        <Switch>
+      <For each={fields()}>{(p) => {
+        const field = () => <Switch>
           <Match when={p.type === "number" && (p as NumberParameter)}>{(n) =>
             <Slider label={p.label} value={Number(valueOf(p))} min={n().min} max={n().max} step={n().step ?? 1} curved={n().curved} scale={n().scale}
               suffix={n().suffix} decimals={shownDecimals(n())} disabled={props.disabled}
@@ -50,8 +61,11 @@ export default function EffectFields(props: {
                 onPreview={(v) => preview(p.key, v)} onPick={(v) => change(p.key, v)} />
             </div>
           </Match>
-        </Switch>
-      }</For>
+        </Switch>;
+        return <Show when={props.keyed} fallback={field()}>{(keyed) =>
+          <div class="media-keyed">{field()}<KeyButton label={p.label} state={keyed().state(p.key)} disabled={props.disabled} onToggle={() => keyed().toggle(p.key)} /></div>
+        }</Show>;
+      }}</For>
       <Show when={fields().length}>
         <button class="mw-button mw-box" disabled={props.disabled} onClick={() => props.onChange(defaultValues(fields()), "Reset effect")}><Icon name="undo" size={14} />Defaults</button>
       </Show>
