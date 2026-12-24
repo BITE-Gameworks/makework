@@ -17,7 +17,7 @@ export function Switch(props: {
         disabled={props.disabled ?? false} onClick={() => props.onChange(!props.checked)}>
         <span class="mw-switch-thumb" />
       </button>
-      <Show when={props.label}><span class="mw-switch-label">{props.label}</span></Show>
+      <Show when={props.label}><span class="mw-switch-label" onClick={() => !props.disabled && props.onChange(!props.checked)}>{props.label}</span></Show>
     </span>
   );
 }

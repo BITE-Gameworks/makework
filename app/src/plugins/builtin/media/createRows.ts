@@ -102,12 +102,19 @@ export function createRows<T extends Record<string, { id: number }>>(ctx: Channe
     }
     for (const u of draft.updates) previewed.delete(`${u.table}:${u.id}`);
     await load();
+    const steps = wholeSteps(draft.updates);
     const inserted = draft.inserts.map((i) => ({ table: i.table, id: ids[i.ref.$id]! }));
     const apply = async (undo: boolean) => {
       const c = new Changes();
-      const updates = undo ? [...draft.updates].reverse() : draft.updates;
       for (const i of inserted) c.update(i.table, { deleted: undo }, { id: i.id });
-      for (const u of updates) c.update(u.table, undo ? u.before : u.after, { id: u.id });
+      const rows = new Map(await Promise.all([...new Set(steps.map((s) => s.table))].map(async (table) => [table, new Map((await api.read(table, where)).map((r) => [r.id, r]))] as const)));
+      for (const { table, id, before, after } of steps) {
+        const now = rows.get(table)!.get(id);
+        const [from, to] = undo ? [after, before] : [before, after];
+        // A column someone changed since keeps their value.
+        const values = Object.fromEntries(Object.entries(to).filter(([column]) => now && same(now[column], from[column])));
+        if (Object.keys(values).length) c.update(table, values, { id });
+      }
       await c.send(api);
       await load();
     };
@@ -117,6 +124,19 @@ export function createRows<T extends Record<string, { id: number }>>(ctx: Channe
 
   return { state, loaded, load, act, preview, endPreview };
 }
+
+// One step for each row, from what it was before the action to what it was after.
+function wholeSteps(updates: Draft["updates"]) {
+  const steps = new Map<string, Draft["updates"][number]>();
+  for (const u of updates) {
+    const step = steps.get(`${u.table}:${u.id}`);
+    if (!step) steps.set(`${u.table}:${u.id}`, { ...u });
+    else Object.assign(step, { before: { ...u.before, ...step.before }, after: { ...step.after, ...u.after } });
+  }
+  return [...steps.values()];
+}
+const plain = (value: ApiValue | undefined) => (typeof value === "boolean" ? Number(value) : value ?? null);
+const same = (a: ApiValue | undefined, b: ApiValue | undefined) => plain(a) === plain(b);
 
 // A name no thing in the list has yet: "beep.wav", then "beep 2.wav".
 export function freeName(name: string, taken: readonly { name: string }[]) {

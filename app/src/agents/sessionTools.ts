@@ -72,8 +72,13 @@ function watchClosing() {
   });
 }
 
+// A sub agent can be quiet for a moment before it takes up what it was given.
+const takesUpMs = 15_000;
+const givenAt = new Map<number, number>();
+const working = (t: CodeTerminal) => t.busy || Date.now() - (givenAt.get(t.key) ?? 0) < takesUpMs;
+
 const status = (t: CodeTerminal) => t.starting ? "starting"
-  : t.running ? (t.busy ? "working" : "waiting for input (it may have a question: read its output, answer with agent_send)")
+  : t.running ? (working(t) ? "working" : "waiting for input (it may have a question: read its output, answer with agent_send)")
   : t.exitCode === null ? "stopped" : `ended (${t.exitCode})`;
 const findAgent = (terminal: { place: string; key: number }, name: string) => {
   const children = childTerminals(terminal.place, terminal.key);
@@ -133,6 +138,7 @@ async function startSubAgent(context: BotContext, terminal: { place: string; key
   const key = await openTerminal(terminal.place, { ...options, coderId: userId }, `${role} (${clis[agent].label})`, command,
     { parent: terminal.key, role, agent, model, botId: context.bot.id, sessionId });
   temporary.set(key, { context, userId });
+  givenAt.set(key, Date.now());
   return nickname;
 }
 
@@ -225,9 +231,10 @@ const sendToAgent: SessionTool = {
     const agent = findAgent(terminal, args.agent);
     if (!agent?.running) throw new Error(`No running sub agent ${args.agent}.`);
     typeInto(agent.key, args.text.replace(/\r?\n/g, " "));
-    // Agents' TUIs take a pasted line and Enter apart better than together.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Agents' TUIs take an Enter soon after pasted text as a line of it.
+    await new Promise((resolve) => setTimeout(resolve, 500));
     typeInto(agent.key, "\r");
+    givenAt.set(agent.key, Date.now());
     return `Sent to ${agent.role}.`;
   },
 };
@@ -250,7 +257,7 @@ const told = new Set<number>();
 export function waitingNews(terminal: { place: string; key: number }): string {
   const waiting: string[] = [];
   for (const child of childTerminals(terminal.place, terminal.key)) {
-    if (!child.running || child.busy) { told.delete(child.key); continue; }
+    if (!child.running || working(child)) { told.delete(child.key); continue; }
     if (told.has(child.key)) continue;
     told.add(child.key);
     waiting.push(child.role ?? String(child.key));

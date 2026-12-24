@@ -46,15 +46,24 @@ export const creditKey = (c: Credit) => JSON.stringify([...texts.map((key) => c[
 export const mergeCredits = (...lists: Credit[][]): Credit[] => [...new Map(lists.flat().map((c) => [creditKey(c), c])).values()];
 
 const ccLink = /creativecommons\.org\/(licenses|publicdomain)\/([a-z-]+)(?:\/([\d.]+))?/i;
-// A license's usual name and page, from a name or a link to it.
+const ccName = /^(?:CC|Creative Commons)[ -](BY(?:-(?:NC|SA|ND))*)(?:[ -]([\d.]+))?|^CC-?0\b(?:[ -]1\.0)?/i;
+const ccWords = /\b(creative commons|attribution|non-?commercial|share-?alike|no-?deriv(ative)?s|international|universal|unported|public domain|dedication|licen[cs]e|deed)\b/gi;
+// What a license says beyond a Creative Commons one, such as "(no AI training)".
+function extraTerms(text: string, nonCommercial: boolean): string {
+  const rest = text.replace(/\S*creativecommons\.org\S*/i, "").trim().replace(ccName, "").trim();
+  const said = nonCommercial ? rest.replace(/not for commercial use/i, "") : rest;
+  return /[\p{L}\p{N}]/u.test(said.replace(ccWords, "")) ? rest.replace(/^[\s,;:.-]+/, "") : "";
+}
+// A license's usual name and page, from a name or a link to it. Terms added to it stay in the name.
 export function licenseInfo(license: string): { name: string; url?: string } {
   const text = license.trim();
   const link = ccLink.exec(text);
-  const named = /^(?:CC|Creative Commons)[ -](BY(?:-(?:NC|SA|ND))*)(?:[ -]([\d.]+))?/i.exec(text);
-  if (/^CC-?0\b/i.test(text) || link?.[2]!.toLowerCase() === "zero") return { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" };
+  const named = ccName.exec(text);
+  const withTerms = (name: string) => [name, extraTerms(text, /\bNC\b/.test(name))].filter(Boolean).join(" ");
+  if (/^CC-?0\b/i.test(text) || link?.[2]!.toLowerCase() === "zero") return { name: withTerms("CC0 1.0"), url: "https://creativecommons.org/publicdomain/zero/1.0/" };
   const [code, version] = link?.[1]!.toLowerCase() === "licenses" ? [link[2]!, link[3]] : named ? [named[1]!, named[2]] : [];
   if (code) {
-    return { name: `CC ${code.toUpperCase()}${version ? ` ${version}` : ""}`, ...(version ? { url: `https://creativecommons.org/licenses/${code.toLowerCase()}/${version}/` } : {}) };
+    return { name: withTerms(`CC ${code.toUpperCase()}${version ? ` ${version}` : ""}`), ...(version ? { url: `https://creativecommons.org/licenses/${code.toLowerCase()}/${version}/` } : {}) };
   }
   if (/^unsplash license$/i.test(text)) return { name: "Unsplash License", url: "https://unsplash.com/license" };
   return /^https?:\/\/\S+$/i.test(text) ? { name: text, url: text } : { name: text };
@@ -99,7 +108,7 @@ export function groupCredits<T extends Credit>(credits: T[]): { check: CreditGro
 }
 
 const escaped = (text: string) => text.replace(/[\\`*_[\]<>#|]/g, "\\$&");
-const escapedLine = (line: string, source = "") => (source && line.endsWith(source) ? escaped(line.slice(0, -source.length)) + (/^https?:\/\/\S+$/.test(source) ? `<${source}>` : escaped(source)) : escaped(line));
+const escapedLine = (line: string, source = "") => (source && line.endsWith(source) ? escaped(line.slice(0, -source.length)) + (/^https?:\/\/[^\s<>]+$/.test(source) ? `<${source}>` : escaped(source)) : escaped(line));
 
 // The credits as a text to paste, or as Markdown for a CREDITS.md.
 export function creditsText(title: string, credits: Credit[], markdown = false): string {

@@ -51,6 +51,8 @@ export interface DesktopBridge {
   };
   // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
   restart?(): Promise<void>;
+  // Whether the desktop shows notifications now (electron/notices.js). Missing in older desktop builds.
+  noticesAnswer?(): Promise<boolean>;
   // How a window's process last ended by a crash, once: the page can't report its own (core/crashReports.ts).
   takeLastCrash?(): Promise<{ reason: string; exitCode: number; version: string; at: string } | null>;
   // The app is about to quit (core/farewell.ts): the main window leaves its call and says bye, then answers

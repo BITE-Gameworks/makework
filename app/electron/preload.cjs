@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   platform: process.platform,
   dev: process.argv.includes("--makework-dev"),
   seeThrough: process.argv.includes("--makework-see-through"),
+  noticesAnswer: () => ipcRenderer.invoke("app:notices-answer"),
   takeLastCrash: () => ipcRenderer.invoke("app:take-last-crash"),
   onFarewell: (handler) => {
     const listener = () => handler();

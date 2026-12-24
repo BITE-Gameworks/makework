@@ -152,7 +152,11 @@ async function resolve(target: AiTarget): Promise<Resolved> {
     const candidates = await offering(model);
     if (candidates.length) return { endpoint: await leastBusy(candidates, model), model };
   }
-  if (picked || fallback) throw new AiUnavailable(`No AI source offers ${picked || fallback}.`);
+  if (picked || fallback) {
+    const answers = await Promise.all(all.map((e) => listOf(e).then(() => true, () => false)));
+    if (answers.includes(false)) throw new AiUnavailable(`${picked || fallback} isn't available yet: an AI source isn't answering. It may still be starting.`);
+    throw new AiUnavailable(`No AI source offers ${picked || fallback}.`);
+  }
   // Nothing picked: the first source that answers, with a chat model of it (usualChatModel; a single llama.cpp
   // server serves just one, so its own; an AI Node or a node serves several). Sources that don't answer are passed
   // over, so a stale one in the list doesn't stop the others.

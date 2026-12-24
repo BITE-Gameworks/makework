@@ -1,5 +1,5 @@
 // Decoding, the mix graph and rendering. Playback and export build the same graph, on a live or an offline context.
-import { applySampleEffects, collectSources, connectEffects, effectsTail, isSampleEffectType, type Effect } from "./audioEffects";
+import { applySampleEffects, collectSources, connectEffects, effectSteps, effectsTail, type Effect } from "./audioEffects";
 import { levelAt, levelPoints, type Region } from "./regions";
 
 export const sampleRate = 44100;
@@ -87,7 +87,7 @@ export function drawPeaks(canvas: HTMLCanvasElement, peaks: Peaks, from: number,
 const processed = new WeakMap<AudioBuffer, Map<string, AudioBuffer>>();
 const cacheSize = 32;
 export function regionSource(buffer: AudioBuffer, r: Pick<MixRegion, "offset" | "length" | "rate" | "effects">): { buffer: AudioBuffer; offset: number } {
-  const active = r.effects.filter((e) => e.on && isSampleEffectType(e.type));
+  const active = effectSteps(r.effects).samples;
   if (!active.length) return { buffer, offset: r.offset };
   const from = Math.max(0, Math.floor(r.offset * buffer.sampleRate));
   const to = Math.min(buffer.length, Math.max(from + 1, Math.ceil((r.offset + r.length * r.rate) * buffer.sampleRate)));
@@ -166,7 +166,7 @@ function buildMix(context: BaseAudioContext, output: AudioNode, mix: Mix, from: 
       source.playbackRate.value = r.rate;
       const level = context.createGain();
       setLevel(level.gain, r, from, at);
-      connectEffects(context, source.connect(level), r.effects).connect(input);
+      connectEffects(context, source.connect(level), effectSteps(r.effects).live).connect(input);
       source.start(at + begin - from, offset + (begin - r.start) * r.rate, (end - begin) * r.rate);
       sources.push(source);
     }

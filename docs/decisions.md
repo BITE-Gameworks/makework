@@ -1309,3 +1309,19 @@ Work leaves the app with other people's sounds, photos and models in it, so the 
   their own, as leaving it out would make the list look complete.
 - Work made of other work keeps the credits of all of it, so a merged layer or a saved mix still names everyone.
 - The license is shown as it was given. The app points out licenses without commercial use, but gives no legal advice.
+
+## 0112 Undo in Audio and Video keeps what others changed since
+
+Several people cut one timeline, and each one's undo is their own. Writing back whole rows took away what others did to the
+same region in between.
+
+- Undo and redo compare each column with what the step left there, and write only those nobody changed since.
+- A step with nothing left to write does nothing, and the next undo takes the step before it.
+
+Rejected: refusing to undo a step others touched (one volume change would block every step before it).
+
+## 0113 Exports and effects take only what was meant
+
+- An export works from a copy of the timeline taken when it starts, so editing can go on without mixing two versions in a file.
+- With several regions selected, a change to an effect goes to the effect of the same type in each, and the rest of their
+  effects stay. Copying the whole list is what Copy look and Paste look are for.

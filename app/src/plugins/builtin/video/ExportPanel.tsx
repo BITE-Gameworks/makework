@@ -55,7 +55,7 @@ export default function ExportPanel(props: ExportProps) {
       setBusy(null);
     }
   }
-  const job = (signal: AbortSignal) => ({ ctx: props.ctx, project, effects: () => props.effects, timelineId: props.timeline.id, ...span(), signal });
+  const job = (signal: AbortSignal) => ({ ctx: props.ctx, project: props.video.copy(), effects: () => props.effects, timelineId: props.timeline.id, ...span(), signal });
   const options = (file?: FileSystemWritableFileStream) => ({
     container: format(), width: even(props.timeline.width), height: even(props.timeline.height), fps: props.timeline.fps, file,
     onProgress: (share: number) => setBusy((b) => b && { ...b, share }),
@@ -83,7 +83,12 @@ export default function ExportPanel(props: ExportProps) {
       throw e;
     }
     const { renderVideo } = await import("./exporting");
-    const stream = await handle.createWritable();
+    const stream = await handle.createWritable().catch(() => null);
+    if (!stream) {
+      const file = await makeFile();
+      if (file) saveBlob(file, name);
+      return;
+    }
     let done = false;
     try {
       done = (await work(async (signal) => { await renderVideo(job(signal), options(stream)); return true; })) ?? false;

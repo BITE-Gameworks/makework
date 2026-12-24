@@ -135,4 +135,19 @@ describe("sound", () => {
     await history.undo();
     expect(sound.state.timelines[0]!.gain).toBe(1);
   });
+
+  it("undoes only what nobody changed since", async () => {
+    const api = await soundApi();
+    const history = historyFor("sound-shared-undo-test");
+    const sound = createRoot(() => createSound({ api, channel: { id: 1 }, history, active: () => true, can: () => true } as unknown as ChannelContext));
+    const timeline = await sound.addTimeline("Timeline");
+    await sound.setTimeline(timeline, { gain: 0.5, bpm: 90 }, "Change");
+    await api.update("makework_sound_timelines", { gain: 0.75 }, { id: timeline });
+    await history.undo();
+    await sound.load();
+    expect(sound.state.timelines[0]).toMatchObject({ gain: 0.75, bpm: 120 });
+    await history.redo();
+    await sound.load();
+    expect(sound.state.timelines[0]).toMatchObject({ gain: 0.75, bpm: 90 });
+  });
 });

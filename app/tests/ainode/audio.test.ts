@@ -86,8 +86,8 @@ describe("audio models", () => {
   it("picks the build for the computer's system and card", () => {
     const names = ["audio-v1-bin-ubuntu-x64-vulkan.tar.gz", "audio-v1-bin-ubuntu-x64-vulkan-portable.tar.gz", "audio-v1-bin-windows-x64-cuda13.3.zip",
       "audio-v1-cudart-windows-x64-cuda13.3.zip"];
-    const computer = (platform: string, avx2 = true) =>
-      ({ platform, arch: "x64", cuda: "13.4", gpus: [{ vendor: "nvidia", name: "RTX 3090", memory: 24 * gb, free: 20 * gb }], cpu: { name: "", cores: 8, avx2, avx512: false } }) as unknown as Hardware;
+    const computer = (platform: string, avx512 = true) =>
+      ({ platform, arch: "x64", cuda: "13.4", gpus: [{ vendor: "nvidia", name: "RTX 3090", memory: 24 * gb, free: 20 * gb }], cpu: { name: "", cores: 8, avx2: true, avx512 } }) as unknown as Hardware;
     expect(audioAssetsFor(names, computer("linux"))).toEqual([names[0]]);
     expect(audioAssetsFor(names, computer("linux", false))).toEqual([names[1]]);
     expect(audioAssetsFor(names, computer("win32"))).toEqual([names[2], names[3]]);

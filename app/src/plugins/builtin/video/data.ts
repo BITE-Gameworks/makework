@@ -1,10 +1,12 @@
 // The channel's clips and timelines, and what can be done to them.
 import { createMemo } from "solid-js";
+import { unwrap } from "solid-js/store";
 import type { ChannelContext, SourceItem } from "../../types";
 import { trackColors } from "../media/colors";
 import { createRows, freeName, type Draft, type Ref } from "../media/createRows";
 import { timelineEnd, type TimelineEdit } from "../media/regions";
 import { createSources, followSources, newerItem } from "../media/sources";
+import type { Project } from "./compositor";
 import {
   clipColumns, kindOfFile, regionColumns, tables, timelineColumns, toClip, toRegion, toSettings, toTimeline, toTrack, trackColumns,
   type Clip, type Region, type Settings, type Timeline, type Track,
@@ -52,10 +54,19 @@ export function createVideo(ctx: ChannelContext, describe: (item: SourceItem) =>
       position: above ? (list[0]?.position ?? 1) - 1 : (list.at(-1)?.position ?? -1) + 1, color: trackColors[list.length % trackColors.length]!,
     };
   }
+  // The timelines as they are now, which later edits don't change.
+  function copy(): Project {
+    const all = structuredClone(unwrap(state));
+    const kept = structuredClone(new Map([...clips()].map(([id, clip]) => [id, unwrap(clip)])));
+    return {
+      clip: (id) => kept.get(id), timeline: (id) => all.timelines.find((t) => t.id === id),
+      tracksOf: (id) => all.tracks.filter((t) => t.timelineId === id), regionsOf: (id) => all.regions.filter((r) => r.timelineId === id),
+    };
+  }
   const used = (id: number) => state.regions.some((r) => r.clipId === id && r.kind === "clip") || state.clips.some((c) => c.made.cameras?.some((camera) => camera.clipId === id));
 
   return {
-    state, clips, sources, loaded, act, endPreview, tracksOf, regionsOf,
+    state, clips, sources, loaded, act, endPreview, tracksOf, regionsOf, copy,
 
     addClip: async (clip: NewClip) => (await act("Add clip", "add", (d) => void d.insert(tables.clips, clipColumns({ ...clip, name: freeName(clip.name, state.clips) }))))[0]!,
     lightCopies: () => state.settings[0]?.lightCopies ?? true,

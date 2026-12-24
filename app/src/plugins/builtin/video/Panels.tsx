@@ -12,7 +12,7 @@ import { GenerateAudioSection, type AudioProject } from "../generate/GenerateAud
 import { GenerateVideoSection, type VideoProject } from "../generate/GenerateVideo";
 import { KeyButton } from "../media/EffectFields";
 import EffectStack from "../media/EffectStack";
-import { defaultValues } from "../media/effectSettings";
+import { changedAlike, defaultValues, matchingEffect } from "../media/effectSettings";
 import { settingKind } from "../media/image/effectStack";
 import { eases, keyAt, movedKey, near, sample, valuesAt, withEaseAt } from "../media/keyframes";
 import KeyMarks from "../media/KeyMarks";
@@ -341,9 +341,11 @@ function LookPanel(props: PanelProps) {
   const kindOf = (type: string) => { const effect = props.effects.find((e) => e.label === type); return effect && settingKind(effect); };
   const effects = () => first().look.effects;
   // What the stack hands back holds the settings shown now: the ones that change over time go into their keys.
-  const merged = (list: LookEffect[]) => (look: Look, at: number): Look => ({
-    ...look, effects: list.map((e) => { const old = look.effects.find((x) => x === e || (x.type === e.type && x.keys === e.keys)); return old && old.values !== e.values ? withEffectValues(e, e.values, at) : e; }),
-  });
+  const merged = (after: LookEffect[]) => {
+    const [before, now] = [effects(), u()];
+    return (look: Look, at: number): Look => ({ ...look, effects: withKeyed(look, changedAlike(look.effects, before, after, (e) => valuesAt(e.values, e.keys, now), (e) => valuesAt(e.values, e.keys, at)), at) });
+  };
+  const withKeyed = (look: Look, list: LookEffect[], at: number) => list.map((e) => { const old = look.effects.find((x) => x === e || (x.type === e.type && x.keys === e.keys)); return old && old.values !== e.values ? withEffectValues(e, e.values, at) : e; });
   const add = (type: string) => {
     const kind = kindOf(type)!;
     props.edit.set((look) => ({ ...look, effects: [...look.effects, { type, on: true, values: defaultValues(kind.parameters) }] }), "Add effect");
@@ -364,11 +366,11 @@ function LookPanel(props: PanelProps) {
           onChange={(list, label) => props.edit.set(merged(list), label)} onPreview={(list) => props.edit.show(merged(list))} onCancel={() => props.edit.cancel()}
           keyed={(i) => ({
             state: (key) => (effects()[i] ? effectKeyState(effects()[i]!, key, u()) : "none"),
-            toggle: (key) => props.edit.set((look, at) => ({ ...look, effects: look.effects.map((e, j) => {
-              if (j !== i) return e;
+            toggle: (key) => { const shown = effects(); props.edit.set((look, at) => ({ ...look, effects: look.effects.map((e, j) => {
+              if (j !== matchingEffect(look.effects, shown, i)) return e;
               const now = sample(e.keys?.[key] ?? [], at) ?? e.values[key] ?? kindOf(e.type)?.parameters?.find((p) => p.key === key)?.default ?? 0;
               return toggleEffectKey(e, key, at, now);
-            }) }), "Key"),
+            }) }), "Key"); },
           })} />
       </Section>
       <Section title="Color table (LUT)">

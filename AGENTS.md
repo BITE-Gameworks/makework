@@ -119,8 +119,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   `timelineLinks` for links to a time, `library` for the list of clips, `createRows` for a channel's rows, `media.css` for looks. A channel brings its rows (an `edit` that saves one action)
   and what its regions show.
 - **Effect settings and keys:** an effect in use is `{ type, on, values }` in every channel (`media/effectSettings`), its
-  settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). Values
-  that change over time are keys (`media/keyframes`), shown on a lane by `KeyMarks`.
+  settings are described by `EffectParameter`s, and `EffectStack` lists and edits them (sliders, presets, defaults). `changedAlike` puts
+  a change to one thing's effects on others selected with it. Values that change over time are keys (`media/keyframes`), shown on a lane by `KeyMarks`.
 - **Files from other channels:** a channel type offers its files with a `FileSource` (`ClientPlugin.sources`), views read
   them through `ChannelContext.sources`, and `media/sources` (`createSources`, `followSources`) with `SourceTree` does the
   connecting, listing, linking and following of new versions. No plugin names another one here.

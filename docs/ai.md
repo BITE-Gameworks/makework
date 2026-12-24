@@ -662,7 +662,7 @@ make videos: nodes and AI Nodes shared by members don't pass them on yet.
 ### Audio models
 
 audio.cpp (`ainode/audiocpp.ts`, decision 0109) makes music, sound effects and speech, changes sounds and splits songs into
-stems. It is installed from its own card on the AI Node's page. It has no Docker image, so it runs as a program also when the
+stems. It is installed from its own card on the AI Node's page. On a processor without AVX-512 the portable build is used, where there is one. It has no Docker image, so it runs as a program also when the
 other models run in containers. Its models are a fixed list (`ainode/audioModels.ts`), each with its file's hash and an
 `AudioSpec` (`core/audioSpec.ts`) that says what it makes and takes. Get models has them under Audio models.
 

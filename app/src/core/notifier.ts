@@ -96,6 +96,8 @@ export function phoneShows(notice: Pick<Notice, "kind" | "again">): boolean {
   return notice.kind === "mention" || (notice.kind === "message" && !notice.again);
 }
 
+let answers = true;
+
 // Returns whether a notification went to the system.
 export function notify(notice: Notice): boolean {
   // Notifications belong to the main window; a view window showing the same workspace would double them.
@@ -109,6 +111,15 @@ export function notify(notice: Notice): boolean {
     return true;
   }
   if (!supported() || Notification.permission !== "granted") return false;
+  if (!desktop?.noticesAnswer) return showNow(notice);
+  void desktop.noticesAnswer().then((now) => {
+    answers = now;
+    if (now) showNow(notice);
+  });
+  return answers;
+}
+
+function showNow(notice: Notice): true {
   const shown = new Notification(notice.title, { body: notice.body, tag: notice.tag, icon: notice.icon, silent: true });
   shown.onclick = () => {
     if (desktop?.focus) desktop.focus();

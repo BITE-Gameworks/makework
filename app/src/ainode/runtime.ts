@@ -32,7 +32,7 @@ export function launchProcess(binary: string, args: string[], port: number, opti
     },
     onExit: (listener) => {
       child.on("error", (e) => listener(null, e.message));
-      child.on("exit", (code) => listener(code));
+      child.on("exit", (code, signal) => listener(code, signal === "SIGILL" ? "This build needs instructions this computer's processor doesn't have." : undefined));
     },
     stop: () => {
       if (child.exitCode === null && child.signalCode === null) child.kill();

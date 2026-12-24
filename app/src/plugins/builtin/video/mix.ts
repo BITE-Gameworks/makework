@@ -28,13 +28,15 @@ export function soundClips(project: Project, timelineId: number, depth = 0): num
   }))];
 }
 
-// The mix, with the sounds in `made` in place, and jobs for the ones still to make. `soundOf` gives a clip's sound once it is read.
-export function mixOf(project: Project, timelineId: number, soundOf: (clipId: number) => AudioBuffer | undefined, made: ReadonlyMap<string, AudioBuffer>, depth = 0): { mix: VideoMix; jobs: Job[] } {
+// The mix, with the sounds in `made` in place, jobs for the ones still to make, and the `keys` of all it needs, made or
+// not. `soundOf` gives a clip's sound once it is read.
+export function mixOf(project: Project, timelineId: number, soundOf: (clipId: number) => AudioBuffer | undefined, made: ReadonlyMap<string, AudioBuffer>, depth = 0): { mix: VideoMix; jobs: Job[]; keys: string[] } {
   const timeline = { ...project.timeline(timelineId)! };
   const tracks = project.tracksOf(timelineId).map((t) => ({ ...t }));
   const all = project.regionsOf(timelineId);
   const buffers: VideoMix["buffers"] = new Map();
   const jobs: Job[] = [];
+  const keys: string[] = [];
   let ids = 0;
   const regions = all.flatMap((original): Region[] => {
     const r = crossfaded(project, all, original);
@@ -52,6 +54,7 @@ export function mixOf(project: Project, timelineId: number, soundOf: (clipId: nu
     }
     const { id: _id, trackId: _track, start: _start, gain: _gain, fadeIn: _in, fadeOut: _out, effects: _effects, look, steady: _steady, ...part } = r;
     const key = JSON.stringify([part, look.speed, look.reverse, look.keys.speed, from, clip.url, inside && [inside.mix.timeline, inside.mix.tracks, inside.mix.regions, inside.jobs.map((j) => j.key)]]);
+    keys.push(...(inside?.keys ?? []), key);
     const ready = made.get(key);
     if (!ready) {
       jobs.push(...(inside?.jobs ?? []));
@@ -66,7 +69,7 @@ export function mixOf(project: Project, timelineId: number, soundOf: (clipId: nu
     buffers.set(id, ready);
     return [{ ...r, clipId: id, offset: 0, rate: 1 }];
   });
-  return { mix: { timeline, tracks, regions, buffers }, jobs };
+  return { mix: { timeline, tracks, regions, buffers }, jobs, keys };
 }
 
 // The mix with every sound made, reading what isn't yet.

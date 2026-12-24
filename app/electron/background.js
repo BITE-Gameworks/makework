@@ -11,6 +11,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { installed } from "./installed.js";
+import { noticesAnswer } from "./notices.js";
 import { createQuitCheck } from "./quitCheck.js";
 
 // `hasBattery`: seen on battery or below full charge once (a laptop), for the "auto" graphics choice. `seeThrough`:
@@ -318,8 +319,8 @@ function setTrayStatus(status) {
 }
 
 // The first time closing the window keeps the app in the tray, it says so once.
-function noteHiddenToTray() {
-  if (settings.trayNoticeShown || !Notification.isSupported()) return;
+async function noteHiddenToTray() {
+  if (settings.trayNoticeShown || !(await noticesAnswer()) || !Notification.isSupported()) return;
   settings.trayNoticeShown = true;
   saveQuietly();
   const notice = new Notification({

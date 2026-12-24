@@ -8,7 +8,7 @@ export const termsUrl = "https://makework.dev/terms/";
 export const privacyUrl = "https://makework.dev/privacy/";
 export const minimumAge = 16;
 // The date at the top of the terms; raise it when they change, so everyone agrees again.
-const termsVersion = "2026-11-05";
+const termsVersion = "2026-12-24";
 const agreedKey = "mw.terms.agreed";
 
 export const agreedBefore = () => readJson<string>(agreedKey, "") === termsVersion;

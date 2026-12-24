@@ -2,7 +2,7 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, constants as fsConstants } from "node:fs";
+import { createReadStream, existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -23,6 +23,7 @@ import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
 import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
+import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
@@ -158,6 +159,7 @@ function isAppUrl(url) {
 
 function setUpSession() {
   const ses = session.defaultSession;
+  ses.on("will-download", saveDownload);
   ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
     callback(allowed(permission, details.requestingUrl, details.isMainFrame));
   });
@@ -748,6 +750,7 @@ ipcMain.on("window:set-icon", (event, dataUrl, count, extra) => {
 });
 ipcMain.handle("window:is-maximized", (event) => windowOf(event)?.isMaximized() ?? false);
 ipcMain.handle("app:latest-version", latestVersion);
+ipcMain.handle("app:notices-answer", () => noticesAnswer());
 // Here and not in the page, so the download site needs no CORS rules (core/updates.ts).
 async function latestVersion() {
   try {
@@ -1174,6 +1177,21 @@ ipcMain.handle("mirror:adopt", (_event, key, relative, stats, moveTo) => adoptMi
 // writes content there through a token, never to paths of its own choosing. Inside a picked folder nothing is
 // overwritten: a taken name becomes "name (2)". MAKEWORK_TEST_SAVE_DIR replaces the dialog in automated checks.
 const saveTargets = new Map();
+
+// Files the page makes itself (exports) come as downloads.
+function saveDownload(_event, item) {
+  const testDir = testEnv("MAKEWORK_TEST_SAVE_DIR");
+  const name = safeSegment(item.getFilename());
+  if (!testDir) return item.setSaveDialogOptions({ defaultPath: path.join(app.getPath("downloads"), name) });
+  const { name: stem, ext } = path.parse(name);
+  let file = path.join(testDir, name);
+  for (let n = 2; existsSync(file); n++) file = path.join(testDir, `${stem} (${n})${ext}`);
+  item.setSavePath(file);
+}
+// The page's own file picker opens a system dialog too; without it exports come as downloads.
+app.on("web-contents-created", (_event, contents) => {
+  if (testEnv("MAKEWORK_TEST_SAVE_DIR")) contents.on("dom-ready", () => void contents.executeJavaScript("window.showSaveFilePicker = undefined").catch(() => {}));
+});
 
 ipcMain.handle("save:choose", async (event, kind, suggestedName) => {
   const win = BrowserWindow.fromWebContents(event.sender);

@@ -119,11 +119,12 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   terminal's Session files panel (a switch in its bar), opened in the app's viewer; `agent_start` opens a sub agent (Claude Code, Codex, Copilot
   or OpenCode, with a role and model), listed in a sidebar of the terminal (one row each, folded and resized like other
   side panels; picking a row shows its terminal in the main area), as a temporary Coder helper with the caller's
-  permissions (needs `spawn`), removed with its terminal; `agent_status` (working, or waiting for input while its output is quiet), `agent_send` (types an answer into it), `agent_stop`; a sub agent gets `agent_report`
+  permissions (needs `spawn`), removed with its terminal; `agent_status` (working, or waiting for input while its output is quiet), `agent_send` (types an answer into it and presses Enter), `agent_stop`; a sub agent gets `agent_report`
   instead, shown under its role.
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
-  (`shell/CoderAccess.tsx`): members who manage bots grant it there, others ask them in chat. The console also says when
+  (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.
+- Shift+Enter in a terminal running an agent is sent as Alt+Enter, a new line in all four.
 - Terminals show pictures programs print (sixel and the iTerm protocol, `@xterm/addon-image`); file paths in the
   output open in the app's viewers, pictures show on hover, and pictures named in the output are found on disk and
   listed there with thumbnails. Pictures pasted into a terminal (Ctrl+V) are kept by the page, so an agent's

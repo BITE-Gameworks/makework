@@ -27,12 +27,19 @@ export function formatTime(seconds: number, precise = true) {
   return `${m}:${(precise ? rest.toFixed(2) : Math.floor(rest).toString()).padStart(precise ? 5 : 2, "0")}`;
 }
 
+// Whether an effect turns the region's sound around, so its start plays the end of its part of the clip.
+const isTurned = (r: object) => ((r as { effects?: { type: string; on: boolean }[] }).effects ?? []).filter((e) => e.on && e.type === "reverse").length % 2 === 1;
+// The offset of the part of a region that plays between two timeline seconds.
+const offsetOf = (r: Omit<Region, "id">, from: number, to: number) => r.offset + (isTurned(r) ? regionEnd(r) - to : from - r.start) * r.rate;
+// What else changes when a region is shortened to end at `to`.
+const startPart = (r: Omit<Region, "id">, to: number) => (isTurned(r) ? { offset: offsetOf(r, r.start, to) } : {});
+
 // The two halves of a region cut at `at` (timeline seconds), or null when `at` isn't inside it.
 export function splitRegion<R extends Omit<Region, "id">>(r: R, at: number): [Partial<Region>, R] | null {
   if (at <= r.start + 0.005 || at >= regionEnd(r) - 0.005) return null;
   return [
-    { length: at - r.start, fadeOut: 0, fadeIn: Math.min(r.fadeIn, at - r.start) },
-    { ...r, start: at, offset: r.offset + (at - r.start) * r.rate, length: regionEnd(r) - at, fadeIn: 0, fadeOut: Math.min(r.fadeOut, regionEnd(r) - at) },
+    { length: at - r.start, ...startPart(r, at), fadeOut: 0, fadeIn: Math.min(r.fadeIn, at - r.start) },
+    { ...r, start: at, offset: offsetOf(r, at, regionEnd(r)), length: regionEnd(r) - at, fadeIn: 0, fadeOut: Math.min(r.fadeOut, regionEnd(r) - at) },
   ];
 }
 
@@ -49,11 +56,11 @@ export function cutTime<R extends Region>(regions: R[], from: number, to: number
     if (r.start >= to) changes.push({ id: r.id, values: { start: r.start - cut } });
     else if (r.start >= from && end <= to) removed.push(r.id);
     else if (r.start < from && end > to) {
-      changes.push({ id: r.id, values: { length: from - r.start, ...fit(r, from - r.start), fadeOut: 0 } });
+      changes.push({ id: r.id, values: { length: from - r.start, ...startPart(r, from), ...fit(r, from - r.start), fadeOut: 0 } });
       const { id: _, ...rest } = r;
-      added.push({ ...rest, start: from, offset: r.offset + (to - r.start) * r.rate, length: end - to, fadeIn: 0, fadeOut: Math.min(r.fadeOut, end - to) });
-    } else if (r.start < from) changes.push({ id: r.id, values: { length: from - r.start, ...fit(r, from - r.start) } });
-    else changes.push({ id: r.id, values: { start: from, offset: r.offset + (to - r.start) * r.rate, length: end - to, ...fit(r, end - to) } });
+      added.push({ ...rest, start: from, offset: offsetOf(r, to, end), length: end - to, fadeIn: 0, fadeOut: Math.min(r.fadeOut, end - to) });
+    } else if (r.start < from) changes.push({ id: r.id, values: { length: from - r.start, ...startPart(r, from), ...fit(r, from - r.start) } });
+    else changes.push({ id: r.id, values: { start: from, offset: offsetOf(r, to, end), length: end - to, ...fit(r, end - to) } });
   }
   return { changes: changes as TimelineEdit<R>["changes"], removed, added };
 }
@@ -109,17 +116,22 @@ export function levelAt(points: [number, number][], t: number) {
 // one that has no start or end (a still picture).
 export function dragRegion<R extends Region>(r: R, d: Drag, order: number[], source: number | null): R {
   const longest = source ?? Infinity;
+  // How many seconds of the clip are left before and after what the region plays.
+  const [before, after] = [source === null ? Infinity : r.offset / r.rate, (longest - r.offset) / r.rate - r.length];
+  const [earlier, later] = isTurned(r) ? [after, before] : [before, after];
   switch (d.mode) {
     case "move": {
       const index = Math.max(0, Math.min(order.length - 1, order.indexOf(r.trackId) + d.tracks));
       return { ...r, start: Math.max(0, r.start + d.dt), trackId: order[index] ?? r.trackId };
     }
     case "trim-start": {
-      const dt = Math.max(source === null ? -Infinity : -r.offset / r.rate, -r.start, Math.min(r.length - 0.01, d.dt));
-      return { ...r, start: r.start + dt, offset: r.offset + dt * r.rate, length: r.length - dt };
+      const dt = Math.max(-earlier, -r.start, Math.min(r.length - 0.01, d.dt));
+      return { ...r, start: r.start + dt, offset: offsetOf(r, r.start + dt, regionEnd(r)), length: r.length - dt };
     }
-    case "trim-end":
-      return { ...r, length: Math.max(0.01, Math.min((longest - r.offset) / r.rate, r.length + d.dt)) };
+    case "trim-end": {
+      const length = Math.max(0.01, r.length + Math.min(later, d.dt));
+      return { ...r, length, offset: offsetOf(r, r.start, r.start + length) };
+    }
     // Shows another part of the clip in the same place.
     case "slip": return source === null ? r : { ...r, offset: Math.max(0, Math.min(Math.max(0, longest - r.length * r.rate), r.offset - d.dt * r.rate)) };
     // Moves the cut between two regions: the first of `ids` ends there and the second starts there.

@@ -903,16 +903,25 @@ export class Ledger {
       });
     }
 
+    // Only rows others just changed can be overwritten, which spares going through every own change for each new one.
+    const rowKey = (op: Op) => `${tableKey(op.ext, op.table)}/${op.id}`;
+    const changedByOthers = new Set<string>();
+    for (let i = start; i < this.commits.length; i++) {
+      const commit = this.commits[i];
+      if (commit.author === this.signer.author || this.rejected.has(commit)) continue;
+      for (const op of replayCommit(commit).ops) changedByOthers.add(rowKey(op));
+    }
+
     const lastOwn = new Map<string, { commit: Commit; value: ApiValue | undefined; channelId: number | null }>();
     const overwritten = new Map<string, { own: Commit; by: Commit; field: string; channelId: number | null }>();
-    const rowKey = (op: Op) => `${tableKey(op.ext, op.table)}/${op.id}`;
     const fieldKey = (op: Op, field: string) => `${rowKey(op)}/${field}`;
-    for (let i = 0; i < this.commits.length; i++) {
+    for (let i = changedByOthers.size ? 0 : this.commits.length; i < this.commits.length; i++) {
       const commit = this.commits[i];
-      if (this.rejected.has(commit)) continue;
+      if (!commit.ops.length || this.rejected.has(commit)) continue;
       const own = commit.author === this.signer.author;
       if (!own && i < start) continue;
       for (const op of replayCommit(commit).ops) {
+        if (!changedByOthers.has(rowKey(op))) continue;
         const row = this.tables.get(tableKey(op.ext, op.table))?.get(op.id);
         const channelId = typeof op.values?.channel_id === "number" ? op.values.channel_id
           : typeof row?.values.channel_id === "number" ? row.values.channel_id : null;

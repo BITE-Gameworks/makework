@@ -10,7 +10,7 @@ import { connectorApiTools } from "./connectorApi";
 import { releaseAll } from "./locks";
 import { channelPath, channelTypeHints, isLookup } from "./skillKit";
 import { allSkills, skillsFor, type AgentSkill, type SkillResult } from "./skills";
-import { requestPermission, setServedCoders } from "./coderAccess";
+import { requestPermission, setServedCoders, takeGrantNews } from "./coderAccess";
 import { botTypeFor } from "../plugins/registry";
 import { declares } from "../core/botCommands";
 import { sessionTerminal, sessionTools, setCoderCheck, setCoderContext, waitingNews, type SessionTool } from "./sessionTools";
@@ -140,10 +140,11 @@ const stillRunning = (name: string) => ({ content: [{ type: "text", text:
   + "arguments to wait for it and get its result; it won't run twice." }] });
 
 // Each call is a task of its own: what it claimed goes when it ends, and the bot leaves channel views after a while.
-// Each answer to an agent carries news of its sub agents that wait for input: the only way to reach it unasked.
+// Each answer to an agent carries news of permissions given to it and its sub agents that wait for input: the only way
+// to reach it unasked.
 async function callTool(context: BotContext, payload: unknown, terminal: Terminal | null) {
   const answer = await answerTool(context, payload, terminal);
-  const news = terminal ? waitingNews(terminal) : "";
+  const news = [takeGrantNews(context.bot.id), terminal ? waitingNews(terminal) : ""].filter(Boolean).join("\n");
   return news ? { ...answer, content: [...answer.content, { type: "text", text: news }] } : answer;
 }
 

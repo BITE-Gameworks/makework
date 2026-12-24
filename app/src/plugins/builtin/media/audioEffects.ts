@@ -8,6 +8,8 @@ export type Channels = Float32Array[];
 interface Base extends EffectKind { category: string; parameters: NumberParameter[] }
 interface SampleEffect extends Base { samples(data: Channels, values: Record<string, number>, rate: number): Channels }
 interface NodeEffect extends Base {
+  // The same on decoded samples, for when an effect that needs those comes after it.
+  early?(data: Channels, values: Record<string, number>): Channels;
   // Extra seconds the effect keeps sounding after its input ends.
   tail?(values: Record<string, number>): number;
   build(context: BaseAudioContext, values: Record<string, number>): { input: AudioNode; output: AudioNode };
@@ -104,7 +106,8 @@ function curve(drive: number, kind: "soft" | "hard" | "fold") {
 export const effectKinds: AudioEffectKind[] = [
   // Level and shape
   { type: "gain", label: "Amplify", category: "Level", parameters: [p("db", "Gain", -24, 24, 0, { step: 0.5, unit: "dB" })],
-    build(c, v) { const g = c.createGain(); g.gain.value = 10 ** (v.db! / 20); return { input: g, output: g }; } },
+    build(c, v) { const g = c.createGain(); g.gain.value = 10 ** (v.db! / 20); return { input: g, output: g }; },
+    early: (d, v) => map(d, (x) => x * 10 ** (v.db! / 20)) },
   { type: "normalize", label: "Normalize", category: "Level", parameters: [p("db", "Peak", -12, 0, -1, { step: 0.5, unit: "dB" })],
     samples(d, v) { const m = peak(d); const k = m ? 10 ** (v.db! / 20) / m : 1; return map(d, (x) => x * k); } },
   { type: "compressor", label: "Compressor", category: "Level",
@@ -355,11 +358,23 @@ export function parseEffects(value: unknown): Effect[] {
   } catch { return []; }
 }
 
+// A region's effects in two steps: those done on its decoded samples, then those its sound plays through.
+export function effectSteps(effects: Effect[]): { samples: Effect[]; live: Effect[] } {
+  const last = effects.findLastIndex((e) => e.on && isSampleEffectType(e.type));
+  const early = (e: Effect, i: number) => {
+    const kind = kindOf(e.type);
+    return e.on && i <= last && !!kind && (isSampleEffect(kind) || !!kind.early);
+  };
+  return { samples: effects.filter(early), live: effects.filter((e, i) => !early(e, i)) };
+}
+
 export function applySampleEffects(data: Channels, effects: Effect[], rate: number): Channels {
   let out = data;
   for (const e of effects) {
     const kind = kindOf(e.type);
-    if (e.on && kind && isSampleEffect(kind)) out = kind.samples(out, e.values, rate);
+    if (!e.on || !kind) continue;
+    if (isSampleEffect(kind)) out = kind.samples(out, e.values, rate);
+    else if (kind.early) out = kind.early(out, e.values);
   }
   return out;
 }

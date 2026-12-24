@@ -6,6 +6,7 @@ import { Section } from "../design/fields";
 import AudioEffectStack from "./AudioEffectStack";
 import type { MixMaster, MixRegion, MixTrack } from "./audioEngine";
 import { trackColors } from "./colors";
+import { changedAlike } from "./effectSettings";
 import Slider from "./Slider";
 
 export const toDb = (gain: number) => 20 * Math.log10(Math.max(0.0001, gain));
@@ -44,6 +45,10 @@ export function RegionSound(props: Common & {
   const each = (values: Partial<MixRegion>) => props.regions.map((r) => ({ id: r.id, values }));
   const set = (values: Partial<MixRegion>, label: string) => void props.store.setRegions(each(values), label).catch(props.onError);
   const show = (values: Partial<MixRegion>) => props.store.previewRegions(each(values));
+  const withEffects = (after: MixRegion["effects"]) => {
+    const before = first().effects;
+    return props.regions.map((r) => ({ id: r.id, values: { effects: changedAlike(r.effects, before, after) } }));
+  };
   const mostFade = () => Math.max(0.1, Math.min(...props.regions.map((r) => r.length)));
   // Speed keeps each region's part of its clip, so its length changes with it.
   let speedFrom: { id: number; rate: number; length: number }[] = [];
@@ -86,8 +91,8 @@ export function RegionSound(props: Common & {
     </Section>
     <Show when={!props.silent}>
       <Section title="Sound effects">
-        <AudioEffectStack effects={first().effects} disabled={disabled()} onChange={(effects, label) => set({ effects }, label)}
-          onPreview={(effects) => show({ effects })} onCancel={cancel} />
+        <AudioEffectStack effects={first().effects} disabled={disabled()} onChange={(effects, label) => void props.store.setRegions(withEffects(effects), label).catch(props.onError)}
+          onPreview={(effects) => props.store.previewRegions(withEffects(effects))} onCancel={cancel} />
       </Section>
     </Show>
   </>;

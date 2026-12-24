@@ -5,9 +5,11 @@ import { createStore } from "solid-js/store";
 import { botConfig } from "../core/botConfig";
 import { grantedPermissions } from "../core/botCommands";
 import { memberList, myId } from "../core/members";
+import { notify } from "../core/notifier";
 import { can, standingOf } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
 import { botTypeFor } from "../plugins/registry";
+import { playSound } from "../theme/sounds";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -23,7 +25,22 @@ export const permissionRequests = (workspaceId: string) => requests[workspaceId]
 
 export function requestPermission(workspaceId: string, request: PermissionRequest) {
   const rest = permissionRequests(workspaceId).filter((r) => r.botUserId !== request.botUserId || r.permission !== request.permission);
+  const isNew = rest.length === permissionRequests(workspaceId).length;
   setRequests(workspaceId, [...rest, request]);
+  if (!isNew) return;
+  playSound("notification");
+  notify({
+    kind: "workspace", tag: `permission:${workspaceId}:${request.botUserId}:${request.permission}`,
+    title: `${request.botName} asks for a permission`, body: `${request.permission}${request.reason ? `: ${request.reason}` : ""}`,
+  });
+}
+
+// Permissions given since the agent last heard, by its bot's user id.
+const grants = new Map<number, string[]>();
+export function takeGrantNews(botUserId: number): string {
+  const given = grants.get(botUserId) ?? [];
+  grants.delete(botUserId);
+  return given.length ? `The member granted ${given.join(", ")}. Refresh the tool list.` : "";
 }
 
 export function dropRequest(workspaceId: string, request: PermissionRequest) {
@@ -84,6 +101,7 @@ export async function grantPermission(workspaceId: string, request: PermissionRe
   const granted = grantedPermissions(config);
   if (!granted.includes(request.permission))
     await bots(workspaceId).call("update", { id: Number(row.id), config: JSON.stringify({ ...config, _permissions: [...granted, request.permission] }) });
+  grants.set(request.botUserId, [...(grants.get(request.botUserId) ?? []), request.permission]);
   dropRequest(workspaceId, request);
 }
 

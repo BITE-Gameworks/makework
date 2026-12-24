@@ -1,7 +1,7 @@
 // A timeline's view state and editing, whatever its clips hold: zoom, snapping, the cursor and range, selection,
 // dragging, splitting and closing gaps. `TimelineTracks` draws it and `createPlayback` plays it.
 import { createEffect, createMemo, createSignal } from "solid-js";
-import { closeGaps, cutTime, dragRegion, formatTime, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
+import { closeGaps, cutTime, dragRegion, formatTime, openGap, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
 
 const minZoom = 4;
 const maxZoom = 2000;
@@ -177,12 +177,12 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     setRange(null);
     setCursor(r.from);
   }
-  // Moves everything after the cursor later by the selected range's length, or a bar.
+  // Opens a gap at the cursor in every track, cutting what is across it, by the selected range's length, or a bar.
   async function insertGap(label: string) {
     const r = range();
     const at = r?.from ?? cursor();
     const gap = r ? r.to - r.from : 4 * beat();
-    await shift(regions().filter((g) => g.start >= at), gap, label);
+    if (regions().length) await edit(label, "add", openGap(regions().map((g) => ({ ...g })), at, gap));
   }
   const nudge = (direction: number) => shift(selectedRegions(), (grid() ? step() : 0.1) * direction, "Nudge");
   async function shift(list: R[], by: number, label: string) {

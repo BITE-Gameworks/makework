@@ -132,7 +132,7 @@ async function reconcile(workspaceId: string, workspace: Workspace) {
     // Two devices of this account started it at about the same time: the earlier start keeps it.
     const lost = !!link && (claims.get(id) ?? []).some((c: { device: string; since: number }) =>
       c.since < entry.since || (c.since === entry.since && c.device < link.device));
-    if (want?.key === entry.key && !lost) continue;
+    if (want?.key === entry.key && !lost && botTypeFor(String(want.row.type))) continue;
     halt(entry);
     workspace.running.delete(id);
     log(workspaceId, id, lost ? "Stopped: another device of this account runs it." : "Stopped.");

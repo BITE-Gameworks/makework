@@ -115,6 +115,7 @@
       "electron/quitCheck.js",
       "electron/relaunch.js",
       "electron/launcherIcon.js",
+      "electron/notices.js",
       "electron/windowsShortcut.js",
       "electron/ico.js",
       "electron/preload.cjs",

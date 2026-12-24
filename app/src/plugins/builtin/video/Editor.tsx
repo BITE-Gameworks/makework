@@ -59,7 +59,7 @@ const grids: Grid[] = [
 ];
 const stillSeconds = 5;
 const holdSeconds = 2;
-// Sounds made for ramped and nested regions kept for playback.
+// How many sounds made for ramped and nested regions are kept after nothing uses them.
 const mostMade = 32;
 const plainRegion = { offset: 0, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [], steady: null };
 const [copied, setCopied] = createSignal<Look | null>(null);
@@ -105,10 +105,10 @@ export default function VideoEditor(props: EditorProps) {
 
   const [made, setMade] = createSignal<ReadonlyMap<string, AudioBuffer>>(new Map());
   // A new mix only when something heard changed, so other edits don't restart playback.
-  const mixed = createMemo<{ mix: VideoMix; key: string; jobs: ReturnType<typeof mixOf>["jobs"] }>((previous) => {
-    const { mix, jobs } = mixOf(project, id, audio.bufferOf, made());
+  const mixed = createMemo<{ mix: VideoMix; key: string } & Pick<ReturnType<typeof mixOf>, "jobs" | "keys">>((previous) => {
+    const { mix, jobs, keys } = mixOf(project, id, audio.bufferOf, made());
     const key = JSON.stringify([mix.timeline.gain, mix.timeline.effects, mix.tracks.map(({ hidden: _hidden, name: _name, color: _color, ...t }) => t), mix.regions.map(({ look: _look, steady: _steady, ...r }) => r), [...mix.buffers.keys()], audio.version(), jobs.map((j) => j.key)]);
-    return previous?.key === key ? previous : { mix, key, jobs };
+    return previous?.key === key ? previous : { mix, key, jobs, keys };
   });
   let making = false;
   createEffect(() => {
@@ -117,7 +117,12 @@ export default function VideoEditor(props: EditorProps) {
     making = true;
     void job.make().then((buffer) => {
       making = false;
-      setMade((old) => new Map([...old].slice(-mostMade + 1).concat([[job.key, buffer]])));
+      const needed = new Set(mixed().keys);
+      setMade((old) => {
+        const unused = [...old.keys()].filter((k) => !needed.has(k));
+        const dropped = new Set(unused.slice(0, Math.max(0, unused.length - mostMade)));
+        return new Map([...[...old].filter(([k]) => !dropped.has(k)), [job.key, buffer]]);
+      });
     }, (e) => {
       making = false;
       problem(e);
@@ -356,7 +361,7 @@ export default function VideoEditor(props: EditorProps) {
     const { id: _, ...settings } = { ...props.timeline };
     const own = tracks().filter((t) => list.some((r) => r.trackId === t.id));
     const name = `${props.timeline.name} part`;
-    const ids = await video.act("Make a timeline", "add", (d) => video.draftTimeline(d, { ...settings, name, gain: 1, effects: [] }, own, list.map((r) => ({ ...r, start: r.start - start }))));
+    const ids = await video.act("Make a timeline", "add", (d) => video.draftTimeline(d, { ...settings, name, gain: 1, effects: [], background: "transparent" }, own, list.map((r) => ({ ...r, start: r.start - start }))));
     const clip = await video.addClip({ ...emptyClip, name, kind: "timeline", made: { timelineId: ids[0]! } });
     await place("Use it as a clip", { ...plainRegion, kind: "clip", clipId: clip, start, length: Math.max(...list.map(regionEnd)) - start, look: { ...plainLook } }, list[0]!.trackId, (d) => video.draftEdit(d, { removed: list.map((r) => r.id) }));
   }

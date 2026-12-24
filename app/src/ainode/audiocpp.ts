@@ -29,10 +29,10 @@ export function audioAssetsFor(names: string[], hardware: Hardware): string[] {
   const backend = audioBackend(hardware);
   const system = hardware.platform === "darwin" ? "macos" : hardware.platform === "win32" ? "windows" : "ubuntu";
   const cuda = cudaVersion(hardware.cuda) >= 13.03 ? "cuda13.3" : "cuda12.4";
-  // Processors without AVX2 have builds of their own.
-  const plain = system !== "macos" && backend !== "cuda" && !hardware.cpu.avx2 ? "-portable" : "";
-  const build = `${system}-${hardware.arch}-${backend === "cuda" ? cuda : backend}${plain}`.replaceAll(".", "\\.");
-  const main = names.find((n) => new RegExp(`^audio-.+-bin-${build}\\.(zip|tar\\.gz)$`).test(n));
+  const build = `${system}-${hardware.arch}-${backend === "cuda" ? cuda : backend}`.replaceAll(".", "\\.");
+  const named = (ending: string) => names.find((n) => new RegExp(`^audio-.+-bin-${build}${ending}\\.(zip|tar\\.gz)$`).test(n));
+  // The usual builds need AVX-512, which most processors lack. The portable ones run anywhere.
+  const main = (hardware.cpu.avx512 ? undefined : named("-portable")) ?? named("");
   if (!main) return [];
   const runtime = backend === "cuda" ? names.find((n) => new RegExp(`(^|-)cudart-.*${build}\\.zip$`).test(n)) : undefined;
   return runtime ? [main, runtime] : [main];

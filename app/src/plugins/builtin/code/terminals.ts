@@ -559,10 +559,22 @@ async function openPasted(url: string, name: string) {
   openFile({ name: `${name.slice(1, -1)}.${blob.type.split("/")[1] ?? "png"}`, mimeType: blob.type, size: blob.size, read: async () => blob });
 }
 
+function runsAgent(process: number | null) {
+  const key = [...live].find(([, entry]) => entry.process === process)?.[0];
+  const item = key === undefined ? undefined : terminalItem(placeOf(key) ?? "", key);
+  return process != null && !!item?.agent && !!item.label;
+}
+
 // Ctrl+Shift+C and V (Cmd+C and V on macOS) copy and paste; Ctrl+C with a selection copies instead of interrupting.
 function clipboardKey(term: Terminal, event: KeyboardEvent, processOf: () => number | null) {
   if (event.type !== "keydown") return true;
   const key = event.key.toLowerCase();
+  // Terminals send Enter alike with and without Shift. Agents take Alt+Enter as a new line.
+  if (key === "enter" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && runsAgent(processOf())) {
+    event.preventDefault();
+    desktop!.code!.writeTerminal(processOf()!, "\x1b\r");
+    return false;
+  }
   if ((event.ctrlKey || event.metaKey) && key === "v") void keepPastedImage(term, processOf());
   const command = event.metaKey || (event.ctrlKey && event.shiftKey);
   if ((command || (event.ctrlKey && term.hasSelection())) && key === "c") {

@@ -12,6 +12,14 @@ describe("credits", () => {
     expect([rain.license, "CC BY-SA-NC 4.0", "Attribution NonCommercial", "CC BY 4.0"].map(isNonCommercial)).toEqual([true, true, true, false]);
   });
 
+  it("keeps terms added to a license", () => {
+    const url = "https://creativecommons.org/licenses/by/4.0/";
+    expect(licenseInfo("CC BY 4.0 (no AI training)")).toEqual({ name: "CC BY 4.0 (no AI training)", url });
+    expect(licenseInfo(`${url} no AI training`)).toEqual({ name: "CC BY 4.0 no AI training", url });
+    expect(licenseInfo("CC BY 4.0 International").name).toBe("CC BY 4.0");
+    expect(licenseInfo("CC0 1.0 Universal").name).toBe("CC0 1.0");
+  });
+
   it("puts what needs a look on top and groups the rest by license", () => {
     const { check, groups } = groupCredits([
       rain, wind, { title: "Voice", author: "Cy" }, { title: "Import 1" }, { title: "Song", made: "Made with ACE-Step" }, { title: "Drum", license: ownWork },
@@ -26,6 +34,10 @@ describe("credits", () => {
     expect(creditLine(rain)).toBe('"Rain" by Ann, CC BY-NC 4.0, https://example.org/rain');
     const text = creditsText("Credits for *art*", [{ ...rain, title: "my_rain", license: "CC BY 4.0" }], true);
     expect(text).toBe('# Credits for \\*art\\*\n\n## CC BY 4.0\n\n<https://creativecommons.org/licenses/by/4.0/>\n\n- "my\\_rain" by Ann, <https://example.org/rain>\n');
+  });
+
+  it("escapes a source that would end its link", () => {
+    expect(creditsText("Credits", [{ title: "A", author: "Ann", license: "MIT", source: "https://a.org/x>y" }], true)).toContain("https://a.org/x\\>y");
   });
 
   it("reads stored credits and drops what isn't one", () => {
