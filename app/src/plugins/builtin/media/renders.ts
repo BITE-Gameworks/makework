@@ -8,7 +8,7 @@ export interface RenderPlace { api: PluginClient; files: ChannelFiles; channelId
 export interface Work {
   // Everything that shows in the file; the same text means the same file.
   madeFrom: string;
-  render(): Promise<File>;
+  render(signal?: AbortSignal): Promise<File>;
 }
 
 const refreshDelay = 4000;
@@ -25,11 +25,11 @@ export async function rendersIn({ api, channelId, table }: Omit<RenderPlace, "fi
 }
 
 // The url of an up to date file of the work.
-export async function keepRender(place: RenderPlace, itemId: number, work: Work): Promise<string> {
+export async function keepRender(place: RenderPlace, itemId: number, work: Work, signal?: AbortSignal): Promise<string> {
   const have = (await rendersIn(place)).get(itemId);
   const madeFrom = await fingerprint(work.madeFrom);
   if (have?.url && have.madeFrom === madeFrom) return have.url;
-  const url = await place.files.upload(await work.render(), async (stored) => {
+  const url = await place.files.upload(await work.render(signal), async (stored) => {
     const values = { url: stored.url, made_from: madeFrom };
     if (have) await place.api.update(place.table, values, { id: have.id });
     else await place.api.insert(place.table, { channel_id: place.channelId, item_id: itemId, ...values });
@@ -39,23 +39,28 @@ export async function keepRender(place: RenderPlace, itemId: number, work: Work)
   return url;
 }
 
-// Keeps the files other channels use up to date while the work is open here.
-export function refreshRenders(ctx: ChannelContext, table: string, workOf: (itemId: number) => Promise<Work | null>) {
+// Keeps the files other channels use up to date while the work is open here, once nothing changed for `delay` ms. One
+// being made is stopped by the next change.
+export function refreshRenders(ctx: ChannelContext, table: string, workOf: (itemId: number) => Promise<Work | null>, delay = refreshDelay) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running = Promise.resolve();
   const place = { api: ctx.api, files: ctx.files!, channelId: ctx.channel.id, table };
+  let stop = new AbortController();
   const refresh = async () => {
+    const { signal } = stop;
     for (const itemId of (await rendersIn(place)).keys()) {
-      const work = await workOf(itemId);
-      if (work) await keepRender(place, itemId, work);
+      const work = signal.aborted ? null : await workOf(itemId);
+      if (work) await keepRender(place, itemId, work, signal);
     }
   };
   const soon = () => {
     clearTimeout(timer);
+    stop.abort();
+    stop = new AbortController();
     // One that fails is tried again after the next change.
-    if (ctx.can("edit_content")) timer = setTimeout(() => { running = running.then(refresh).catch(() => {}); }, refreshDelay);
+    if (ctx.can("edit_content")) timer = setTimeout(() => { running = running.then(refresh).catch(() => {}); }, delay);
   };
   soon();
-  const stop = ctx.api.onEvent(soon);
-  onCleanup(() => { stop(); clearTimeout(timer); });
+  const unfollow = ctx.api.onEvent(soon);
+  onCleanup(() => { unfollow(); clearTimeout(timer); stop.abort(); });
 }

@@ -13,6 +13,7 @@ import { timelineLinks } from "../media/timelineLinks";
 import viewsCss from "../views.css?inline";
 import manifest from "./manifest.json";
 import { tables } from "./model";
+import { videoSource } from "./source";
 import videoCss from "./video.css?inline";
 import VideoView from "./VideoView";
 
@@ -26,6 +27,7 @@ const plugin: ClientPlugin = {
       { id: "video", label: "Video", icon: "channel-video", description: manifest.description, loader: "list" },
     ] },
   },
+  sources: { video: videoSource },
   links: { video: timelineLinks(tables.timelines) },
   channelViews: { video: solidView((p) => { addStyle("makework-video-style", style); return VideoView(p); }) },
 };

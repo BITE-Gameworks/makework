@@ -22,7 +22,7 @@ import TimelineBar from "../media/TimelineBar";
 import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
-import { parseCaptions, splitCaption, type Caption } from "../media/video/captions";
+import { parseCaptions, speechCaptions, splitCaption, type Caption } from "../media/video/captions";
 import Waveform from "../media/Waveform";
 import { fetchClip, readClipSound } from "./clipFiles";
 import { Compositor, Footage, type Project } from "./compositor";
@@ -37,6 +37,7 @@ import {
 } from "./model";
 import VideoPanels, { type PanelTab, type Work } from "./Panels";
 import Preview, { type PreviewControls } from "./Preview";
+import { SpeechBar } from "./SpeechBar";
 import RegionPicture from "./RegionPicture";
 import { createThumbs } from "./thumbs";
 
@@ -287,6 +288,25 @@ export default function VideoEditor(props: EditorProps) {
       setWork(null);
     }
   }
+  const [listening, setListening] = createSignal(false);
+  async function writeSpeech(language: string | undefined) {
+    const { from, to } = timeline.range() ?? { from: 0, to: timeline.end() };
+    if (to <= from) return props.onNotice("The timeline is empty.");
+    const { renderSound } = await import("./exporting");
+    const rate = 16000;
+    const captions = await working("Listening", async ({ signal, onProgress }) => {
+      const made = await renderSound({ ctx, project, timelineId: id, from, to, signal }, rate);
+      if (!made) throw new Error("The timeline has no sound.");
+      const sound = new Float32Array(made.length);
+      for (let c = 0; c < made.numberOfChannels; c++) made.getChannelData(c).forEach((v, i) => { sound[i]! += v / made.numberOfChannels; });
+      const { parts } = await ctx.ai!.speech!.transcribe(sound, { language, signal, onProgress });
+      return speechCaptions(parts, sound, rate).map((c) => ({ ...c, start: c.start + from, end: c.end + from }));
+    });
+    if (!captions) return;
+    if (!captions.length) return props.onNotice("No speech was heard.");
+    await addCaptions(captions);
+    setListening(false);
+  }
   async function trackMask() {
     const r = { ...timeline.selectedRegions()[0]! };
     const clip = project.clip(r.clipId)!;
@@ -396,6 +416,7 @@ export default function VideoEditor(props: EditorProps) {
       ...titleStyles.map((style): MenuEntry => ({ label: style.label, icon: "design-text", action: () => run(addTitle(style)) })),
       { label: "Adjustment for the tracks below", icon: "design-effects", action: () => run(addAdjustment()) },
       { label: "Subtitles from a file", icon: "upload", action: () => captionPicker.click() },
+      ...(ctx.ai?.speech && ctx.ai.on("speech") ? [{ label: "Subtitles from speech", icon: "mic" as const, action: () => setListening(true) }] : []),
       { label: "Subtitles from text", icon: "rename", action: () => setWriting("") },
     ]);
   }
@@ -489,6 +510,8 @@ export default function VideoEditor(props: EditorProps) {
               <button class="mw-button mw-box" onClick={() => setWriting(null)}>Cancel</button>
             </div>
           </Show>
+          <Show when={listening() && ctx.ai?.speech}>{(speech) =>
+            <SpeechBar speech={speech()} busy={!!work()} ranged={!!timeline.range()} onWrite={(language) => run(writeSpeech(language))} onClose={() => setListening(false)} onError={fail} />}</Show>
           <Preview project={project} compositor={compositor} timeline={props.timeline} cursor={timeline.cursor()} end={timeline.end()} playing={player.playing()}
             signature={signatureNow()} ready={ready()} edit={edit} masking={masking()} controls={(c) => { controls = c; }} onDrawn={(canvas) => watchers.forEach((watch) => watch(canvas))}
             onPick={pickAt} onError={problem} />

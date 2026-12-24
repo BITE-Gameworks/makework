@@ -6,9 +6,9 @@ import { localFetch } from "../localFetch";
 import { ShownError } from "../../api/client";
 import { toBase64, fromBase64 } from "../liveText";
 import { ortWasm, rgbOf, samFiles, samModels, sizeOf, type SamFile, type SamPrompt, type SamVariant } from "../segment";
+import { downloadFiles, graphicsAdapter, modelCaches, readFile } from "./deviceFiles";
 import type { SegmentWorkerReply, SegmentWorkerRequest } from "./segment.worker";
 
-const cacheName = "mw-segment-anything";
 const storageKey = "ai.segmentLocal";
 
 interface LocalSegment { variant: SamVariant; gpu: boolean }
@@ -17,8 +17,7 @@ export const localSegment = local;
 
 // What this device would download: the graphics card's variant when the browser offers WebGPU.
 export async function localSegmentPlan(): Promise<LocalSegment & { size: number }> {
-  type Adapter = { features: { has(name: string): boolean } };
-  const adapter = await (navigator as Navigator & { gpu?: { requestAdapter(): Promise<Adapter | null> } }).gpu?.requestAdapter().catch(() => null);
+  const adapter = await graphicsAdapter();
   // The graphics card's variant computes in 16 bits, which not every card's WebGPU offers.
   const gpu = !!adapter?.features.has("shader-f16");
   const plan = { variant: gpu ? "fp16" as const : "int8" as const, gpu };
@@ -27,39 +26,10 @@ export async function localSegmentPlan(): Promise<LocalSegment & { size: number 
 
 const filesOf = (plan: LocalSegment): SamFile[] => samFiles(plan.variant, plan.gpu ? ortWasm.webgpu : ortWasm.cpu);
 
-export async function fetchChecked(f: SamFile, onBytes: (n: number) => void, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  const response = await localFetch(f.url, { signal });
-  if (!response.ok || !response.body) throw new Error(`Could not download ${f.name} (${response.status}).`);
-  const reader = response.body.getReader();
-  const out = new Uint8Array(f.size);
-  let at = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (at + value.length > out.length) throw new Error(`${f.name} is larger than expected.`);
-    out.set(value, at);
-    at += value.length;
-    onBytes(value.length);
-  }
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", out))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (at !== f.size || hash !== f.sha256) throw new Error(`${f.name} is damaged. Try again.`);
-  return out;
-}
-
 // Downloads the runtime and model for this device; `onProgress` gets 0..1.
 export async function downloadLocalSegment(onProgress: (share: number) => void, signal: AbortSignal): Promise<void> {
   const plan = await localSegmentPlan();
-  const files = filesOf(plan);
-  const cache = await caches.open(cacheName);
-  let done = 0;
-  for (const f of files) {
-    if (await cache.match(f.url)) {
-      done += f.size;
-      continue;
-    }
-    const bytes = await fetchChecked(f, (n) => onProgress((done += n) / plan.size), signal);
-    await cache.put(f.url, new Response(bytes));
-  }
+  await downloadFiles(modelCaches.segment, filesOf(plan), onProgress, signal);
   writeJson(storageKey, { variant: plan.variant, gpu: plan.gpu });
   setLocal({ variant: plan.variant, gpu: plan.gpu });
 }
@@ -70,7 +40,7 @@ export async function removeLocalSegment(): Promise<void> {
   loading = null;
   writeJson(storageKey, null);
   setLocal(null);
-  await caches.delete(cacheName);
+  await caches.delete(modelCaches.segment);
 }
 
 // Masks for one picture at a time: `look` at it (1024 by 1024 RGBA), then `mask` points and boxes on it, as 256 by 256
@@ -96,12 +66,7 @@ function ask(w: Worker, request: SegmentWorkerRequest, transfer: Transferable[] 
 
 function loadWorker(plan: LocalSegment): Promise<Worker> {
   loading ??= (async () => {
-    const cache = await caches.open(cacheName);
-    const read = async (f: SamFile) => {
-      const hit = await cache.match(f.url);
-      if (!hit) throw new Error("Segment Anything's files are missing: download them again in Settings > AI.");
-      return new Uint8Array(await hit.arrayBuffer());
-    };
+    const read = (f: SamFile) => readFile(f, "Segment Anything's files are missing: download them again in Settings > AI.");
     const reads = (list: SamFile[]) => Promise.all(list.map(read));
     const wasm = (await read(plan.gpu ? ortWasm.webgpu : ortWasm.cpu)).buffer;
     const bytes = { encoder: await reads(samModels[plan.variant].encoder), decoder: await reads(samModels[plan.variant].decoder) };

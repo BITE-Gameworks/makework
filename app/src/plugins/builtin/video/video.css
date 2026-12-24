@@ -30,3 +30,5 @@
 .video-captions { display: flex; flex: none; gap: 6px; align-items: flex-start; padding: 6px var(--mw-margin); }
 .video-captions textarea { flex: 1; min-width: 0; }
 .media-panels .design-tabs { flex-wrap: wrap; }
+.video-speech { align-items: center; flex-wrap: wrap; }
+.video-speech .media-hint { flex: 1; }

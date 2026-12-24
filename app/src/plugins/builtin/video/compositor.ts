@@ -20,6 +20,16 @@ export interface Project {
 }
 
 const deepest = 4;
+
+// Every clip a timeline uses, in timelines inside it and as cameras too.
+export function clipsIn(project: Project, timelineId: number, depth = 0): Clip[] {
+  if (depth > deepest) return [];
+  const direct = project.regionsOf(timelineId).flatMap((r) => (r.kind === "clip" ? project.clip(r.clipId) ?? [] : []));
+  const all = direct.flatMap((clip) => [clip, ...(clip.made.cameras ?? []).flatMap((c) => project.clip(c.clipId) ?? []),
+    ...(clip.made.timelineId ? clipsIn(project, clip.made.timelineId, depth + 1) : [])]);
+  return [...new Map(all.map((clip) => [clip.id, clip])).values()];
+}
+
 const pause = () => new Promise<void>((done) => setTimeout(done));
 const blendOf = (blend: string) => (blend === "normal" ? "source-over" : blend) as GlobalCompositeOperation;
 const smooth = (p: number) => p * p * (3 - 2 * p);

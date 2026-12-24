@@ -5,11 +5,12 @@ import { forgetToken, getToken, setToken } from "../secrets";
 import { readJson, writeJson } from "../storage";
 import { workspaceApi } from "../workspaces";
 
-// Kinds of AI, each with its own switch under Use AI features: language models, and image generation.
-export type AiKind = "text" | "image";
+// Kinds of AI, each with its own switch under Use AI features.
+export type AiKind = "text" | "image" | "speech";
 export const aiKinds: { id: AiKind; label: string; hint: string }[] = [
   { id: "text", label: "Language models", hint: "Agentic bots, code suggestions, bookmark tags and summaries." },
   { id: "image", label: "Image generation", hint: "Making and changing pictures in Image channels, and image bots." },
+  { id: "speech", label: "Speech to text", hint: "Subtitles from what is said, in Video channels. Runs on this device." },
 ];
 
 export type AiRole = "small" | "fast" | "smart" | "code" | "embed" | "vision" | "image";

@@ -23,3 +23,11 @@ it("makes a file again only when the work changed", async () => {
   expect(rows).toHaveLength(1);
   expect((await rendersIn(at)).get(7)?.url).toBe("mwc:2");
 });
+
+it("passes on the signal that stops it", async () => {
+  const { at } = place();
+  const stop = new AbortController();
+  const render = vi.fn(async () => new File(["x"], "x.mp4"));
+  await keepRender(at, 7, { madeFrom: "one", render }, stop.signal);
+  expect(render).toHaveBeenCalledWith(stop.signal);
+});

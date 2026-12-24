@@ -123,6 +123,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   connecting, listing, linking and following of new versions. No plugin names another one here.
 - **Video files:** `builtin/media/video/`: `openVideo` (exact frames and sound) and `exportVideo` (a canvas and sound to
   MP4 or WebM), both on Mediabunny. `canvas/blends` has the blend modes. AAC and formats the app can't decode go through ffmpeg: `ChannelContext.convert`.
+- **Models on this device:** `core/ai/deviceFiles` downloads and keeps their files; `ctx.ai.speech` writes down speech,
+  `speechCaptions` (`media/video/captions`) makes subtitles of it.
 - **Image effects:** `builtin/media/image/`: `effects`, color adjustments, keying, palettes, and `effectStack` to run several.
   An effect says what it does on the graphics card (`gpuWork`), so effects in a row run without the picture coming back
   between them (`gpu.ts`); it also works on the CPU (`apply`). A shader never writes to `result` by index: WebGL refuses it.

@@ -48,6 +48,7 @@ function sharedEndpoints(workspaceId: string): Endpoint[] {
 const kindOff: Record<AiKind, string> = {
   text: "Language models are off on this device (Settings > Application).",
   image: "Image generation is off on this device (Settings > Application).",
+  speech: "Speech to text is off on this device (Settings > Application).",
 };
 
 async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<Endpoint[]> {

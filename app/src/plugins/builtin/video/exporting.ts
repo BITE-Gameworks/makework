@@ -19,10 +19,10 @@ export interface VideoWork {
   signal: AbortSignal;
 }
 
-export async function renderSound({ ctx, project, timelineId, from, to, signal }: VideoWork): Promise<AudioBuffer | null> {
+export async function renderSound({ ctx, project, timelineId, from, to, signal }: Omit<VideoWork, "effects">, rate = soundRate): Promise<AudioBuffer | null> {
   if (!soundClips(project, timelineId).length) return null;
   const mix = await fullMix(project, timelineId, (id) => readClipSound(ctx, project.clip(id)!, undefined, signal), signal);
-  return mix.regions.length ? render(mix, from, to, { rate: soundRate, tail: false }) : null;
+  return mix.regions.length ? render(mix, from, to, { rate, tail: false }) : null;
 }
 
 export async function renderVideo(work: VideoWork, options: { container: VideoContainer; width: number; height: number; fps: number; file?: FileSystemWritableFileStream; onProgress(share: number): void }): Promise<Blob | null> {

@@ -534,8 +534,13 @@ effects; nearly every value can have keys. An adjustment clip applies its look t
 it covers, a title can follow the mask, and Steady cancels a shaky camera. The Look panel has color grading, color
 tables (.cube) and scopes; Color to alpha keys out a green screen.
 
-Subtitles are titles marked as such: write them, split a text into them, or import and export SRT and VTT. The app has no
-speech recognition, so they aren't made from speech.
+Subtitles are titles marked as such: write them, split a text into them, have them written from what is said (Add >
+Subtitles from speech, for the selected range or the whole timeline, `ai.md`, Speech to text), or import and export SRT
+and VTT.
+
+A Video channel's timelines are offered to other channels as MP4 files, which other Video channels can place as clips.
+One is made when it is first used, and again once its timeline has rested for a minute after a change while its channel
+is open.
 
 Large videos get a small copy to edit with (Sync previews, per channel), and members fetch only that until they export.
 Render preview keeps a finished picture of a heavy part for smooth playback. Export writes MP4 or WebM, the

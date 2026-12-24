@@ -330,6 +330,15 @@ export interface ChannelAi {
     download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
     mask(rgba: Uint8ClampedArray): Promise<Uint8Array | null>;
   };
+  // The speech model on this device: `downloaded` is reactive; `transcribe` takes mono sound at 16 kHz and gives what is
+  // said in it with times in seconds, in one of `languages` or the one it hears. Optional: older apps have none.
+  speech?: {
+    languages: readonly string[];
+    downloaded(): boolean;
+    plan(): Promise<{ size: number }>;
+    download(onProgress: (share: number) => void, signal: AbortSignal): Promise<void>;
+    transcribe(sound: Float32Array, options?: { language?: string; signal?: AbortSignal; onProgress?(share: number): void }): Promise<{ parts: import("../core/speech").SpeechPart[]; language: string }>;
+  };
   // Gives an image model or LoRA on this member's AI Nodes a new picture (a small data URL).
   setPicture(model: string, picture: string): Promise<void>;
 }
@@ -471,7 +480,7 @@ export interface FileSource {
   // Everything in the channel that isn't deleted.
   list(context: LinkContext): Promise<SourceItem[]>;
   // Makes the file of an item without a url and gives its url. A source whose items are live work has it.
-  make?(context: LinkContext, itemId: number): Promise<string>;
+  make?(context: LinkContext & Pick<ChannelContext, "convert" | "imageEffects">, itemId: number): Promise<string>;
   // Adds a file and gives its id, null when the user cancelled.
   add?(context: LinkContext, file: File): Promise<number | null>;
   // The kind of a link to one of the files (LinkTarget).

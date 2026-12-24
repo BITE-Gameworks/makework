@@ -1142,3 +1142,12 @@ watches or edits never fetches the originals.
 A timeline used as a clip and a camera clip are clips too, so every tool works on them.
 Rejected: ffmpeg for exports (a second renderer that would look different), and a separate setting per device (the
 uploader decides whether a copy exists).
+
+## 0104 Speech is written down on this device by Whisper, with our own decoding
+
+Whisper runs through ONNX Runtime, which the app has for masks and cut-outs, so it needs no AI Node and no upload, and one
+model covers a hundred languages. The spectrogram, Whisper's rules for times and reading its vocabulary are a few hundred
+lines of our own (`core/speech.ts`), which also run in tests without a browser.
+Rejected: transformers.js (a second copy of the runtime and its own downloads, for one model), whisper.cpp on the AI Node
+(only for those who run one, and another program to install), and the system's or a browser's speech service (sends the
+sound away).

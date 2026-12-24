@@ -76,3 +76,45 @@ export function splitCaption(text: string, start: number, end: number,
   }
   return cues;
 }
+
+const frameSeconds = 0.02;
+const shortCaption = 20;
+
+// Subtitles from what a speech model heard, whose parts can be long: cut between sentences and into lines, at the time
+// their share of the letters takes of the time somebody speaks, moved to the quietest moment around it.
+export function speechCaptions(parts: readonly Caption[], sound: Float32Array, rate: number): Caption[] {
+  const size = Math.round(rate * frameSeconds);
+  const loudness = Float32Array.from({ length: Math.ceil(sound.length / size) }, (_, i) => {
+    const frame = sound.subarray(i * size, (i + 1) * size);
+    return Math.sqrt(frame.reduce((sum, v) => sum + v * v, 0) / frame.length);
+  });
+  return parts.flatMap((part) => {
+    const from = Math.max(0, Math.floor(part.start / frameSeconds));
+    const to = Math.min(loudness.length, Math.ceil(part.end / frameSeconds));
+    const spoken = loudness.subarray(from, to);
+    const loud = spoken.reduce((a, b) => Math.max(a, b), 0) / 10;
+    const voiced = [...spoken.keys()].filter((i) => spoken[i]! > loud);
+    if (!voiced.length) return [part];
+    const texts: string[] = [];
+    for (const sentence of part.text.match(/.+?(?:[.!?…]+["'”’)\]]*(?=\s|$)|[。！？]+|$)/gs) ?? []) {
+      const next = sentence.trim();
+      const last = texts.at(-1);
+      if (last && last.length < shortCaption && last.length + next.length < 42) texts[texts.length - 1] = `${last} ${next}`;
+      else if (next) texts.push(...splitCaption(next, 0, 1).map((c) => c.text));
+    }
+    const letters = texts.reduce((sum, text) => sum + text.length, 0);
+    const near = Math.round(0.6 / frameSeconds);
+    const level = (i: number) => { let sum = 0; for (let j = i - 4; j <= i + 4; j++) sum += spoken[j] ?? 0; return sum; };
+    const cuts = [voiced[0]!];
+    let passed = 0;
+    for (const text of texts.slice(0, -1)) {
+      passed += text.length;
+      const guess = voiced[Math.min(voiced.length - 1, Math.round((passed / letters) * voiced.length))]!;
+      let best = Math.max(guess, cuts.at(-1)! + 1);
+      for (let i = Math.max(cuts.at(-1)! + near, guess - near); i <= guess + near && i < spoken.length; i++) if (level(i) < level(best)) best = i;
+      cuts.push(best);
+    }
+    cuts.push(voiced.at(-1)! + 1);
+    return texts.map((text, i) => ({ text, start: (from + cuts[i]!) * frameSeconds, end: Math.max((from + cuts[i + 1]!) * frameSeconds, (from + cuts[i]! + 1) * frameSeconds) }));
+  });
+}

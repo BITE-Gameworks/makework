@@ -12,6 +12,7 @@ export const tables = {
   regions: "makework_video_regions",
   sources: "makework_video_sources",
   settings: "makework_video_settings",
+  renders: "makework_video_renders",
 } as const;
 
 export type ClipKind = "video" | "image" | "audio" | "timeline" | "cameras";

@@ -31,7 +31,7 @@ export function createVideo(ctx: ChannelContext, describe: (item: SourceItem) =>
     save: async (clip, item) => {
       const { url, mime, size } = item;
       const found = await describe(item).catch(() => ({}));
-      await ctx.api.update(tables.clips, clipColumns({ ...found, url, mime, size, previewUrl: "" }), { id: clip.id });
+      await ctx.api.update(tables.clips, clipColumns({ size, ...found, url, mime, previewUrl: "" }), { id: clip.id });
     },
   });
   // Each with the version of its file it should show now, and timelines used as clips as they are now.

@@ -2,7 +2,8 @@
 import { channelType } from "../core/channelTypes";
 import { linkContext, linkUrl, openLink } from "../core/links";
 import { canInChannel, findCategory, findChannel, workspaceApi, workspaces } from "../core/workspaces";
-import { fileSourceFor } from "./registry";
+import { convert } from "./convert";
+import { fileSourceFor, imageEffects } from "./registry";
 import { ShownError } from "../api/client";
 import type { ChannelContext, SourceItem } from "./types";
 
@@ -46,7 +47,7 @@ export function channelSources(workspaceId: string, ownId: number): NonNullable<
       if (item.url) return item;
       const { channel, source } = found(channelId);
       if (!source.make) throw new ShownError("That file isn't there yet.");
-      return { ...item, url: await source.make(linkContext(workspaceId, channel), itemId) };
+      return { ...item, url: await source.make({ ...linkContext(workspaceId, channel), convert, imageEffects }, itemId) };
     },
     async add(channelId, file) {
       const { channel, source } = found(channelId);

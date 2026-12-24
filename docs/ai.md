@@ -553,6 +553,24 @@ newest first, under **Earlier prompts** (the last 50), to use again, save or del
 written now under **Saved prompts** until it is deleted, also on the device (`generate/promptHistory.ts`). Agents get each model's
 style from `paint_models`, which also lists the LoRAs with their trigger words and the upscalers.
 
+### Speech to text
+
+Whisper writes down what is said in a recording and when (`core/speech.ts`), for Video's Subtitles from speech. It runs on
+this device only, in a worker (`core/ai/speech.ts`), once downloaded from Settings > AI or from Video, so the sound never
+leaves it. Plugins reach it through `ctx.ai.speech` (mono sound at 16 kHz in, sentences with times out), while the **Speech
+to text** kind of AI is on.
+
+| Device | Model | Download | 39 seconds of speech |
+| --- | --- | --- | --- |
+| Graphics card with 16-bit shaders | large v3 turbo, 4-bit | 593 MB | not measured |
+| Other graphics cards (NVIDIA on Linux) | large v3 turbo, 4-bit, 32-bit math | 789 MB | 3 seconds |
+| Processor | small, 8-bit | 265 MB | 30 seconds |
+
+It listens to 30 seconds at a time and goes on after the last whole sentence. Times follow Whisper's own rules
+(`ruleOut`), quiet windows are skipped, and one where the same words come over and over is dropped. `speechCaptions`
+(`media/video/captions.ts`) cuts long parts into subtitles at sentences and pauses. If the model can't run on the card, the
+smaller one is offered instead. Models on this device share their download code and runtime (`core/ai/deviceFiles.ts`).
+
 ### Cut-outs
 
 Paint's Remove background (Image tab, `paint/RemoveBackground.tsx`) clears the background of the layer in use, as one

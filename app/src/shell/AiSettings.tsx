@@ -21,6 +21,8 @@ import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
 import ModelsAndHardware from "./ModelsAndHardware";
 import NodeFolder, { driveAway } from "./NodeFolder";
 import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
+import { downloadSpeech, localSpeech, removeSpeech, speechPlan } from "../core/ai/speech";
+import { onGraphicsCard } from "../core/speech";
 import { cutoutPlan, downloadCutout, localCutout, removeCutout } from "../core/ai/cutout";
 import { ProgressBar } from "../ui/UploadList";
 import { Switch } from "../ui/Switch";
@@ -422,17 +424,19 @@ function DeviceModel(props: {
   );
 }
 
-// Models paint runs on this device, downloaded only when asked for.
+// Models this device runs itself, downloaded only when asked for.
 function ModelsOnDevice() {
   const [segmentPlan] = createResource(() => localSegmentPlan());
   // Whether an AI Node of this member's makes masks already, so the download here is only to make them faster.
   const [onAiNode] = createResource(async () => !!(await (await import("../core/ai")).aiSegmentServer().catch(() => null)));
   const [cutout] = createResource(() => cutoutPlan());
+  const [speech] = createResource(() => localSpeech() ?? "none", () => speechPlan());
   return (
     <section>
       <h3>Models on this device</h3>
-      <p class="hint">Image channels run these here once downloaded.</p>
+      <p class="hint">Channels run these here once downloaded.</p>
       <div class="ai-device-models">
+        <Show when={aiOn("image")}>
         <DeviceModel title="Masks from clicks" hint="Segment Anything. Without it here, an AI Node of yours makes them, slower."
           downloaded={localSegment() ? `Downloaded, runs on the ${localSegment()!.gpu ? "graphics card" : "processor"}.` : null}
           plan={segmentPlan() && { size: segmentPlan()!.size, note: segmentPlan()!.gpu ? "for the graphics card" : undefined }}
@@ -440,6 +444,13 @@ function ModelsOnDevice() {
         <DeviceModel title="Removing backgrounds" hint="BiRefNet finds a picture's subject. Removing a backdrop by its color needs no model."
           downloaded={localCutout() ? "Downloaded, runs on the graphics card." : null}
           plan={cutout()} unavailable="Needs a graphics card the app can use (WebGPU)." download={downloadCutout} remove={removeCutout} />
+        </Show>
+        <Show when={aiOn("speech")}>
+          <DeviceModel title="Speech to text" hint={`${speech()?.label ?? "Whisper"} writes subtitles from what is said in Video channels.`}
+            downloaded={localSpeech() ? `Downloaded, runs on the ${onGraphicsCard(localSpeech()!) ? "graphics card" : "processor"}.` : null}
+            plan={speech() && { size: speech()!.size, note: onGraphicsCard(speech()!.variant) ? "for the graphics card" : "for the processor" }}
+            download={downloadSpeech} remove={removeSpeech} />
+        </Show>
       </div>
     </section>
   );
@@ -482,7 +493,7 @@ export default function AiSettings() {
             </div>
             <p class="hint">A server is anything OpenAI-compatible: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter.</p>
           </section>
-          <Show when={aiOn("image")}><ModelsOnDevice /></Show>
+          <Show when={aiOn("image") || aiOn("speech")}><ModelsOnDevice /></Show>
         </div>
         <div class="ai-panel ai-column">
           <section>

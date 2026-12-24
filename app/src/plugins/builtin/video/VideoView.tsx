@@ -4,6 +4,9 @@ import { userMessage } from "../../../api/client";
 import { historyKeymap } from "../../../core/keymap";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
+import { refreshRenders } from "../media/renders";
+import { timelineWork } from "./source";
+import { tables } from "./model";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import Notice from "../../../ui/Notice";
 import SearchField from "../../../ui/SearchField";
@@ -23,13 +26,21 @@ import { clipDrag, clipIcon, kindOfFile, type Clip } from "./model";
 
 const formatSize = (bytes: number) => (bytes < 1024 ** 2 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(2)} GB`);
 
+// Making a whole video is slow, so it waits until the work rests.
+const renderDelay = 60_000;
+
 export default function VideoView(props: { context: ChannelContext }) {
   const ctx = props.context;
   if (!ctx.files) return <p class="code-empty">Video needs workspace file storage.</p>;
   if (typeof VideoDecoder === "undefined") return <p class="code-empty">Editing video needs the desktop app: this browser can't read videos frame by frame.</p>;
-  const describe = async (item: Pick<SourceItem, "url" | "name" | "mime">) => describeFile(await fetchClip(ctx, item), ctx.convert);
+  // Its size too: live work in another channel has none in the list.
+  const describe = async (item: Pick<SourceItem, "url" | "name" | "mime">) => {
+    const file = await fetchClip(ctx, item);
+    return { ...(await describeFile(file, ctx.convert)), size: file.size };
+  };
   const video = createVideo(ctx, describe);
   const canEdit = () => ctx.can("edit_content");
+  refreshRenders(ctx, tables.renders, (id) => timelineWork(ctx.api, ctx, ctx.channel.id, id), renderDelay);
   const panes = createPanes<"explorer">();
   const [error, setError] = createSignal("");
   const [notice, setNotice] = createSignal("");
@@ -87,9 +98,11 @@ export default function VideoView(props: { context: ChannelContext }) {
     if (!item) return null;
     const have = video.linkedClip(channelId, item);
     if (have) return have.id;
+    if (!item.url) setNotice(`Making ${item.name} from the work in ${video.sources.nameOf(channelId)}…`);
     const file = await video.sources.ready(channelId, item);
-    const { url, name, mime, size } = file;
-    return video.addClip({ ...emptyClip, ...(await describe(file)), name, url, mime, size, link: { channelId, itemId, locked: false } });
+    if (!item.url) setNotice("");
+    const { url, name, mime } = file;
+    return video.addClip({ ...emptyClip, ...(await describe(file)), name, url, mime, link: { channelId, itemId, locked: false } });
   }
   const addDropped = async (data: DataTransfer | null) => {
     const source = data && draggedSource(data);
