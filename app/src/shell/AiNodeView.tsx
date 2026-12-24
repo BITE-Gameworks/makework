@@ -7,9 +7,12 @@ import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
-import { aiNodeApi, fitLabels, type AiNodeImageModel, type AiNodeModel, type AiNodeRuntime, type AiNodeSplitMode, type AiNodeStatus, type Fit,
+import { aiNodeApi, fitLabels, sameServer, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode, type AiNodeStatus, type Fit,
   type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
+import type { SafeSearch } from "../core/searxng";
+import { copyText } from "../core/clipboard";
+import { trimEnd } from "../core/text";
 import { showToast } from "../core/notices";
 import { desktop } from "../core/desktop";
 import { userMessage } from "../api/client";
@@ -17,7 +20,9 @@ import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { ProgressBar } from "../ui/UploadList";
 import { Checkbox } from "../ui/Checkbox";
 import Select from "../ui/Select";
+import { Switch } from "../ui/Switch";
 import Collapse from "../ui/Collapse";
+import ContainerProblem from "../ui/ContainerProblem";
 import Disclosure from "../ui/Disclosure";
 import { Icon } from "../theme/icons";
 
@@ -511,6 +516,120 @@ function RunsModels(props: { status: AiNodeStatus; runtime: AiNodeRuntime; act: 
   );
 }
 
+const safeChoices: { value: SafeSearch; label: string }[] = [
+  { value: 0, label: "Off" },
+  { value: 1, label: "Moderate" },
+  { value: 2, label: "Strict" },
+];
+
+const searchState = (search: AiNodeSearch) =>
+  search.state === "ready" ? `SearXNG ${search.version ?? ""}, running`
+    : search.state === "getting" ? "Getting SearXNG's image" : search.state === "starting" ? "Starting" : "Not running";
+
+// Private web search for agents, off until it is turned on. `here`: this app runs on the AI Node's computer.
+function WebSearch(props: { search: AiNodeSearch; pages: AiNodePages | undefined; url: string; here: boolean; act: (work: () => Promise<unknown>) => Promise<void>; api: Api }) {
+  const [connecting, setConnecting] = createSignal(false);
+  const asksElsewhere = () => !props.here && !!props.search.asks;
+  const setOn = async (on: boolean) => {
+    const outside = props.here ? desktop?.aiNode?.allowOutside : undefined;
+    if (on && outside && !(await outside(true))) return;
+    await props.api.setSearch({ on });
+    if (!on) await outside?.(false);
+  };
+  return (
+    <section class="ai-node-card mw-box">
+      <h3>Web search</h3>
+      <Switch label="Search the web for agents" checked={props.search.on} disabled={!props.search.on && (!!props.search.problem || asksElsewhere())}
+        onChange={(on) => void props.act(() => setOn(on))} />
+      <p class="hint">
+        SearXNG in a locked-down container on this computer: no account, and searches aren't kept. Members you share this
+        AI Node with search through it too.{props.search.on || props.search.version ? "" : " Turning it on downloads about 100 MB."}
+      </p>
+      <Show when={asksElsewhere()}><p class="hint">Its computer runs MakeWork as a Flatpak: turn this on in MakeWork there, which asks for permission first.</p></Show>
+      <ContainerProblem problem={props.search.problem} get={props.search.get} command={props.search.command} />
+      <Collapse open={props.search.on}>
+        <div class="ai-node-search-on">
+          <Show when={props.search.progress} fallback={<p>{searchState(props.search)}</p>}>{(job) => <Progress {...job()} />}</Show>
+          <Show when={props.search.error}><p class="warning">{props.search.error}</p></Show>
+          <div class="ai-node-field">
+            <span>Safe search</span>
+            <Select label="How much adult content is left out" value={props.search.safe} options={safeChoices}
+              onChange={(safe) => void props.act(() => props.api.setSearch({ safe }))} />
+            <button class="mw-button mw-box ai-node-row-end" disabled={props.search.state !== "ready" || (!!props.search.progress && !props.search.progress.error)}
+              title="Get the newest SearXNG: search sites change often" onClick={() => void props.act(props.api.updateSearch)}>Update</button>
+          </div>
+          <Disclosure open={connecting()} onToggle={() => setConnecting(!connecting())}>Use it from other programs</Disclosure>
+          <Collapse open={connecting()}><ConnectProgram url={props.url} api={props.api} act={props.act} /></Collapse>
+          <Show when={props.pages}>{(pages) => <WebPages pages={pages()} api={props.api} act={props.act} />}</Show>
+        </div>
+      </Collapse>
+    </section>
+  );
+}
+
+const pagesState = (pages: AiNodePages) =>
+  pages.state === "ready" ? `Chromium ${pages.version ?? ""}, ready` : pages.state === "getting" ? "Getting Chromium" : "Not running";
+
+// Opens the pages web search finds, for apps that can't show them themselves.
+function WebPages(props: { pages: AiNodePages; act: (work: () => Promise<unknown>) => Promise<void>; api: Api }) {
+  const running = () => (props.pages.progress?.error ? null : props.pages.progress);
+  return (
+    <>
+      <Switch label="Open web pages" checked={props.pages.on} disabled={!props.pages.on && !!props.pages.problem}
+        onChange={(on) => void props.act(() => props.api.setPages({ on }))} />
+      <p class="hint">
+        For the web and phone apps, which can't show a search result's page themselves: a private Chromium in a container here
+        opens it, and forgets it when the channel closes. The desktop app does without.
+        {props.pages.on || props.pages.version ? "" : " Turning it on downloads about 250 MB and takes 880 MB on this disk."}
+      </p>
+      <Show when={props.pages.problem}><p class="warning">{props.pages.problem}</p></Show>
+      <Collapse open={props.pages.on}>
+        <div class="ai-node-search-on">
+          <Show when={running()} fallback={
+            <div class="ai-node-row">
+              <span>{pagesState(props.pages)}</span>
+              <button class="mw-button mw-box ai-node-row-end" title="Get the newest Chromium, with its security fixes"
+                onClick={() => void props.act(props.api.updatePages)}>{props.pages.state === "ready" ? "Update" : "Try again"}</button>
+            </div>
+          }>{(job) => <Progress {...job()} />}</Show>
+          <Show when={props.pages.error ?? props.pages.progress?.error}>{(error) => <p class="warning">{error()}</p>}</Show>
+          <Checkbox label="Other members may open pages here too" checked={props.pages.shared} onChange={(shared) => void props.act(() => props.api.setPages({ shared }))} />
+          <p class="hint">Pages load over this computer's internet connection, and whoever runs it could see what is opened and typed there.</p>
+        </div>
+      </Collapse>
+    </>
+  );
+}
+
+// A token for a coding agent or any program that takes MCP servers, with what to paste there.
+function ConnectProgram(props: { url: string; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
+  const [name, setName] = createSignal("Claude Code");
+  const [token, setToken] = createSignal("");
+  const address = () => `${trimEnd(props.url, "/")}/mcp`;
+  const command = () => `claude mcp add --transport http web-search ${address()} --header "Authorization: Bearer ${token()}"`;
+  const settings = () => JSON.stringify({ mcpServers: { "web-search": { type: "http", url: address(), headers: { Authorization: `Bearer ${token()}` } } } }, null, 2);
+  return (
+    <div class="ai-node-search-on">
+      <p class="hint">Claude Code, Codex and others get web_search and web_read as tools over MCP. The token only searches; a new one for the same name replaces it.</p>
+      <div class="ai-node-field">
+        <input class="mw-input mw-box" value={name()} aria-label="The program's name" onInput={(e) => { setName(e.currentTarget.value); setToken(""); }} />
+        <button class="mw-button mw-box" disabled={!name().trim()}
+          onClick={() => void props.act(async () => void setToken((await props.api.searchToken(name())).token))}>Get a token</button>
+      </div>
+      <Collapse open={!!token()}>
+        <div class="ai-node-search-on">
+          <p class="ai-node-path">{address()}</p>
+          <div class="ai-node-row">
+            <button class="mw-button mw-box" onClick={() => void copyText(command(), "Command copied")}>Copy for Claude Code</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(settings(), "Settings copied")}>Copy as JSON</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(token(), "Token copied")}>Copy token</button>
+          </div>
+        </div>
+      </Collapse>
+    </div>
+  );
+}
+
 // The Models column, by kind.
 const textCategories: { label: string; has: (m: AiNodeModel) => boolean }[] = [
   { label: "Chat and text", has: (m) => !m.embeddings },
@@ -619,6 +738,7 @@ export default function AiNodeView(props: { source: AiSource }) {
               <ThisComputer status={s()} act={act} api={api}
                 onHardware={() => act(async () => setState("status", "hardware", reconcile(await api.refreshHardware())))} />
               <Show when={s().runtime}>{(runtime) => <RunsModels status={s()} runtime={runtime()} act={act} api={api} />}</Show>
+              <Show when={s().search}>{(search) => <WebSearch search={search()} pages={s().pages} url={props.source.url} here={onThisComputer() ?? false} act={act} api={api} />}</Show>
               <section class="ai-node-card mw-box">
                 <h3>llama.cpp</h3>
                 <p>
@@ -714,15 +834,4 @@ export default function AiNodeView(props: { source: AiSource }) {
       </Show>
     </div>
   );
-}
-
-// Whether two addresses name the same server on this computer (localhost, 127.0.0.1 and ::1 alike).
-function sameServer(a: string, b: string): boolean {
-  try {
-    const [x, y] = [new URL(a), new URL(b)];
-    const local = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
-    return x.port === y.port && (x.hostname === y.hostname || (local(x.hostname) && local(y.hostname)));
-  } catch {
-    return false;
-  }
 }

@@ -9,11 +9,14 @@ let switchTimer: ReturnType<typeof setTimeout> | undefined;
 // The CSS variable a theme color is written to: `syntaxComment` -> `--mw-syntax-comment`.
 export const colorVariable = (key: string) => `--mw-${kebab(key)}`;
 
+// Styles draw some of these beside a shadow of their own, and `none` can't be one of several.
+const shadow = (value: string) => (value.trim() === "none" ? "0 0 transparent" : value);
+
 export function themeVariables(theme: Theme): Record<string, string> {
   const vars: Record<string, string> = {
     "--mw-border-width": `${theme.border.width}px`,
-    "--mw-shadow-panel": theme.shadow.panel,
-    "--mw-shadow-popup": theme.shadow.popup,
+    "--mw-shadow-panel": shadow(theme.shadow.panel),
+    "--mw-shadow-popup": shadow(theme.shadow.popup),
     "--mw-font-ui": theme.fonts.ui,
     "--mw-font-heading": theme.fonts.heading ?? theme.fonts.ui,
     "--mw-font-code": `"Fira Code Variable", ${theme.fonts.code}`,

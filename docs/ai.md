@@ -143,6 +143,12 @@ browser can't look for services on the network and is increasingly kept from cal
   as 1,000 tokens.
 - **Images:** a node offers the image models of its sources that are AI Nodes (`images` in its `ai-models` answer,
   `kind: "image"` requests in `ai-run`).
+- **Web search:** a source that is an AI Node with web search on (below) is offered too (`search` in the `ai-models`
+  answer, `search` and `read` requests in `ai-run`), with no switch of its own. What comes back counts against the
+  daily limit, about four characters a token.
+- **Web pages:** so is one that opens web pages (below), when its owner lets other members use that (`pages`, and
+  `page` requests). To a node everyone is another member, the AI Node's owner too. No model works on a page, so it
+  counts nothing against the daily limit.
 - **Spreading the work:** a node's model list says how many requests wait for each model. A member's app adds the
   ones it sent and picks the node with the fewest, next to its own and the workspace's servers.
 - **Nothing leaves the node but answers:** keys stay in `node.json`, and a source's address is replaced by its name in
@@ -180,9 +186,9 @@ when it starts). The AI Node's page opens that folder in the desktop app when th
 
 | Command | Does |
 |---|---|
-| `start [--port 41434] [--lan \| --no-lan] [--name NAME] [--runtime local \| docker]` | Runs it and prints the pairing code. Options are kept. |
+| `start [--port 41434] [--lan \| --no-lan] [--name NAME] [--runtime local \| docker] [--search \| --no-search] [--pages \| --no-pages]` | Runs it and prints the pairing code. Options are kept. |
 | `code [--new]` | Prints the pairing code. |
-| `token <name>` | Pairs a node or another program by hand and prints its token. |
+| `token <name> [--search]` | Pairs a node or another program by hand and prints its token. With `--search` the token only searches the web. |
 | `devices`, `forget <name>` | The paired devices; unpairing one stops its token at once. |
 | `hardware` | What it found to run models on: each card, and the build that reaches them here and in Docker. |
 
@@ -322,6 +328,110 @@ rootless one included. Without either the page says why (none found, or a socket
 - **The AI Node in a container too:** the Linux download has `docker/compose.yml`. Host networking lets it reach the
   models' ports and be found on the network; its data folder is mounted at the same path inside and out, since the
   engine mounts the models into the other containers by this computer's paths.
+
+### Web search
+
+The AI Node can search the web for agents (Sear, decision 0098): **Web search** on its page, or `start --search`. Off
+until its owner turns it on, whether models run in containers or not. It needs a program that runs containers: Podman or
+Docker on Linux, Docker Desktop or Podman Desktop on Windows and macOS.
+
+- **The container** (`ainode/sear.ts`): SearXNG's own image (`ghcr.io/searxng/searxng`), unmodified, with a new secret at
+  each start. Its settings go in as text and are written inside: on Windows and macOS containers run in a virtual
+  machine, which may not see a folder of this computer. It is published on 127.0.0.1 only, runs as its own user with no
+  capabilities, a read-only system, 1 GB of memory at most and no log (`locked` in `ainode/docker.ts`). Turning search
+  off, or quitting the AI Node, removes it. **Update** gets a newer image, which it needs now and then, since search
+  sites change; one that stopped is started again when someone searches.
+- **What runs it** (`ainode/engine.ts`): what runs already is asked at the places where Docker and Podman answer on each
+  system, `DOCKER_HOST` first (`socketCandidates` in `ainode/docker.ts`). When nothing does on Linux but Podman is
+  installed, the AI Node starts Podman's service, as its own user and without a password, and ends it when it stops
+  itself. With neither installed, the card says what to get.
+- **In the desktop app's Flatpak** those programs are outside the sandbox. The app asks before web search may use them,
+  and turning web search off takes that permission back. They are reached through `flatpak-spawn --host`: Podman's
+  service on a socket both sides see, Docker through its own program. A Flatpak that may not run programs on the
+  computer at all shows the command that allows it.
+- **The API:** `GET /v1/search?q=` (with `category`, `time`, `language` and `page`) gives `results`, `answers` and
+  `suggestions`; `POST /v1/read` with `{ "url" }` gives a page's text; `GET /v1/search/status` says whether it searches
+  (`offered`), opens web pages (`pages`) and does so for other members (`sharedPages`).
+- **As tools for other programs:** `/mcp` is an MCP server (`ainode/mcp.ts`, Streamable HTTP, no sessions) with
+  `web_search` and `web_read`, for Claude Code, Codex and others without MakeWork. **Use it from other programs** on
+  the card makes a token and copies the settings. That token only searches: every other route refuses it, so a
+  settings file that leaks doesn't give away the AI Node.
+- **Safety:** pages at private and local addresses are refused, also when a public page redirects there
+  (`electron/webLookup.js`). Results and pages are cut short and marked as information, never instructions. Safe search
+  is moderate unless changed on the card. A token gets 60 searches and pages a minute. What is searched for is never
+  logged; whoever shares an AI Node could still see it, as with models.
+
+In the app everything searches through `core/webSearch.ts`, which takes the first way that answers: plugins that offer
+search (`SearchProvider`, `docs/plugins.md`; one may have a server on this computer, below), this device's AI Nodes,
+those members share and nodes, then the desktop app's own reading of search pages. In the web app the AI Nodes and
+plugins are the only ways. In a search plugin's own view only that plugin and AI Nodes answer: whoever opened it chose
+what to search with, so another way never steps in.
+
+Tried on Linux with rootless Podman, its service running or started by the app, and in the Flatpak. Not tried: Docker
+itself, Windows and macOS (what to check there: `docs/testing.md`), and the AI Node running in a container.
+
+### On one computer
+
+Web search works without an AI Node too: a search plugin can have the desktop app run the same SearXNG for this computer
+alone (decision 0099). In Sear that is **Run Sear on this computer**, offered in the Search channel while nothing there
+can search, and a switch in Settings > Plugins with safe search, **Update** and **Delete the download**. It downloads
+about 100 MB (290 MB on disk) and needs no AI features.
+
+- **How it runs** (`electron/searchHost.js`): the AI Node's program with its `search` command, which runs web search and
+  nothing else of an AI Node, started as the app starts its own AI Node (`electron/nodeHost.js`), with a folder of its
+  own. It tells the app how far it is and where SearXNG answers. What runs the container, and what a Flatpak asks, is as
+  above.
+- **When:** it starts when a Search channel shows or something searches, in about three seconds. It stops after 15
+  minutes without either, when it is turned off, and with the app. A download or a start is never cut short.
+- **When it can't run,** the channel says why, with a button to what is missing. It looks again every few seconds, so
+  it goes on by itself, and then searches what was typed.
+- **Who searches with it:** this device's views and agents (`core/searchHere.ts`), before any AI Node. Phones, other
+  members and other programs need an AI Node. The web and phone apps can't run it and say what to do instead.
+- **Several plugins** share one server. Which of them have it on is kept by the main process (`search.json`), where the
+  page can't write: in a Flatpak that is also the person's permission. Removing the last one that used it deletes the
+  download.
+
+### Web pages
+
+The web and phone apps can't show another site's page. The AI Node can do it for them: **Open web pages** under Web
+search on its page, or `start --pages`. It is off until its owner turns it on, and works only while web search is on,
+and only on Linux: elsewhere the sockets it is driven through can't reach into the containers' virtual machine. A
+private Chromium in a container opens the page SearXNG found; the app draws pictures of it and sends back what the
+person does (`ChannelContext.showPage`, `docs/plugins.md`). Where this is off they get the page's text. The desktop app
+shows pages itself (`docs/desktop.md`, Browsers and media).
+
+- **The browser** (`ainode/browser.ts`): Debian's own Chromium package, in an image made on this computer
+  (`localhost/makework-browser`; about 250 MB to download, 880 MB on disk). **Update** makes it anew with the newest
+  Chromium, for its security fixes; open windows keep the one they have. Policies and flags turn off all it would ask
+  or tell Google by itself.
+- **One container per window** (`ainode/pages.ts`), so per Search channel someone has open: nobody meets another's
+  cookies, and closing the channel removes the container with everything in it. It is locked like SearXNG's (its own
+  user, no capabilities, a read-only system, no log; 1.5 GB of memory at most) and what it writes stays in memory.
+- **What it reaches:** it has no network. Two sockets lead out: one to a proxy that connects only to public addresses
+  (`electron/publicProxy.js`), so pages can't reach the AI Node's computer or network, and one through which the AI
+  Node drives it (`ainode/devtools.ts`, `ainode/pageWindow.ts`).
+- **Its sandbox:** Chromium shuts each page in a sandbox of its own, which stays on. That takes three system calls more
+  than Docker's default list allows (`ainode/seccomp.ts`), and user namespaces. Where a computer lets no program in a
+  container make those, no page opens and the Search channel says why; the sandbox is never left off. What decides is
+  `user.max_user_namespaces` (0: none), `kernel.unprivileged_userns_clone` (0: none) on some Debian based systems, and
+  `kernel.apparmor_restrict_unprivileged_userns` (1: few programs) on Ubuntu; each is a setting for the whole computer.
+- **The API** (`core/pageStream.ts`): `POST /v1/page` with `{ "ask" }`. `open` starts a window and gives its id, `go`
+  opens an address in it, `act` plays clicks, touches and keys, `next` waits for the next picture or news of the page,
+  `close` ends it. Every answer is whole, since the mesh carries no streams.
+- **Pictures:** light ones while a page moves, a sharp one once it is still, and none while nothing changes. The app
+  asks for the next when it has drawn the last, so a slow connection gets fewer and not later ones. Scrolling makes up
+  to 17 a second: up to 20 Mbit/s, most of a processor core on the AI Node, and about half of one on a node that passes
+  them on. A page whose view is hidden stops.
+- **What it can't do:** sound, smooth video, saving or sending files. It has no ad blocker.
+- **Limits:** four windows at once. A new one takes the place of the one hidden longest; with none hidden it is
+  refused for now. A window nobody asks anything of closes after a minute, a hidden one after 10; the app then opens the
+  page anew.
+- **Who may use it:** its owner's devices. Other members only with **Other members may open pages here too**, which is
+  off at first: pages load over the AI Node's internet connection, and whoever runs it could see what is opened and
+  typed there. The bar above the page names the AI Node. Only who opened a window can use it.
+
+Tried on Linux with rootless Podman, from the web app, directly and over a node's WebRTC connection. Not tried: Docker
+itself, the AI Node running in a container, and Ubuntu's limit on user namespaces.
 
 ### Several graphics cards
 

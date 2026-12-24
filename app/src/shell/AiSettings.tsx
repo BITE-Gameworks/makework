@@ -578,10 +578,15 @@ export function WorkspaceAiSettings(props: { workspaceId: string }) {
                 whose role has "Use nodes' AI". The keys never leave the node. Members can share an AI Node of theirs the
                 same way, under Nodes.
               </p>
-              <Show when={offers()?.some((o) => o.models.length)} fallback={<p class="hint">No node or shared AI Node reached now offers you models.</p>}>
+              <Show when={offers()?.some((o) => o.models.length || o.search)} fallback={<p class="hint">No node or shared AI Node reached now offers you models.</p>}>
                 <div class="ai-roles">
-                  <For each={offers()?.filter((o) => o.models.length)}>
-                    {(offer) => <><span class="ai-role-label">{offer.name}</span><OfferedModels models={offer.models} /></>}
+                  <For each={offers()?.filter((o) => o.models.length || o.search)}>
+                    {(offer) => (
+                      <>
+                        <span class="ai-role-label">{offer.name}<Show when={offer.search}><span class="hint">{offer.pages ? "Searches the web and opens its pages too" : "Searches the web too"}</span></Show></span>
+                        <OfferedModels models={offer.models} />
+                      </>
+                    )}
                   </For>
                 </div>
               </Show>

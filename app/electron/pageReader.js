@@ -6,7 +6,7 @@
 // own scripts) and permission checks answered as usual.
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, session } from "electron";
-import { followPublic, publicUrl } from "./webLookup.js";
+import { followPublic, isPublicSite, publicUrl } from "./webLookup.js";
 
 const partition = "mw-page-reader";
 const loadTimeoutMs = 20_000;
@@ -16,24 +16,6 @@ const pollMs = 500;
 const maxChars = 3_000_000;
 
 let readerSession = null;
-// Whether a host is public, asked once per host.
-const publicHosts = new Map();
-
-function isPublic(address) {
-  let host;
-  try {
-    host = new URL(address).host;
-  } catch {
-    return Promise.resolve(false);
-  }
-  let known = publicHosts.get(host);
-  if (!known) {
-    known = publicUrl(address).then((url) => url !== null);
-    publicHosts.set(host, known);
-    if (publicHosts.size > 500) publicHosts.delete(publicHosts.keys().next().value);
-  }
-  return known;
-}
 
 function sessionForReading() {
   if (readerSession) return readerSession;
@@ -44,11 +26,24 @@ function sessionForReading() {
   ses.webRequest.onBeforeRequest((details, callback) => {
     if (/^(data|blob):/i.test(details.url)) return callback({});
     if (!/^https?:/i.test(details.url)) return callback({ cancel: true });
-    void isPublic(details.url).then((ok) => callback(ok ? {} : { cancel: true }));
+    void isPublicSite(details.url).then((ok) => callback(ok ? {} : { cancel: true }));
   });
   readerSession = ses;
   return ses;
 }
+
+// The page's HTML as it is now. Styles that its scripts keep as rules only (styled-components) aren't in it, so they are
+// written out first.
+const finishedHtml = `(() => {
+  const written = (sheet) => { try { return [...sheet.cssRules].map((rule) => rule.cssText).join("\\n"); } catch { return ""; } };
+  for (const sheet of [...document.styleSheets]) {
+    const node = sheet.ownerNode;
+    if (node?.tagName === "STYLE" && !node.textContent.trim()) node.textContent = written(sheet);
+  }
+  const adopted = document.adoptedStyleSheets.map(written).join("\\n");
+  if (adopted) document.head.append(Object.assign(document.createElement("style"), { textContent: adopted }));
+  return document.documentElement.outerHTML;
+})()`;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -85,7 +80,7 @@ async function render(address) {
       if (now === length && now > 0) break;
       length = now;
     }
-    const html = await contents.executeJavaScript("document.documentElement.outerHTML", true);
+    const html = await contents.executeJavaScript(finishedHtml, true);
     return { url: contents.getURL(), type: "text/html", html: String(html).slice(0, maxChars) };
   } finally {
     win.destroy();
@@ -127,7 +122,7 @@ export async function takePage(token) {
   const win = opened.get(token);
   if (!win || win.isDestroyed()) throw new Error("The page's window was closed.");
   try {
-    const html = await win.webContents.executeJavaScript("document.documentElement.outerHTML", true);
+    const html = await win.webContents.executeJavaScript(finishedHtml, true);
     return { url: win.webContents.getURL(), type: "text/html", html: String(html).slice(0, maxChars) };
   } finally {
     win.destroy();

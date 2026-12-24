@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createNodeHost, nodeScript } from "../../electron/nodeHost.js";
 
-// Stands in for a node's program: says it is up and which workspaces it has, and leaves when asked.
+// Stands in for a node's program: says it is up and what it has, tells back what it hears, and leaves when asked.
 function fakeScript() {
   const file = join(mkdtempSync(join(tmpdir(), "node-host-")), "fake.mjs");
   writeFileSync(file, `console.log("Code: ABCD " + process.argv.slice(2).join(" ")); process.send({ code: "ABCD" });
-    process.on("message", (m) => m === "stop" && process.exit(0)); setInterval(() => {}, 1000);`);
+    process.on("message", (m) => (m === "stop" ? process.exit(0) : process.send({ heard: m, own: process.env.OWN }))); setInterval(() => {}, 1000);`);
   return file;
 }
 const hostOf = (changes: Partial<Parameters<typeof createNodeHost>[0]> = {}) => createNodeHost({
@@ -24,6 +24,17 @@ describe("nodes the app runs", () => {
     expect(host.status().log[0]).toBe("Code: ABCD start --data /data --port 1");
     await host.stop();
     await vi.waitFor(() => expect(host.status()).toMatchObject({ running: false, error: null }));
+  });
+
+  it("take another command and an environment of their own, and hear what the app tells them", async () => {
+    const host = hostOf({ command: "search", env: async () => ({ OWN: "yes" }) });
+    await host.start();
+    await vi.waitFor(() => expect(host.status().running).toBe(true));
+    expect(host.status().log[0]).toBe("Code: ABCD search --data /data");
+    host.tell({ search: "update" });
+    await vi.waitFor(() => expect(host.status().info).toMatchObject({ heard: { search: "update" }, own: "yes" }));
+    await host.stop();
+    host.tell({ search: "nobody is there" });
   });
 
   it("leave one started by hand alone", async () => {

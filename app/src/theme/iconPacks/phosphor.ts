@@ -101,6 +101,8 @@ import i_format_quote from "@phosphor-icons/core/assets/light/quotes-light.svg?r
 import i_format_code_block from "@phosphor-icons/core/assets/light/code-block-light.svg?raw";
 import i_markdown from "@phosphor-icons/core/assets/light/markdown-logo-light.svg?raw";
 import i_globe from "@phosphor-icons/core/assets/light/globe-light.svg?raw";
+import i_news from "@phosphor-icons/core/assets/light/newspaper-light.svg?raw";
+import i_science from "@phosphor-icons/core/assets/light/flask-light.svg?raw";
 import i_link from "@phosphor-icons/core/assets/light/link-light.svg?raw";
 import i_comment from "@phosphor-icons/core/assets/light/chat-circle-light.svg?raw";
 import i_messages from "@phosphor-icons/core/assets/light/chats-light.svg?raw";
@@ -329,6 +331,8 @@ const loaded: Record<string, string> = {
   "markdown": i_markdown,
   "link": i_link,
   "globe": i_globe,
+  "news": i_news,
+  "science": i_science,
   "comment": i_comment,
   "messages": i_messages,
   "tag": i_tag,

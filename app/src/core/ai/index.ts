@@ -10,8 +10,12 @@ import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGe
 import { memberAiLinkOf } from "../../p2p/memberAi";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
+import { pageWaitMs, readPageAnswer, type PageAnswer, type PageAsk } from "../pageStream";
+import { serverPage, serverRead, serverSearch, webOffers } from "../searchServer";
+import { readSearchReply, readWebPage, type SearchQuery, type SearchReply, type WebPageText } from "../searchResults";
+import { localAiNode, sameServer } from "./aiNode";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
-import { aiChoice, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
+import { aiChoice, aiEnabled, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
 
 export * from "./settings";
 
@@ -51,6 +55,10 @@ const kindOff: Record<AiKind, string> = {
 
 async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<Endpoint[]> {
   if (!aiOn(kind)) throw new AiUnavailable(kindOff[kind]);
+  return allEndpoints(workspaceId);
+}
+
+async function allEndpoints(workspaceId?: string): Promise<Endpoint[]> {
   const own = async () => Promise.all(ownSources().map(async (source) => ({ source, scope: "own" as const, apiKey: await sourceKey(source.id) })));
   if (!workspaceId) return own();
   const choice = aiChoice(workspaceId);
@@ -175,17 +183,19 @@ async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSigna
     };
   });
   signal?.addEventListener("abort", onAbort, { once: true });
-  sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? 0) + 1);
+  // Showing a web page keeps no model busy.
+  const load = request.kind === "page" ? 0 : 1;
+  sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? 0) + load);
   const done = new AbortController();
   if (onProgress) void followNode(node, id, onProgress, done.signal).catch(() => {});
   try {
     const reply = await Promise.race([node.link.aiRun(node.peer, { ...request, id }), stopped]);
-    if (!reply?.ok) throw new Error(`${node.link.nodeName(node.user)}: ${reply?.error ?? "no answer"}`);
+    if (!reply?.ok) throw new ShownError(`${node.link.nodeName(node.user)}: ${reply?.error ?? "no answer"}`);
     return reply;
   } finally {
     done.abort();
     signal?.removeEventListener("abort", onAbort);
-    sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? 1) - 1);
+    sentToNode.set(node.peer, (sentToNode.get(node.peer) ?? load) - load);
   }
 }
 
@@ -230,8 +240,11 @@ export async function aiChatModels(role: AiRole, workspaceId?: string) {
 }
 
 // The nodes and shared AI Nodes reached now that offer this member models, with them, for Workspace settings > AI.
-export async function aiNodeOffers(workspaceId: string): Promise<{ name: string; models: string[] }[]> {
-  return Promise.all([...nodeEndpoints(workspaceId), ...sharedEndpoints(workspaceId)].map(async (e) => ({ name: e.source.label, models: await modelsOf(e) })));
+export async function aiNodeOffers(workspaceId: string): Promise<{ name: string; models: string[]; search: boolean; pages: boolean }[]> {
+  return Promise.all([...nodeEndpoints(workspaceId), ...sharedEndpoints(workspaceId)].map(async (e) => {
+    const [models, offers] = await Promise.all([modelsOf(e), webOffersOf(e)]);
+    return { name: e.source.label, models, ...offers };
+  }));
 }
 
 export async function aiComplete(target: AiTarget, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
@@ -382,3 +395,76 @@ export async function aiUpscale(target: AiTarget, request: { image: string; mode
   }, `No AI source offers ${picked}.`);
 }
 
+// Web search (docs/ai.md, Web search): AI Nodes with it on, this device's own before shared ones and nodes. Which kinds
+// of AI are on doesn't matter to it: no model is asked.
+export interface SearchSource {
+  name: string;
+  search(query: SearchQuery, signal?: AbortSignal): Promise<SearchReply>;
+  read(url: string, signal?: AbortSignal): Promise<WebPageText>;
+}
+
+type Offers = { search: boolean; pages: boolean };
+const offersKept = new Map<string, { at: number; offers: Promise<Offers> }>();
+const offersTtlMs = 15_000;
+const nothing: Offers = { search: false, pages: false };
+
+// `anew`: as it is now, rather than what it said a moment ago.
+function webOffersOf(e: Endpoint, anew = false): Promise<Offers> {
+  if (!e.node && !e.source.aiNode) return Promise.resolve(nothing);
+  const key = endpointKey(e);
+  const cached = offersKept.get(key);
+  if (!anew && cached && Date.now() - cached.at < offersTtlMs) return cached.offers;
+  const asked: Promise<{ search?: boolean; pages?: boolean }> = e.node ? e.node.link.aiModels(e.node.peer) : webOffers({ baseUrl: e.source.url, apiKey: e.apiKey ?? undefined });
+  const offers = asked.then(({ search, pages }) => ({ search: search === true, pages: pages === true }), () => nothing);
+  offersKept.set(key, { at: Date.now(), offers });
+  return offers;
+}
+
+async function webSources(does: keyof Offers, workspaceId?: string): Promise<Endpoint[]> {
+  if (!aiEnabled()) return [];
+  const all = (await allEndpoints(workspaceId)).toSorted((a, b) => Number(!!a.node) - Number(!!b.node));
+  const offers = await Promise.all(all.map((e) => webOffersOf(e)));
+  return all.filter((_, i) => offers[i][does]);
+}
+
+export async function aiSearchSources(workspaceId?: string): Promise<SearchSource[]> {
+  return (await webSources("search", workspaceId)).map((e): SearchSource => {
+    const { node } = e;
+    if (node) {
+      return {
+        name: sourceName(e),
+        search: async (query, signal) => readSearchReply((await askNode(node, { kind: "search", query }, signal)).found),
+        read: async (url, signal) => readWebPage((await askNode(node, { kind: "read", url }, signal)).page),
+      };
+    }
+    const at = { baseUrl: e.source.url, apiKey: e.apiKey ?? undefined };
+    return { name: sourceName(e), search: (query, signal) => serverSearch(at, query, signal), read: (url, signal) => serverRead(at, url, signal) };
+  });
+}
+
+// Whether the AI Node on this computer, when this app uses it, searches the web.
+export async function aiNodeSearchesHere(): Promise<boolean> {
+  const here = aiEnabled() ? await localAiNode() : null;
+  const used = here && (await allEndpoints()).find((e) => sameServer(e.source.url, here.url));
+  return !!used && (await webOffersOf(used, true)).search;
+}
+
+// AI Nodes that open web pages for this member (docs/ai.md, Web pages), in the same order.
+export interface PageSource { name: string; ask(ask: PageAsk, signal?: AbortSignal): Promise<PageAnswer> }
+
+const pageAnswerMs = pageWaitMs + 10_000;
+
+export async function aiPageSources(workspaceId?: string): Promise<PageSource[]> {
+  return (await webSources("pages", workspaceId)).map((e): PageSource => {
+    const { node } = e;
+    const at = { baseUrl: e.source.url, apiKey: e.apiKey ?? undefined };
+    return {
+      name: sourceName(e),
+      ask: async (ask, signal) => {
+        if (!node) return serverPage(at, ask, false, signal);
+        const late = AbortSignal.timeout(pageAnswerMs);
+        return readPageAnswer((await askNode(node, { kind: "page", ask }, signal ? AbortSignal.any([signal, late]) : late)).shown);
+      },
+    };
+  });
+}

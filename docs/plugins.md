@@ -88,9 +88,11 @@ export default {
 
 - **Installing and trust:** Settings > Plugins accepts `.mwp` files only, or a package can be dropped on the page.
   Installed plugins have an **Update from file** action; the replacement must have the same plugin id and a newer
-  numeric version. Installing or updating runs the module inside MakeWork with full access to the signed-in user's
-  data. Only install packages from authors you trust. A workspace can offer its stored package to members who do
-  not have it; MakeWork asks before installing and identifies the author.
+  numeric version. Channels open in that window, hidden ones too, change to the new version's view at once and start
+  afresh. A built-in's newer copy, which comes from a workspace by itself, waits until a channel is opened anew.
+  Installing or updating runs the module inside MakeWork with full access to the signed-in user's data. Only install
+  packages from authors you trust. A workspace can offer its stored package to members who do not have it; MakeWork asks
+  before installing and identifies the author.
 - **Workspace settings:** Settings > Plugins lists the workspace's registered data plugins and indicates whether
   each client plugin is installed on this device. Members with Manage workspace can add an installed plugin's data
   schema. Updating the plugin in the workspace (a newer version) may add tables and columns, but never remove or
@@ -101,7 +103,8 @@ export default {
   a higher number replaces a lower one. The pack script and the app's package build refuse anything else. Older
   packages with dotted versions (`1.2.0`) still install and compare, and `2` counts as newer than any `1.x.y`.
   Built-in plugins without a package use the app's version; one that ships a package keeps its own in
-  `manifest.json` and raises it when the package changes.
+  `manifest.json` and raises it when the package changes. Sear has no package but a version of its own, written like
+  the app's (`1.0.5` in its `manifest.json`): raise the last number with each released change to it.
 - **Built-in plugins with a package:** a built-in channel type can keep its data like an installed plugin and
   ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
   `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
@@ -288,7 +291,9 @@ export default {
   plugins can also be removed from this device.
 - **Settings:** a plugin lists its settings in `settings` (types `heading`, `text`, `secret`, `toggle`, `number`,
   `select`, `suggest`: a text field whose suggestions the plugin fetches, e.g. a server's models, and `custom`: a
-  `render()` of the plugin's own, e.g. a list of downloads). Settings > Plugins shows them under a "Settings" arrow
+  `render()` of the plugin's own, e.g. a list of downloads. A package has its own copy of Solid, so its `custom` settings
+  have `mount(element, context)` instead: `context.setting(key)` and `context.set(key, value)` read and keep any value of
+  the plugin's, and the function it returns cleans up). Settings > Plugins shows them under a "Settings" arrow
   at the bottom of the plugin's card. Values are kept on this device; views read them
   with `context.setting(key)` (reactive, the declared `default` when unset) and secrets with `context.secret(key)`
   (system keychain on desktop). `when` hides a setting that doesn't apply, `desktop: true` shows it only in the app.
@@ -309,6 +314,64 @@ export default {
     { type: "text", key: "server", label: "Server address", placeholder: "http://localhost:8080", when: (v) => v("sounds") === true },
   ],
   ```
+
+- **Web search:** a view searches with `context.search` (older apps have none, so packages check for it):
+  `find({ query, category?, time?, language?, page? }, signal?)` gives `results`, `answers`, `suggestions` and `from`
+  (what answered), `read(url)` a public page's text, and `ready()` says whether anything here can search. A plugin adds
+  a way to search, for views and agents alike, with `search`; the app asks every plugin that is `ready` before its own
+  ways (`docs/ai.md`, Web search) and goes on to the next when one throws:
+
+  ```js
+  settings: [{ type: "text", key: "address", label: "Your search server" }],
+  search: {
+    ready: (context) => !!context.setting("address"),
+    async search(query, context, signal) {
+      const found = await (await context.fetch(`${context.setting("address")}/search?q=${encodeURIComponent(query.query)}`, { signal })).json();
+      return { results: found.map((f) => ({ title: f.name, url: f.link, snippet: f.text })), answers: [], suggestions: [] };
+    },
+  },
+  ```
+
+  `context.fetch` only reaches servers the person typed into one of the plugin's `text` settings, and the plugin's own
+  search server (below). On desktop it goes through the app, so the server needs no CORS headers; in a browser it does.
+  A reply may say `from`: what answered, when it isn't just the plugin.
+
+- **A search server on this computer:** the desktop app can run SearXNG for a plugin with `search`, in a container only
+  this computer reaches (`docs/ai.md`, On one computer). The plugin offers it with `SearchServer`: `context.search.server`
+  in its views, `context.searchServer` in a `custom` setting's `mount`. `watch(onState)` tells its state now and at every
+  change, `setOn(on)` turns it on or off, and `start`, `again`, `update` and `remove` (the download) do the rest. While it
+  is on, searches get `context.server()`, which starts it when needed and gives its address:
+
+  ```js
+  search: {
+    ready: (context) => !!context.server,
+    async search({ query }, context, signal) {
+      const address = `${await context.server()}/search?format=json&q=${encodeURIComponent(query)}`;
+      const found = await (await context.fetch(address, { signal })).json();
+      return { results: found.results.map((f) => ({ title: f.title, url: f.url, snippet: f.content })), answers: [], suggestions: [] };
+    },
+  },
+  ```
+
+  The web and phone apps and older ones have no `SearchServer`, so check for it. It runs SearXNG and nothing else: a
+  plugin can't start other containers or programs.
+
+- **A live web page:** `context.showPage(element, url, onChange)` fills `element` with a page that works as in a browser
+  (older apps have none, so packages check for it). It gives `back`, `forward`, `reload`, `focus` and `close`, once
+  there is something to see: a loading shape can lie under `element` until then. `onChange` gets the page's `url`,
+  `title`, `loading`, `canGoBack`, `canGoForward` and, when there is no page to see, `error` with the reason for the
+  person. It gives `null` where nothing can show one: in the web and phone apps without an AI Node that opens web pages
+  (`docs/ai.md`, Web pages):
+
+  ```js
+  const page = await context.showPage?.(element, url, (state) => { address.textContent = state.error || state.url; });
+  if (!page) element.textContent = (await context.search.read(url)).text;
+  ```
+
+  It is private browsing, for that view alone: cookies and logins stay in memory and are wiped when the view closes.
+  Pages get no camera, microphone, location or notifications, reach only public addresses, and open new windows in
+  place. While the view is hidden its page rests. The app's own keys (Ctrl+K, Alt+Left) reach `element` as if pressed
+  there. For a page members look at together there is the browser channel.
 
 ### Ping-pong example
 
@@ -566,3 +629,19 @@ stable dataset key. Each provider has a label and a `read(LinkContext)` function
 returning an array of records with scalar fields. An optional second argument is a callback
 for reporting category names by field, including categories with no records. Clients use the optional
 `ChannelContext.datasets` interface to list, watch and read visible datasets.
+
+### Search (Sear)
+
+Sear (`builtin/sear/`) adds the Search channel: a search field, what to search (web, news, code, science, images or
+videos) and how old it may be, and results to read there or send to another channel. A result shows its site's first
+letter instead of its icon, since loading icons would tell every site in the list. What is searched for and opened
+stays in the view: nothing is saved in the workspace, so Sear declares no data and ships no package. Only SearXNG
+answers there: one Sear runs on this computer, else the server whose address is in its settings, else an AI Node's.
+When none can, the channel offers to run one here (**Run Sear on this computer**, also a switch in its settings), or
+in the web and phone apps says what to do instead.
+
+A result opens over the results as the live page (`context.showPage`), never in a web browser, and so do the links in
+it. Page and bar are one window in the theme's frame (`mw-frame`); the page itself looks as in any browser. The bar has
+Back, Forward, Reload, the address, Copy link, Send to a channel, and an X that goes straight to the results. Back goes
+through the pages and then to the results, where they were left. The web and phone apps show pages through an AI Node
+that opens them; without one, the start of the page's text (about 6,000 characters). Narrow screens have no frame.

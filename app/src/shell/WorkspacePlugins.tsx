@@ -1,5 +1,5 @@
 import { For, Show, createSignal, onCleanup } from "solid-js";
-import { userMessage } from "../api/client";
+import { detailedMessage, userMessage } from "../api/client";
 import { can } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
 import { parseDeclared } from "../system/declared";
@@ -68,7 +68,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
       await addPluginToWorkspace(props.workspaceId, record.plugin);
       await refresh();
     } catch (e) {
-      setError(userMessage(e));
+      setError(detailedMessage(e));
     } finally {
       setBusy("");
     }
@@ -97,7 +97,7 @@ export default function WorkspacePlugins(props: { workspaceId: string }) {
       else await updateWorkspacePluginFromDevice(props.workspaceId, row);
       await refresh();
     } catch (e) {
-      setError(userMessage(e));
+      setError(detailedMessage(e));
     } finally {
       setBusy("");
     }

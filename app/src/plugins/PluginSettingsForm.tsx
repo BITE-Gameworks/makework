@@ -1,10 +1,12 @@
-import { For, Match, Show, Switch as Pick, createResource, createSignal } from "solid-js";
+import { For, Match, Show, Switch as Pick, createResource, createSignal, onCleanup, onMount } from "solid-js";
 import { userMessage } from "../api/client";
 import { desktop } from "../core/desktop";
+import { searchServerOf } from "../core/searchHere";
 import { tokenStorage } from "../core/secrets";
 import Combobox from "../ui/Combobox";
 import Select from "../ui/Select";
 import { Checkbox } from "../ui/Checkbox";
+import { plugins } from "./registry";
 import { pluginSecret, pluginSetting, secretVersion, setPluginSecret, setPluginSetting } from "./settings";
 import type { PluginSetting } from "./types";
 
@@ -23,7 +25,7 @@ export default function PluginSettingsForm(props: { pluginId: string; settings: 
             <Match when={setting.type === "custom"}>
               <div class="plugin-setting account-field">
                 <span>{setting.label}</span>
-                {(setting as PluginSetting & { type: "custom" }).render()}
+                <Custom setting={setting as CustomSetting} pluginId={props.pluginId} value={value} set={set} />
                 <Show when={setting.hint}><p class="hint">{setting.hint}</p></Show>
               </div>
             </Match>
@@ -45,6 +47,22 @@ export default function PluginSettingsForm(props: { pluginId: string; settings: 
       }</For>
     </div>
   );
+}
+
+type CustomSetting = PluginSetting & { type: "custom" };
+
+function Custom(props: { setting: CustomSetting; pluginId: string; value: (key: string) => unknown; set: (key: string, value: unknown) => void }) {
+  const { setting, pluginId } = props;
+  if ("render" in setting) return <>{setting.render()}</>;
+  let element!: HTMLDivElement;
+  onMount(() => {
+    // Also while the plugin is turned off, so its server can be too.
+    const plugin = plugins().find((record) => record.plugin.manifest.id === pluginId)?.plugin;
+    const searchServer = plugin?.search && searchServerOf(plugin.manifest);
+    const done = setting.mount(element, { setting: props.value, set: props.set, searchServer });
+    if (done) onCleanup(done);
+  });
+  return <div ref={element} />;
 }
 
 function Field(props: {

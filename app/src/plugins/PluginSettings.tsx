@@ -1,6 +1,8 @@
 import { For, Show, createSignal, type JSX } from "solid-js";
 import { installPlugin, isEnabled, loadErrors, plugins, setEnabled, sharesWithWorkspace, uninstallPlugin, updatePlugin } from "./registry";
-import { userMessage } from "../api/client";
+import { detailedMessage } from "../api/client";
+import { showToast } from "../core/notices";
+import Notice from "../ui/Notice";
 import { Switch } from "../ui/Switch";
 import { createFileDrop, DropHint } from "../ui/FileDrop";
 import type { PluginManifest } from "./types";
@@ -9,24 +11,29 @@ import PluginSettingsForm from "./PluginSettingsForm";
 import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
 import { credentialGrants, revokeCredentialGrant, revokeCredentialGrants } from "../core/pluginCredentials";
+import { dropSearchServer } from "../core/searchHere";
 import { knownWorkspaceName } from "../core/workspaces";
 import "./PluginSettings.css";
 
 export default function PluginSettings() {
-  const [message, setMessage] = createSignal<{ ok: boolean; text: string } | null>(null);
+  const [error, setError] = createSignal("");
+  const done = (text: string) => {
+    setError("");
+    showToast(text);
+  };
 
   const installFile = async (file: File) => {
     try {
       const manifest = await installPlugin(await file.arrayBuffer());
-      setMessage({ ok: true, text: `Installed ${manifest.name} ${manifest.version}.` });
+      done(`Installed ${manifest.name} ${manifest.version}`);
     } catch (e) {
-      setMessage({ ok: false, text: `Could not install ${file.name}: ${userMessage(e)}` });
+      setError(`Could not install ${file.name}: ${detailedMessage(e)}`);
     }
   };
   const drop = createFileDrop((data) => {
     const file = [...data.files].find((candidate) => candidate.name.toLowerCase().endsWith(".mwp"));
     if (file) void installFile(file);
-    else setMessage({ ok: false, text: "Drop a .mwp plugin package to install it." });
+    else setError("Drop a .mwp plugin package to install it.");
   });
 
   const onInstall: JSX.EventHandler<HTMLInputElement, Event> = (event) => {
@@ -48,25 +55,30 @@ export default function PluginSettings() {
         Plugins installed here run inside the app with full access, like any program you install.
         Only install plugins you trust. Views that a workspace sends always run sandboxed.
       </p>
-      <Show when={message()}>{(m) => <p classList={{ warning: !m().ok }}>{m().text}</p>}</Show>
-      <For each={loadErrors()}>{(error) => <p class="warning">Not loaded: {error}</p>}</For>
+      <div class="plugin-error"><Notice message={error()} onDismiss={() => setError("")} /></div>
+      <For each={loadErrors()}>{(problem) => <p class="warning">Not loaded: {problem}</p>}</For>
 
-      <PluginSection title="Built in" records={plugins().filter((r) => r.origin === "built-in" && !sharesWithWorkspace(r))} />
-      <PluginSection title="Built in, shared as packages"
-        hint="Workspaces keep these as packages, so members whose app is older install the newest from the workspace."
-        records={plugins().filter((r) => (r.origin === "built-in" && sharesWithWorkspace(r)) || r.updatesBuiltIn)} />
-      <PluginSection class="plugin-installed" title="Installed" records={plugins().filter((r) => r.origin === "installed" && !r.updatesBuiltIn)}
-        onUpdate={async (id, file) => {
-          const manifest = await updatePlugin(id, await file.arrayBuffer());
-          setMessage({ ok: true, text: `Updated ${manifest.name} to ${manifest.version}.` });
-        }}
-        onError={(file, error) => setMessage({ ok: false, text: `Could not update ${file.name}: ${userMessage(error)}` })} />
+      <div class="plugin-columns">
+        <div>
+          <PluginSection title="Built in" records={plugins().filter((r) => r.origin === "built-in" && !sharesWithWorkspace(r))} />
+          <PluginSection title="Built in, shared as packages"
+            hint="Workspaces keep these as packages, so members whose app is older install the newest from the workspace."
+            records={plugins().filter((r) => (r.origin === "built-in" && sharesWithWorkspace(r)) || r.updatesBuiltIn)} />
+        </div>
+        <div>
+          <PluginSection title="Installed" records={plugins().filter((r) => r.origin === "installed" && !r.updatesBuiltIn)}
+            onUpdate={async (id, file) => {
+              const manifest = await updatePlugin(id, await file.arrayBuffer());
+              done(`Updated ${manifest.name} to ${manifest.version}`);
+            }}
+            onError={(file, e) => setError(`Could not update ${file.name}: ${detailedMessage(e)}`)} />
+        </div>
+      </div>
     </div>
   );
 }
 
 function PluginSection(props: {
-  class?: string;
   title: string;
   hint?: string;
   records: ReturnType<typeof plugins>;
@@ -74,7 +86,7 @@ function PluginSection(props: {
   onError?: (file: File, error: unknown) => void;
 }) {
   return (
-    <section class={`plugin-section ${props.class ?? ""}`}>
+    <section>
       <h3 class="plugin-section-title">{props.title}</h3>
       <Show when={props.hint}><p class="hint">{props.hint}</p></Show>
       <ul class="plugin-list">
@@ -103,7 +115,7 @@ function PluginSection(props: {
                         if (file && props.onUpdate) void props.onUpdate(m.id, file).catch((error) => props.onError?.(file, error));
                       }} />
                     </Show>
-                    <button class="mw-button mw-box" onClick={() => { revokeCredentialGrants(m.id); uninstallPlugin(m.id); }}>Remove</button>
+                    <button class="mw-button mw-box" onClick={() => { revokeCredentialGrants(m.id); dropSearchServer(m.id); uninstallPlugin(m.id); }}>Remove</button>
                   </Show>
                   <Show when={record.plugin.settings?.length}>
                     <Disclosure class="plugin-settings-toggle" open={settingsOpen()} onToggle={() => setSettingsOpen(!settingsOpen())}>Settings</Disclosure>

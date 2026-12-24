@@ -1,0 +1,75 @@
+/* A web page from an AI Node (streamedPages.tsx): its picture, and over it what a picture can't do. */
+.streamed-page {
+  position: relative;
+  overflow: hidden;
+}
+
+/* While its size changes, the last picture fills the new one. */
+.streamed-page > canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 0 0;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Takes what is typed. Never smaller print: phones would zoom in on it. */
+.streamed-page-keys {
+  position: absolute;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+  font-size: 16px; /* lint-allow: phones zoom in on fields with smaller text */
+}
+
+.streamed-page-point {
+  position: absolute;
+}
+
+.streamed-page-keyboard {
+  position: absolute;
+  right: var(--mw-margin);
+  bottom: var(--mw-margin);
+}
+
+.streamed-page-over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding: var(--mw-margin);
+  overflow: auto;
+}
+
+.streamed-page-question {
+  display: grid;
+  gap: calc(var(--mw-margin) / 2);
+  width: min(28em, 100%);
+  padding: var(--mw-margin);
+  background: var(--mw-dark);
+  border: 1px solid var(--mw-light);
+  box-shadow: var(--mw-shadow-popup);
+  overflow-wrap: anywhere;
+}
+
+.streamed-page-question p {
+  margin: 0;
+}
+
+.streamed-page-says {
+  max-height: 40vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.streamed-page-answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(var(--mw-margin) / 2);
+}

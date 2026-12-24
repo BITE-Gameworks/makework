@@ -14,6 +14,7 @@ import Skeleton from "../../../ui/Skeleton";
 import { relativeTime } from "../../../core/time";
 import { motionMs } from "../../../ui/presence";
 import type { ChannelContext } from "../../types";
+import type { Webview } from "../../webview";
 import {
   addBookmark, clearHistory, clearPage, createBookmarks, createChannelExtensions, createExtensions, createHistory, removeBookmark, renameBookmark,
   restoreBookmark, savePage, storedPage,
@@ -27,23 +28,6 @@ import {
 import { captureElement, captureVideo, isVideoRegion, type VideoRegion, type VideoShare } from "./videoShare";
 import { createRewriter, fromBase64, packDom, toBase64, unpackDom } from "./proxy";
 import "./browser.css";
-
-// The parts of Electron's <webview> used here.
-interface Webview extends HTMLElement {
-  loadURL(url: string): Promise<void>;
-  getURL(): string;
-  getTitle(): string;
-  canGoBack(): boolean;
-  canGoForward(): boolean;
-  goBack(): void;
-  goForward(): void;
-  reload(): void;
-  setZoomFactor(factor: number): void;
-  sendInputEvent(event: object): void;
-  executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
-  getWebContentsId(): number;
-  setAudioMuted(muted: boolean): void;
-}
 
 const blank = "about:blank";
 const saveAfterMs = 4000;
@@ -818,6 +802,8 @@ export default function BrowserView(props: { context: ChannelContext }) {
     sharePresence();
     const page = document.createElement("webview") as Webview;
     page.setAttribute("partition", partition);
+    // Without it, links that open a new window do nothing; main opens them in place (electron/sharedBrowser.js).
+    page.setAttribute("allowpopups", "");
     page.setAttribute("src", blank);
     page.className = "browser-page";
     frame.prepend(page);

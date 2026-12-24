@@ -50,6 +50,12 @@ describe("parseTheme", () => {
     expect(problems({ glass: null })).toHaveLength(2);
   });
 
+  it("writes no shadow as one that can stand beside others", () => {
+    const shadows = (panel: string) => themeVariables(parseTheme({ id: "t", name: "T", shadow: { panel } }, base))["--mw-shadow-panel"];
+    expect(shadows("none")).toBe("0 0 transparent");
+    expect(shadows("0 1px 2px #000000")).toBe("0 1px 2px #000000");
+  });
+
   it("gives issue severities a heat scale for the theme's scheme, unless the theme sets its own", () => {
     const dark = themeVariables(base);
     const light = themeVariables(parseTheme({ id: "t", name: "T", scheme: "light" }, base));

@@ -16,6 +16,7 @@ import { paintPackage, paintPlugin } from "./paint";
 import { tasksPackage, tasksPlugin } from "./tasks";
 import { sheetsPackage, sheetsPlugin } from "./sheets";
 import { objectsPackage, objectsPlugin } from "./objects";
+import { searPlugin } from "./sear";
 import { dashboardPackage, dashboardPlugin } from "./dashboard";
 import { soundPackage, soundPlugin } from "./sound";
 import { viewersPlugin } from "../../viewers";
@@ -40,6 +41,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(bookmarksPlugin, { workspacePackage: bookmarksPackage });
   registerBuiltIn(codePlugin);
   registerBuiltIn(browserPlugin);
+  registerBuiltIn(searPlugin);
   registerBuiltIn(botsPlugin);
   registerBuiltIn(agentsPlugin, { defaultOff: true });
 }

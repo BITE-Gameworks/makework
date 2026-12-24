@@ -100,6 +100,8 @@ import i_format_quote from "@material-symbols/svg-400/sharp/format_quote.svg?raw
 import i_format_code_block from "@material-symbols/svg-400/sharp/code_blocks.svg?raw";
 import i_markdown from "@material-symbols/svg-400/sharp/markdown.svg?raw";
 import i_globe from "@material-symbols/svg-400/sharp/public.svg?raw";
+import i_news from "@material-symbols/svg-400/sharp/newspaper.svg?raw";
+import i_science from "@material-symbols/svg-400/sharp/science.svg?raw";
 import i_link from "@material-symbols/svg-400/sharp/link.svg?raw";
 import i_comment from "@material-symbols/svg-400/sharp/chat_bubble.svg?raw";
 import i_messages from "@material-symbols/svg-400/sharp/forum.svg?raw";
@@ -333,6 +335,8 @@ export const icons: Record<string, string> = {
   "markdown": i_markdown,
   "link": i_link,
   "globe": i_globe,
+  "news": i_news,
+  "science": i_science,
   "comment": i_comment,
   "messages": i_messages,
   "tag": i_tag,

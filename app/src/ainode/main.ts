@@ -5,31 +5,41 @@ import { aiServiceType } from "../../electron/aiNode.js";
 import { announce } from "../../electron/mdns.js";
 import { watchReachable } from "../../electron/dataFolder.js";
 import { aiDataDir, configFile, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
-import { dockerBackend } from "./containers";
+import { dockerBackend, ownTag } from "./containers";
 import { findDocker } from "./docker";
+import { Engines } from "./engine";
 import { cardsFor, detectHardware, graphicsMemory, pickBackend, type Gpu } from "./hardware";
+import { Sear } from "./sear";
 import { startAiServer } from "./server";
 import { AiNodeService, awayMessage } from "./service";
 
 const localDevice = "This computer";
+const tellEveryMs = 250;
 
 const usage = `MakeWork AI Node
 
-  start [--port 41434] [--lan | --no-lan] [--name NAME] [--runtime local | docker]
+  start [--port 41434] [--lan | --no-lan] [--name NAME] [--runtime local | docker] [--search | --no-search]
+        [--pages | --no-pages]
         Runs the AI Node and prints its pairing code. With --lan other computers on the network reach it and find it;
         without, only this computer. With --runtime docker it runs models in Docker containers (Linux), with
-        llama.cpp's images for the graphics cards. The options are saved for the next start.
+        llama.cpp's images for the graphics cards. With --search it also searches the web for agents, with SearXNG in a
+        container. --pages does the same, and opens the pages it finds in a private browser beside it (Linux), for the web
+        and phone apps, which can't show them themselves. The options are saved for the next start.
   code [--new]
         Prints the code a device pairs with (Settings > AI > AI Nodes). Each code works once.
-  token <name>
+  token <name> [--search]
         Pairs a MakeWork node (or another program) by hand and prints its token, for
         \`makework-node ai add <name> --kind openai --url http://this-computer:41434 --key-env VAR\`.
+        With --search the token only searches the web, for a coding agent's MCP settings (http://this-computer:41434/mcp).
   devices
         The devices and nodes paired with this AI Node.
   forget <name>
         Unpairs a device: its token stops working.
   hardware
         What this computer has for running models: each graphics card, and the build that reaches them.
+  search [--remove]
+        Runs web search alone, without an AI Node, until it is stopped; the desktop app does this for its search plugins.
+        With --remove it deletes SearXNG's download instead.
 
   --data DIR    where the AI Node keeps its settings and models (default ~/.makework-ai, or MAKEWORK_AI_DATA)
 `;
@@ -68,6 +78,10 @@ async function start(dir: string, flags: Flags): Promise<void> {
   if (flags.runtime === "docker") stored.runtime = "docker";
   else if (flags.runtime === "local") delete stored.runtime;
   else if (flags.runtime !== undefined) throw new Error("--runtime takes local or docker.");
+  if (flags.search === true) stored.search = { ...stored.search, on: true };
+  if (flags["no-search"] === true && stored.search) stored.search.on = false;
+  if (flags.pages === true) stored.search = { ...stored.search, on: true, pages: true };
+  if (flags["no-pages"] === true && stored.search) stored.search.pages = false;
   // The app on this computer reads a token of its own from local.json instead of pairing.
   const kept = await readFile(localFile(dir), "utf8").then((t) => String(JSON.parse(t).token ?? ""), () => "");
   const token = kept && stored.devices.some((d) => d.hash === tokenHash(kept)) ? kept : newToken();
@@ -102,22 +116,60 @@ async function start(dir: string, flags: Flags): Promise<void> {
   });
   const announced = config.lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
   // Models running in containers are stopped before it goes.
+  stopWhenTold(async () => {
+    stopWatching();
+    announced?.stop();
+    server.close();
+    await service.close();
+  }, (message) => {
+    if (typeof message.outside === "boolean") void service.engines.allowOutside(message.outside);
+  });
+}
+
+// Ends when told to in the terminal, or by the desktop app that runs it (electron/nodeHost.js), which may go away without
+// a word too. `onTold` hears what else the app says.
+function stopWhenTold(close: () => Promise<void>, onTold: (message: Record<string, unknown>) => void): void {
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    stopWatching();
-    announced?.stop();
-    server.close();
-    void service.close().finally(() => process.exit(0));
+    void close().finally(() => process.exit(0));
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  // Run by the desktop app (electron/nodeHost.js): it asks to stop, or goes away.
-  if (process.send) {
-    process.on("message", (message) => message === "stop" && stop());
-    process.on("disconnect", stop);
-  }
+  if (!process.send) return;
+  process.on("message", (message) => (message === "stop" ? stop() : onTold((message ?? {}) as Record<string, unknown>)));
+  process.on("disconnect", stop);
+}
+
+// Web search alone, for the desktop app's search plugins (electron/searchHost.js). It tells the app how far it is and
+// where SearXNG answers.
+async function search(dir: string, flags: Flags): Promise<void> {
+  const settings = { search: { on: flags.remove !== true } };
+  const engines = new Engines();
+  const sear = new Sear({ tag: ownTag(dir), engines, settings: () => settings, change: async (edit) => edit(settings) });
+  if (flags.remove === true) return sear.removeImage().finally(() => engines.close());
+
+  console.info("Web search started.");
+  sear.open();
+  let told = "";
+  let address: string | null = null;
+  const telling = setInterval(() => {
+    const status = { ...sear.status(), address: sear.address };
+    if (status.address && status.address !== address) console.info(`SearXNG answers at ${status.address}.`);
+    address = status.address;
+    const text = JSON.stringify(status);
+    if (text !== told) process.send?.(status);
+    told = text;
+  }, tellEveryMs);
+  stopWhenTold(async () => {
+    clearInterval(telling);
+    await sear.stop();
+    await engines.close();
+  }, (message) => {
+    if (message.search === "update") sear.update();
+    if (message.search === "again" && sear.status().state === "failed") sear.open();
+  });
 }
 
 async function main() {
@@ -126,6 +178,8 @@ async function main() {
   switch (command) {
     case "start":
       return start(dir, flags);
+    case "search":
+      return search(dir, flags);
     case "code": {
       const config = await readAiConfig(dir);
       if (flags.new === true) config.pairCode = newPairCode();
@@ -139,7 +193,7 @@ async function main() {
       const config = await readAiConfig(dir);
       if (config.devices.some((d) => d.name === name)) throw new Error(`"${name}" is paired already; \`forget\` it first for a new token.`);
       const token = newToken();
-      config.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString() });
+      config.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString(), ...(flags.search === true ? { only: "search" as const } : {}) });
       await writeAiConfig(dir, config);
       console.log(token);
       return;
@@ -147,7 +201,7 @@ async function main() {
     case "devices": {
       const config = await readAiConfig(dir);
       if (!config.devices.length) console.log("No paired devices.");
-      for (const d of config.devices) console.log(`${d.name}  (paired ${d.created.slice(0, 10)})`);
+      for (const d of config.devices) console.log(`${d.name}  (paired ${d.created.slice(0, 10)}${d.only ? `, only ${d.only}` : ""})`);
       return;
     }
     case "forget": {

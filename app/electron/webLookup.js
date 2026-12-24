@@ -70,6 +70,24 @@ export async function publicUrl(text) {
   return url;
 }
 
+const publicHosts = new Map();
+const maxPublicHosts = 500;
+
+// Whether the host a page asks for is public, looked up once per host. Only a yes is kept: a name that couldn't be
+// looked up may work in a moment.
+export function isPublicSite(address) {
+  let host;
+  try { host = new URL(address).host; } catch { return Promise.resolve(false); }
+  let known = publicHosts.get(host);
+  if (!known) {
+    known = publicUrl(address).then((url) => url !== null);
+    publicHosts.set(host, known);
+    if (publicHosts.size > maxPublicHosts) publicHosts.delete(publicHosts.keys().next().value);
+    void known.then((ok) => ok || publicHosts.delete(host));
+  }
+  return known;
+}
+
 // `fetch` with redirects followed by hand, each one checked; a Response either way.
 export async function followPublic(fetch, address, init = {}, maxHops = 4) {
   let target = address;
@@ -89,7 +107,8 @@ export async function followPublic(fetch, address, init = {}, maxHops = 4) {
   return new Response("Too many redirects", { status: 502 });
 }
 
-function publicLookup(host, options, callback) {
+// For `net.connect` and `http.request`: refuses a name with any address that isn't public.
+export function publicLookup(host, options, callback) {
   dnsLookupCallback(host, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error);
     if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) return callback(new Error("That address is not a public website."));

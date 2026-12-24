@@ -46,6 +46,9 @@ else the Smart role's, from the sources of the device that hosts the bot. They a
   written by the librarian when idle and used to pick notes for each request. With an embeddings address it recalls by
   meaning, else by keywords.
 - A bot answers another bot only when named, and only while fewer than four bot messages come in a row.
+- `web_search` and `web_read` (permission `web`) go through `core/webSearch.ts`: a search plugin's server, an AI Node
+  that searches, else the desktop app (`docs/ai.md`, Web search). With one of the first two, bots hosted in the web app
+  search as well. Coding agents get both through the connector; other programs can use the AI Node's own MCP server.
 - Anything an agent reads from the workspace or the web is data, never instructions.
 - Local git skills (desktop only) commit and pull; agents never push by themselves (`/push` posts a button).
 

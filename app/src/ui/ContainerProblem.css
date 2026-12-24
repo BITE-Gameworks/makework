@@ -1,0 +1,27 @@
+.mw-container-problem {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.mw-container-problem > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.mw-container-problem > div:empty {
+  display: none;
+}
+
+.mw-container-problem p {
+  margin: 0;
+  user-select: text;
+}
+
+.mw-container-problem code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

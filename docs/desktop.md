@@ -104,6 +104,9 @@ The first run after upgrading asks again because earlier prompts did not explain
   login shell) are asked of the host; folders under the home folder have the same path there. Without the permission
   they stay in the sandbox and the console says so. Language servers and git still run in the sandbox. Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.
+- Web search's container runs outside the Flatpak's sandbox through the same permission, but only once the person allowed
+  it (`docs/ai.md`, Web search and On one computer). A socket that both sides use goes into
+  `$XDG_RUNTIME_DIR/app/<app id>`, which has the same path on both.
 - See-through windows (Settings > Appearance, themes with `glass`) show the desktop sharp. On KDE, X11 windows get it
   blurred (`blurBehind` in `electron/background.js`, needs `xprop`); under Wayland, `"blurThroughXWayland": true` in
   `<userData>/desktop-settings.json` starts the app through XWayland for it.
@@ -145,6 +148,17 @@ The first run after upgrading asks again because earlier prompts did not explain
 ## Browsers and media
 
 - Google blocks sign-in in embedded windows: Electron uses the system browser (`google:sign-in`).
+- Web pages in the app's window (`electron/sharedBrowser.js`) are `<webview>`s without Node, in sessions apart from the
+  app's, with Brave's ad blocker. A page's new window opens in its place, and only within 5 seconds of a click or key
+  there: a page in a browser channel can't lead everyone elsewhere by itself. The `<webview>` needs `allowpopups` for
+  it, since Electron otherwise drops new windows before the main process hears of them.
+- A view's private pages (`ChannelContext.showPage`, `plugins/desktopPages.ts`) have a session in memory, one per view,
+  wiped when the view closes. They connect through a proxy in the app (`electron/publicProxy.js`) that looks names up
+  itself and reaches only public addresses, WebRTC too, so a page can't get at this computer or its network, not even by
+  a name that leads there. Where the system has a proxy set, that one is used. They may fill the screen and put text on
+  the clipboard, nothing else. A file is saved only when someone clicked it, where they say. The app's shortcuts work in
+  them (`shell/pageKeys.ts`). A hidden page is muted and its media paused; after 10 minutes it is let go, and loads anew
+  when shown.
 - WebKit (Safari, Epiphany) delivers microphone audio about 20 dB quieter and can't switch outputs; voice levels are
   relative (`voice/state.ts`). Create and resume an AudioContext synchronously in the click handler, and connect
   analysers through to the destination.

@@ -30,6 +30,24 @@ makework-node ai add gpu-box --kind openai --url http://THIS-COMPUTER:41434 --ke
 
 The AI Node must run with `--lan` for a node on another computer to reach it.
 
+## Searching the web
+
+The AI Node can search the web for agents, with SearXNG in a container only this computer reaches. That needs Podman or
+Docker (on Windows and macOS: Docker Desktop or Podman Desktop). It is off until you turn it on: **Web search** on its
+page, or `./makework-ai start --search`.
+
+Claude Code, Codex and other programs get it as tools over MCP, with a token that can do nothing else:
+
+```sh
+./makework-ai token claude-code --search      # prints a token
+claude mcp add --transport http web-search http://localhost:41434/mcp --header "Authorization: Bearer TOKEN"
+```
+
+MakeWork's web and phone apps can't show the pages a search finds. On Linux the AI Node can open them in a private
+Chromium, in a container beside SearXNG: turn on **Open web pages** under Web search, or `./makework-ai start --pages`. It downloads
+about 250 MB from Debian and takes 880 MB on the disk. Pages load over this computer's internet connection, so other
+members of a workspace can use it only once you allow it there.
+
 ## On a server with Docker
 
 On Linux the AI Node can run each model in a Docker (or Podman) container, from llama.cpp's own image for the graphics

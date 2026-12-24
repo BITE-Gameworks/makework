@@ -4,6 +4,7 @@ import { createEffect, createRoot, createSignal } from "solid-js";
 import { desktop, type NodeHostStatus } from "../desktop";
 import { ShownError } from "../../api/client";
 import { localFetch } from "../localFetch";
+import type { SafeSearch } from "../searxng";
 import { aiEnabled, hostsAiNode, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
 export type Fit = "gpu" | "partly" | "too-large";
@@ -106,6 +107,35 @@ export interface AiNodeStatus {
   // Ollama and LM Studio on the AI Node's computer, when they run: their models are offered as "<id>/<model>".
   others?: { id: string; label: string; url: string; models: string[] }[];
   runtime?: AiNodeRuntime;
+  search?: AiNodeSearch;
+  pages?: AiNodePages;
+}
+// Web search, a container of its own (docs/ai.md, Web search). `problem`: why it can't run there. `safe`: how much adult
+// content is left out (0 none, 2 strict).
+export interface AiNodeSearch {
+  on: boolean;
+  state: "off" | "getting" | "starting" | "ready" | "failed";
+  error: string | null;
+  problem: string | null;
+  version: string | null;
+  progress: AiNodeProgress | null;
+  safe: SafeSearch;
+  // Older AI Nodes leave these out: what to install for it, what allows it in a terminal, and whether its computer's user
+  // has to allow running it outside a Flatpak's sandbox first.
+  get?: { name: string; url: string }[];
+  command?: string | null;
+  asks?: boolean;
+}
+// A browser beside web search, for devices that can't show the pages it finds (docs/ai.md, Web pages). `shared`: other
+// members may open pages in it too.
+export interface AiNodePages {
+  on: boolean;
+  shared: boolean;
+  state: "off" | "getting" | "ready" | "failed";
+  error: string | null;
+  problem: string | null;
+  version: string | null;
+  progress: AiNodeProgress | null;
 }
 export interface HfModel { id: string; downloads: number; likes: number; gated: boolean; pipeline: string | null; license: string | null }
 // A model in a list, with the quantization that suits this AI Node's computer (an estimate until opened).
@@ -154,6 +184,12 @@ export function aiNodeApi(source: AiSource) {
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
     setRuntime: (runtime: AiNodeRuntime["kind"]) => go("/api/settings", { method: "POST", body: { runtime } }),
+    setSearch: (search: { on?: boolean; safe?: SafeSearch }) => go("/api/search", { method: "POST", body: search }),
+    updateSearch: () => go("/api/search/update", { method: "POST" }),
+    setPages: (pages: { on?: boolean; shared?: boolean }) => go("/api/pages", { method: "POST", body: pages }),
+    updatePages: () => go("/api/pages/update", { method: "POST" }),
+    // A token for another program, for searching only; one given to that name before stops working.
+    searchToken: (name: string) => go<{ token: string }>("/api/search/tokens", { method: "POST", body: { name } }),
     stopAll: () => go("/api/models/stop-all", { method: "POST" }),
     search: (query: string) => go<ModelSummary[]>(`/api/hf/search?q=${encodeURIComponent(query)}`),
     recommended: () => go<ModelSummary[]>("/api/hf/recommended"),
@@ -183,6 +219,17 @@ export async function pairAiNode(url: string, code: string): Promise<AiSource> {
   const address = /^https?:\/\//.test(url.trim()) ? url.trim().replace(/\/+$/, "") : `http://${url.trim().replace(/\/+$/, "")}`;
   const paired = await call<{ token: string; name: string }>(address, null, "/pair", { method: "POST", body: { code, name: deviceName() } });
   return addSource(address, paired.name, paired.token);
+}
+
+// Whether two addresses name the same server on this computer (localhost, 127.0.0.1 and ::1 alike).
+export function sameServer(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new URL(a), new URL(b)];
+    const local = (host: string) => ["localhost", "127.0.0.1", "[::1]"].includes(host);
+    return x.port === y.port && (x.hostname === y.hostname || (local(x.hostname) && local(y.hostname)));
+  } catch {
+    return false;
+  }
 }
 
 // The AI Node on this computer (desktop app only), with the token it leaves for this computer's user.

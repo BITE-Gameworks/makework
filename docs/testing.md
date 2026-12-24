@@ -123,3 +123,23 @@ while the bots work.
 - An offscreen Electron window never has focus; enable CDP `Emulation.setFocusEmulationEnabled` for anything that
   depends on focus.
 - The dev meter (Ctrl+Alt+P) counts endless animations and frame work; `document.getAnimations()` over CDP names them.
+
+### Web search on Windows and macOS
+
+Containers run in a virtual machine there, so what is tried on Linux says little about them. Before releasing a change
+to `ainode/engine.ts`, `ainode/docker.ts`, `ainode/sear.ts` or `electron/searchHost.js`, a person goes through this on a
+Windows PC and on a Mac, with Docker Desktop and, if they can, again with Podman Desktop:
+
+1. While neither runs, add a Search channel, type a search and press **Run Sear on this computer**. It says that one is
+   needed, and both buttons open a download page.
+2. Start Docker Desktop. Within seconds and without another click, SearXNG downloads and what was typed is searched for.
+3. `docker ps` shows one container named `makework-ai-...-search`, with its port on `127.0.0.1` only.
+4. Quit MakeWork from its tray icon: the container is gone within 10 seconds. The same after ending it in the Task
+   Manager or Activity Monitor.
+5. Start MakeWork and search again: it answers without a download.
+6. In Settings > Plugins > Sear, **Update** works, the switch removes the container, and **Delete the download** the
+   image (`docker images`).
+7. With Sear's switch off, turn on **Run AI on this computer** (Settings > AI) and Web search on that AI Node's page:
+   the Search channel searches through it.
+
+On Linux the same is worth a try with Docker in place of Podman, also in the Flatpak.

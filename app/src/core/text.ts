@@ -26,3 +26,12 @@ export function trimChars(text: string, chars: string): string {
 export function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
+
+// The name a web address goes by: its host without "www.", "" when it isn't an address.
+export function hostName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}

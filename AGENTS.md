@@ -101,6 +101,8 @@ or writing a variant. Add new shared pieces to this list in the same commit.
 - **Exports:** a download button in the view's bar for the common case (paint), detailed options in a section of the
   side panel (design's `Export` section, `canvas/ExportSettings`), `ui/saveBlob` to save, `ExportProvider` to offer
   exports to other channels.
+- **A window of its own inside a view** (a web page with its bar): `mw-frame` (`plugins/builtin/views.css`) around a
+  `view-header` and an element with `mw-frame-inside`, which gets the theme's corners. Not when `narrow()`.
 - **Showing a file:** the viewers in `viewers/` (`ImageViewer`, `MarkdownViewer`, `MediaViewer`), given a `FileContext`;
   `viewers/fileTypes` (`mediaType`) for which one a file needs. `markdown/Markdown` to render markdown text, with
   `files` (and `markdown/paths`) for documents whose relative links and images point at other files.
@@ -242,9 +244,11 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Items that jump when their box wraps or changes shape: `animateLayoutJumps` (`ui/layoutJumps.ts`).
 - Textareas that grow with their text: `autoGrow` or `fitHeight` (`ui/autoGrow.ts`).
 - A plugin's options: `ClientPlugin.settings` (shown by `plugins/PluginSettingsForm`), never a settings page of its own.
+  What a package draws there itself is a `custom` setting with `mount`.
 - Yes or no choices: `ui/Checkbox` (every native checkbox is themed in `theme/base.css`). `ui/Switch` is only for
   something that starts and stops or is turned on as a whole: a node or AI Node run by this app, a plugin.
-- Dropdowns: `ui/Select`; text fields with suggestions: `ui/Combobox`. Never a native `<select>` or `<datalist>`.
+- Dropdowns: `ui/Select` (its list alone, for choices opened elsewhere: `SelectList`); text fields with suggestions:
+  `ui/Combobox`. Never a native `<select>` or `<datalist>`.
 - Right-click choices from a list: one submenu entry (`{ label, icon, items }`, `ui/contextMenu.ts`).
 - Picking a member: `ui/MemberSearch` with `matchMembers`. Never a dropdown of every member.
 - Canvas exports: `canvas/export.ts` and `canvas/ExportSettings.tsx`; zoom: `canvas/ZoomBar`; touch: `canvas/touch.ts`;
@@ -262,6 +266,14 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Side panels describing one thing: `ui/InfoPanel`. Show what matters to the user, never raw ids.
 - Something on its way: `.mw-spinner`. Loading inside a view: `ui/Skeleton` in the view's shape; startup: `shell/LoadingView`.
 - A field that takes the keyboard when shown: `ref={focusWhenShown}` (`ui/focus.ts`), never `autofocus`.
+- A web page shown inside a view: `ChannelContext.showPage` (`plugins/livePages.ts`), private browsing in the desktop app
+  and through an AI Node elsewhere. Never a `<webview>` or frame of its own. What a page may do is decided in
+  `electron/sharedBrowser.js`.
+- Searching the web or reading a public page: `core/webSearch.ts` in the app, `ChannelContext.search` in a plugin's view.
+  A new way to search is a plugin's `SearchProvider`. Never a search site's address in a feature.
+- A search server on this computer for a plugin: `SearchServer` (`core/searchHere.ts`, `electron/searchHost.js`). A
+  plugin never starts containers or programs of its own.
+- Why containers can't run on this computer, with what to install or allow: `ui/ContainerProblem`.
 - Photos from the web (Unsplash) in a view: `ui/PhotoSearch` with `ui/photoFit`; GIFs and other found pictures: `ui/PictureSearch`.
 - 6-digit codes (email, authenticator): `ui/CodeInput`, which submits its form once the code is whole.
 - New-password fields: `shell/PasswordRule` and "The passwords don't match." under the confirm field.

@@ -1,7 +1,7 @@
-// The nodes run by the desktop app itself: an AI Node (docs/ai.md, "Run AI on this computer") and a workspace node
-// (docs/nodes.md, From the desktop app). Each is the same program as the separate download, on the app's own Node.js
-// (Electron as Node), while the app runs. Their data is where nodeFolders.js says; when that is on a drive that isn't
-// connected, the node waits for it.
+// The nodes run by the desktop app itself: an AI Node (docs/ai.md, "Run AI on this computer"), a workspace node
+// (docs/nodes.md, From the desktop app) and web search alone (searchHost.js). Each is the same program as the separate
+// download, on the app's own Node.js (Electron as Node), while the app runs. The nodes' data is where nodeFolders.js says;
+// when that is on a drive that isn't connected, the node waits for it.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -10,11 +10,11 @@ const keptLines = 30;
 const lookEveryMs = 3000;
 
 /**
- * `script`: the node's program, outside the app's asar archive. `ready`: what it prints once it is up. `elsewhere()`:
- * whether one the app didn't start runs already. `folder()`: its data folder and whether it is there. `args(dir)`:
- * more to start it with. `onChange` hears every change of state.
+ * `script`: the node's program, outside the app's asar archive, and the `command` it is started with. `ready`: what it
+ * prints once it is up. `elsewhere()`: whether one the app didn't start runs already. `folder()`: its data folder and
+ * whether it is there. `args(dir)` and `env()`: more to start it with. `onChange` hears every change of state.
  */
-export function createNodeHost({ script, ready, missing, elsewhere, folder, args = async () => [], env = {}, onChange }) {
+export function createNodeHost({ script, command = "start", ready, missing, elsewhere = async () => false, folder, args = async () => [], env = async () => ({}), onChange }) {
   let child = null;
   let wanted = false;
   let waiting = null;
@@ -61,12 +61,13 @@ export function createNodeHost({ script, ready, missing, elsewhere, folder, args
       return status();
     }
     const more = await args(dir);
+    const own = await env();
     if (!wanted) {
       set({ starting: false });
       return status();
     }
-    const started = child = spawn(process.execPath, [script, "start", "--data", dir, ...more], {
-      env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" },
+    const started = child = spawn(process.execPath, [script, command, "--data", dir, ...more], {
+      env: { ...process.env, ...own, ELECTRON_RUN_AS_NODE: "1" },
       stdio: ["ignore", "pipe", "pipe", "ipc"],
       windowsHide: true,
     });
@@ -115,7 +116,10 @@ export function createNodeHost({ script, ready, missing, elsewhere, folder, args
     });
   }
 
-  return { start, stop, status, wanted: () => wanted };
+  // Tells the running program something of its own. It takes "stop" itself.
+  const tell = (message) => void child?.send(message, () => {});
+
+  return { start, stop, status, tell, wanted: () => wanted };
 }
 
 /** Where the packaged app keeps a node's program: unpacked beside app.asar, since Node.js can't run it from inside. */

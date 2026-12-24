@@ -1,15 +1,19 @@
 // Docker's Engine API over its socket (docs/ai.md, Docker), for the AI Node's containers: no `docker` program and no
-// package. Podman answers the same API on its own socket. Only what the AI Node needs: finding the engine, pulling and
-// removing images, and running containers it labels as its own.
+// package. Podman answers the same API on its own socket. Only what the AI Node needs: finding a running engine (engine.ts
+// starts one), pulling and removing images, and running containers it labels as its own.
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Launched } from "./runtime";
 
-// The oldest API with everything used here (device requests for NVIDIA cards); Podman answers it too.
-const api = "/v1.41";
+// The oldest API with everything used here (device requests for NVIDIA cards); Podman answers it too. An engine that has
+// given it up (Docker 29.0) is asked by the oldest one it still takes.
+const wantedApi = 41;
+// Keeping the files of a container that installed a lot.
+const commitMs = 5 * 60_000;
 
-export interface DockerEngine { socket: string; engine: "docker" | "podman"; version: string }
+// `api`: the version of its API to ask by, as its paths start ("/v1.41").
+export interface DockerEngine { socket: string; api: string; engine: "docker" | "podman"; version: string }
 
 export class DockerError extends Error {
   constructor(readonly status: number, message: string) {
@@ -17,17 +21,42 @@ export class DockerError extends Error {
   }
 }
 
+// Where engines usually answer: Docker's sockets, then Podman's; on Windows, named pipes. The Desktop apps of both also
+// answer at Docker's usual place, but on macOS only once their owner lets them.
+function usualSockets(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
+  const inFolder = (folder: string | undefined, ...paths: string[]) => (folder ? paths.map((path) => join(folder, path)) : []);
+  switch (platform) {
+    case "win32":
+      return ["//./pipe/docker_engine", "//./pipe/podman-machine-default"];
+    case "darwin":
+      return [
+        "/var/run/docker.sock",
+        ...inFolder(env.HOME, ".docker/run/docker.sock"),
+        ...inFolder(env.TMPDIR, "podman/podman-machine-default-api.sock"),
+        ...inFolder(env.HOME, ".local/share/containers/podman/machine/podman.sock", ".local/share/containers/podman/machine/podman-machine-default/podman.sock"),
+      ];
+    default:
+      return [
+        "/var/run/docker.sock",
+        ...inFolder(env.XDG_RUNTIME_DIR, "docker.sock"),
+        ...inFolder(env.HOME, ".docker/desktop/docker.sock"),
+        ...inFolder(env.XDG_RUNTIME_DIR, "podman/podman.sock"),
+        "/run/podman/podman.sock",
+      ];
+  }
+}
+
 // The sockets to try, the user's own choice first.
-export function socketCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
-  const own = env.DOCKER_HOST?.startsWith("unix://") ? [env.DOCKER_HOST.slice("unix://".length)] : [];
-  const runtimeDir = env.XDG_RUNTIME_DIR;
-  return [...own, "/var/run/docker.sock", ...(runtimeDir ? [join(runtimeDir, "docker.sock"), join(runtimeDir, "podman", "podman.sock")] : []),
-    "/run/podman/podman.sock"];
+export function socketCandidates(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string[] {
+  const own = /^(?:unix|npipe):\/\/(.+)$/.exec(env.DOCKER_HOST ?? "")?.[1];
+  return [...(own ? [own] : []), ...usualSockets(env, platform)];
 }
 
 interface CallOptions { body?: unknown; timeoutMs?: number; signal?: AbortSignal }
 
-function open(socket: string, method: string, path: string, { body, timeoutMs, signal }: CallOptions = {}): Promise<IncomingMessage> {
+type EngineAt = Pick<DockerEngine, "socket" | "api">;
+
+function open({ socket, api }: EngineAt, method: string, path: string, { body, timeoutMs, signal }: CallOptions = {}): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const req = httpRequest({
@@ -47,8 +76,8 @@ async function readAll(response: IncomingMessage): Promise<Buffer> {
 }
 
 // One call that answers in full: its JSON (or null), and a DockerError with the engine's message for 4xx and 5xx.
-async function call<T>(socket: string, method: string, path: string, options: CallOptions = {}): Promise<T | null> {
-  const response = await open(socket, method, path, { timeoutMs: 30_000, ...options });
+async function call<T>(at: EngineAt, method: string, path: string, options: CallOptions = {}): Promise<T | null> {
+  const response = await open(at, method, path, { timeoutMs: 30_000, ...options });
   const data = await readAll(response);
   const text = data.toString("utf8");
   const status = response.statusCode ?? 0;
@@ -79,22 +108,36 @@ export function demux(onText: (text: string) => void): (chunk: Buffer) => void {
   };
 }
 
-// The engine on the first socket that answers. Null with why when none does.
-export async function findDocker(env: NodeJS.ProcessEnv = process.env): Promise<{ engine: DockerEngine | null; problem: string | null }> {
+// What answers on a socket. The version is the one question every engine takes without a version of the API.
+export async function askEngine(socket: string): Promise<DockerEngine> {
+  const version = await call<{ Version?: string; MinAPIVersion?: string; Components?: { Name: string; Version: string }[] }>({ socket, api: "" }, "GET", "/version", { timeoutMs: 3000 });
+  const podman = version?.Components?.find((c) => /podman/i.test(c.Name));
+  const oldest = Number(/^1\.(\d+)$/.exec(version?.MinAPIVersion ?? "")?.[1] ?? 0);
+  return { socket, api: `/v1.${Math.max(wantedApi, oldest)}`, engine: podman ? "podman" : "docker", version: podman?.Version ?? version?.Version ?? "" };
+}
+
+// The engine on the first socket that answers. Null when none does, with why when one is there and can't be used.
+export async function runningEngine(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<{ engine: DockerEngine | null; problem: string | null }> {
   let problem: string | null = null;
-  for (const socket of socketCandidates(env)) {
-    if (!(await stat(socket).then((s) => s.isSocket(), () => false))) continue;
+  for (const socket of socketCandidates(env, platform)) {
+    // A named pipe is no file to look at first.
+    if (platform !== "win32" && !(await stat(socket).then((s) => s.isSocket(), () => false))) continue;
     try {
-      const version = await call<{ Version?: string; Components?: { Name: string; Version: string }[] }>(socket, "GET", "/version", { timeoutMs: 3000 });
-      const podman = version?.Components?.find((c) => /podman/i.test(c.Name));
-      return { engine: { socket, engine: podman ? "podman" : "docker", version: podman?.Version ?? version?.Version ?? "" }, problem: null };
+      return { engine: await askEngine(socket), problem: null };
     } catch (e) {
-      const denied = (e as NodeJS.ErrnoException).code === "EACCES";
-      problem ??= denied ? `Docker runs here (${socket}), but this user may not use it: add it to the docker group, then sign in again.`
-        : `Docker at ${socket} didn't answer: ${(e as Error).message}`;
+      const { code, message } = e as NodeJS.ErrnoException;
+      // Nobody listens there: the engine isn't running.
+      if (code === "ENOENT" || code === "ECONNREFUSED") continue;
+      problem ??= code === "EACCES" || code === "EPERM" ? `Docker runs here (${socket}), but this user may not use it: add it to the ${platform === "win32" ? "docker-users" : "docker"} group, then sign in again.`
+        : `Docker at ${socket} didn't answer: ${message}`;
     }
   }
-  return { engine: null, problem: problem ?? "Docker isn't installed or isn't running (no socket found)." };
+  return { engine: null, problem };
+}
+
+export async function findDocker(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<{ engine: DockerEngine | null; problem: string | null }> {
+  const { engine, problem } = await runningEngine(env, platform);
+  return { engine, problem: engine ? null : problem ?? "Docker isn't installed or isn't running (no socket found)." };
 }
 
 // "ghcr.io/ggml-org/llama.cpp:server-vulkan-b1" -> its repository and tag.
@@ -119,7 +162,31 @@ export interface ContainerPlan {
   // Published on this computer's 127.0.0.1 at `port`, from `containerPort` inside; null for none.
   port: number | null;
   containerPort: number;
+  // For what talks to the internet and needs nothing of this computer: no privileges and a read-only system.
+  locked?: Lock;
 }
+
+// `user`: who it runs as inside. `memory`: bytes. `writable`: folders kept in memory only, with the MB each may hold. Its
+// output isn't kept. `browser`: no network, and what a browser needs to shut its pages in as well: a list of system calls
+// (seccomp.ts) and shared memory in bytes.
+export interface Lock {
+  user: string;
+  memory: number;
+  processes: number;
+  writable: Record<string, number>;
+  browser?: { calls: string; sharedMemory: number };
+}
+
+const lockBody = ({ memory, processes, writable, browser }: Lock) => ({
+  CapDrop: ["ALL"],
+  ReadonlyRootfs: true,
+  Tmpfs: Object.fromEntries(Object.entries(writable).map(([path, mb]) => [path, `rw,noexec,nosuid,nodev,size=${mb}m,mode=1777`])),
+  Memory: memory,
+  MemorySwap: memory,
+  PidsLimit: processes,
+  LogConfig: { Type: "none", Config: {} },
+  ...(browser ? { NetworkMode: "none", ShmSize: browser.sharedMemory } : {}),
+});
 
 // The engine's request body for a plan. `groups`: the host's groups owning the device files, so the container may open
 // them. Podman's Docker API can't keep a rootless user's groups, so there the cards' files must be the user's to open.
@@ -131,6 +198,7 @@ export function createBody(plan: ContainerPlan, engine: DockerEngine["engine"], 
     Cmd: plan.cmd,
     Env: Object.entries(plan.env).map(([key, value]) => `${key}=${value}`),
     Labels: plan.labels,
+    ...(plan.locked ? { User: plan.locked.user } : {}),
     ...(plan.port !== null ? { ExposedPorts: { [port]: {} } } : {}),
     HostConfig: {
       Binds: plan.mounts.map(([here, inside]) => `${here}:${inside}:ro`),
@@ -139,7 +207,8 @@ export function createBody(plan: ContainerPlan, engine: DockerEngine["engine"], 
       ...(plan.nvidia.length ? { DeviceRequests: [{ Driver: "nvidia", DeviceIDs: plan.nvidia.map(String), Capabilities: [["gpu"]] }] } : {}),
       GroupAdd: engine === "podman" ? [] : groups,
       // With SELinux, a container may otherwise open neither the cards nor the models folder; it reads what it's given.
-      SecurityOpt: ["label=disable"],
+      SecurityOpt: ["label=disable", ...(plan.locked ? ["no-new-privileges"] : []), ...(plan.locked?.browser ? [`seccomp=${plan.locked.browser.calls}`] : [])],
+      ...(plan.locked ? lockBody(plan.locked) : {}),
     },
   };
 }
@@ -154,23 +223,28 @@ export class Docker {
   constructor(readonly engine: DockerEngine) {}
 
   private call<T>(method: string, path: string, options?: CallOptions): Promise<T | null> {
-    return call<T>(this.engine.socket, method, path, options);
+    return call<T>(this.engine, method, path, options);
   }
 
-  // The image's id when it's here, else null.
-  async imageId(image: string): Promise<string | null> {
+  // An image that's here, with its labels, else null.
+  async image(image: string): Promise<{ id: string; labels: Record<string, string> } | null> {
     try {
-      return (await this.call<{ Id: string }>("GET", `/images/${encodeURIComponent(image)}/json`))?.Id ?? null;
+      const found = await this.call<{ Id: string; Config?: { Labels?: Record<string, string> | null } }>("GET", `/images/${encodeURIComponent(image)}/json`);
+      return found ? { id: found.Id, labels: found.Config?.Labels ?? {} } : null;
     } catch (e) {
       if (e instanceof DockerError && e.status === 404) return null;
       throw e;
     }
   }
 
+  async imageId(image: string): Promise<string | null> {
+    return (await this.image(image))?.id ?? null;
+  }
+
   // Downloads an image, telling the bytes done of those known so far (each layer says its size once it starts).
   async pull(image: string, onProgress: (done: number, total: number | null) => void, signal: AbortSignal): Promise<void> {
     const { repo, tag } = splitImage(image);
-    const response = await open(this.engine.socket, "POST", `/images/create?fromImage=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`, { signal });
+    const response = await open(this.engine, "POST", `/images/create?fromImage=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`, { signal });
     if ((response.statusCode ?? 0) >= 400) {
       const text = (await readAll(response)).toString("utf8");
       throw new DockerError(response.statusCode ?? 0, `Docker couldn't get ${image}: ${text.trim()}`);
@@ -213,8 +287,9 @@ export class Docker {
     return ((await this.call<{ Id: string }[]>("GET", `/containers/json?all=1&filters=${filters}`)) ?? []).map((c) => c.Id);
   }
 
+  // With the volumes made for it alone.
   async remove(id: string): Promise<void> {
-    await this.call("DELETE", `/containers/${id}?force=1`).catch((e) => {
+    await this.call("DELETE", `/containers/${id}?force=1&v=1`).catch((e) => {
       if (!(e instanceof DockerError && e.status === 404)) throw e;
     });
   }
@@ -234,8 +309,42 @@ export class Docker {
 
   // Waits for a container to end and gives its exit code.
   private async ended(id: string): Promise<number | null> {
-    const result = await call<{ StatusCode?: number }>(this.engine.socket, "POST", `/containers/${id}/wait`, { timeoutMs: 0 });
+    const result = await call<{ StatusCode?: number }>(this.engine, "POST", `/containers/${id}/wait`, { timeoutMs: 0 });
     return result?.StatusCode ?? null;
+  }
+
+  // What a container prints, as it comes.
+  private async follow(id: string, onText: (text: string) => void, signal: AbortSignal): Promise<void> {
+    const response = await open(this.engine, "GET", `/containers/${id}/logs?follow=1&stdout=1&stderr=1`, { signal });
+    response.on("data", demux(onText));
+    response.on("error", () => {});
+  }
+
+  // Runs a container to its end and keeps its files, as it left them, as `image`. `labels` are read once it ended.
+  async bake(plan: ContainerPlan, image: string, options: { onText: (text: string) => void; labels: () => Record<string, string>; signal: AbortSignal }): Promise<void> {
+    const { signal } = options;
+    const id = await this.create(plan);
+    const stop = () => void this.remove(id).catch(() => {});
+    try {
+      signal.throwIfAborted();
+      signal.addEventListener("abort", stop, { once: true });
+      await this.call("POST", `/containers/${id}/start`);
+      let last = "";
+      await this.follow(id, (text) => {
+        last = (last + text).slice(-2000);
+        options.onText(text);
+      }, signal);
+      const code = await this.ended(id);
+      signal.throwIfAborted();
+      if (code !== 0) throw new Error(`It ended with code ${code ?? "unknown"}: ${last.trim().split("\n").slice(-3).join(" ")}`);
+      const { repo, tag } = splitImage(image);
+      const changes = Object.entries(options.labels()).map(([name, value]) => `LABEL ${name}=${JSON.stringify(value)}`).join("\n");
+      const asked = new URLSearchParams({ container: id, repo, tag, changes });
+      await this.call("POST", `/commit?${asked}`, { body: {}, timeoutMs: commitMs });
+    } finally {
+      signal.removeEventListener("abort", stop);
+      await this.remove(id).catch(() => {});
+    }
   }
 
   // Starts a container from a plan; it is removed once it ends or is stopped.
@@ -253,14 +362,11 @@ export class Docker {
     let end: { code: number | null; error?: string } | null = null;
     const exits: ((code: number | null, error?: string) => void)[] = [];
     const logs = new AbortController();
-    void open(this.engine.socket, "GET", `/containers/${id}/logs?follow=1&stdout=1&stderr=1`, { signal: logs.signal }).then((response) => {
-      response.on("data", demux((text) => {
-        printed.push(text);
-        printed.splice(0, Math.max(0, printed.length - 200));
-        outputs.forEach((listener) => listener(text));
-      }));
-      response.on("error", () => {});
-    }, () => {});
+    if (!plan.locked) void this.follow(id, (text) => {
+      printed.push(text);
+      printed.splice(0, Math.max(0, printed.length - 200));
+      outputs.forEach((listener) => listener(text));
+    }, logs.signal).catch(() => {});
     const gone = this.ended(id).then((code): { code: number | null; error?: string } => ({ code }), (e: Error) => ({ code: null, error: e.message })).then(async (ended) => {
       logs.abort();
       await this.remove(id).catch(() => {});
@@ -279,7 +385,7 @@ export class Docker {
         else exits.push(listener);
       },
       stop: async () => {
-        await this.call("POST", `/containers/${id}/stop?t=5`).catch(() => {});
+        await this.call("POST", `/containers/${id}/stop?t=${plan.locked?.browser ? 0 : 5}`).catch(() => {});
         await gone;
       },
     };
@@ -292,7 +398,7 @@ export class Docker {
       await this.call("POST", `/containers/${id}/start`);
       const timer = setTimeout(() => void this.call("POST", `/containers/${id}/kill`).catch(() => {}), timeoutMs);
       await this.ended(id).finally(() => clearTimeout(timer));
-      const response = await open(this.engine.socket, "GET", `/containers/${id}/logs?stdout=1&stderr=1`);
+      const response = await open(this.engine, "GET", `/containers/${id}/logs?stdout=1&stderr=1`);
       let text = "";
       demux((part) => (text += part))(await readAll(response));
       return text;

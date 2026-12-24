@@ -307,6 +307,26 @@ export interface DesktopBridge {
     host(on: boolean): Promise<NodeHostStatus>;
     hostStatus(): Promise<NodeHostStatus>;
     onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
+    // Lets its web search run containers outside the Flatpak's sandbox, or no longer. The person is asked, unless they
+    // allowed it already or the app is no Flatpak: false is their no.
+    allowOutside?(allowed: boolean): Promise<boolean>;
+  };
+  // Web search on this computer for search plugins: SearXNG in a container, run while it is used (electron/searchHost.js).
+  // `plugin`: the id of the one it is for.
+  searchServer?: {
+    status(): Promise<SearchHostStatus>;
+    onStatus(handler: (status: SearchHostStatus) => void): () => void;
+    // `name`: the plugin's, for asking the person in a Flatpak. Their no leaves it off.
+    setOn(plugin: string, name: string, on: boolean): Promise<SearchHostStatus>;
+    start(plugin: string): Promise<void>;
+    // Where it answers, once it does.
+    address(plugin: string): Promise<string>;
+    update(plugin: string): Promise<void>;
+    again(plugin: string): Promise<void>;
+    // Deletes the download, while it is off.
+    remove(): Promise<void>;
+    // The plugin is gone from this device: what was downloaded for it goes too.
+    drop(plugin: string): Promise<void>;
   };
   // The workspace node this app runs itself (electron/nodeHost.js). `wanted`: it is set to run.
   node?: {
@@ -355,6 +375,21 @@ export interface DesktopBridge {
     takePage(token: string): Promise<{ url: string; type: string; html: string }>;
     closePage(token: string): Promise<void>;
     image(address: string): Promise<{ url: string; type: string; bytes: Uint8Array }>;
+  };
+  // Live web pages in a channel's view (plugins/desktopPages.ts, electron/sharedBrowser.js).
+  privatePages?: {
+    // A session in memory for one view's <webview>s, by its partition; `close` wipes it.
+    open(): Promise<string>;
+    close(partition: string): Promise<void>;
+    // Mutes a page and pauses its media, or lets it sound again.
+    rest(guestId: number, resting: boolean): Promise<void>;
+    // The app's own keys, which a page doesn't get: `presses` as in shell/shortcuts.ts, and the push-to-talk key.
+    setKeys(presses: string[], talk: { code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean } | null): void;
+    onKey(handler: (press: { type: string; key: string; code: string; repeat: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }) => void): () => void;
+    // An address opened in a page never became one: main refused it, or it is a file to save.
+    onNoPage(handler: (guestId: number, address: string, why: "refused" | "file") => void): () => void;
+    // A file was saved from a page; `whole` is false when that stopped halfway.
+    onSaved(handler: (name: string, whole: boolean) => void): () => void;
   };
   // Video the page's player can't decode, converted with the computer's own ffmpeg (electron/videoTools.js): the
   // result's name for mwc://converted/<name>, or "none" for sound when the file has none.
@@ -814,6 +849,7 @@ export type GitMergeResult =
 
 export type NodeKind = import("../../electron/nodeFolders.js").NodeKind;
 export type NodeHostStatus = import("../../electron/nodeHost.js").NodeHostStatus;
+export type SearchHostStatus = import("../../electron/searchHost.js").SearchHostStatus;
 
 // Where an update is: downloading (bytes so far, total 0 until known), then installing, then restarting.
 export type UpdateProgress = { done: number; total: number; stage?: "downloading" | "installing" | "restarting" };
