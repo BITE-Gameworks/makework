@@ -167,7 +167,8 @@ with AI features on. A workspace shared with stays open in low memory mode.
 - **Who is asking:** members of a workspace with nodes reach each other through a node, which can't prove who wrote a
   message. Each share and request is signed with the member's account key, over the workspace, both devices, the time
   and the request.
-- **Who may use it:** members whose role has **Use nodes' AI**, and the sharer's own other devices.
+- **Who may use it:** members whose role has **Use nodes' AI**, and the sharer's own other devices, which list it as
+  shared from another of your devices.
 - **Whose are used:** only those of members someone with **Manage AI** authorized (`ai.sharers` in the workspace's
   settings), since the sharer can read what is asked and the answers drive agents. Others wait under **Waiting for
   authorization**. Sharing as a member with Manage AI authorizes yourself.
@@ -217,7 +218,8 @@ it, with the same token.
 ### Being found and pairing
 
 - **Same computer**: on start it writes `local.json` with its port and a token for this computer, readable only by
-  its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code.
+  its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code. It adds
+  the one it runs itself, and reads the token again at each start, so that one works without a system keychain too.
 - **Same network**: with `--lan` it listens on every network and answers mDNS questions for `_makework-ai._tcp`.
   **Find on the network** in Settings > AI lists those that answer. Without `--lan` it listens on localhost only.
 - **Pairing**: the app sends the code the AI Node shows and gets a token; the code then changes, so each works once.

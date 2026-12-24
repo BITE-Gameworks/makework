@@ -23,7 +23,9 @@ export function createAiNodes(workspaceId: string) {
   const [allowed, { refetch }] = createResource(() => readSharers(workspaceId).catch((): number[] => []));
   onCleanup(workspaceApi(workspaceId).plugin("workspace").onEvent(() => void refetch()));
   const isAllowed = (user: number) => allowed.latest?.includes(user) ?? false;
-  const others = () => (aiEnabled() ? aiSharers(workspaceId).filter((s) => s.user !== myId(workspaceId)) : []);
+  // This member's other devices are among them: they need no permission.
+  const sharers = () => (aiEnabled() ? aiSharers(workspaceId) : []);
+  const usable = (s: AiSharer) => s.user === myId(workspaceId) || isAllowed(s.user);
   const sharing = () => new Set([
     ...aiSharers(workspaceId).map((s) => s.user), ...(sharedSources(workspaceId).length ? [myId(workspaceId)] : []),
   ].filter((user) => user !== null && isAllowed(user)));
@@ -31,8 +33,8 @@ export function createAiNodes(workspaceId: string) {
     // Whether a member shares an AI Node the workspace uses, for their badge on the globe.
     sharedBy: (user: number) => aiEnabled() && sharing().has(user),
     own: () => (aiEnabled() ? ownSources().filter((s) => s.aiNode) : []),
-    waiting: () => others().filter((s) => !isAllowed(s.user)),
-    shared: () => others().filter((s) => isAllowed(s.user)),
+    waiting: () => sharers().filter((s) => !usable(s)),
+    shared: () => sharers().filter(usable),
     isAllowed,
   };
 }
@@ -84,6 +86,7 @@ export function OwnAiNodeRow(props: { workspaceId: string; source: AiSource; all
 
 export function SharedAiNodeRow(props: { workspaceId: string; sharer: AiSharer; allowed: boolean; run: Run }) {
   const who = () => member(props.workspaceId, props.sharer.user);
+  const mine = () => props.sharer.user === myId(props.workspaceId);
   const [busy, setBusy] = createSignal(false);
   const allow = async (on: boolean) => {
     setBusy(true);
@@ -98,12 +101,12 @@ export function SharedAiNodeRow(props: { workspaceId: string; sharer: AiSharer; 
           {props.sharer.names.join(", ")} <AiBadge />
           <span class="node-dot online" aria-hidden="true" />
         </span>
-        <span class="hint">Shared by {who().displayName}</span>
+        <span class="hint">{mine() ? "Shared from another of your devices" : `Shared by ${who().displayName}`}</span>
       </div>
       <div class="node-facts">
-        <span>{props.allowed ? "Used for members whose role has \"Use nodes' AI\"" : "Its owner can read what members ask it, and its answers drive agents."}</span>
+        <span>{mine() ? "Used on your devices" : props.allowed ? "Used for members whose role has \"Use nodes' AI\"" : "Its owner can read what members ask it, and its answers drive agents."}</span>
       </div>
-      <Show when={can(props.workspaceId, "manage_ai")}>
+      <Show when={!mine() && can(props.workspaceId, "manage_ai")}>
         <div class="workspace-member-actions">
           <button class="mw-button mw-box" classList={{ primary: !props.allowed }} disabled={busy()} onClick={() => void allow(!props.allowed)}>
             {props.allowed ? "Stop using" : "Authorize"}

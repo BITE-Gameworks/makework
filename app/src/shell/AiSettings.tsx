@@ -253,9 +253,9 @@ function AddAiNode(props: { onAdded: () => void }) {
           <Show when={!added(node().url)}>
             <div class="ai-source-actions">
               <span>An AI Node runs on this computer ({node().name}).</span>
-              <button class="mw-button mw-box" onClick={() => {
+              <button class="mw-button mw-box" onClick={async () => {
                 try {
-                  connectLocalAiNode(node());
+                  await connectLocalAiNode(node());
                   props.onAdded();
                 } catch (e) {
                   setError(userMessage(e));

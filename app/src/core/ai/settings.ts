@@ -105,13 +105,20 @@ export function saveOwnSource(source: AiSource): void {
 export async function removeOwnSource(id: string): Promise<void> {
   setDevice("sources", (list) => list.filter((s) => s.id !== id));
   save();
+  heldKeys.delete(id);
   await forgetToken(keyHost(id));
 }
 
 const keyHost = (sourceId: string) => `ai:${sourceId}`;
-export const sourceKey = (sourceId: string) => getToken(keyHost(sourceId));
-export const setSourceKey = async (sourceId: string, key: string) =>
-  key.trim() ? setToken(keyHost(sourceId), key.trim()) : forgetToken(keyHost(sourceId));
+// Keys kept only while the app runs: the AI Node on this computer's, which the app reads again at each start, where
+// there is no keychain.
+const heldKeys = new Map<string, string>();
+export const sourceKey = async (sourceId: string) => heldKeys.get(sourceId) ?? getToken(keyHost(sourceId));
+export async function setSourceKey(sourceId: string, key: string): Promise<void> {
+  await (key.trim() ? setToken(keyHost(sourceId), key.trim()) : forgetToken(keyHost(sourceId)));
+  heldKeys.delete(sourceId);
+}
+export const holdSourceKey = (sourceId: string, key: string) => void heldKeys.set(sourceId, key);
 
 // The workspace's shared AI. Its sources are addresses only: a workspace never syncs keys.
 export interface WorkspaceAi { sources: AiSource[]; roles: Partial<Record<AiRole, string>> }
