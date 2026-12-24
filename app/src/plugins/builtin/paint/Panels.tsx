@@ -25,6 +25,7 @@ import { addBrush, addPalette, paintBlends, removePalette, setBrush, setFile, se
 import { isObject, type InstalledBrush, type Layer, type PaintFile, type Palette } from "./model";
 import { builtInPalettes, colorsOfPixels, extractPalette, parsePalette, toGpl } from "../media/image/palettes";
 import type { LayerOps } from "./layerOps";
+import { kindOf, parseObject } from "./objects";
 import { maskOf, ownerOf } from "./layerTree";
 import { withKey } from "./keys";
 import { makeCanvas, type PaintDoc } from "./raster";
@@ -513,7 +514,7 @@ function LayersSection(props: PanelProps) {
                 )}
               </Show>
               <Show when={isObject(l)}>
-                <span class="paint-layer-clip" title="Editable: double-click its picture to change it"><Icon name={l.object.includes('"type":"text"') ? "design-text" : "design-rect"} size={12} /></span>
+                <span class="paint-layer-clip" title={`This is still ${kindOf(l.object)}: double-click its picture to change it`}><Icon name={{ text: "design-text", shape: "design-rect", picture: "image" }[parseObject(l.object)?.type ?? "shape"]} size={12} /></span>
               </Show>
               <Show when={renaming() === l.id} fallback={<span class="paint-layer-name">{l.name}</span>}>
                 <input class="design-field-input design-grow" value={l.name} aria-label="Layer name" ref={(el) => requestAnimationFrame(() => el.select())}
@@ -564,6 +565,13 @@ function LayersSection(props: PanelProps) {
           </Show>
         </div>
       </Show>
+      <Show when={props.tool.object.link}>{(link) => <>
+        <p class="paint-hint">{link().gone ? "The file it is from is gone. The last version is kept." : `From ${link().from}.`}</p>
+        <Show when={!link().gone}>
+          <Checkbox label="Follow new versions" checked={link().follows} disabled={!props.canEdit} onChange={link().setFollows} />
+          <button class="mw-button mw-box" onClick={() => link().show()}>Show in {link().from}</button>
+        </Show>
+      </>}</Show>
       <Show when={active()?.kind === "mask"}><p class="paint-hint">Painting on the mask: the brush shows the layer, the eraser hides it.</p></Show>
       <Show when={owner()}>
         {(l) => (

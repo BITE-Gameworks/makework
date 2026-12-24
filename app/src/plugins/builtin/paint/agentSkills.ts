@@ -22,6 +22,7 @@ import { apart, inOrder, siblingsIn } from "./layerTree";
 import { loadImage } from "../canvas/loadImage";
 import { resample, resamplers } from "./resample";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
+import { kindOf } from "./objects";
 import { PaintDoc, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
 
 type Channel = { id: number; name: string };
@@ -200,7 +201,7 @@ export const paintSkills: AgentSkill[] = [{
     return all.filter((f) => f.kind === "file").map((f) => {
       const { w, h } = pixelSize(f);
       const names = inOrder(apart(layers.filter((l) => Number(l.file_id) === f.id && l.deleted !== true).map((l) => toLayer(l as Parameters<typeof toLayer>[0]))).shown).filter((l) => l.kind !== "mask")
-        .map((l) => (l.kind === "group" ? `${l.name} (group of those before it)` : isObject(l) ? `${l.name} (editable ${l.object.includes('"type":"text"') ? "text" : "shape"}, not for painting on)` : l.name));
+        .map((l) => (l.kind === "group" ? `${l.name} (group of those before it)` : isObject(l) ? `${l.name} (${kindOf(l.object)}, not for painting on)` : l.name));
       return `"${path(f)}" ${w}x${h} pixels${f.pixelArt ? ", pixel art" : ""}${f.background ? `, background ${f.background}` : ", transparent"}; layers bottom to top: ${names.join(", ")}`;
     }).join("\n");
   },

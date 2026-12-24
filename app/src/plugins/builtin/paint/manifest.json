@@ -1,7 +1,7 @@
 {
   "id": "makework.paint",
   "name": "Image",
-  "version": "3",
+  "version": "4",
   "description": "Painting, photo editing, image generation and animation: layers, brushes with pressure, effects and pixel art.",
   "author": "MakeWork",
   "minApp": "1.0.0",
@@ -39,6 +39,7 @@
         "authored": "author_id",
         "owned": true
       },
+      "makework_paint_sources": { "columns": { "source_id": "integer" }, "channel": true },
       "makework_paint_palettes": {
         "columns": { "name": "text", "colors": "text", "author_id": "user", "created_at": "text", "deleted": "bool" },
         "channel": true,

@@ -6,11 +6,12 @@ import canvasCss from "../canvas/canvas.css?inline";
 import codeCss from "../code/code.css?inline";
 import designCss from "../design/design.css?inline";
 import effectsCss from "../media/effects.css?inline";
+import sourcesCss from "../media/sources.css?inline";
 import viewsCss from "../views.css?inline";
 import paintCss from "./paint.css?inline";
 import { paintCore } from "./plugin";
 
-const css = [viewsCss, canvasCss, codeCss, designCss, keymapCss, effectsCss, paintCss].join("\n");
+const css = [viewsCss, canvasCss, codeCss, designCss, keymapCss, effectsCss, sourcesCss, paintCss].join("\n");
 
 const paintPackagePlugin: ClientPlugin = {
   ...paintCore,

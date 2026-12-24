@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxCorners, matrixOf, parseObject, refitted, resizedBy, shapeFrom, through, toBox, type ShapeObject } from "../../../../src/plugins/builtin/paint/objects";
+import { placedPicture, withVersion, boxCorners, matrixOf, parseObject, refitted, resizedBy, shapeFrom, through, toBox, type ShapeObject } from "../../../../src/plugins/builtin/paint/objects";
 import { wrapped } from "../../../../src/plugins/builtin/paint/textArt";
 
 const shape = (extra: Partial<ShapeObject> = {}): ShapeObject => ({
@@ -45,5 +45,22 @@ describe("wrapping text", () => {
     expect(wrapped("abcdefgh ij", 4, widthOf)).toEqual(["abcd", "efgh", "ij"]);
     expect(wrapped("a\n\nb", 4, widthOf)).toEqual(["a", "", "b"]);
     expect(wrapped("one two three", null, widthOf)).toEqual(["one two three"]);
+  });
+});
+
+describe("placed pictures", () => {
+  const file = { name: "Logo", url: "mwc:1", link: { channelId: 1, itemId: 2, locked: false } };
+  it("fit the picture they are placed in, around the point", () => {
+    expect(placedPicture(file, { w: 400, h: 200 }, { w: 200, h: 200 }, { x: 100, y: 100 })).toMatchObject({ x: 0, y: 50, w: 200, h: 100 });
+    expect(placedPicture(file, { w: 20, h: 10 }, { w: 200, h: 200 }, { x: 50, y: 50 })).toMatchObject({ x: 40, y: 45, w: 20, h: 10 });
+  });
+  it("keep their place when the file has a larger version or other proportions", () => {
+    const o = placedPicture(file, { w: 100, h: 50 }, { w: 200, h: 200 }, { x: 100, y: 100 });
+    expect(withVersion(o, "mwc:2", { w: 100, h: 50 }, { w: 400, h: 200 })).toEqual({ ...o, url: "mwc:2" });
+    expect(withVersion(o, "mwc:2", { w: 100, h: 50 }, { w: 100, h: 100 })).toMatchObject({ x: 50, y: 50, w: 100, h: 100 });
+  });
+  it("are read back from a layer", () => {
+    const o = placedPicture(file, { w: 10, h: 10 }, { w: 20, h: 20 }, { x: 10, y: 10 });
+    expect(parseObject(JSON.stringify(o))).toEqual(o);
   });
 });

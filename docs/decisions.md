@@ -1120,5 +1120,8 @@ A sound linked to a file in a Files channel stores the channel and file ids and 
 open view shows the newest version and a member who may edit saves it, outside the undo history. A thing locked to a version stays
 on it. When the file is gone the stored version stays, since the row still points at its content. New sounds are kept in
 the first connected channel that takes files.
+In an Image picture the file is a placed picture: a layer with an object, like text, whose pixels are drawn from the
+file's version. The picture's open editor brings it up to date, since that means drawing the layer again; rasterized
+layers stay as they are.
 Rejected: only pointing at the file (deleting it would break every timeline), and copying it in (changes would have to
 be carried over by hand).

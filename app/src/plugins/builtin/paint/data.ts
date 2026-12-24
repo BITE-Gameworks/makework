@@ -13,6 +13,7 @@ export const tables = {
   strokes: "makework_paint_strokes",
   brushes: "makework_paint_brushes",
   palettes: "makework_paint_palettes",
+  sources: "makework_paint_sources",
 } as const;
 
 export const paintBlends = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"];

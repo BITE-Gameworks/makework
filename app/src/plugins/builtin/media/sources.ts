@@ -107,7 +107,7 @@ export function createSources(ctx: ChannelContext, options: {
 
 export type Sources = ReturnType<typeof createSources>;
 
-// Saves the newest version of what follows its source, once per version. Members who can't edit only see it.
+// Saves the newest version of what follows its source.
 export function followSources<T extends { id: number; url: string; link: FileLink | null }>(options: {
   sources: Sources; saved(): T[]; canEdit(): boolean; save(thing: T, item: SourceItem): Promise<unknown>;
 }) {
@@ -119,7 +119,8 @@ export function followSources<T extends { id: number; url: string; link: FileLin
       const key = item && `${thing.id} ${item.url}`;
       if (!key || sent.has(key)) continue;
       sent.add(key);
-      void options.save(thing, item).catch(() => {});
+      // Forgotten once saved, so a thing that an undo took back follows again. One that failed isn't tried twice.
+      void options.save(thing, item).then(() => sent.delete(key), () => {});
     }
   });
 }

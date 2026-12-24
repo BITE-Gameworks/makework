@@ -2,11 +2,14 @@ import { For, Show, createSignal } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import type { ChannelContext, MenuEntry, SourceItem } from "../../types";
 import { sourceDrag, sourceRows, type Sources } from "./sources";
+import "./sources.css";
 
 // The connected channels with their usable files, under a heading with the button that connects them. Files are
 // dragged from here, and opened with a double click.
 export default function SourceTree(props: {
-  ctx: ChannelContext; sources: Sources; canEdit: boolean; query: string; what: string;
+  ctx: ChannelContext; sources: Sources; canEdit: boolean; query: string;
+  // What the files are called ("sounds"), and what connecting a channel does.
+  what: string; hint: string;
   menu(channelId: number, item: SourceItem): MenuEntry[];
   onOpen(channelId: number, item: SourceItem): void; onError(e: unknown): void;
 }) {
@@ -31,7 +34,7 @@ export default function SourceTree(props: {
         <button class="icon-button" title="Connect a channel to use its files here" aria-label="Connect a channel" onClick={connections}><Icon name="link" /></button>
       </div>
       <div class="code-tree mw-scroll-fade media-sources" role="tree" aria-label="Files from other channels">
-        <For each={props.sources.connected()} fallback={<p class="code-hint">Connect a channel to use its files here. New {props.what} are then kept there.</p>}>{(channel) => {
+        <For each={props.sources.connected()} fallback={<p class="code-hint">{props.hint}</p>}>{(channel) => {
           const open = () => !turned().has(`c${channel.id}`);
           const items = () => props.sources.itemsOf(channel.id);
           const rows = () => sourceRows([...(items()?.values() ?? [])], props.sources.usable, (id) => turned().has(`${channel.id}:${id}`), props.query);

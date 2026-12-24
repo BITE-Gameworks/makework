@@ -27,9 +27,14 @@ export interface ToolHooks {
     grow(by: number): void;
   };
   // `place`: the box of what is being moved (lifted pixels, or the text or shape in use), before turning.
-  move: { place: (Place & { kind: "pixels" | "text" | "shape" }) | null; lift(): void; change(to: Partial<Place>): void; flip(across: boolean): void; apply(): void; cancel(): void };
+  move: { place: (Place & { kind: "pixels" | "text" | "shape" | "picture" }) | null; lift(): void; change(to: Partial<Place>): void; flip(across: boolean): void; apply(): void; cancel(): void };
   // `locked`: what the layer in use still is, so nothing can be painted on it.
-  object: { locked: "text" | "shape" | null; rasterize(): void; revert(): void; edit(): void };
+  object: {
+    // What the layer in use still is, when that keeps it from being painted on.
+    locked: string | null; rasterize(): void; revert(): void; edit(): void;
+    // The file in another channel that the layer's picture is from.
+    link: { from: string; gone: boolean; follows: boolean; setFollows(on: boolean): void; show(): void } | null;
+  };
   clone: { ready: boolean };
   mask: { any: boolean; clear(): void; busy: string | null };
   text: { typing: boolean; wraps: boolean; fit(): void; done(): void; cancel(): void };
@@ -78,7 +83,7 @@ export function ToolSection(props: { hooks: ToolHooks }) {
       <div class="paint-video">
         <Show when={props.hooks.object.locked && paintsPixels.includes(tool())}>
           <div class="paint-tool-notice">
-            <span>This layer is still editable {props.hooks.object.locked === "text" ? "text" : "as a shape"}. Make pixels of it to use this tool; you can go back later.</span>
+            <span>This layer is still {props.hooks.object.locked}. Make pixels of it to use this tool; you can go back later.</span>
             <button class="mw-button mw-box" onClick={() => props.hooks.object.rasterize()}>Rasterize</button>
           </div>
         </Show>
@@ -222,7 +227,7 @@ function MoveOptions(props: { move: ToolHooks["move"] }) {
     </>}>
       {(place) => <>
         <PlaceFields move={props.move} />
-        <Show when={place().kind === "pixels"} fallback={<Hint>{place().kind === "text" ? "Drag a side to set where lines wrap, a corner for the size. Double-click to type." : "Drag a side or corner to resize (Shift: keep the proportions)."}</Hint>}>
+        <Show when={place().kind === "pixels"} fallback={<Hint>{place().kind === "text" ? "Drag a side to set where lines wrap, a corner for the size. Double-click to type." : place().kind === "picture" ? "Drag a corner to resize (Shift: change the proportions), a side to stretch." : "Drag a side or corner to resize (Shift: keep the proportions)."}</Hint>}>
           <Finish apply="Apply" title={withKey("Put it down", "apply")} onApply={() => props.move.apply()} onCancel={() => props.move.cancel()} />
         </Show>
       </>}

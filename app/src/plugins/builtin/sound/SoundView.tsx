@@ -239,7 +239,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
             </div>
           }</For>
         </div>
-        <SourceTree ctx={ctx} sources={sound.sources} canEdit={canEdit()} query={filter()} what="sounds" onError={fail}
+        <SourceTree ctx={ctx} sources={sound.sources} canEdit={canEdit()} query={filter()} what="sounds" hint="Connect a channel to use its files here. New sounds are then kept there." onError={fail}
           onOpen={(channelId, item) => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url })}
           menu={(channelId, item) => [
             { label: "Listen", icon: "play", action: () => setAudition({ key: `${channelId}:${item.id}`, name: item.name, url: item.url }) },
