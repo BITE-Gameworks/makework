@@ -1325,3 +1325,17 @@ Rejected: refusing to undo a step others touched (one volume change would block 
 - An export works from a copy of the timeline taken when it starts, so editing can go on without mixing two versions in a file.
 - With several regions selected, a change to an effect goes to the effect of the same type in each, and the rest of their
   effects stay. Copying the whole list is what Copy look and Paste look are for.
+
+## 0114 Channel views load when first shown, their styles at start
+
+The app read the code of every channel type at start, though most people open a few. Views come with `lazyView`
+(`plugins/solid.tsx`), which took the main file from 5.2 to 3.1 MB.
+
+- What other channels use of a type (exports, links, sources, credits, folder layout, agents' skills) is registered apart from
+  its view and never imports it. A design shown in chat loads nothing of the design editor.
+- Chat and voice stay in the main file, as they are used right away.
+- Styles all load at start, in the order `styles.ts` gives. Arriving with their view they won over earlier ones, so looks
+  depended on which channel was opened first. They are 350 KB together.
+- Workspace packages (`.mwp`) stay one file with their view in it.
+Rejected: loading every part of a plugin apart. Agents' skills use the same code as exports and are needed at start to say what
+agents can do, so little would be saved.

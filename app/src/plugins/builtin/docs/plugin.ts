@@ -1,9 +1,7 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links, overview and folder layout.
-import { solidView } from "../../solid";
+// What the built-in plugin and its workspace package (package.ts) share: links, overview and folder layout.
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { listPages } from "./data";
 import { docsDisk } from "./disk";
-import DocsView from "./DocsView";
 import packageManifest from "./manifest.json";
 import { docsOverview } from "./overview";
 
@@ -17,7 +15,6 @@ export const docsCore: ClientPlugin = {
       ],
     },
   },
-  channelViews: { docs: solidView(DocsView) },
   overview: { docs: docsOverview },
   disk: { docs: docsDisk },
   links: {

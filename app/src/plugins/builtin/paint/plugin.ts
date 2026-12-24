@@ -1,5 +1,4 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links, exports and folder layout.
-import { solidView } from "../../solid";
+// What the built-in plugin and its workspace package (package.ts) share: links, exports and folder layout.
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { listFiles } from "./data";
 import { paintDisk } from "./disk";
@@ -9,7 +8,6 @@ import { toFile } from "./model";
 import { acceleratedEffects } from "../media/image/acceleratedEffects";
 import { paintCredits } from "./credits";
 import { paintSource } from "./source";
-import PaintView from "./PaintView";
 
 export const paintCore: ClientPlugin = {
   imageEffects: acceleratedEffects,
@@ -22,7 +20,6 @@ export const paintCore: ClientPlugin = {
       ],
     },
   },
-  channelViews: { paint: solidView(PaintView) },
   disk: { paint: paintDisk },
   exports: { paint: paintExports },
   sources: { paint: paintSource },

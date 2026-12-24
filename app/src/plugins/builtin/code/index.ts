@@ -1,7 +1,6 @@
-import { solidView } from "../../solid";
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { codeSkills, codeIndex } from "./agentSkills";
-import CodeView from "./CodeView";
 import { findByName, getFiles } from "./data";
 import { codeDisk } from "./disk";
 import { codeSettings } from "./settings";
@@ -19,7 +18,7 @@ export const codePlugin: ClientPlugin = {
   },
   agentSkills: { code: [...codeSkills] },
   agentIndex: { code: codeIndex },
-  channelViews: { code: solidView(CodeView) },
+  channelViews: { code: lazyView(() => import("./CodeView")) },
   overview: { code: codeOverview },
   disk: { code: codeDisk },
   settings: codeSettings,

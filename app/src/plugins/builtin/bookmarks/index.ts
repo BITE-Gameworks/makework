@@ -1,9 +1,11 @@
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { bookmarksIndex, bookmarksSkills } from "./agentSkills";
 import { bookmarksCore } from "./plugin";
 
 export const bookmarksPlugin: ClientPlugin = {
   ...bookmarksCore,
+  channelViews: { bookmarks: lazyView(() => import("./BookmarksView")) },
   agentSkills: { bookmarks: bookmarksSkills },
   agentIndex: { bookmarks: bookmarksIndex },
 };

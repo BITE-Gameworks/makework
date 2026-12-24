@@ -203,6 +203,9 @@ where something needs the desktop app, show a short notice that says so (`ui/Not
   (a store, not one signal holding a Set).
 - Lists fed by refetches keep object identity (`reconcile(..., { key: "id" })`). Those objects change in place, so copy
   any value an undo step or later callback needs. Defaults put into a store are built fresh each time.
+- A built-in channel view is registered with `lazyView(() => import("./XView"))` in the plugin's `index.ts`; what other channels
+  use of it (exports, links, sources, skills) must not import the view. A new stylesheet is added at the end of `src/styles.ts`
+  (decision 0114).
 - Solid's `<Show when>{(x) => ...}` runs its callback once: a ternary inside never switches; use `<Switch>`/`<Match>`.
   A computation that throws during an update drops every effect queued after it: render views keyed by derived state
   under `<Show when={data}>`.

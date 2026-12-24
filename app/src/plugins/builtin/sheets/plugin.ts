@@ -1,8 +1,6 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links, overview, exports and folder
+// What the built-in plugin and its workspace package (package.ts) share: links, overview, exports and folder
 // layout.
-import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
-import SheetsView from "./SheetsView";
 import { sheetsDisk } from "./disk";
 import { sheetsExports } from "./exportProvider";
 import { loadWorkbook } from "./data";
@@ -20,7 +18,6 @@ export const sheetsCore: ClientPlugin = {
       ],
     },
   },
-  channelViews: { sheets: solidView(SheetsView) },
   datasets: {
     sheets: {
       rows: {

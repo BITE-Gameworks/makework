@@ -1,3 +1,4 @@
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { designRigSkills } from "./rigSkills";
 import { designSkills, designBoardSkills, designChangeSkills, designComponentSkills, designDrawSkills, designGroupSkills, designPictureSkills, designSceneSkills, designIndex } from "./agentSkills";
@@ -5,6 +6,7 @@ import { designCore } from "./plugin";
 
 export const designPlugin: ClientPlugin = {
   ...designCore,
+  channelViews: { design: lazyView(() => import("./DesignView")) },
   agentSkills: { design: [...designSkills, ...designChangeSkills, ...designDrawSkills, ...designGroupSkills, ...designSceneSkills, ...designComponentSkills, ...designBoardSkills, ...designPictureSkills, ...designRigSkills] },
   agentIndex: { design: designIndex },
 };

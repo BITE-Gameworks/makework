@@ -1,12 +1,10 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links, overview and folder layout.
-import { solidView } from "../../solid";
+// What the built-in plugin and its workspace package (package.ts) share: links, overview and folder layout.
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { loadCatalog, readWith } from "./data";
 import { objectsDisk } from "./disk";
 import { objectsExports } from "./exports";
 import packageManifest from "./manifest.json";
 import { fieldsOf, isLinkKind, objectMatcher, textOf, valueOf } from "./model";
-import ObjectsView from "./ObjectsView";
 import { objectsOverview } from "./overview";
 
 export const objectsCore: ClientPlugin = {
@@ -20,7 +18,6 @@ export const objectsCore: ClientPlugin = {
       }],
     },
   },
-  channelViews: { objects: solidView(ObjectsView) },
   datasets: {
     objects: {
       records: {

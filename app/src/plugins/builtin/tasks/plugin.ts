@@ -1,11 +1,9 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links and overview.
+// What the built-in plugin and its workspace package (package.ts) share: links and overview.
 import { decodeEmoji } from "../../../markdown/emoji";
-import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { getTask, severityLabel, statusLabel } from "./data";
 import packageManifest from "./manifest.json";
 import { tasksOverview } from "./overview";
-import TasksView from "./TasksView";
 
 export const tasksCore: ClientPlugin = {
   manifest: {
@@ -17,7 +15,6 @@ export const tasksCore: ClientPlugin = {
       ],
     },
   },
-  channelViews: { tasks: solidView(TasksView) },
   datasets: {
     tasks: {
       work: {

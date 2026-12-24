@@ -11,6 +11,7 @@ import "./theme/base.css";
 import "./theme/defaults.css";
 import "./theme/glass.css";
 import "./theme/brackets.css";
+import "./styles";
 import { initTheme } from "./theme/store";
 import { initAppIcon } from "./core/appIcon";
 import { startCrashReports } from "./core/crashReports";

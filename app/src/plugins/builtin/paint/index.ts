@@ -1,9 +1,11 @@
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { paintAiSkills, paintIndex, paintPhotoSkills, paintSkills } from "./agentSkills";
 import { paintCore } from "./plugin";
 
 export const paintPlugin: ClientPlugin = {
   ...paintCore,
+  channelViews: { paint: lazyView(() => import("./PaintView")) },
   agentSkills: { paint: [...paintSkills, ...paintAiSkills, ...paintPhotoSkills] },
   agentIndex: { paint: paintIndex },
 };

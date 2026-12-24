@@ -1,8 +1,7 @@
-import { solidView } from "../../solid";
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { gitSkills, localGitSkills } from "./agentSkills";
 import ConnectionSettings from "./ConnectionSettings";
-import GitView from "./GitView";
 import { startBackgroundWatch } from "./watch";
 import { commitLinks, commitMentions } from "./mentions";
 import { gitOverview } from "./overview";
@@ -26,7 +25,7 @@ export const gitPlugin: ClientPlugin = {
     },
   },
   agentSkills: { git: [...gitSkills, ...localGitSkills] },
-  channelViews: { git: solidView(GitView) },
+  channelViews: { git: lazyView(() => import("./GitView")) },
   datasets: {
     git: {
       commits: {

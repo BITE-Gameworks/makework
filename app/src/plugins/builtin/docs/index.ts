@@ -1,9 +1,11 @@
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { docsIndex, docsSkills } from "./agentSkills";
 import { docsCore } from "./plugin";
 
 export const docsPlugin: ClientPlugin = {
   ...docsCore,
+  channelViews: { docs: lazyView(() => import("./DocsView")) },
   agentSkills: { docs: [...docsSkills] },
   agentIndex: { docs: docsIndex },
 };

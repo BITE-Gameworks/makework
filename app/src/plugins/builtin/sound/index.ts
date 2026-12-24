@@ -1,22 +1,23 @@
 import { account, accountKey } from "../../../core/account";
 import { searchSounds } from "../../../core/userServer";
-import { addStyle } from "../../packageKit";
-import { solidView } from "../../solid";
+import { lazyView } from "../../solid";
+import type { ClientPlugin } from "../../types";
 import { soundAiSkills, soundIndex, soundSkills } from "./agentSkills";
-import plugin, { soundStyle } from "./package";
-import SoundView from "./SoundView";
+import { soundCore } from "./plugin";
 
-export const soundPlugin = {
-  ...plugin,
+function search(query: string, page: number) {
+  const current = account();
+  if (!current) throw new Error("Sign in to MakeWork to search Freesound.");
+  return searchSounds({ id: current.id, key: accountKey() }, query, page);
+}
+
+export const soundPlugin: ClientPlugin = {
+  ...soundCore,
   agentSkills: { sound: [...soundSkills, ...soundAiSkills] },
   agentIndex: { sound: soundIndex },
-  channelViews: { sound: solidView(({ context }) => {
-    addStyle("makework-sound-style", soundStyle);
-    return SoundView({ context, search(query, page) {
-      const current = account();
-      if (!current) throw new Error("Sign in to MakeWork to search Freesound.");
-      return searchSounds({ id: current.id, key: accountKey() }, query, page);
-    } });
+  channelViews: { sound: lazyView(async () => {
+    const { StyledSoundView } = await import("./package");
+    return { default: ({ context }) => StyledSoundView({ context, search }) };
   }) },
 };
 

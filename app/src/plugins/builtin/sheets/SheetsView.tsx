@@ -14,7 +14,7 @@ import Skeleton from "../../../ui/Skeleton";
 import type { MenuEntry } from "../../../ui/contextMenu";
 import { tagColors } from "../../../ui/tagColors";
 import { saveBlob } from "../../../ui/saveBlob";
-import { exportWorkbook, importSheets, safeWorkbookName, type SheetFileFormat } from "./transfer";
+import type { SheetFileFormat } from "./transfer";
 import "../views.css";
 import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
@@ -285,8 +285,10 @@ export default function SheetsView(props: { context: ChannelContext }) {
     catch (e) { setError((e as Error).message); return false; }
   };
 
-  const exportFile = (format: SheetFileFormat) => {
+  // Reading and writing spreadsheet files takes a big library, so it comes when it is used.
+  const exportFile = async (format: SheetFileFormat) => {
     try {
+      const { exportWorkbook, safeWorkbookName } = await import("./transfer");
       saveBlob(exportWorkbook(workbook.value, format, selectedSheet()?.id ?? 0),
         `${safeWorkbookName(context.channel.name)}.${format}`);
       setTransferOpen(null);
@@ -297,6 +299,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const importFile = async (file: File) => {
     try {
+      const { importSheets } = await import("./transfer");
       const id = await importSheets(api, context.channel.id, file, file.name);
       await workbook.refresh();
       if (id !== undefined) setSelectedId(id);

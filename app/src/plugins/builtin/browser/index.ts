@@ -1,7 +1,6 @@
-import { solidView } from "../../solid";
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { browserSkills } from "./agentSkills";
-import BrowserView from "./BrowserView";
 import { browserOverview } from "./overview";
 import { appVersion } from "../../../core/version";
 
@@ -20,6 +19,6 @@ export const browserPlugin: ClientPlugin = {
     },
   },
   agentSkills: { browser: [...browserSkills] },
-  channelViews: { browser: solidView(BrowserView) },
+  channelViews: { browser: lazyView(() => import("./BrowserView")) },
   overview: { browser: browserOverview },
 };

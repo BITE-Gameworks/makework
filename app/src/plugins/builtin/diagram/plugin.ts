@@ -1,8 +1,6 @@
-// What the built-in plugin and its workspace package (package.ts) share: the view, links, overview, exports and folder
+// What the built-in plugin and its workspace package (package.ts) share: links, overview, exports and folder
 // layout.
-import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
-import DiagramView from "./DiagramView";
 import { diagramDisk } from "./disk";
 import { diagramExports } from "./exportProvider";
 import { listPages, listShapes } from "./data";
@@ -19,7 +17,6 @@ export const diagramCore: ClientPlugin = {
       ],
     },
   },
-  channelViews: { diagram: solidView(DiagramView) },
   overview: { diagram: diagramOverview },
   disk: { diagram: diagramDisk },
   exports: { diagram: diagramExports },

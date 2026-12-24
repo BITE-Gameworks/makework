@@ -1,8 +1,6 @@
 // What the built-in plugin and its workspace package (package.ts) share: the view and links.
 import { decodeEmoji } from "../../../markdown/emoji";
-import { solidView } from "../../solid";
 import type { ClientPlugin, PluginManifest } from "../../types";
-import BookmarksView from "./BookmarksView";
 import { loadLibrary } from "./data";
 import packageManifest from "./manifest.json";
 import { displayTitle, matcher } from "./model";
@@ -21,7 +19,6 @@ export const bookmarksCore: ClientPlugin = {
       }],
     },
   },
-  channelViews: { bookmarks: solidView(BookmarksView) },
   share: { bookmarks: bookmarksShare },
   links: {
     bookmarks: {

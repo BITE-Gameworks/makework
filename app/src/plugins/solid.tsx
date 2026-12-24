@@ -7,6 +7,29 @@ export function solidView(Component: (props: { context: ChannelContext }) => JSX
   return (element, context) => render(() => <Component context={context} />, element);
 }
 
+// A view whose code is fetched when it is first shown, so the app starts without it. What other channels use of a type
+// (exports, links, sources) must not import its view, or it comes along with them.
+export function lazyView(load: () => Promise<{ default: (props: { context: ChannelContext }) => JSX.Element }>): ChannelView {
+  return (element, context) => lazyMount(async () => solidMountOf((await load()).default, context))(element);
+}
+const solidMountOf = (Component: (props: { context: ChannelContext }) => JSX.Element, context: ChannelContext) =>
+  solidMount(() => <Component context={context} />);
+
+export function lazyMount(load: () => Promise<Mount>): Mount {
+  return (element) => {
+    let stop: void | (() => void);
+    let gone = false;
+    load().then(
+      (mount) => { if (!gone) stop = mount(element); },
+      () => { if (!gone) stop = render(() => <p class="hint">This couldn't be loaded. Reload MakeWork to try again.</p>, element); },
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  };
+}
+
 export function solidMount(view: () => JSX.Element): Mount {
   return (element) => render(view, element);
 }

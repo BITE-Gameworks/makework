@@ -1,8 +1,7 @@
-import { solidView } from "../../solid";
+import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { filesSkills, filesIndex } from "./agentSkills";
 import { filesDisk } from "./disk";
-import FilesView from "./FilesView";
 import { getEntry, searchEntries } from "./data";
 import { filesOverview } from "./overview";
 import { filesSource } from "./source";
@@ -24,7 +23,7 @@ export const filesPlugin: ClientPlugin = {
   },
   agentSkills: { files: [...filesSkills] },
   agentIndex: { files: filesIndex },
-  channelViews: { files: solidView(FilesView) },
+  channelViews: { files: lazyView(() => import("./FilesView")) },
   overview: { files: filesOverview },
   disk: { files: filesDisk },
   sources: { files: filesSource },
