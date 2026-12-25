@@ -1,7 +1,7 @@
 // One agent task: the model picks a tool, code runs it, the result goes back, until it replies or the step limit.
 import { withLinks } from "./links";
 import { beginWork, endWork } from "./work";
-import { beginJob, defaultTokenCap, JobEnded, type Job } from "./jobs";
+import { beginJob, JobEnded, type Job, type TokenLimit } from "./jobs";
 import { defaultImageSide } from "./images";
 import { fitMessages, tokensOf } from "./fit";
 import { UnusableAnswer, type LlmMessage, type LlmReply } from "../core/llm";
@@ -67,7 +67,8 @@ export interface TaskOptions {
   job?: Job;
   // A helper's: the leader's job that handed it the task, so stopping that job stops this one too.
   parentJob?: Job;
-  tokenCap?: number;
+  // For the job the task makes; one it was given has its own.
+  tokenLimit: TokenLimit;
   // Tool calls a task may take before it stops (the bot's setting, else the workspace default).
   maxSteps?: number;
   // The member the task is for (who asked, or who asked the leader): the bot works with only what they may do.
@@ -150,7 +151,7 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
   await context.log(`${options.role === "helper" ? `Task from ${options.asker}` : `Request from ${options.asker}`}: ${options.request}`);
   context.typing(options.channelId, options.threadId, true);
   if (options.role !== "helper") beginWork(context.bot.id, options.askerId);
-  const job = options.job ?? beginJob(context.bot.id, options.askerId, options.tokenCap ?? defaultTokenCap, options.parentJob);
+  const job = options.job ?? beginJob(context.bot.id, options.askerId, options.tokenLimit, options.parentJob);
   try {
     return await steps();
   } catch (e) {
@@ -179,13 +180,13 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
       job.add(reply.promptTokens + reply.completionTokens);
     };
     for (let step = 0; step < stepLimit; step++) {
-      job.check();
+      await job.check();
       const sent = fitMessages({ system: { role: "system", content: system }, history: options.history, request, work }, limit / scale);
       let answer: { value: Step; reply: LlmReply };
       try {
         answer = await aiJson<Step>(options.ai, sent, schema, { maxTokens: stepTokens, signal: job.signal });
       } catch (e) {
-        job.check();
+        await job.check();
         if (e instanceof UnusableAnswer) count(e.reply);
         const why = e instanceof Error ? e.message : String(e);
         await context.log(`The model gave no answer: ${why}`);
@@ -194,7 +195,7 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
       const { value, reply } = answer;
       count(reply);
       if (reply.promptTokens) scale = reply.promptTokens / tokensOf(sent);
-      job.check();
+      await job.check();
       work.push({ role: "assistant", content: reply.text });
       await context.log(`Thinking (${reply.completionTokens} tokens, ${(reply.ms / 1000).toFixed(1)} s): ${reply.text.replace(/\s+/g, " ")}`);
       if (value.tool === "reply" || (value.tool === "fail" && options.role === "helper")) {
@@ -222,7 +223,7 @@ export async function runTask(botContext: BotContext, options: TaskOptions): Pro
         if (!skill) throw new Error(`There is no tool '${value.tool}'.`);
         await context.log(`${skill.name} ${JSON.stringify(value.args).slice(0, 200)}`);
         const result = await skill.run(context, value.args, { ...env, signal: job.signal });
-        job.check();
+        await job.check();
         const text = typeof result === "string" ? result : result.text;
         const pictures = typeof result === "string" ? [] : result.images ?? [];
         if (typeof result !== "string") for (const embed of result.embeds ?? []) if (!embeds.includes(embed)) embeds.push(embed);

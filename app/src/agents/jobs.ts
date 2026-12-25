@@ -1,22 +1,27 @@
-// The job an agent is working on right now: lets it be stopped and keeps a token cap. A helper's job hangs under its
-// leader's, so stopping the leader stops the helpers and their tokens count towards the leader's cap.
+// The job an agent is working on right now: lets it be stopped and keeps its token limit. A helper's job hangs under its
+// leader's: stopping the leader stops the helpers, and their tokens count towards the leader's limit, which ends them too.
 import { createStore } from "solid-js/store";
 
-export const defaultTokenCap = 50_000;
+// The most tokens a job may use, 0 for no limit. Asked at every check, so a change counts while the job runs.
+export type TokenLimit = () => Promise<number>;
 
-// Thrown when a job was stopped or ran over its cap; the message says which.
+export const tokenCount = (tokens: number): string => tokens.toLocaleString("en-US");
+
+// Thrown when a job was stopped or ran over its limit; the message says which.
 export class JobEnded extends Error {}
 
 export interface Job {
   signal: AbortSignal;
   asker: number;
+  // Used so far, its helpers' included.
+  tokens(): number;
   add(tokens: number): void;
-  // Throws JobEnded once the job was stopped or is over its cap.
-  check(): void;
+  // Throws JobEnded once the job was stopped, or is over its limit or its leader's.
+  check(): Promise<void>;
   end(): void;
 }
 
-type Entry = { controller: AbortController; tokens: number; cap: number; asker: number; job?: Job };
+type Entry = { controller: AbortController; tokens: number; asker: number; job?: Job };
 // A bot's jobs, oldest first: two people can ask the same bot at once, and both jobs run.
 const jobs = new Map<number, Entry[]>();
 const [working, setWorking] = createStore<Record<number, true>>({});
@@ -24,10 +29,10 @@ const [working, setWorking] = createStore<Record<number, true>>({});
 export const isWorking = (botUserId: number): boolean => working[botUserId] === true;
 const newest = (botUserId: number): Entry | undefined => jobs.get(botUserId)?.at(-1);
 
-// A cap of 0 means no limit. A helper whose leader was stopped already starts stopped.
-export function beginJob(botUserId: number, asker: number, cap: number, parent?: Job): Job {
+// A helper whose leader was stopped already starts stopped.
+export function beginJob(botUserId: number, asker: number, limit: TokenLimit, parent?: Job): Job {
   const controller = new AbortController();
-  const entry: Entry = { controller, tokens: 0, cap, asker };
+  const entry: Entry = { controller, tokens: 0, asker };
   jobs.set(botUserId, [...(jobs.get(botUserId) ?? []), entry]);
   setWorking(botUserId, true);
   const stopWithParent = () => controller.abort();
@@ -36,14 +41,17 @@ export function beginJob(botUserId: number, asker: number, cap: number, parent?:
   const job: Job = {
     signal: controller.signal,
     asker,
+    tokens: () => entry.tokens,
     add(tokens) {
       entry.tokens += tokens;
       parent?.add(tokens);
     },
-    check() {
+    async check() {
+      const most = await limit();
       if (controller.signal.aborted) throw new JobEnded("Stopped.");
-      if (entry.cap > 0 && entry.tokens > entry.cap)
-        throw new JobEnded(`This job used ${entry.tokens} tokens, over the limit of ${entry.cap}.`);
+      if (most > 0 && entry.tokens > most)
+        throw new JobEnded(`This job used ${tokenCount(entry.tokens)} tokens, over the limit of ${tokenCount(most)}. A member who manages bots can raise it with \`/limit\`.`);
+      await parent?.check();
     },
     end() {
       parent?.signal.removeEventListener("abort", stopWithParent);

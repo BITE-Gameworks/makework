@@ -5,9 +5,10 @@ import { lastWork, lastWorkDone } from "../../../agents/work";
 import { pushLocal } from "../git/agentSkills";
 import { indexPass } from "../../../agents/library";
 import { defaultMaxSteps, runTask } from "../../../agents/loop";
-import { askerOf, beginJob, defaultTokenCap, isWorking, stopJob } from "../../../agents/jobs";
+import { askerOf, beginJob, currentJob, isWorking, stopJob, tokenCount } from "../../../agents/jobs";
 import { registerWorker } from "../../../agents/dispatch";
-import { stepsDefaultKey, workspaceDefault } from "./settings";
+import { stepsDefaultKey, workspaceDefault, workspaceTokenLimit } from "./settings";
+import { botConfig } from "../../../core/botConfig";
 import type { LlmMessage } from "../../../core/llm";
 import { aiContextSize, aiDescribe, aiModelNames, aiModelOptions, type AiTarget } from "../../../core/ai";
 import type { BotContext, BotMessage, BotType } from "../../types";
@@ -18,10 +19,19 @@ const historyLines = 12;
 const charsPerToken = 4;
 export const defaultPersona = "You are a helpful assistant in a team workspace.";
 
-export const tokenCapOf = (context: BotContext): number => {
-  const cap = Number(context.bot.config.tokenCap);
-  return Number.isFinite(cap) && context.bot.config.tokenCap !== "" && context.bot.config.tokenCap !== undefined ? Math.max(0, cap) : defaultTokenCap;
+const ownTokenLimit = (context: BotContext): number | null => {
+  const own = context.bot.config.tokenCap ?? "";
+  return own !== "" && Number.isFinite(Number(own)) ? Math.max(0, Number(own)) : null;
 };
+
+// The most tokens a job may use (0: no limit): this bot's setting, else the workspace's (Workspace settings > Plugins).
+export const tokenLimitOf = async (context: BotContext): Promise<number> => ownTokenLimit(context) ?? workspaceTokenLimit(context.api);
+
+// "200000", "200,000", "200.000" or "200k"; null when it is no number of tokens.
+export function tokensIn(text: string): number | null {
+  const [, digits, unit] = /^(\d+|\d{1,3}(?:[.,_' ]\d{3})+) ?([km]?)$/i.exec(text.trim()) ?? [];
+  return Number(digits?.replace(/\D/g, "")) * ({ k: 1000, m: 1_000_000 }[unit?.toLowerCase() ?? ""] ?? 1) || null;
+}
 
 // Tool calls per task: this bot's setting, else the workspace default (Workspace settings > Plugins), else the built-in one.
 export const stepLimitOf = async (context: BotContext): Promise<number> => {
@@ -83,11 +93,12 @@ export async function recent(context: BotContext, message: BotMessage): Promise<
 
 const botRow = async (context: BotContext) => (await context.api.read("bots_bots", { user_id: context.bot.id }))[0];
 
-async function changeSetting(context: BotContext, call: { message: BotMessage }, key: string, value: string): Promise<string | null> {
+// An undefined value takes the setting back to its default.
+async function changeSetting(context: BotContext, call: { message: BotMessage }, key: string, value: string | number | undefined): Promise<string | null> {
   if (!context.can(call.message.authorId, "manage_bots")) return "Only members who manage bots can change that.";
   const row = await botRow(context);
   if (!row) return "I can't find my own settings.";
-  await context.api.call("update", { id: row.id, config: JSON.stringify({ ...context.bot.config, [key]: value }) });
+  await context.api.call("update", { id: row.id, config: JSON.stringify({ ...botConfig(row), [key]: value }) });
   return null;
 }
 
@@ -101,7 +112,7 @@ function startLibrarian(context: BotContext): () => void {
   let stopped = false;
   const pass = async () => {
     if (!isWorking(context.bot.id)) {
-      const job = beginJob(context.bot.id, 0, tokenCapOf(context));
+      const job = beginJob(context.bot.id, 0, () => tokenLimitOf(context));
       try {
         const { written } = await indexPass(context, { ...aiOf(context), role: "fast" }, 5, job.signal);
         if (written) await context.log(`Indexed ${written} ${written === 1 ? "entry" : "entries"}.`);
@@ -136,7 +147,7 @@ export const agent: BotType = {
     model: { label: "Model (empty: the Smart role's)", type: "text", placeholder: "The Smart role's model", suggest: suggestModels },
     persona: { label: "What this agent is for", type: "text", default: defaultPersona },
     maxSteps: { label: "Most steps per task (empty: the workspace default)", type: "number", placeholder: "12" },
-    tokenCap: { label: "Most tokens per job (0 for no limit)", type: "number", default: defaultTokenCap },
+    tokenCap: { label: "Most tokens per job (empty: the workspace default, 0: no limit)", type: "number", min: 0, decimals: 0, placeholder: "Workspace default", live: true },
     embedModel: { label: "Embedding model for meaning-based recall (empty: the Embeddings role's)", type: "text", placeholder: "", suggest: suggestModels },
     librarian: { label: "Keep the workspace index up to date when idle (needs the memory permission)", type: "bool", default: false },
     imageSize: { label: "Picture size sent to the model (px, longest side)", type: "number", default: 512 },
@@ -166,6 +177,22 @@ export const agent: BotType = {
         const estimate = Math.round((history + systemPrompt(context).length) / charsPerToken);
         return `Context: ${size} tokens per request. This chat would use about ${estimate} of them before my answer`
           + `${used ? `; my last request used ${used}` : ""}. Older messages are left out when it doesn't fit.`;
+      },
+    },
+    limit: {
+      usage: "/limit [tokens | default]", help: "Shows how many tokens a job may use, or changes it, also for the job I am working on.",
+      run: async (context, call) => {
+        const asked = call.args.trim();
+        const back = /^default$/i.test(asked);
+        const tokens = tokensIn(asked);
+        if (asked && !back && !tokens) return "Tell me a number of tokens, for example `/limit 200000`, or `/limit default` for the workspace's limit.";
+        const refused = asked ? await changeSetting(context, call, "tokenCap", tokens ?? undefined) : null;
+        if (refused) return refused;
+        const own = asked ? tokens : ownTokenLimit(context);
+        const most = own ?? await workspaceTokenLimit(context.api);
+        const job = currentJob(context.bot.id);
+        return `${most ? `A job of mine may ${asked ? "now " : ""}use ${tokenCount(most)} tokens${own === null ? ", the workspace's limit" : ""}.` : "My jobs have no token limit."}`
+          + `${job ? ` The one I am working on has used ${tokenCount(job.tokens())}.` : ""}`;
       },
     },
     wave: {
@@ -234,7 +261,7 @@ export const agent: BotType = {
       ai: aiOf(context), persona: String(context.bot.config.persona || defaultPersona), asker: context.member(message.authorId).displayName,
       askerId: message.authorId, request: plain(context, text), history: await recent(context, message), images: await attachedImages(context, message),
       imageSide: Number(context.bot.config.imageSize) || defaultImageSide, channelId: message.channelId, threadId: message.threadId,
-      onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
+      onUsage: (reply) => record(context.bot.id, reply), tokenLimit: () => tokenLimitOf(context), maxSteps: await stepLimitOf(context),
       forMember: message.authorId,
     });
     return null;
@@ -247,7 +274,9 @@ export const agent: BotType = {
         ai: aiOf(context), persona: String(context.bot.config.persona || defaultPersona), asker: task.leader.name, askerId: task.leader.id,
         request: task.instruction, history: [], channelId: task.channelId, threadId: task.threadId, role: "helper", leader: task.leader, parentJob: task.parent,
         imageSide: Number(context.bot.config.imageSize) || undefined,
-        onUsage: (reply) => record(context.bot.id, reply), tokenCap: tokenCapOf(context), maxSteps: await stepLimitOf(context),
+        onUsage: (reply) => record(context.bot.id, reply), maxSteps: await stepLimitOf(context),
+        // Its leader's limit covers it, so it needs one only when it was given its own.
+        tokenLimit: async () => (task.parent ? ownTokenLimit(context) ?? 0 : tokenLimitOf(context)),
         forMember: task.parent?.asker,
       });
       return { ok: result.ok, report: result.text };

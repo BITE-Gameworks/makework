@@ -25,7 +25,8 @@ import { onVoiceKick, voiceKicks } from "../voice/kick";
 import type { BotCall, BotCommand, BotContext, BotLibrary, BotMemory } from "../plugins/types";
 import { botConfig, botParent } from "./botConfig";
 
-type Running = { since: number; key: string; stop?: () => void; stopped: boolean };
+// `config`: what its context says its settings are.
+type Running = { since: number; key: string; stop?: () => void; stopped: boolean; config: Record<string, unknown> };
 type Workspace = {
   api: ApiClient;
   me?: number;
@@ -108,10 +109,22 @@ function schedule(workspaceId: string) {
     });
 }
 
+const liveSettings = (row: Row): string[] =>
+  Object.entries(botTypeFor(String(row.type))?.type.settings ?? {}).filter(([, setting]) => setting.live).map(([key]) => key);
+
 // What a running bot restarts for when it changes. Being assignable only changes who task pickers list.
 function runKey(row: Row): string {
   const { _assignable: _, ...config } = botConfig(row);
+  for (const key of liveSettings(row)) delete config[key];
   return JSON.stringify([row.type, row.nickname, config]);
+}
+
+function takeLiveSettings(running: Record<string, unknown>, row: Row): void {
+  const now = botConfig(row);
+  for (const key of liveSettings(row)) {
+    if (now[key] === undefined) delete running[key];
+    else running[key] = now[key];
+  }
 }
 
 async function reconcile(workspaceId: string, workspace: Workspace) {
@@ -132,7 +145,10 @@ async function reconcile(workspaceId: string, workspace: Workspace) {
     // Two devices of this account started it at about the same time: the earlier start keeps it.
     const lost = !!link && (claims.get(id) ?? []).some((c: { device: string; since: number }) =>
       c.since < entry.since || (c.since === entry.since && c.device < link.device));
-    if (want?.key === entry.key && !lost && botTypeFor(String(want.row.type))) continue;
+    if (want?.key === entry.key && !lost && botTypeFor(String(want.row.type))) {
+      takeLiveSettings(entry.config, want.row);
+      continue;
+    }
     halt(entry);
     workspace.running.delete(id);
     log(workspaceId, id, lost ? "Stopped: another device of this account runs it." : "Stopped.");
@@ -152,7 +168,7 @@ async function reconcile(workspaceId: string, workspace: Workspace) {
         log(workspaceId, id, `The bot type '${String(row.type)}' is not installed on this device.`);
       continue;
     }
-    const entry: Running = { since: now, key, stopped: false };
+    const entry: Running = { since: now, key, stopped: false, config: botConfig(row) };
     workspace.running.set(id, entry);
     void run(workspaceId, workspace, id, row, entry, contribution.type);
   }
@@ -171,7 +187,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
   type: NonNullable<ReturnType<typeof botTypeFor>>["type"]) {
   const { api } = workspace;
   const chat = api.plugin("chat");
-  const config = botConfig(row);
+  const { config } = entry;
   const live = () => !entry.stopped;
   const botUser = Number(row.user_id);
   const declared = type.permissions ?? [];

@@ -436,6 +436,8 @@ policy checks it against the bot's own roles (a bot can't post where it lacks Se
 
 `start` runs again whenever the bot restarts (an app start, a settings change, another device taking over), so don't
 post on start: look at the channel first (the Announcer example waits out its interval since its last post).
+A restart ends what the bot is working on. A setting marked `live: true` doesn't cause one: `context.bot.config` has its
+new value from then on, so read it each time instead of keeping it from `start`.
 `context.log` lines stay on the running device and show in the Bots tab there.
 
 ```js

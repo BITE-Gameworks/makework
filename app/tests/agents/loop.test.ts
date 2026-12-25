@@ -51,9 +51,9 @@ function bot() {
 }
 
 const used: number[] = [];
-const run = (context: BotContext) => runTask(context, {
+const run = (context: BotContext, tokenLimit = async () => 0) => runTask(context, {
   ai: { model: "small" }, persona: "You help.", asker: "Sam", askerId: 7, request: "what is new?", history: [], channelId: 1, threadId: null,
-  onUsage: (r) => used.push(r.completionTokens),
+  onUsage: (r) => used.push(r.completionTokens), tokenLimit,
 });
 
 describe("an agent's task", () => {
@@ -90,6 +90,18 @@ describe("an agent's task", () => {
     expect(posts).toMatchObject([{ text: `<@7> ${ended.text}`, steps: ["Made a note."], buttons: [{ command: "/undo" }] }]);
     // The answer that never came counts as well, both tries of it.
     expect(used).toEqual([50, 3000]);
+  });
+
+  it("stops at its token limit, and works on when the limit is raised while the model thinks", async () => {
+    const steps = () => [read("a"), read("b"), read("c"), reply];
+    llamaCpp(steps(), 900);
+    const stopped = bot();
+    expect(await run(stopped.context, async () => 5000)).toEqual({ ok: false, text: expect.stringMatching(/^I stopped\. This job used [\d,]+ tokens, over the limit of 5,000\./) });
+    expect(stopped.posts).toMatchObject([{ steps: ["Looked: read page a"] }]);
+
+    const requests = llamaCpp(steps(), 900);
+    const raised = bot();
+    expect(await run(raised.context, async () => (requests.length < 2 ? 5000 : 50_000))).toEqual({ ok: true, text: "It is new." });
   });
 
   it("says that it was stopped when someone stops it while the model works", async () => {

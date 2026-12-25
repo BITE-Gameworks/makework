@@ -1109,6 +1109,8 @@ export interface BotType {
     // default `placeholder` names.
     short?: string; min?: number; max?: number; decimals?: number;
     placeholder?: string; secret?: boolean;
+    // A running bot gets a change of it in `context.bot.config` instead of being restarted, which ends what it works on.
+    live?: boolean;
     // `models` lists the models the workspace's AI offers on this device, for a model setting (declared plugins'
     // packages can't import core/ai).
     suggest?: (config: Record<string, unknown>, secret: string | null, bots: PluginClient, workspaceId: string, models: () => Promise<string[]>) => Promise<import("../ui/Combobox").Suggestion[]>;

@@ -32,7 +32,7 @@ export const bots: MockPlugin = {
       name: "bots_memory", parent: null,
       columns: { bot_id: "bigint", key: "text", value: "text" },
     }, {
-      // Workspace-wide defaults for agents (for example "maxSteps"), set by members who manage bots.
+      // Workspace-wide defaults for agents ("maxSteps", "tokenCap"), set by members who manage bots.
       name: "bots_defaults", parent: null,
       columns: { key: "text", value: "text" },
     }, {

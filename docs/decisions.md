@@ -1386,3 +1386,21 @@ AI Nodes up to 1.2.0 know only the search limit: one run on the same data folder
 
 Rejected: a fixed port for llama.cpp with a key of its own (no limits per program, and nothing to start a stopped model),
 and one token with a list of rights (a choice to get wrong for each program).
+
+## 0118 A job's token limit is the workspace's to set, and counts while the job runs
+
+Agents stopped at 50,000 tokens, a number in the code that an agent's settings could replace. Every step sends the whole
+request again, so a model with a context of 8,000 got there in about seven steps, however well the job was going.
+Changing an agent's settings restarts it, which ended the job the change was meant for.
+
+- There is always a limit unless an agent is set to none: a model that goes on without getting anywhere costs money or
+  keeps a computer busy. 50,000 is only where a workspace starts.
+- The workspace sets it for all its agents, as it does the number of steps, and an agent's own setting wins.
+- The limit is asked for at every step instead of kept with the job, so it can be raised from chat (`/limit`) while the
+  agent works. Settings that are read this way are marked `live` in the bot's type and don't restart it.
+- A leader's limit ends its helpers at their next step once they reach it together. Before, it was looked at only when
+  all of them had finished, so they could go far past it.
+
+Rejected: no limit for models on the person's own computer (they want one there too), a limit worked out from the model's
+context and the number of steps (it would never be reached before the steps run out), and waiting at the limit for
+someone to press Continue (a job would hang on a question nobody may see).

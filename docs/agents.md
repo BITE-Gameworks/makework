@@ -38,6 +38,12 @@ else the Smart role's, from the sources of the device that hosts the bot. They a
   The oldest chat is left out first, then the longest results are cut; the newest result keeps at least half of the
   room. The instructions and the list of tools are never cut, and they grow with the bot's permissions: a bot allowed
   everything can need more than 8,000 tokens for them alone.
+- A job has a token limit, which adds up what every step reads and writes (`agents/jobs.ts`, decision 0118): the agent's
+  own setting, else the workspace's (Workspace settings > Plugins > Agentic bots), which starts at 50,000. Each step
+  sends the whole request again, so a limit is reached after about as many steps as contexts fit in it. `/limit` shows
+  it with what the running job has used; `/limit 200000` and `/limit default` change it, for members who manage bots.
+  The limit is read at every check, so a change counts from the next step. A leader's covers its helpers too, which
+  stop when they reach it together. The other end of a job is its number of steps, 12 unless set in the same places.
 - Skills: the general ones are in `agents/skills*.ts` (search and overview, memory, web, channels). Where no skill
   fits, agents use the workspace's plugin API (`api_plugins`, `api_describe`, `api_read`, `api_call`; Coding agents
   below), so a feature needs no skill of its own to be usable: skills are for what a small model does often. A channel type's skills

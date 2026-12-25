@@ -6,7 +6,7 @@ import { runTask } from "../../../agents/loop";
 import { leaderLook, superAiName } from "../bots/identity";
 import type { BotCommand, BotContext, BotMessage, BotType } from "../../types";
 import { beginJob, JobEnded, type Job } from "../../../agents/jobs";
-import { agent, attachedImages, defaultPersona, plain, record, recent, aiOf, stepLimitOf, tokenCapOf } from "./agent";
+import { agent, attachedImages, defaultPersona, plain, record, recent, aiOf, stepLimitOf, tokenLimitOf } from "./agent";
 import { beginWork, endWork } from "../../../agents/work";
 import { helperRows, powerOff, readyHelper } from "../../../agents/helpers";
 
@@ -96,7 +96,7 @@ export const leader: BotType = {
     const answer = plainAnswer(text);
     const pending = answer && waiting.get(waitKey(context.bot.id, message.channelId));
     if (answer && pending) return answerPlan(() => ({ kind: answer }))(context, { message, args: text, words: [], mentioned: [] }) as null | string | Promise<null | string>;
-    const job = beginJob(context.bot.id, message.authorId, tokenCapOf(context));
+    const job = beginJob(context.bot.id, message.authorId, () => tokenLimitOf(context));
     try {
       return await lead(context, message, text, job);
     } catch (e) {
@@ -135,7 +135,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
       { role: "user", content: `${asker}: ${request}` },
     ], planSchema, { maxTokens: 1200 });
     onUsage(planned.reply);
-    job.check();
+    await job.check();
     return planned.value.tasks.filter((t) => t.instruction.trim());
   };
 
@@ -147,7 +147,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
   const worthHelpers = () => tasks.length >= minimum() && (wantsHelpers.test(request) || new Set(tasks.map((t) => t.channel.trim().toLowerCase().replace(/^#/, ''))).size >= 2);
   const common = {
     ai, persona: String(context.bot.config.persona || defaultPersona), asker, askerId: message.authorId, forMember: message.authorId,
-    channelId: message.channelId, threadId: message.threadId, onUsage: (reply: Parameters<typeof record>[1]) => record(context.bot.id, reply), job, maxSteps: await stepLimitOf(context),
+    channelId: message.channelId, threadId: message.threadId, onUsage: (reply: Parameters<typeof record>[1]) => record(context.bot.id, reply), job, tokenLimit: () => tokenLimitOf(context), maxSteps: await stepLimitOf(context),
   };
   const single = async () => {
     await runTask(context, { ...common, extraSystem: leaderNote, request, history: await recent(context, message), images: await attachedImages(context, message), imageSide: Number(context.bot.config.imageSize) || undefined });
@@ -208,7 +208,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
         reports.set(i, { title: task.title, helper: context.member(helper).displayName, report: result.report, ok: result.ok });
       }
     }));
-    job.check();
+    await job.check();
     for (const [i, r] of reports) await context.log(`Report ${i + 1} from ${r.helper}${r.ok ? "" : " (failed)"}: ${r.report.replace(/\s+/g, " ")}`);
     const summary = [...reports.entries()].sort(([a], [b]) => a - b).map(([, r]) => `- ${r.title} (${r.helper})${r.ok ? "" : " FAILED"}: ${r.report}`).join("\n");
     // The reports are posted even when the model can't check them.
@@ -220,7 +220,7 @@ async function lead(context: BotContext, message: BotMessage, text: string, job:
       onUsage(reply);
       return reply.text;
     }, (e: unknown) => `I could not check these reports: ${e instanceof Error ? e.message : String(e)}`);
-    job.check();
+    await job.check();
     await context.log(`Review: ${review.replace(/\s+/g, " ")}`);
     endWork(context.bot.id);
     await context.post(message.channelId, await withLinks(context, `<@${message.authorId}> ${review}\n\n**Reports**\n${summary}`, [message.authorId]),

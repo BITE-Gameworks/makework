@@ -4,7 +4,7 @@ import { isScratchpadName, scratchpadCategory, scratchpadChannel } from "../../.
 import { userMessage } from "../../../api/client";
 import { can } from "../../../core/roles";
 import { addCategory, addChannel, workspaceApi, workspaces } from "../../../core/workspaces";
-import { stepsDefaultKey, workspaceDefault } from "./settings";
+import { startingTokenLimit, stepsDefaultKey, tokensDefaultKey, workspaceDefault, workspaceTokenLimit } from "./settings";
 import McpServerSettings from "./McpServerSettings";
 
 export default function WorkspaceAgentSettings(props: { workspaceId: string }) {
@@ -20,6 +20,7 @@ export default function WorkspaceAgentSettings(props: { workspaceId: string }) {
   const bots = () => workspaceApi(props.workspaceId).plugin("bots");
   const [defaults, { refetch }] = createResource(() => props.workspaceId, async () => ({
     steps: await workspaceDefault(bots(), stepsDefaultKey),
+    tokens: await workspaceTokenLimit(bots()),
   }));
   const save = (key: string, value: string) => void run(async () => {
     await bots().call("set-default", { key, value: value.trim() });
@@ -33,6 +34,16 @@ export default function WorkspaceAgentSettings(props: { workspaceId: string }) {
         <span>Default steps per agent task <span class="hint">(an agent's own setting wins, 12 when empty)</span></span>
         <input class="mw-input mw-box" type="number" min="1" max="50" placeholder="12" disabled={!can(props.workspaceId, "manage_bots")}
           value={defaults()?.steps ?? ""} onChange={(e) => save(stepsDefaultKey, e.currentTarget.value)} />
+      </label>
+      <label class="account-field">
+        <span>Default tokens per agent job <span class="hint">(an agent's own limit wins; every step counts what it reads and writes)</span></span>
+        <input class="mw-input mw-box" type="number" min="1000" step="1000" disabled={!can(props.workspaceId, "manage_bots")}
+          value={defaults()?.tokens ?? ""} onChange={(e) => {
+            const tokens = Math.round(Number(e.currentTarget.value));
+            // Emptied, it shows the limit that applies then.
+            if (tokens <= 0) e.currentTarget.value = String(startingTokenLimit);
+            save(tokensDefaultKey, tokens > 0 ? String(tokens) : "");
+          }} />
       </label>
       <McpServerSettings workspaceId={props.workspaceId} onError={setError} />
       <Show when={can(props.workspaceId, "manage_channels") && !hasScratchpad()}>
