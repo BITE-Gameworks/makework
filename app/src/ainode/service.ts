@@ -5,7 +5,8 @@ import { unwatchFile, watchFile } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { civitaiVersion, downloadUrl, searchCivitai, type CivitaiSummary, familyOf as imageFamily, newestVersionId, recipeOf } from "./civitai";
-import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel } from "./config";
+import { configFile, readAiConfig, writeAiConfig, type AiNodeConfig, type ImageModel, type InstalledModel, type TokenUse } from "./config";
+import { ModelUse } from "./modelUse";
 import type { GgufInfo } from "./gguf";
 import { cardUses, programName, type CardUse, type ModelServer } from "./cardMemory";
 import { cacheBytes, cardsFor, detectHardware, fitOf, graphicsMemory, forImageModels, matchCards, pickBackend, reachedBy, usableCards, type Backend, type Fit,
@@ -27,6 +28,7 @@ import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, weightR
 import { upscalers } from "./upscalers";
 import { continueScript, minimaxOverlap } from "./continueScript";
 import { continueVideo, hasFfmpeg, toMp4 } from "./videoFiles";
+import { agentContext } from "../core/ai/programSettings";
 import { videoFrames, type VideoSpec } from "../core/videoSpec";
 import { AiNodeAudio, type AudioStatus } from "./audio";
 import { AiNodeSegmenter } from "./segment";
@@ -104,18 +106,17 @@ export interface Status {
   search: SearStatus;
   pages: PagesStatus;
   audio: AudioStatus;
+  // The programs that have a token of their own.
+  programs: { name: string; only: TokenUse; created: string }[];
 }
 
 const contexts = [32768, 16384, 8192, 4096];
 
 // The largest usual context up to the model's own that keeps it on the graphics card, else the smallest.
-// Agents send their instructions and tools with every request, several thousand tokens before the chat: below this
-// a model is of little use to them, so a smaller card puts fewer layers on it rather than taking less context.
-export const leastContext = 16384;
-
+// A smaller card puts fewer layers on it rather than taking less context than agents need.
 export function defaultContext(hardware: Hardware, size: number, info: GgufInfo | null): number {
   const trained = info?.trainedContext ?? 8192;
-  const least = Math.min(leastContext, trained);
+  const least = Math.min(agentContext, trained);
   if (!info) return least;
   const options = contexts.filter((c) => c <= trained && c >= least);
   const fit = (c: number) => fitOf(hardware, size, cacheBytes(hardware, info, c));
@@ -299,7 +300,7 @@ export class AiNodeService {
   private hfImageRecommended: { at: number; list: Promise<ImageSummary[]> } | null = null;
   // Text encoders and VAEs on their way, by path: models that share one wait for the same download.
   private partDownloads = new Map<string, Promise<void>>();
-  private readonly lastUsed = new Map<string, number>();
+  readonly use = new ModelUse();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
   private readonly folders: ReturnType<typeof modelFolders>;
@@ -498,18 +499,13 @@ export class AiNodeService {
     return forImageModels({ ...this.planned(), backend: this.imageBackend() });
   }
 
-  // A request went to `id` now.
-  used(id: string): void {
-    this.lastUsed.set(id, Date.now());
-  }
-
   private stopIdle(): void {
     if (this.away) return;
     const minutes = this.config.idleMinutes ?? defaultIdleMinutes;
     if (!minutes) return;
     for (const [id, run] of this.runs) {
       if (run.state !== "ready") continue;
-      if (Date.now() - (this.lastUsed.get(id) ?? 0) > minutes * 60_000) void this.stop(id);
+      if (this.use.unusedFor(id, minutes * 60_000)) void this.stop(id);
     }
     // Its weights can take most of the memory: they go sooner when other programs need it.
     const sdMinutes = freemem() < lowMemory ? Math.min(0.5, minutes) : minutes;
@@ -521,7 +517,7 @@ export class AiNodeService {
   // The running server for `id`, started first when it's installed but stopped (stopped when idle, say).
   async ensure(id: string): Promise<LlamaRun | null> {
     if (!this.config.models.some((m) => m.id === id)) return null;
-    this.used(id);
+    this.use.used(id);
     if (!this.ready(id)) await this.start(id);
     const run = this.runs.get(id);
     while (run?.state === "loading") await new Promise((done) => setTimeout(done, 300));
@@ -620,8 +616,7 @@ export class AiNodeService {
   // Stops image models nobody waits for, and text models nothing was asked of lately, for a model that needs the card.
   private async makeRoom(): Promise<void> {
     if (this.sd && !this.sdJobs) await this.stopSd();
-    const quiet = Date.now() - quietMs;
-    await Promise.all([...this.runs].filter(([id, run]) => run.state === "ready" && (this.lastUsed.get(id) ?? 0) < quiet).map(([id]) => this.stop(id)));
+    await Promise.all([...this.runs].filter(([id, run]) => run.state === "ready" && this.use.unusedFor(id, quietMs)).map(([id]) => this.stop(id)));
   }
 
   private llamaServer(): string | null {
@@ -681,6 +676,7 @@ export class AiNodeService {
       search: this.sear.status(),
       pages: this.pages.status(),
       audio: this.audio.status(this.planned()),
+      programs: this.config.devices.flatMap(({ name, only, created }) => (only ? [{ name, only, created }] : [])),
     };
   }
 
@@ -1044,6 +1040,8 @@ export class AiNodeService {
     const current = this.runs.get(id);
     if (current && current.state !== "failed") return;
     await current?.stop();
+    // One started by hand or with the AI Node counts as used too, or it would stop again at once.
+    this.use.used(id);
     const docker = this.config.runtime === "docker";
     const binary = docker ? null : this.llamaServer();
     if (docker && !this.config.llamaImage) throw new Error("Get llama.cpp's image first.");
@@ -1103,7 +1101,7 @@ export class AiNodeService {
   stop(id: string): Promise<void> {
     const run = this.runs.get(id);
     this.runs.delete(id);
-    this.lastUsed.delete(id);
+    this.use.forget(id);
     return run?.stop() ?? Promise.resolve();
   }
 

@@ -149,6 +149,7 @@
       "electron/agentUsage.js",
       "electron/connector.js",
       "electron/commandApproval.js",
+      "electron/projectFolders.js",
       "electron/lspInstall.js",
       "electron/adblock.js",
       "electron/adblockBuild.cjs",

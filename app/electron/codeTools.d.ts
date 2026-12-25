@@ -20,6 +20,7 @@ export interface TerminalState {
   running: boolean;
   exitCode: number | null;
   backlog: string;
+  project?: string | null;
 }
 
 export function createCodeTools(deps: {
@@ -36,13 +37,14 @@ export function createCodeTools(deps: {
   folder(workspaceId: string, channelId: number): string;
   terminalShells(): Promise<string[]>;
   terminalsSandboxed(): Promise<boolean>;
-  startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; cols: number; rows: number }): Promise<number>;
+  startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; folder?: string; project?: string; cols: number; rows: number }): Promise<number>;
   adoptTerminal(sender: Page, id: number): TerminalState;
-  restartTerminal(id: number, approve: (options: { command: string | null; folder?: string }) => Promise<void>): Promise<void>;
+  restartTerminal(id: number, approve: (options: { command: string | null; folder?: string; project?: string }) => Promise<void>): Promise<void>;
   killTerminal(id: number): void;
   closeTerminal(id: number): void;
   terminalOwner(id: number): Page | null;
   terminalOrigin(id: number): Page | null;
+  saveTempFile(id: number, name: string, bytes: Uint8Array): Promise<string | null>;
   writeTerminal(id: number, data: string): void;
   resizeTerminal(id: number, cols: number, rows: number): void;
 };

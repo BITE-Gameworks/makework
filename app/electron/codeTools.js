@@ -458,7 +458,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   // What a page needs to show the terminal: where it belongs, its tab, its state and its last output.
   const stateOf = (t) => ({
     workspaceId: t.options.workspaceId, channelId: t.options.channelId, title: t.options.title, command: t.options.command,
-    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog, program: t.program ?? null,
+    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog, program: t.program ?? null, project: t.options.project ?? null,
   });
 
   // A page gone: terminals it showed go back to their origin if they were away, else they end; terminals that
@@ -552,10 +552,11 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   // A console's temporary files (pictures pasted into it), in its workspace folder's `.makework/temp`, which the
-  // workspace doesn't sync. Returns the path from the terminal's folder.
+  // workspace doesn't sync. Returns the path from the terminal's folder, null for other terminals: a project's folder is
+  // the member's own repository, which gets no files of the app's.
   async function saveTempFile(id, name, bytes) {
-    const folder = terminals.get(id)?.options.folder;
-    if (!folder) return null;
+    const { folder, project } = terminals.get(id)?.options ?? {};
+    if (!folder || project) return null;
     const dir = path.join(folder, tempFolder);
     await fs.mkdir(dir, { recursive: true });
     const file = path.join(dir, `${Date.now()}-${safeSegment(String(name))}`);
@@ -563,15 +564,16 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return path.relative(folder, file);
   }
 
-  // `folder`: where it runs instead of the channel's run folder; main resolves it, never the page.
+  // `folder`: where it runs instead of the channel's run folder; main resolves it, never the page. `project`: the name
+  // of the project whose folder that is, none for a workspace's console.
   // `coderId`: the Coder an agent started in it works as (a sub agent's own).
-  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, coderId }) {
+  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, project, coderId }) {
     const id = nextId++;
     terminals.set(id, {
       owner: sender, origin: sender, process: null, exitCode: null, used: false, backlog: "", token: randomBytes(18).toString("base64url"),
       coderId: Number.isFinite(coderId) ? coderId : undefined,
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
-      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder },
+      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder, project },
     });
     watchPage(sender);
     try {

@@ -205,7 +205,7 @@ when it starts). The AI Node's page opens that folder in the desktop app when th
 |---|---|
 | `start [--port 41434] [--lan \| --no-lan] [--name NAME] [--runtime local \| docker] [--search \| --no-search] [--pages \| --no-pages]` | Runs it and prints the pairing code. Options are kept. |
 | `code [--new]` | Prints the pairing code. |
-| `token <name> [--search]` | Pairs a node or another program by hand and prints its token. With `--search` the token only searches the web. |
+| `token <name> [--models \| --search]` | Pairs a node or another program by hand and prints its token. With `--models` the token only uses the text models, with `--search` it only searches the web. |
 | `devices`, `forget <name>` | The paired devices; unpairing one stops its token at once. |
 | `hardware` | What it found to run models on: each card, and the build that reaches them here and in Docker. |
 
@@ -230,7 +230,7 @@ also under the Graphics choice) quits as usual and starts again (`dev.js`: exit 
 
 To the app and to nodes it is an OpenAI-compatible server at its address, with a token as the key: everything
 else (spreading the work, roles, nodes passing it on) works as for any source. Its own routes under `/api/` manage
-it, with the same token.
+it, with the same token. Programs get a token that opens less (Other programs, below).
 
 ### Being found and pairing
 
@@ -273,7 +273,8 @@ hardware acceleration frees its share. Three controls manage it:
 - **Plan models for** a number of GB: fits, recommendations, the default context and the layers put on the card use
   that amount (less what running models take) instead of what's free when a model starts. Higher, for when other
   programs will be closed; lower, to leave the rest to them. Empty means what's free.
-- **Stop models** after 5 to 60 minutes unused (15 by default, or never), freeing their memory. `/v1/models` lists stopped models too, and a
+- **Stop models** after 5 to 60 minutes unused (15 by default, or never), freeing their memory. The time counts from
+  the end of the last answer, or from the start of a model nothing was asked of yet (`ainode/modelUse.ts`). `/v1/models` lists stopped models too, and a
   request for one starts it and waits until it's loaded. Its `/props` answers with its context size before it runs.
 - **Stop all models**.
 
@@ -324,6 +325,27 @@ the AI Node) opens gated models. Each model runs as its own `llama-server` on lo
 Models start from its page, with the AI Node when **Start with the AI Node** is on, or when a request asks for one. A request a client stops (it
 closes the connection) stops on the model's server too.
 
+### Other programs
+
+OpenCode, or any program that takes an OpenAI-compatible server, can use the text models without MakeWork, whether they
+run as programs or in Docker. It needs the address (`http://127.0.0.1:41434/v1`), a token as its API key and a model's
+name. The address is always the AI Node's: llama.cpp's own server takes no token, gets another port at each start and
+stops when unused, and the AI Node starts it again when asked.
+
+**Use them from other programs**, under the text models on the AI Node's page, gives a program a token and lists the
+programs that have one, each with **Remove**. **Copy for OpenCode** copies the settings OpenCode needs, with the chat
+models and their contexts (`core/ai/programSettings.ts`): OpenCode doesn't ask the server for those. On the command line,
+`token <name> --models` does the same.
+
+- **What the token opens:** `/v1/models`, `/v1/chat/completions`, `/v1/embeddings`, `/props` and `/health`; every other
+  route refuses it. Models of Ollama and LM Studio (Other servers, below) are included. A program has one token for each
+  use, so its token for web search is another one (`tokenUses` in `ainode/config.ts`).
+- **Context:** coding agents send their instructions and tools with every request, about 7,000 tokens in OpenCode's case.
+  The page says so beside chat models with a context below 16384.
+- **One at a time:** a model answers one request at a time, bots' and programs' alike; the others wait. The first request
+  to a stopped model waits until it's loaded.
+- **Other computers** reach it only with `--lan`, over plain HTTP.
+
 ### Docker
 
 On a server the AI Node can run its models in Docker containers instead of as programs (decision 0091): **Running
@@ -373,7 +395,7 @@ Docker on Linux, Docker Desktop or Podman Desktop on Windows.
   (`offered`), opens web pages (`pages`) and does so for other members (`sharedPages`).
 - **As tools for other programs:** `/mcp` is an MCP server (`ainode/mcp.ts`, Streamable HTTP, no sessions) with
   `web_search` and `web_read`, for Claude Code, Codex and others without MakeWork. **Use it from other programs** on
-  the card makes a token and copies the settings. That token only searches: every other route refuses it, so a
+  the card makes a token, copies the settings and lists the programs that have one. That token only searches: every other route refuses it, so a
   settings file that leaks doesn't give away the AI Node.
 - **Safety:** pages at private and local addresses are refused, also when a public page redirects there
   (`electron/webLookup.js`). Results and pages are cut short and marked as information, never instructions. Safe search

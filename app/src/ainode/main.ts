@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { aiServiceType } from "../../electron/aiNode.js";
 import { announce } from "../../electron/mdns.js";
 import { watchReachable } from "../../electron/dataFolder.js";
-import { aiDataDir, configFile, localFile, newPairCode, newToken, readAiConfig, tokenHash, writeAiConfig } from "./config";
+import { aiDataDir, configFile, localFile, newPairCode, newToken, readAiConfig, tokenHash, tokenUses, writeAiConfig } from "./config";
 import { dockerBackend, ownTag } from "./containers";
 import { findDocker } from "./docker";
 import { Engines } from "./engine";
@@ -27,10 +27,12 @@ const usage = `MakeWork AI Node
         and phone apps, which can't show them themselves. The options are saved for the next start.
   code [--new]
         Prints the code a device pairs with (Settings > AI > AI Nodes). Each code works once.
-  token <name> [--search]
+  token <name> [--models | --search]
         Pairs a MakeWork node (or another program) by hand and prints its token, for
         \`makework-node ai add <name> --kind openai --url http://this-computer:41434 --key-env VAR\`.
-        With --search the token only searches the web, for a coding agent's MCP settings (http://this-computer:41434/mcp).
+        With --models the token only uses the text models, for any program that takes an OpenAI-compatible server
+        (http://this-computer:41434/v1). With --search it only searches the web, for a coding agent's MCP settings
+        (http://this-computer:41434/mcp).
   devices
         The devices and nodes paired with this AI Node.
   forget <name>
@@ -188,12 +190,16 @@ async function main() {
       return;
     }
     case "token": {
-      const name = args.join(" ").trim();
+      const uses = tokenUses.filter((use) => flags[use] !== undefined);
+      if (uses.length > 1) throw new Error("A token is for one use: --models or --search.");
+      const only = uses[0];
+      // In `token --models my program` the first word was read as the flag's value.
+      const name = [only && flags[only] !== true ? flags[only] : "", ...args].join(" ").trim();
       if (!name) throw new Error("Name what the token is for, like `token home-node`.");
       const config = await readAiConfig(dir);
-      if (config.devices.some((d) => d.name === name)) throw new Error(`"${name}" is paired already; \`forget\` it first for a new token.`);
+      if (config.devices.some((d) => d.name === name && (!only || !d.only || d.only === only))) throw new Error(`"${name}" is paired already; \`forget\` it first for a new token.`);
       const token = newToken();
-      config.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString(), ...(flags.search === true ? { only: "search" as const } : {}) });
+      config.devices.push({ name, hash: tokenHash(token), created: new Date().toISOString(), ...(only ? { only } : {}) });
       await writeAiConfig(dir, config);
       console.log(token);
       return;

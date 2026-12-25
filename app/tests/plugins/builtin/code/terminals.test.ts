@@ -1,7 +1,8 @@
 // Several terminals in one place (a code channel, or a workspace's console): each has its own process and screen.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TerminalState } from "../../../../src/core/desktop";
 
-type TerminalEvent = { data?: string; exit?: number; closes?: boolean; program?: string | null };
+type TerminalEvent = { data?: string; exit?: number; closes?: boolean; program?: string | null; returned?: TerminalState };
 const started: { title: string; command?: string }[] = [];
 const closed: number[] = [];
 let send: (process: number, event: TerminalEvent) => void = () => {};
@@ -32,6 +33,7 @@ vi.mock("@xterm/xterm", () => ({
     options = {};
     text = "";
     write(data: string) { this.text += data; }
+    reset() { this.text = ""; }
     get buffer() {
       const lines = this.text.split("\n");
       return { active: { length: lines.length, viewportY: 0, getLine: (y: number) => (y < lines.length ? { translateToString: () => lines[y] } : undefined) } };
@@ -100,6 +102,20 @@ describe("terminals in one place", () => {
     expect(tabTerminals(place)).toMatchObject([{ key: second, running: true }]);
     send(processOfTerminal(second)!, { data: " more" });
     expect(terminalOutput(second, 100)).toBe("two more");
+  });
+});
+
+describe("a terminal of a project", () => {
+  it("hands its project on to its sub agents, also after it came back to a page that was reloaded", async () => {
+    const { openTerminal, terminalOptions, terminals } = await load();
+    const key = await openTerminal("w1:5", { workspaceId: "w1", channelId: 5, project: "game" }, "Terminal", null);
+    expect(started[0]).toMatchObject({ project: "game" });
+    expect(terminalOptions(key)).toMatchObject({ project: "game" });
+
+    const state = { workspaceId: "w1", channelId: 6, title: "Terminal", command: null, running: true, exitCode: null, backlog: "" };
+    send(90, { returned: { ...state, project: "site" } });
+    await vi.waitFor(() => expect(terminals["w1:6"]?.[0]?.running).toBe(true));
+    expect(terminalOptions(terminals["w1:6"][0].key)).toMatchObject({ project: "site" });
   });
 });
 

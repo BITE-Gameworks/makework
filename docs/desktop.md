@@ -55,6 +55,21 @@ Run again checks the same approval, including in a separate terminal window. Per
 covers the exact command and shell in that channel or workspace console, even when the files change.
 The first run after upgrading asks again because earlier prompts did not explain persistence.
 
+## Where a code channel's terminals start
+
+- In the channel's run folder, unless its files were imported from a project: a folder directly in
+  `~/MakeWork/Repositories` (`MakeWork-dev` in dev runs). Then new terminals start in that project's folder, with its git
+  repository (decision 0116). Runs always use the run folder, which the run menu's "New terminal in the run folder" opens too.
+- Importing a folder (picked or dropped, the project or any folder in it) sets the project, for this channel on this
+  device (`code/project.ts`); the last project imported wins. Importing it again sets it too, without adding files whose
+  names are taken.
+- The page never sees or names a path. The preload script hands main the path of an imported file (`code:project-of`), main
+  answers with the project's name, and `term:start` takes that name and finds the folder again
+  (`electron/projectFolders.js`). Real paths are compared, since `/home` is a link on some systems. A project that is gone
+  means the run folder.
+- Approval is kept per project and its dialog names the folder. Pictures pasted into such a terminal aren't kept as files,
+  as a console's are: the folder is the member's own repository.
+
 ## The workspace console
 
 - The terminal button in the channel list opens the workspace's console page (`shell/ConsoleView.tsx`): the code

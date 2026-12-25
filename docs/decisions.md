@@ -1351,3 +1351,38 @@ Windows and Linux cover nearly everyone.
   New code needs no macOS case.
 
 Rejected: publishing Mac builds nobody has started.
+
+## 0116 A code channel's terminals start in the project it was imported from
+
+A code channel holds a copy of its files, and its terminals ran in the run folder, a copy of that copy without `.git`. Someone
+who imports a repository from `~/MakeWork/Repositories` wants its git, its installed packages and their agent's settings at
+hand.
+
+- Only folders directly in `~/MakeWork/Repositories` count. The app made that folder for repositories, so the page can name a
+  project in it without being able to name any other path.
+- Importing is the only way to set it. Version control channels get no terminal, and the workspace console stays in the
+  workspace's folder.
+- Runs stay in the run folder: they run the channel's files as they are now.
+- The two copies stay apart. Edits in the channel don't reach the project's folder, and changes made in its terminal don't
+  reach the channel until they are imported.
+
+Rejected: starting in whatever folder was imported (the page would hold paths from anywhere on the computer), and copying
+`.git` into the run folder (two repositories that drift apart).
+
+## 0117 Programs get tokens for one use, and use models through the AI Node
+
+Any program that takes an OpenAI-compatible server could already use the AI Node's models, but only with a token made on
+the command line, which could also delete models and change settings. Coding agents keep their token in a settings file.
+
+- A token is for one use: searching the web (decision 0105) or the text models. A program that does both has two, so
+  replacing or removing one leaves the other. A token for a use an AI Node doesn't know opens nothing.
+- Programs go through the AI Node, not to llama.cpp's server, which has no token and comes and goes with its port.
+- The page copies settings and doesn't write other programs' files: they hold the person's own choices, in formats that
+  change with those programs.
+- Pictures, video and sound stay out until a program needs them, as do the APIs of Codex and Claude Code
+  (`/v1/responses`, `/v1/messages`).
+
+AI Nodes up to 1.2.0 know only the search limit: one run on the same data folder takes a token for models as a whole one.
+
+Rejected: a fixed port for llama.cpp with a key of its own (no limits per program, and nothing to start a stopped model),
+and one token with a list of rights (a choice to get wrong for each program).

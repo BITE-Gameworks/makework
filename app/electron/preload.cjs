@@ -1,5 +1,5 @@
 // The only native API the page sees. Typed in src/core/desktop.ts.
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("makeworkDesktop", {
   platform: process.platform,
@@ -384,6 +384,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   code: {
     sync: (workspaceId, channelId, entries) => ipcRenderer.invoke("code:sync", workspaceId, channelId, entries),
     folder: (workspaceId, channelId) => ipcRenderer.invoke("code:folder", workspaceId, channelId),
+    projectOf: async (file, levels) => ipcRenderer.invoke("code:project-of", webUtils.getPathForFile(file), levels),
     search: (workspaceId, channelId, query) => ipcRenderer.invoke("code:search", workspaceId, channelId, query),
     load: (workspaceId, channelId, request) => ipcRenderer.invoke("code:load", workspaceId, channelId, request),
     watch: async (workspaceId, channelId, handler) => {

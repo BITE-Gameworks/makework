@@ -38,7 +38,8 @@ import { createMediaSource } from "./mediaSource.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
 import { createAgentUsage, usageAgents } from "./agentUsage.js";
 import { createHostTerminals } from "./hostTerminal.js";
-import { commandText, createCommandApproval } from "./commandApproval.js";
+import { commandText, createCommandApproval, terminalApproval } from "./commandApproval.js";
+import { createProjectFolders } from "./projectFolders.js";
 import * as videoTools from "./videoTools.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1387,6 +1388,7 @@ gitNetwork("git:prepare-submodules", async (git, cwd) => {
 // Cloning a repository from a link into a new working copy: by default a folder under ~/MakeWork/Repositories, or
 // under a parent the user picked in the dialog. The page names the folder, so only those parents are accepted.
 const cloneRoot = () => path.join(mirrorRoot(), "Repositories");
+const projectFolders = createProjectFolders(cloneRoot);
 const cloneParents = new Set();
 const allowedCloneParent = (parent) => parent === cloneRoot() || cloneParents.has(parent);
 const emptyOrMissing = async (dir) => {
@@ -1791,6 +1793,7 @@ const codeTools = createCodeTools({
 });
 ipcMain.handle("code:sync", (_event, workspaceId, channelId, entries) => codeTools.sync(workspaceId, channelId, entries));
 ipcMain.handle("code:folder", (_event, workspaceId, channelId) => codeTools.folder(workspaceId, channelId));
+ipcMain.handle("code:project-of", (_event, file, levels) => projectFolders.ofImported(file, levels));
 ipcMain.handle("code:search", (_event, workspaceId, channelId, query) => codeTools.search(workspaceId, channelId, query));
 ipcMain.handle("code:load", (_event, workspaceId, channelId, request) => codeTools.load(workspaceId, channelId, request));
 ipcMain.handle("code:watch", (event, workspaceId, channelId) => codeTools.watchRun(event.sender, workspaceId, channelId));
@@ -1815,27 +1818,24 @@ ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
 ipcMain.on("lsp:stop", (_event, id) => codeTools.stopServer(id));
-function approveTerminal(event, { workspaceId, channelId, command, shell }, inWorkspace) {
-  const run = typeof command === "string" && command.trim() ? command : null;
-  const scope = inWorkspace ? "workspace" : "channel";
-  const remember = `Always allow in this ${scope}`;
-  return approvalFor(event).require(["terminal-v2", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run], run
-    ? { message: "Run this command on your computer?", detail: `${commandText(command)}${shell ? `\n\nWith ${commandText(shell)}` : ""}\n\nAlways allow applies even if another member changes the files this command runs.`, confirm: "Run", remember }
-    : inWorkspace
-      ? { message: "Open a console in this workspace's folder?", detail: commandText(shell || "Your default shell, in the workspace's folder."), confirm: "Open", remember }
-      : { message: "Open a terminal for this channel?", detail: commandText(shell || "Your default shell, in the channel's run folder."), confirm: "Open", remember });
+async function approveTerminal(event, options, inWorkspace) {
+  const { what, question } = terminalApproval(options, { inWorkspace, shown: options.project ? await shownPath(options.folder) : "" });
+  return approvalFor(event).require(what, question);
 }
 
+// Where a terminal starts: a console in its workspace's folder, one of a channel whose files came from a project in
+// that project's folder, any other in the channel's run folder (also once the project is gone).
 ipcMain.handle("term:start", async (event, options) => {
   const { workspaceId, workspaceName } = options;
   const inWorkspace = typeof workspaceName === "string";
-  await approveTerminal(event, options, inWorkspace);
-  let folder;
+  let folder = inWorkspace ? null : await projectFolders.folderOf(options.project);
+  const start = { ...options, folder: folder ?? undefined, project: folder ? options.project : undefined };
+  await approveTerminal(event, start, inWorkspace);
   if (inWorkspace) {
     folder = await mirrorBase(workspaceId, workspaceName);
     await fs.mkdir(folder, { recursive: true });
   }
-  return codeTools.startTerminal(event.sender, { ...options, folder });
+  return codeTools.startTerminal(event.sender, { ...start, folder: folder ?? undefined });
 });
 ipcMain.handle("term:shells", () => codeTools.terminalShells());
 ipcMain.handle("term:sandboxed", () => codeTools.terminalsSandboxed());
@@ -1844,7 +1844,7 @@ ipcMain.on("term:write", (_event, id, data) => codeTools.writeTerminal(id, data)
 ipcMain.on("term:resize", (_event, id, cols, rows) => codeTools.resizeTerminal(id, cols, rows));
 ipcMain.on("term:kill", (_event, id) => codeTools.killTerminal(id));
 ipcMain.handle("term:restart", (event, id) => codeTools.restartTerminal(Number(id),
-  (options) => approveTerminal(event, options, !!options.folder)));
+  (options) => approveTerminal(event, options, !!options.folder && !options.project)));
 // Closing a terminal for good also closes its window, if it has one.
 ipcMain.on("term:close", (_event, id) => {
   codeTools.closeTerminal(Number(id));

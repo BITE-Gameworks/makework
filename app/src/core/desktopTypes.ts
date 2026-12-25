@@ -29,6 +29,8 @@ export interface TerminalState {
   backlog: string;
   // The program in the foreground, when known.
   program?: string | null;
+  // The project whose folder it started in, if any.
+  project?: string | null;
 }
 
 export interface DesktopBridge {
@@ -451,6 +453,9 @@ export interface DesktopBridge {
     sync(workspaceId: string, channelId: number, entries: { path: string[]; text?: string; hash?: string }[]): Promise<{ folder: string; missing: number }>;
     // Where the run folder is, without writing it.
     folder(workspaceId: string, channelId: number): Promise<string>;
+    // The name of the project in ~/MakeWork/Repositories an imported folder is or lies in, null for a folder from
+    // elsewhere. `file`: one picked or dropped with the folder, `levels` folders deep in it (1: directly in it).
+    projectOf(file: File, levels: number): Promise<string | null>;
     // Find in files over the run folder as last synced; null when a newer search of the same folder ended it.
     search(workspaceId: string, channelId: number, query: string): Promise<{ path: string[]; offset: number; length: number; line: number; before: string; match: string; after: string }[] | null>;
     // Folders and text files of the run folder for the code view's TypeScript: paths are segments inside it, and
@@ -476,8 +481,9 @@ export interface DesktopBridge {
     terminalsSandboxed(): Promise<boolean>;
     terminalsAvailable(): Promise<boolean>;
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
+    // `project`: starts in that project's folder (projectOf) instead of the run folder, while the project is there.
     // `coderId`: the Coder an agent run in it works as, else the connector picks one.
-    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; coderId?: number; cols: number; rows: number }): Promise<number>;
+    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; project?: string; coderId?: number; cols: number; rows: number }): Promise<number>;
     // A file in the folder the terminal runs in, by a path its program printed (relative to that folder).
     readTerminalFile(id: number, name: string): Promise<{ name: string; path: string; bytes: Uint8Array }>;
     // A console's temporary file (in its workspace folder's `.makework/temp`, not synced); its path from the

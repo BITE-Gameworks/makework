@@ -133,7 +133,11 @@ export interface AiNodeStatus {
   runtime?: AiNodeRuntime;
   search?: AiNodeSearch;
   pages?: AiNodePages;
+  programs?: AiNodeProgram[];
 }
+// Another program with a token of its own, which searches the web or uses the text models and nothing else.
+export type AiNodeTokenUse = "search" | "models";
+export interface AiNodeProgram { name: string; only: AiNodeTokenUse; created: string }
 // Web search, a container of its own (docs/ai.md, Web search). `problem`: why it can't run there. `safe`: how much adult
 // content is left out (0 none, 2 strict).
 export interface AiNodeSearch {
@@ -217,8 +221,11 @@ export function aiNodeApi(source: AiSource) {
     updateSearch: () => go("/api/search/update", { method: "POST" }),
     setPages: (pages: { on?: boolean; shared?: boolean }) => go("/api/pages", { method: "POST", body: pages }),
     updatePages: () => go("/api/pages/update", { method: "POST" }),
-    // A token for another program, for searching only; one given to that name before stops working.
-    searchToken: (name: string) => go<{ token: string }>("/api/search/tokens", { method: "POST", body: { name } }),
+    // A token for another program; one given to that name for the same use before stops working. AI Nodes up to 1.2 know
+    // only the way to ask for one that searches.
+    programToken: (name: string, only: AiNodeTokenUse) =>
+      go<{ token: string }>(only === "search" ? "/api/search/tokens" : "/api/programs", { method: "POST", body: { name, only } }),
+    forgetProgram: (name: string, only: AiNodeTokenUse) => go("/api/programs", { method: "DELETE", body: { name, only } }),
     stopAll: () => go("/api/models/stop-all", { method: "POST" }),
     search: (query: string) => go<ModelSummary[]>(`/api/hf/search?q=${encodeURIComponent(query)}`),
     recommended: () => go<ModelSummary[]>("/api/hf/recommended"),

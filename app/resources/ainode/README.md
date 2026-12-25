@@ -30,6 +30,17 @@ makework-node ai add gpu-box --kind openai --url http://THIS-COMPUTER:41434 --ke
 
 The AI Node must run with `--lan` for a node on another computer to reach it.
 
+## Using the models from other programs
+
+OpenCode, or any program that takes an OpenAI-compatible server, can use the text models. Give it the address
+`http://localhost:41434/v1`, a model's name, and a token that can do nothing else as its API key:
+
+```sh
+./makework-ai token opencode --models         # prints a token
+```
+
+**Use them from other programs** on the AI Node's page in MakeWork does the same, and copies OpenCode's settings.
+
 ## Searching the web
 
 The AI Node can search the web for agents, with SearXNG in a container only this computer reaches. That needs Podman or

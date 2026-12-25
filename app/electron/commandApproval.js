@@ -18,6 +18,23 @@ export function commandText(command) {
   return `${shown}\n... (and ${[hiddenLines && `${hiddenLines} more lines`, hiddenChars && `${hiddenChars} more characters`].filter(Boolean).join(", ")})`;
 }
 
+// What starting a terminal asks. `what` identifies it for a persistent approval, so each project has its own; the
+// rest is the dialog's. `shown`: the folder of the project it starts in, as people know it.
+export function terminalApproval({ workspaceId, channelId, command, shell, project }, { inWorkspace = false, shown = "" } = {}) {
+  const run = typeof command === "string" && command.trim() ? command : null;
+  const what = ["terminal-v2", workspaceId, inWorkspace ? "console" : channelId, shell ?? null, run, ...(project ? [project] : [])];
+  const remember = `Always allow in this ${inWorkspace ? "workspace" : "channel"}`;
+  if (run) {
+    const details = [commandText(command), project && `In ${commandText(shown)}`, shell && `With ${commandText(shell)}`,
+      "Always allow applies even if another member changes the files this command runs."];
+    return { what, question: { message: "Run this command on your computer?", detail: details.filter(Boolean).join("\n\n"), confirm: "Run", remember } };
+  }
+  const [message, detail] = inWorkspace ? ["Open a console in this workspace's folder?", shell || "Your default shell, in the workspace's folder."]
+    : project ? ["Open a terminal in this project's folder?", `${shell || "Your default shell"}, in ${shown}`]
+      : ["Open a terminal for this channel?", shell || "Your default shell, in the channel's run folder."];
+  return { what, question: { message, detail: commandText(detail), confirm: "Open", remember } };
+}
+
 async function readApproved(file) {
   try {
     const list = JSON.parse(await fs.readFile(file, "utf8"));

@@ -65,9 +65,15 @@ export interface ImageModel {
   picture?: string;
 }
 
-// A device, node or program that may use this AI Node; only the token's hash is kept. `only`: it may search the web and
-// nothing else, for a coding agent's settings and the like.
-export interface PairedDevice { name: string; hash: string; created: string; only?: "search" }
+// What a program's token is for, and nothing else: searching the web, or using the text models. It ends up in the
+// program's settings file, where a whole token would give away the AI Node.
+export const tokenUses = ["search", "models"] as const;
+export type TokenUse = (typeof tokenUses)[number];
+
+// A device, node or program that may use this AI Node; only the token's hash is kept. `only`: a program's.
+export interface PairedDevice { name: string; hash: string; created: string; only?: TokenUse }
+
+export const isProgram = (d: PairedDevice, name: string, only: TokenUse) => d.name === name && d.only === only;
 
 // Web search (sear.ts), once it was turned on. `safe`: how much adult content is left out; missing: moderate. `pages`: a
 // browser opens what it finds for devices that can't (pages.ts); `sharedPages`: for other members too.

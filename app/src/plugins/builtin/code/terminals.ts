@@ -1,6 +1,7 @@
-// Terminals of code channels (desktop): a shell, or a Run's command, in the channel's run folder. They live here,
-// not in the view, so a running program keeps going (and keeps its output) while the member is elsewhere. A terminal
-// can be popped out into a terminal window (TerminalWindow.tsx); its tab stays here, marked away, until it returns.
+// Terminals of code channels (desktop): a shell in the project the channel was imported from (project.ts) or in its
+// run folder, or a Run's command in the run folder. They live here, not in the view, so a running program keeps going
+// (and keeps its output) while the member is elsewhere. A terminal can be popped out into a terminal window
+// (TerminalWindow.tsx); its tab stays here, marked away, until it returns.
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Terminal } from "@xterm/xterm";
@@ -101,7 +102,7 @@ export interface Screen {
 interface Live extends Screen {
   opened: boolean;
   process: number | null;
-  options: { workspaceId: string; channelId: number; shell?: string; workspaceName?: string; coderId?: number };
+  options: { workspaceId: string; channelId: number; shell?: string; workspaceName?: string; project?: string; coderId?: number };
   program: string | null;
   windowTitle: string;
 }
@@ -493,7 +494,7 @@ async function returned(process: number, state: TerminalState) {
   let owner = byProcess.get(process);
   if (!owner) {
     const place = `${state.workspaceId}:${state.channelId}`;
-    const key = await addTerminal(place, { workspaceId: state.workspaceId, channelId: state.channelId }, state.title, state.command);
+    const key = await addTerminal(place, { workspaceId: state.workspaceId, channelId: state.channelId, project: state.project ?? undefined }, state.title, state.command);
     live.get(key)!.process = process;
     owner = { place, key };
     byProcess.set(process, owner);

@@ -53,6 +53,7 @@ import { addProject, libraryText, projectFilesChanged, reloadProject, setProject
 import { canonical, libRoot } from "./typescript/projects";
 import ProblemsPanel from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
+import { importedProject, projectOf, rememberProject } from "./project";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
 import { codeSetting, serverFor, serverLanguages } from "./settings";
 import TerminalPanel from "./TerminalPanel";
@@ -300,7 +301,9 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   const runImport = (picked: ReturnType<typeof fromPicked>, parent: number | null) => run(async () => {
     setNotice("");
-    const entries = await expandZips(entriesOf(picked));
+    const given = entriesOf(picked);
+    const project = tools ? await importedProject(given) : null;
+    const entries = await expandZips(given);
     if (!entries.length) return setNotice("Nothing to import.");
     setImporting(`Importing 0 of ${entries.length} files...`);
     try {
@@ -312,7 +315,9 @@ export default function CodeView(props: { context: ChannelContext }) {
       const ids = result.ids;
       if (ids.length) ctx.history.push({ label: `Import ${ids.length} items`, icon: "upload", undo: () => removeFiles(api, ids), redo: () => restoreFiles(api, ids) });
       expand(parent);
-      setNotice(result.failed ? `Imported ${ids.length} items; ${result.failed} skipped (name already used or failed).` : `Imported ${ids.length} items.`);
+      const moved = project && project !== projectOf(place) ? ` New terminals start in ${project}.` : "";
+      if (project) rememberProject(place, project);
+      setNotice((result.failed ? `Imported ${ids.length} items; ${result.failed} skipped (name already used or failed).` : `Imported ${ids.length} items.`) + moved);
     } finally { setImporting(null); }
   });
   const fileDrop = createFileDrop((data) => {
@@ -799,9 +804,10 @@ export default function CodeView(props: { context: ChannelContext }) {
     const command = fileCommand(languageOf(file.name, file.language), segmentsOf(file).join("/"), hasRoot);
     return command ? { file, command } : null;
   };
-  const startRun = (title: string, command: string | null) => run(async () => {
+  // Runs work on the channel's files as they are now, so only shells start in the project.
+  const startRun = (title: string, command: string | null, project?: string) => run(async () => {
     await syncFolder(true);
-    await openTerminal(place, { workspaceId: ctx.workspace.id, channelId: ctx.channel.id, shell: shell() }, title, command);
+    await openTerminal(place, { workspaceId: ctx.workspace.id, channelId: ctx.channel.id, shell: shell(), project }, title, command);
   });
   const runFile = () => {
     const found = fileRun();
@@ -820,7 +826,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     if (config) runConfig(config);
     else runFile();
   };
-  const newTerminal = () => void startRun("Terminal", null);
+  const newTerminal = () => void startRun("Terminal", null, projectOf(place));
   const toggleTerminal = () => ((terminals[place]?.length ?? 0) ? showPanel(place, !panelShown(place)) : newTerminal());
   const runsOpen = () => ctx.isSidePanelOpen("runs");
   const toggleRuns = () => ctx.toggleSidePanel("runs", "Run configurations", solidMount(() => (
@@ -844,6 +850,7 @@ export default function CodeView(props: { context: ChannelContext }) {
       ...runs.value.map((config) => ({ label: config.name, icon: "play", action: () => runConfig(config) })),
       ...(found || runs.value.length ? ["separator" as const] : []),
       { label: "New terminal", icon: "terminal", action: newTerminal },
+      ...(projectOf(place) ? [{ label: "New terminal in the run folder", icon: "terminal", action: () => void startRun("Terminal", null) }] : []),
       { label: "Run configurations", icon: "settings", action: () => !runsOpen() && toggleRuns() },
       { label: "Open the run folder", icon: "folder", action: () => void desktop!.code!.openFolder(ctx.workspace.id, ctx.channel.id).catch(fail) },
     ] as MenuEntry[]);

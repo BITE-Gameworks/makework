@@ -72,6 +72,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   `sharedBrowser.js`, `publicProxy.js` (lets web pages reach only the public web), `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
   servers, terminals, find in files), `nodeHost.js` (the nodes and the AI Node the app runs itself), `searchHost.js` (web
   search on this computer for search plugins), `folderWatch.js` (changes made to a run folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
+  `projectFolders.js` (projects in `~/MakeWork/Repositories` that code channels were imported from),
   `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).
 - `app/scripts/` build, lint, packaging and playtest scripts.

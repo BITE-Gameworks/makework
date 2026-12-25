@@ -3,7 +3,7 @@
 // `/pair` needs a paired device's token.
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { newPairCode, newToken, tokenHash, type PairedDevice } from "./config";
+import { isProgram, newPairCode, newToken, tokenHash, tokenUses, type PairedDevice, type TokenUse } from "./config";
 import { checkPageAsk } from "../core/pageStream";
 import { checkSearchQuery, type SearchQuery } from "../core/searchResults";
 import type { SafeSearch } from "../core/searxng";
@@ -40,6 +40,12 @@ const sitesOf = (url: URL): ImageSite[] => {
 };
 
 const lookupPaths = new Set(["/v1/search", "/v1/search/status", "/v1/read", "/mcp"]);
+
+// What a program's token opens; everything else refuses it.
+const programPaths: Record<TokenUse, { paths: Set<string>; refusal: string }> = {
+  search: { paths: lookupPaths, refusal: "This token only searches the web." },
+  models: { paths: new Set(["/v1/models", "/v1/chat/completions", "/v1/embeddings", "/props", "/health"]), refusal: "This token only uses the text models." },
+};
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -256,6 +262,18 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     return service.settings().devices.find((d) => sameText(d.hash, hash));
   };
 
+  // A token for a program. One it had before for the same use stops working.
+  const giveToken = async (asked: unknown, only: TokenUse): Promise<string> => {
+    const name = String(asked ?? "").trim().slice(0, 80);
+    if (!name) throw new HttpError(400, "Name the program the token is for.");
+    if (service.settings().devices.some((d) => d.name === name && !d.only)) throw new HttpError(409, `"${name}" is a paired device's name: pick another.`);
+    const token = newToken();
+    await service.change((c) => {
+      c.devices = [...c.devices.filter((d) => !isProgram(d, name, only)), { name, hash: tokenHash(token), created: new Date().toISOString(), only }];
+    });
+    return token;
+  };
+
   // When each token last looked something up, within the last minute.
   const lookups = new Map<string, number[]>();
   const countLookup = (device: PairedDevice) => {
@@ -342,7 +360,11 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     const device = deviceOf(request);
     if (!device) throw new HttpError(401, "Pair with this AI Node first.");
     const looksUp = lookupPaths.has(path);
-    if (device.only === "search" && !looksUp) throw new HttpError(403, "This token only searches the web.");
+    if (device.only) {
+      // A newer version may have given tokens for uses this one doesn't know: those open nothing.
+      const program = programPaths[device.only] as (typeof programPaths)[TokenUse] | undefined;
+      if (!program?.paths.has(path)) throw new HttpError(403, program?.refusal ?? "This AI Node is too old for this token.");
+    }
 
     if (service.away) throw new HttpError(503, awayMessage);
     if (looksUp) return lookUp(path, method, url, device, request, response);
@@ -364,11 +386,11 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       // Stopped models are listed too: a request starts them.
       const lists = await Promise.all(service.settings().models.map(({ id }) => {
         const run = service.ready(id);
-        if (!run) return [{ id, object: "model" }];
+        if (!run) return [{ id, object: "model", created: 0, owned_by: "makework" }];
         return fetch(`${run.url}/v1/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json(), () => null)
           .then((d: { data?: unknown[] } | null) => (d?.data ?? [{ id }]).slice(0, 1).map((m) => ({ ...m as object, id })));
       }));
-      const others = (await otherModels()).flatMap((o) => o.models.map((model) => ({ id: `${o.id}/${model}`, object: "model", owned_by: o.label })));
+      const others = (await otherModels()).flatMap((o) => o.models.map((model) => ({ id: `${o.id}/${model}`, object: "model", created: 0, owned_by: o.label })));
       return send(response, 200, { object: "list", data: [...lists.flat(), ...others] });
     }
     if (path === "/props" && method === "GET") {
@@ -407,7 +429,9 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
         throw new HttpError(503, e.message);
       }) : runs.length === 1 ? runs[0] : null;
       if (!run) throw new HttpError(404, model ? `There is no model ${model} on this AI Node.` : "Name a model.");
-      service.used(run.settings.id);
+      // Whoever asked may have left while the model started.
+      if (response.destroyed) return;
+      response.on("close", service.use.answering(run.settings.id));
       forward(run.host, run.port, path, "POST", body, response, stopWhenGone);
       return;
     }
@@ -637,17 +661,19 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       service.sear.update();
       return send(response, 200, {});
     }
-    // A token for a program that only searches. One with that name before loses its own.
-    if (path === "/api/search/tokens" && method === "POST") {
-      const name = String((await json(request)).name ?? "").trim().slice(0, 80);
-      if (!name) throw new HttpError(400, "Name the program the token is for.");
-      if (service.settings().devices.some((d) => d.name === name && d.only !== "search")) throw new HttpError(409, `"${name}" is a paired device's name: pick another.`);
-      const token = newToken();
+    // Tokens for programs, each for one use (config.ts tokenUses).
+    if (path === "/api/programs" && (method === "POST" || method === "DELETE")) {
+      const body = await json(request);
+      const only = tokenUses.find((use) => use === body.only);
+      if (!only) throw new HttpError(400, `A program's token is for one of: ${tokenUses.join(", ")}.`);
+      if (method === "POST") return send(response, 200, { token: await giveToken(body.name, only) });
       await service.change((c) => {
-        c.devices = [...c.devices.filter((d) => d.name !== name), { name, hash: tokenHash(token), created: new Date().toISOString(), only: "search" }];
+        c.devices = c.devices.filter((d) => !isProgram(d, String(body.name ?? ""), only));
       });
-      return send(response, 200, { token });
+      return send(response, 200, {});
     }
+    // The way to a token that searches which AI Nodes and apps up to 1.2 know too.
+    if (path === "/api/search/tokens" && method === "POST") return send(response, 200, { token: await giveToken((await json(request)).name, "search") });
     if (path === "/api/settings" && method === "POST") {
       const body = await json(request);
       await service.change((c) => {

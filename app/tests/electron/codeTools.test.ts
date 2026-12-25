@@ -1,7 +1,7 @@
 // Terminals of code channels in the main process (electron/codeTools.js), with a fake pty and fake windows: a
 // terminal popped out into a terminal window keeps running, its output follows it, and closing that window returns it
 // to the page it came from (2026-10-30).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -104,6 +104,43 @@ describe("terminals inside Flatpak", () => {
     expect(onHost).toHaveLength(0);
     expect(pty.spawned).toHaveLength(1);
     expect(await code.terminalsSandboxed()).toBe(true);
+  });
+});
+
+describe("where a terminal starts", () => {
+  const folder = () => {
+    const made = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mw-folder-")));
+    dirs.push(made);
+    return made;
+  };
+  const bytes = new Uint8Array([1]);
+
+  it("is the project's folder for a channel imported from one, and the run folder otherwise", async () => {
+    const { code, onHost } = tools({ shells: { login: "/bin/bash", shells: ["bash"] } });
+    const { folder: runFolder } = await code.sync("w1", 5, []);
+    const project = folder();
+    await code.startTerminal(page(), { ...options, folder: project, project: "game" });
+    await code.startTerminal(page(), options);
+    expect(onHost.map((t) => t.cwd)).toEqual([project, runFolder]);
+  });
+
+  it("keeps the project when the terminal moves and when it runs again", async () => {
+    const { code } = tools();
+    const id = await code.startTerminal(page(), { ...options, folder: folder(), project: "game" });
+    expect(code.adoptTerminal(page(), id).project).toBe("game");
+    await code.restartTerminal(id, async (again) => { expect(again.project).toBe("game"); });
+    expect(code.adoptTerminal(page(), await code.startTerminal(page(), options)).project).toBeNull();
+  });
+
+  it("gets pasted pictures as files in a workspace's console, never in a project", async () => {
+    const { code } = tools();
+    const [workspace, project] = [folder(), folder()];
+    const inConsole = await code.startTerminal(page(), { ...options, folder: workspace });
+    const inProject = await code.startTerminal(page(), { ...options, folder: project, project: "game" });
+    const saved = await code.saveTempFile(inConsole, "pasted-1.png", bytes);
+    expect(existsSync(path.join(workspace, saved!))).toBe(true);
+    expect(await code.saveTempFile(inProject, "pasted-1.png", bytes)).toBeNull();
+    expect(existsSync(path.join(project, ".makework"))).toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commandText, createCommandApproval } from "../../electron/commandApproval.js";
+import { commandText, createCommandApproval, terminalApproval } from "../../electron/commandApproval.js";
 
 describe("command approval", () => {
   let dir: string;
@@ -57,5 +57,36 @@ describe("command approval", () => {
     const approval = createCommandApproval({ file: file(), ask: async () => true });
     await Promise.all(["a", "b", "c"].map((command) => approval.require(["terminal", command], question)));
     expect(JSON.parse(await readFile(file(), "utf8"))).toHaveLength(3);
+  });
+});
+
+describe("starting a terminal", () => {
+  const channel = { workspaceId: "w1", channelId: 5 };
+  const project = { ...channel, project: "game" };
+  const shown = "~/MakeWork/Repositories/game";
+
+  it("keeps what was approved before projects had terminals", () => {
+    expect(terminalApproval(channel).what).toEqual(["terminal-v2", "w1", 5, null, null]);
+    expect(terminalApproval({ ...channel, command: "make", shell: "fish" }).what).toEqual(["terminal-v2", "w1", 5, "fish", "make"]);
+    expect(terminalApproval({ ...channel, channelId: 0 }, { inWorkspace: true }).what).toEqual(["terminal-v2", "w1", "console", null, null]);
+  });
+
+  it("asks for each project on its own and names its folder", () => {
+    const asked = [channel, project, { ...project, project: "site" }].map((options) => JSON.stringify(terminalApproval(options, { shown }).what));
+    expect(new Set(asked).size).toBe(3);
+    expect(terminalApproval(project, { shown }).question).toMatchObject({
+      message: "Open a terminal in this project's folder?", detail: `Your default shell, in ${shown}`, confirm: "Open", remember: "Always allow in this channel",
+    });
+    expect(terminalApproval({ ...project, command: "claude", shell: "fish" }, { shown }).question.detail)
+      .toBe(`claude\n\nIn ${shown}\n\nWith fish\n\nAlways allow applies even if another member changes the files this command runs.`);
+  });
+
+  it("says the same as before for other terminals", () => {
+    expect(terminalApproval(channel).question).toMatchObject({ message: "Open a terminal for this channel?", detail: "Your default shell, in the channel's run folder." });
+    expect(terminalApproval(channel, { inWorkspace: true }).question).toMatchObject({
+      message: "Open a console in this workspace's folder?", detail: "Your default shell, in the workspace's folder.", remember: "Always allow in this workspace",
+    });
+    expect(terminalApproval({ ...channel, command: "make" }).question.detail)
+      .toBe("make\n\nAlways allow applies even if another member changes the files this command runs.");
   });
 });

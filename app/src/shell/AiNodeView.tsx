@@ -2,13 +2,14 @@
 // (as programs or in Docker) and on which cards, llama.cpp, its models, and models to get from Hugging Face, with how
 // each would run there; stable-diffusion.cpp and image models from Civitai; audio.cpp and its audio models.
 import SearchField from "../ui/SearchField";
-import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Show, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
 import CardMemory from "./CardMemory";
-import { aiNodeApi, fitLabels, sameServer, type AiNodeAudioModel, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode, type AiNodeStatus, type Fit,
-  type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
+import { aiNodeApi, fitLabels, sameServer, type AiNodeAudioModel, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeProgram, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode,
+  type AiNodeStatus, type AiNodeTokenUse, type Fit,  type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
+import { agentContext, openCodeSettings } from "../core/ai/programSettings";
 import { audioKinds } from "../core/audioSpec";
 import type { SafeSearch } from "../core/searxng";
 import { copyText } from "../core/clipboard";
@@ -580,7 +581,7 @@ const searchState = (search: AiNodeSearch) =>
     : search.state === "getting" ? "Getting SearXNG's image" : search.state === "starting" ? "Starting" : "Not running";
 
 // Private web search for agents, off until it is turned on. `here`: this app runs on the AI Node's computer.
-function WebSearch(props: { search: AiNodeSearch; pages: AiNodePages | undefined; url: string; here: boolean; act: (work: () => Promise<unknown>) => Promise<void>; api: Api }) {
+function WebSearch(props: { search: AiNodeSearch; pages: AiNodePages | undefined; programs: AiNodeProgram[] | undefined; url: string; here: boolean; act: (work: () => Promise<unknown>) => Promise<void>; api: Api }) {
   const [connecting, setConnecting] = createSignal(false);
   const asksElsewhere = () => !props.here && !!props.search.asks;
   const setOn = async (on: boolean) => {
@@ -612,7 +613,7 @@ function WebSearch(props: { search: AiNodeSearch; pages: AiNodePages | undefined
               title="Get the newest SearXNG: search sites change often" onClick={() => void props.act(props.api.updateSearch)}>Update</button>
           </div>
           <Disclosure open={connecting()} onToggle={() => setConnecting(!connecting())}>Use it from other programs</Disclosure>
-          <Collapse open={connecting()}><ConnectProgram url={props.url} api={props.api} act={props.act} /></Collapse>
+          <Collapse open={connecting()}><SearchPrograms url={props.url} programs={props.programs} api={props.api} act={props.act} /></Collapse>
           <Show when={props.pages}>{(pages) => <WebPages pages={pages()} api={props.api} act={props.act} />}</Show>
         </div>
       </Collapse>
@@ -654,32 +655,94 @@ function WebPages(props: { pages: AiNodePages; act: (work: () => Promise<unknown
   );
 }
 
-// A token for a coding agent or any program that takes MCP servers, with what to paste there.
-function ConnectProgram(props: { url: string; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
-  const [name, setName] = createSignal("Claude Code");
+// Tokens for other programs, each for one use: gives one, shows with `children` what to paste there, and lists the
+// programs that have one.
+function ProgramTokens(props: {
+  only: AiNodeTokenUse; example: string; hint: string; programs: AiNodeProgram[] | undefined; api: Api; act: (work: () => Promise<unknown>) => Promise<void>;
+  children: (token: () => string) => JSX.Element;
+}) {
+  const [name, setName] = createSignal(props.example);
   const [token, setToken] = createSignal("");
-  const address = () => `${trimEnd(props.url, "/")}/mcp`;
-  const command = () => `claude mcp add --transport http web-search ${address()} --header "Authorization: Bearer ${token()}"`;
-  const settings = () => JSON.stringify({ mcpServers: { "web-search": { type: "http", url: address(), headers: { Authorization: `Bearer ${token()}` } } } }, null, 2);
+  const [removing, setRemoving] = createSignal<string | null>(null);
+  const given = () => (props.programs ?? []).filter((p) => p.only === props.only);
+  const forget = (program: string) => {
+    setRemoving(null);
+    if (program === name().trim()) setToken("");
+    void props.act(() => props.api.forgetProgram(program, props.only));
+  };
   return (
     <div class="ai-node-search-on">
-      <p class="hint">Claude Code, Codex and others get web_search and web_read as tools over MCP. The token only searches; a new one for the same name replaces it.</p>
+      <p class="hint">{props.hint}</p>
       <div class="ai-node-field">
         <input class="mw-input mw-box" value={name()} aria-label="The program's name" onInput={(e) => { setName(e.currentTarget.value); setToken(""); }} />
         <button class="mw-button mw-box" disabled={!name().trim()}
-          onClick={() => void props.act(async () => void setToken((await props.api.searchToken(name())).token))}>Get a token</button>
+          onClick={() => void props.act(async () => void setToken((await props.api.programToken(name(), props.only)).token))}>Get a token</button>
       </div>
-      <Collapse open={!!token()}>
+      <Collapse open={!!token()}><div class="ai-node-search-on">{props.children(token)}</div></Collapse>
+      <Collapse open={!!given().length}>
         <div class="ai-node-search-on">
-          <p class="ai-node-path">{address()}</p>
-          <div class="ai-node-row">
-            <button class="mw-button mw-box" onClick={() => void copyText(command(), "Command copied")}>Copy for Claude Code</button>
-            <button class="mw-button mw-box" onClick={() => void copyText(settings(), "Settings copied")}>Copy as JSON</button>
-            <button class="mw-button mw-box" onClick={() => void copyText(token(), "Token copied")}>Copy token</button>
-          </div>
+          <span class="hint">Programs with a token</span>
+          <For each={given()}>{(program) => (
+            <div>
+              <div class="ai-node-row">
+                <span>{program.name}</span>
+                <span class="hint">since {new Date(program.created).toLocaleDateString()}</span>
+                <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(program.name)}>Remove</button>
+              </div>
+              <ConfirmPrompt open={removing() === program.name} confirmLabel="Remove" onCancel={() => setRemoving(null)}
+                question={`Remove ${program.name}'s token? It can't use this AI Node with it anymore.`} onConfirm={() => forget(program.name)} />
+            </div>
+          )}</For>
         </div>
       </Collapse>
     </div>
+  );
+}
+
+// Web search as tools, for a coding agent or any program that takes MCP servers.
+function SearchPrograms(props: { url: string; programs: AiNodeProgram[] | undefined; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
+  const address = () => `${trimEnd(props.url, "/")}/mcp`;
+  const command = (token: string) => `claude mcp add --transport http web-search ${address()} --header "Authorization: Bearer ${token}"`;
+  const settings = (token: string) => JSON.stringify({ mcpServers: { "web-search": { type: "http", url: address(), headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
+  return (
+    <ProgramTokens only="search" example="Claude Code" programs={props.programs} api={props.api} act={props.act}
+      hint="Claude Code, Codex and others get web_search and web_read as tools over MCP. The token only searches; a new one for the same name replaces it.">
+      {(token) => (
+        <>
+          <p class="ai-node-path">{address()}</p>
+          <div class="ai-node-row">
+            <button class="mw-button mw-box" onClick={() => void copyText(command(token()), "Command copied")}>Copy for Claude Code</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(settings(token()), "Settings copied")}>Copy as JSON</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(token(), "Token copied")}>Copy token</button>
+          </div>
+        </>
+      )}
+    </ProgramTokens>
+  );
+}
+
+// The text models, for any program that takes an OpenAI-compatible server.
+function ModelPrograms(props: { status: AiNodeStatus; url: string; api: Api; act: (work: () => Promise<unknown>) => Promise<void> }) {
+  const address = () => `${trimEnd(props.url, "/")}/v1`;
+  const usable = () => props.status.models.filter((m) => !m.imageModel);
+  const names = () => [...usable().map((m) => m.id), ...(props.status.others ?? []).flatMap((o) => o.models.map((model) => `${o.id}/${model}`))];
+  const openCode = (token: string) => openCodeSettings({ name: props.status.name, url: address(), token }, usable().filter((m) => !m.embeddings));
+  return (
+    <ProgramTokens only="models" example="OpenCode" programs={props.status.programs} api={props.api} act={props.act}
+      hint="Any program that takes an OpenAI-compatible server: give it the address, the token as its API key, and a model's name. The token only uses text models; a new one for the same name replaces it.">
+      {(token) => (
+        <>
+          <p class="ai-node-path">{address()}</p>
+          <div class="ai-node-row">
+            <button class="mw-button mw-box" onClick={() => void copyText(address(), "Address copied")}>Copy address</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(token(), "Token copied")}>Copy token</button>
+            <button class="mw-button mw-box" onClick={() => void copyText(openCode(token()), "Settings copied")}>Copy for OpenCode</button>
+          </div>
+          <p class="hint">OpenCode's settings go in opencode.json, in ~/.config/opencode or a project's folder. If it has providers already, add only the "makework" one to them.</p>
+          <OfferedModels models={names()} />
+        </>
+      )}
+    </ProgramTokens>
   );
 }
 
@@ -732,6 +795,7 @@ export default function AiNodeView(props: { source: AiSource }) {
   const [removingLlama, setRemovingLlama] = createSignal(false);
   const [removingSd, setRemovingSd] = createSignal(false);
   const [removingAudio, setRemovingAudio] = createSignal(false);
+  const [connecting, setConnecting] = createSignal(false);
   const audioHere = () => (state.status?.audio?.models ?? []).filter((m) => m.installed);
   const docker = () => state.status?.runtime?.kind === "docker";
   // Row split is offered where the build has it and there are cards to share.
@@ -772,6 +836,9 @@ export default function AiNodeView(props: { source: AiSource }) {
         </Show>
         <button class="mw-button mw-box ai-node-row-end" onClick={() => setRemoving(model.id)}>Remove</button>
       </div></Show>
+      <Show when={!model.imageModel && !model.embeddings && model.context < agentContext}>
+        <p class="hint">Coding agents need a context of at least {agentContext}.</p>
+      </Show>
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
         onConfirm={() => { setRemoving(null); void act(() => api.remove(model.id)); }} />
@@ -814,7 +881,7 @@ export default function AiNodeView(props: { source: AiSource }) {
               <ThisComputer status={s()} act={act} api={api}
                 onHardware={() => act(async () => setState("status", "hardware", reconcile(await api.refreshHardware())))} />
               <Show when={s().runtime}>{(runtime) => <RunsModels status={s()} runtime={runtime()} act={act} api={api} />}</Show>
-              <Show when={s().search}>{(search) => <WebSearch search={search()} pages={s().pages} url={props.source.url} here={onThisComputer() ?? false} act={act} api={api} />}</Show>
+              <Show when={s().search}>{(search) => <WebSearch search={search()} pages={s().pages} programs={s().programs} url={props.source.url} here={onThisComputer() ?? false} act={act} api={api} />}</Show>
               <section class="ai-node-card mw-box">
                 <h3>llama.cpp</h3>
                 <p>
@@ -918,6 +985,11 @@ export default function AiNodeView(props: { source: AiSource }) {
                   </Show>
                 )}
               </For>
+              {/* Older AI Nodes have no such tokens. */}
+              <Show when={s().programs && s().models.some((m) => !m.imageModel)}>
+                <Disclosure open={connecting()} onToggle={() => setConnecting(!connecting())}>Use them from other programs</Disclosure>
+                <Collapse open={connecting()}><ModelPrograms status={s()} url={props.source.url} api={api} act={act} /></Collapse>
+              </Show>
               <For each={imageCategories}>
                 {(category) => (
                   <Show when={(s().images ?? []).filter(category.has).length}>
