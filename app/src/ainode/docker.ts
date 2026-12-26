@@ -21,6 +21,9 @@ export class DockerError extends Error {
   }
 }
 
+// The system's Podman, for root only. Everyone else runs a Podman of their own (engine.ts).
+const rootPodman = "/run/podman/podman.sock";
+
 // Where engines usually answer: Docker's sockets, then Podman's; on Windows, named pipes. The Desktop apps of both also
 // answer at Docker's usual place, but on macOS only once their owner lets them.
 function usualSockets(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
@@ -41,7 +44,7 @@ function usualSockets(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string
         ...inFolder(env.XDG_RUNTIME_DIR, "docker.sock"),
         ...inFolder(env.HOME, ".docker/desktop/docker.sock"),
         ...inFolder(env.XDG_RUNTIME_DIR, "podman/podman.sock"),
-        "/run/podman/podman.sock",
+        rootPodman,
       ];
   }
 }
@@ -116,6 +119,14 @@ export async function askEngine(socket: string): Promise<DockerEngine> {
   return { socket, api: `/v1.${Math.max(wantedApi, oldest)}`, engine: podman ? "podman" : "docker", version: podman?.Version ?? version?.Version ?? "" };
 }
 
+// Why the engine on `socket` can't be used, or null when that says nothing is wrong: nobody listens there, or it is root's.
+export function socketProblem(socket: string, { code, message }: Pick<NodeJS.ErrnoException, "code" | "message">, platform: NodeJS.Platform): string | null {
+  if (code === "ENOENT" || code === "ECONNREFUSED") return null;
+  if (code !== "EACCES" && code !== "EPERM") return `Docker at ${socket} didn't answer: ${message}`;
+  if (socket === rootPodman) return null;
+  return `Docker runs here (${socket}), but this user may not use it: add it to the ${platform === "win32" ? "docker-users" : "docker"} group, then sign in again.`;
+}
+
 // The engine on the first socket that answers. Null when none does, with why when one is there and can't be used.
 export async function runningEngine(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<{ engine: DockerEngine | null; problem: string | null }> {
   let problem: string | null = null;
@@ -125,11 +136,7 @@ export async function runningEngine(env: NodeJS.ProcessEnv = process.env, platfo
     try {
       return { engine: await askEngine(socket), problem: null };
     } catch (e) {
-      const { code, message } = e as NodeJS.ErrnoException;
-      // Nobody listens there: the engine isn't running.
-      if (code === "ENOENT" || code === "ECONNREFUSED") continue;
-      problem ??= code === "EACCES" || code === "EPERM" ? `Docker runs here (${socket}), but this user may not use it: add it to the ${platform === "win32" ? "docker-users" : "docker"} group, then sign in again.`
-        : `Docker at ${socket} didn't answer: ${message}`;
+      problem ??= socketProblem(socket, e as NodeJS.ErrnoException, platform);
     }
   }
   return { engine: null, problem };

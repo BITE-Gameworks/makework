@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { demux, Docker, findDocker, runningEngine, socketCandidates, type ContainerPlan } from "../../src/ainode/docker";
+import { demux, Docker, findDocker, runningEngine, socketCandidates, socketProblem, type ContainerPlan } from "../../src/ainode/docker";
 
 // A frame of a container's output as Docker sends it.
 const frame = (text: string, stream = 1) => {
@@ -141,6 +141,14 @@ describe("Docker", () => {
   afterEach(async () => {
     await engine.close();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("says why an engine can't be used, but not for one that is off or the system's Podman", () => {
+    const denied = { code: "EACCES", message: "connect EACCES" };
+    expect(socketProblem("/var/run/docker.sock", denied, "linux")).toContain("add it to the docker group");
+    expect(socketProblem("/run/podman/podman.sock", denied, "linux")).toBeNull();
+    expect(socketProblem("/var/run/docker.sock", { code: "ECONNREFUSED", message: "" }, "linux")).toBeNull();
+    expect(socketProblem("/var/run/docker.sock", { code: "ECONNRESET", message: "reset" }, "linux")).toContain("didn't answer: reset");
   });
 
   it("finds the engine on the user's socket first, and tells Podman from Docker", async () => {
