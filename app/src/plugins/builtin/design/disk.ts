@@ -1,11 +1,11 @@
 // A design channel on disk: its images in the channel's folder, exports saved as files in exports/, and in .design/
 // the document (document.json: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of document.json change the
-// layers it lists (place, size, name, style, nesting), edits of a vector's .svg change its markup, and images added
-// to the folder become image layers.
-import { mimeOfName, withExtension } from "../../../core/fileNames";
+// layers it lists (place, size, name, style, nesting), edits of a vector's .svg change its markup, images added to
+// the folder become image layers, and replacing or renaming an image does so in its layer.
+import { mimeOfName, suffixedName, withExtension } from "../../../core/fileNames";
 import { decodeEmoji } from "../../../markdown/emoji";
 import type { JsonRow } from "../../../system/data";
-import { stableJson } from "../../diskKit";
+import { outputHash, stableJson } from "../../diskKit";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
 import { addNodes, removeNodes, updateNodes } from "./data";
 import { exportsFolder, savedFiles } from "./savedExports";
@@ -32,7 +32,7 @@ function layout({ rows, kept, fileExtension, name }: DiskContext) {
 }
 
 export const designDisk: DiskLayout = {
-  about: "The design's images, exports saved as files in `exports/`, and in `.design/` the document (`document.json`: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of `document.json` change the layers it lists, edits of a vector's `.svg` change its markup, and images added to the folder become image layers.",
+  about: "The design's images, exports saved as files in `exports/`, and in `.design/` the document (`document.json`: the page, colors, palettes and the layer tree) with the markup of vector layers. Edits of `document.json` change the layers it lists, edits of a vector's `.svg` change its markup, images added to the folder become image layers, and replacing or renaming an image does so in its layer.",
   entries(context) {
     const { rows, kept } = context;
     const { data, document, nodes, images, vectors } = layout(context);
@@ -90,7 +90,7 @@ export const designDisk: DiskLayout = {
     const folder = context.name([], exportsFolder, exportsFolder);
     for (const node of nodes)
       for (const { key, file } of savedFiles(node)) {
-        const hash = kept(file.url);
+        const hash = outputHash(file.url);
         if (hash) result.push({ path: [folder, context.name([folder], key, file.name)], hash });
       }
     return result;
@@ -128,18 +128,28 @@ export const designDisk: DiskLayout = {
           if (change.text !== node.props.svg) await updateNodes(api, new Map([[node.id, { props: { ...node.props, svg: change.text } }]]));
           await context.adopt(change, undefined, true);
         } else if (change.path.length === 1 && change.hash && mimeOfName(change.path[0]).startsWith("image/")) {
-          if (byImage.has(change.path[0].toLowerCase()) || change.kind === "moved") {
-            context.problem(change, "Replacing or renaming an image of a design on disk isn't supported yet; add it as a new file.");
+          const [file] = change.path;
+          const node = byImage.get(key(change.kind === "moved" ? change.from! : change.path));
+          if (node && change.kind === "moved") {
+            await updateNodes(api, new Map([[node.id, { name: renamed(node, change.from![0], file) }]]));
+            await context.adopt(change);
             continue;
           }
-          const mime = mimeOfName(change.path[0]);
-          const info = await context.imageInfo(change.hash, mime);
+          const info = await context.imageInfo(change.hash, mimeOfName(file));
+          const url = `mwc:${change.hash}`;
+          if (node && (!change.base || node.url === `mwc:${change.base}`)) {
+            await updateNodes(api, new Map([[node.id, { url, thumb: info.thumb }]]));
+            await context.adopt(change);
+            continue;
+          }
+          // Replaced in the app too: the version from disk becomes a layer of its own.
+          const name = node ? suffixedName(file, "conflict") : file;
           const right = Math.max(0, ...nodes.filter((n) => n.parentId === null).map((n) => n.x + n.width)) + 100;
-          await addNodes(api, context.channel.id, [{
-            kind: "image", name: change.path[0], x: right, y: 0, width: info.width ?? 512, height: info.height ?? 512,
-            url: `mwc:${change.hash}`, thumb: info.thumb, props: defaultProps("image"),
+          const [id] = await addNodes(api, context.channel.id, [{
+            kind: "image", name, x: right, y: 0, width: info.width ?? 512, height: info.height ?? 512,
+            url, thumb: info.thumb, props: defaultProps("image"),
           }]);
-          await context.adopt(change);
+          await context.adopt(change, node && [context.name([], `node:${id}`, name)]);
         }
       } catch (e) {
         context.problem(change, (e as Error).message);
@@ -158,6 +168,13 @@ export const designDisk: DiskLayout = {
     };
   },
 };
+
+// A layer's name after its file was renamed. A layer named without an extension stays so.
+function renamed(node: DesignNode, from: string, to: string): string {
+  const extension = /\.[^.]+$/.exec(from)?.[0].toLowerCase() ?? "";
+  const added = !!extension && !node.name.toLowerCase().endsWith(extension);
+  return added && to.toLowerCase().endsWith(extension) ? to.slice(0, -extension.length) : to;
+}
 
 // What a layer of document.json changes on its node: box, name, nesting and style (props it leaves out are the
 // defaults, as written).

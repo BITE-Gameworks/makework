@@ -25,8 +25,11 @@ const assets = [
 ];
 
 describe("stable-diffusion.cpp builds", () => {
-  it("takes CUDA on Windows only, Vulkan for other graphics cards, else the CPU build", () => {
-    expect(sdBackend(machine())).toBe("vulkan");
+  it("takes CUDA for NVIDIA cards, Vulkan for other graphics cards, else the CPU build", () => {
+    expect(sdBackend(machine())).toBe("cuda12");
+    expect(sdBackend(machine({ cuda: "12.4" }))).toBe("vulkan");
+    expect(sdBackend(machine({ arch: "arm64" }))).toBe("vulkan");
+    expect(sdBackend(machine({ gpus: [...machine().gpus, { vendor: "amd", name: "RX", memory: 16 * gib, free: 15 * gib }] }))).toBe("vulkan");
     expect(sdBackend(machine({ platform: "win32" }))).toBe("cuda12");
     expect(sdBackend(machine({ platform: "win32", cuda: null }))).toBe("vulkan");
     expect(sdBackend(machine({ gpus: [] }))).toBe("cpu");

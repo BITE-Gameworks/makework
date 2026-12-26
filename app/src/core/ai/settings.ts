@@ -48,6 +48,7 @@ interface DeviceAi {
   workspaces: Record<string, AiChoice>;
   // The desktop app runs an AI Node itself (Settings > AI > Run AI on this computer).
   hostNode?: boolean;
+  hostNodeLan?: boolean;
   // The AI Nodes (source ids) this device shares with each workspace.
   shared?: Record<string, string[]>;
 }
@@ -72,6 +73,13 @@ export function setAiKindOn(kind: AiKind, on: boolean): void {
 export const hostsAiNode = () => !!device.hostNode;
 export function setHostsAiNode(on: boolean): void {
   setDevice("hostNode", on);
+  save();
+}
+
+// Undefined until chosen in the app.
+export const aiNodeLan = () => device.hostNodeLan;
+export function setAiNodeLan(on: boolean): void {
+  setDevice("hostNodeLan", on);
   save();
 }
 

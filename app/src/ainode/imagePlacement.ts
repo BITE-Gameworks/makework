@@ -14,7 +14,8 @@ const encoderWork = 1 * gib;
 // A card by the name stable-diffusion.cpp gives it ("Vulkan0").
 export interface ImageCard { name: string; free: number; gpu: Gpu }
 // The bytes a model's parts take: its text encoders, the model with its VAE, and working memory beside those.
-export interface ImageNeed { text: number; picture: number; work: number }
+// `fp8`: the model's own file, when its weights are FP8.
+export interface ImageNeed { text: number; picture: number; work: number; fp8?: number }
 
 // The cards in sd-server's `--list-devices` output ("Vulkan0<TAB>NVIDIA GeForce RTX 3090"), with what each has free by
 // the system, as the list doesn't say.
@@ -41,6 +42,14 @@ export function placeImage(cards: ImageCard[], need: ImageNeed | null): string |
   const sharing = on.filter((c) => c.free > splitReserve);
   if (sharing.length < 2 || need.picture > splitMemory(sharing.map((c) => c.free))) return one;
   return `diffusion=${sharing.map((c) => c.name).join("&")},vae=${main.name},te=${main.name}`;
+}
+
+// The need of an FP8 model run as 16-bit, twice its size, or null when it isn't FP8 or doesn't fit on one card so.
+export function widenedNeed(cards: ImageCard[], need: ImageNeed | null): ImageNeed | null {
+  if (!need?.fp8) return null;
+  const free = Math.max(0, ...cards.filter((c) => !c.gpu.off).map((c) => c.free));
+  const wide = { text: need.text, picture: need.picture + need.fp8, work: need.work };
+  return wide.text + wide.picture + wide.work <= free ? wide : null;
 }
 
 // What a model placed so should take on each card, by the card's id, and which part of it is there when it's not all.

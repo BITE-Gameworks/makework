@@ -78,7 +78,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
   };
   const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-  // A session's stream of server messages, so agents refetch tools when a Coder starts, stops or changes permissions.
+  // A session's stream of server messages, so agents refetch tools when the workspace or its Coders change.
   function openStream(session, response) {
     session.stream?.end();
     response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
@@ -279,6 +279,14 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         await start();
         served.set(workspaceId, { target, coders, instructions: String(instructions ?? "") });
         await writeConfig(folder, workspaceId, await tokenFor(workspaceId));
+        toolsChanged(workspaceId);
+      });
+    },
+    refresh(target, workspaceId, instructions) {
+      return enqueue(() => {
+        const entry = served.get(workspaceId);
+        if (!entry || entry.target !== target) return;
+        entry.instructions = String(instructions ?? "");
         toolsChanged(workspaceId);
       });
     },

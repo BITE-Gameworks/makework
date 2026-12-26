@@ -86,7 +86,7 @@ function screened(data: unknown, visible: ChannelScreen): unknown {
 // The typed client for one workspace connection.
 export class ApiClient {
   private nextRequestId = 1;
-  private describeCache: Promise<PluginInfo[]> | undefined;
+  private describeCache?: { answer: Promise<PluginInfo[]>; stop: () => void };
 
   constructor(private readonly transport: Transport, private readonly actingAs?: number,
     private readonly forMember?: { id: number; visible: ChannelScreen }) {}
@@ -110,14 +110,20 @@ export class ApiClient {
     return screen ? screened(response.data, screen) as T : response.data;
   }
 
-  // Cached after the first call; plugins can add functions at runtime, so pass refresh to reload.
+  // Channel and workspace plugin changes both come from the channels plugin.
   describe(refresh = false): Promise<PluginInfo[]> {
     if (refresh || !this.describeCache) {
-      this.describeCache = this.request<{ plugins: PluginInfo[] }>({ action: "describe" })
-        .then((data) => data.plugins);
-      this.describeCache.catch(() => (this.describeCache = undefined));
+      this.describeCache?.stop();
+      const answer = this.request<{ plugins: PluginInfo[] }>({ action: "describe" }).then((data) => data.plugins);
+      const clear = () => {
+        if (this.describeCache?.answer !== answer) return;
+        this.describeCache.stop();
+        this.describeCache = undefined;
+      };
+      this.describeCache = { answer, stop: this.plugin("channels").onEvent(clear) };
+      answer.catch(clear);
     }
-    return this.describeCache;
+    return this.describeCache.answer;
   }
 
   // `active` tells the client whether the view it serves is currently shown: a hidden kept view's live stores

@@ -447,6 +447,10 @@ async function addTerminal(place: string, options: Live["options"], wantedTitle:
   listen();
   const key = nextKey++;
   const screen = await createScreen(() => live.get(key)?.process ?? null);
+  if (extra.parent !== undefined && !live.has(extra.parent)) {
+    disposeScreen(screen.term);
+    throw new Error("The parent terminal has ended.");
+  }
   live.set(key, { ...screen, opened: false, process: null, options, program: null, windowTitle: "" });
   screen.term.onTitleChange((title) => {
     const entry = live.get(key);
@@ -476,6 +480,10 @@ export async function openTerminal(place: string, options: Live["options"], titl
   } catch (e) {
     closeTerminal(place, key);
     throw e;
+  }
+  if (!live.has(key)) {
+    desktop!.code!.closeTerminal(process);
+    throw new Error("The terminal was closed before it started.");
   }
   update(place, key, { starting: false });
   if (command) entry.term.write(commandLine(command));

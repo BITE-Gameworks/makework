@@ -17,7 +17,7 @@ import { llmModels } from "../core/llm";
 import { imageModels, type ImageModelInfo } from "../core/imageGen";
 import { claudeModels } from "../core/ai/anthropic";
 import { connectLocalAiNode, findAiNodes, hostedAiNodeStatus, localAiNode, pairAiNode } from "../core/ai/aiNode";
-import { hostsAiNode, setHostsAiNode } from "../core/ai/settings";
+import { aiNodeLan, hostsAiNode, setAiNodeLan, setHostsAiNode } from "../core/ai/settings";
 import ModelsAndHardware from "./ModelsAndHardware";
 import NodeFolder, { driveAway } from "./NodeFolder";
 import { downloadLocalSegment, localSegment, localSegmentPlan, removeLocalSegment } from "../core/ai/segment";
@@ -26,6 +26,7 @@ import { onGraphicsCard } from "../core/speech";
 import { cutoutPlan, downloadCutout, localCutout, removeCutout } from "../core/ai/cutout";
 import { ProgressBar } from "../ui/UploadList";
 import { Switch } from "../ui/Switch";
+import { Checkbox } from "../ui/Checkbox";
 import { desktop, type AiGraphicsChoice } from "../core/desktop";
 import { showToast } from "../core/notices";
 import { can } from "../core/roles";
@@ -179,6 +180,9 @@ function HostAiNode() {
       <Show when={note()}><p class="hint">{note()}</p></Show>
       <Show when={hostsAiNode() && status()?.error}><p class="warning">{status()!.error}</p></Show>
       <Show when={hostsAiNode() && status()?.unreachable}><p class="warning">{driveAway}</p></Show>
+      <Checkbox class="settings-check" label="Share this AI Node on the local network" checked={aiNodeLan() ?? status()?.info?.lan === true} onChange={setAiNodeLan}
+        disabled={hostsAiNode() && status()?.external} />
+      <p class="hint">Paired devices can reach this AI Node. Your firewall may need to allow its port (default 41434). Changing this restarts the app's AI Node.</p>
       <NodeFolder kind="ai" disabled={status()?.external} />
       <AiGraphics />
     </div>
@@ -288,7 +292,7 @@ function AddAiNode(props: { onAdded: () => void }) {
       </Collapse>
       <Show when={found()}>
         {(list) => (
-          <For each={list().filter((n) => !added(n.url))} fallback={<p class="hint">No AI Node answered. It is found only when started with --lan.</p>}>
+          <For each={list().filter((n) => !added(n.url))} fallback={<p class="hint">No AI Node answered. Enable network sharing on the other computer or start its AI Node with --lan.</p>}>
             {(node) => (
               <div class="ai-source-actions">
                 <span class="ai-source-title">

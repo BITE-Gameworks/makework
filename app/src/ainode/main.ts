@@ -74,8 +74,9 @@ async function start(dir: string, flags: Flags): Promise<void> {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--port takes a port number.");
     stored.port = port;
   }
-  if (flags.lan === true) stored.lan = true;
-  if (flags["no-lan"] === true) stored.lan = false;
+  // The desktop app keeps its own choice and leaves the standalone command's setting alone.
+  const lan = flags["no-lan"] !== true && (flags.lan === true || stored.lan);
+  if (!process.send) stored.lan = lan;
   if (typeof flags.name === "string" && flags.name.trim()) stored.name = flags.name.trim().slice(0, 80);
   if (flags.runtime === "docker") stored.runtime = "docker";
   else if (flags.runtime === "local") delete stored.runtime;
@@ -99,9 +100,10 @@ async function start(dir: string, flags: Flags): Promise<void> {
     console.error(`Could not listen on port ${config.port}: ${e.message}`);
     process.exit(1);
   });
-  server.listen(config.port, config.lan ? "0.0.0.0" : "127.0.0.1", () => {
-    console.info(`MakeWork AI Node "${config.name}" on port ${config.port}${config.lan ? ", reached from the network" : ", this computer only (--lan to share it)"}.`);
+  server.listen(config.port, lan ? "0.0.0.0" : "127.0.0.1", () => {
+    console.info(`MakeWork AI Node "${config.name}" on port ${config.port}${lan ? ", reached from the network" : ", this computer only (--lan to share it)"}.`);
     console.info(`Pairing code: ${config.pairCode}`);
+    process.send?.({ lan });
   });
   // On a drive that goes away, it keeps answering (with that) and goes on when the drive is back.
   const stopWatching = watchReachable(configFile(dir), {
@@ -116,7 +118,7 @@ async function start(dir: string, flags: Flags): Promise<void> {
       process.send?.({ unreachable: false });
     },
   });
-  const announced = config.lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
+  const announced = lan ? announce({ type: aiServiceType, instance: config.name, fields: { port: String(config.port), name: config.name } }) : null;
   // Models running in containers are stopped before it goes.
   stopWhenTold(async () => {
     stopWatching();

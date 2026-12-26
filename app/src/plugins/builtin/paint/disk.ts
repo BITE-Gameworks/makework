@@ -7,6 +7,7 @@ import { mimeOfName, suffixedName, withExtension } from "../../../core/fileNames
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import type { JsonRow } from "../../../system/data";
+import { outputHash } from "../../diskKit";
 import type { DiskContext, DiskEntry, DiskLayout } from "../../types";
 import { siblingsIn, maskOf } from "./layerTree";
 import { importedSize, pixelSize, toFile, toLayer, type PaintFile } from "./model";
@@ -16,7 +17,7 @@ type Row = Record<string, ApiValue>;
 const alive = (row: JsonRow) => row.deleted !== true;
 
 // The folders and pictures with their paths, the same on every call.
-function layout({ rows, name, kept, fileExtension }: DiskContext) {
+function layout({ rows, name, fileExtension }: DiskContext) {
   const files = rows("paint", tables.files).filter(alive);
   const byId = new Map(files.map((f) => [f.id, f]));
   const paths = new Map<number, string[]>();
@@ -25,8 +26,9 @@ function layout({ rows, name, kept, fileExtension }: DiskContext) {
     if (known) return known;
     const parent = f.parent_id == null ? undefined : byId.get(Number(f.parent_id));
     const folder = parent ? pathOf(parent) : [];
-    const hash = kept(f.image);
-    const own = name(folder, `file:${f.id}`, f.kind === "folder" ? String(f.name) : withExtension(String(f.name), hash ? fileExtension(hash) : ".png"));
+    const hash = outputHash(f.image);
+    const extension = (hash && fileExtension(hash)) || ".png";
+    const own = name(folder, `file:${f.id}`, f.kind === "folder" ? String(f.name) : withExtension(String(f.name), extension));
     const path = [...folder, own];
     paths.set(f.id, path);
     return path;
@@ -43,13 +45,13 @@ const paintingMs = 30_000;
 
 // Puts a picture edited in another program in place of what it was made from. A picture of one plain layer gets the
 // new pixels there; one with more keeps them all, hidden, under a new layer.
-async function takePicture(api: PluginClient, context: DiskContext, file: PaintFile, hash: string, size: { width: number; height: number } | null) {
+async function takePicture(api: PluginClient, context: DiskContext, file: PaintFile, hash: string, size: { width: number; height: number }) {
   const layers = context.rows("paint", tables.layers).filter((l) => Number(l.file_id) === file.id && alive(l)).map((l) => toLayer(l as Row));
   const shown = siblingsIn(layers, null).filter((l) => l.visible);
   const only = shown.length === 1 && shown[0].kind === "layer" && !shown[0].object && shown[0].opacity === 1 && shown[0].blend === "normal"
     && !shown[0].wasGroup && !maskOf(layers, shown[0].id) ? shown[0] : null;
   const now = pixelSize(file);
-  const resized = size !== null && (size.width !== now.w || size.height !== now.h);
+  const resized = size.width !== now.w || size.height !== now.h;
   if (resized && (!only || layers.length > 1)) throw new Error("Its size changed, and it has more than one layer: change the size in the app.");
   if (only) {
     const units = resized ? { width: size.width / file.scale, height: size.height / file.scale } : { width: file.width, height: file.height };
@@ -68,7 +70,7 @@ export const paintDisk: DiskLayout = {
     const result: DiskEntry[] = [];
     for (const f of files) {
       if (f.kind === "folder") continue;
-      const hash = context.kept(f.image);
+      const hash = outputHash(f.image);
       if (hash) result.push({ path: paths.get(f.id)!, hash });
     }
     return result;
@@ -111,7 +113,8 @@ export const paintDisk: DiskLayout = {
           continue;
         }
         const info = await context.imageInfo(change.hash, mime);
-        const size = { width: info.width ?? 512, height: info.height ?? 512 };
+        if (!info.width || !info.height) throw new Error("Could not read the image dimensions.");
+        const size = { width: info.width, height: info.height };
         if (!picture) {
           await addPicture(nameOf(file) || "Image", await folderOf(change.path), change.hash, size);
           await context.adopt(change);
@@ -119,7 +122,7 @@ export const paintDisk: DiskLayout = {
         }
         const strokes = context.rows("paint", tables.strokes).filter((s) => Number(s.file_id) === picture.id);
         const painting = strokes.some((s) => Date.now() - Date.parse(String(s.created_at)) < paintingMs);
-        if (painting || (change.base && change.base !== context.kept(picture.image))) {
+        if (painting || (change.base && change.base !== outputHash(picture.image))) {
           // Painted in the app too: the version from disk becomes a picture of its own.
           const name = suffixedName(String(picture.name), "conflict");
           const { id } = await addPicture(name, (picture.parent_id ?? null) as number | null, change.hash, size);
@@ -127,7 +130,7 @@ export const paintDisk: DiskLayout = {
           await context.adopt(change, [...folder, context.name(folder, `file:${id}`, withExtension(name, /\.[^.]+$/.exec(file)?.[0] ?? ".png"))]);
           continue;
         }
-        await takePicture(api, context, toFile(picture as Row), `mwc:${change.hash}`, info.width && info.height ? size : null);
+        await takePicture(api, context, toFile(picture as Row), `mwc:${change.hash}`, size);
         await context.adopt(change);
       } catch (e) {
         context.problem(change, (e as Error).message);

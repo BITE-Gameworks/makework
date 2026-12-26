@@ -5,20 +5,24 @@ import { execFile } from "node:child_process";
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { unzipSync } from "fflate";
+import { sdImage } from "./containers";
 import { download } from "./huggingface";
 import type { Hardware } from "./hardware";
 import type { Launched } from "./runtime";
+import { installSdImage, UnusableImage } from "./sdImageFiles";
 
 const releases = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases";
 export const sdServerName = process.platform === "win32" ? "sd-server.exe" : "sd-server";
 
 export interface SdInstall { build: string; backend: string; server: string }
 
-// CUDA builds are made for Windows only; Vulkan runs on NVIDIA, AMD and Intel cards alike.
+// CUDA on Windows, and on Linux from its container image (sdImageFiles.ts) when every card is NVIDIA's. Vulkan runs on
+// NVIDIA, AMD and Intel cards alike.
 export function sdBackend(hardware: Hardware): string {
   if (hardware.platform === "darwin") return "metal";
   const vendors = new Set(hardware.gpus.map((g) => g.vendor));
   if (hardware.platform === "win32" && vendors.has("nvidia") && hardware.cuda && Number(hardware.cuda.split(".")[0]) >= 12) return "cuda12";
+  if (hardware.platform === "linux" && hardware.arch === "x64" && sdImage(hardware).backend === "cuda") return "cuda12";
   if (vendors.has("nvidia") || vendors.has("amd") || vendors.has("intel")) return "vulkan";
   return "cpu";
 }
@@ -67,10 +71,20 @@ async function github(path: string): Promise<any> {
 }
 
 export async function installSd(dir: string, hardware: Hardware, onProgress: (text: string, done: number, total: number | null) => void,
-  signal: AbortSignal): Promise<SdInstall> {
+  signal: AbortSignal, current: SdInstall | null = null): Promise<SdInstall> {
+  let backend = sdBackend(hardware);
+  if (hardware.platform === "linux" && backend === "cuda12") {
+    try {
+      return { backend, ...await installSdImage(dir, backend, sdServerName, current?.server ?? null, onProgress, signal) };
+    } catch (e) {
+      // Vulkan is much slower on these cards, so it never takes the place of a CUDA build that works.
+      if (!(e instanceof UnusableImage) || current?.backend === backend) throw e;
+      console.warn(`${e.message} Installing the Vulkan build instead.`);
+      backend = "vulkan";
+    }
+  }
   const release = await github("/latest");
   const build = String(release.tag_name);
-  const backend = sdBackend(hardware);
   const assets = release.assets as { name: string; browser_download_url: string }[];
   const wanted = sdAssetsFor(assets.map((a) => a.name), hardware.platform, hardware.arch, backend);
   if (!wanted.length) throw new Error(`stable-diffusion.cpp ${build} has no ${backend} build for this computer.`);
@@ -228,9 +242,12 @@ export type SdState = "loading" | "ready" | "failed";
 const pollMs = 500;
 
 // sd-server's options: where it listens, the image models folder as it sees it, and what runs on which card
-// (imagePlacement.ts; null: its own choice). `ram`: the most GiB of memory it keeps weights in.
-export const sdArgs = (host: string, port: number, modelsDir: string, backend: string | null = null, ram: number | null = null) =>
-  ["--listen-ip", host, "--listen-port", String(port), "--model-dir", modelsDir, ...(backend ? ["--backend", backend] : []), ...(ram ? ["--max-ram", String(ram)] : [])];
+// (imagePlacement.ts; null: its own choice). `ram`: the most GiB of memory it keeps weights in. `widen`: runs FP8
+// weights as 16-bit ones, the only way it can merge LoRAs into them on Vulkan; otherwise it works a LoRA out again
+// at every step.
+export const sdArgs = (host: string, port: number, modelsDir: string, backend: string | null = null, ram: number | null = null, widen = false) =>
+  ["--listen-ip", host, "--listen-port", String(port), "--model-dir", modelsDir, ...(backend ? ["--backend", backend] : []), ...(ram ? ["--max-ram", String(ram)] : []),
+    ...(widen ? ["--type", "f16", "--lora-apply-mode", "merge"] : [])];
 // It reads weights that don't fit from disk, but by itself leaves only 1 GiB free: too little for the jobs' own memory
 // and for the other programs, which slow to a crawl or are ended.
 export const weightRam = (free: number): number => Math.max(1, Math.round(Math.max(free / 2, free - 12 * 1024 ** 3) / 1024 ** 3));

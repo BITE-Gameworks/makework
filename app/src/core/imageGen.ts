@@ -23,6 +23,8 @@ export interface ImageModelInfo {
   // The steps and CFG a checkpoint takes when a request leaves them out, or with a LoRA that speeds it up.
   steps?: number;
   cfg?: number;
+  // LoRAs make this checkpoint much slower: its weights are FP8 and too large for the card as 16-bit ones.
+  slowLoras?: boolean;
   // A small picture of what it makes, as a data URL.
   picture?: string;
 }
@@ -63,7 +65,7 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`The image server answered ${response.status}.`);
   const data = await response.json() as {
-    data?: { id?: unknown; kind?: unknown; name?: unknown; scale?: unknown; base_model?: unknown; family?: unknown; edit?: unknown; version?: unknown; trained_words?: unknown; steps?: unknown; cfg_scale?: unknown; picture?: unknown }[];
+    data?: { id?: unknown; kind?: unknown; name?: unknown; scale?: unknown; base_model?: unknown; family?: unknown; edit?: unknown; version?: unknown; trained_words?: unknown; steps?: unknown; cfg_scale?: unknown; slow_loras?: unknown; picture?: unknown }[];
   };
   return (Array.isArray(data.data) ? data.data : []).map((m) => ({
     id: String(m.id),
@@ -74,6 +76,7 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
     ...(m.edit === true ? { edit: true } : {}),
     ...(typeof m.version === "string" ? { version: m.version } : {}),
     trainedWords: Array.isArray(m.trained_words) ? m.trained_words.map(String) : [],
+    ...(m.slow_loras === true ? { slowLoras: true } : {}),
     ...(typeof m.steps === "number" ? { steps: m.steps } : {}),
     ...(typeof m.cfg_scale === "number" ? { cfg: m.cfg_scale } : {}),
     ...(typeof m.picture === "string" && m.picture.startsWith("data:image/") ? { picture: m.picture } : {}),

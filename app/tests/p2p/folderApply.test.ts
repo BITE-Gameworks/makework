@@ -24,6 +24,10 @@ import { paintDisk } from "../../src/plugins/builtin/paint/disk";
 import paintManifest from "../../src/plugins/builtin/paint/manifest.json";
 import { addSheet, setCells } from "../../src/plugins/builtin/sheets/data";
 import { sheetsDisk } from "../../src/plugins/builtin/sheets/disk";
+import { addNodes } from "../../src/plugins/builtin/design/data";
+import { designDisk } from "../../src/plugins/builtin/design/disk";
+import { defaultProps } from "../../src/plugins/builtin/design/model";
+import { design } from "../../src/system/design";
 import { diagram } from "../../src/system/diagram";
 import { sheets } from "../../src/system/sheets";
 
@@ -41,6 +45,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
   backend.load(code);
   backend.load(sheets);
   backend.load(diagram);
+  backend.load(design);
   for (const manifest of [objectsManifest, paintManifest])
     backend.load(declaredPlugin(declaredManifestFromRow({ manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) })!));
   const client = new ApiClient(new MockTransport(backend, 0));
@@ -64,7 +69,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
         adopted.push({ path: change.path.join("/"), moveTo: moveTo?.join("/"), text });
         return state.adoptOk;
       },
-      imageInfo: async () => ({ thumb: null, width: null, height: null }),
+      imageInfo: async () => ({ thumb: null, width: type === "paint" ? 512 : null, height: type === "paint" ? 512 : null }),
       problem: (_change, message) => problems.push(message),
       confirmRemoval: (removal) => removals.push(removal),
     };
@@ -307,7 +312,56 @@ describe("diagrams changed on disk", () => {
   });
 });
 
+describe("design images changed on disk", () => {
+  const image = async (name: string) => {
+    const t = setup("design", designDisk);
+    await addNodes(t.client.plugin("design"), 1, [{ kind: "image", name, x: 5, y: 6, width: 70, height: 80, url: `mwc:${h(1)}`, props: defaultProps("image") }]);
+    return { ...t, layers: () => t.rows("design", "design_nodes") };
+  };
+
+  it("renames the layer of a renamed file", async () => {
+    const t = await image("hair.png");
+    await t.apply([{ kind: "moved", from: ["hair.png"], path: ["hair back.png"], hash: h(1), base: h(1) }]);
+    expect(t.layers()).toHaveLength(1);
+    expect(t.layers()[0]).toMatchObject({ name: "hair back.png", url: `mwc:${h(1)}`, x: 5, width: 70 });
+    expect(t.adopted).toEqual([{ path: "hair back.png", moveTo: undefined, text: undefined }]);
+    expect(t.problems).toEqual([]);
+  });
+
+  it("puts a replaced file in its layer, which keeps its place and size", async () => {
+    const t = await image("hair.png");
+    await t.apply([{ kind: "changed", path: ["hair.png"], hash: h(2), base: h(1) }]);
+    expect(t.layers()).toHaveLength(1);
+    expect(t.layers()[0]).toMatchObject({ name: "hair.png", url: `mwc:${h(2)}`, x: 5, y: 6, width: 70, height: 80 });
+  });
+
+  it("keeps both when the image was replaced in the app too", async () => {
+    const t = await image("hair.png");
+    await t.apply([{ kind: "changed", path: ["hair.png"], hash: h(3), base: h(2) }]);
+    expect(t.layers().map((l) => [l.name, l.url])).toEqual([["hair.png", `mwc:${h(1)}`], ["hair (conflict).png", `mwc:${h(3)}`]]);
+    expect(t.adopted[0].moveTo).toBe("hair (conflict).png");
+  });
+});
+
 describe("pictures changed on disk", () => {
+  it("uses the dimensions of a PNG added on disk for the new picture", async () => {
+    const t = setup("paint", paintDisk);
+    const { layout, context } = await t.view();
+    context.imageInfo = async () => ({ thumb: null, width: 832, height: 1216 });
+    await layout.apply!([{ kind: "added", path: ["Portrait.png"], hash: h(7) }], context);
+    expect(t.rows("paint", "makework_paint_files")).toMatchObject([{ width: 832, height: 1216, scale: 1, image: `mwc:${h(7)}` }]);
+  });
+
+  it("leaves an unreadable image on disk without guessing its canvas size", async () => {
+    const t = setup("paint", paintDisk);
+    const { layout, context } = await t.view();
+    context.imageInfo = async () => ({ thumb: null, width: null, height: null });
+    await layout.apply!([{ kind: "added", path: ["Partial.png"], hash: h(8) }], context);
+    expect(t.rows("paint", "makework_paint_files")).toEqual([]);
+    expect(t.adopted).toEqual([]);
+    expect(t.problems[0]).toContain("dimensions");
+  });
+
   it("replaces a single layer, goes over several, and keeps both when the picture was painted in the app too", async () => {
     const t = setup("paint", paintDisk);
     const api = t.client.plugin("paint");

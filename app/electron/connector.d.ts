@@ -7,6 +7,7 @@ export function createConnector<Target>(options: {
   terminalOf?: (token: string) => { id: number; workspaceId: string; coderId?: number } | null;
 }): {
   serve(target: Target, workspaceId: string, folder: string, instructions: string, coders?: { id: number; name: string; temporary?: boolean }[]): Promise<void>;
+  refresh(target: Target, workspaceId: string, instructions: string): Promise<void>;
   stop(target: Target, workspaceId: string, folder: string): Promise<void>;
   dropTarget(target: Target): void;
   terminalEnv(workspaceId: string): Promise<Record<string, string>>;

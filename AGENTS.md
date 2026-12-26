@@ -245,6 +245,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   Linked pages get preview cards there (`messaging/linkPreview.ts`, desktop app only).
 - A declared plugin's action as one commit: `Changes` (`plugins/batch.ts`). Its package's followed history and inline
   styles: `plugins/packageKit.ts`. Content in a package's view goes through `ChannelContext.files`, never `core/content`.
+- Readable folder layouts: `plugins/diskKit.ts` (`outputHash` for pictures and saved exports available locally even
+  without channel sync, decision 0119).
 - A view's side panes: `ui/narrowPanes` (`createPanes` with the view's name, `PaneButton`). Right panes collapse on
   wide screens from their button, remembered per device.
 - Another channel's export as a picture: `core/exportImage.ts` (its provider's PNG, or its preview drawn by

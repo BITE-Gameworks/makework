@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createNodeHost, nodeScript } from "../../electron/nodeHost.js";
+import { createAiNodeHost, createNodeHost, nodeScript } from "../../electron/nodeHost.js";
 
 // Stands in for a node's program: says it is up and what it has, tells back what it hears, and leaves when asked.
 function fakeScript() {
@@ -17,6 +17,22 @@ const hostOf = (changes: Partial<Parameters<typeof createNodeHost>[0]> = {}) => 
 });
 
 describe("nodes the app runs", () => {
+  it("starts the app's AI Node locally and switches its listener in both directions", async () => {
+    const host = createAiNodeHost({
+      script: fakeScript(), ready: /Code:/, missing: "No AI Node.", folder: async () => ({ dir: "/data", here: true }),
+    });
+    try {
+      await host.setHosting(true);
+      await vi.waitFor(() => expect(host.status().log.at(-1)).toBe("Code: ABCD start --data /data"));
+      await host.setHosting(true, true);
+      await vi.waitFor(() => expect(host.status().log.at(-1)).toBe("Code: ABCD start --data /data --lan"));
+      await host.setHosting(true, false);
+      await vi.waitFor(() => expect(host.status().log.at(-1)).toBe("Code: ABCD start --data /data --no-lan"));
+    } finally {
+      await host.setHosting(false);
+    }
+  });
+
   it("start in their folder, are known to be up, and stop", async () => {
     const host = hostOf({ args: async () => ["--port", "1"] });
     await host.start();

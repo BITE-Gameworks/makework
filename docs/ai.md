@@ -214,6 +214,10 @@ own Node.js (Electron as Node), from `dist-ainode/` beside the app's archive, wh
 too) and while Use AI features is on. It uses the same data folder as the separate download, so both see the same
 models; when one started by hand already runs, the app uses that one and starts none. Once it runs it is added as one
 of the device's sources, with the token it leaves for this computer. Quitting the app stops it and the models it runs.
+**Share this AI Node on the local network** is off by default, or as the AI Node's own `lan` setting was until it is
+changed here. Changing it restarts the AI Node the app runs,
+so finish any jobs first. Paired devices can then use it over the network. The firewall may need to allow its port
+(41434 by default). The app keeps this choice on the device, separate from the standalone command's saved LAN setting.
 **Keep it on** below it puts the models on another drive, which may be disconnected (nodes.md, From the desktop app).
 
 **The app's graphics memory** (under it) is **As much as it needs** or **None**, which leaves the app's share of the
@@ -237,8 +241,9 @@ it, with the same token. Programs get a token that opens less (Other programs, b
 - **Same computer**: on start it writes `local.json` with its port and a token for this computer, readable only by
   its user. The desktop app reads it and shows "An AI Node runs on this computer" with **Use it**: no code. It adds
   the one it runs itself, and reads the token again at each start, so that one works without a system keychain too.
-- **Same network**: with `--lan` it listens on every network and answers mDNS questions for `_makework-ai._tcp`.
-  **Find on the network** in Settings > AI lists those that answer. Without `--lan` it listens on localhost only.
+- With network sharing enabled in the app or with `--lan` on the command line, it listens on all interfaces
+  and answers mDNS questions for `_makework-ai._tcp`. **Find on the network** in Settings > AI lists those that
+  answer. With sharing off it listens on localhost only.
 - **Pairing**: the app sends the code the AI Node shows and gets a token; the code then changes, so each works once.
   In Settings > AI the address and code fields open from **Add an AI Node on another computer**; the steps to start
   one sit folded under them.
@@ -526,17 +531,29 @@ stable-diffusion.cpp (decision 0065): one program with no Python, like llama.cpp
 than Stable Diffusion (SD 1.x, 2.x, XL and 3.5, Flux, Qwen Image, Z-Image, the Wan video models and others). ComfyUI
 may come later for people who have it installed, through its API.
 
-**Install** (`ainode/sdcpp.ts`) takes its newest release in the build for the hardware: CUDA on Windows with an NVIDIA
-card (with the CUDA runtime's archive beside it), Metal on Apple silicon, Vulkan for other graphics cards (it makes no
-CUDA build for Linux; Vulkan on an NVIDIA card makes a 512 by 512 SD 1.5 image in about 10 seconds on an RTX 3070
-Ti), else the CPU build. Its releases are zip files: Linux's are unpacked in memory (GNU tar can't read zip), others
+**Install** (`ainode/sdcpp.ts`) takes its newest release in the build for the hardware: CUDA with an NVIDIA card (on
+Windows with the CUDA runtime's archive beside it), Metal on Apple silicon, Vulkan for other graphics cards, else the CPU
+build. Its releases are zip files: Linux's are unpacked in memory (GNU tar can't read zip), others
 with `tar`.
+
+On Linux its CUDA build is published only as a container image. When every card is NVIDIA's and the driver has CUDA 12.6,
+the AI Node takes the program and its CUDA libraries out of the image's layers (`ainode/sdImageFiles.ts`, decision 0121)
+and runs them as a program: no Docker or Podman needed. The first download is about 1.9 GB and takes 1.6 GB on disk. An
+update downloads only the layers that changed, about 0.4 GB. The new build has to list a CUDA card before it replaces the
+old one. If it can't, a first install takes the Vulkan build, and an update keeps the CUDA build there is.
 
 In Docker it runs from its image instead, with every card that image reaches.
 
 One `sd-server` runs for every image model, started by the first request and stopped when unused like text models.
 It loads the model each job names (a recipe and its files, inside `<data>/models/image`) and keeps it until another is
 asked for. Its recipes bring each model family's defaults (size, sampler, steps, CFG).
+
+It can't merge LoRAs into FP8 weights on Vulkan (its issue 2523), so by itself it works them out again at every step,
+which takes about twice as long or more. An FP8 checkpoint that fits on one card at twice its size is therefore run as a
+16-bit one (`--type f16 --lora-apply-mode merge`, `widenedNeed` in `imagePlacement.ts`), which is also faster without
+LoRAs. This holds for every model `sd-server` loads, so it is started again before a job of another kind of model, once
+the jobs it has are done. An FP8 model too large for that runs as it is, and Paint's Generate panel, the bots' list of
+models (`slow_loras` in `/v1/images/models`) and Settings > AI say LoRAs make it slower.
 
 Image models are kept in `images` in `ai-node.json`: checkpoints in `models/image/checkpoints`, LoRAs in `models/image/loras`.
 They are downloaded from Civitai by model version (`POST /api/images` with `versionId`, or `link`: a Civitai link,
@@ -815,9 +832,17 @@ models are asked for a flat backdrop in a strong color the prompt doesn't mentio
 pick it with `backdrop`), which is then removed by shape.
 
 Agents have `paint_generate`, `paint_remove_background` and `paint_upscale` (Real-ESRGAN or the ways without AI).
-`paint_undo` takes
-back the agent's own last strokes on a layer, and `paint_copy_layer` copies a layer into another or a new picture. Skills that use a
-kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
+`paint_generate` takes `loras` as a JSON string such as `[{"model":"ink","weight":0.8}]`. Use ids from
+`paint_models` in the checkpoint's family. Weights range from -2 to 2 and default to 1. A speed-up LoRA supplies
+the steps and CFG unless the agent sets `steps` or `cfg` explicitly.
+
+`paint_undo` takes back the agent's own last strokes on a layer. `paint_copy_layer` copies a whole layer or a
+rectangle in pixels (`x`, `y`, `width`, `height`, measured from the top left). A new picture fits the crop. To
+repaint a detail, copy it to a new picture, run `paint_generate` there with `change` set to 1, then copy the
+result to the original picture with `to_x` and `to_y` set to the crop's original position. The copy goes on a
+new layer and is clipped to the destination picture.
+
+Skills that use a kind of AI say so (`AgentSkill.ai`) and are offered only while it is on. With `design_add_picture` (a paint picture as
 a design image that keeps up with it) and `design_animate` (a sprite sheet played as frames, exported as GIF or APNG
 with `design_set_export`), an agent, or a coding agent through the workspace connector, can go from a prompt to an
 animated sprite. Rigs have `design_rig_add_bone`, `design_rig_attach` (layers on bones, or each on its nearest),

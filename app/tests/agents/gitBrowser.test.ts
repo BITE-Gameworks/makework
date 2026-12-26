@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { allSkills } from "../../src/agents/skills";
 import { MockTransport } from "../../src/mock/transport";
@@ -8,11 +8,21 @@ import { browser } from "../../src/system/browser";
 import { git } from "../../src/system/git";
 import { installAgentSource } from "./source";
 
+vi.mock("../../src/core/desktop", async (original) => ({
+  ...await original<typeof import("../../src/core/desktop")>(), desktop: { git: {} },
+}));
+
 installAgentSource();
 
 const env = { ai: {}, imageSide: 512 };
 
 describe("git and browser skills", () => {
+  it("names the action that links a local copy on this computer", async () => {
+    const context = { workspaceId: "w", channels: async () => [{ id: 1, name: "source", type: "git" }] } as unknown as BotContext;
+    const tool = allSkills().find((s) => s.name === "git_local_folder")!;
+    await expect(tool.run(context, { channel: "source" }, env)).rejects.toThrow(/#source is not linked to a folder on this device.*Use my local copy\.\.\./);
+  });
+
   it("reads a repository's branches and log, and drives a shared browser", async () => {
     const backend = new MockBackend({ userId: 7 });
     backend.load(git);

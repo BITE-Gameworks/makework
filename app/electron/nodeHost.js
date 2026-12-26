@@ -122,6 +122,24 @@ export function createNodeHost({ script, command = "start", ready, missing, else
   return { start, stop, status, tell, wanted: () => wanted };
 }
 
+export function createAiNodeHost(options) {
+  // Undefined: the setting kept with its data, from its command or an older app.
+  let lan;
+  const host = createNodeHost({ ...options, args: async () => lan === undefined ? [] : [lan ? "--lan" : "--no-lan"] });
+  // A new listener must wait for the old one to release the port.
+  let queue = Promise.resolve();
+  function setHosting(on, network) {
+    queue = queue.catch(() => {}).then(async () => {
+      if (!on) return host.stop();
+      if (network !== lan && host.wanted() && !host.status().external) await host.stop();
+      lan = network;
+      return host.start();
+    });
+    return queue;
+  }
+  return { ...host, setHosting };
+}
+
 /** Where the packaged app keeps a node's program: unpacked beside app.asar, since Node.js can't run it from inside. */
 export function nodeScript(appPath, ...file) {
   return path.join(appPath.replace(/app\.asar$/, "app.asar.unpacked"), ...file);

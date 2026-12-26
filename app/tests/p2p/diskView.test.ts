@@ -82,6 +82,7 @@ describe("diskView", () => {
     expect(textOf(entries, "CLAUDE.md")).toBe("@AGENTS.md\n");
     expect(textOf(entries, "AGENTS.md")).toContain("- `channels/Text/wiki/` (docs)");
     expect(textOf(entries, "AGENTS.md")).toContain(docsDisk.about);
+    expect(textOf(entries, "AGENTS.md")).toMatch(/already running when the Coding agent bot was set up, restart the session to get\s+the MakeWork MCP tools/);
   });
 
   it("gives channels with the same name their own folders and leaves content that isn't kept out", async () => {

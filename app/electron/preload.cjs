@@ -238,7 +238,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     local: () => ipcRenderer.invoke("ai-node:local"),
     openModels: () => ipcRenderer.invoke("ai-node:open-models"),
     find: () => ipcRenderer.invoke("ai-node:find"),
-    host: (on) => ipcRenderer.invoke("ai-node:host", !!on),
+    host: (on, lan) => ipcRenderer.invoke("ai-node:host", !!on, lan === true),
     hostStatus: () => ipcRenderer.invoke("ai-node:host-status"),
     onHostStatus: (handler) => {
       const listener = (_event, status) => handler(status);
@@ -449,6 +449,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   connector: {
     serve: (workspaceId, workspaceName, instructions, coders) => ipcRenderer.invoke("connector:serve", workspaceId, workspaceName, instructions, coders),
+    refresh: (workspaceId, instructions) => ipcRenderer.invoke("connector:refresh", workspaceId, instructions),
     stop: (workspaceId, workspaceName) => ipcRenderer.invoke("connector:stop", workspaceId, workspaceName),
     onRequest: (handler) => {
       const listener = (_event, id, workspaceId, kind, payload) => {

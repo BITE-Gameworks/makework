@@ -30,7 +30,7 @@ import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowser
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
 import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
-import { createNodeHost, nodeScript } from "./nodeHost.js";
+import { createAiNodeHost, createNodeHost, nodeScript } from "./nodeHost.js";
 import { createSearchHost, outsideEnv, outsideQuestion } from "./searchHost.js";
 import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
@@ -920,7 +920,7 @@ const allPartialDirs = () => [...Object.values(locations).map(partialDirOf), pat
 const mirrorRoot = () => path.join(app.getPath("home"), installed ? "MakeWork" : "MakeWork-dev");
 const {
   findContent, loadPlacements, applyMirror, readManifest, manifestPath, mirrorBase, unchanged, isText, removeMirrorFiles,
-  remember, forget, removePlaced, scan: scanMirror, adopt: adoptMirrorFile, unwatch: unwatchMirror,
+  remember, forget, removePlaced, scan: scanMirror, scannedImage, adopt: adoptMirrorFile, unwatch: unwatchMirror,
 } = createPlaces({
   localDir, mirrorRoot, locations: () => locations, contentDir, sharedContentDir, allContentDirs, trashLater: (file) => trashLater(file),
   onChanges: (key, changes) => BrowserWindow.getAllWindows().forEach((win) => win.webContents.send("mirror:changes", key, changes)),
@@ -1083,7 +1083,7 @@ function serveContent() {
     return svgByHash.get(hash);
   };
   protocol.handle("mwc", async (request) => {
-    const { hostname, pathname } = new URL(request.url);
+    const { hostname, pathname, search } = new URL(request.url);
     const name = pathname.slice(1);
     // mwc://converted/<name>: video converted with the computer's ffmpeg (videoTools.js).
     if (hostname === "converted") {
@@ -1121,7 +1121,7 @@ function serveContent() {
     let size;
     let file;
     try {
-      file = await requireContent(hash);
+      file = (search === "?scanned" && await scannedImage(hash)) || await requireContent(hash);
       size = (await fs.stat(file)).size;
     } catch {
       return new Response("Not found", { status: 404 });
@@ -1609,7 +1609,7 @@ const nodeFolders = createNodeFolders(path.join(app.getPath("userData"), "node-f
 const nodeFolder = (kind) => async () => ({ dir: (await nodeFolders.get(kind)).dir, here: await nodeFolders.here(kind) });
 const ownAiNode = async () => localAiNode((await nodeFolders.get("ai")).dir);
 const aiNodeScript = nodeScript(path.join(here, ".."), "dist-ainode", "makework-ai.mjs");
-const aiNodeHost = createNodeHost({
+const aiNodeHost = createAiNodeHost({
   script: aiNodeScript, ready: /Pairing code:/,
   missing: "This build of the app has no AI Node (run `npm run build:ainode`).",
   elsewhere: async () => !!await ownAiNode(), folder: nodeFolder("ai"),
@@ -1715,7 +1715,7 @@ app.on("will-quit", () => {
   void workspaceNode.stop();
   void searchHost.stop();
 });
-ipcMain.handle("ai-node:host", (_event, on) => (on ? aiNodeHost.start() : aiNodeHost.stop()));
+ipcMain.handle("ai-node:host", (_event, on, lan) => aiNodeHost.setHosting(!!on, typeof lan === "boolean" ? lan : undefined));
 ipcMain.handle("ai-node:host-status", () => aiNodeHost.status());
 // Whether its web search may run containers outside the Flatpak's sandbox. Without one there is nothing to allow.
 ipcMain.handle("ai-node:allow-outside", async (event, allowed) => {
@@ -2081,6 +2081,8 @@ ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, inst
   }
   await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions, coders);
 });
+ipcMain.handle("connector:refresh", (event, workspaceId, instructions) =>
+  connector.refresh(event.sender, String(workspaceId), instructions));
 ipcMain.handle("connector:stop", async (event, workspaceId, workspaceName) =>
   connector.stop(event.sender, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName))));
 ipcMain.on("connector:answer", (event, id, result, error) => {

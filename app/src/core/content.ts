@@ -87,9 +87,9 @@ export async function contentBlob(url: string, mime: string): Promise<Blob> {
 
 // The stored content as a Blob, without reading it into memory first: desktop streams it from mwc://, the
 // browser's IndexedDB Blob stays on disk until read.
-export async function storedBlob(hash: string): Promise<Blob | null> {
+export async function storedBlob(hash: string, scanned = false): Promise<Blob | null> {
   if (desktop?.content) {
-    const response = await fetch(desktopUrl(hash));
+    const response = await fetch(desktopUrl(hash) + (scanned ? "?scanned" : ""));
     return response.ok ? response.blob() : null;
   }
   return (await dbGet<Blob>("content", hash)) ?? null;

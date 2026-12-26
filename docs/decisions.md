@@ -1404,3 +1404,31 @@ Changing an agent's settings restarts it, which ended the job the change was mea
 Rejected: no limit for models on the person's own computer (they want one there too), a limit worked out from the model's
 context and the number of steps (it would never be reached before the steps run out), and waiting at the limit for
 someone to press Continue (a job would hang on a question nobody may see).
+
+## 0119 Local pictures and saved exports in the readable folder
+
+The member's sync list decides what to fetch. A bot has its own author id, and can save a picture or an export
+on the member's computer before the member has opened the channel. An export can also belong to someone else's layer.
+
+The Image and Design layouts give the mirror the content refs of these outputs. It places those it finds on disk.
+Syncing the whole channel for one output would also download the other layers and their editing history.
+
+## 0120 Network sharing belongs to the app that starts the AI Node
+
+The desktop app and the standalone command use the same data folder. Each keeps its own network choice so running
+one with sharing on cannot silently expose the other on its next start. Until sharing is chosen in the app, its AI Node
+follows the setting kept with the data, so one shared before the app had the choice stays reachable. After that the app
+passes an explicit listener choice at startup and restarts its own process when that choice changes. A separately started process stays under its
+owner's control.
+
+## 0121 CUDA for images on Linux comes out of the container image
+
+stable-diffusion.cpp's Vulkan build slows down on NVIDIA cards after about 40 steps: some steps then take 4 to 8 times
+longer. Tried on an RTX 3090 and an RTX 3070 Ti with driver 620.73, where its CUDA build made SDXL pictures in 14 s
+instead of 45 to 56 s. It has no CUDA download for Linux besides the container image.
+
+The AI Node unpacks what it needs from that image, so people don't have to install a container engine and NVIDIA's
+toolkit for it. If the image's layout changes, installs fall back to Vulkan until `wantedFile` is adjusted.
+
+Rejected: building it ourselves, which needs the CUDA toolkit in our releases; and running only this program in a
+container, since Podman 4.9 (Ubuntu 24.04) ignores the request for NVIDIA cards.

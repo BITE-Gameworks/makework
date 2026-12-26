@@ -6,6 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPlaces } from "../../electron/mirror.js";
+import { diskEntries } from "../../src/p2p/diskView";
+import { designDisk } from "../../src/plugins/builtin/design/disk";
+import { paintDisk } from "../../src/plugins/builtin/paint/disk";
 
 let root: string;
 let places: ReturnType<typeof createPlaces>;
@@ -44,6 +47,31 @@ afterEach(async () => {
 });
 
 describe("readable folders hold the only copy", () => {
+  it("places local pictures and saved exports by a bot even before the member syncs their channels", async () => {
+    const pictures = await Promise.all(Array.from({ length: 16 }, async (_, id) => ({
+      id: id + 1, channel_id: 1, author_id: 2, kind: "file", name: `art${id}`, image: `mwc:${await stored(`picture${id}`)}`,
+    })));
+    const file = { name: "Card.png", url: `mwc:${await stored("export")}`, size: 6 };
+    const props = JSON.stringify({ exports: [{ scale: 1, format: "png", suffix: "", file }] });
+    const entries = await diskEntries({
+      categories: [], channels: [
+        { id: 1, name: "Art", type: "paint", categoryId: 0, position: 0 },
+        { id: 2, name: "UI", type: "design", categoryId: 0, position: 1 },
+      ],
+      layoutFor: (type) => type === "paint" ? paintDisk : designDisk,
+      rows: (_plugin, table) => {
+        if (table === "makework_paint_files") return [...pictures, { ...pictures[0], id: 17, name: "remote", image: `mwc:${"a".repeat(64)}` }];
+        if (table === "design_nodes") return [{ id: 1, channel_id: 2, author_id: 2, kind: "frame", name: "Card", props }];
+        return [];
+      },
+      kept: () => false, fileExtension: () => ".png",
+    });
+    await apply(entries);
+    expect(await fs.readdir(path.join(tree(), "channels", "Art"))).toHaveLength(16);
+    expect(await read(path.join(tree(), "channels", "Art", "art15.png"))).toBe("picture15");
+    expect(await read(path.join(tree(), "channels", "UI", "exports", "Card.png"))).toBe("export");
+  });
+
   it("renames the old artboard settings folder when it only contains unchanged app files", async () => {
     const old = ["channels", "Art", "Mood", ".refs", "board.json"];
     const current = ["channels", "Art", "Mood", ".artboard", "board.json"];
@@ -246,6 +274,20 @@ describe("changes made on disk", () => {
     vi.spyOn(Date, "now").mockImplementation(() => realNow() + 10_000);
   };
   afterEach(() => vi.restoreAllMocks());
+
+  it("lets the image reader inspect a new file before adoption only while unchanged", async () => {
+    const changes = await scanned();
+    await apply([{ path: ["channels", "art", "b.txt"], hash: await stored("notes") }]);
+    const file = path.join(tree(), "channels", "art", "new.png");
+    await fs.writeFile(file, "pixels");
+    await settle(file);
+    await places.scan(server);
+    const hash = changes[0].hash!;
+    expect(await places.findContent(hash)).toBeNull();
+    expect(await places.scannedImage(hash)).toBe(file);
+    await fs.writeFile(file, "different pixels");
+    expect(await places.scannedImage(hash)).toBeNull();
+  });
 
   it("waits for a copy that kept its original's old modification time", async () => {
     const changes = await scanned();

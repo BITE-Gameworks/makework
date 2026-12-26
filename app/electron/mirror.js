@@ -413,7 +413,7 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
     current?.watcher?.close();
     const root = path.join(base, "channels");
     await fs.mkdir(root, { recursive: true });
-    const entry = { base, workspaceName, watcher: null, timer: undefined };
+    const entry = { base, workspaceName, watcher: null, timer: undefined, pending: new Map() };
     try {
       entry.watcher = watchFolder(root, { recursive: true }, () => {
         clearTimeout(entry.timer);
@@ -440,7 +440,7 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
   const requestScan = (key) => (mirrorQueue = mirrorQueue.catch(() => {}).then(async () => {
     const entry = watched.get(key);
     if (!entry) return;
-    const { changes, fresh } = await scan(key, entry.base);
+    const { changes, fresh } = await scan(key, entry);
     if (changes.length) onChanges(key, changes);
     if (fresh) {
       clearTimeout(entry.timer);
@@ -457,7 +457,20 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
     return out;
   }
 
-  async function scan(key, base) {
+  // Image metadata is read before adoption. Pending files aren't stored content that peers can request.
+  async function scannedImage(hash) {
+    for (const { pending } of watched.values()) {
+      const record = pending.get(hash);
+      if (!record) continue;
+      const stat = await fs.lstat(record.file).catch(() => null);
+      if (stat?.isFile() && stat.size === record.size && stat.ctimeMs === record.ctimeMs && stat.mtimeMs === record.mtimeMs)
+        return record.file;
+      pending.delete(hash);
+    }
+    return null;
+  }
+
+  async function scan(key, { base, pending }) {
     const manifest = await readManifest(key);
     const seen = reported.get(key) ?? reported.set(key, new Map()).get(key);
     const at = (relative) => path.join(base, ...relative.split("/"));
@@ -465,16 +478,18 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
     let fresh = false;
     const report = async (relative, kind, record) => {
       const file = at(relative);
+      const previous = seen.get(relative);
       if (kind === "removed") {
-        if (seen.get(relative) === "removed") return;
-        seen.set(relative, "removed");
+        if (previous?.state === "removed") return;
+        pending.delete(previous?.hash);
+        seen.set(relative, { state: "removed" });
         changes.push({ kind, path: relative.split("/"), base: record.hash });
         return;
       }
       const stat = await fs.stat(file).catch(() => null);
       if (!stat) return;
       const state = `${stat.size}:${Math.round(stat.mtimeMs)}:${Math.round(stat.ctimeMs)}`;
-      if (seen.get(relative) === state) return;
+      if (previous?.state === state) return;
       // Still being written (a download, a big copy): the next scan takes it. By the change time too: a copy often
       // gets its original's old modification time and its full size up front, and looked finished while half written.
       if (Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) < quietMs) {
@@ -484,7 +499,9 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
       const hash = await hashFile(file).catch(() => null);
       const after = await fs.stat(file).catch(() => null);
       if (!hash || after?.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) return;
-      seen.set(relative, state);
+      pending.delete(previous?.hash);
+      seen.set(relative, { state, hash });
+      pending.set(hash, { file, size: stat.size, ctimeMs: stat.ctimeMs, mtimeMs: stat.mtimeMs });
       // Generated text is always returned as text, whatever its extension (code channels commonly use .ts, .rs, ...).
       const text = (textExtension.test(relative) || record?.hash?.startsWith("text:")) && stat.size <= maxText
         ? await fs.readFile(file, "utf8").catch(() => undefined)
@@ -527,6 +544,7 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
     manifest.files[final] = { hash: recorded, size: stat.size, mtimeMs: Math.round(stat.mtimeMs) };
     await fs.writeFile(manifestPath(key), JSON.stringify(manifest));
     setPlacements(manifestPath(key), entry.base, manifest.files);
+    entry.pending.delete(reported.get(key)?.get(relative)?.hash);
     reported.get(key)?.delete(relative);
     return true;
   }));
@@ -556,7 +574,7 @@ export function createPlaces({ localDir, mirrorRoot, locations, contentDir, shar
 
   return {
     findContent, storedContent, placedCopy, loadPlacements, applyMirror, readManifest, manifestPath, mirrorBase,
-    scan: requestScan, adopt, unwatch,
+    scan: requestScan, scannedImage, adopt, unwatch,
     unchanged, isText, moveFile, removeMirrorFiles, removeEmptyParents,
     // The store's cache of where content is.
     remember: (hash, file) => found.set(hash, file),

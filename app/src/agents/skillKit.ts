@@ -12,8 +12,14 @@ export type Channel = { id: number; name: string; type: string; category?: strin
 export const channelTypeHints: Record<string, string> = {
   chat: "messages", files: "files and folders of any kind", code: "source code files", docs: "pages of text", tasks: "a task board",
   sheets: "spreadsheets", objects: "typed objects with fields and links (game data, characters, places)", design: "vector design layers", sound: "sounds, and timelines that mix them", diagram: "diagrams of shapes and connectors",
-  git: "a git repository", browser: "a shared web browser", voice: "voice calls",
+  git: "a git repository", browser: "a shared web browser", voice: "voice calls", bookmarks: "saved links",
+  paint: "pictures with layers, drawing and image generation", video: "video clips and timelines",
 };
+
+export async function prepareChannelType(context: BotContext, type: string) {
+  const { addBuiltInFor } = await import("../plugins/workspace");
+  await addBuiltInFor(context.workspaceId, type, context);
+}
 
 // The bot scratchpad category when the bot may make channels in it: a channel type the workspace lacks can be made there.
 export async function scratchpadFor(context: BotContext): Promise<{ id: number; name: string } | null> {
@@ -25,9 +31,10 @@ export async function scratchpadFor(context: BotContext): Promise<{ id: number; 
 // A channel of this type in the scratchpad category: the first one there, or a new one named after the type.
 async function scratchpadChannelOf(context: BotContext, type: string): Promise<Channel | null> {
   const category = await scratchpadFor(context);
-  if (!category || !(type in channelTypeHints)) return null;
+  if (!category || !Object.hasOwn(channelTypeHints, type)) return null;
   const existing = (await context.channels()).find((c) => c.type === type && c.category === category.name);
   if (existing) return existing;
+  await prepareChannelType(context, type);
   await context.write("channels").call("add-channel", { category_id: category.id, name: type, type });
   return (await context.channels()).find((c) => c.type === type && c.category === category.name) ?? null;
 }

@@ -92,6 +92,10 @@ The first run after upgrading asks again because earlier prompts did not explain
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
   there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
   `about` (`DiskLayout`). Files outside `channels/` are not synced.
+- Flattened Image pictures and saved Design exports appear whenever the bytes are on this computer, including
+  files saved by a bot before the channel was opened here. Remote files still follow the usual sync settings.
+- An image added to an Image folder gets a canvas matching its pixel dimensions. The app reads the scanned
+  file before adopting it. If it cannot read the dimensions, it leaves the file in place and reports the problem.
 
 ## Windows
 

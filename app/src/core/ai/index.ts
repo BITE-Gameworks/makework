@@ -88,7 +88,7 @@ export async function aiRoleSet(role: AiRole, workspaceId?: string): Promise<boo
   return !!(own[role]?.trim() || shared[role]?.trim());
 }
 
-async function roleModel(role: AiRole | undefined, workspaceId?: string): Promise<string> {
+export async function roleModel(role: AiRole | undefined, workspaceId?: string): Promise<string> {
   const wanted = role ? [role, ...fallbackRoles(role)] : ["smart" as const];
   const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
   const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};

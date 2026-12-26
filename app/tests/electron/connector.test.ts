@@ -33,6 +33,27 @@ function setUp() {
 }
 
 describe("workspace connector", () => {
+  it("refreshes instructions and notifies an open session when the workspace changes", async () => {
+    const { connector, folder, config, post } = setUp();
+    const page = {};
+    await connector.serve(page, "w1", folder, "Channels: none");
+    const initialize = () => post({ jsonrpc: "2.0", id: 1, method: "initialize" });
+    const session = (await initialize()).headers.get("mcp-session-id")!;
+    const { url, headers } = config().mcpServers.makework;
+    const stream = await fetch(url, { headers: { ...headers, "Mcp-Session-Id": session } });
+    const reader = stream.body!.getReader();
+    try {
+      await reader.read();
+      await connector.refresh({}, "w1", "Wrong page");
+      expect((await (await initialize()).json()).result.instructions).toBe("Channels: none");
+      await connector.refresh(page, "w1", "Channels: links (bookmarks)");
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("notifications/tools/list_changed");
+      expect((await (await initialize()).json()).result.instructions).toBe("Channels: links (bookmarks)");
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   it("answers agents with the workspace's token and passes tool calls to its page", async () => {
     const { connector, folder, calls, post } = setUp();
     const page = {};

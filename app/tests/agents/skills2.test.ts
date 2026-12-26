@@ -4,6 +4,8 @@ import { findChannel } from "../../src/agents/skillKit";
 import { allSkills } from "../../src/agents/skills";
 import { MockTransport } from "../../src/mock/transport";
 import type { BotContext } from "../../src/plugins/types";
+import { registerBuiltIn } from "../../src/plugins/registry";
+import { bookmarksCore } from "../../src/plugins/builtin/bookmarks/plugin";
 import { MockBackend } from "../../src/system/backend";
 import { channels as channelsPlugin } from "../../src/system/channels";
 import { code } from "../../src/system/code";
@@ -146,6 +148,30 @@ describe("assigned tasks", () => {
 });
 
 describe("channel setup skills", () => {
+  it("adds a missing built-in as the bot before creating channels and only needs Manage plugins once", async () => {
+    registerBuiltIn(bookmarksCore, { workspacePackage: async () => new Uint8Array([1]) });
+    const backend = new MockBackend({ userId: 7 });
+    backend.load(channelsPlugin);
+    const channels = new ApiClient(new MockTransport(backend)).plugin("channels");
+    const call = vi.spyOn(channels, "call");
+    const can = vi.fn().mockReturnValue(false);
+    const context = {
+      workspaceId: "w", bot: { id: 7 }, can, channels: async () => [],
+      read: (_plugin: string, table: string) => channels.read(table), write: () => channels,
+    } as unknown as BotContext;
+    const skill = allSkills().find((s) => s.name === "channels_create")!;
+    const create = (type: string, name: string) => skill.run(context, { type, name, category: "" }, env);
+    await expect(create("bookmarks", "links")).rejects.toThrow("Manage plugins");
+    expect(call).not.toHaveBeenCalled();
+    can.mockReturnValue(true);
+    await create("bookmarks", "links");
+    can.mockReturnValue(false);
+    await create("bookmarks", "references");
+    expect(call.mock.calls.map(([action]) => action)).toEqual(["add-plugin", "add-category", "add-channel", "add-channel"]);
+    expect(await channels.read("channels_plugins")).toMatchObject([{ plugin_id: bookmarksCore.manifest.id }]);
+    for (const type of ["bookmarks", "paint", "video"]) expect(skill.description).toContain(type);
+  });
+
   it("makes a category and a channel in it, then renames the channel", async () => {
     const backend = new MockBackend({ userId: 7 });
     backend.load(channelsPlugin);

@@ -446,7 +446,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
           const version = recipe ?? severalFilesOf(m.baseModel, m.name)?.recipe;
           return {
             id: m.id, object: "model", kind: m.kind, base_model: m.baseModel, family: several?.family ?? imageFamily(m.baseModel, m.name),
-            ...(m.kind === "checkpoint" && several?.edit ? { edit: true } : {}), ...(version ? { version } : {}), trained_words: m.trainedWords, ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}), ...(m.picture ? { picture: m.picture } : {}),
+            ...(m.kind === "checkpoint" && several?.edit ? { edit: true } : {}), ...(version ? { version } : {}), trained_words: m.trainedWords, ...(service.fp8Runs(m.id).fp8 === "slow" ? { slow_loras: true } : {}), ...(defaults ? { steps: defaults.steps, cfg_scale: defaults.cfg } : {}), ...(m.picture ? { picture: m.picture } : {}),
           };
         }),
         ...(sdcpp ? upscalers.map((u) => ({ id: u.id, object: "model", kind: "upscaler", name: u.label, scale: u.scale })) : []),

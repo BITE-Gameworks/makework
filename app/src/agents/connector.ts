@@ -4,7 +4,8 @@
 // several coding agent bots, each MCP session can pick its own identity.
 import { contentSync } from "../core/content";
 import { desktop } from "../core/desktop";
-import { workspaces } from "../core/workspaces";
+import { workspaceApi, workspaces } from "../core/workspaces";
+import { stableJson } from "../plugins/diskKit";
 import type { BotContext } from "../plugins/types";
 import { connectorApiTools } from "./connectorApi";
 import { releaseAll } from "./locks";
@@ -136,8 +137,8 @@ type ToolAnswer = Awaited<ReturnType<typeof runTool>>;
 const jobs = new Map<string, { answer: Promise<ToolAnswer>; done: boolean; owed: boolean }>();
 
 const stillRunning = (name: string) => ({ content: [{ type: "text", text:
-  `${name} is still working (it can take minutes, such as painting with an image model). Call ${name} again with the same `
-  + "arguments to wait for it and get its result; it won't run twice." }] });
+  `${name} is still working. Call ${name} again now with the same arguments and the same Coder to wait for this job. `
+  + "Repeat until you get the result. Changing arguments starts a separate job." }] });
 
 // Each call is a task of its own: what it claimed goes when it ends, and the bot leaves channel views after a while.
 // Each answer to an agent carries news of permissions given to it and its sub agents that wait for input: the only way
@@ -160,8 +161,8 @@ async function answerTool(context: BotContext, payload: unknown, terminal: Termi
     }
   }
   clearTimeout(lingering.get(context.bot.id));
-  const { name } = (payload ?? {}) as { name?: unknown };
-  const key = `${context.bot.id}:${JSON.stringify(payload ?? null)}`;
+  // MCP metadata such as the progress token can change on every call.
+  const key = stableJson([context.workspaceId, context.bot.id, called, given ?? {}]);
   let job = jobs.get(key);
   if (!job || (job.done && !job.owed)) {
     const started = { answer: runTool(context, payload), done: false, owed: false };
@@ -184,7 +185,7 @@ async function answerTool(context: BotContext, payload: unknown, terminal: Termi
   clearTimeout(timer);
   if (answer === null) {
     job.owed = true;
-    return stillRunning(String(name));
+    return stillRunning(String(called));
   }
   if (jobs.get(key) === job) jobs.delete(key);
   return answer;
@@ -265,12 +266,26 @@ export function serveConnector(context: BotContext): () => void {
     const serving = servingBot(workspaceId);
     if (!serving) return void connector.stop(workspaceId, name).catch(() => {});
     const coders = list.map(({ bot }) => ({ id: bot.id, name: bot.nickname, temporary: !!bot.config._temporary })).sort((a, b) => a.id - b.id);
-    await connector.serve(workspaceId, name, await instructions(serving), coders)
+    const guide = await instructions(serving);
+    if (running.get(workspaceId) !== list) return;
+    await connector.serve(workspaceId, name, guide, coders)
       .catch((e) => console.warn(`Connector of '${workspaceId}' not started:`, e));
   };
   running.set(workspaceId, [...(running.get(workspaceId) ?? []), context]);
   void announce();
+  let refresh: ReturnType<typeof setTimeout> | undefined;
+  const stop = context.bot.config._temporary ? undefined : workspaceApi(workspaceId).plugin("channels").onEvent(() => {
+    if (servingBot(workspaceId) !== context) return;
+    clearTimeout(refresh);
+    refresh = setTimeout(async () => {
+      const guide = await instructions(context);
+      if (servingBot(workspaceId) === context) await connector.refresh(workspaceId, guide)
+        .catch((e) => console.warn(`Connector of '${workspaceId}' not refreshed:`, e));
+    }, 50);
+  });
   return () => {
+    stop?.();
+    clearTimeout(refresh);
     const rest = (running.get(workspaceId) ?? []).filter((c) => c !== context);
     if (rest.length) running.set(workspaceId, rest);
     else running.delete(workspaceId);

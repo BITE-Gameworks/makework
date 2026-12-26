@@ -853,6 +853,11 @@ export default function AiNodeView(props: { source: AiSource }) {
       </div>
       <span class="hint">{[model.baseModel, sizeText(model.size), model.adult ? "adult" : null].filter(Boolean).join(", ")}</span>
       <Show when={model.trainedWords.length}><span class="hint">Trigger words: {model.trainedWords.join(", ")}</span></Show>
+      <Show when={model.fp8}>
+        <span class="hint">{model.fp8 === "wide"
+          ? "FP8: run as 16-bit, at about twice its size on the card, as LoRAs are much slower in FP8."
+          : "FP8, too large for the card as 16-bit: LoRAs make it much slower."}</span>
+      </Show>
       <ConfirmPrompt open={removing() === model.id} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         question={`Remove ${model.id} and its ${sizeText(model.size)} of files from this AI Node?`}
         onConfirm={() => { setRemoving(null); void act(() => api.removeImageModel(model.id)); }} />

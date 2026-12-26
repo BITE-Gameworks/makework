@@ -49,6 +49,10 @@ else the Smart role's, from the sources of the device that hosts the bot. They a
   below), so a feature needs no skill of its own to be usable: skills are for what a small model does often. A channel type's skills
   belong to its plugin: `ClientPlugin.agentSkills` and `agentIndex` in `plugins/builtin/<type>/agentSkills.ts`. Agents
   never name a plugin's tables.
+- `channels_create` accepts `bookmarks`, `paint` (Image) and `video` alongside the other channel types. When the
+  workspace lacks the type's built-in plugin, the bot adds it before creating the channel. This also applies in
+  the bot scratchpad. Adding the plugin requires **Manage plugins**. Once it is registered, **Manage channels**
+  and the bot's channel permissions suffice.
 - One message per task: the answer, the operations performed as `steps`, and an Undo button if something changed. A
   task that fails ends the same way, with the reason in place of the answer. A leader posts its helpers' reports even
   when the model can't check them.
@@ -91,23 +95,31 @@ workspace's readable folder, such as Claude Code in the workspace console. While
 app, the main process serves a local MCP server (`electron/connector.js`) and writes its address and the workspace's
 token into the folder's `.mcp.json`; requests go to the page, which runs the skill as the bot (`agents/connector.ts`).
 Skills that need the bot's own language model are left out. The folder's `AGENTS.md` tells the agent about it.
+Restart an agent session that was already running when the Coding agent bot was set up so it loads the MCP tools.
+After that, changes to channels or workspace plugins clear the cached API description and tell connected clients
+to refresh their tools. New sessions get updated instructions. In an open session, `workspace_info` lists current channels.
 
 - The agent works for the host's member: skills get them as `SkillEnv.askerId` (in chat, the member who asked), so
   `tasks_assigned` lists theirs too. It leaves out finished work and issues whose newest comment is the bot's while they
   wait for a test; `tasks_read` gives one task's description and comments, and `tasks_move` also sets an issue's status. `workspace_info` (connector only) names the bot, that member and every channel.
 - Skills list channels as `Category/name`, and `findChannel` takes that form when names repeat.
-- `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools.
+- `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools. If none is linked,
+  a member can choose **Use my local copy...** in that channel's menu on this computer.
 - Beyond the skills, the connector offers the plugin API itself (`agents/connectorApi.ts`; agents in chat get the
   same tools, `apiSkills` in `agents/skills.ts`): `api_plugins`,
   `api_describe` (the API's `describe`: functions with their arguments, tables), `api_read` (needs `read:<plugin>`)
   and `api_call` (needs `write:<plugin>`), so the agent can do what a member's screens do where no skill fits. The
   data functions (`insert`, `update`, `delete`) take `table`, `values` and `where` in its args; `update` and `delete`
-  need a `where`.
+  need a `where`. If a plugin is missing, the tools say so. If it is present but the bot lacks access, they name
+  the missing permissions.
 - `run:code` (Coding agent bots only) lets the agent start a code channel's run configurations on the host
   (`code_run`, `code_run_output`, `code_run_stop`). Only commands the host's member approved on that computer run, as
   for a member's own Run, since any member can change a configuration.
 - A design layer's exports can be saved as files in the channel (`design_save_export`, or the file button by an
   export), which the readable folder shows in the channel's `exports/`; they stay as saved until saved again.
+- If a tool such as `paint_generate` says it is still working after 90 seconds, call it again with the same
+  arguments and the same Coder. Repeat until the result arrives. The calls wait for one job even if argument
+  order or MCP progress tokens change. An uncollected result is kept for ten minutes after the job finishes.
 - Each connector call ends like a task: the bot's claims and marks in channel views are cleared.
 - Skills that show the model pictures are marked `sees` and offered only to models that see them; the connector's
   agent does (`SkillEnv.seesPictures`), and gets them at 1024 px: designs, diagram pages and picture files.
@@ -122,11 +134,14 @@ Skills that need the bot's own language model are left out. The folder's `AGENTS
   send it as the `x-makework-terminal` header, so the session knows its terminal and a sub agent's terminal its Coder
   (decision 0093). Instructions name the session's Coder and list the channels, so agents need no call to start.
 - Session tools (`agents/sessionTools.ts`), offered when the session has a terminal: `terminal_show` lists a file in the
-  terminal's Session files panel (a switch in its bar), opened in the app's viewer; `agent_start` opens a sub agent (Claude Code, Codex, Copilot
-  or OpenCode, with a role and model), listed in a sidebar of the terminal (one row each, folded and resized like other
-  side panels; picking a row shows its terminal in the main area), as a temporary Coder helper with the caller's
-  permissions (needs `spawn`), removed with its terminal; `agent_status` (working, or waiting for input while its output is quiet), `agent_send` (types an answer into it and presses Enter), `agent_stop`; a sub agent gets `agent_report`
-  instead, shown under its role.
+  terminal's Session files panel (a switch in its bar), opened in the app's viewer. `agent_start` needs `spawn` and
+  returns immediately while the command awaits the member's usual terminal approval. Wait or ask the member about
+  the prompt. Don't retry or work around it. `agent_status` shows pending approval, denial, a startup failure or
+  a started agent (working or waiting for input).
+  A sub agent runs Claude Code, Codex, Copilot or OpenCode with a role and model, as a temporary Coder helper with
+  the caller's permissions. Pick its row in the terminal sidebar to see its terminal in the main area. `agent_send`
+  types an answer and presses Enter. `agent_stop` closes the terminal and removes the helper. A sub agent gets
+  `agent_report` instead, shown under its role.
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
   (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.

@@ -33,12 +33,17 @@ export function imageBuild(tags: string[], variant: string, stable: string): str
   return `b${Math.max(...(upToStable.length ? upToStable : builds))}`;
 }
 
-// The tags of llama.cpp's images that start with `prefix`, from its registry (open to anyone, with a token it gives).
+// A token to read a public image with, which the registry gives anyone.
+export async function registryToken(repo: string): Promise<string> {
+  const auth = await fetch(`https://ghcr.io/token?scope=repository:${repo}:pull`, { signal: AbortSignal.timeout(20_000) });
+  if (!auth.ok) throw new Error(`The image registry answered ${auth.status}.`);
+  return ((await auth.json()) as { token: string }).token;
+}
+
+// The tags of llama.cpp's images that start with `prefix`, from its registry.
 // It lists them oldest first, a page at a time, each page naming the next.
 export async function registryTags(prefix: string): Promise<string[]> {
-  const auth = await fetch("https://ghcr.io/token?scope=repository:ggml-org/llama.cpp:pull", { signal: AbortSignal.timeout(20_000) });
-  if (!auth.ok) throw new Error(`The image registry answered ${auth.status}.`);
-  const { token } = await auth.json() as { token: string };
+  const token = await registryToken("ggml-org/llama.cpp");
   const tags: string[] = [];
   let next: string | null = "/v2/ggml-org/llama.cpp/tags/list?n=1000";
   for (let page = 0; next && page < 100; page++) {

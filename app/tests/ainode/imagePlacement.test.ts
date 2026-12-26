@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Gpu } from "../../src/ainode/hardware";
-import { imageCards, imageUse, placeImage } from "../../src/ainode/imagePlacement";
+import { imageCards, imageUse, placeImage, widenedNeed } from "../../src/ainode/imagePlacement";
 
 const gib = 1024 ** 3;
 const gpu = (name: string, free: number): Gpu => ({ vendor: "nvidia", name, memory: 24 * gib, free: free * gib });
@@ -35,6 +35,13 @@ describe("image models on several cards", () => {
     expect(placeImage([card("Vulkan0", 24), card("Vulkan1", 8, true)], null)).toBe("Vulkan0");
     expect(placeImage(cards, null)).toBeNull();
     expect(placeImage([card("Vulkan0", 24, true)], need(1, 1))).toBe("cpu");
+  });
+
+  it("runs an FP8 model as a 16-bit one only when that fits on one card", () => {
+    expect(widenedNeed(cards, need(0, 4))).toBeNull();
+    expect(widenedNeed(cards, { ...need(0, 4), fp8: 4 * gib })).toEqual(need(0, 8));
+    expect(widenedNeed(cards, { ...need(5, 20), fp8: 20 * gib })).toBeNull();
+    expect(widenedNeed([card("Vulkan0", 24, true), card("Vulkan1", 8)], { ...need(0, 4), fp8: 4 * gib })).toBeNull();
   });
 
   it("reckons what a placed model takes on each card", () => {

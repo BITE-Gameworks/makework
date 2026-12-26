@@ -9,23 +9,23 @@ import {
   comparePluginVersions, pluginOfType, pluginPackage, plugins, sharesWithWorkspace, updateBuiltIn, validateWorkspacePluginUpdate, type PluginRecord,
 } from "./registry";
 import { declaredTypeOf, resolveDeclared } from "../system/declared";
-import type { ClientPlugin } from "./types";
+import type { BotContext, ClientPlugin } from "./types";
 
 // Gives the workspace a plugin's data side: its declared tables and its package (uploaded as content), which members
 // without the plugin install from the workspace. Needs "Manage plugins".
-export async function addPluginToWorkspace(workspaceId: string, plugin: ClientPlugin): Promise<void> {
+export async function addPluginToWorkspace(workspaceId: string, plugin: ClientPlugin, channels = workspaceApi(workspaceId).plugin("channels")): Promise<void> {
   const { id, version } = plugin.manifest;
   const bytes = await pluginPackage(id);
   if (!bytes) throw new Error("This device doesn't have the plugin's package.");
   const upload = await prepareUpload(new File([bytes as BlobPart], `${id}.mwp`, { type: "application/zip" }));
-  await workspaceApi(workspaceId).plugin("channels").call("add-plugin", {
+  await channels.call("add-plugin", {
     plugin_id: id, version, manifest: JSON.stringify(resolveDeclared(plugin)), package: upload.url,
   });
 }
 
 // Whether the workspace already keeps a channel type's data side (a channels_plugins row with its data name).
-export async function workspaceHas(workspaceId: string, type: string): Promise<boolean> {
-  const rows = await workspaceApi(workspaceId).plugin("channels").read("channels_plugins");
+export async function workspaceHas(workspaceId: string, type: string, channels = workspaceApi(workspaceId).plugin("channels")): Promise<boolean> {
+  const rows = await channels.read("channels_plugins");
   return rows.some((row) => {
     try {
       return parseDeclared(String(row.manifest)).name === type;
@@ -37,11 +37,14 @@ export async function workspaceHas(workspaceId: string, type: string): Promise<b
 
 // Adds the built-in plugin behind a channel type to the workspace when its data needs one and the workspace has none,
 // as making the first channel of that type does.
-export async function addBuiltInFor(workspaceId: string, type: string): Promise<void> {
+export async function addBuiltInFor(workspaceId: string, type: string, context?: BotContext): Promise<void> {
   const found = pluginOfType(type);
   if (!found || found.origin !== "built-in" || !sharesWithWorkspace(found) || declaredTypeOf(found.plugin.manifest) !== type) return;
-  if (await workspaceHas(workspaceId, type)) return;
-  await addPluginToWorkspace(workspaceId, found.plugin);
+  const channels = context?.write("channels");
+  if (await workspaceHas(workspaceId, type, channels)) return;
+  if (context && !context.can(context.bot.id, "manage_plugins"))
+    throw new Error(`The bot needs Manage plugins to add the first ${type} channel. A member with that permission can add the plugin first.`);
+  await addPluginToWorkspace(workspaceId, found.plugin, channels);
 }
 
 // Replaces the package a workspace shares for one plugin with a newer version of it (same data schema).

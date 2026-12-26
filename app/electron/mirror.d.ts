@@ -39,6 +39,7 @@ export interface Places {
   forget(hash?: string): void;
   removePlaced(hash: string): Promise<void>;
   scan(key: string): Promise<void>;
+  scannedImage(hash: string): Promise<string | null>;
   adopt(key: string, relative: string, stats: { hash?: string; size: number; mtimeMs: number }, moveTo?: string): Promise<boolean>;
   unwatch(key: string): void;
 }

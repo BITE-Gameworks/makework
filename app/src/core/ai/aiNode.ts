@@ -7,7 +7,7 @@ import { ShownError } from "../../api/client";
 import { localFetch } from "../localFetch";
 import { tokenStorage } from "../secrets";
 import type { SafeSearch } from "../searxng";
-import { aiEnabled, hostsAiNode, holdSourceKey, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
+import { aiEnabled, aiNodeLan, hostsAiNode, holdSourceKey, newSourceId, ownSources, saveOwnSource, setSourceKey, sourceKey, type AiSource } from "./settings";
 
 export type Fit = "gpu" | "partly" | "too-large";
 // Older AI Nodes leave out `id`, `on` and `uses`. `on`: models may use it; missing for cards they never use.
@@ -76,6 +76,8 @@ export interface AiNodeImageModel {
   license?: string | null;
   // It makes videos.
   video?: true;
+  // Its weights are FP8: run as 16-bit ones, or as they are when too large for the card so, slow with LoRAs.
+  fp8?: "wide" | "slow";
 }
 export type ImageSite = "civitai" | "huggingface";
 // An image model to download: from Civitai with its versions, or from Hugging Face with its quantizations (the best
@@ -318,7 +320,7 @@ export function keepHostedAiNode(): void {
   createRoot(() => {
     createEffect(() => {
       const on = aiEnabled() && hostsAiNode();
-      void bridge.host(on).then((status) => {
+      void bridge.host(on, on ? aiNodeLan() : undefined).then((status) => {
         setHostStatus(status);
         void connectWhenUp(status);
       }, () => {});

@@ -1,7 +1,7 @@
 // Connector tools that belong to the MakeWork terminal an agent runs in (its MCP session names it): showing files
 // beside it, and sub agents, other coding agents in small terminals in its sidebar. A sub agent works as a temporary
 // Coder bot of its own, a helper of the calling bot with its permissions (agents/helpers.ts), removed with its terminal.
-import { desktop } from "../core/desktop";
+import { desktop, desktopError } from "../core/desktop";
 import type { BotContext } from "../plugins/types";
 import {
   addShown, typeInto, type SavedTerminal, childTerminals, closeTerminal, onTerminalClosed, openTerminal, processOfTerminal, setSummary, stopTerminal,
@@ -60,11 +60,18 @@ const codexServer = () => [
 const coderStartMs = 20_000;
 // Sub agents' temporary Coders, by their terminal's key, with the bot that made them.
 const temporary = new Map<number, { context: BotContext; userId: number }>();
+type StartRequests = Map<string, { role: string; state: string }>;
+const starts = new Map<number, StartRequests>();
+const waiting = "waiting for approval";
+const approvalHelp = "Wait for the member to approve the command in MakeWork or ask them about it. Don't retry or work around approval.";
 let watching = false;
 function watchClosing() {
   if (watching) return;
   watching = true;
   onTerminalClosed((_place, item: CodeTerminal) => {
+    starts.delete(item.key);
+    givenAt.delete(item.key);
+    told.delete(item.key);
     const made = temporary.get(item.key);
     if (!made) return;
     temporary.delete(item.key);
@@ -77,8 +84,8 @@ const takesUpMs = 15_000;
 const givenAt = new Map<number, number>();
 const working = (t: CodeTerminal) => t.busy || Date.now() - (givenAt.get(t.key) ?? 0) < takesUpMs;
 
-const status = (t: CodeTerminal) => t.starting ? "starting"
-  : t.running ? (working(t) ? "working" : "waiting for input (it may have a question: read its output, answer with agent_send)")
+const status = (t: CodeTerminal) => t.starting ? waiting
+  : t.running ? (working(t) ? "started, working" : "started, waiting for input (it may have a question: read its output, answer with agent_send)")
   : t.exitCode === null ? "stopped" : `ended (${t.exitCode})`;
 const findAgent = (terminal: { place: string; key: number }, name: string) => {
   const children = childTerminals(terminal.place, terminal.key);
@@ -103,7 +110,7 @@ const showFile: SessionTool = {
 const startAgent: SessionTool = {
   name: "agent_start",
   description: "Start a sub agent: another coding agent in a small terminal beside yours, working in the same folder as a Coder of its own with your permissions. "
-    + "Use for separate work that can go on at the same time (such as visuals while you do the backend). Check on it with agent_status.",
+    + `Returns immediately. Check agent_status for approval and progress. ${approvalHelp}`,
   args: {
     role: { type: "string", description: "A short role, such as Visuals or Tests; also its name." },
     task: { type: "string", description: "The whole task: it sees nothing else of this conversation." },
@@ -115,13 +122,28 @@ const startAgent: SessionTool = {
     const cli = clis[args.cli.trim().toLowerCase()];
     if (!cli) throw new Error(`cli must be one of ${Object.keys(clis).join(", ")}.`);
     const role = args.role.trim() || "Helper";
+    if (!context.granted("spawn")) throw new Error("Starting a sub agent needs the spawn permission.");
+    if (!terminalOptions(terminal.key)) throw new Error("Your terminal has ended.");
+    const requests: StartRequests = starts.get(terminal.key) ?? new Map();
+    const name = role.toLowerCase();
+    if (requests.get(name)?.state === waiting) return `${role}: ${waiting}. ${approvalHelp}`;
     if (findAgent(terminal, role)) throw new Error(`There is a sub agent named ${role} already; stop it first or pick another role.`);
     const model = args.model.trim();
     const prompt = `You are the ${role} sub agent of ${context.bot.nickname}, which started you through MakeWork. Your task:\n${args.task.trim()}\n`
       + "Work only on this task. When you are done, call agent_report with a short summary of what you did.";
     const session = cli.newSession ? crypto.randomUUID() : undefined;
-    const nickname = await startSubAgent(context, terminal, role, args.cli.trim().toLowerCase(), model, cli.command(prompt, model, session ?? ""), session);
-    return `Started ${role} (${cli.label}) as ${nickname}. Use agent_status to see how it does.`;
+    const command = cli.command(prompt, model, session ?? "");
+    starts.set(terminal.key, requests);
+    requests.set(name, { role, state: waiting });
+    void startSubAgent(context, terminal, role, args.cli.trim().toLowerCase(), model, command, session).then(
+      () => requests.delete(name),
+      (e) => {
+        const message = desktopError(e).message;
+        const state = message === "Not run: you cancelled it." ? "denied by the member" : `failed to start: ${message}`;
+        requests.set(name, { role, state });
+      },
+    );
+    return `${role} (${cli.label}): ${waiting}. ${approvalHelp} Check agent_status.`;
   },
 };
 
@@ -134,12 +156,17 @@ async function startSubAgent(context: BotContext, terminal: { place: string; key
   const row = await helperNamed(context, "coder", nickname, { _temporary: true });
   // Hosted by the member running this terminal, so its Coder is served on this computer.
   const userId = await readyHelper(context, row, nickname, { _temporary: true }, context.userId);
-  await waitForCoder(userId);
-  const key = await openTerminal(terminal.place, { ...options, coderId: userId }, `${role} (${clis[agent].label})`, command,
-    { parent: terminal.key, role, agent, model, botId: context.bot.id, sessionId });
-  temporary.set(key, { context, userId });
-  givenAt.set(key, Date.now());
-  return nickname;
+  try {
+    await waitForCoder(userId);
+    if (!terminalOptions(terminal.key)) throw new Error("Your terminal has ended.");
+    const key = await openTerminal(terminal.place, { ...options, coderId: userId }, `${role} (${clis[agent].label})`, command,
+      { parent: terminal.key, role, agent, model, botId: context.bot.id, sessionId });
+    temporary.set(key, { context, userId });
+    givenAt.set(key, Date.now());
+  } catch (e) {
+    void removeHelper(context, userId).catch((error) => console.warn("Temporary Coder not removed:", error));
+    throw e;
+  }
 }
 
 // The running Coder with this bot id, for sub agents resumed after a restart.
@@ -195,13 +222,21 @@ async function waitForCoder(userId: number) {
 
 const agentStatus: SessionTool = {
   name: "agent_status",
-  description: "Your sub agents: their role, state and report, or for one of them its latest output too.",
+  description: `Check whether a sub agent is waiting for approval, denied or started. Includes reports and one agent's latest output. ${approvalHelp}`,
   args: { agent: { type: "string", description: "A role, for its output; empty for all." }, },
   readOnly: true,
   async run(_context, args, terminal) {
     const children = childTerminals(terminal.place, terminal.key);
-    if (!children.length) return "No sub agents.";
-    if (!args.agent.trim()) return children.map((t) => `- ${t.role} (${t.title}): ${status(t)}${t.summary ? `. Report: ${t.summary}` : ""}`).join("\n");
+    const requests = starts.get(terminal.key);
+    if (!children.length && !requests?.size) return "No sub agents.";
+    if (!args.agent.trim()) {
+      const lines = children.map((t) => `- ${t.role} (${t.title}): ${status(t)}${t.summary ? `. Report: ${t.summary}` : ""}`);
+      for (const { role, state } of requests?.values() ?? [])
+        if (!children.some((t) => t.role === role)) lines.push(`- ${role}: ${state}`);
+      return lines.join("\n");
+    }
+    const request = requests?.get(args.agent.trim().toLowerCase());
+    if (request) return `${request.role}: ${request.state}.`;
     const agent = findAgent(terminal, args.agent);
     if (!agent) throw new Error(`No sub agent ${args.agent}.`);
     return `${agent.role}: ${status(agent)}${agent.summary ? `\nReport: ${agent.summary}` : ""}\nLatest output:\n${terminalOutput(agent.key, 3000)}`;
@@ -224,11 +259,13 @@ const stopAgent: SessionTool = {
 
 const sendToAgent: SessionTool = {
   name: "agent_send",
-  description: "Type a message into a sub agent's terminal and press Enter: to answer its question or give it more work.",
+  description: `Type a message into a running sub agent's terminal and press Enter. Check agent_status first. ${approvalHelp}`,
   args: { agent: { type: "string", description: "Its role." }, text: { type: "string", description: "What to type." } },
   required: ["agent", "text"],
   async run(_context, args, terminal) {
     const agent = findAgent(terminal, args.agent);
+    const state = starts.get(terminal.key)?.get(args.agent.trim().toLowerCase())?.state ?? (agent?.starting ? waiting : undefined);
+    if (state) throw new Error(`${args.agent}: ${state}.${state === waiting ? ` ${approvalHelp}` : ""}`);
     if (!agent?.running) throw new Error(`No running sub agent ${args.agent}.`);
     typeInto(agent.key, args.text.replace(/\r?\n/g, " "));
     // Agents' TUIs take an Enter soon after pasted text as a line of it.

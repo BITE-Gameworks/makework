@@ -25,4 +25,7 @@ export function createNodeHost(options: {
   env?: () => Promise<Record<string, string>>;
   onChange?: (status: NodeHostStatus) => void;
 }): NodeHost;
+export function createAiNodeHost(options: Omit<Parameters<typeof createNodeHost>[0], "args">): NodeHost & {
+  setHosting(on: boolean, network?: boolean): Promise<NodeHostStatus>;
+};
 export function nodeScript(appPath: string, ...file: string[]): string;

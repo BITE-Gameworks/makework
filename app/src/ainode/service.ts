@@ -19,9 +19,9 @@ import { parseDevices, placeModel, splitModes, type Device, type Placement, type
 import { launchProcess, runToEnd, type Launched, type RuntimeKind } from "./runtime";
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, isLoraRepo, searchLoraRepos, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
-import { imageCards, imageUse, placeImage, type ImageCard, type ImageNeed } from "./imagePlacement";
+import { imageCards, imageUse, placeImage, widenedNeed, type ImageCard, type ImageNeed } from "./imagePlacement";
 import { modelFolders, moveToModelFolders } from "./layout";
-import { hasLora, isImageArchitecture, isImageGguf, isLoraFile } from "./modelFiles";
+import { hasLora, isFp8File, isImageArchitecture, isImageGguf, isLoraFile } from "./modelFiles";
 import { basesOfFamily, familyOfRepo, loraFamily, makesVideos, partsFor, repoImageChoices, repoLoraChoices, repoVideoChoices, speedUpOf, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
 import { findFile, foundLlama, freePort, installLlama, LlamaRun, serverArgs, stableBuild, type RunSettings, type RunState } from "./llama";
 import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, weightRam, videoJobRequest, type ImageRequest, type JobProgress, type SdLora, type SdState, type VideoRequest } from "./sdcpp";
@@ -98,7 +98,8 @@ export interface Status {
   sdInstall: Progress | null;
   sdState: SdState | "stopped";
   sdError: string | null;
-  images: (ImageModel & { video?: true })[];
+  // `fp8`: its weights are FP8, run as 16-bit ones ("wide") or, when too large for a card so, as they are ("slow" with LoRAs).
+  images: (ImageModel & { video?: true; fp8?: "wide" | "slow" })[];
   hasCivitaiKey: boolean;
   graphicsBudget: number | null;
   idleMinutes: number | null;
@@ -316,6 +317,8 @@ export class AiNodeService {
   private readonly runCards = new Map<string, string[]>();
   // Text models whose file is an image model's.
   private readonly imageModels = new Set<string>();
+  // The bytes each FP8 image model takes run as a 16-bit one.
+  private readonly fp8Needs = new Map<string, number>();
 
   constructor(readonly dir: string, readonly version: string) {
     this.tag = ownTag(dir);
@@ -363,6 +366,18 @@ export class AiNodeService {
     this.idleTimer = setInterval(() => this.stopIdle(), 30_000);
   }
 
+  private async noteFp8(model: ImageModel): Promise<void> {
+    const need = await this.imageNeed(model);
+    if (need.fp8) this.fp8Needs.set(model.id, need.text + need.picture + need.work + need.fp8);
+  }
+
+  // How an FP8 image model runs; nothing for others.
+  fp8Runs(id: string): { fp8?: "wide" | "slow" } {
+    const need = this.fp8Needs.get(id);
+    if (!need) return {};
+    return { fp8: need <= Math.max(0, ...this.hardware.gpus.filter((g) => !g.off).map((g) => g.memory)) ? "wide" : "slow" };
+  }
+
   // Finds models kept as another kind than their file is: LoRAs that a site lists as checkpoints become LoRAs, and
   // image models among the text ones are marked.
   private async sortFiles(): Promise<void> {
@@ -375,6 +390,7 @@ export class AiNodeService {
         c.images = c.images.map((m) => (m.id === id ? asLora(m, lora) : m));
       });
     }
+    for (const model of this.config.images) if (model.kind === "checkpoint") await this.noteFp8(model);
   }
 
   // Moves a file to where sd-server looks for LoRAs; gives its new path.
@@ -660,7 +676,7 @@ export class AiNodeService {
       sdInstall: this.sdInstall && { text: this.sdInstall.text, done: this.sdInstall.done, total: this.sdInstall.total, error: this.sdInstall.error },
       sdState: this.sd?.state ?? "stopped",
       sdError: this.sd?.error ?? null,
-      images: this.config.images.map((m) => (m.kind === "checkpoint" && severalFilesByRecipe(m.recipe ?? "")?.video ? { ...m, video: true as const } : m)),
+      images: this.config.images.map((m) => (m.kind === "checkpoint" && severalFilesByRecipe(m.recipe ?? "")?.video ? { ...m, video: true as const } : { ...m, ...this.fp8Runs(m.id) })),
       hasCivitaiKey: !!this.config.civitaiKey,
       graphicsBudget: this.config.graphicsBudget ?? null,
       idleMinutes: this.config.idleMinutes ?? defaultIdleMinutes,
@@ -1176,7 +1192,7 @@ export class AiNodeService {
       });
       return;
     }
-    void installSd(this.dir, this.hardware, (text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal)
+    void installSd(this.dir, this.hardware, (text, done, total) => Object.assign(job, { text, done, total }), job.stop.signal, this.config.sdcpp ?? null)
       .then(async (sdcpp) => {
         await this.stopSd();
         const old = this.config.sdcpp;
@@ -1237,13 +1253,22 @@ export class AiNodeService {
   private sdCards: ImageCard[] = [];
   private sdBackend: string | null = null;
   private sdJobs = 0;
+  // Those sent to it and not finished, and whether it runs FP8 weights as 16-bit ones, which it then does to every
+  // model it loads: a GGUF would take several times its memory.
+  private sdSent = 0;
+  private sdWide = false;
   // A card was turned on or off since it started.
   private sdStale = false;
   // The model it was last asked for, which it keeps loaded.
   private sdModel: string | null = null;
   private sdNeed: ImageNeed | null = null;
   private async ensureSd(need?: ImageNeed): Promise<SdRun> {
-    if (this.sd && this.sdJobs === 1 && !this.sdStarting && (this.sdStale || (need && placeImage(this.sdCards, need) !== this.sdBackend))) await this.stopSd();
+    const wide = !!widenedNeed(this.sdCards, need ?? null);
+    while (this.sd && this.sdWide && need && !wide) {
+      if (this.sdSent) await new Promise((done) => setTimeout(done, 200));
+      else await this.stopSd();
+    }
+    if (this.sd && this.sdJobs === 1 && !this.sdStarting && (this.sdStale || (need && (wide !== this.sdWide || placeImage(this.sdCards, widenedNeed(this.sdCards, need) ?? need) !== this.sdBackend)))) await this.stopSd();
     if (!this.sd || this.sd.state === "failed") {
       this.sdStarting ??= this.launchSd(need).finally(() => (this.sdStarting = null));
       this.sd = await this.sdStarting;
@@ -1256,7 +1281,8 @@ export class AiNodeService {
 
   // The bytes a model's files take on the cards.
   private async imageNeed(model: ImageModel): Promise<ImageNeed> {
-    const need: ImageNeed = { text: 0, picture: model.size, work: imageWork[severalFilesByRecipe(model.recipe ?? "")?.family ?? ""] ?? 2 * gib };
+    const fp8 = await isFp8File(join(this.folders.image, model.file)).catch(() => false);
+    const need: ImageNeed = { ...(fp8 ? { fp8: model.size } : {}), text: 0, picture: model.size, work: imageWork[severalFilesByRecipe(model.recipe ?? "")?.family ?? ""] ?? 2 * gib };
     for (const path of Object.values(model.parts ?? {})) {
       const size = (await stat(join(this.folders.image, path)).catch(() => null))?.size ?? 0;
       if (path.startsWith("text_encoders/")) need.text += size;
@@ -1274,14 +1300,16 @@ export class AiNodeService {
     this.sdNeed = null;
     const place = (listed: string, gpus: Gpu[]) => {
       this.sdCards = imageCards(listed, gpus);
-      this.sdBackend = placeImage(this.sdCards, need ?? null);
+      const wide = widenedNeed(this.sdCards, need ?? null);
+      this.sdWide = !!wide;
+      this.sdBackend = placeImage(this.sdCards, wide ?? need ?? null);
       return this.sdBackend;
     };
     if (this.config.runtime !== "docker") {
       const binary = this.config.sdcpp?.server;
       if (!binary) throw new Error("Install stable-diffusion.cpp first.");
       const placement = place(await runToEnd(binary, ["--list-devices"]), reachedBy(this.hardware, this.imageBackend()));
-      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image, placement, weightRam(freemem())), port, { cwd: dirname(binary) }), this.folders.image, () => {});
+      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image, placement, weightRam(freemem()), this.sdWide), port, { cwd: dirname(binary) }), this.folders.image, () => {});
     }
     const image = this.config.sdImage;
     if (!image) throw new Error("Get stable-diffusion.cpp's image first.");
@@ -1292,7 +1320,7 @@ export class AiNodeService {
       mounts: [[this.folders.image, modelsInside]], nvidia: access.nvidia, devices: access.devices, port: published, containerPort: portInside,
     });
     const placement = place(await this.needDocker().runToEnd(plan("images-cards", ["--list-devices"], null)), cardsFor(this.hardware, backend));
-    const server = await this.needDocker().launch(plan("images", sdArgs("0.0.0.0", portInside, modelsInside, placement, weightRam(freemem())), port));
+    const server = await this.needDocker().launch(plan("images", sdArgs("0.0.0.0", portInside, modelsInside, placement, weightRam(freemem()), this.sdWide), port));
     return new SdRun(server, modelsInside, () => {});
   }
 
@@ -1417,6 +1445,7 @@ export class AiNodeService {
       await this.change((c) => {
         c.images.push(model);
       });
+      await this.noteFp8(model);
       this.downloads.delete(id);
     })().catch((e: Error) => {
       job.error = job.stop.signal.aborted ? "Stopped." : e.message;
@@ -1491,9 +1520,14 @@ export class AiNodeService {
       const need = await this.imageNeed(checkpoint);
       const run = await this.ensureSd(need);
       this.sdModel = checkpoint.id;
-      this.sdNeed = need;
+      this.sdNeed = (this.sdWide ? widenedNeed(this.sdCards, need) : null) ?? need;
       this.sdUsed = Date.now();
-      return await work(run);
+      this.sdSent++;
+      try {
+        return await work(run);
+      } finally {
+        this.sdSent--;
+      }
     } finally {
       this.sdJobs--;
       this.sdUsed = Date.now();

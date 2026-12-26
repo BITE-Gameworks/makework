@@ -1,6 +1,6 @@
 // Setting up a workspace as a tool: make channels and categories, rename them. The policy checks the bot's own roles
 // for managing channels, so the permission only lets the admin allow it.
-import { channelTypeHints, type AgentSkill } from "./skillKit";
+import { channelTypeHints, prepareChannelType, type AgentSkill } from "./skillKit";
 import type { BotContext } from "../plugins/types";
 import { trimChars } from "../core/text";
 
@@ -27,16 +27,17 @@ async function categoryFor(context: BotContext, name: string): Promise<Category>
 
 export const channelSkills: AgentSkill[] = [{
   name: "channels_create",
-  description: `Creates a channel of a type (${Object.keys(channelTypeHints).join(", ")}) in a category. The category is made if it does not exist; empty means the first one.`,
+  description: `Creates a channel of a type (${Object.keys(channelTypeHints).join(", ")}) in a category. Adds its built-in plugin if missing (needs Manage plugins). Creates a missing category or uses the first for an empty name.`,
   args: { name: "string", type: "string", category: "string" },
   permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
     const name = slug(String(args.name));
     const type = lower(args.type);
     if (!name) throw new Error("A channel needs a name.");
-    if (!(type in channelTypeHints)) throw new Error(`There is no channel type '${args.type}'. Types: ${Object.keys(channelTypeHints).join(", ")}.`);
+    if (!Object.hasOwn(channelTypeHints, type)) throw new Error(`There is no channel type '${args.type}'. Types: ${Object.keys(channelTypeHints).join(", ")}.`);
     const existing = (await context.channels()).find((c) => c.name === name && c.type === type);
     if (existing) return `#${name} already exists${existing.category ? ` in ${existing.category}` : ""}: use it.`;
+    await prepareChannelType(context, type);
     const category = await categoryFor(context, String(args.category));
     await context.write("channels").call("add-channel", { category_id: category.id, name, type });
     return `Created the ${type} channel #${name} in ${category.name}.`;

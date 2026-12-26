@@ -1,6 +1,7 @@
 // Several terminals in one place (a code channel, or a workspace's console): each has its own process and screen.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalState } from "../../../../src/core/desktop";
+import type { BotContext } from "../../../../src/plugins/types";
 
 type TerminalEvent = { data?: string; exit?: number; closes?: boolean; program?: string | null; returned?: TerminalState };
 const started: { title: string; command?: string }[] = [];
@@ -19,6 +20,11 @@ vi.mock("../../../../src/core/desktop", () => ({
   },
 }));
 vi.mock("../../../../src/core/storage", () => ({ readJson: (_key: string, fallback: unknown) => fallback, writeJson: () => {} }));
+vi.mock("../../../../src/agents/helpers", () => ({
+  helperNamed: async () => ({ user_id: 42 }),
+  readyHelper: async () => 42,
+  removeHelper: vi.fn(async () => {}),
+}));
 vi.mock("../../../../src/core/files", () => ({ openFile: () => {} }));
 vi.mock("../../../../src/ui/contextMenu", () => ({ openContextMenu: () => {} }));
 vi.mock("../../../../src/ui/clipboard", () => ({ copyToClipboard: () => {} }));
@@ -116,6 +122,47 @@ describe("a terminal of a project", () => {
     send(90, { returned: { ...state, project: "site" } });
     await vi.waitFor(() => expect(terminals["w1:6"]?.[0]?.running).toBe(true));
     expect(terminalOptions(terminals["w1:6"][0].key)).toMatchObject({ project: "site" });
+  });
+});
+
+describe("sub agent approval", () => {
+  it.each(["approve", "deny", "fail", "close"])("answers before approval and tracks the outcome (%s)", async (outcome) => {
+    const { openTerminal, closeTerminal, childTerminals } = await load();
+    const { sessionTools, setCoderCheck } = await import("../../../../src/agents/sessionTools");
+    const { desktop } = await import("../../../../src/core/desktop");
+    const { removeHelper } = await import("../../../../src/agents/helpers");
+    const terminal = { place, key: await openTerminal(place, options, "Console", null) };
+    const context = { bot: { nickname: "Coder", id: 7 }, granted: (p: string) => p === "spawn" } as unknown as BotContext;
+    const run = (name: string, agent = "Tests") => sessionTools.find((t) => t.name === name)!.run(context,
+      { agent, role: "Tests", task: "Check this", cli: "codex", model: "", text: "Hello" }, terminal);
+    setCoderCheck((id) => id === 42);
+    let approve!: (id: number) => void;
+    let reject!: (error: Error) => void;
+    const approval = new Promise<number>((resolve, fail) => { approve = resolve; reject = fail; });
+    const start = vi.spyOn(desktop!.code!, "startTerminal").mockReturnValueOnce(approval);
+    expect(await run("agent_start")).toContain("waiting for approval");
+    expect(await run("agent_status")).toContain("waiting for approval");
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(await run("agent_status", "")).toMatch(/^- Tests .*waiting for approval$/);
+    await expect(run("agent_send")).rejects.toThrow(/waiting for approval.*Don't retry/);
+    expect(await run("agent_start")).toContain("waiting for approval");
+    expect(start).toHaveBeenCalledOnce();
+    if (outcome === "close") closeTerminal(place, terminal.key);
+    if (outcome === "deny") reject(new Error("Not run: you cancelled it."));
+    else if (outcome === "fail") reject(new Error("No shell"));
+    else approve(23);
+    if (outcome === "close") {
+      await vi.waitFor(() => expect(closed).toContain(23));
+      expect(await run("agent_status")).toBe("No sub agents.");
+    } else {
+      const state = outcome === "approve" ? "started, working" : outcome === "deny" ? "denied" : "failed to start: No shell";
+      await vi.waitFor(async () => expect(await run("agent_status")).toContain(state));
+      expect(await run("agent_status", "")).toContain(state);
+      if (outcome === "approve") closeTerminal(place, terminal.key);
+    }
+    expect(childTerminals(place, terminal.key)).toHaveLength(0);
+    expect(removeHelper).toHaveBeenCalledWith(context, 42);
+    start.mockRestore();
   });
 });
 

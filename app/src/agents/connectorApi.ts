@@ -30,9 +30,11 @@ async function usable(context: BotContext): Promise<PluginInfo[]> {
 }
 
 async function pluginInfo(context: BotContext, name: unknown): Promise<PluginInfo> {
-  const plugins = await usable(context);
-  const found = plugins.find((p) => p.name === String(name ?? "").trim());
-  if (!found) throw new Error(`No plugin '${String(name)}' this bot may use. It may use: ${plugins.map((p) => p.name).join(", ") || "none"}.`);
+  const plugin = String(name ?? "").trim();
+  const found = (await context.describe()).find((p) => p.name === plugin);
+  if (!found) throw new Error(`This workspace has no plugin '${plugin}'. Check the name with api_plugins.`);
+  const can = may(context, plugin);
+  if (!can.read && !can.write) throw new Error(`This workspace has the plugin '${plugin}', but this bot lacks both read:${plugin} and write:${plugin}.`);
   return found;
 }
 
@@ -122,6 +124,7 @@ export const connectorApiTools: ConnectorTool[] = [{
   readOnly: true,
   async run(context, args) {
     const plugin = await pluginInfo(context, args.plugin);
+    if (!context.granted(`read:${plugin.name}`)) throw new Error(`Reading ${plugin.name}'s tables needs read:${plugin.name}, which this bot lacks.`);
     const table = String(args.table ?? "");
     if (!plugin.tables.some((t) => t.name === table))
       throw new Error(`${plugin.name} has no table '${table}'. Its tables: ${plugin.tables.map((t) => t.name).join(", ")}.`);

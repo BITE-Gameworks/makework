@@ -25,21 +25,25 @@ const loraTensor = /lora|\.alpha$|\.(hada|lokr|oft)_|dora_scale/i;
 // Whether tensors with these names are a LoRA's: it has nothing but changes to another model's.
 export const loraNames = (names: string[]) => names.length > 0 && names.every((n) => loraTensor.test(n));
 
-// The tensor names in a safetensors file; none when it isn't one.
-async function tensorNames(path: string): Promise<string[]> {
-  if (!/\.safetensors$/i.test(path)) return [];
+// The tensors in a safetensors file by name; none when it isn't one.
+async function tensors(path: string): Promise<Record<string, { dtype?: string }>> {
+  if (!/\.safetensors$/i.test(path)) return {};
   const size = await startOf(path, 8);
-  if (size.length < 8) return [];
+  if (size.length < 8) return {};
   const length = Number(new DataView(size.buffer, size.byteOffset, 8).getBigUint64(0, true));
-  if (!length || length > largestHeader) return [];
+  if (!length || length > largestHeader) return {};
   try {
-    const header = JSON.parse(new TextDecoder().decode(await startOf(path, length, 8))) as Record<string, unknown>;
-    return Object.keys(header).filter((n) => n !== "__metadata__");
+    const header = JSON.parse(new TextDecoder().decode(await startOf(path, length, 8))) as Record<string, { dtype?: string }>;
+    delete header.__metadata__;
+    return header;
   } catch {
-    return [];
+    return {};
   }
 }
+const tensorNames = async (path: string) => Object.keys(await tensors(path));
 
 export const isLoraFile = async (path: string) => loraNames(await tensorNames(path));
 // Whether a file said to be a LoRA is one; some also hold whole changed layers.
 export const hasLora = async (path: string) => (await tensorNames(path)).some((n) => loraTensor.test(n));
+// Whether a file holds weights in FP8 (8-bit floats).
+export const isFp8File = async (path: string) => Object.values(await tensors(path)).some((t) => t.dtype?.startsWith("F8_"));

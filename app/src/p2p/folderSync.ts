@@ -89,8 +89,9 @@ export class FolderSync {
         hash: text ? undefined : change.hash, size: change.size ?? 0, mtimeMs: change.mtimeMs ?? 0,
       }, moveTo && full(moveTo))),
       imageInfo: async (hash, mime) => {
-        const blob = await storedBlob(hash);
-        return imageInfo(blob ? blob.slice(0, blob.size, mime) : new Blob());
+        const blob = await storedBlob(hash, true);
+        if (!blob) throw new Error("The image could not be read from disk.");
+        return imageInfo(blob.slice(0, blob.size, mime));
       },
       problem: (change, message) => problems.push(`${change.path.at(-1)} in #${view.channel.name}: ${message}`),
       confirmRemoval: (removal) => showNotice(`Deleted in the folder of #${view.channel.name}`,

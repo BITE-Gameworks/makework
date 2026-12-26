@@ -11,7 +11,9 @@ import { addLayer, addProject, setFile, setImage, setLayer, tables } from "./dat
 import { importedSize, isObject, loadProject, pixelSize, toFile, toLayer, type Layer, type PaintFile } from "./model";
 import type { PaintContent } from "./content";
 import { localCutout, cutoutMask } from "../../../core/ai/cutout";
-import type { ImageProgress } from "../../../core/imageGen";
+import { roleModel } from "../../../core/ai";
+import type { ImageLora, ImageModelInfo, ImageProgress } from "../../../core/imageGen";
+import { ownSampling } from "../generate/sampling";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
 import { mergeCredits } from "../../../core/credits";
@@ -25,7 +27,8 @@ import { loadImage } from "../canvas/loadImage";
 import { resample, resamplers } from "./resample";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
 import { kindOf } from "./objects";
-import { PaintDoc, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
+import { PaintDoc, clampRegion, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
+import { crop } from "./selection";
 
 type Channel = { id: number; name: string };
 const hexColor = /^#[0-9a-f]{6}$/i;
@@ -188,6 +191,31 @@ function drawShapes(doc: PaintDoc, layer: Layer, shapes: Shape[], pixel: boolean
   return { paint, erase, painted, erased };
 }
 
+type PictureSize = Pick<PaintFile, "width" | "height" | "scale">;
+
+export function layerCopy(args: Record<string, string | number>, source: PictureSize, target?: PictureSize) {
+  const { w, h } = pixelSize(source);
+  const x = Number(args.x ?? 0);
+  const y = Number(args.y ?? 0);
+  const span = (value: number, remaining: number) => value === 0 ? remaining : value;
+  const width = span(Number(args.width ?? 0), w - x);
+  const height = span(Number(args.height ?? 0), h - y);
+  const at = { x: Number(args.to_x ?? 0), y: Number(args.to_y ?? 0) };
+  if (![x, y, width, height, at.x, at.y].every(Number.isSafeInteger))
+    throw new Error("Use whole pixels for the region and its destination.");
+  if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > w || y + height > h)
+    throw new Error(`The region must fit inside the ${w}x${h} picture.`);
+  const region = { x, y, w: width, h: height };
+  if (!target) {
+    if (at.x || at.y) throw new Error("A new picture fits the crop. Use to_x and to_y with an existing picture.");
+    return { region, at, cut: false };
+  }
+  const size = pixelSize(target);
+  const visible = clampRegion({ ...region, ...at }, size.w, size.h);
+  if (!visible) throw new Error(`The copy lies outside the ${size.w}x${size.h} destination.`);
+  return { region, at, cut: visible.w !== width || visible.h !== height };
+}
+
 export const paintSkills: AgentSkill[] = [{
   name: "paint_list",
   description: "Lists the pictures of an Image channel (type paint) with their folders, pixel sizes and layers.",
@@ -318,10 +346,11 @@ export const paintSkills: AgentSkill[] = [{
   },
 }, {
   name: "paint_copy_layer",
-  description: "Copies a layer (layer empty: the top one) into another picture of the same channel: to is that picture's name, added "
-    + "transparent and in the same size when there is none. name is the copy's name (empty: the layer's). Good for keeping a version "
-    + "before changing it, or for moving a generated subject to its own picture.",
-  args: { channel: "string", picture: "string", layer: "string", to: "string", name: "string" },
+  description: "Copies a layer (default top) to another picture in this channel. Set `to` to the destination picture and `name` to rename the copy. "
+    + "Crop from x,y with width,height in pixels from the top left (defaults 0,0 and to the edges). A new picture fits the crop. "
+    + "In an existing picture, place it at to_x,to_y (default 0,0), clipped at the edges. To put a repaint back, use the original x,y as to_x,to_y.",
+  args: { channel: "string", picture: "string", layer: "string", to: "string", name: "string",
+    x: "number", y: "number", width: "number", height: "number", to_x: "number", to_y: "number" },
   permissions: ["read:paint", "write:paint"], channelType: "paint",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "paint");
@@ -334,11 +363,13 @@ export const paintSkills: AgentSkill[] = [{
     const name = String(args.name ?? "").trim() || layer.name;
     const all = (await files(context, channel.id)).filter((f) => f.kind === "file");
     const target = all.find((f) => String(f.id) === to.replace(/^#/, "")) ?? all.find((f) => f.name.toLowerCase() === to.toLowerCase());
-    const blob = await new Promise<Blob | null>((resolve) => pixels.toBlob(resolve, "image/png"));
-    if (!blob) throw new Error("The layer couldn't be saved.");
+    const { region, at, cut } = layerCopy(args, opened.file, target);
+    const copy = region.w === pixels.width && region.h === pixels.height ? pixels : crop(pixels, region);
     if (!target) {
-      const { width, height, scale, pixelArt, parentId } = opened.file;
-      const hash = await opened.doc.content.store(blob, `${name}.png`);
+      const { scale, pixelArt, parentId } = opened.file;
+      const width = region.w === pixels.width ? opened.file.width : region.w / scale;
+      const height = region.h === pixels.height ? opened.file.height : region.h / scale;
+      const hash = await uploadPng(copy, `${name}.png`, opened.doc.content);
       const added = await addProject(opened.api, channel.id, { parentId, name: to, width, height, scale, pixelArt, background: "", hash, ...creditValues(layerCredits(layer)) });
       await setLayer(opened.api, added.layer_id, { name });
       return `Copied "${layer.name}" to the new picture "${to}" in #${channel.name}.`;
@@ -347,10 +378,9 @@ export const paintSkills: AgentSkill[] = [{
     const { id } = await addLayer(there.api, target.id, name, topZ(there.layers), undefined, creditValues(layerCredits(layer)));
     const { layers, strokes } = await loadProject(there.api, target.id);
     await there.doc.sync(there.file, layers, strokes);
-    await there.doc.replace(id, pixels, { x: 0, y: 0 });
+    await there.doc.replace(id, copy, at);
     await saveImage(there);
-    const cut = pixels.width > there.doc.w || pixels.height > there.doc.h;
-    return `Copied "${layer.name}" to "${target.name}" in #${channel.name}, from its top left corner${cut ? " (what didn't fit was cut off)" : ""}.`;
+    return `Copied "${layer.name}" to "${target.name}" in #${channel.name} at ${at.x},${at.y}${cut ? " (what didn't fit was cut off)" : ""}.`;
   },
 }, {
   name: "paint_upscale",
@@ -489,6 +519,42 @@ export const paintPhotoSkills: AgentSkill[] = [{
   },
 }];
 
+function imageLoras(value: unknown): ImageLora[] {
+  const text = String(value ?? "").trim();
+  if (!text) return [];
+  const format = 'loras must be a JSON list like [{"model":"id from paint_models","weight":0.8}].';
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    throw new Error(format);
+  }
+  if (!Array.isArray(list)) throw new Error(format);
+  return list.map((item) => {
+    if (typeof item?.model !== "string" || !item.model.trim()) throw new Error(format);
+    const weight = item.weight === undefined ? 1 : item.weight;
+    if (!Number.isFinite(weight) || weight < -2 || weight > 2) throw new Error("Each LoRA weight must be a number from -2 to 2.");
+    return { model: item.model.trim(), weight };
+  });
+}
+
+export function imageSampling(args: Record<string, string | number>, models: ImageModelInfo[], model: ImageModelInfo | undefined) {
+  const loras = imageLoras(args.loras);
+  const info = loras.map((l) => {
+    const found = models.find((m) => m.kind === "lora" && m.id === l.model);
+    if (!found) throw new Error(`No LoRA "${l.model}". Use paint_models to list the LoRAs.`);
+    if (!model?.family || found.family !== model.family)
+      throw new Error(`LoRA "${l.model}" needs a model of the same family (${found.family ?? "unknown"}). Check paint_models.`);
+    return found;
+  });
+  const own = ownSampling(model, info);
+  return {
+    loras: loras.length ? loras : undefined,
+    steps: Number(args.steps) > 0 ? Math.round(Number(args.steps)) : own.fromLora ? own.steps : undefined,
+    cfgScale: Number(args.cfg) > 0 ? Number(args.cfg) : own.fromLora ? own.cfg : undefined,
+  };
+}
+
 export const paintAiSkills: AgentSkill[] = [{
   name: "paint_models",
   description: "Lists the image models offered for paint_generate (with how each wants its prompt written: sentences or booru tags, "
@@ -501,16 +567,18 @@ export const paintAiSkills: AgentSkill[] = [{
     const checkpoints = of("checkpoint").map((m) => {
       const style = promptStyleOf(m.family, m.baseModel, m.id);
       return [
-        `- ${m.id} (${m.baseModel}${m.steps ? `, ${m.steps} steps, CFG ${m.cfg}` : ""}). Prompts: ${style.label}. ${style.how}`,
+        `- ${m.id} (${m.baseModel}, family ${m.family ?? "unknown"}${m.steps ? `, ${m.steps} steps, CFG ${m.cfg}` : ""}). Prompts: ${style.label}. ${style.how}`,
         makesTransparency(m.family) ? "  Makes transparent pictures itself: prefer it with transparent 1." : "",
+        m.slowLoras ? "  LoRAs make it much slower." : "",
         style.positive ? `  Usual start: ${style.positive}` : "",
         style.negatives ? (style.negative ? `  Usual negative: ${style.negative}` : "") : "  It ignores the negative prompt.",
       ].filter(Boolean).join("\n");
     });
-    const loras = of("lora").map((m) => `- ${m.id} (for ${m.baseModel}${m.trainedWords.length ? `; trigger words: ${m.trainedWords.slice(0, 8).join(", ")}` : ""})`);
+    const loras = of("lora").map((m) => `- ${m.id} (for ${m.baseModel}, family ${m.family ?? "unknown"}`
+      + `${m.steps ? `, ${m.steps} steps, CFG ${m.cfg}` : ""}${m.trainedWords.length ? `; trigger words: ${m.trainedWords.slice(0, 8).join(", ")}` : ""})`);
     const upscalers = of("upscaler").map((m) => `- ${m.id}${m.name ? ` (${m.name})` : ""}`);
     if (!checkpoints.length) return "No image model is offered: one has to be downloaded on an AI Node (Settings > AI).";
-    return [`Image models:\n${checkpoints.join("\n")}`, loras.length ? `LoRAs (only with a model of the same base):\n${loras.join("\n")}` : "",
+    return [`Image models:\n${checkpoints.join("\n")}`, loras.length ? `LoRAs (same family only, weight -2 to 2, default 1):\n${loras.join("\n")}` : "",
       upscalers.length ? `Upscalers:\n${upscalers.join("\n")}` : ""].filter(Boolean).join("\n\n");
   },
 }, {
@@ -522,9 +590,11 @@ export const paintAiSkills: AgentSkill[] = [{
     + "parts of a rig, separate layers) without being asked, and leave it out for whole scenes, backgrounds and textures. Models that make transparent pictures do it themselves, others are asked for a "
     + "flat backdrop that is then removed. backdrop is that color, like #ff00ff: pick a strong one found nowhere on the subject (not "
     + "green for a frog, not white or black for outlines or eyes), and don't describe a background in the prompt. model is an image model's id (empty: the Images role's). For frames of one "
-    + "character, make one, then make the others with change 1 from it, so they stay alike. Write the prompt in the model's style (paint_models).",
+    + "character, make one, then make the others with change 1 from it, so they stay alike. Write the prompt in the model's style (paint_models). "
+    + 'loras is a JSON string like [{"model":"id from paint_models","weight":0.8}] for the same family. Leave steps and cfg at 0 for LoRA or model defaults. '
+    + "If still working, repeat paint_generate with the same Coder and identical arguments until you get the result. This waits for the same job.",
   args: { channel: "string", picture: "string", prompt: "string", negative: "string", layer: "string", change: "number",
-    strength: "number", transparent: "number", backdrop: "string", model: "string", seed: "number", steps: "number" },
+    strength: "number", transparent: "number", backdrop: "string", model: "string", seed: "number", steps: "number", cfg: "number", loras: "string" },
   permissions: ["read:paint", "write:paint"], channelType: "paint", ai: "image",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "paint");
@@ -533,10 +603,11 @@ export const paintAiSkills: AgentSkill[] = [{
     const opened = await open(context, channel, args.picture);
     const { w, h } = opened.doc;
     const models = await context.aiImageModels().catch(() => []);
-    const wanted = String(args.model ?? "").trim();
-    const model = models.find((m) => m.kind === "checkpoint" && m.id === wanted);
+    const wanted = String(args.model ?? "").trim() || await roleModel("image", context.workspaceId);
+    const model = models.find((m) => m.kind === "checkpoint" && (!wanted || m.id === wanted));
     if (wanted && !model) throw new Error(`No image model "${wanted}". Offered: ${models.filter((m) => m.kind === "checkpoint").map((m) => m.id).join(", ") || "none"}.`);
-    const family = (model ?? models.find((m) => m.kind === "checkpoint"))?.family ?? null;
+    const sampling = imageSampling(args, models, model);
+    const family = model?.family ?? null;
     const size = generationSize(w, h, familySide(family));
     const transparent = Number(args.transparent) === 1;
     const plan = transparent ? transparentPlan(prompt, family, String(args.backdrop ?? "")) : null;
@@ -552,7 +623,7 @@ export const paintAiSkills: AgentSkill[] = [{
       negativePrompt: String(args.negative ?? "").trim() || undefined,
       width: size.width, height: size.height, count: 1,
       seed: Number.isFinite(Number(args.seed)) && String(args.seed ?? "") !== "" ? Number(args.seed) : undefined,
-      steps: Number(args.steps) > 0 ? Math.round(Number(args.steps)) : undefined,
+      ...sampling,
       ...(image ? { image, strength: Math.min(1, Math.max(0.05, Number(args.strength) || 0.6)) } : {}),
     }, undefined, onProgress));
     if (!url) throw new Error("The image model gave no picture.");

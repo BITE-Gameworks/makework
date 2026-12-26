@@ -308,7 +308,8 @@ export interface DesktopBridge {
     openModels(): Promise<string>;
     find(): Promise<{ url: string; name: string }[]>;
     // The AI Node this app runs itself (electron/nodeHost.js). `external`: one already ran, so it started none.
-    host(on: boolean): Promise<NodeHostStatus>;
+    // `lan`: reached from the network, or not; left out: as its own setting says.
+    host(on: boolean, lan?: boolean): Promise<NodeHostStatus>;
     hostStatus(): Promise<NodeHostStatus>;
     onHostStatus(handler: (status: NodeHostStatus) => void): () => void;
     // Lets its web search run containers outside the Flatpak's sandbox, or no longer. The person is asked, unless they
@@ -519,6 +520,7 @@ export interface DesktopBridge {
     // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
     // `temporary`: a sub agent's Coder, chosen only by the terminal it runs in.
     serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean }[]): Promise<void>;
+    refresh(workspaceId: string, instructions: string): Promise<void>;
     stop(workspaceId: string, workspaceName: string): Promise<void>;
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;

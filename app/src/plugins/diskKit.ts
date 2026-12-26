@@ -3,6 +3,11 @@
 import type { JsonRow } from "../system/data";
 import type { DiskChange } from "./types";
 
+// A bot can save output here without its channel being synced. The mirror places only bytes it finds locally.
+export function outputHash(url: unknown): string | null {
+  return typeof url === "string" ? /^mwc:([a-f0-9]{64})$/.exec(url)?.[1] ?? null : null;
+}
+
 // Rows that aren't deleted and whose parents (by `parent_id`, rows of the same list) aren't either. Big trees are
 // walked once: each row's answer is kept.
 export function livingRows(rows: JsonRow[]): JsonRow[] {

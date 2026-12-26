@@ -279,6 +279,9 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         </Show>
         <LoraList used={settings.loras} onUsed={(loras) => set("loras", loras)} models={models() ?? []} model={chosen()} onWord={addWords}
           onPicture={results().length ? (id) => void pictureFromResult(id) : undefined} picturing={picturing()} />
+        <Show when={chosen()?.slowLoras && settings.loras.length}>
+          <p class="paint-hint">LoRAs make this FP8 model much slower. A 16-bit (fp16) version of it that fits on the graphics card runs them at full speed.</p>
+        </Show>
         <Select label="What to make" value={settings.mode} options={modes} onChange={(mode) => set("mode", mode)} />
         <Show when={settings.mode === "change"}>
           <div class="paint-generate-lora mw-box">
