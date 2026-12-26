@@ -5,26 +5,30 @@
 // folders and the setup that goes into their download. Packages count only where a part installs them beside its
 // build (`installs`); bundled ones show in the build. A part's last release is its newest `<part>-v*` tag, or the last app release
 // that still carried it.
+// A part whose own code (`own`) or packages changed needs a release. One where only code shared with the app changed is
+// listed to look at, since it may include that code without using it.
 //   npm run release_parts
+//   npm run release_parts -- --diff node      also shows the changed lines of a part's build
 //   npm run release_parts -- --since v1.2.0   compares every part with that tag instead
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
+import { changedModules, isOwn, moduleName } from "./builtModules.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = join(app, "..");
 const lastCombinedRelease = "v1.1.4";
-const { values: args } = parseArgs({ options: { since: { type: "string" } } });
+const { values: args } = parseArgs({ options: { since: { type: "string" }, diff: { type: "string" } } });
 
 const servers = ["app/scripts/server-setup.mjs"];
 const parts = [
-  { id: "node", config: "vite.node.config.ts", installs: ["maxmind", "mediasoup"], files: ["app/scripts/pack-node.mjs", "app/scripts/node-package.mjs", "app/scripts/mediasoup-worker.sh"] },
-  { id: "ai-node", config: "vite.ainode.config.ts", files: ["app/scripts/pack-ainode.mjs"] },
+  { id: "node", config: "vite.node.config.ts", own: ["app/src/node/", "app/src/p2p/", "app/src/system/"], installs: ["maxmind", "mediasoup"], files: ["app/vendor/", "app/scripts/pack-node.mjs", "app/scripts/node-package.mjs", "app/scripts/mediasoup-worker.sh"] },
+  { id: "ai-node", config: "vite.ainode.config.ts", own: ["app/src/ainode/"], files: ["app/scripts/pack-ainode.mjs"] },
   { id: "user-server", files: ["user-server/", ...servers] },
   { id: "turn-server", files: ["turn-worker/", ...servers] },
 ];
@@ -76,24 +80,24 @@ const cacheDir = join(app, "node_modules", ".cache", "release-parts");
 const appFiles = ["app", ":!app/package.json", ":!app/package-lock.json", ":!app/perf"];
 function cacheKey(ref, config) {
   const files = git("ls-tree", "-r", ref, "--", "app").split("\n").filter((line) => !/\tapp\/(package\.json|package-lock\.json|perf\/)/.test(line)).join("\n");
-  return createHash("sha256").update(config).update(files).update(lockOf(ref)).digest("hex").slice(0, 24);
+  return createHash("sha256").update("modules").update(config).update(files).update(lockOf(ref)).digest("hex").slice(0, 24);
 }
 const uncommitted = () => git("status", "--porcelain", "--", ...appFiles) !== "";
 function cached(key) {
   const file = join(cacheDir, `${key}.json`);
   if (!existsSync(file)) return undefined;
-  const { sources, output } = JSON.parse(readFileSync(file, "utf8"));
-  return { sources, output: new Map(Object.entries(output)) };
+  return JSON.parse(readFileSync(file, "utf8"));
 }
 function keep(key, built) {
   mkdirSync(cacheDir, { recursive: true });
-  writeFileSync(join(cacheDir, `${key}.json`), JSON.stringify({ sources: built.sources, output: Object.fromEntries(built.output) }));
+  writeFileSync(join(cacheDir, `${key}.json`), JSON.stringify(built));
 }
 
-// Builds `config` from the checkout at `root` and returns the source files it read (repository paths) and a hash of
-// each file it wrote. The version is the same in every build, so a version raise alone changes nothing.
+// Builds `config` from the checkout at `root` and returns the source files it read (repository paths) and the code each
+// module has in what it wrote. The version is the same in every build, so a version raise alone changes nothing.
 async function buildOf(root, config) {
   const seen = new Set();
+  const modules = {};
   const outDir = mkdtempSync(join(tmpdir(), "makework-parts-"));
   const appRoot = join(root, "app");
   try {
@@ -103,24 +107,28 @@ async function buildOf(root, config) {
       logLevel: "silent",
       define: { __APP_VERSION__: JSON.stringify("0.0.0") },
       build: { outDir, emptyOutDir: true },
-      plugins: [{ name: "list-sources", load(id) { if (!id.includes("node_modules") && !id.startsWith("\0")) seen.add(relative(root, id.split("?")[0])); return null; } }],
+      plugins: [{
+        name: "list-modules",
+        load(id) {
+          if (!id.includes("node_modules") && !id.startsWith("\0")) seen.add(relative(root, id.split("?")[0]));
+          return null;
+        },
+        generateBundle(_options, bundle) {
+          for (const [file, item] of Object.entries(bundle)) {
+            if (item.type === "asset") modules[file] = createHash("sha256").update(item.source).digest("hex");
+            else for (const [id, { code }] of Object.entries(item.modules)) if (code) modules[moduleName(root, id)] = code;
+          }
+        },
+      }],
     });
-    // Bundles name each module's path from the working folder in a comment; the same file must hash the same anywhere.
-    const here = relative(process.cwd(), appRoot);
-    const output = new Map();
-    for (const file of readdirSync(outDir, { recursive: true, withFileTypes: true })) {
-      if (!file.isFile()) continue;
-      const path = join(file.parentPath, file.name);
-      const text = here ? readFileSync(path, "latin1").replaceAll(`${here}/`, "") : readFileSync(path, "latin1");
-      output.set(relative(outDir, path), createHash("sha256").update(text).digest("hex"));
-    }
-    return { sources: [...seen], output };
+    if (!Object.keys(modules).length) throw new Error(`The build of ${config} listed no modules.`);
+    return { sources: [...seen], modules };
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 }
 
-// The output files that differ between the build at `since` and now, or undefined when the old build fails.
+// The modules that differ between the build at `since` and now, or undefined when the old build fails.
 async function builtChanges(since, config) {
   let now;
   if (uncommitted()) now = await buildOf(repo, config);
@@ -144,26 +152,28 @@ async function builtChanges(since, config) {
     }
   }
   if (!before) return { now };
-  const files = new Set([...now.output.keys(), ...before.output.keys()]);
-  return { now, differ: [...files].filter((f) => now.output.get(f) !== before.output.get(f)) };
+  return { now, differ: changedModules(before.modules, now.modules) };
 }
-
-const report = (id, since, changed) => {
-  if (!changed.length) console.log(`${id}: unchanged since ${since}`);
-  else console.log(`${id}: ${changed.length} changed since ${since}\n  ${changed.slice(0, 8).join("\n  ")}${changed.length > 8 ? "\n  ..." : ""}`);
-};
 
 for (const part of parts) {
   const since = args.since ?? lastRelease(part.id);
   const changed = git("diff", "--name-only", `${since}..HEAD`, "--", ...part.files).split("\n").filter(Boolean);
+  const shared = [];
+  let lines = [];
   if (part.installs) changed.push(...installsChanged(since, part.installs).map((name) => `installed package ${name}`));
   if (part.config) {
     const { now, differ } = await builtChanges(since, part.config);
-    if (differ) changed.push(...differ.map((f) => `built ${f}`));
-    else {
+    if (differ) {
+      lines = differ;
+      for (const { name, added, removed } of differ) (isOwn(name, part.own) ? changed : shared).push(`${name} (+${added} -${removed})`);
+    } else {
       console.log(`${part.id}: couldn't build it as of ${since}, so comparing its source files instead`);
       changed.push(...git("diff", "--name-only", `${since}..HEAD`, "--", ...now.sources).split("\n").filter(Boolean));
     }
   }
-  report(part.id, since, changed);
+  const list = (names) => names.map((name) => `\n  ${name}`).join("");
+  if (changed.length) console.log(`${part.id}: release it, changed since ${since}${list([...changed, ...shared])}`);
+  else if (shared.length) console.log(`${part.id}: only code shared with the app changed since ${since}. Look whether it matters here (--diff ${part.id})${list(shared)}`);
+  else console.log(`${part.id}: unchanged since ${since}`);
+  if (args.diff === part.id) for (const { name, diff } of lines) console.log(`\n${name}\n${diff}`);
 }

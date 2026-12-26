@@ -129,7 +129,9 @@ The node, the AI Node and the servers are released on their own, only when they 
 `npm run release_parts` in `app/` lists which changed since their last release: the node and AI Node by
 comparing their builds then and now (with the version left out), so changes to types, comments or code they don't
 include don't count, and the packages the node installs beside its build (mediasoup, maxmind and what they need) by their lock
-entries, so packages only the app uses don't count; the servers by their folders and the setup that goes into their download. The node and AI Node
+entries, so packages only the app uses don't count; the servers by their folders and the setup that goes into their download. It says to
+release a part whose own code changed (for the node also `p2p/` and `system/`). When only code shared with the app changed, it
+lists the files to look at, and `-- --diff node` shows the lines: the part may include that code without using it. The node and AI Node
 only read the bridge object from `core/desktop.ts`; the bridge's types are in `core/desktopTypes.ts`. Each has a tag and workflow:
 
 | Part | Tag | Version | Files |
