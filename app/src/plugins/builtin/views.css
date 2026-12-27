@@ -280,3 +280,79 @@
   background-size: var(--mw-corner) var(--mw-corner);
   background-repeat: no-repeat;
 }
+
+/* ui/ToolPalette.tsx: an editor's tools beside it or floating over it, and with their names anywhere. */
+.view-tools > .icon-button:has(> span) {
+  display: flex;
+  gap: 6px;
+  width: auto;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.mw-tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  border-right: var(--mw-border-width) solid var(--mw-darker);
+}
+
+.mw-tools.floating {
+  position: absolute;
+  z-index: 5;
+  background: var(--mw-dark);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--mw-darker) 70%, transparent);
+}
+
+.mw-tools-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  color: var(--mw-text-disabled);
+}
+
+.mw-tools.floating .mw-tools-head {
+  cursor: grab;
+  touch-action: none;
+}
+
+.mw-tools-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 0 4px 4px;
+  overflow-y: auto;
+}
+
+.mw-tools-list > small {
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+}
+
+.mw-tools-list > .view-tools {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, auto);
+  justify-content: center;
+}
+
+.mw-tools.named .mw-tools-list > .view-tools {
+  grid-template-columns: 1fr;
+  justify-content: stretch;
+}
+
+/* Things to start from in an empty channel */
+.mw-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--mw-margin); padding: var(--mw-margin); pointer-events: auto; }
+.mw-starter { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 210px; padding: var(--mw-margin); color: var(--mw-text); text-align: center; transition: transform var(--mw-duration) var(--mw-ease); }
+.mw-starter > .mw-icon { color: var(--mw-accent); }
+.mw-starter > span { color: var(--mw-text-muted); font-size: var(--mw-text-small); }
+@media (hover: hover) {
+  .mw-starter:hover:not(:disabled) { transform: translateY(-2px); }
+}
+
+/* A random mix being tried */
+.mw-surprise { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.mw-surprise > .muted { flex: 1 1 100%; }

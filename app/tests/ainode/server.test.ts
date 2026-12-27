@@ -30,8 +30,8 @@ describe("AI Node server", () => {
     const service = {
       version: "1", settings: () => config,
       change: async (edit: (c: AiNodeConfig) => void) => edit(config),
-      readyRuns: () => [run], ready: (id: string) => (id === "small" ? run : null),
-      ensure: async (id: string) => (id === "small" ? run : null), use,
+      status: () => ({}), readyRuns: () => [run], ready: (id: string) => (id === "small" ? run : null),
+      ensure: async (id: string) => (id === "small" ? run : null), use, textCards: () => "RTX",
     } as unknown as AiNodeService;
     const paired: string[] = [];
     const server = startAiServer(service, (name) => paired.push(name));
@@ -61,6 +61,22 @@ describe("AI Node server", () => {
     finish();
     expect((await made).status).toBe(200);
     expect(await progress()).toBeNull();
+  });
+
+  it("shows what runs for whom, and stops it", async () => {
+    const { url, config, answer } = await setUp();
+    config.devices.push({ name: "Laptop", hash: tokenHash("t"), created: "" });
+    const headers = { Authorization: "Bearer t" };
+    const status = Object.assign(answer, { after: new Promise<void>(() => {}) });
+    expect(status).toBe(answer);
+    const asked = post(`${url}/v1/chat/completions?for=Ada`, { model: "small" }, "t");
+    const activity = async () => (await (await fetch(`${url}/api/status`, { headers })).json()).activity;
+    await vi.waitFor(async () => expect(await activity()).toMatchObject([{ kind: "text", model: "small", who: "Ada", state: "working", card: "RTX" }]));
+    const [{ id }] = await activity();
+    expect((await fetch(`${url}/api/activity/${id}`, { method: "DELETE", headers })).status).toBe(200);
+    expect((await asked).status).toBe(503);
+    await vi.waitFor(async () => expect(await activity()).toMatchObject([{ state: "stopped" }]));
+    expect((await fetch(`${url}/api/activity/${id}`, { method: "DELETE", headers })).status).toBe(404);
   });
 
   const post = (url: string, body: unknown, token?: string) =>

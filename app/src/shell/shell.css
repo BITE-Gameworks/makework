@@ -2551,6 +2551,12 @@ button:disabled {
   border: 1px solid var(--mw-border);
 }
 
+.ai-node-task {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+}
+
 .ai-node-best {
   color: var(--mw-accent);
   font-size: var(--mw-text-small);

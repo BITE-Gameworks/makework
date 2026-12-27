@@ -718,7 +718,7 @@ export async function postKickNote(id: string, userId: number, name: string, ban
   if (server) await postMemberNote(server, { kind: "kick", userId, name, ban });
 }
 
-// Other members online right now.
+// Everything connected right now: the devices of members, yours too, and nodes (members: core/members.ts `onlineMembers`).
 export function onlinePeers(id: string): number {
   version();
   return open.get(id)?.sync.peers() ?? 0;

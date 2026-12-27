@@ -12,8 +12,8 @@ import { importedSize, isObject, loadProject, pixelSize, toFile, toLayer, type L
 import type { PaintContent } from "./content";
 import { localCutout, cutoutMask } from "../../../core/ai/cutout";
 import { roleModel } from "../../../core/ai";
-import type { ImageLora, ImageModelInfo, ImageProgress } from "../../../core/imageGen";
-import { ownSampling } from "../generate/sampling";
+import type { ImageProgress } from "../../../core/imageGen";
+import { sampledWith } from "../generate/sampling";
 import { familySide, generationSize } from "../../../core/imageSizes";
 import { promptStyleOf } from "../../../core/promptStyles";
 import { mergeCredits } from "../../../core/credits";
@@ -21,7 +21,7 @@ import { photoCredit, photoName } from "../../../core/photoCredit";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
 import { photoBox } from "../../../ui/photoFit";
 import { withoutBackground, type BackgroundRemoval } from "./background";
-import { generatingKey, placedResult, regionUrl, sharedStep, shareKey } from "./generate";
+import { generatingKey, maskUrl, placedResult, regionUrl, sharedStep, shareKey, workRegion } from "./generate";
 import { apart, inOrder, siblingsIn } from "./layerTree";
 import { loadImage } from "../canvas/loadImage";
 import { resample, resamplers } from "./resample";
@@ -29,6 +29,11 @@ import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent
 import { kindOf } from "./objects";
 import { PaintDoc, clampRegion, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
 import { crop } from "./selection";
+import { drawGradient, type GradientKind } from "../media/image/gradient";
+import { RetouchStroke } from "./retouch";
+import { ToneStroke, toneRanges } from "./tone";
+import { retouchTools } from "./tools";
+import { WarpStroke, warpModes } from "./warp";
 
 type Channel = { id: number; name: string };
 const hexColor = /^#[0-9a-f]{6}$/i;
@@ -133,7 +138,38 @@ const union = (a: Region | null, b: Region): Region => {
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 };
 
-type Shape = { kind?: string; x?: number; y?: number; w?: number; h?: number; x2?: number; y2?: number; points?: string; color?: string; width?: number; filled?: boolean; tolerance?: number };
+type Shape = { kind?: string; x?: number; y?: number; w?: number; h?: number; x2?: number; y2?: number; points?: string; color?: string; width?: number; filled?: boolean; tolerance?: number; opacity?: number; soft?: number; color2?: string; gradient?: string; along?: string };
+
+const gradientKinds: GradientKind[] = ["linear", "radial", "mirror", "cone"];
+
+// Puts a shape drawn by itself on the others: blended to a second color, see-through or with soft edges.
+function putStyled(onto: CanvasRenderingContext2D, shape: CanvasRenderingContext2D, s: Shape, bounds: Region, pixel: boolean): Region {
+  if (s.color2 !== undefined && !erases(s.color)) {
+    const kind = gradientKinds.find((k) => k === s.gradient) ?? "linear";
+    const middle = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 };
+    const usual = kind === "linear" ? [{ x: middle.x, y: bounds.y }, { x: middle.x, y: bounds.y + bounds.h }] : [middle, { x: bounds.x + bounds.w, y: middle.y }];
+    const [from, to] = pointsOf(s.along).length > 1 ? pointsOf(s.along) : usual;
+    const blend = makeCanvas(shape.canvas.width, shape.canvas.height);
+    drawGradient(blend.getContext("2d")!, { kind, from: color(s.color), to: erases(s.color2) ? null : color(s.color2), dither: pixel }, from!, to!, { x: 0, y: 0, w: blend.width, h: blend.height });
+    shape.globalCompositeOperation = "source-in";
+    shape.drawImage(blend, 0, 0);
+  }
+  const soft = pixel ? 0 : Math.min(200, Math.max(0, Number(s.soft) || 0));
+  onto.save();
+  onto.globalAlpha = Math.min(1, Math.max(0, Number(s.opacity ?? 1)));
+  if (soft) onto.filter = `blur(${soft}px)`;
+  onto.drawImage(shape.canvas, 0, 0);
+  onto.restore();
+  const margin = Math.ceil(soft * 3);
+  return { x: bounds.x - margin, y: bounds.y - margin, w: bounds.w + margin * 2, h: bounds.h + margin * 2 };
+}
+
+// The strokes of a retouch: points as "10,10 90,40", several strokes apart by ";".
+export function retouchStrokes(text: unknown): { x: number; y: number }[][] {
+  const strokes = String(text ?? "").split(";").map(pointsOf).filter((s) => s.length);
+  if (!strokes.length || strokes.flat().length > maxShapes) throw new Error(`points needs 1 to ${maxShapes} points, like "10,10 90,40; 20,60 80,60".`);
+  return strokes;
+}
 
 // Draws the shapes on two buffers, one to paint and one to erase with, and returns their bounds.
 function drawShapes(doc: PaintDoc, layer: Layer, shapes: Shape[], pixel: boolean) {
@@ -143,7 +179,9 @@ function drawShapes(doc: PaintDoc, layer: Layer, shapes: Shape[], pixel: boolean
   let erased: Region | null = null;
   for (const s of shapes) {
     const clearing = erases(s.color);
-    const target = (clearing ? erase : paint).getContext("2d")!;
+    const onto = (clearing ? erase : paint).getContext("2d")!;
+    const styled = s.color2 !== undefined || s.opacity !== undefined || s.soft !== undefined;
+    const target = styled ? makeCanvas(doc.w, doc.h).getContext("2d")! : onto;
     const fillColor = clearing ? "#000000" : color(s.color);
     const width = Math.max(1, Number(s.width) || 1);
     const kind = String(s.kind ?? "rect").toLowerCase();
@@ -185,6 +223,7 @@ function drawShapes(doc: PaintDoc, layer: Layer, shapes: Shape[], pixel: boolean
         for (let x = found.bounds.x; x < found.bounds.x + found.bounds.w; x++) if (found.mask[y * doc.w + x]) target.fillRect(x, y, 1, 1);
       r = found.bounds;
     } else throw new Error(`Unknown shape kind "${kind}": use rect, ellipse, line, path, polygon or fill.`);
+    if (styled) r = putStyled(onto, target, s, r, pixel);
     if (clearing) erased = union(erased, r);
     else painted = union(painted, r);
   }
@@ -255,7 +294,9 @@ export const paintSkills: AgentSkill[] = [{
   },
 }, {
   name: "paint_draw",
-  description: "Paints shapes on a picture's layer (layer empty: the top layer; a new name adds that layer). shapes is a JSON list, each one of: {\"kind\":\"rect\"|\"ellipse\",\"x\",\"y\",\"w\",\"h\"}, {\"kind\":\"line\",\"x\",\"y\",\"x2\",\"y2\"}, {\"kind\":\"path\"|\"polygon\",\"points\":\"10,10 90,10 50,80\"}, {\"kind\":\"fill\",\"x\",\"y\",\"tolerance\"} (flood fill), with \"color\" (#rrggbb, or \"erase\" to clear), \"width\" (line width) and \"filled\" (false for outlines). Later shapes go on top.",
+  description: "Paints shapes on a picture's layer (layer empty: the top layer; a new name adds that layer). shapes is a JSON list, each one of: {\"kind\":\"rect\"|\"ellipse\",\"x\",\"y\",\"w\",\"h\"}, {\"kind\":\"line\",\"x\",\"y\",\"x2\",\"y2\"}, {\"kind\":\"path\"|\"polygon\",\"points\":\"10,10 90,10 50,80\"}, {\"kind\":\"fill\",\"x\",\"y\",\"tolerance\"} (flood fill), with \"color\" (#rrggbb, or \"erase\" to clear), \"width\" (line width) and \"filled\" (false for outlines). "
+    + "For shading, any of them also takes \"opacity\" (0 to 1), \"soft\" (blurs its edges by so many pixels) and \"color2\" (blends to it, or to nothing with \"none\"; \"gradient\" is linear, radial, mirror or cone, \"along\" is \"x,y x,y\", from the first color to the second). "
+    + "Later shapes go on top. paint_retouch smudges, blurs, lightens and darkens what is painted.",
   args: { channel: "string", picture: "string", layer: "string", shapes: "string" },
   permissions: ["read:paint", "write:paint"], channelType: "paint",
   async run(context, args) {
@@ -274,6 +315,57 @@ export const paintSkills: AgentSkill[] = [{
     if (painted) await opened.doc.commit(layer.id, paint, painted, "over", 1, layer.alphaLock);
     await saveImage(opened);
     return `Painted ${shapes.length} shapes on "${layer.name}" of "${opened.file.name}" in #${channel.name}.`;
+  },
+}, {
+  name: "paint_retouch",
+  description: "Works on what is painted on a picture's layer (layer empty: the top one) with a round brush, as members do with the toolbar. tool: smudge (drags colors along the stroke, "
+    + "to blend them), blur, sharpen, dodge (lightens), burn (darkens), clone (copies from another spot), heal (covers a flaw with another spot, matched to its surroundings), or warp. "
+    + "points is the brush's path like \"10,10 90,40\", several strokes apart by \";\". size is the brush's width in pixels (40 by default), strength 0 to 1 (0.5). "
+    + "from is \"x,y\", where clone and heal copy from for the first point. mode: for warp push (default), grow, shrink, left or right (twirls; repeat a point for more), "
+    + "for dodge and burn midtones (default), shadows or highlights. Look at the result with paint_look; paint_undo takes it back.",
+  args: { channel: "string", picture: "string", layer: "string", tool: "string", points: "string", size: "number", strength: "number", from: "string", mode: "string" },
+  permissions: ["read:paint", "write:paint"], channelType: "paint",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const wanted = String(args.tool ?? "").trim().toLowerCase();
+    const tool = retouchTools.find((t) => t === wanted);
+    if (!tool) throw new Error(`tool is one of: ${retouchTools.join(", ")}.`);
+    const strokes = retouchStrokes(args.points);
+    const size = Math.min(1000, Math.max(1, Number(args.size) || 40));
+    const strength = Math.min(1, Math.max(0.01, Number(args.strength) || 0.5));
+    const mode = String(args.mode ?? "").trim().toLowerCase();
+    const opened = await open(context, channel, args.picture);
+    const { doc, file } = opened;
+    const layer = existingLayer(opened, args.layer);
+    if (layer.locked) throw new Error(`The layer "${layer.name}" is locked.`);
+    const before = doc.pixels(layer.id);
+    if (!before) throw new Error(`"${layer.name}" has nothing painted on it yet.`);
+    const [from] = pointsOf(args.from);
+    if ((tool === "clone" || tool === "heal") && !from) throw new Error(`Say where to copy from in from, like "120,80".`);
+    let pixels = before;
+    let changed: Region | null = null;
+    for (const points of strokes) {
+      const work = makeCanvas(doc.w, doc.h);
+      work.getContext("2d")!.drawImage(pixels, 0, 0);
+      const first = strokes[0]![0]!;
+      const source = tool === "clone" || tool === "heal" ? { pixels: before, dx: Math.round(from!.x - first.x), dy: Math.round(from!.y - first.y) } : null;
+      const stroke = tool === "warp" ? new WarpStroke(pixels, { mode: warpModes.find((m) => m.value === mode)?.value ?? "push", size, strength, smooth: !file.pixelArt })
+        : tool === "dodge" || tool === "burn" || tool === "sharpen"
+          ? new ToneStroke(pixels, tool, { range: toneRanges.find((r) => r.value === mode)?.value ?? "midtones", keepColor: true, detail: 2, size, strength, pressure: false, hard: file.pixelArt })
+          : new RetouchStroke(work, tool, size, strength, false, source, tool === "clone" && file.pixelArt);
+      for (const p of points) {
+        stroke.add({ ...p, pressure: 1 });
+        if (stroke instanceof WarpStroke) stroke.hold();
+      }
+      if (stroke instanceof RetouchStroke) stroke.finish(pixels);
+      if (stroke.dirty) changed = union(changed, stroke.dirty);
+      pixels = stroke.work;
+    }
+    const region = changed && clampRegion(changed, doc.w, doc.h);
+    if (!region) throw new Error(`Those points lie outside the ${doc.w}x${doc.h} picture.`);
+    await doc.replace(layer.id, crop(pixels, region), region);
+    await saveImage(opened);
+    return `Used ${tool} on "${layer.name}" of "${file.name}" in #${channel.name}.`;
   },
 }, {
   name: "paint_pixels",
@@ -519,40 +611,19 @@ export const paintPhotoSkills: AgentSkill[] = [{
   },
 }];
 
-function imageLoras(value: unknown): ImageLora[] {
+const ownSide = (value: unknown) => (Number(value) > 0 ? Math.min(4096, Math.max(64, Math.round(Number(value) / 8) * 8)) : 0);
+// The part of a picture given as "x,y,w,h", as a mask, and that part with room around it for the model to see.
+function areaMask(value: unknown, w: number, h: number) {
   const text = String(value ?? "").trim();
-  if (!text) return [];
-  const format = 'loras must be a JSON list like [{"model":"id from paint_models","weight":0.8}].';
-  let list: unknown;
-  try {
-    list = JSON.parse(text);
-  } catch {
-    throw new Error(format);
-  }
-  if (!Array.isArray(list)) throw new Error(format);
-  return list.map((item) => {
-    if (typeof item?.model !== "string" || !item.model.trim()) throw new Error(format);
-    const weight = item.weight === undefined ? 1 : item.weight;
-    if (!Number.isFinite(weight) || weight < -2 || weight > 2) throw new Error("Each LoRA weight must be a number from -2 to 2.");
-    return { model: item.model.trim(), weight };
-  });
-}
-
-export function imageSampling(args: Record<string, string | number>, models: ImageModelInfo[], model: ImageModelInfo | undefined) {
-  const loras = imageLoras(args.loras);
-  const info = loras.map((l) => {
-    const found = models.find((m) => m.kind === "lora" && m.id === l.model);
-    if (!found) throw new Error(`No LoRA "${l.model}". Use paint_models to list the LoRAs.`);
-    if (!model?.family || found.family !== model.family)
-      throw new Error(`LoRA "${l.model}" needs a model of the same family (${found.family ?? "unknown"}). Check paint_models.`);
-    return found;
-  });
-  const own = ownSampling(model, info);
-  return {
-    loras: loras.length ? loras : undefined,
-    steps: Number(args.steps) > 0 ? Math.round(Number(args.steps)) : own.fromLora ? own.steps : undefined,
-    cfgScale: Number(args.cfg) > 0 ? Number(args.cfg) : own.fromLora ? own.cfg : undefined,
-  };
+  if (!text) return null;
+  const [x, y, width, height] = (text.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const left = Math.max(0, Math.round(x ?? 0));
+  const top = Math.max(0, Math.round(y ?? 0));
+  const bounds = { x: left, y: top, w: Math.min(w, Math.round((x ?? 0) + (width ?? 0))) - left, h: Math.min(h, Math.round((y ?? 0) + (height ?? 0))) - top };
+  if (height === undefined || bounds.w < 1 || bounds.h < 1) throw new Error(`area is "x,y,w,h" inside the picture (${w}x${h}).`);
+  const mask = makeCanvas(w, h);
+  mask.getContext("2d")!.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+  return { mask, region: workRegion(bounds, w, h) };
 }
 
 export const paintAiSkills: AgentSkill[] = [{
@@ -592,9 +663,12 @@ export const paintAiSkills: AgentSkill[] = [{
     + "green for a frog, not white or black for outlines or eyes), and don't describe a background in the prompt. model is an image model's id (empty: the Images role's). For frames of one "
     + "character, make one, then make the others with change 1 from it, so they stay alike. Write the prompt in the model's style (paint_models). "
     + 'loras is a JSON string like [{"model":"id from paint_models","weight":0.8}] for the same family. Leave steps and cfg at 0 for LoRA or model defaults. '
+    + "count makes up to 8 at once, a layer each (name, name 2 ...). area \"x,y,w,h\" in the picture's pixels changes only that part and keeps the rest. "
+    + "width and height set the size the model works at (empty: what suits it); sampler and clip_skip are for models that need them. "
     + "If still working, repeat paint_generate with the same Coder and identical arguments until you get the result. This waits for the same job.",
   args: { channel: "string", picture: "string", prompt: "string", negative: "string", layer: "string", change: "number",
-    strength: "number", transparent: "number", backdrop: "string", model: "string", seed: "number", steps: "number", cfg: "number", loras: "string" },
+    strength: "number", transparent: "number", backdrop: "string", model: "string", seed: "number", steps: "number", cfg: "number", loras: "string",
+    count: "number", area: "string", width: "number", height: "number", sampler: "string", clip_skip: "number" },
   permissions: ["read:paint", "write:paint"], channelType: "paint", ai: "image",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "paint");
@@ -602,42 +676,51 @@ export const paintAiSkills: AgentSkill[] = [{
     if (!prompt) throw new Error("Say what the picture should show in prompt.");
     const opened = await open(context, channel, args.picture);
     const { w, h } = opened.doc;
+    const area = areaMask(args.area, w, h);
     const models = await context.aiImageModels().catch(() => []);
     const wanted = String(args.model ?? "").trim() || await roleModel("image", context.workspaceId);
     const model = models.find((m) => m.kind === "checkpoint" && (!wanted || m.id === wanted));
     if (wanted && !model) throw new Error(`No image model "${wanted}". Offered: ${models.filter((m) => m.kind === "checkpoint").map((m) => m.id).join(", ") || "none"}.`);
-    const sampling = imageSampling(args, models, model);
+    const sampling = sampledWith(args, models, model, "paint_models");
     const family = model?.family ?? null;
-    const size = generationSize(w, h, familySide(family));
-    const transparent = Number(args.transparent) === 1;
+    const changing = Number(args.change) === 1 || !!area;
+    const region = area?.region ?? { x: 0, y: 0, w, h };
+    const own = { width: ownSide(args.width), height: ownSide(args.height) };
+    const size = own.width && own.height ? { width: own.width, height: own.height } : generationSize(region.w, region.h, familySide(family));
+    const transparent = Number(args.transparent) === 1 && !area;
     const plan = transparent ? transparentPlan(prompt, family, String(args.backdrop ?? "")) : null;
-    const changing = Number(args.change) === 1;
     let image: string | undefined;
     if (changing) {
       const now = makeCanvas(w, h);
       opened.doc.composite(now.getContext("2d")!, null, true);
-      image = regionUrl(now, { x: 0, y: 0, w, h }, size, plan ? plan.color : "#ffffff");
+      image = regionUrl(now, region, size, plan ? plan.color : "#ffffff");
     }
-    const [url] = await showingProgress(context, channel, opened.file.id, (onProgress) => context.aiImage({ model: model?.id }, {
+    const urls = await showingProgress(context, channel, opened.file.id, (onProgress) => context.aiImage({ model: model?.id }, {
       prompt: plan?.prompt ?? prompt,
       negativePrompt: String(args.negative ?? "").trim() || undefined,
-      width: size.width, height: size.height, count: 1,
+      width: size.width, height: size.height, count: Math.min(8, Math.max(1, Math.round(Number(args.count) || 1))),
       seed: Number.isFinite(Number(args.seed)) && String(args.seed ?? "") !== "" ? Number(args.seed) : undefined,
       ...sampling,
+      sampler: String(args.sampler ?? "").trim() || undefined, clipSkip: Number(args.clip_skip) > 0 ? Math.round(Number(args.clip_skip)) : undefined,
+      ...(area ? { mask: maskUrl(area.mask, region, size) } : {}),
       ...(image ? { image, strength: Math.min(1, Math.max(0.05, Number(args.strength) || 0.6)) } : {}),
     }, undefined, onProgress));
-    if (!url) throw new Error("The image model gave no picture.");
-    let result = await canvasOf(url);
-    if (plan) result = await clearBackdrop(result, opened.file.pixelArt);
-    const pixels = placedResult(result, { x: 0, y: 0, w, h }, { w, h }, null);
+    if (!urls.length) throw new Error("The image model gave no picture.");
     const name = String(args.layer ?? "").trim() || `Generated: ${prompt.slice(0, 40)}`;
-    const layer = await layerFor(opened, name);
-    await opened.doc.replace(layer.id, pixels, { x: 0, y: 0 });
     const credits = mergeCredits([{ made: `Made with ${model?.id ?? "an image model"}` }], image ? creditsOf(opened.layers) : []);
-    // Refused by workspaces with an older plugin, which the picture doesn't depend on.
-    await setLayer(opened.api, layer.id, creditValues(credits)).catch((e) => console.warn("The picture's credits weren't kept:", e));
+    const names: string[] = [];
+    // The first ends up on top, as the one shown first.
+    for (const [i, url] of [...urls.entries()].reverse()) {
+      let result = await canvasOf(url);
+      if (plan) result = await clearBackdrop(result, opened.file.pixelArt);
+      const layer = await layerFor(opened, i ? `${name} ${i + 1}` : name);
+      await opened.doc.replace(layer.id, placedResult(result, region, { w, h }, area?.mask ?? null), { x: 0, y: 0 });
+      // Refused by workspaces with an older plugin, which the picture doesn't depend on.
+      await setLayer(opened.api, layer.id, creditValues(credits)).catch((e) => console.warn("The picture's credits weren't kept:", e));
+      names.unshift(layer.name);
+    }
     await saveImage(opened);
-    return `Made "${layer.name}" on "${opened.file.name}" in #${channel.name} (${size.width}x${size.height} from the model, scaled to ${w}x${h})`
+    return `Made ${names.map((n) => `"${n}"`).join(", ")} on "${opened.file.name}" in #${channel.name} (${size.width}x${size.height} from the model, scaled to ${region.w}x${region.h})`
       + `${plan ? `, with a clear background (${plan.native ? "made transparent by the model" : `a ${plan.color} backdrop removed`})` : ""}. Look at it with paint_look before going on.`;
   },
 }, {

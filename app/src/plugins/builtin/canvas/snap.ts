@@ -39,3 +39,17 @@ export function guidesFor(box: Rect, targets: Rect[]): Guide[] {
   }
   return guides;
 }
+
+const quietMs = 90;
+// Plays once each time something newly lines up while it is dragged. `at` says with what, empty for nothing.
+export function createSnapSound(play: () => void) {
+  let last = "";
+  let played = 0;
+  return (at: string) => {
+    if (at === last) return;
+    last = at;
+    if (!at || performance.now() - played < quietMs) return;
+    played = performance.now();
+    play();
+  };
+}

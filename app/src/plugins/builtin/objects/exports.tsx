@@ -8,6 +8,8 @@ import "./objects.css";
 
 // Every object is an export: embedded, it shows as its card and follows changes to it.
 export const objectsExports: ExportProvider = {
+  link: (id) => ({ kind: "object", id }),
+
   async list(context) {
     return objectExports(await loadCatalog(readWith(context.api), context.channel.id));
   },

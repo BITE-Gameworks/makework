@@ -8,6 +8,8 @@ export interface HistoryEntry {
   icon?: string;
   undo(): Promise<unknown>;
   redo(): Promise<unknown>;
+  // The work after this step, as a small picture's URL.
+  picture?: string;
 }
 
 export interface History {
@@ -23,9 +25,19 @@ export interface History {
   redo(): Promise<void>;
   // Undoes or redoes until `position` entries are applied.
   goTo(position: number): Promise<void>;
+  // Pictures the work after each step, from what `look` draws, until the returned function is called. Optional: older
+  // apps have none, so packages check for it.
+  pictured?(look: Look): () => void;
+  // The work before the first step.
+  startPicture?(): string | undefined;
 }
 
+export type Look = () => HTMLCanvasElement | null | undefined | Promise<HTMLCanvasElement | null | undefined>;
+
 const limit = 100;
+// The work is drawn anew by then, and a step quickly followed by another needs no picture.
+const settleMs = 600;
+const pictureSide = 160;
 const histories = new Map<string, History>();
 
 export function historyFor(key: string): History {
@@ -37,11 +49,37 @@ export function historyFor(key: string): History {
   return history;
 }
 
+function smallPicture(source: HTMLCanvasElement): string {
+  const scale = Math.min(1, pictureSide / Math.max(source.width, source.height));
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round(source.width * scale));
+  out.height = Math.max(1, Math.round(source.height * scale));
+  out.getContext("2d")!.drawImage(source, 0, 0, out.width, out.height);
+  return out.toDataURL("image/webp", 0.7);
+}
+
 function createHistory(): History {
   const [entries, setEntries] = createSignal<(HistoryEntry & { at: number })[]>([]);
   const [position, setPosition] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
   let queue = Promise.resolve();
+  const [startPicture, setStartPicture] = createSignal<string>();
+  let look: Look | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const takePicture = () => {
+    clearTimeout(timer);
+    if (!look) return;
+    timer = setTimeout(() => void (async () => {
+      const at = position();
+      const entry = entries()[at - 1];
+      if (entry ? entry.picture : startPicture()) return;
+      const source = await look?.();
+      if (!source?.width || !source.height || position() !== at || entries()[at - 1] !== entry) return;
+      const picture = smallPicture(source);
+      if (entry) setEntries(entries().map((e) => (e === entry ? { ...e, picture } : e)));
+      else setStartPicture(picture);
+    })().catch((e: unknown) => console.warn("No picture of this step:", e)), settleMs);
+  };
 
   // A failed step stays where it was, so it can be tried again; the error goes to the caller.
   const step = (direction: -1 | 1) => {
@@ -71,6 +109,17 @@ function createHistory(): History {
       const kept = [...entries().slice(0, position()), { ...entry, at: Date.now() }].slice(-limit);
       setEntries(kept);
       setPosition(kept.length);
+      takePicture();
+    },
+    startPicture,
+    pictured(next) {
+      look = next;
+      takePicture();
+      return () => {
+        if (look !== next) return;
+        look = null;
+        clearTimeout(timer);
+      };
     },
     undo: () => step(-1),
     redo: () => step(1),

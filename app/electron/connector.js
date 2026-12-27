@@ -13,6 +13,7 @@ const maxBody = 4 * 1024 * 1024;
 const answerMs = 120_000;
 const sessionIdleMs = 12 * 60 * 60 * 1000;
 const terminalHeader = "x-makework-terminal";
+const toolsChangedEvent = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;
 const identityTools = [
   { name: "coders_list", description: "List the Coding agents hosted here, their ids and the one serving this session.",
     annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: {} } },
@@ -87,9 +88,8 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     response.on("close", () => { if (session.stream === response) session.stream = null; });
   }
   function toolsChanged(workspaceId) {
-    const message = JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
     for (const session of sessions.values())
-      if (session.workspaceId === workspaceId) session.stream?.write(`event: message\ndata: ${message}\n\n`);
+      if (session.workspaceId === workspaceId) session.stream?.write(toolsChangedEvent);
   }
 
   async function readBody(request) {
@@ -175,7 +175,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         protocolVersion: protocolVersions.includes(asked) ? asked : protocolVersions[0],
         capabilities: { tools: { listChanged: true } },
         serverInfo: { name: serverName, version },
-        instructions: coders.length ? entry.instructions + "\nHosted Coders:\n" + roster() : entry?.instructions ?? "The workspace's coding agent bot isn't running in MakeWork right now.",
+        instructions: coders.length ? (current()?.instructions ?? entry.instructions) + "\nHosted Coders:\n" + roster() : entry?.instructions ?? "The workspace's coding agent bot isn't running in MakeWork right now.",
       });
     }
     if (method !== "tools/list" && method !== "tools/call") return rpcError(id, -32601, `Unknown method ${method}.`);
@@ -282,11 +282,12 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         toolsChanged(workspaceId);
       });
     },
-    refresh(target, workspaceId, instructions) {
+    refresh(target, workspaceId, instructions, byCoder = {}) {
       return enqueue(() => {
         const entry = served.get(workspaceId);
         if (!entry || entry.target !== target) return;
         entry.instructions = String(instructions ?? "");
+        entry.coders = entry.coders.map((c) => (typeof byCoder[c.id] === "string" ? { ...c, instructions: byCoder[c.id] } : c));
         toolsChanged(workspaceId);
       });
     },
@@ -297,6 +298,16 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
         toolsChanged(workspaceId);
         await removeConfig(folder);
       });
+    },
+    // Open sessions of a terminal's agent go on as another Coder; its later ones start as it (terminalOf).
+    useCoder(target, workspaceId, terminalId, coderId) {
+      const entry = served.get(workspaceId);
+      if (entry?.target !== target || !entry.coders.some((c) => c.id === coderId && !c.temporary)) throw new Error("This Coder isn't running here.");
+      for (const session of sessions.values()) {
+        if (session.workspaceId !== workspaceId || session.terminalId !== terminalId) continue;
+        session.coderId = coderId;
+        session.stream?.write(toolsChangedEvent);
+      }
     },
     // A page gone (closed, reloaded): its workspaces aren't served until its bots start again.
     dropTarget(target) {

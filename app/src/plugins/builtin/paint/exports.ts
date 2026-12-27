@@ -21,6 +21,8 @@ async function picture(api: PluginClient, channelId: number, id: number | string
 const safeName = (name: string) => name.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "_").trim() || "Picture";
 
 export const paintExports: ExportProvider = {
+  link: (id) => ({ kind: "picture", id }),
+
   async list(context) {
     return (await pictures(context.api, context.channel.id)).map((f) => ({ id: f.id, name: f.name, kinds: ["image"] }));
   },

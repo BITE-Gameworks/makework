@@ -82,6 +82,7 @@ interface GenerateSettings {
 }
 
 const storageKey = "paint.generate";
+const jobsAtOnce = 2;
 const defaults: GenerateSettings = { prompt: "", negative: "", model: "", loras: [], mode: "new", from: "picture", strength: 0.6, steps: 0, cfg: 0, seed: null, count: 1, batch: false, transparent: false, upscaler: "", upscale: 2 };
 const [settings, setSettings] = createStore<GenerateSettings>({ ...defaults, ...readJson<Partial<GenerateSettings>>(storageKey, {}) });
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -226,13 +227,27 @@ export function GenerateSection(props: { ctx: ChannelContext; doc: PaintDoc; gen
         setResults((list) => [...made, ...list].slice(0, 12));
         if (first && made[0]) await place(made[0]);
       };
-      // One job after another: a set seed goes up by one each time, as it does in one job.
-      const jobs = settings.batch ? 1 : settings.count;
-      for (let i = 0; i < jobs && !stop.signal.aborted; i++) {
-        const seed = settings.seed === null ? undefined : settings.seed + i;
-        await add(await ai().image({ model: model.id }, { ...request, count: settings.batch ? settings.count : 1, seed }, stop.signal,
-          (p) => setProgress(progressOfJobs(p, i, jobs))), i === 0);
-      }
+      // A few jobs at once, so several graphics cards or AI Nodes share them. A set seed goes up by one each time, as it
+      // does in one job.
+      const { batch, count, seed: from } = settings;
+      const jobs = batch ? 1 : count;
+      const shares = Array<number>(jobs).fill(0);
+      let [next, placed] = [0, false];
+      const work = async () => {
+        for (let i = next++; i < jobs && !stop.signal.aborted; i = next++) {
+          const images = await ai().image({ model: model.id }, { ...request, count: batch ? count : 1, seed: from === null ? undefined : from + i }, stop.signal, (p) => {
+            shares[i] = p.share ?? shares[i]!;
+            setProgress(progressOfJobs(p, shares));
+          });
+          shares[i] = 1;
+          const first = !placed;
+          placed = true;
+          await add(images, first);
+        }
+      };
+      const results = await Promise.allSettled(Array.from({ length: Math.min(jobsAtOnce, jobs) }, work));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
     } catch (e) {
       if (!stop.signal.aborted) props.fail(e);
     } finally {

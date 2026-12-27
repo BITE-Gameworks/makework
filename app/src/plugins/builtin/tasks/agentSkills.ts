@@ -49,12 +49,32 @@ async function connectionOf(context: BotContext, boardId: number) {
   return channel && source ? { channel, source } : null;
 }
 
+// The board a call is about and its task. Without a channel every board is searched, a whole title before a part of one,
+// so an agent given a task needs nothing else to find it.
+async function taskFor(context: BotContext, args: Record<string, string | number>) {
+  const named = String(args.channel ?? "").trim();
+  const boards = named ? [await findChannel(context, named, "tasks")] : (await context.channels()).filter((c) => c.type === "tasks");
+  const found = (await Promise.all(boards.map(async (channel) => {
+    const { columns, tasks } = await board(context, channel.id);
+    const task = findTask(tasks, String(args.task));
+    return task ? [{ channel, columns, task }] : [];
+  }))).flat();
+  const exact = found.filter(({ task }) => lower(task.title) === lower(args.task));
+  const matches = exact.length ? exact : found;
+  if (!matches.length) throw new Error(`There is no task or issue '${args.task}' on ${named ? `#${boards[0].name}` : "any board you can see"}.`);
+  if (matches.length > 1)
+    throw new Error(`Several boards have such a task; name the channel too: ${matches.map(({ channel, task }) => `'${task.title}' on ${channelPath(channel)}`).join(", ")}.`);
+  return matches[0];
+}
+
+const anyBoard = "channel: its board, empty to look on every board.";
+
 // Where a board's work is done, for the end of what its skills answer.
 async function workNote(context: BotContext, boardId: number): Promise<string> {
   const found = await connectionOf(context, boardId);
   if (!found) return "";
   const { channel, source } = found;
-  return `\n${source.work?.(channelPath(channel)) ?? `The work is done in the channel ${channelPath(channel)}.`} `
+  return `\n${source.work?.(channelPath(channel), { workspaceId: context.workspaceId, channelId: channel.id }) ?? `The work is done in the channel ${channelPath(channel)}.`} `
     + `When done, say so on the task with tasks_comment, with the ${source.noun} in mention.`;
 }
 
@@ -107,14 +127,11 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_move",
-  description: `Moves a task (found by its title) to another column of the board, or sets an issue's status: ${issueStatuses.map((s) => s.label).join(", ")}.`,
+  description: `Moves a task (found by its title) to another column of the board, or sets an issue's status: ${issueStatuses.map((s) => s.label).join(", ")}. ${anyBoard}`,
   args: { channel: "string", task: "string", column: "string" },
   permissions: ["read:tasks", "write:tasks"], channelType: "tasks",
   async run(context, args) {
-    const channel = await findChannel(context, String(args.channel), "tasks");
-    const { columns, tasks } = await board(context, channel.id);
-    const task = findTask(tasks, String(args.task));
-    if (!task) throw new Error(`There is no task '${args.task}'.`);
+    const { channel, columns, task } = await taskFor(context, args);
     if (task.issue) {
       const status = issueStatuses.find((s) => lower(s.label) === lower(args.column) || s.value === lower(args.column));
       if (!status) throw new Error(`'${task.title}' is an issue; its status can be ${issueStatuses.map((s) => s.label).join(", ")}.`);
@@ -186,14 +203,11 @@ export const tasksSkills: AgentSkill[] = [{
   },
 }, {
   name: "tasks_read",
-  description: "Reads one task or issue (found by its title): its column or status, description and newest comments.",
+  description: `Reads one task or issue (found by its title): its board, column or status, description, newest comments, and where the work is done. ${anyBoard}`,
   args: { channel: "string", task: "string" },
   permissions: ["read:tasks"], channelType: "tasks",
   async run(context, args) {
-    const channel = await findChannel(context, String(args.channel), "tasks");
-    const { columns, tasks } = await board(context, channel.id);
-    const task = findTask(tasks, String(args.task));
-    if (!task) throw new Error(`There is no task or issue '${args.task}' on #${channel.name}.`);
+    const { channel, columns, task } = await taskFor(context, args);
     const [row] = await context.read("tasks", "tasks_tasks", { id: task.id });
     const about = decodeEmoji(String((task.issue ? row?.steps : row?.notes) ?? "")).trim();
     const comments = (await context.read("tasks", "tasks_comments", { task_id: task.id })).filter((c) => c.deleted !== true)
@@ -204,18 +218,17 @@ export const tasksSkills: AgentSkill[] = [{
       `${task.title} (${where})`, about,
       left > 0 ? `(${left} older comments left out)` : "",
       ...comments.slice(-readComments).map((c) => `${context.member(Number(c.author_id)).displayName}, ${String(c.created_at ?? "").slice(0, 10)}: ${decodeEmoji(String(c.body ?? ""))}`),
+      `Board: ${channelPath(channel)}${await workNote(context, channel.id)}`,
     ].filter(Boolean).join("\n");
   },
 }, {
   name: "tasks_comment",
   description: "Comments on a task or issue (found by its title). mention links something of the channel the board is connected to, such as the "
-    + "commit that did the work: the start of its sha or words of its message (empty for none).",
+    + "commit that did the work: the start of its sha or words of its message (empty for none). " + anyBoard,
   args: { channel: "string", task: "string", text: "string", mention: "string" },
   permissions: ["read:tasks", "write:tasks"], channelType: "tasks",
   async run(context, args) {
-    const channel = await findChannel(context, String(args.channel), "tasks");
-    const task = findTask((await board(context, channel.id)).tasks, String(args.task));
-    if (!task) throw new Error(`There is no task or issue '${args.task}' on #${channel.name}.`);
+    const { channel, task } = await taskFor(context, args);
     const text = String(args.text ?? "").trim();
     const wanted = String(args.mention ?? "").trim();
     let mention = "";
@@ -252,10 +265,7 @@ export const tasksSkills: AgentSkill[] = [{
 }];
 
 async function setTag(context: BotContext, args: Record<string, string | number>, on: boolean): Promise<string> {
-  const channel = await findChannel(context, String(args.channel), "tasks");
-  const { tasks } = await board(context, channel.id);
-  const task = findTask(tasks, String(args.task));
-  if (!task) throw new Error(`There is no task or issue '${args.task}' on #${channel.name}.`);
+  const { channel, task } = await taskFor(context, args);
   const name = lower(args.tag).replace(/^#/, "");
   const write = context.write("tasks");
   const tags = (await context.read("tasks", "tasks_tags", { channel_id: channel.id })).filter((t) => t.deleted !== true);

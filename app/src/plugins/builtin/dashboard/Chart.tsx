@@ -1,12 +1,16 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from "solid-js";
-import { cell, colors, display, fieldLabel, fields, filtered, alignSeries, formatValue, seriesOf, type Series, type Point, type RecordRow, type Widget } from "./model";
+import { cell, colors, display, fieldLabel, columnLayout, fields, filtered, alignSeries, formatValue, mostAxes, seriesOf, spiderOf, type Series, type Point, type RecordRow, type Widget } from "./model";
 import type { Reading } from "./source";
 
 
 const color = (key: string) => "var(--mw-" + key + ")";
 
 export function DataTable(props: { rows: RecordRow[] }) {
-  const columns = createMemo(() => fields(props.rows));
+  const columns = createMemo(() => {
+    const names = fields(props.rows);
+    return columnLayout(props.rows, names).map((layout, i) => ({ name: names[i]!, ...layout }));
+  });
+  const width = () => `calc(${columns().reduce((sum, c) => sum + c.width, 0)}ch + ${columns().length * 2} * var(--db-gap))`;
   const [page, setPage] = createSignal(0);
   const last = () => Math.max(0, Math.ceil(props.rows.length / 50) - 1);
   const current = () => Math.min(page(), last());
@@ -18,9 +22,11 @@ export function DataTable(props: { rows: RecordRow[] }) {
         <button class="mw-button mw-box" disabled={current() === last()} onClick={() => setPage(current() + 1)}>Next</button>
       </div>
     </Show>
-    <table><thead><tr><For each={columns()}>{(name) => <th title={name}>{fieldLabel(name)}</th>}</For></tr></thead>
+    <table style={{ width: width() }}>
+      <colgroup><For each={columns()}>{(c) => <col style={{ width: `calc(${c.width}ch + 2 * var(--db-gap))` }} />}</For></colgroup>
+      <thead><tr><For each={columns()}>{(c) => <th title={c.name} classList={{ number: c.number }}>{fieldLabel(c.name)}</th>}</For></tr></thead>
       <tbody><For each={props.rows.slice(current() * 50, current() * 50 + 50)}>{(row) =>
-        <tr><For each={columns()}>{(name) => <td>{display(cell(row, name))}</td>}</For></tr>
+        <tr><For each={columns()}>{(c) => <td classList={{ number: c.number }}>{display(cell(row, c.name))}</td>}</For></tr>
       }</For></tbody>
     </table>
   </div>;
@@ -152,6 +158,63 @@ function Plot(props: GraphProps) {
   </div>;
 }
 
+const spiderRings = [0.25, 0.5, 0.75, 1];
+const spiderRadius = 40;
+
+function Spider(props: GraphProps) {
+  const [focus, setFocus] = createSignal("");
+  const spider = createMemo(() => spiderOf(props.series, props.categories, props.widget));
+  const axes = () => spider().axes;
+  const at = (axis: number, share: number) => {
+    const angle = 2 * Math.PI * axis / axes().length - Math.PI / 2;
+    return { x: spiderRadius * share * Math.cos(angle), y: spiderRadius * share * Math.sin(angle) };
+  };
+  const outline = (share: (axis: number) => number) => axes().map((_, i) => { const p = at(i, share(i)); return p.x + "," + p.y; }).join(" ");
+  const shapes = createMemo(() => spider().shapes.map((name, shape) => {
+    const share = (i: number) => axes()[i].most ? (axes()[i].values[shape] ?? 0) / axes()[i].most : 0;
+    const points = axes().map((axis, i) => {
+      const value = axis.values[shape];
+      return { ...at(i, share(i)), label: name + " · " + axis.label + " · " + (value === null ? "no value" : formatValue(value, props.widget)) };
+    });
+    return { name, points, outline: outline(share), color: seriesColor(props.widget, shape) };
+  }));
+  const problem = () => axes().length < 3 ? "Spider graphs need at least three axes."
+    : axes().length > mostAxes ? `Spider graphs take up to ${mostAxes} axes. Group or filter rows.`
+    : axes().some((axis) => axis.values.some((v) => (v ?? 0) < 0)) ? "Spider graphs need non-negative values." : "";
+  return <Show when={!problem()} fallback={<p>{problem()}</p>}>
+    <div class="db-legend">
+      <Show when={shapes().length > 1}>
+        <For each={shapes()}>{(s) => <span><i style={{ background: s.color }} />{s.name}</span>}</For>
+      </Show>
+      <Show when={spider().left}><span>{spider().left} more not shown</span></Show>
+    </div>
+    <div class="db-spider">
+      <svg viewBox="-72 -50 144 100" role="img" aria-label="Spider" onMouseLeave={() => setFocus("")}>
+        <For each={spiderRings}>{(ring) => <polygon class="db-spider-web" points={outline(() => ring)} />}</For>
+        <For each={axes()}>{(axis, i) => {
+          const end = () => at(i(), 1);
+          const text = () => at(i(), 1.1);
+          return <>
+            <line class="db-spider-web" x1="0" y1="0" x2={end().x} y2={end().y} />
+            <text x={text().x} y={text().y} dominant-baseline="middle"
+              text-anchor={Math.abs(text().x) < 1 ? "middle" : text().x > 0 ? "start" : "end"}>
+              {axis.label.length > 18 ? axis.label.slice(0, 17) + "..." : axis.label}
+              <title>{axis.label + ", up to " + formatValue(axis.most, props.widget)}</title>
+            </text>
+          </>;
+        }}</For>
+        <For each={shapes()}>{(s) => <polygon class="db-spider-shape" points={s.outline} fill={s.color} stroke={s.color} />}</For>
+        <For each={shapes()}>{(s) =>
+          <For each={s.points}>{(p) =>
+            <circle cx={p.x} cy={p.y} r="1.3" fill={s.color} onMouseEnter={() => setFocus(p.label)} onClick={() => setFocus(p.label)}><title>{p.label}</title></circle>
+          }</For>
+        }</For>
+      </svg>
+      <strong title={focus()}>{focus()}</strong>
+    </div>
+  </Show>;
+}
+
 export function Chart(props: { widget: Widget; data: Reading }) {
   const w = () => props.widget;
   const rows = createMemo(() => filtered(props.data.rows, w()));
@@ -176,6 +239,9 @@ export function Chart(props: { widget: Widget; data: Reading }) {
       <Match when={w().view === "Number"}><strong class="db-number">{fmt(points()[0].value)}</strong></Match>
       <Match when={count() > 2000}><p>Over 2,000 points. Group or filter rows to narrow the chart.</p></Match>
       <Match when={w().view === "Pie"}><Pie points={points()} color={w().color} format={fmt} /></Match>
+      <Match when={w().view === "Spider"}>
+        <div class="db-graph"><Spider widget={w()} series={series()} categories={categories()} /></div>
+      </Match>
       <Match when={w().view === "Stacked area" && series().some((s) => s.points.some((p) => p.value < 0))}>
         <p>Stacked areas require non-negative values.</p>
       </Match>

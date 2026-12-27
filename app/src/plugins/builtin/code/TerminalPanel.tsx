@@ -6,12 +6,13 @@ import { canPopOutWindows } from "../../../core/popout";
 import { Icon } from "../../../theme/icons";
 import { openContextMenu } from "../../../ui/contextMenu";
 import ResizeHandle from "../../../ui/ResizeHandle";
+import CoderPicker from "../../../shell/CoderPicker";
 import { newWindowEntry } from "../../../shell/windowMenu";
 import { saveTerminalHeight, setTerminalHeight, terminalHeight } from "./panels";
 import TabClose from "./TabClose";
 import {
   activeTerminal, attach, childTerminals, closeTerminal, fitTerminal, moveBack, popOut, rerun, setActiveTerminal,
-  setSessionId, sidebarTerminal, stopTerminal, tabHint, tabTerminals, terminals, tabTitle, viewAgent, viewedAgent, type CodeTerminal,
+  setSessionId, sidebarTerminal, stopTerminal, tabHint, tabTerminals, terminalOptions, terminals, tabTitle, viewAgent, viewedAgent, type CodeTerminal,
 } from "./terminals";
 import TerminalSidebar, { SidebarButton, askUsage, spentPollMs, type Spent } from "./TerminalSidebar";
 import { agentsOpen } from "./panels";
@@ -39,6 +40,7 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
   createEffect(() => { void active()?.key; void agentsOpen(); void askSpent(); });
   // The terminal in the main area: the active tab's, or one of its sub agents' when picked in the sidebar.
   const shownKey = () => { const t = active(); return t ? viewedAgent(t.key) ?? t.key : null; };
+  const workspaceOf = () => { const t = active(); return t ? terminalOptions(t.key)?.workspaceId : undefined; };
   // Shells and agents have the sidebar; Runs don't.
   const sidebarOffered = () => !!active() && !active()!.command && !active()!.away;
   const shownItem = () => agents().find((a) => a.key === shownKey()) ?? active();
@@ -131,6 +133,9 @@ export default function TerminalPanel(props: { place: string; onNew: () => void;
           }>
             <button class="icon-button" title="Stop" aria-label="Stop" onClick={() => stopTerminal(active()!.key)}><Icon name="stop" /></button>
           </Show>
+        </Show>
+        <Show when={shownItem()?.parent === undefined && !active()?.command && workspaceOf()}>
+          {(workspaceId) => <CoderPicker place={props.place} workspaceId={workspaceId()} terminal={active()!} />}
         </Show>
         {props.actions}
         <Show when={canPopOutWindows() && active() && !active()!.away}>

@@ -37,6 +37,21 @@ describe("image models on several cards", () => {
     expect(placeImage([card("Vulkan0", 24, true)], need(1, 1))).toBe("cpu");
   });
 
+  it("shares a job over two cards when asked, and only where the text encoder fits whole", () => {
+    expect(placeImage(cards, need(5, 10), { mode: "parts" })).toBe("diffusion=Vulkan0,vae=Vulkan0,te=Vulkan1");
+    expect(placeImage(cards, need(7.5, 10), { mode: "parts" })).toBe("Vulkan0");
+    expect(placeImage(cards, need(0, 4), { mode: "parts" })).toBe("Vulkan0");
+    expect(placeImage(cards, need(5, 4), { mode: "parts", first: "Vulkan1" })).toBe("diffusion=Vulkan1,vae=Vulkan1,te=Vulkan0");
+  });
+
+  it("takes the chosen card first while a model fits on it", () => {
+    expect(placeImage(cards, need(1, 4), { first: "Vulkan1" })).toBe("Vulkan1");
+    expect(placeImage(cards, null, { first: "Vulkan1" })).toBe("Vulkan1");
+    expect(placeImage(cards, need(5, 10), { first: "Vulkan1" })).toBe("Vulkan0");
+    expect(placeImage(cards, need(9, 14), { first: "Vulkan1" })).toBe("diffusion=Vulkan0,vae=Vulkan0,te=Vulkan1");
+    expect(imageUse(cards, "Vulkan1", need(1, 4)).estimate).toEqual({ Vulkan1: 5 * gib });
+  });
+
   it("runs an FP8 model as a 16-bit one only when that fits on one card", () => {
     expect(widenedNeed(cards, need(0, 4))).toBeNull();
     expect(widenedNeed(cards, { ...need(0, 4), fp8: 4 * gib })).toEqual(need(0, 8));

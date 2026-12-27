@@ -1,6 +1,10 @@
 import { Show, onCleanup, onMount, createSignal } from "solid-js";
 import { findChannel } from "../core/workspaces";
 import { linkContext, linkUrl, openLink, parseLink, resolveLink } from "../core/links";
+import { exportImage } from "../core/exportImage";
+import { openFile } from "../core/files";
+import { extensionOfMime, withExtension } from "../core/fileNames";
+import { showToast } from "../core/notices";
 import { exportProviderFor } from "../plugins/registry";
 import { Icon } from "../theme/icons";
 import LinkChip from "./LinkChip";
@@ -15,6 +19,7 @@ export default function ExportEmbed(props: { url: string; label: string }) {
     return r && findChannel(r.workspaceId, r.channelId);
   };
   const [state, setState] = createSignal<"waiting" | "loading" | "ready" | "unavailable">("waiting");
+  const [pictured, setPictured] = createSignal(false);
   let root!: HTMLElement;
   // The provider draws into `mount` only; the loading and "unavailable" boxes beside it belong to Solid.
   let mount!: HTMLDivElement;
@@ -45,6 +50,7 @@ export default function ExportEmbed(props: { url: string; label: string }) {
         return;
       }
       cleanup = typeof mounted === "function" ? mounted : undefined;
+      setPictured(!!mount.querySelector(":scope > img, :scope > svg"));
       setState("ready");
     } catch {
       if (current === generation) {
@@ -72,13 +78,25 @@ export default function ExportEmbed(props: { url: string; label: string }) {
   onCleanup(unmountPreview);
 
   const exported = () => resolveLink(props.url)();
-  // The channel the export comes from, named with the export: "design/house".
+  const name = () => (exported() && !exported()!.missing ? exported()!.title : props.label || "Export");
+  // What the export is made from, in its channel, named with the channel: "design/house".
   const source = () => {
     const r = ref();
     const c = channel();
     if (!r || !c) return null;
-    const name = exported() && !exported()!.missing ? exported()!.title : props.label || "Export";
-    return { url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId }), title: `${c.name}/${name}` };
+    const made = r.target && exportProviderFor(c.type)?.link?.(r.target.id);
+    return { url: linkUrl({ workspaceId: r.workspaceId, channelId: r.channelId, ...(made && { target: made }) }), title: `${c.name}/${name()}` };
+  };
+  // The picture as it shows here, animated ones moving; one drawn as page content is made into a PNG.
+  const view = async () => {
+    const shown = mount.querySelector<HTMLImageElement>(":scope > img");
+    try {
+      const blob = shown ? await (await fetch(shown.src)).blob() : (await exportImage(props.url)).blob;
+      openFile({ name: withExtension(name(), extensionOfMime(blob.type)), mimeType: blob.type, size: blob.size, read: async () => blob });
+    } catch (e) {
+      console.warn("Export not opened:", e);
+      showToast("This picture couldn't be opened.");
+    }
   };
 
   return (
@@ -97,12 +115,16 @@ export default function ExportEmbed(props: { url: string; label: string }) {
           {(s) => <LinkChip url={s().url} title={s().title} />}
         </Show>
       </figcaption>
-      <a class="mw-export-embed-open" href={source()?.url ?? "#"} aria-label="Open source channel"
-        onClick={(e) => {
-          e.preventDefault();
-          const url = source()?.url;
-          if (url) openLink(url, e.ctrlKey || e.metaKey);
-        }} />
+      <Show when={pictured()} fallback={
+        <a class="mw-export-embed-open" href={source()?.url ?? "#"} aria-label="Open in its channel"
+          onClick={(e) => {
+            e.preventDefault();
+            const url = source()?.url;
+            if (url) openLink(url, e.ctrlKey || e.metaKey);
+          }} />
+      }>
+        <button type="button" class="mw-export-embed-open picture" aria-label={`Open ${name()}`} title={`Open ${name()}`} onClick={() => void view()} />
+      </Show>
     </figure>
   );
 }

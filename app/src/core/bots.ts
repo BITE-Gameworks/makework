@@ -8,7 +8,7 @@ import { botTypeFor, onBotContributionsChange } from "../plugins/registry";
 import { workspaceLedger } from "./serverless";
 import { applyWorkspaceUndo, planWorkspaceUndo } from "./workspaceHistoryActions";
 import { credentialSecret, shareWithNewHolders } from "./credentials";
-import { botHostLink, onBotHostLink } from "./botHosts";
+import { botHostLink, mayRunHere, onBotHostLink } from "./botHosts";
 import { encodeEmoji } from "../markdown/emoji";
 import { prepareUpload } from "./files";
 import { openLink } from "./links";
@@ -18,12 +18,12 @@ import { commandArgs, declares, grantedPermissions, parseBotCommand } from "./bo
 import { member, memberList } from "./members";
 import { peerStatusOf, presenceOf, setBotPresence, type PresenceState } from "./presence";
 import { standingOf } from "./roles";
-import { canInChannel, canSeeChannel } from "./workspaces";
+import { canInChannel, canSeeChannel, workspaces as openWorkspaces } from "./workspaces";
 import { call as ownCall, voiceChannelOf } from "../voice/state";
 import { mediaLink } from "../voice/media";
 import { onVoiceKick, voiceKicks } from "../voice/kick";
 import type { BotCall, BotCommand, BotContext, BotLibrary, BotMemory } from "../plugins/types";
-import { botConfig, botParent } from "./botConfig";
+import { botCategories, botConfig, botParent } from "./botConfig";
 
 // `config`: what its context says its settings are.
 type Running = { since: number; key: string; stop?: () => void; stopped: boolean; config: Record<string, unknown> };
@@ -71,7 +71,29 @@ export function runsBots(workspaceId: string): boolean {
   return (workspaces.get(workspaceId)?.running.size ?? 0) > 0;
 }
 
+const followed = new Map<string, () => void>();
+
+// For a view window, where no bots run: who they are, so they can be mentioned there. Which of this account's bots
+// run is only known in the main window, so they show as on.
+export function followBots(workspaceId: string, api: ApiClient): void {
+  followed.get(workspaceId)?.();
+  let live = true;
+  const load = async () => {
+    const me = Number((await api.plugin("members").call<{ user_id: number }>("whoami")).user_id);
+    const rows = await api.plugin("bots").read("bots_bots");
+    if (!live) return;
+    setBotRows(workspaceId, rows, me);
+    setBotsRunning(workspaceId, rows.filter((row) => Number(row.host) === me).map((row) => Number(row.user_id)));
+  };
+  const reload = () => void load().catch((e) => console.warn(`Bots of '${workspaceId}' not loaded:`, e));
+  const stop = api.plugin("bots").onEvent((event) => { if (event?.table === "bots_bots") reload(); });
+  followed.set(workspaceId, () => { live = false; stop(); });
+  reload();
+}
+
 export function stopBots(workspaceId: string): void {
+  followed.get(workspaceId)?.();
+  followed.delete(workspaceId);
   const workspace = workspaces.get(workspaceId);
   if (!workspace) return;
   workspaces.delete(workspaceId);
@@ -112,9 +134,10 @@ function schedule(workspaceId: string) {
 const liveSettings = (row: Row): string[] =>
   Object.entries(botTypeFor(String(row.type))?.type.settings ?? {}).filter(([, setting]) => setting.live).map(([key]) => key);
 
-// What a running bot restarts for when it changes. Being assignable only changes who task pickers list.
+// What a running bot restarts for when it changes. Being assignable only changes who task pickers list, and its device
+// is checked on its own.
 function runKey(row: Row): string {
-  const { _assignable: _, ...config } = botConfig(row);
+  const { _assignable: _, _device: __, ...config } = botConfig(row);
   for (const key of liveSettings(row)) delete config[key];
   return JSON.stringify([row.type, row.nickname, config]);
 }
@@ -137,7 +160,7 @@ async function reconcile(workspaceId: string, workspace: Workspace) {
   const claims = link?.claims() ?? new Map();
   const wanted = new Map<number, { row: Row; key: string }>();
   for (const row of rows)
-    if (row.enabled === true && row.status === "enabled" && Number(row.host) === workspace.me)
+    if (row.enabled === true && row.status === "enabled" && Number(row.host) === workspace.me && mayRunHere(row))
       wanted.set(Number(row.id), { row, key: runKey(row) });
 
   for (const [id, entry] of workspace.running) {
@@ -196,6 +219,14 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     if (!granted.has(permission)) throw new Error(`This bot was not given the permission '${permission}'.`);
   };
   const channelList = Array.isArray(config.channels) ? config.channels.map(Number) : [];
+  const categories = new Set(botCategories(config));
+  const inCategories = (channelId: number) => {
+    if (!categories.size) return true;
+    const channel = openWorkspaces.byId[workspaceId]?.allChannels.find((c) => c.id === channelId);
+    return !!channel && categories.has(Number(channel.categoryId));
+  };
+  const sees = (channelId: number, userId = botUser) => inCategories(channelId) && canSeeChannel(workspaceId, channelId, userId);
+  const category = categories.size ? (id: number) => categories.has(id) : undefined;
   const cleanups: (() => void)[] = [];
 
   const memory = new Map<string, string>();
@@ -226,7 +257,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     entries: async () => {
       need("memory");
       return (await api.plugin("bots").read("bots_context"))
-        .filter((row) => typeof row.channel_id !== "number" || canSeeChannel(workspaceId, row.channel_id, botUser))
+        .filter((row) => typeof row.channel_id !== "number" || sees(row.channel_id))
         .map((row) => ({
           channelId: typeof row.channel_id === "number" ? row.channel_id : null, kind: String(row.kind), ref: String(row.ref), title: String(row.title),
           summary: String(row.summary ?? ""), tags: String(row.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean), sourceHash: String(row.source_hash ?? ""),
@@ -246,7 +277,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     },
   };
 
-  const botApi = api.forBot(botUser);
+  const botApi = api.forBot(botUser, categories.size ? { visible: inCategories, category } : undefined);
   // What the bot shows in each channel (cursor, typing), sent as one state per channel.
   const shown = new Map<number, Record<string, PresenceState>>();
   const setPresence = (channelId: number, key: string, value: PresenceState | null) => {
@@ -331,8 +362,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
   const outsideTools = (permission: string) => permission === "web" || permission.startsWith("mcp:");
 
   const forMember = (userId: number): BotContext => {
-    const theySee = (channelId: number) => canSeeChannel(workspaceId, channelId, userId);
-    const client = api.forBot(botUser, { id: userId, visible: theySee });
+    const theySee = (channelId: number) => sees(channelId, userId);
+    const client = api.forBot(botUser, { id: userId, visible: theySee, category });
     const whyNot = (permission: string) => granted.has(permission) && outsideTools(permission)
       && !standingOf(workspaceId, userId).permissions.has("use_bot_tools")
       ? `the member asking needs the "${permissionInfo.use_bot_tools.label}" permission` : null;
@@ -361,6 +392,8 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     aiImage: async (target, request, signal, onProgress) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     aiUpscale: async (request, signal, onProgress) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal, onProgress),
     aiImageModels: async () => (await import("./ai")).aiImageModels(workspaceId),
+    aiVideo: async (request, signal, onProgress) => (await import("./ai")).aiVideo({ workspaceId }, request, signal, onProgress),
+    aiVideoModels: async () => (await import("./ai")).aiVideoModels(workspaceId),
     aiAudio: async (request, signal, onProgress) => (await import("./ai")).aiAudio({ workspaceId }, request, signal, onProgress),
     aiAudioModels: async () => (await import("./ai")).aiAudioModels(workspaceId),
     aiSegmenter: async () => (await import("./ai/segment")).segmenter(workspaceId),
@@ -369,7 +402,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     api: api.plugin("bots"),
     userId: workspace.me!,
     channel: async (channelId: number) => {
-      if (!canSeeChannel(workspaceId, channelId, botUser)) return null;
+      if (!sees(channelId)) return null;
       const [channel] = await api.plugin("channels").read("channels_channels", { id: channelId });
       return channel ? { id: Number(channel.id), name: String(channel.name), type: String(channel.type) } : null;
     },
@@ -377,16 +410,16 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       const [rows, categories] = await Promise.all([api.plugin("channels").read("channels_channels"), api.plugin("channels").read("channels_categories")]);
       const categoryNames = new Map(categories.map((c) => [Number(c.id), String(c.name)]));
       return rows
-        .filter((channel) => canSeeChannel(workspaceId, Number(channel.id), botUser))
+        .filter((channel) => sees(Number(channel.id)))
         .map((channel) => ({ id: Number(channel.id), name: String(channel.name), type: String(channel.type), category: categoryNames.get(Number(channel.category_id)) }));
     },
     messages: async (channelId: number) => {
-      if (!canSeeChannel(workspaceId, channelId, botUser)) return [];
+      if (!sees(channelId)) return [];
       const result = await chat.call<{ rows: { id: number; author_id: number; body: string; thread_id: number | null; created_at: string }[] }>(
         "list-messages", { channel_id: channelId });
       return result.rows;
     },
-    inChannel: (channelId) => (channelList.length === 0 || channelList.includes(channelId))
+    inChannel: (channelId) => (channelList.length === 0 || channelList.includes(channelId)) && inCategories(channelId)
       && canInChannel(workspaceId, channelId, "send_messages", botUser),
     send,
     post: postWith(botApi),
@@ -398,7 +431,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
     // Rows of channels the bot can't see are left out, as for any member.
     read: async (plugin, table, where) => {
       need(`read:${plugin}`);
-      return (await api.plugin(plugin).read(table, where)).filter((row) => typeof row.channel_id !== "number" || canSeeChannel(workspaceId, row.channel_id, botUser));
+      return (await api.plugin(plugin).read(table, where)).filter((row) => typeof row.channel_id !== "number" || sees(row.channel_id));
     },
     describe: () => api.describe(),
     onEvent: (plugin, handler) => {
@@ -469,7 +502,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       const allowed = kind.permissions ?? [];
       const created = await api.plugin("bots").call<{ nickname: string; bot_number: number }>("create", {
         user_id: userId, type, nickname,
-        config: JSON.stringify({ ...extra, _permissions: [...granted].filter((p) => declares(allowed, p) && p !== "spawn"), _parent: botUser }),
+        config: JSON.stringify({ ...extra, ...(categories.size ? { categories: [...categories] } : {}), _permissions: [...granted].filter((p) => declares(allowed, p) && p !== "spawn"), _parent: botUser }),
       });
       await api.plugin("members").call("set-bot-profile", { user_id: userId, bot_type: type, nickname: created.nickname, bot_number: created.bot_number });
       // The helper gets the roles its leader holds (the policy allows exactly that), so it may do what the leader may.

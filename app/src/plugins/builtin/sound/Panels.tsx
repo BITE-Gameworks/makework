@@ -13,6 +13,7 @@ import type { Sound } from "./data";
 import { exportRates, render, type Mix } from "../media/audioEngine";
 import { MasterPanel, RegionSound, TrackPanel } from "../media/MixPanels";
 import { formatTime, regionEnd } from "../media/regions";
+import { flourish } from "../../../ui/flourish";
 import { encodeWav, type WavFormat } from "../media/wav";
 import { TimelineCredits } from "../media/TimelineCredits";
 import { creditsWithLinks, isFreesoundPreview, type Clip, type Region, type Timeline, type Track } from "./model";
@@ -279,9 +280,10 @@ function ExportSections(props: Props) {
     <Section title="Export">
       <Button label="Download" icon="download" title="WAV files as chosen above" run={async () => {
         const choice = tracks();
-        if (choice === "mix") return saveBlob(encodeWav(await renderMix(), format()), `${base()}.wav`);
-        for (const t of choice === "stems" ? used() : used().filter((t) => String(t.id) === choice))
+        if (choice === "mix") saveBlob(encodeWav(await renderMix(), format()), `${base()}.wav`);
+        else for (const t of choice === "stems" ? used() : used().filter((t) => String(t.id) === choice))
           saveBlob(encodeWav(await renderMix(t.id), format()), `${base()} - ${trackName(t.id)}.wav`);
+        flourish(props.ctx.playSound);
       }} />
       <Button label="Save mix to library" icon="add" title="Add the mix as a sound in this channel" run={async () => {
         const out = await renderMix();

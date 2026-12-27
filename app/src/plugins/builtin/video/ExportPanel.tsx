@@ -3,6 +3,7 @@ import { Show, createSignal, onCleanup } from "solid-js";
 import { mergeCredits, type Credit } from "../../../core/credits";
 import { Icon } from "../../../theme/icons";
 import { Checkbox } from "../../../ui/Checkbox";
+import { flourish } from "../../../ui/flourish";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
 import { ProgressBar } from "../../../ui/UploadList";
@@ -36,6 +37,8 @@ export default function ExportPanel(props: ExportProps) {
   const [part, setPart] = createSignal(false);
   const [busy, setBusy] = createSignal<{ share: number; stop: AbortController } | null>(null);
   onCleanup(() => busy()?.stop.abort());
+  const finished = () => flourish(props.ctx.playSound, root);
+  let root!: HTMLDivElement;
   const base = () => props.timeline.name.replace(/[\\/:*?"<>|]+/g, "-");
   const span = () => (part() && props.range ? props.range : { from: 0, to: props.end });
   const even = (v: number) => Math.max(2, Math.round((v * size()) / 2) * 2);
@@ -55,6 +58,10 @@ export default function ExportPanel(props: ExportProps) {
       setBusy(null);
     }
   }
+  const saved = (blob: Blob, name: string) => {
+    saveBlob(blob, name);
+    finished();
+  };
   const job = (signal: AbortSignal) => ({ ctx: props.ctx, project: props.video.copy(), effects: () => props.effects, timelineId: props.timeline.id, ...span(), signal });
   const options = (file?: FileSystemWritableFileStream) => ({
     container: format(), width: even(props.timeline.width), height: even(props.timeline.height), fps: props.timeline.fps, file,
@@ -72,7 +79,7 @@ export default function ExportPanel(props: ExportProps) {
     const pick = picker();
     if (!pick) {
       const file = await makeFile();
-      if (file) saveBlob(file, name);
+      if (file) saved(file, name);
       return;
     }
     let handle: FileSystemFileHandle;
@@ -86,7 +93,7 @@ export default function ExportPanel(props: ExportProps) {
     const stream = await handle.createWritable().catch(() => null);
     if (!stream) {
       const file = await makeFile();
-      if (file) saveBlob(file, name);
+      if (file) saved(file, name);
       return;
     }
     let done = false;
@@ -95,27 +102,33 @@ export default function ExportPanel(props: ExportProps) {
     } finally {
       if (!done) await stream.abort().catch(() => {});
     }
-    if (done) props.onNotice(`Saved ${handle.name}`);
+    if (!done) return;
+    finished();
+    props.onNotice(`Saved ${handle.name}`);
   }
   const keep = async () => {
     const file = await makeFile();
     if (!file) return;
     await props.addFile(file, credits());
+    finished();
     props.onNotice(`Added ${file.name} to the clips`);
   };
   const send = async (to: SourceChannel) => {
     const file = await makeFile();
-    if (file && (await props.ctx.sources!.add(to.id, file))) props.onNotice(`Saved ${file.name} to ${to.name}`);
+    if (file && (await props.ctx.sources!.add(to.id, file))) {
+      finished();
+      props.onNotice(`Saved ${file.name} to ${to.name}`);
+    }
   };
   const sound = async () => {
     const { renderSound } = await import("./exporting");
     const made = await work(async (signal) => (await renderSound(job(signal))) ?? props.onNotice("The timeline has no sound."));
-    if (made) saveBlob(encodeWav(made), `${base()}.wav`);
+    if (made) saved(encodeWav(made), `${base()}.wav`);
   };
   const frame = async () => {
     const { renderFrame } = await import("./exporting");
     const canvas = await work((signal) => renderFrame({ ...job(signal), from: Math.min(props.cursor, Math.max(0, props.end - 1 / props.timeline.fps)) }));
-    canvas?.toBlob((blob) => blob && saveBlob(blob, `${base()} ${props.cursor.toFixed(2)}.png`), "image/png");
+    canvas?.toBlob((blob) => blob && saved(blob, `${base()} ${props.cursor.toFixed(2)}.png`), "image/png");
   };
   const credits = () => mergeCredits(...clipsIn(project, props.timeline.id).map(creditsWithLinks));
   const captions = () => props.video.regionsOf(props.timeline.id).filter((r) => r.look.title?.caption)
@@ -128,6 +141,7 @@ export default function ExportPanel(props: ExportProps) {
       <Select label="Format" value={format()} options={formats} onChange={setFormat} disabled={off()} />
       <Select label="Size" value={size()} options={sizes.map((s) => ({ ...s, detail: `${Math.round((props.timeline.width * s.value) / 2) * 2}x${Math.round((props.timeline.height * s.value) / 2) * 2}` }))} onChange={setSize} disabled={off()} />
       <Checkbox class="media-check" label="Only the selected time" checked={part() && !!props.range} disabled={off() || !props.range} onChange={setPart} />
+      <div ref={root} />
       <Show when={busy()} fallback={<button class="mw-button primary mw-box media-wide" onClick={run(save)}><Icon name="download" size={14} />Save video</button>}>{(b) => <>
         <ProgressBar value={b().share} label="Exporting" />
         <button class="mw-button mw-box media-wide" onClick={() => b().stop.abort()}>Stop, {Math.round(b().share * 100)}%</button>

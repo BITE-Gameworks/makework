@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ApiClient } from "../../src/api/client";
-import { loadMembers, matchMembers, publishProfile } from "../../src/core/members";
+import { loadMembers, matchMembers, onlineMembers, publishProfile } from "../../src/core/members";
+import { loadNodes } from "../../src/core/nodes";
+import { setPeerStatuses } from "../../src/core/presence";
 
 // A workspace's members plugin: its profile rows, who "I" am, and the set-profile calls made.
 function workspace(rows: Record<string, unknown>[], me = 7) {
@@ -36,6 +38,18 @@ describe("publishProfile", () => {
     expect(stale.calls).toEqual([{ username: "ada", display_name: "Ada", color: "#123456", avatar: "gen:new" }]);
     expect(current.calls).toEqual([]);
     expect(notMember.calls).toEqual([]);
+  });
+});
+
+describe("onlineMembers", () => {
+  it("counts the other members who show as online, not nodes or yourself", async () => {
+    const { api } = workspace([7, 8, 9, 10].map((user_id) => ({ user_id, username: `u${user_id}` })));
+    const nodes = { plugin: () => ({ read: async (table: string) => (table === "nodes_nodes" ? [{ id: 1, user_id: 9 }] : []), onEvent: () => () => {} }) };
+    await loadMembers("online", api);
+    await loadNodes("online", nodes as unknown as ApiClient);
+    setPeerStatuses("online", { 7: "online", 8: "away", 9: "online" });
+
+    expect(onlineMembers("online").map((m) => m.id)).toEqual([8]);
   });
 });
 

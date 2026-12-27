@@ -5,7 +5,7 @@ import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { aiModelNames } from "../core/ai";
 import { userMessage } from "../api/client";
 import { credentialSecret, credentials } from "../core/credentials";
-import { member, myId } from "../core/members";
+import { member, memberListVisible, myId } from "../core/members";
 import { can } from "../core/roles";
 import { workspaceApi, workspaces } from "../core/workspaces";
 import { type Row } from "../p2p/permissions";
@@ -19,7 +19,12 @@ import { botLog, runsHere } from "../core/bots";
 import { botTypes } from "../plugins/registry";
 import { botUsername, cleanBotUsername } from "../core/botName";
 import { botPermissionLabel, declares, grantedPermissions } from "../core/botCommands";
-import { botConfig } from "../core/botConfig";
+import { botConfig, botDevice } from "../core/botConfig";
+import { botDeviceId } from "../core/botHosts";
+import { moveBot } from "../core/botHosting";
+import { botPresets, chosenFace, faceByName, plainFace, presetFace } from "../ui/botPresets";
+import MemberSearch from "../ui/MemberSearch";
+import Collapse from "../ui/Collapse";
 import BotPermissions from "./BotPermissions";
 import { botPermissionGrants } from "../p2p/permissions";
 
@@ -77,6 +82,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
   const channelOptions = (type?: string) => (workspaces.byId[props.workspaceId]?.channels ?? []).filter((channel) => !type || channel.type === type).map((channel) => ({
     value: String(channel.id), label: `#${channel.name}`,
   }));
+  const categoryOptions = () => (workspaces.byId[props.workspaceId]?.categories ?? []).map((category) => ({ value: String(category.id), label: category.name }));
   const [saved] = createResource(() => props.workspaceId, credentials);
   const credentialOptions = () => (saved() ?? []).map((row) => ({ value: String(row.id), label: String(row.name) }));
   const [choices] = createResource(() => definition() && props.workspaceId,
@@ -117,6 +123,19 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
   const rename = (name: string) => (name.trim() && name.trim() !== String(props.row.nickname) ? profile({ nickname: name.trim() }) : undefined);
   const host = () => Number(props.row.host);
   const hostIsMe = () => host() === myId(props.workspaceId);
+  const device = () => botDevice(props.row);
+  const onlyHere = () => device() === botDeviceId();
+  const [choosingHost, setChoosingHost] = createSignal(false);
+  const move = (to: number, only: string | null) => props.run(async () => {
+    await moveBot(props.workspaceId, props.row, to, only);
+    setChoosingHost(false);
+    // Saving other settings later keeps the device chosen here.
+    set("_device", only ?? undefined);
+    await props.reload();
+  });
+  const avatar = () => member(props.workspaceId, Number(props.row.user_id)).avatar;
+  const faces = [{ value: "", label: "Icon from its name" }, ...Object.entries(botPresets).map(([value, preset]) => ({ value, label: preset.label })), { value: "plain", label: "Generated" }];
+  const newFace = () => { const seed = Math.random().toString(36).slice(2, 10); return definition()?.type.look?.presets ? plainFace(seed) : `gen:${seed}`; };
   return (
     <article class="bot-card mw-box">
       <header class="bot-card-header">
@@ -128,7 +147,11 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           <span class="hint">@{cleanBotUsername(String(props.row.username ?? botUsername(String(props.row.type))))}#{String(props.row.bot_number ?? 1)} · {definition()?.type.label ?? String(props.row.type)}</span>
         </div>
         <div class="bot-card-actions">
-          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void profile({ avatar: `gen:${Math.random().toString(36).slice(2, 10)}` })}>New icon</button>
+          <Show when={definition()?.type.look?.presets && can(props.workspaceId, "manage_bots")}>
+            <Select label="Icon" options={faces} value={chosenFace(avatar())}
+              onChange={(face) => void profile({ avatar: face === "" ? faceByName : face === "plain" ? newFace() : presetFace(face) })} />
+          </Show>
+          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void profile({ avatar: newFace() })}>New icon</button>
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")}
             onClick={() => void props.run(async () => {
               await workspaceApi(props.workspaceId).plugin("bots").call("set-status", { id: props.row.id, status: props.row.status === "enabled" ? "disabled" : "enabled" });
@@ -168,7 +191,19 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               </div>
               <span class="hint">{channelsOf(config(), key).length ? "Only the channels checked." : "Any channel the bot can see."}</span>
             </Show>
-            <Show when={field.type !== "channel" && field.type !== "channels" && field.type !== "credential"}>
+            <Show when={field.type === "categories"}>
+              <div class="bot-channels mw-scroll-fade">
+                <For each={categoryOptions()}>{(option) =>
+                  <Checkbox class="bot-permission" checked={channelsOf(config(), key).includes(Number(option.value))} onChange={(on) => {
+                        const rest = channelsOf(config(), key).filter((id) => id !== Number(option.value));
+                        const next = on ? [...rest, Number(option.value)] : rest;
+                        set(key, next.length ? next : undefined);
+                      }}><span>{option.label}</span></Checkbox>
+                }</For>
+              </div>
+              <span class="hint">{channelsOf(config(), key).length ? "Its tools reach only channels in the categories checked. Files in the workspace's folder can still be read by any program run there." : "Any channel the bot can see."}</span>
+            </Show>
+            <Show when={field.type !== "channel" && field.type !== "channels" && field.type !== "categories" && field.type !== "credential"}>
               <Show when={field.type === "number"} fallback={
                 <Show when={field.suggest} fallback={
                   <input class="mw-input mw-box" type={field.secret ? "password" : "text"} placeholder={field.placeholder}
@@ -215,11 +250,11 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
         <BotMemory workspaceId={props.workspaceId} botId={Number(props.row.id)} />
       </Show>
       <footer class="bot-card-footer">
-        <span class="hint">{props.row.status === "enabled" ? "Enabled" : "Disabled"} · runs on {hostIsMe() ? "your devices" : `${member(props.workspaceId, host()).displayName}'s devices`}</span>
+        <span class="hint">{props.row.status === "enabled" ? "Enabled" : "Disabled"} · runs on {hostIsMe() ? "your devices" : `${member(props.workspaceId, host()).displayName}'s devices`}{device() ? (onlyHere() ? ", only this one" : ", only one of them") : ""}</span>
         <Show when={!hostIsMe()}>
-          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void props.run(() =>
-            workspaceApi(props.workspaceId).plugin("bots").call("update", { id: props.row.id, host: myId(props.workspaceId) }))}>Run on my devices</button>
+          <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void move(myId(props.workspaceId)!, null)}>Run on my devices</button>
         </Show>
+        <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} aria-expanded={choosingHost()} onClick={() => setChoosingHost(!choosingHost())}>Change host</button>
         <Show when={hostIsMe() && definition()?.type.isBusy?.(Number(props.row.user_id))}>
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => definition()?.type.stop?.(Number(props.row.user_id))}>Stop</button>
         </Show>
@@ -228,6 +263,19 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           <button class="mw-button mw-box" classList={{ primary: unsaved() }} disabled={!can(props.workspaceId, "manage_bots") || !unsaved()} onClick={() => void save()}>Save settings</button>
         </span>
       </footer>
+      <Collapse open={choosingHost()}>
+        <div class="bot-host">
+          <MemberSearch members={memberListVisible(props.workspaceId).filter((m) => !m.bot)} exclude={[host()]} label="Run the bot on a member's devices"
+            placeholder="Find a person..." onPick={(id) => void move(id, null)} />
+          <span class="hint">The bot runs on this member's devices, with their AI and local folders, while one of them is open.</span>
+        </div>
+      </Collapse>
+      <Show when={hostIsMe()}>
+        <div class="bot-assignable">
+          <Checkbox label="Run only on this device, not on others I am signed in on" disabled={!can(props.workspaceId, "manage_bots")} checked={onlyHere()}
+            onChange={(on) => void move(host(), on ? botDeviceId() : null)} />
+        </div>
+      </Show>
       <ConfirmPrompt open={removing()} question={`Remove ${String(props.row.nickname)}? Its settings and memory go with it.`} confirmLabel="Remove"
         onCancel={() => setRemoving(false)}
         onConfirm={() => {

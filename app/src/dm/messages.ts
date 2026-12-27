@@ -252,7 +252,8 @@ export function markRead(peer: string): void {
   updateConversation(peer, { unread: 0 });
 }
 
-// `uploads`: files already copied into the content store (messaging/MessageComposer).
+// `uploads`: files already copied into the content store (messaging/MessageComposer). Done once the message is stored
+// here: the delivery goes on by itself and shows in the message's status.
 export async function sendMessage(peer: string, text: string, uploads: Upload[]): Promise<void> {
   if (isPopout()) return askMain("send", { peer, text, uploads });
   const c = conversation(peer);
@@ -266,7 +267,10 @@ export async function sendMessage(peer: string, text: string, uploads: Upload[])
   const message: DmMessage = { id: newId(), peer, mine: true, at: Date.now(), text, attachments, status: "sending" };
   await save(message);
   updateConversation(peer, { lastAt: message.at, lastText: preview(message), lastMine: message.mine });
-  await deliver(message);
+  void deliver(message).catch((e) => {
+    console.warn("Message not sent:", e);
+    setStatus(message, "failed");
+  });
 }
 
 export function editMessage(message: DmMessage, text: string): Promise<void> {

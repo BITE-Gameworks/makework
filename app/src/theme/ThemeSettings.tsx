@@ -121,6 +121,7 @@ const soundLabels: Record<SoundName, string> = {
   mention: "Mention", notification: "Notification", join: "Join call", leave: "Leave call", "peer-join": "Someone joins", "peer-leave": "Someone leaves",
   mute: "Mute", unmute: "Unmute", deafen: "Deafen", undeafen: "Undeafen", "stream-start": "Stream starts",
   "stream-stop": "Stream stops", disconnect: "Disconnected", "task-done": "Task done", "upload-done": "Upload done", error: "Error",
+  snap: "Things line up", finish: "Export done",
 };
 
 // CREDITS.md (app/, made by scripts/credits.mjs) in the file viewer, over the settings.

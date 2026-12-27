@@ -1,5 +1,7 @@
 import { For, Index, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, type JSX } from "solid-js";
 import { iconDragType } from "../../../ui/IconSearch";
+import StarterTiles from "../../../ui/StarterTiles";
+import { userMessage } from "../../../api/client";
 import { motionMs } from "../../../ui/presence";
 import { wheelPixels, wheelZoom } from "../../../ui/wheel";
 import type { ChannelContext } from "../../types";
@@ -13,7 +15,7 @@ import { atlasLayout, spriteShift } from "./atlas";
 import { resizeInside } from "./constraints";
 import HostCursors from "../../HostCursors";
 import { fitViewport, toScreen as cameraToScreen, toWorld as cameraToWorld, zoomAt as cameraZoomAt } from "../canvas/camera";
-import { guidesFor, snapShift, snapTargets, type Guide } from "../canvas/snap";
+import { createSnapSound, guidesFor, snapShift, snapTargets, type Guide } from "../canvas/snap";
 import { createPinch } from "../canvas/touch";
 import SelectionHandles from "../canvas/SelectionHandles";
 import { handleDir, resizeFlips, resizeLocal, type Handle } from "../canvas/geometry";
@@ -78,6 +80,8 @@ export default function Canvas(props: {
   let gesture: Gesture | null = null;
   const [band, setBand] = createSignal<{ a: Point; b: Point } | null>(null);
   const [guides, setGuides] = createSignal<Guide[]>([]);
+  const snapSound = createSnapSound(() => props.context.playSound("snap"));
+  createEffect(() => snapSound(guides().map((g) => `${g.axis}${Math.round(g.at)}`).sort().join()));
   const [drawing, setDrawing] = createSignal<{ kind: NodeKind; rect: Rect; line?: [Point, Point] } | null>(null);
   const [dropTarget, setDropTarget] = createSignal<number | null>(null);
   const [animating, setAnimating] = createSignal(false);
@@ -134,6 +138,12 @@ export default function Canvas(props: {
   const fit = (rects = rootBounds(), animate = true) => {
     const next = fitViewport(rects, board.clientWidth, board.clientHeight);
     animate ? animateView(next) : ed.setView(next);
+  };
+  const startPoster = async () => {
+    const { posterNodes } = await import("./starter");
+    const ids = await ed.add(posterNodes(toWorld(center())), "Add a poster");
+    if (ids.length) ed.select([ids[0]!]);
+    fit();
   };
   props.controls({
     fit: (rects) => fit(rects),
@@ -1097,7 +1107,14 @@ export default function Canvas(props: {
       </div>
 
       <Show when={ed.live.loaded && ed.live.value.length === 0}>
-        <p class="design-empty mw-fade-in">Pick a tool above (F frame, R rectangle, T text) and draw, or drop images here.</p>
+        <div class="design-empty mw-fade-in">
+          <div>
+            <p>Pick a tool (F frame, R rectangle, T text) and draw, or drop images here.</p>
+            <StarterTiles disabled={!ed.canEdit()} onError={(e) => ed.setError(userMessage(e))} starters={[
+              { label: "A poster to take apart", hint: "Shapes, text and colors to change", icon: "design-frame", run: startPoster },
+            ]} />
+          </div>
+        </div>
       </Show>
       <div class="design-drop-hint" aria-hidden="true">Drop to add</div>
     </div>

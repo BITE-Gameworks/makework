@@ -48,6 +48,8 @@ export default function ConsoleView(props: { workspaceId: string }) {
 
   // What was open when the app last closed, offered once before a fresh console opens.
   const [saved, setSaved] = createSignal(list().length ? [] : savedTerminals(place));
+  // Also continued by a message to its Coder in chat (agents/inbox.ts).
+  const offered = () => saved().length > 0 && !list().some((t) => t.agent && saved().some((s) => s.agent === t.agent && s.coderId === t.coderId && s.sessionId === t.sessionId));
   const savedAgents = () => saved().filter((t) => t.parent === undefined);
   const resume = async () => {
     const session = saved();
@@ -93,7 +95,7 @@ export default function ConsoleView(props: { workspaceId: string }) {
           <button class="icon-button" title="Dismiss" aria-label="Dismiss" onClick={() => setTempBytes(0)}><Icon name="close" size={14} /></button>
         </div>
       </Show>
-      <Show when={available() && saved().length}>
+      <Show when={available() && offered()}>
         <div class="mw-notice mw-box info coder-access" role="status">
           <Icon name="info" size={16} />
           <span class="mw-notice-text">

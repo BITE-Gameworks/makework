@@ -8,6 +8,7 @@ import type { SavedVoice } from "../core/savedVoice";
 import type { AudioInstall } from "./audiocpp";
 import type { GgufInfo } from "./gguf";
 import type { SamplingDefaults } from "./huggingface";
+import type { CardChoice } from "./imagePlacement";
 import type { LlamaInstall } from "./llama";
 import type { SplitMode } from "./placement";
 import type { RuntimeKind } from "./runtime";
@@ -93,6 +94,8 @@ export interface AiNodeConfig {
   graphicsBudget?: number;
   // Graphics cards models may not use, by their ids (hardware.ts, Gpu).
   cardsOff?: string[];
+  // How several cards make pictures and videos (imagePlacement.ts). Missing: each its own.
+  imageCards?: CardChoice;
   // Running models unused this long stop, freeing their memory; a request starts them again. Missing: 15; 0: never.
   idleMinutes?: number;
   llama?: LlamaInstall;
@@ -138,6 +141,7 @@ export async function readAiConfig(dir: string): Promise<AiNodeConfig> {
     ...(stored.civitaiKey ? { civitaiKey: stored.civitaiKey } : {}),
     ...(stored.graphicsBudget ? { graphicsBudget: stored.graphicsBudget } : {}),
     ...(stored.cardsOff?.length ? { cardsOff: stored.cardsOff } : {}),
+    ...(stored.imageCards ? { imageCards: stored.imageCards } : {}),
     ...(stored.idleMinutes !== undefined ? { idleMinutes: stored.idleMinutes } : {}),
     ...(stored.llama ? { llama: stored.llama } : {}),
     ...(stored.sdcpp ? { sdcpp: stored.sdcpp } : {}),

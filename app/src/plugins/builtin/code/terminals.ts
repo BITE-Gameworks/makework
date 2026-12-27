@@ -2,6 +2,8 @@
 // run folder, or a Run's command in the run folder. They live here, not in the view, so a running program keeps going
 // (and keeps its output) while the member is elsewhere. A terminal can be popped out into a terminal window
 // (TerminalWindow.tsx); its tab stays here, marked away, until it returns.
+import { needsAnswer } from "../../../core/attention";
+import { brokenAtSpace, pathsIn } from "./terminalPaths";
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Terminal } from "@xterm/xterm";
@@ -39,6 +41,8 @@ export interface CodeTerminal {
   agent?: string;
   model?: string;
   botId?: number;
+  // The Coding agent bot the agent in it works as, once picked or connected.
+  coderId?: number;
   // The agent's own session id, once known: started with it, or matched to its records.
   sessionId?: string;
   // Output came in the last moments: agents animate while they work and go quiet when they wait for the member.
@@ -46,7 +50,7 @@ export interface CodeTerminal {
 }
 
 // What is kept of a terminal for resuming it after a restart.
-export type SavedTerminal = Pick<CodeTerminal, "key" | "title" | "agent" | "model" | "role" | "parent" | "botId" | "sessionId">;
+export type SavedTerminal = Pick<CodeTerminal, "key" | "title" | "agent" | "model" | "role" | "parent" | "botId" | "sessionId" | "coderId">;
 const savedKey = (place: string) => `code.terminals.${place}`;
 export const savedTerminals = (place: string) => readJson<SavedTerminal[]>(savedKey(place), []);
 export const forgetTerminals = (place: string) => writeJson(savedKey(place), []);
@@ -55,7 +59,7 @@ let closingPage = false;
 if (typeof window !== "undefined") window.addEventListener("beforeunload", () => { closingPage = true; });
 function saveTerminals(place: string) {
   if (closingPage) return;
-  writeJson(savedKey(place), (terminals[place] ?? []).map(({ key, title, agent, model, role, parent, botId, sessionId }) => ({ key, title, agent, model, role, parent, botId, sessionId })));
+  writeJson(savedKey(place), (terminals[place] ?? []).map(({ key, title, agent, model, role, parent, botId, sessionId, coderId }) => ({ key, title, agent, model, role, parent, botId, sessionId, coderId })));
 }
 const resumable = new Set(["claude", "codex", "copilot", "opencode"]);
 
@@ -72,6 +76,8 @@ const labelFromTitle = (title: string) => {
   const word = /\b(claude|codex|copilot|opencode|gemini|aider|goose)\b/i.exec(title)?.[1];
   return word ? knownProgram(word) : null;
 };
+// Whether its coding agent runs in it now, rather than its shell or another program.
+export const agentInFront = (t: CodeTerminal) => !!t.agent && t.label === programLabels[t.agent];
 export const tabTitle = (t: CodeTerminal) => t.label || t.title;
 // A tab's tooltip. Its own title joins a program's name, so tabs running the same agent can be told apart.
 export function tabHint(t: CodeTerminal): string {
@@ -185,12 +191,30 @@ const update = (place: string, key: number, changes: Partial<CodeTerminal>) => s
 
 const quietMs = 2500;
 const quietTimers = new Map<number, ReturnType<typeof setTimeout>>();
+// An agent that worked while the member was elsewhere and went quiet is done or has a question. Said once until they
+// are back.
+const leastWorkMs = 1500;
+const busySince = new Map<number, number>();
+const toldQuiet = new Set<number>();
+if (typeof window !== "undefined") window.addEventListener("focus", () => toldQuiet.clear());
+function wentQuiet(place: string, key: number) {
+  const worked = Date.now() - quietMs - (busySince.get(key) ?? Date.now());
+  busySince.delete(key);
+  const item = terminalItem(place, key);
+  if (!item?.running || !item.label || item.parent !== undefined || worked < leastWorkMs || document.hasFocus() || toldQuiet.has(key)) return;
+  toldQuiet.add(key);
+  needsAnswer({ tag: `terminal:${key}`, title: `${item.label} is waiting for you`, body: "It is done or has a question." });
+}
 function markBusy(place: string, key: number) {
   clearTimeout(quietTimers.get(key));
-  if (!terminalItem(place, key)?.busy) update(place, key, { busy: true });
+  if (!terminalItem(place, key)?.busy) {
+    busySince.set(key, Date.now());
+    update(place, key, { busy: true });
+  }
   quietTimers.set(key, setTimeout(() => {
     quietTimers.delete(key);
     update(place, key, { busy: false });
+    wentQuiet(place, key);
   }, quietMs));
 }
 
@@ -211,9 +235,6 @@ function relabel(place: string, key: number) {
 
 const placeOf = (key: number) => Object.keys(terminals).find((place) => terminals[place]?.some((t) => t.key === key));
 
-// Paths with a known extension, as agents print them: ./out/shot.png, docs/README.md, /home/me/a.txt.
-const pathPattern = /(?:~\/|\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@+-][\w@.+-]*\.(?:png|jpe?g|gif|webp|svg|bmp|avif|mp4|webm|mov|mp3|wav|ogg|md|markdown|txt|log|json|jsonc|ya?ml|toml|csv|tsv|xml|html?|css|[cm]?[jt]sx?|rs|py|go|java|kt|cs|cpp|hpp|[ch]|rb|php|lua|gd|sh|sql)\b/g;
-
 const imageExtension = /\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 // Pictures by terminal and path, as object URLs, kept while the terminal is open.
 const pictures = new Map<string, Promise<string | null>>();
@@ -226,6 +247,14 @@ export function terminalPicture(process: number, path: string): Promise<string |
     pictures.set(id, picture);
   }
   return picture;
+}
+
+async function firstPicture(process: number, paths: string[]): Promise<{ path: string; url: string } | null> {
+  for (const path of paths) {
+    const url = imageExtension.test(path) ? await terminalPicture(process, path) : null;
+    if (url) return { path, url };
+  }
+  return null;
 }
 
 // Pictures the program names on screen, shown as thumbnails over the terminal once they are found on disk. Looked
@@ -246,11 +275,10 @@ function picturesOnScreen(term: Terminal, process: number, known: (path: string)
   const buffer = term.buffer.active;
   const seen = new Set<string>();
   for (let y = buffer.viewportY + 1; y <= buffer.viewportY + term.rows; y++) {
-    for (const match of logicalLine(term, y).text.matchAll(pathPattern)) {
-      const path = match[0];
-      if (seen.has(path) || !imageExtension.test(path) || known(path)) continue;
-      seen.add(path);
-      void terminalPicture(process, path).then((url) => { if (url) found(path); });
+    for (const { text, paths } of pathsIn(logicalLine(term, y).text)) {
+      if (seen.has(text) || paths.some(known)) continue;
+      seen.add(text);
+      void firstPicture(process, paths).then((picture) => { if (picture && !known(picture.path)) found(picture.path); });
     }
   }
 }
@@ -291,9 +319,17 @@ function showPreview(at: Anchor, picture: Promise<string | null>) {
 const hidePreview = () => preview?.remove();
 
 // Opens a file the terminal's program printed in the app's viewer.
-export async function showTerminalFile(process: number, name: string) {
+export const showTerminalFile = (process: number, name: string) => showFirstFile(process, [name]);
+
+async function readFirst(process: number, paths: string[]): Promise<{ name: string; bytes: Uint8Array }> {
+  const [path, ...others] = paths;
+  const reading = desktop!.code!.readTerminalFile(process, path);
+  return others.length ? reading.catch(() => readFirst(process, others)) : reading;
+}
+
+async function showFirstFile(process: number, paths: string[]) {
   try {
-    const file = await desktop!.code!.readTerminalFile(process, name);
+    const file = await readFirst(process, paths);
     const mimeType = mimeOfName(file.name);
     const blob = new Blob([file.bytes as BlobPart], { type: mimeType });
     openFile({ name: file.name, mimeType, size: blob.size, read: async () => blob });
@@ -323,22 +359,24 @@ const pathChar = /[\w@.+\/~-]/;
 
 // The text around buffer line `line` (1-based) that reads as one line: rows the terminal wrapped, and rows a program
 // broke itself (agents' TUIs) where a path runs to the right edge and goes on at the start of the next row after its
-// indent. `cells` gives each character's cell.
+// indent, or was broken at a space in it. `cells` gives each character's cell.
 function logicalLine(term: Terminal, line: number): { text: string; cells: Cell[] } {
   const buffer = term.buffer.active;
   const row = (y: number) => buffer.getLine(y - 1)?.translateToString(false) ?? "";
-  const continues = (y: number) => {
+  // What stands between row `y` and the next one: nothing or a space when it goes on there, null when it doesn't.
+  const joint = (y: number): "" | " " | null => {
     const next = buffer.getLine(y);
-    if (!next) return false;
-    if (next.isWrapped) return true;
+    if (!next) return null;
+    if (next.isWrapped) return "";
     const above = row(y).trimEnd();
     const below = row(y + 1).trimStart();
-    return above.length >= term.cols - 2 && pathChar.test(above.at(-1) ?? "") && pathChar.test(below[0] ?? "");
+    if (above.length >= term.cols - 2 && pathChar.test(above.at(-1) ?? "") && pathChar.test(below[0] ?? "")) return "";
+    return brokenAtSpace(above, below, term.cols) ? " " : null;
   };
   let first = line;
-  while (first > 1 && continues(first - 1)) first--;
+  while (first > 1 && joint(first - 1) !== null) first--;
   let last = line;
-  while (last - line < 8 && continues(last)) last++;
+  while (last - line < 8 && joint(last) !== null) last++;
   let text = "";
   const cells: Cell[] = [];
   for (let y = first; y <= last; y++) {
@@ -350,6 +388,10 @@ function logicalLine(term: Terminal, line: number): { text: string; cells: Cell[
     for (let i = from; i < part.length; i++) {
       text += part[i];
       cells.push({ x: i + 1, y });
+    }
+    if (y < last && joint(y) === " ") {
+      text += " ";
+      cells.push({ x: part.length, y });
     }
   }
   return { text, cells };
@@ -388,26 +430,26 @@ export async function createScreen(processOf: () => number | null): Promise<Scre
     provideLinks(line, callback) {
       const { text, cells } = logicalLine(term, line);
       const links: import("@xterm/xterm").ILink[] = [];
-      const add = (match: RegExpMatchArray, activate: () => void, picture: () => Promise<string | null> | null) => {
-        const start = cells[match.index!];
-        const end = cells[match.index! + match[0].length - 1];
+      const add = (match: { index: number; text: string }, activate: () => void, picture: () => Promise<string | null> | null) => {
+        const start = cells[match.index];
+        const end = cells[match.index + match.text.length - 1];
         if (!start || !end || start.y > line || end.y < line) return;
         const range = { start, end };
         links.push({
-          text: match[0], range,
+          text: match.text, range,
           activate: () => { hidePreview(); activate(); },
           hover: () => { const shown = picture(); if (shown) showPreview(anchorOf(term, range), shown); },
           leave: hidePreview,
         });
       };
-      for (const match of text.matchAll(pathPattern)) {
-        add(match, () => { const process = processOf(); if (process != null) void showTerminalFile(process, match[0]); },
-          () => { const process = processOf(); return process != null && imageExtension.test(match[0]) ? terminalPicture(process, match[0]) : null; });
+      for (const printed of pathsIn(text)) {
+        add(printed, () => { const process = processOf(); if (process != null) void showFirstFile(process, printed.paths); },
+          () => { const process = processOf(); return process != null && imageExtension.test(printed.text) ? firstPicture(process, printed.paths).then((p) => p?.url ?? null) : null; });
       }
       // "[Image #2]": the second picture pasted here, as agents show pasted pictures.
       for (const match of text.matchAll(pastedPattern)) {
         const url = pastedImages(term)[Number(match[1]) - 1];
-        if (url) add(match, () => void openPasted(url, match[0]), () => Promise.resolve(url));
+        if (url) add({ index: match.index, text: match[0] }, () => void openPasted(url, match[0]), () => Promise.resolve(url));
       }
       callback(links.length ? links : undefined);
     },
@@ -462,7 +504,7 @@ async function addTerminal(place: string, options: Live["options"], wantedTitle:
   // Shells are numbered; a Run's tab keeps its file's or configuration's name, a sub agent its role.
   const numbered = command === null && extra.parent === undefined;
   const title = numbered ? freeTitle(wantedTitle, tabTerminals(place).map((t) => t.title)) : wantedTitle;
-  setTerminals(place, (list = []) => [...list, { key, title, command, running: false, exitCode: null, away: false, ...extra }]);
+  setTerminals(place, (list = []) => [...list, { key, title, command, running: false, exitCode: null, away: false, coderId: options.coderId, ...extra }]);
   saveTerminals(place);
   if (extra.parent === undefined) setActiveTerminal(place, key);
   showPanel(place, true);
@@ -656,9 +698,24 @@ export function typeInto(key: number, text: string) {
   if (process != null) desktop!.code!.writeTerminal(process, text);
 }
 
+// As a paste, which a program's menus don't take for keys. False when the program doesn't take pastes, or its screen
+// is in another window.
+export function pasteInto(key: number, text: string): boolean {
+  const entry = live.get(key);
+  if (entry?.process == null || !entry.term.modes.bracketedPasteMode) return false;
+  typeInto(key, `\x1b[200~${text.replaceAll("\x1b", "")}\x1b[201~`);
+  return true;
+}
+
 export function setSessionId(place: string, key: number, sessionId: string) {
   if (terminalItem(place, key)?.sessionId === sessionId) return;
   update(place, key, { sessionId });
+  saveTerminals(place);
+}
+
+export function setCoder(place: string, key: number, coderId: number) {
+  if (terminalItem(place, key)?.coderId === coderId) return;
+  update(place, key, { coderId });
   saveTerminals(place);
 }
 

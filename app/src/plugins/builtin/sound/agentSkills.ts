@@ -12,7 +12,11 @@ import { decode, resample } from "../media/audioEngine";
 import { trackColors } from "../media/colors";
 import { freeName } from "../media/createRows";
 import { encodeWav } from "../media/wav";
-import { regionColumns, tables, toClip, toRegion, toTimeline, toTrack, trackColumns, creditColumns, type Clip } from "./model";
+import { fileFrom } from "../media/sourceClips";
+import { audioEffectLines, parseSteps, runSteps, saveSteps, stepsHelp, timelineLines, type StepKit } from "../media/timelineSteps";
+import {
+  creditColumns, isAudioFile, regionColumns, tables, timelineColumns, toClip, toRegion, toTimeline, toTrack, trackColumns, type Clip, type Region, type Timeline, type Track,
+} from "./model";
 
 const rows = (context: BotContext, table: string, channel: { id: number }) => rowsOfChannels(context, "sound", table, [channel]) as Promise<Parameters<typeof toClip>[0][]>;
 const clipsOf = async (context: BotContext, channel: Channel) => (await rows(context, tables.clips, channel)).map(toClip);
@@ -24,22 +28,81 @@ const text = (value: unknown) => String(value ?? "").trim() || undefined;
 const number = (value: unknown) => (text(value) !== undefined && Number.isFinite(Number(value)) ? Number(value) : undefined);
 const above = (value: unknown) => ((number(value) ?? 0) > 0 ? number(value) : undefined);
 
+const timelineText = (t: Timeline, tracks: Track[], regions: Region[], clips: Clip[]) => [
+  `Timeline "${t.name}", ${t.bpm} BPM${t.effects.length ? `, mix with ${t.effects.map((e) => e.type).join(", ")}` : ""}:`,
+  ...timelineLines(tracks.filter((k) => k.timelineId === t.id), regions, (r) => clips.find((c) => c.id === r.clipId)?.name ?? "missing sound"),
+].join("\n");
+
+export const soundKit = (clips: Clip[]): StepKit<Timeline, Track, Region> => ({
+  clips, stillSeconds: () => null, tracksFor: ({ tracks }) => tracks,
+  newTrack: ({ tracks }, name) => ({
+    timelineId: 0, name: name ?? `Track ${tracks.length + 1}`, position: (tracks.at(-1)?.position ?? -1) + 1, gain: 1, pan: 0, mute: false, solo: false, mono: false, effects: [],
+    color: trackColors[tracks.length % trackColors.length]!,
+  }),
+  newRegion: (clipId, start, length) => ({ clipId, start, length, offset: 0, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [] }),
+});
+
 export const soundSkills: AgentSkill[] = [{
   name: "sound_list",
-  description: "Lists an audio channel's sounds (library, with lengths) and its timelines with the regions on each track.",
+  description: "Lists an audio channel's sounds (library, with lengths) and its timelines with the ids of the regions on each track.",
   args: { channel: "string" },
   permissions: ["read:sound"], channelType: "sound",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "sound");
     const [clips, timelines, tracks, regions] = await Promise.all([
       clipsOf(context, channel), timelinesOf(context, channel), rows(context, tables.tracks, channel).then((r) => r.map(toTrack)), rows(context, tables.regions, channel).then((r) => r.map(toRegion))]);
-    const nameOf = new Map(clips.map((c) => [c.id, c.name]));
-    const lines = timelines.map((t) => [`Timeline "${t.name}", ${t.bpm} BPM:`, ...tracks.filter((k) => k.timelineId === t.id).sort((a, b) => a.position - b.position).map((track) => {
-      const on = regions.filter((r) => r.trackId === track.id).sort((a, b) => a.start - b.start);
-      return `- ${track.name}: ${on.map((r) => `${nameOf.get(r.clipId) ?? "missing sound"} at ${seconds(r.start)} for ${seconds(r.length)}`).join("; ") || "empty"}`;
-    })].join("\n"));
+    const lines = timelines.map((t) => timelineText(t, tracks, regions, clips));
     return [`Sounds in #${channel.name}:\n${clips.map((c) => `- ${c.name}${c.duration ? ` (${seconds(c.duration)})` : ""}`).join("\n") || "none"}`, ...lines].join("\n\n");
   },
+}, {
+  name: "sound_add",
+  description: "Adds a sound file from another channel (Files, Video ...) to an audio channel's library. It keeps up with later versions of that file.",
+  args: { channel: "string", from_channel: "string", file: "string" },
+  permissions: ["read:sound", "write:sound"], channelType: "sound",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "sound");
+    const { from, item } = await fileFrom(context, channel, args.from_channel, args.file, isAudioFile);
+    const clips = await clipsOf(context, channel);
+    const have = clips.find((c) => c.link?.channelId === from.id && c.link.itemId === item.id && !c.link.locked);
+    if (have) return `"${have.name}" is there already.`;
+    const { duration } = await decode(await contentBlob(item.url, item.mime));
+    const name = freeName(item.name, clips);
+    const changes = new Changes();
+    changes.insert(tables.clips, { channel_id: channel.id, name, url: item.url, mime: item.mime, size: item.size, duration, link_channel: from.id, link_item: item.id, link_locked: false });
+    await changes.send(context.write("sound"));
+    return `Added "${name}" (${seconds(duration)}) to #${channel.name}.`;
+  },
+}, {
+  name: "sound_arrange",
+  description: `Edits an audio channel's timeline (a new name makes one). ${stepsHelp}Effect types and their settings: sound_effects.`,
+  args: { channel: "string", timeline: "string", steps: "string" },
+  permissions: ["read:sound", "write:sound"], channelType: "sound",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "sound");
+    const steps = parseSteps(args.steps);
+    const wanted = String(args.timeline ?? "").trim();
+    if (!wanted) throw new Error("Name the timeline, or a new one to make.");
+    const load = async () => {
+      const [timelines, tracks, regions] = await Promise.all([timelinesOf(context, channel), rows(context, tables.tracks, channel), rows(context, tables.regions, channel)]);
+      return { timelines, tracks: tracks.map(toTrack), regions: regions.map(toRegion) };
+    };
+    const [clips, now] = await Promise.all([clipsOf(context, channel), load()]);
+    const timeline = now.timelines.find((t) => same(t.name, wanted)) ?? { id: -1, name: wanted, bpm: 120, gain: 1, effects: [] };
+    const before = { timeline, tracks: now.tracks.filter((t) => t.timelineId === timeline.id).sort((a, b) => a.position - b.position), regions: now.regions.filter((r) => r.timelineId === timeline.id) };
+    const after = runSteps(before, steps, soundKit(clips));
+    const changes = new Changes();
+    saveSteps(changes, channel.id, before, after, { ...tables, timelineColumns, trackColumns, regionColumns });
+    await changes.send(context.write("sound"));
+    const saved = await load();
+    const shown = saved.timelines.find((t) => t.name === after.timeline.name);
+    return shown ? timelineText(shown, saved.tracks, saved.regions, clips) : `Changed "${after.timeline.name}".`;
+  },
+}, {
+  name: "sound_effects",
+  description: "Lists the sound effects for sound_arrange, with their settings, ranges and usual values.",
+  args: {},
+  permissions: ["read:sound"], channelType: "sound", lookup: true,
+  run: async () => audioEffectLines().join("\n"),
 }];
 
 async function pickModel(context: BotContext, kind: AudioKind, action: AudioAction, wanted: string | undefined): Promise<AudioModelInfo> {
@@ -88,6 +151,7 @@ const soundNamed = (clips: Clip[], name: string) => {
   return found;
 };
 
+const stepsOf = (model: AudioModelInfo, steps: unknown) => (model.audio.fixedSteps ? undefined : above(steps));
 const edits: AudioAction[] = ["restyle", "redo", "extend", "layer", "split"];
 
 export const soundAiSkills: AgentSkill[] = [{
@@ -111,9 +175,9 @@ export const soundAiSkills: AgentSkill[] = [{
   description: "Makes a sound with an audio model (on an AI Node) and adds it to an audio channel's library, and on a new track of `timeline` at `at` seconds when one is named. "
     + "kind is music, effect or speech. prompt: for music its style, instruments and mood; for an effect what is heard; for speech the words said. "
     + "lyrics is for songs, with [verse] and [chorus] lines (empty: instrumental). voice, direction (how it is said, or the voice itself for models that make one) and language (like en) are for speech. "
-    + "seconds is the length, except for speech. model is an id from sound_models (empty: the first that fits). It can take minutes.",
+    + "seconds is the length, except for speech. model is an id from sound_models (empty: the first that fits). Leave steps empty for the model's own. It can take minutes.",
   args: { channel: "string", kind: "string", prompt: "string", name: "string", lyrics: "string", negative: "string", seconds: "number", bpm: "number", key: "string",
-    voice: "string", direction: "string", language: "string", model: "string", seed: "number", timeline: "string", at: "number" },
+    voice: "string", direction: "string", language: "string", model: "string", seed: "number", steps: "number", timeline: "string", at: "number" },
   permissions: ["read:sound", "write:sound"], channelType: "sound", ai: "audio",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "sound");
@@ -124,7 +188,7 @@ export const soundAiSkills: AgentSkill[] = [{
     const model = await pickModel(context, kind, "make", text(args.model));
     const request: AudioGenRequest = {
       model: model.id, action: "make", prompt, lyrics: text(args.lyrics), negativePrompt: text(args.negative), seconds: above(args.seconds), bpm: above(args.bpm), key: text(args.key),
-      voice: text(args.voice), direction: text(args.direction), language: text(args.language), seed: number(args.seed),
+      voice: text(args.voice), direction: text(args.direction), language: text(args.language), seed: number(args.seed), steps: stepsOf(model, args.steps),
     };
     return keep(context, channel, await context.aiAudio(request), text(args.name) ?? takeName(request), model, text(args.timeline), number(args.at) ?? 0);
   },
@@ -135,7 +199,7 @@ export const soundAiSkills: AgentSkill[] = [{
     + `layer (adds an instrument, layer being one of: ${audioLayers.join(", ")}), split (into stems, a sound each). `
     + "prompt describes the music, not the change. With `timeline`, the result goes on new tracks there at `at` seconds. It can take minutes.",
   args: { channel: "string", sound: "string", action: "string", prompt: "string", lyrics: "string", keep: "number", from: "number", to: "number", seconds: "number", layer: "string",
-    model: "string", seed: "number", timeline: "string", at: "number" },
+    model: "string", seed: "number", steps: "number", negative: "string", timeline: "string", at: "number" },
   permissions: ["read:sound", "write:sound"], channelType: "sound", ai: "audio",
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "sound");
@@ -147,7 +211,7 @@ export const soundAiSkills: AgentSkill[] = [{
     const model = await pickModel(context, action === "split" ? "split" : "music", action, text(args.model));
     const source = await decode(await contentBlob(clip.url, clip.mime));
     const request: AudioGenRequest = {
-      model: model.id, action, prompt, lyrics: text(args.lyrics), seed: number(args.seed), audio: encodeWav(await resample(source, model.audio.rate)),
+      model: model.id, action, prompt, lyrics: text(args.lyrics), negativePrompt: text(args.negative), seed: number(args.seed), steps: stepsOf(model, args.steps), audio: encodeWav(await resample(source, model.audio.rate)),
       ...(action === "restyle" ? { keep: number(args.keep) ?? 0.8 } : {}), ...(action === "redo" ? { from: number(args.from) ?? 0, to: number(args.to) ?? source.duration } : {}),
       ...(action === "extend" ? { seconds: above(args.seconds) ?? 20 } : {}), ...(action === "layer" ? { layer: text(args.layer) } : {}),
     };

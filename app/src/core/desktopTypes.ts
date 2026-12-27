@@ -111,6 +111,8 @@ export interface DesktopBridge {
   close(): void;
   // Brings the window forward (a clicked notification).
   focus?(): void;
+  // Flashes the taskbar button (bounces the macOS dock icon) until the window is focused.
+  askAttention?(): void;
   // The window, taskbar and tray icon (a PNG data URL) and the macOS dock's badge count. On Windows also the icon
   // without its badge and the badge alone, which goes over the taskbar button (electron/main.js).
   setIcon?(pngDataUrl: string, count: number, extra?: { plain?: string; badge?: string }): void;
@@ -518,10 +520,14 @@ export interface DesktopBridge {
   // readable folder, served by this page's coding agent bot (agents/connector.ts).
   connector?: {
     // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
-    // `temporary`: a sub agent's Coder, chosen only by the terminal it runs in.
-    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean }[]): Promise<void>;
-    refresh(workspaceId: string, instructions: string): Promise<void>;
+    // `temporary`: a sub agent's Coder, chosen only by the terminal it runs in. A Coder's own `instructions` go before
+    // the workspace's.
+    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean; instructions?: string }[]): Promise<void>;
+    // `byCoder`: each Coder's own, by its id.
+    refresh(workspaceId: string, instructions: string, byCoder?: Record<number, string>): Promise<void>;
     stop(workspaceId: string, workspaceName: string): Promise<void>;
+    // The agents in a terminal (its process id) work as this Coder from now on.
+    useCoder?(workspaceId: string, terminalId: number, coderId: number): Promise<void>;
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;
   };

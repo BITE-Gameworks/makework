@@ -8,6 +8,8 @@ import { NumberField } from "../design/fields";
 import type { Playback } from "./createPlayback";
 import { grids, type Grid, type TimelineView } from "./createTimeline";
 import { formatTime } from "./regions";
+import type { ToolGroup } from "../../../ui/ToolPalette";
+import TimelineTools from "./TimelineTools";
 
 export default function TimelineBar(props: {
   ctx: ChannelContext; timeline: TimelineView; playback: Playback;
@@ -16,13 +18,13 @@ export default function TimelineBar(props: {
   grids?: Grid[];
   // What opening a gap is called, such as "Insert silence".
   gapLabel: string;
+  // Tools of its own beside the usual ones, the same ones its TimelineTools gets.
+  more?: ToolGroup[];
   // Beside the zoom, such as a download button; and at the end, such as the shortcuts and panel buttons.
   tools?: JSX.Element; children?: JSX.Element;
 }) {
   const t = props.timeline;
   const p = props.playback;
-  const run = (work: Promise<unknown>) => void work.catch(t.onError);
-  const locked = () => !t.canEdit();
   return (
     <div class="media-options media-transport">
       <div class="view-tools mw-box" role="toolbar" aria-label="Transport">
@@ -41,13 +43,7 @@ export default function TimelineBar(props: {
         Snap <Select label="Snap to" value={t.grid()} options={props.grids ?? grids} onChange={t.setGrid} class="media-grid" />
         <NumberField label="BPM" title="Tempo in beats per minute" value={props.bpm} min={20} max={400} decimals={0} onCommit={props.onTempo} />
       </div>
-      <div class="view-tools mw-box" role="toolbar" aria-label="Edit">
-        <button class="icon-button" title="Split at the cursor (S)" aria-label="Split" disabled={locked()} onClick={() => run(t.split())}><Icon name="flip-h" /></button>
-        <button class="icon-button" title="Duplicate (Ctrl+D)" aria-label="Duplicate" disabled={locked() || !t.selected().length} onClick={() => run(t.duplicate())}><Icon name="copy" /></button>
-        <button class="icon-button" title="Delete regions (Delete)" aria-label="Delete regions" disabled={locked() || !t.selected().length} onClick={() => run(t.remove())}><Icon name="delete" /></button>
-        <button class="icon-button" title="Delete the selected time on every track and close the gap (Shift+Delete)" aria-label="Delete time" disabled={locked() || !t.range()} onClick={() => run(t.rippleDelete())}><Icon name="remove" /></button>
-        <button class="icon-button" title={`${props.gapLabel} at the cursor: the selected range's length, or a bar`} aria-label={props.gapLabel} disabled={locked()} onClick={() => run(t.insertGap(props.gapLabel))}><Icon name="distribute-h" /></button>
-      </div>
+      <TimelineTools ctx={props.ctx} timeline={t} gapLabel={props.gapLabel} more={props.more} at="bar" />
       <div class="view-tools mw-box" role="toolbar" aria-label="View">
         <button class="icon-button" title="Zoom out (-)" aria-label="Zoom out" onClick={() => t.zoomTo(t.zoom() / 1.5)}><Icon name="zoom-out" /></button>
         <button class="icon-button" title="Zoom in (+)" aria-label="Zoom in" onClick={() => t.zoomTo(t.zoom() * 1.5)}><Icon name="zoom-in" /></button>

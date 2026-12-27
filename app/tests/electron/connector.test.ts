@@ -126,6 +126,10 @@ it("keeps Codex and Claude on separate Coders and switches only the requesting s
   expect((await tool(codex, "coders_list")).content[0].text).toContain("Claude (1) [current]");
   await tool(codex, "coder_select", "2");
   expect((await tool(claude, "coders_list")).content[0].text).toContain("Claude (1) [current]");
+  await connector.refresh(page, "w1", "Work in Studio.", { 2: "Only Art." });
+  const guide = async (name: string) => (await (await request("initialize", { clientInfo: { name } })).json()).result.instructions;
+  expect(await guide("codex")).toMatch(/^Only Art\./);
+  expect(await guide("claude")).toMatch(/^Work in Studio\./);
   await connector.serve(page, "w1", folder, "", [coders[0]]);
   expect((await tool(codex, "workspace_info")).isError).toBe(true);
   expect((await tool(claude, "workspace_info")).isError).toBeFalsy();
@@ -168,6 +172,16 @@ it("binds a session to the terminal its agent runs in, and to that terminal's Co
   await start("sub-agent-terminal-token");
   await start("${MAKEWORK_TERMINAL:-}");
   expect(calls.map((c) => [c.coderId, c.terminalId])).toEqual([[1, 7], [3, 8], [1, undefined]]);
+
+  await connector.serve(page, "w1", folder, "", [{ id: 1, name: "Claude" }, { id: 2, name: "Codex" }, { id: 3, name: "Claude Visuals", temporary: true }]);
+  const headers = { "Content-Type": "application/json", Authorization: mcp.headers.Authorization, "x-makework-terminal": "parent-terminal-token-1" };
+  const open = await fetch(mcp.url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }) });
+  const session = open.headers.get("mcp-session-id")!;
+  connector.useCoder(page, "w1", 7, 2);
+  await fetch(mcp.url, { method: "POST", headers: { ...headers, "Mcp-Session-Id": session }, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x" } }) });
+  expect(calls.at(-1)).toMatchObject({ coderId: 2, terminalId: 7 });
+  expect(() => connector.useCoder(page, "w1", 7, 3)).toThrow(/isn't running/);
+  expect(() => connector.useCoder({}, "w1", 7, 1)).toThrow(/isn't running/);
 
   await connector.stop(page, "w1", folder);
   expect(existsSync(path.join(folder, ".codex", "config.toml"))).toBe(false);

@@ -16,6 +16,8 @@ import { changedAlike, defaultValues, matchingEffect } from "../media/effectSett
 import { settingKind } from "../media/image/effectStack";
 import { eases, keyAt, movedKey, near, sample, valuesAt, withEaseAt } from "../media/keyframes";
 import KeyMarks from "../media/KeyMarks";
+import SurpriseMe from "../media/SurpriseMe";
+import { pictureMixes } from "../media/surprise";
 import { MasterPanel, RegionSound, TrackPanel, type MixStore } from "../media/MixPanels";
 import { formatTime } from "../media/regions";
 import Slider from "../media/Slider";
@@ -185,7 +187,8 @@ function ClipPanel(props: PanelProps) {
       <Show when={hasPicture()}>
         <Section title="Blending">
           <Param edit={props.edit} name="opacity" label="Opacity" min={0} max={1} step={0.01} scale={100} decimals={0} suffix="%" />
-          <Select label="Blend" value={first().look.blend} disabled={locked()} options={paintBlends.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1).replace("-", " ") }))} onChange={(blend) => setLook({ blend }, "Blend")} />
+          <Select label="Blend" value={first().look.blend} disabled={locked()} options={paintBlends.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1).replace("-", " ") }))} onChange={(blend) => setLook({ blend }, "Blend")}
+            onTry={(blend) => (blend === null ? props.edit.cancel() : props.edit.show((look) => ({ ...look, blend })))} />
         </Section>
         <Show when={first().kind !== "adjust"}><TransitionSection {...props} /></Show>
       </Show>
@@ -215,12 +218,26 @@ function TransitionSection(props: PanelProps) {
   const first = () => props.regions[0]!;
   const locked = () => !props.canEdit();
   const now = () => first().look.transition;
+  const changed = (type: string) => (look: Look): Look => ({ ...look, transition: type === "none" ? null : { type: type as TransitionType, length: look.transition?.length ?? 0.5 } });
+  // A transition only shows in its middle, so the cursor goes there while one is tried.
+  let cameFrom: number | null = null;
+  const tryOne = (type: string | null) => {
+    if (type === null) {
+      props.edit.cancel();
+      if (cameFrom !== null) props.onSeek(cameFrom);
+      cameFrom = null;
+      return;
+    }
+    cameFrom = props.cursor;
+    props.onSeek(first().start + (now()?.length ?? 0.5) / 2);
+    props.edit.show(changed(type));
+  };
   const alone = () => !regionBefore(props.video.regionsOf(props.timeline.id), first());
   return (
     <Section title="Transition in">
       <Select label="Transition" value={now()?.type ?? "none"} disabled={locked()}
         options={[{ value: "none", label: "Cut" }, ...Object.entries(transitions).map(([value, label]) => ({ value, label }))]}
-        onChange={(type) => props.edit.set((look) => ({ ...look, transition: type === "none" ? null : { type: type as TransitionType, length: look.transition?.length ?? 0.5 } }), "Transition")} />
+        onChange={(type) => props.edit.set(changed(type), "Transition")} onTry={tryOne} />
       <Show when={now()}>{(t) => <>
         <Slider label="Length" value={t().length} min={0.05} max={Math.max(0.1, Math.min(5, first().length))} step={0.01} suffix=" s" disabled={locked()}
           onPreview={(length) => props.edit.show((look) => ({ ...look, transition: look.transition && { ...look.transition, length } }))} onCancel={() => props.edit.cancel()}
@@ -346,10 +363,8 @@ function LookPanel(props: PanelProps) {
     return (look: Look, at: number): Look => ({ ...look, effects: withKeyed(look, changedAlike(look.effects, before, after, (e) => valuesAt(e.values, e.keys, now), (e) => valuesAt(e.values, e.keys, at)), at) });
   };
   const withKeyed = (look: Look, list: LookEffect[], at: number) => list.map((e) => { const old = look.effects.find((x) => x === e || (x.type === e.type && x.keys === e.keys)); return old && old.values !== e.values ? withEffectValues(e, e.values, at) : e; });
-  const add = (type: string) => {
-    const kind = kindOf(type)!;
-    props.edit.set((look) => ({ ...look, effects: [...look.effects, { type, on: true, values: defaultValues(kind.parameters) }] }), "Add effect");
-  };
+  const adding = (effects: LookEffect[]) => (look: Look): Look => ({ ...look, effects: [...look.effects, ...structuredClone(effects)] });
+  const fresh = (type: string): LookEffect[] => [{ type, on: true, values: defaultValues(kindOf(type)!.parameters) }];
   const loadLut = async (file: File) => {
     const { parseCube } = await import("../media/image/lut");
     parseCube(await file.text());
@@ -359,8 +374,11 @@ function LookPanel(props: PanelProps) {
   return <>
     <Show when={picks()} fallback={<p class="media-hint">Select a region with a picture to change its look. An adjustment changes everything on the tracks below it.</p>}>
       <Section title="Effects and color">
-        <Select label="Add effect" placeholder="Add effect" value={null} search disabled={locked()} onChange={add}
+        <Select label="Add effect" placeholder="Add effect" value={null} search disabled={locked()} onChange={(type: string) => props.edit.set(adding(fresh(type)), "Add effect")}
+          onTry={(type) => (type === null ? props.edit.cancel() : props.edit.show(adding(fresh(type))))}
           options={props.effects.map((e) => ({ value: e.label, label: e.label, detail: e.category }))} />
+        <SurpriseMe effects={effects()} mixes={pictureMixes} kindOf={kindOf} disabled={locked()} onKeep={(mix) => props.edit.set(adding(mix.effects), `Surprise: ${mix.name}`)}
+          onTry={(mix) => (mix ? props.edit.show(adding(mix.effects)) : props.edit.cancel())} />
         <Show when={!effects().length}><p class="media-hint">Start with Color grade for exposure, contrast and color, or Color to alpha to key out a green screen.</p></Show>
         <EffectStack effects={effects()} kindOf={kindOf} disabled={locked()} valuesOf={(e) => valuesAt(e.values, e.keys, u())}
           onChange={(list, label) => props.edit.set(merged(list), label)} onPreview={(list) => props.edit.show(merged(list))} onCancel={() => props.edit.cancel()}

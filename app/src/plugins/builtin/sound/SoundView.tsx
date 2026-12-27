@@ -8,6 +8,7 @@ import { creditLine, isStated } from "../../../core/credits";
 import { CreditsDialog } from "../../../ui/Credits";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
+import StarterTiles from "../../../ui/StarterTiles";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import type { ChannelContext, MenuEntry, SourceItem } from "../../types";
 import { createSound } from "./data";
@@ -107,6 +108,12 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     setNow(Date.now());
     setRecording({ stop: () => recorder.state !== "inactive" && recorder.stop(), started: Date.now() });
   }
+
+  const startBeat = async () => {
+    const { addBeat } = await import("./starter");
+    const id = await addBeat(sound);
+    if (id !== null) openTimeline(id);
+  };
 
   const isGone = (clip: Clip) => !!clip.link && sound.sources.linkedItem(clip.link) === null;
   const linkText = (clip: Clip) => (!clip.link ? "" : isGone(clip) ? " · source gone, last version kept"
@@ -237,6 +244,10 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
             <Icon name="volume" size={40} />
             <p>{sound.state.timelines.length ? "Open a timeline to arrange sounds." : "Make a timeline, then drag sounds onto its tracks."}</p>
             <button class="mw-button primary mw-box" disabled={!canEdit()} onClick={() => void newTimeline().catch(fail)}><Icon name="add" />New timeline</button>
+            <StarterTiles disabled={!canEdit()} onError={fail} starters={[
+              { label: "A beat to remix", hint: "Drums, bass and chords on tracks of their own", icon: "volume", run: startBeat },
+              { label: "Record something", hint: "Your voice, a hum, a knock on the table", icon: "mic", run: record },
+            ]} />
           </div>
         }>{(timeline) =>
           <TimelineEditor ctx={ctx} sound={sound} timeline={timeline} search={props.search} addFound={addFound}

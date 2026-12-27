@@ -61,6 +61,7 @@ import i_send from "@material-symbols/svg-400/sharp/send.svg?raw";
 import i_download from "@material-symbols/svg-400/sharp/download.svg?raw";
 import i_gif from "@material-symbols/svg-400/sharp/gif_box.svg?raw";
 import i_photos from "@material-symbols/svg-400/sharp/image_search.svg?raw";
+import i_dice from "@material-symbols/svg-400/sharp/casino.svg?raw";
 import i_emoji from "@material-symbols/svg-400/sharp/mood.svg?raw";
 import i_git_branch from "@material-symbols/svg-400/sharp/fork_right.svg?raw";
 import i_data_source from "@material-symbols/svg-400/sharp/database.svg?raw";
@@ -293,6 +294,7 @@ export const icons: Record<string, string> = {
   "emoji": i_emoji,
   "gif": i_gif,
   "photos": i_photos,
+  "dice": i_dice,
   "reply": i_reply,
   "git-branch": i_git_branch,
   "data-source": i_data_source,

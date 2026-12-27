@@ -13,33 +13,34 @@ import type { WarpMode } from "./warp";
 
 export type Tool = "select" | "lasso" | "wand" | "move" | "brush" | "eraser" | "clone" | "heal" | "smudge" | "blur" | "sharpen" | "dodge" | "burn" | "warp" | "fill" | "gradient" | "picker" | "line" | "rect" | "ellipse" | "text" | "hand" | "mask";
 
-export const tools: { id: Tool; label: string; icon: string; key: string }[] = [
-  { id: "select", label: "Select", icon: "paint-select", key: "M" },
-  { id: "lasso", label: "Lasso select", icon: "paint-lasso", key: "Q" },
-  { id: "wand", label: "Select by color", icon: "paint-wand", key: "W" },
-  { id: "move", label: "Move and transform", icon: "paint-move", key: "V" },
-  { id: "brush", label: "Brush", icon: "paint-brush", key: "B" },
-  { id: "eraser", label: "Eraser", icon: "paint-eraser", key: "E" },
-  { id: "clone", label: "Clone", icon: "paint-clone", key: "S" },
-  { id: "heal", label: "Heal", icon: "paint-heal", key: "Shift+S" },
-  { id: "smudge", label: "Smudge", icon: "paint-smudge", key: "R" },
-  { id: "blur", label: "Blur", icon: "paint-blur", key: "Shift+R" },
-  { id: "sharpen", label: "Sharpen", icon: "paint-sharpen", key: "Y" },
-  { id: "dodge", label: "Dodge (lighten)", icon: "paint-dodge", key: "Shift+D" },
-  { id: "burn", label: "Burn (darken)", icon: "paint-burn", key: "Shift+B" },
-  { id: "warp", label: "Warp", icon: "paint-warp", key: "Shift+W" },
-  { id: "fill", label: "Fill", icon: "paint-bucket", key: "G" },
-  { id: "gradient", label: "Gradient", icon: "paint-gradient", key: "Shift+G" },
-  { id: "picker", label: "Pick a color", icon: "paint-picker", key: "I" },
-  { id: "line", label: "Line", icon: "design-line", key: "L" },
-  { id: "rect", label: "Rectangle", icon: "design-rect", key: "U" },
-  { id: "ellipse", label: "Ellipse", icon: "design-ellipse", key: "O" },
-  { id: "text", label: "Text", icon: "design-text", key: "T" },
-  { id: "hand", label: "Hand", icon: "design-hand", key: "H" },
+export const toolGroups = ["Select", "Paint", "Retouch", "Shapes", "View"] as const;
+export const tools: { id: Tool; label: string; icon: string; key: string; group: (typeof toolGroups)[number]; hint: string }[] = [
+  { id: "select", label: "Select", icon: "paint-select", key: "M", group: "Select", hint: "Marks a box to paint in, move or copy" },
+  { id: "lasso", label: "Lasso select", icon: "paint-lasso", key: "Q", group: "Select", hint: "Marks a part by drawing around it" },
+  { id: "wand", label: "Select by color", icon: "paint-wand", key: "W", group: "Select", hint: "Marks pixels of a similar color" },
+  { id: "move", label: "Move and transform", icon: "paint-move", key: "V", group: "Select", hint: "Moves, resizes and turns what is selected, or the layer" },
+  { id: "brush", label: "Brush", icon: "paint-brush", key: "B", group: "Paint", hint: "Paints with any brush, also wet paint and patterns" },
+  { id: "eraser", label: "Eraser", icon: "paint-eraser", key: "E", group: "Paint", hint: "Clears pixels with a brush" },
+  { id: "clone", label: "Clone", icon: "paint-clone", key: "S", group: "Retouch", hint: "Paints with a copy of another spot" },
+  { id: "heal", label: "Heal", icon: "paint-heal", key: "Shift+S", group: "Retouch", hint: "Covers a flaw with another spot, matched to its surroundings" },
+  { id: "smudge", label: "Smudge", icon: "paint-smudge", key: "R", group: "Retouch", hint: "Drags colors along like a finger in wet paint" },
+  { id: "blur", label: "Blur", icon: "paint-blur", key: "Shift+R", group: "Retouch", hint: "Softens what you go over" },
+  { id: "sharpen", label: "Sharpen", icon: "paint-sharpen", key: "Y", group: "Retouch", hint: "Brings out the details you go over" },
+  { id: "dodge", label: "Dodge (lighten)", icon: "paint-dodge", key: "Shift+D", group: "Retouch", hint: "Lightens what you go over" },
+  { id: "burn", label: "Burn (darken)", icon: "paint-burn", key: "Shift+B", group: "Retouch", hint: "Darkens what you go over" },
+  { id: "warp", label: "Warp", icon: "paint-warp", key: "Shift+W", group: "Retouch", hint: "Pushes, swells, pinches or twirls the picture like jelly" },
+  { id: "fill", label: "Fill", icon: "paint-bucket", key: "G", group: "Paint", hint: "Fills an area of one color" },
+  { id: "gradient", label: "Gradient", icon: "paint-gradient", key: "Shift+G", group: "Paint", hint: "Drag to blend from one color to the other" },
+  { id: "picker", label: "Pick a color", icon: "paint-picker", key: "I", group: "Paint", hint: "Takes a color from the picture" },
+  { id: "line", label: "Line", icon: "design-line", key: "L", group: "Shapes", hint: "Draws a straight line" },
+  { id: "rect", label: "Rectangle", icon: "design-rect", key: "U", group: "Shapes", hint: "Draws a rectangle, with round corners if you like" },
+  { id: "ellipse", label: "Ellipse", icon: "design-ellipse", key: "O", group: "Shapes", hint: "Draws a circle or an ellipse" },
+  { id: "text", label: "Text", icon: "design-text", key: "T", group: "Shapes", hint: "Writes text, with effects and bends" },
+  { id: "hand", label: "Hand", icon: "design-hand", key: "H", group: "View", hint: "Drag to look around" },
 ];
 
 // Painting where an image model may change the picture, shown while image generation is on.
-export const maskTool = { id: "mask" as const, label: "Mask for image generation", icon: "paint-mask", key: "Shift+M" };
+export const maskTool = { id: "mask" as const, label: "Mask for image generation", icon: "paint-mask", key: "Shift+M", group: "Paint" as const, hint: "Marks what an image model may change" };
 
 // The tools that change the pixels there with a round brush: each has a size and strength.
 export const retouchTools = ["smudge", "blur", "sharpen", "dodge", "burn", "clone", "heal", "warp"] as const;

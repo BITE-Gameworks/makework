@@ -6,7 +6,7 @@ import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { Chart, DataTable } from "./Chart";
 import {
-  cell, colors, display, feedUrl, fieldLabel, fields, measures, newWidget, numeric, records, selectPath, snapshot, sourceKinds, views,
+  byFields, cell, multiViews, colors, display, feedUrl, fieldLabel, fields, measures, newWidget, numeric, records, selectPath, snapshot, sourceKinds, views,
   type Source, type Widget,
 } from "./model";
 import { reason, type Feed } from "./source";
@@ -136,7 +136,9 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
     view, group, value, measure: value ? "Sum" : "Count",
   });
   const chart = () => !["Table", "JSON"].includes(w.view);
-  const multi = () => ["Bar", "Line", "Stacked area", "Scatter"].includes(w.view);
+  const multi = () => multiViews.includes(w.view);
+  // Fields worth comparing with each other, not names or numbers of rows.
+  const stats = createMemo(() => numbers().filter((key) => !/^(row|id|.*_id|index|position|date|year)$/i.test(key) && key !== grouping()));
   const units = ["FPS", "ms", "s", "MB", "GB", "%", "Fraction to %"];
   const additional = () => numbers().filter((v) => v !== w.value && !w.series.includes(v));
   const choices = createMemo(() => [...new Set(reading()?.rows.map((r) => display(cell(r, w.filter))) ?? [])]);
@@ -158,6 +160,12 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
           }</Show>
           <Show when={dateField()}>{(key) =>
             <button class="mw-button mw-box" onClick={() => suggest("Line", key())}>Trend by {fieldLabel(key())}</button>
+          }</Show>
+          <Show when={stats().length >= 3 && grouping()}>{(key) =>
+            <button class="mw-button mw-box" title="A spider graph with an axis for each field" onClick={() => {
+              suggest("Spider", key(), stats()[0]);
+              set({ measure: "Average", series: stats().slice(1, 6), fieldAxes: true });
+            }}>Compare each {fieldLabel(key())}</button>
           }</Show>
           <Show when={numbers().find((key) => key !== "row")}>{(key) =>
             <button class="mw-button mw-box" onClick={() => suggest("Number", "", key())}>Sum of {fieldLabel(key())}</button>
@@ -193,6 +201,9 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
             onChange={(value) => set({ value, series: w.series.filter((v) => v !== value) })} /></label>
         </Show>
         <Show when={multi()}>
+          <Show when={w.view === "Spider" && w.measure !== "Count"}>
+            <Checkbox class="db-check" checked={w.fieldAxes} onChange={(on) => set({ fieldAxes: on, ...(on && { split: "" }) })} label="An axis for each value field" />
+          </Show>
           <Show when={!w.split && w.measure !== "Count"}>
             <For each={w.series}>{(field) =>
               <button class="mw-button mw-box" title="Remove series" onClick={() => set("series", w.series.filter((v) => v !== field))}>
@@ -204,7 +215,7 @@ export function WidgetEditor(props: Edit<Widget> & { datasets: Dataset[] }) {
                 onChange={(v) => set("series", [...w.series, v])} />
             </Show>
           </Show>
-          <Show when={!w.series.length || w.measure === "Count"}>
+          <Show when={!byFields(w) && (!w.series.length || w.measure === "Count")}>
             <label>Split series by<Select label="Split series by" value={w.split} options={names(columns(), "None")}
               onChange={(split) => set({ split, series: [] })} /></label>
           </Show>

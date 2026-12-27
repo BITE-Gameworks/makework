@@ -1,9 +1,12 @@
 import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
+import { videoAiSkills, videoIndex, videoSkills } from "./agentSkills";
 import { videoCore } from "./plugin";
 
 export const videoPlugin: ClientPlugin = {
   ...videoCore,
+  agentSkills: { video: [...videoSkills, ...videoAiSkills] },
+  agentIndex: { video: videoIndex },
   channelViews: { video: lazyView(async () => ({ default: (await import("./package")).StyledVideoView })) },
 };
 

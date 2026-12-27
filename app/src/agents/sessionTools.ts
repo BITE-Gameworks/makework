@@ -1,6 +1,7 @@
 // Connector tools that belong to the MakeWork terminal an agent runs in (its MCP session names it): showing files
 // beside it, and sub agents, other coding agents in small terminals in its sidebar. A sub agent works as a temporary
 // Coder bot of its own, a helper of the calling bot with its permissions (agents/helpers.ts), removed with its terminal.
+import { needsAnswer } from "../core/attention";
 import { desktop, desktopError } from "../core/desktop";
 import type { BotContext } from "../plugins/types";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../plugins/builtin/code/terminals";
 import { helperNamed, helperRows, readyHelper, removeHelper } from "./helpers";
 import { botConfig } from "../core/botConfig";
+import { botDeviceId } from "../core/botHosts";
 
 export interface SessionTool {
   name: string;
@@ -135,6 +137,7 @@ const startAgent: SessionTool = {
     const command = cli.command(prompt, model, session ?? "");
     starts.set(terminal.key, requests);
     requests.set(name, { role, state: waiting });
+    needsAnswer({ tag: `agent:${terminal.key}:${name}`, title: `${context.bot.nickname} wants to start a sub agent`, body: `${role} (${cli.label})` });
     void startSubAgent(context, terminal, role, args.cli.trim().toLowerCase(), model, command, session).then(
       () => requests.delete(name),
       (e) => {
@@ -153,9 +156,10 @@ async function startSubAgent(context: BotContext, terminal: { place: string; key
   if (!options) throw new Error("Your terminal has ended.");
   watchClosing();
   const nickname = `${context.bot.nickname} ${role}`;
-  const row = await helperNamed(context, "coder", nickname, { _temporary: true });
-  // Hosted by the member running this terminal, so its Coder is served on this computer.
-  const userId = await readyHelper(context, row, nickname, { _temporary: true }, context.userId);
+  // Hosted by the member running this terminal, on this device, so its Coder is served on this computer.
+  const settings = { _temporary: true, _device: botDeviceId() };
+  const row = await helperNamed(context, "coder", nickname, settings);
+  const userId = await readyHelper(context, row, nickname, settings, context.userId);
   try {
     await waitForCoder(userId);
     if (!terminalOptions(terminal.key)) throw new Error("Your terminal has ended.");
@@ -195,7 +199,7 @@ async function startedCoder(botId: number) {
 export async function resumeSession(place: string, options: Parameters<typeof openTerminal>[1], saved: SavedTerminal[]) {
   const count = (agent: string) => saved.filter((t) => t.agent === agent).length;
   for (const top of saved.filter((t) => t.parent === undefined)) {
-    const key = await openTerminal(place, options, top.title, null, { agent: top.agent, model: top.model, sessionId: top.sessionId });
+    const key = await openTerminal(place, { ...options, coderId: top.coderId }, top.title, null, { agent: top.agent, model: top.model, sessionId: top.sessionId });
     const cli = top.agent ? clis[top.agent] : undefined;
     if (cli) typeInto(key, `${cli.resume({ pick: count(top.agent!) > 1, model: top.model ?? "", session: top.sessionId })}\r`);
     for (const child of saved.filter((t) => t.parent === top.key)) {
@@ -207,6 +211,17 @@ export async function resumeSession(place: string, options: Parameters<typeof op
         .catch((e) => console.warn(`Sub agent ${child.role} not resumed:`, e));
     }
   }
+}
+
+// Continues the agent that ended in this terminal, in its shell.
+export async function resumeAgent(place: string, key: number) {
+  const item = terminalItem(place, key);
+  const cli = item?.agent ? clis[item.agent] : undefined;
+  if (!cli) throw new Error("There is no agent to continue here.");
+  // A line typed halfway goes first.
+  typeInto(key, "\x03");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  typeInto(key, `${cli.resume({ pick: false, model: item?.model ?? "", session: item?.sessionId })}\r`);
 }
 
 // A new Coder is served once its bot runs on this computer.

@@ -44,7 +44,7 @@ export type BarMode = "docked" | "floating";
 
 export const soundNames = [
   "mention", "notification", "join", "leave", "peer-join", "peer-leave", "mute", "unmute", "deafen", "undeafen",
-  "stream-start", "stream-stop", "disconnect", "task-done", "upload-done", "error",
+  "stream-start", "stream-stop", "disconnect", "task-done", "upload-done", "error", "snap", "finish",
 ] as const;
 export type SoundName = (typeof soundNames)[number];
 

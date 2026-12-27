@@ -17,10 +17,13 @@ import type { Draft } from "../media/createRows";
 import { createTimeline, type Grid } from "../media/createTimeline";
 import type { MixStore } from "../media/MixPanels";
 import RegionBox from "../media/RegionBox";
+import { withKeyAt } from "../media/keyframes";
 import { openGap, regionEnd } from "../media/regions";
+import type { ToolGroup } from "../../../ui/ToolPalette";
 import { sourceDrag } from "../media/sources";
 import { draggedSource } from "../media/SourceTree";
 import TimelineBar from "../media/TimelineBar";
+import TimelineTools from "../media/TimelineTools";
 import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
@@ -97,10 +100,10 @@ export default function VideoEditor(props: EditorProps) {
     viewKey: `video.view.${ctx.workspace.id}.${id}`,
     tracks, regions, canEdit, bpm: () => props.timeline.bpm, frame: () => 1 / props.timeline.fps, grid: -1,
     clipLength: (r) => clipLength(r, project.clip(r.clipId)),
-    edit: video.editRegions,
+    edit: (label, icon, change) => video.editRegions(label, icon, { ...change, changes: change.changes && withLooks(change.changes) }),
     onSeek: (time) => player.seek(time),
     onPickRegion: () => { if (tab() !== "clip" && tab() !== "look") setTab("clip"); },
-    onError: fail, onNotice: props.onNotice,
+    onError: fail, onNotice: props.onNotice, onSnap: () => { if (!player.playing()) ctx.playSound("snap"); },
   });
 
   const [made, setMade] = createSignal<ReadonlyMap<string, AudioBuffer>>(new Map());
@@ -264,6 +267,29 @@ export default function VideoEditor(props: EditorProps) {
     return found?.kind === "video" ? { clip: found, from: camera?.offset ?? 0 } : null;
   }
 
+  // A slow push in over the whole region, or none when its size changes already.
+  const slowZoom = (r: Region): Partial<Region> => {
+    const { scale, ...keys } = r.look.keys;
+    const from = r.offset / r.rate;
+    return { look: { ...r.look, keys: scale ? keys : { ...keys, scale: withKeyAt(withKeyAt([], from, r.look.scale), from + r.length, r.look.scale * 1.15) } } };
+  };
+  const dissolve = () => {
+    const list = regions().map((r) => ({ ...r }));
+    if (!timeline.selectedRegions().some((r) => regionBefore(list, r))) return props.onNotice("Select a region that starts right where another one ends.");
+    run(timeline.adjust("Dissolve", "design-opacity", (r) => ({ look: { ...r.look, transition: r.look.transition || !regionBefore(list, r) ? null : { type: "dissolve", length: Math.min(1, r.length / 2) } } })));
+  };
+  const locked = () => !canEdit();
+  const unpicked = () => locked() || !timeline.selected().length;
+  const moreTools: ToolGroup[] = [{ label: "Add", items: [
+    { id: "title", label: "Title", icon: "design-text", hint: "Text at the cursor", disabled: locked, run: () => run(addTitle()) },
+    { id: "adjustment", label: "Adjustment", icon: "design-effects", hint: "Its effects change everything below it", disabled: locked, run: () => run(addAdjustment()) },
+    { id: "hold", label: "Hold frame", icon: "camera", hint: "Stops the picture at the cursor for a moment", disabled: locked, run: () => run(freeze()) },
+  ] }, { label: "Play with it", items: [
+    { id: "slow-zoom", label: "Slow zoom", icon: "zoom-in", hint: "Moves closer while the selected regions play. Again to stop that", disabled: unpicked, run: () => run(timeline.adjust("Slow zoom", "zoom-in", slowZoom)) },
+    { id: "dissolve", label: "Dissolve", icon: "design-opacity", hint: "Blends from the region before. Again to cut", disabled: unpicked, run: dissolve },
+    { id: "backwards", label: "Backwards", icon: "back", hint: "Plays the selected regions from end to start. Again to stop that", disabled: unpicked, run: () => run(timeline.adjust("Backwards", "back", (r) => ({ look: { ...r.look, reverse: !r.look.reverse } }))) },
+  ] }];
+
   const detachSound = () => run(video.act("Detach sound", "volume", (d) => {
     const track = video.draftTrack(d, id, false, { name: "Sound" });
     for (const r of timeline.selectedRegions()) {
@@ -397,6 +423,9 @@ export default function VideoEditor(props: EditorProps) {
   }
 
   let controls!: PreviewControls;
+  // The last picture the preview drew, for the history.
+  let drawn: HTMLCanvasElement | null = null;
+  onCleanup(ctx.history.pictured?.(() => drawn) ?? (() => {}));
   const watchers = new Set<(canvas: HTMLCanvasElement) => void>();
   const rendered = async () => {
     const { from, to } = timeline.range() ?? { from: 0, to: timeline.end() };
@@ -507,7 +536,7 @@ export default function VideoEditor(props: EditorProps) {
 
   return (
     <div ref={timeline.setEditor} class="media-editor" tabIndex={-1} onKeyDown={keyDown}>
-      <TimelineBar ctx={ctx} timeline={timeline} playback={player} bpm={props.timeline.bpm} gapLabel="Insert a gap" grids={grids}
+      <TimelineBar ctx={ctx} timeline={timeline} playback={player} bpm={props.timeline.bpm} gapLabel="Insert a gap" more={moreTools} grids={grids}
         onTempo={(bpm) => run(video.setTimeline(id, { bpm }, "Change tempo"))}
         tools={<>
           <button class="mw-button mw-box" title="Titles, subtitles and adjustments" disabled={!canEdit()} onClick={addMenu}><Icon name="add" size={15} />Add</button>
@@ -520,6 +549,7 @@ export default function VideoEditor(props: EditorProps) {
       </TimelineBar>
       <input ref={captionPicker} type="file" hidden accept=".srt,.vtt" onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) run(file.text().then((text) => addCaptions(parseCaptions(text)))); }} />
       <div class="media-body">
+        <TimelineTools ctx={ctx} timeline={timeline} gapLabel="Insert a gap" more={moreTools} at="body" />
         <div class="media-column">
           {props.tabs}
           <Show when={writing() !== null}>
@@ -532,7 +562,7 @@ export default function VideoEditor(props: EditorProps) {
           <Show when={listening() && ctx.ai?.speech}>{(speech) =>
             <SpeechBar speech={speech()} busy={!!work()} ranged={!!timeline.range()} onWrite={(language) => run(writeSpeech(language))} onClose={() => setListening(false)} onError={fail} />}</Show>
           <Preview project={project} compositor={compositor} timeline={props.timeline} cursor={timeline.cursor()} end={timeline.end()} playing={player.playing()}
-            signature={signatureNow()} ready={ready()} edit={edit} masking={masking()} controls={(c) => { controls = c; }} onDrawn={(canvas) => watchers.forEach((watch) => watch(canvas))}
+            signature={signatureNow()} ready={ready()} edit={edit} masking={masking()} controls={(c) => { controls = c; }} onDrawn={(canvas) => { drawn = canvas; watchers.forEach((watch) => watch(canvas)); }}
             onPick={pickAt} onError={problem} />
           <div class="video-tracks" style={{ height: `${panelWidth("video.timeline") ?? 320}px` }}>
             <ResizeHandle edge="top" label="Resize the timeline" setWidth={(h) => setPanelWidth("video.timeline", h)} save={() => savePanelWidth("video.timeline")} />

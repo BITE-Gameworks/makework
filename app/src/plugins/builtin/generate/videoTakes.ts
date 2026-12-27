@@ -50,7 +50,7 @@ export async function takeOf(blob: Blob, about: Pick<Take, "prompt" | "model">):
 }
 
 // An AI Node without ffmpeg gives an AVI, which no browser plays.
-async function playable(blob: Blob, signal: AbortSignal): Promise<Blob> {
+export async function playable(blob: Blob, signal: AbortSignal): Promise<Blob> {
   if (blob.type !== "video/x-msvideo") return blob;
   const { convertVideo } = await import("../../../core/videoConvert");
   const url = URL.createObjectURL(blob);

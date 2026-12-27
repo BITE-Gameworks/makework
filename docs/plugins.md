@@ -109,7 +109,9 @@ export default {
   ship its own `.mwp` (`registerBuiltIn(plugin, { workspacePackage })`, decision 0048). Its folder has a
   `manifest.json` (identity and tables, the source of truth) and a `package.ts` (the package's entry);
   `import("virtual:mwp/<folder>")` builds the package with the app (`app/vite.packages.ts`). The first channel of
-  the type adds the plugin to the workspace, so apps without it built in install it from there. When the built-in
+  the type adds the plugin to the workspace, so apps without it built in install it from there. Someone without
+  Manage plugins can make that channel too: the app of a member who has it then adds the plugin, at once or when it
+  next opens the workspace (`addPluginsOfChannels`, decision 0124). When the built-in
   is newer than the workspace's copy, the app updates the workspace by itself when a member with Manage plugins
   opens it (`keepBuiltInsCurrent` in `plugins/workspace.ts`), and its channels offer the update to such members
   too; raise the version in `manifest.json` whenever its tables or package change. When the workspace's copy is
@@ -153,8 +155,8 @@ export default {
 | `cursors` | Virtual cursors, in your view's own coordinates (board or page units): `move({ x, y } or null)` on every pointer move, `others()` gives `{ userId, x, y }[]` (reactive), `draw(element, toScreen)` draws them in each member's color with their name and returns `{ redraw, remove }` (call `redraw()` after panning or zooming). Anything that joins the channel moves a cursor the same way (`cursor: { x, y }` in its presence), so later bots will show up in your view without changes. |
 | `events` | Short messages to the other members who have the channel open, sent at once and never stored: `send(json)`, `listen((userId, json) => ...)` returns a function that stops listening. Each member's messages arrive in order. The shared browser sends its clicks and keys this way. |
 | `can(permission)` | Whether the signed-in user has a workspace permission (`send_messages`, `edit_content`, `manage_messages`, `manage_channels`, ...; reactive). Changes without it are refused, so hide or disable those controls. |
-| `playSound(name)` | Plays one of the theme's sounds: `mention`, `join`, `leave`, `peer-join`, `peer-leave`, `mute`, `unmute`, `deafen`, `undeafen`, `stream-start`, `stream-stop`, `disconnect`, `task-done`, `upload-done`, `error`. |
-  | `history` | Undo/redo for this channel, kept for the session: after doing something, `push({ label, icon?, undo, redo })` where `undo` and `redo` return promises. Also `undo()`, `redo()`, `goTo(n)`, `entries()`, `position()`, `canUndo()`, `canRedo()`. Built-in views show it with undo/redo buttons, a step list and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y. |
+| `playSound(name)` | Plays one of the theme's sounds: `mention`, `join`, `leave`, `peer-join`, `peer-leave`, `mute`, `unmute`, `deafen`, `undeafen`, `stream-start`, `stream-stop`, `disconnect`, `task-done`, `upload-done`, `error`, and quiet ones for editors, which members can turn off: `snap` (things line up), `finish` (an export is done). |
+  | `history` | Undo/redo for this channel, kept for the session: after doing something, `push({ label, icon?, undo, redo })` where `undo` and `redo` return promises. Also `undo()`, `redo()`, `goTo(n)`, `entries()`, `position()`, `canUndo()`, `canRedo()`. `pictured?.(look)` (newer apps) gives each step a small picture: `look` returns a canvas of the work, or null, and the function it gives back stops it. Built-in views show it with undo/redo buttons, a step list and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y. |
 
 - **Links:** anything can link to anything with `makework://<workspace>/<channel>[/<kind>/<id>]`, written in markdown as
   `[title](makework://...)`; text shows them as chips with the object's current name. The editor's `#` picker and
@@ -254,6 +256,8 @@ export default {
   picker Tab completes the word being typed (`#des` Tab `/lay` Tab reads `#design/layer`) and Enter links. The
   render context's `files` shows files of the source channel.
   `file` is optional and lets disk layouts or download actions materialize a selected format.
+  A click on an embedded picture opens it in the image viewer, and the link under it opens what `link` gives for the
+  export's id (`{ kind, id }`, optional) in its channel, or just the channel.
 
 - **Overview:** the workspace's Overview shows every channel as a card, joined to the channels it links to. A plugin says
   what its channels hold with `overview`, keyed by channel type:
@@ -464,7 +468,7 @@ shown and clearable in the Bots tab). The built-in Taskbot, Helpbot, Gitbot, Med
 live in `app/src/plugins/builtin/bots/`.
 
 `BotContext` exposes the bot record and JSON settings, the device's AI (`aiJson`, `aiImage`, `aiUpscale`,
-`aiImageModels`), `post` with attached `files`, the signed plugin API, channel/message lookup, `send`,
+`aiImageModels`, `aiVideo`, `aiVideoModels`), `post` with attached `files`, the signed plugin API, channel/message lookup, `send`,
 `openChannel`, `openLink`, and `log` (kept on the running device). A bot handle is its type plus a per-type number, such as
 `@replybot#1`; the bot's chosen (or generated) nickname is displayed after it, with a MakeWork badge. `fuzz` is
 optional and is used by Tester-style bots to run a plugin's own deterministic checks. Bots should stop timers and
@@ -621,7 +625,29 @@ Large videos get a small copy to edit with (Sync previews, per channel), and mem
 Render preview keeps a finished picture of a heavy part for smooth playback. Export writes MP4 or WebM, the
 whole timeline or the selected range, straight to disk; also a frame, the sound as WAV and the subtitles.
 
+### Trying things out
+
+- An empty channel offers starters (`ui/StarterTiles`): a beat, a short clip, a drawing to color in, a poster. They are drawn or synthesized
+  in each plugin's `starter.ts`, so nothing is downloaded.
+- Pointing at an effect, preset or transition for a moment shows it on the work (`ui/tryOut`), and leaving takes it back.
+- **Surprise me** (`media/SurpriseMe`) tries a mix of effects from `media/surprise.ts`: roll again, or keep it.
+- The history shows a picture of each step to go back to.
+- A quiet sound and a dashed line mark things that line up, and a finished export is celebrated (`ui/flourish`).
+  **Settings > Audio > Sounds while editing** turns the sounds off. Decision 0127.
+
+### Tools of the editors
+
+Image, Design, Audio and Video show their tools with `ui/ToolPalette`. The buttons at its end show the tools' names and
+move them: into the bar, beside the editor, or popped out as a panel to drag around. Each kind of editor remembers this
+on the device. They start beside the
+editor with names. Narrow screens always have them in the bar. Pointing at a tool says what it does. Audio and Video
+have tools that try something with one click (fades, faster, backwards, echo, slow zoom); clicking most of them again
+takes it back.
+
 ### Dashboard
+
+A **Spider** widget draws groups as shapes on axes around a center. Its axes are the groups, or with **An axis for each
+value field** the numeric fields, each on its own scale, to compare things by their stats (up to six at once).
 
 Start in Sources. Choose Tasks, Git, Sheets or Objects, paste or import a JSON
 or CSV snapshot, or enter an HTTPS JSON endpoint. For nested JSON, set the

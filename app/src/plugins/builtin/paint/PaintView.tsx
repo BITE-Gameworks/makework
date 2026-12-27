@@ -8,6 +8,8 @@ import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
+import StarterTiles from "../../../ui/StarterTiles";
+import { flourish } from "../../../ui/flourish";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import SliderField from "./SliderField";
 import ResizeHandle from "../../../ui/ResizeHandle";
@@ -23,7 +25,7 @@ import "../canvas/canvas.css";
 import "../code/code.css";
 import "../design/design.css";
 import { builtInBrushes, parseSettings, type Brush } from "./brushes";
-import { addFolder, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile, tables } from "./data";
+import { addFolder, addLayer, addProject, moveFile, removeFile, renameFile, resizeFile, restoreFile, setFile, setLayer, tables } from "./data";
 import { importedSize, createBrushes, createFiles, createPalettes, type PaintFile } from "./model";
 import PaintEditor, { type EditorControls } from "./PaintEditor";
 import Dialog from "../../../ui/Dialog";
@@ -192,6 +194,19 @@ export default function PaintView(props: { context: ChannelContext }) {
       redo: async () => { await restoreFile(api, id); openFile(id); } });
     openFile(id);
   };
+  // The color layer is over the lines and multiplies with them, so painting never covers them.
+  const startDoodle = async () => {
+    const { doodles, drawDoodle } = await import("./starter");
+    const doodle = doodles[Math.floor(Math.random() * doodles.length)]!;
+    const parentId = target();
+    const page = drawDoodle(doodle);
+    const hash = await uploadPng(page, `${doodle.name}.png`, filesContent(ctx.files));
+    const { id, layer_id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, doodle.name), ...importedSize(page.width, page.height), background: "", hash });
+    await setLayer(api, layer_id, { name: "Lines" });
+    await addLayer(api, id, "Color here", 2, undefined, { blend: "multiply" });
+    ctx.history.push({ label: `New picture ${doodle.name}`, icon: "add", undo: () => removeFile(api, id), redo: async () => { await restoreFile(api, id); openFile(id); } });
+    openFile(id);
+  };
   const importImages = async (list: File[], parentId: number | null) => {
     for (const file of list) {
       try {
@@ -266,7 +281,10 @@ export default function PaintView(props: { context: ChannelContext }) {
     if (controls?.doc.file.id !== f.id) throw new Error(`${f.name} didn't load.`);
     return controls.doc.png(withBackground);
   };
-  const download = async (f: PaintFile, withBackground: boolean) => saveBlob(await pngOf(f, withBackground), `${f.name}.png`);
+  const download = async (f: PaintFile, withBackground: boolean) => {
+    saveBlob(await pngOf(f, withBackground), `${f.name}.png`);
+    flourish(ctx.playSound);
+  };
   const saveTo = async (f: PaintFile, channelId: number) => {
     await ctx.sources!.add(channelId, new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" }));
   };
@@ -421,7 +439,18 @@ export default function PaintView(props: { context: ChannelContext }) {
       <main class="code-main">
         <Show when={!activeFile()}>{tabsRow()}</Show>
         <Notice message={error()} onDismiss={() => setError("")} />
-        <Show when={activeFile()} keyed fallback={<div class="code-empty paint-empty">{files.value.some((f) => f.kind === "file") ? "Open a picture to paint." : "Make a picture to start painting."}</div>}>
+        <Show when={activeFile()} keyed fallback={
+          <div class="code-empty paint-empty">
+            <div class="paint-start">
+              <p>{files.value.some((f) => f.kind === "file") ? "Open a picture to paint, or start a new one." : "Make a picture to start painting."}</p>
+              <StarterTiles disabled={!canEdit()} onError={fail} starters={[
+                { label: "Blank picture", hint: "Pick a size and go", icon: "add", run: async () => { setCreating({ parentId: target() }); } },
+                { label: "A doodle to color in", hint: "Paint over the lines, they stay visible", icon: "channel-paint", run: startDoodle },
+                { label: "Your own image", hint: "From this computer", icon: "upload", run: async () => { importParent = target(); picker.click(); } },
+              ]} />
+            </div>
+          </div>
+        }>
           {(f) => (
             <PaintEditor ctx={pictureContext(f)} file={f} sources={sources} onLinks={setLinks} brushes={brushes()} installed={installed.value} palettes={palettes.value}
               onError={setError} controls={(c) => (controls = c)} onNewPicture={(pixels, name, credits) => pictureFrom(pixels, name, f.parentId, credits)} rotation={rotation()} tabs={<>

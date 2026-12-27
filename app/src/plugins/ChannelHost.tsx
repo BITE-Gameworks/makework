@@ -18,7 +18,7 @@ import {
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
 import { credentialNames, pluginCredential } from "../core/pluginCredentials";
-import { updateWorkspacePluginFromDevice } from "./workspace";
+import { updateWorkspacePluginFromDevice, waitsForPlugin } from "./workspace";
 import { can } from "../core/roles";
 import SandboxFrame from "./SandboxFrame";
 import { openFile } from "../core/files";
@@ -328,6 +328,9 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
               <button class="mw-button mw-box" onClick={() => setEnabled(found().plugin.manifest.id, true)}>Enable</button>
             </div>
           )}
+        </Match>
+        <Match when={!workspacePlugin() && waitsForPlugin(props.channel.type)}>
+          <p class="channel-host-note">Getting this channel ready. If it stays like this, a member with Manage plugins has to open the workspace once.</p>
         </Match>
         <Match when={local()}>
           {(found) => <PluginView found={found()} context={context()} onReplaced={clearTraces} />}

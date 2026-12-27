@@ -16,6 +16,8 @@ import type { ImageRequest, JobProgress, VideoRequest } from "./sdcpp";
 import { audioActions } from "../core/audioSpec";
 import type { SavedVoice } from "../core/savedVoice";
 import type { AudioRequest } from "./audiocpp";
+import { Activity, stoppedMessage } from "./activity";
+import { cardModes } from "./imagePlacement";
 import { MediaJobs } from "./mediaJobs";
 import { upscalers } from "./upscalers";
 import { recipeDefaultsOf, severalFilesByRecipe, severalFilesOf, speedUpOf } from "./imageFamilies";
@@ -250,6 +252,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
   let pairTries: number[] = [];
   const videos = new MediaJobs("video");
   const sounds = new MediaJobs("audio");
+  const activity = new Activity();
   setInterval(() => {
     videos.sweep();
     sounds.sweep();
@@ -366,6 +369,9 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       if (!program?.paths.has(path)) throw new HttpError(403, program?.refusal ?? "This AI Node is too old for this token.");
     }
 
+    // The member it is for, where the asking device says so.
+    const who = url.searchParams.get("for")?.trim().slice(0, 80) || device.name;
+
     if (service.away) throw new HttpError(503, awayMessage);
     if (looksUp) return lookUp(path, method, url, device, request, response);
 
@@ -417,22 +423,34 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       const stopWhenGone = (stop: () => void) => response.on("close", () => {
         if (!response.writableFinished) stop();
       });
+      const task = activity.start(path === "/v1/embeddings" ? "embeddings" : "text", model, who);
+      response.on("close", () => task.end(!response.writableFinished ? "stopped" : response.statusCode < 400 ? "done" : "failed"));
+      task.signal.addEventListener("abort", () => {
+        if (response.headersSent) response.destroy();
+        else send(response, 503, { error: { message: stoppedMessage } });
+      }, { once: true });
       // The AI Node's own model names never hold a "/" (service.ts modelId).
       const other = otherTarget(model);
       if (other) {
         const passed = Buffer.from(JSON.stringify({ ...JSON.parse(String(body)), model: other.model }));
+        task.progress({ stage: "answering", share: null });
         forward(other.server.host, other.server.port, path, "POST", passed, response, stopWhenGone);
         return;
       }
       const runs = service.readyRuns();
+      if (model && !service.ready(model)) task.progress({ stage: "loading", share: null });
       const run = model ? await service.ensure(model).catch((e: Error) => {
         throw new HttpError(503, e.message);
       }) : runs.length === 1 ? runs[0] : null;
       if (!run) throw new HttpError(404, model ? `There is no model ${model} on this AI Node.` : "Name a model.");
       // Whoever asked may have left while the model started.
-      if (response.destroyed) return;
+      if (response.destroyed || task.signal.aborted) return;
+      task.progress({ stage: "answering", share: null, card: service.textCards(run.settings.id) });
       response.on("close", service.use.answering(run.settings.id));
-      forward(run.host, run.port, path, "POST", body, response, stopWhenGone);
+      forward(run.host, run.port, path, "POST", body, response, (stop) => {
+        stopWhenGone(stop);
+        task.signal.addEventListener("abort", stop, { once: true });
+      });
       return;
     }
 
@@ -489,11 +507,8 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       const body = await jsonBody(request);
       const image = typeof body.image === "string" ? body.image.replace(/^data:image\/[\w+.-]+;base64,/, "") : "";
       if (!image) throw new HttpError(400, "Give the picture to upscale as image.");
-      const stop = new AbortController();
-      response.on("close", () => {
-        if (!response.writableFinished) stop.abort();
-      });
-      const out = await service.upscale(String(body.model ?? upscalers[0]!.id), image, stop.signal, progressFor(body)).catch((e: Error) => {
+      const upscaler = String(body.model ?? upscalers[0]!.id);
+      const out = await activity.run("upscale", upscaler, who, goneSignal(response), (signal, onProgress) => service.upscale(upscaler, image, signal, onProgress), progressFor(body)).catch((e: Error) => {
         throw new HttpError(/no upscaler/.test(e.message) ? 404 : 503, e.message);
       }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: [{ b64_json: out }] });
@@ -501,11 +516,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     if (path === "/v1/images/generations" && method === "POST") {
       const body = await jsonBody(request);
       const { model, loras, request: wanted } = imageRequestOf(body);
-      const stop = new AbortController();
-      response.on("close", () => {
-        if (!response.writableFinished) stop.abort();
-      });
-      const images = await service.generate(model, loras, wanted, stop.signal, progressFor(body)).catch((e: Error) => {
+      const images = await activity.run("image", model, who, goneSignal(response), (signal, onProgress) => service.generate(model, loras, wanted, signal, onProgress), progressFor(body)).catch((e: Error) => {
         throw new HttpError(/no image model|no LoRA|made for/.test(e.message) ? 404 : 503, e.message);
       }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: images.map((b64_json) => ({ b64_json })) });
@@ -523,7 +534,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     }
     if (path === "/v1/videos" && method === "POST") {
       const { model, loras, request: wanted } = videoRequestOf(await jsonBody(request, mediaBodyMax));
-      const id = videos.start(async (signal, onProgress) => [await service.video(model, loras, wanted, signal, onProgress)]);
+      const id = videos.start((stopped, tell) => activity.run("video", model, who, stopped, async (signal, onProgress) => [await service.video(model, loras, wanted, signal, onProgress)], tell));
       return send(response, 200, videos.get(id));
     }
     const video = /^\/v1\/videos\/(video_[\w-]+)(\/content)?$/.exec(path);
@@ -550,7 +561,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       if (!entry) throw new HttpError(404, `There is no audio model ${model} on this AI Node.`);
       if (!audioActions(entry.spec).includes(wanted.action)) throw new HttpError(400, `${entry.name} can't do that.`);
       if (wanted.action === "make" && !wanted.prompt) throw new HttpError(400, entry.spec.kind === "speech" || entry.spec.kind === "voice" ? "Write what is said." : "Say what it sounds like.");
-      return send(response, 200, sounds.get(sounds.start((signal, onProgress) => service.audio.make(model, wanted, signal, onProgress))));
+      return send(response, 200, sounds.get(sounds.start((stopped, tell) => activity.run("audio", model, who, stopped, (signal, onProgress) => service.audio.make(model, wanted, signal, onProgress), tell))));
     }
     if (path === "/v1/audio/voices" && method === "GET") return send(response, 200, { object: "list", data: service.audio.voices.list() });
     if (path === "/v1/audio/voices" && method === "POST") {
@@ -584,7 +595,12 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     }
 
     // Managing the AI Node, from the app.
-    if (path === "/api/status" && method === "GET") return send(response, 200, { ...service.status(), others: await otherModels() });
+    if (path === "/api/status" && method === "GET") return send(response, 200, { ...service.status(), activity: activity.list(), others: await otherModels() });
+    const task = /^\/api\/activity\/([\w-]+)$/.exec(path);
+    if (task && method === "DELETE") {
+      if (!activity.stop(task[1]!)) throw new HttpError(404, "That is done already.");
+      return send(response, 200, {});
+    }
     if (path === "/api/hardware" && method === "POST") return send(response, 200, await service.refreshHardware());
     if (path === "/api/models/stop-all" && method === "POST") {
       await service.stopAll();
@@ -685,6 +701,11 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
       });
       if (typeof body.civitaiKey === "string") await service.setCivitaiKey(body.civitaiKey);
       if (body.runtime === "docker" || body.runtime === "local") await service.setRuntime(body.runtime);
+      const cards = body.imageCards as { mode?: unknown; first?: unknown } | undefined;
+      if (cards && typeof cards === "object") await service.setImageCards({
+        mode: cardModes.find((mode) => mode === cards.mode),
+        first: typeof cards.first === "string" || cards.first === null ? cards.first : undefined,
+      });
       if (typeof body.card === "string" && typeof body.on === "boolean") await service.setCard(body.card, body.on);
       const memory = (value: unknown) => (value === null ? null : typeof value === "number" && Number.isFinite(value) ? value : undefined);
       await service.setMemory({ graphicsBudget: memory(body.graphicsBudget), idleMinutes: memory(body.idleMinutes) });

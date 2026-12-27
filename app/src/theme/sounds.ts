@@ -9,6 +9,15 @@ const volumeKey = "mw.sounds.volume";
 const [soundVolume, setVolume] = createSignal<number>(readJson(volumeKey, 0.6));
 export { soundVolume };
 
+const editorKey = "mw.sounds.editors";
+const [editorSounds, setEditorSoundsNow] = createSignal(readJson(editorKey, true));
+export { editorSounds };
+// The small sounds of editing: things lining up, an export done.
+const inEditors: readonly SoundName[] = ["snap", "finish"];
+export function setEditorSounds(on: boolean): void {
+  writeJson(editorKey, setEditorSoundsNow(on));
+}
+
 const bundled = import.meta.glob<string>("./sounds/*.mp3", { eager: true, query: "?url", import: "default" });
 const builtIn = (file: string) => bundled[`./sounds/${file}.mp3`];
 
@@ -30,6 +39,8 @@ const defaults: Partial<Record<SoundName, string>> = {
   "task-done": builtIn("task-done"),
   "upload-done": builtIn("upload-done"),
   error: builtIn("error"),
+  snap: builtIn("snap"),
+  finish: builtIn("finish"),
 };
 
 export function setSoundVolume(value: number): void {
@@ -49,7 +60,7 @@ export function soundPackList(): { id: string; name: string }[] {
 
 // Silent when neither the pack (or theme) nor the defaults have a sound for the name.
 export function playSound(name: SoundName): void {
-  if (onlineStatus() === "dnd") return;
+  if (onlineStatus() === "dnd" || (!editorSounds() && inEditors.includes(name))) return;
   const pack = soundPack();
   const url = (pack === "theme" ? theme().sounds[name] : soundPacks.get(pack)?.sounds[name]) ?? defaults[name];
   if (!url || soundVolume() === 0) return;

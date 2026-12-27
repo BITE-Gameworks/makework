@@ -1099,6 +1099,7 @@ function launch() {
       widget(14, "board", "Tasks by status", "Pie", 4, 5, "accent", { group: "status" }),
       widget(15, "week", "Visits by day", "Bar", 5, 5, "link", { group: "day", measure: "Sum", value: "visits" }),
       widget(16, "week", "Daily results", "Table", 7, 5, "accent"),
+      widget(17, "week", "Shape of the week", "Spider", 5, 5, "success", { group: "day", measure: "Sum", value: "signups", series: ["referrals"] }),
     ],
   });
 }

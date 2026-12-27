@@ -156,18 +156,18 @@ export class AiServer {
   // `dailyTokens`: the workspace's limit per member (0: none). A stopped request counts no tokens: its source didn't say
   // how many it used.
   async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest,
-    { own = false, signal, onProgress }: { own?: boolean; signal?: AbortSignal; onProgress?: OnImageProgress } = {}): Promise<AiRunReply> {
+    { own = false, asker, signal, onProgress }: { own?: boolean; asker?: string; signal?: AbortSignal; onProgress?: OnImageProgress } = {}): Promise<AiRunReply> {
     // No model works on it, so it costs no tokens.
     if (request.kind === "page") return this.page(`${workspaceId}|${user}`, own, request.ask, signal);
     if (dailyTokens > 0 && this.used(workspaceId, user) >= dailyTokens)
       return { ok: false, error: `You have used today's ${dailyTokens} tokens of this workspace's node AI.` };
     if (request.kind === "image") {
       const r = request.request;
-      return this.atImageSource(workspaceId, user, [r.model, ...(r.loras ?? []).map((l) => l.model)], (s) => imageGenerate(s, r, signal, onProgress), signal);
+      return this.atImageSource(workspaceId, user, [r.model, ...(r.loras ?? []).map((l) => l.model)], (s) => imageGenerate({ ...s, asker }, r, signal, onProgress), signal);
     }
     if (request.kind === "upscale") {
       const r = request.request;
-      return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale(s, r, signal, onProgress)], signal);
+      return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale({ ...s, asker }, r, signal, onProgress)], signal);
     }
     if (request.kind === "search" || request.kind === "read") return this.lookUp(workspaceId, user, request, signal);
     const candidates: ServedSource[] = [];
@@ -175,17 +175,20 @@ export class AiServer {
       if ((await this.modelsOf(source).catch((): string[] => [])).includes(request.model)) candidates.push(source);
     if (!candidates.length) return { ok: false, error: `This node doesn't offer ${request.model}.` };
     const source = candidates.reduce((a, b) => (this.busy(b) < this.busy(a) ? b : a));
+    // Names stay with AI Nodes, the only sources with image models of their own.
+    const isAiNode = (await this.imageModelsOf(source).catch((): ImageModelInfo[] => [])).length > 0;
+    const to: LlmServer = { ...server(source, request.model), ...(isAiNode ? { asker } : {}) };
     try {
       if (request.kind === "embed") {
         if (source.kind === "anthropic") return { ok: false, error: "Claude has no embedding models." };
-        const vectors = await llmEmbed(server(source, request.model), request.texts, signal);
+        const vectors = await llmEmbed(to, request.texts, signal);
         this.count(workspaceId, user, Math.ceil(request.texts.join("").length / charsPerToken));
         return { ok: true, vectors };
       }
       const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, think: request.think, signal };
       const reply = source.kind === "anthropic"
         ? await claudeComplete(source.key ?? null, request.model, request.messages, options)
-        : await llmComplete(server(source, request.model), request.messages, options);
+        : await llmComplete(to, request.messages, options);
       this.count(workspaceId, user, reply.promptTokens + reply.completionTokens);
       return { ok: true, reply };
     } catch (e) {

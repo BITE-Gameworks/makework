@@ -11,7 +11,7 @@ import { isPopout } from "./popout";
 import type { Row } from "../api/types";
 import { setWorkspaceOrderSource } from "./navigation";
 import { readJson, removeKey, writeJson } from "./storage";
-import { startBots, stopBots } from "./bots";
+import { followBots, startBots, stopBots } from "./bots";
 import { reorderIds } from "./order";
 import { mergeWorkspaceOrder, saveWorkspaceOrder, savedWorkspaceOrder } from "./workspaceOrder";
 import { barEntries, flattenedOrder, workspaceGroups } from "./workspaceGroups";
@@ -182,8 +182,9 @@ export function addWorkspace(id: string, client: ApiClient): void {
   if (!connected().includes(id)) setConnected((ids) => [...ids, id]);
   client.plugin("channels").onEvent(() => void load(id));
   void load(id);
-  // Bots run once per account: the main window runs them, a view window showing the same workspace does not.
-  if (!isPopout()) startBots(id, client);
+  // Bots run once per account: the main window runs them, a view window showing the same workspace only knows them.
+  if (isPopout()) followBots(id, client);
+  else startBots(id, client);
 }
 
 // While a workspace is closed and opened again (moved to another folder): its channels go, so open views close

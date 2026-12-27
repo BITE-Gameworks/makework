@@ -5,7 +5,6 @@ import { For, Index, Show, batch, createEffect, createMemo, createSignal, on, on
 import { ShownError, detailedMessage, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
-import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { wheelPixels, wheelZoom } from "../../../ui/wheel";
 import { createLive } from "../../live";
@@ -23,7 +22,7 @@ import type { AdjustHooks } from "./AdjustPanel";
 import { adjustPixels, changesNothing, type Adjustment } from "../media/image/adjust";
 import { StrokeRenderer, isPixelTip, pulled, tipMask, type Brush } from "./brushes";
 import { isObject, loadProject, pixelSize, type InstalledBrush, type Layer, type Palette, type PaintFile } from "./model";
-import { paintHints, paintKeymap, withKey } from "./keys";
+import { paintHints, paintKeymap } from "./keys";
 import ShortcutsButton from "../../ShortcutsButton";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import { writeClipboardImage } from "../../../core/clipboard";
@@ -54,11 +53,12 @@ import { createAnimateSettings } from "./animateSettings";
 import { ToneStroke } from "./tone";
 import { WarpStroke } from "./warp";
 import { focusWhenShown } from "../../../ui/focus";
-import { brushSlot, maskTool, retouchTools, saveToolsSoon, setToolSettings, toolSettings, swapColors, tools, useColor, type RetouchTool, type Tool } from "./tools";
+import { brushSlot, maskTool, retouchTools, saveToolsSoon, setToolSettings, toolSettings, swapColors, toolGroups, tools, useColor, type RetouchTool, type Tool } from "./tools";
 import type { GenerationHooks } from "./GeneratePanel";
 import { generatingKey, maskBounds, objectMask, samSide, shareKey } from "./generate";
 import { regionSegmenter } from "../canvas/regions";
 import { ProgressBar } from "../../../ui/UploadList";
+import ToolPalette, { type ToolGroup } from "../../../ui/ToolPalette";
 
 type Segmenter = NonNullable<Awaited<ReturnType<NonNullable<ChannelContext["ai"]>["segmenter"]>>>;
 
@@ -510,6 +510,7 @@ export default function PaintEditor(props: {
     fillSelection(c.getContext("2d")!, sel);
     return c;
   };
+  onCleanup(ctx.history.pictured?.(() => (doc.layers.length ? generation.picture() : null)) ?? (() => {}));
   const generation: GenerationHooks = {
     mask: generationMask,
     picture: () => {
@@ -900,7 +901,7 @@ export default function PaintEditor(props: {
       if (!action && event.button === 0 && !event.altKey && tool() === "brush" &&
         activeLayer() === drying.layerId && drying.opacity === toolSettings[slotOf("brush")].opacity) return;
     }
-    if (event.target instanceof Element && event.target.closest("[data-paint-rotation], .canvas-zoom-bar, [data-paint-hand]")) return;
+    if (event.target instanceof Element && event.target.closest("[data-paint-rotation], .canvas-zoom-bar, [data-tool=hand]")) return;
     finishLiquid();
   };
   onMount(() => {
@@ -2131,35 +2132,24 @@ export default function PaintEditor(props: {
       done: stopTyping, cancel: cancelTyping,
     },
   };
+  const keyOf = (id: string) => chordLabel(paintKeymap.keysOf(id)[0] ?? "");
+  const toolList = createMemo((): ToolGroup[] => [
+    ...toolGroups.map((label) => ({ label, items: shownTools().filter((t) => t.group === label).map((t) => ({
+      id: t.id, label: t.label, icon: t.icon, key: keyOf(`tool-${t.id}`), hint: t.hint, on: () => tool() === t.id, run: () => setTool(t.id),
+    })) })),
+    { label: "Aids", items: [
+      { id: "symmetry", label: "Symmetry", icon: "paint-symmetry", key: keyOf("symmetry"), hint: "Repeats what you paint, mirrored or around a point", on: () => toolSettings.symmetry.on, run: () => run("symmetry") },
+      { id: "tiled", label: "Tiled view", icon: "paint-tiled", key: keyOf("tiled"), hint: "Repeats the picture around itself, for patterns", on: () => toolSettings.tiled, run: () => run("tiled") },
+      { id: "onion", label: "Onion skin", icon: "paint-onion", key: keyOf("onion"), hint: "Shows the frames around this one", on: () => !!video.settings.onion, run: () => run("onion") },
+    ] },
+  ]);
   const pixelated = () => props.file.pixelArt || ratio() >= 2;
   const showGrid = () => props.file.grid && ratio() >= 6;
 
   return (
     <div class="paint-editor" tabIndex={-1} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusOut={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && endAdjust()}>
       <div class="paint-options">
-        <div class="view-tools mw-box" role="toolbar" aria-label="Tools">
-          <For each={shownTools()}>
-            {(t) => (
-              <button class="icon-button" classList={{ on: tool() === t.id }} title={withKey(t.label, `tool-${t.id}`)} aria-label={t.label}
-                data-paint-hand={t.id === "hand" ? "" : undefined} aria-pressed={tool() === t.id} onClick={() => setTool(t.id)}>
-                <Icon name={t.icon} />
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="view-tools mw-box" role="toolbar" aria-label="Painting aids">
-          <For each={[
-            { id: "symmetry", label: "Symmetry", icon: "paint-symmetry", on: () => toolSettings.symmetry.on },
-            { id: "tiled", label: "Tiled view, for patterns that repeat", icon: "paint-tiled", on: () => toolSettings.tiled },
-            { id: "onion", label: "Onion skin: the frames around this one", icon: "paint-onion", on: () => video.settings.onion },
-          ]}>
-            {(t) => (
-              <button class="icon-button" classList={{ on: t.on() }} title={withKey(t.label, t.id)} aria-label={t.label} aria-pressed={t.on()} onClick={() => run(t.id)}>
-                <Icon name={t.icon} />
-              </button>
-            )}
-          </For>
-        </div>
+        <ToolPalette view="paint" at="bar" groups={toolList()} openMenu={ctx.openContextMenu} />
         <div class="view-tools view-history mw-box">
           <Show when={selectionSize()}>{(rect) => <small>{rect().w} × {rect().h} px at {rect().x}, {rect().y} · Shift adds, Alt subtracts</small>}</Show>
           <Show when={simulating() || pendingCount()}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
@@ -2171,6 +2161,7 @@ export default function PaintEditor(props: {
         </div>
       </div>
       <div class="paint-body">
+        <ToolPalette view="paint" at="body" groups={toolList()} openMenu={ctx.openContextMenu} />
         <div class="paint-main">
           {props.tabs}
           <div class="paint-stage" ref={stage} classList={{ panning: spaceDown() || tool() === "hand", [`tool-${tool()}`]: true }}

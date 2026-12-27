@@ -6,7 +6,8 @@ import { knownWorkspaceName, workspaceImage, workspaceList, workspaces, type Wor
 import { closeOverlays, showOverlay, workspacePage } from "../core/ui";
 import { groupMentionsOn, setGroupMentionsOn } from "../core/notifier";
 import { desktop } from "../core/desktop";
-import { isServerless, leaveQuestion, leaveServerless, onlinePeers, peersWithData, isAsleep } from "../core/serverless";
+import { onlineMembers } from "../core/members";
+import { isServerless, leaveQuestion, leaveServerless, peersWithData, isAsleep } from "../core/serverless";
 import { intervalText, workspaceCheckInterval } from "../core/workspacePriority";
 import { hasUnread, serverMentions } from "../core/sidebar";
 import {
@@ -165,10 +166,9 @@ function workspaceTitle(workspace: WorkspaceData): string {
   const { name, pending } = workspace.info;
   if (isAsleep(workspace.id)) return `${name}: closed to save memory, checked about every ${intervalText(workspaceCheckInterval(workspace.id))}`;
   if (!isServerless(workspace.id)) return workspace.status === "loading" ? `${name}: opening` : name;
-  const online = onlinePeers(workspace.id);
   if (pending && peersWithData(workspace.id) === 0)
     return `${knownWorkspaceName(workspace.id) ? `${name}: waiting` : "Waiting"} for a member or another of your devices to come online`;
-  return `${name} (${online} online)`;
+  return `${name} (${onlineMembers(workspace.id).length} online)`;
 }
 
 function WorkspaceFace(props: { workspace: WorkspaceData; size?: number }) {

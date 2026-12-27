@@ -2,17 +2,17 @@
 import { chordLabel, createKeymap } from "../../../core/keymap";
 import type { Tool } from "./editor";
 
-export const designTools: { id: Tool; icon: string; label: string; key: string }[] = [
-  { id: "move", icon: "design-move", label: "Move", key: "V" },
-  { id: "hand", icon: "design-hand", label: "Hand", key: "H" },
-  { id: "frame", icon: "design-frame", label: "Frame", key: "F" },
-  { id: "rect", icon: "design-rect", label: "Rectangle", key: "R" },
-  { id: "ellipse", icon: "design-ellipse", label: "Ellipse", key: "O" },
-  { id: "line", icon: "design-line", label: "Line", key: "L" },
-  { id: "pen", icon: "design-pen", label: "Pen", key: "P" },
-  { id: "pencil", icon: "design-pencil", label: "Pencil", key: "Shift+P" },
-  { id: "text", icon: "design-text", label: "Text", key: "T" },
-  { id: "bone", icon: "design-bone", label: "Bone", key: "B" },
+export const designTools: { id: Tool; icon: string; label: string; key: string; hint: string }[] = [
+  { id: "move", icon: "design-move", label: "Move", key: "V", hint: "Selects, moves and resizes layers" },
+  { id: "hand", icon: "design-hand", label: "Hand", key: "H", hint: "Drag to look around" },
+  { id: "frame", icon: "design-frame", label: "Frame", key: "F", hint: "Draws a frame to hold a screen or a part" },
+  { id: "rect", icon: "design-rect", label: "Rectangle", key: "R", hint: "Draws a rectangle" },
+  { id: "ellipse", icon: "design-ellipse", label: "Ellipse", key: "O", hint: "Draws a circle or an ellipse" },
+  { id: "line", icon: "design-line", label: "Line", key: "L", hint: "Draws a straight line" },
+  { id: "pen", icon: "design-pen", label: "Pen", key: "P", hint: "Places points one by one for exact curves" },
+  { id: "pencil", icon: "design-pencil", label: "Pencil", key: "Shift+P", hint: "Draws freehand, smoothed into a curve" },
+  { id: "text", icon: "design-text", label: "Text", key: "T", hint: "Click to write, or drag a box for it" },
+  { id: "bone", icon: "design-bone", label: "Bone", key: "B", hint: "Adds a joint to pose and animate pictures" },
 ];
 
 export const designKeymap = createKeymap("design", "Design", [

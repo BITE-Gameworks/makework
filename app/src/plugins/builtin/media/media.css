@@ -110,6 +110,7 @@
 .media-overlay { position: absolute; inset: 28px 0 0; pointer-events: none; z-index: 1; }
 .media-range-shade { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mw-accent) 14%, transparent); border-inline: 1px solid color-mix(in srgb, var(--mw-accent) 60%, transparent); }
 .media-cursor { position: absolute; top: -28px; bottom: 0; width: 2px; box-shadow: 0 0 2px black; background: var(--mw-accent); }
+.media-lined-up { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--mw-warning); }
 .media-cursor.playing { box-shadow: 0 0 6px var(--mw-accent); }
 
 /* Panels */

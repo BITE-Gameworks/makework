@@ -665,6 +665,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       for (const [id, t] of terminals) if (token && t.token === token) return { id, workspaceId: t.options.workspaceId, coderId: t.coderId };
       return null;
     },
+    // Agents started in the terminal from now on work as this Coder. Only for the page the terminal belongs to.
+    setTerminalCoder(sender, id, workspaceId, coderId) {
+      const t = terminals.get(id);
+      if (!t || t.origin !== sender || t.options.workspaceId !== workspaceId) throw new Error("This terminal has ended.");
+      t.coderId = coderId;
+    },
     writeTerminal(id, data) {
       const t = terminals.get(id);
       if (!t?.process) return;

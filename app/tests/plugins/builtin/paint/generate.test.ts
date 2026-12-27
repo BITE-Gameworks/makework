@@ -11,9 +11,9 @@ describe("image generation in paint", () => {
   });
 
   it("counts progress over all the pictures asked for", () => {
-    expect(progressOfJobs({ stage: "sampling", share: 0.5 }, 0, 4).share).toBe(0.125);
-    expect(progressOfJobs({ stage: "queued", share: null }, 2, 4).share).toBe(0.5);
-    expect(progressOfJobs({ stage: "queued", share: null }, 0, 4).share).toBeNull();
+    expect(progressOfJobs({ stage: "sampling", share: 0.5 }, [0.5, 0, 0, 0]).share).toBe(0.125);
+    expect(progressOfJobs({ stage: "queued", share: null }, [1, 1, 0, 0]).share).toBe(0.5);
+    expect(progressOfJobs({ stage: "queued", share: null }, [0, 0, 0, 0]).share).toBeNull();
   });
 
   it("takes few steps with a LoRA that speeds the model up, and tells when it is for another version", () => {

@@ -4,7 +4,9 @@ export const sourcesTable = "makework_dashboard_sources";
 export const widgetsTable = "makework_dashboard_widgets";
 export const readingsTable = "makework_dashboard_readings";
 export const sourceKinds = ["Channel", "JSON", "CSV", "Live JSON"] as const;
-export const views = ["Bar", "Line", "Stacked area", "Pie", "Scatter", "Number", "Table", "JSON"] as const;
+export const views = ["Bar", "Line", "Stacked area", "Pie", "Spider", "Scatter", "Number", "Table", "JSON"] as const;
+// The views that show several series together.
+export const multiViews: readonly Widget["view"][] = ["Bar", "Line", "Stacked area", "Spider", "Scatter"];
 export const measures = ["Count", "Sum", "Average", "Median", "Percentile", "Minimum", "Maximum", "Values"] as const;
 export type RecordRow = Record<string, unknown>;
 export interface Source {
@@ -33,6 +35,8 @@ export interface Widget {
   unit: string;
   decimals: number;
   normalize: boolean;
+  // A spider graph's axes are the value fields, each on its own scale, and its shapes the groups; else the other way round.
+  fieldAxes: boolean;
   filter: string;
   match: string;
   sort: "Source order" | "Highest first" | "Lowest first" | "Label";
@@ -45,7 +49,7 @@ export const colors = ["accent", "success", "warning", "link", "danger", "text-m
 export const newSource = (): Source => ({ name: "", kind: "Channel", text: "", path: "", channelId: 0, key: "", seconds: 300, auth: "None", credential: "" });
 export const newWidget = (): Widget => ({
   title: "", source: "", view: "Bar", group: "", showEmpty: true, measure: "Count", value: "", filter: "", match: "",
-  series: [], split: "", percentile: 95, unit: "", decimals: -1, normalize: false,
+  series: [], split: "", percentile: 95, unit: "", decimals: -1, normalize: false, fieldAxes: false,
   sort: "Source order", width: 6, height: 4, start: 0, color: "accent",
 });
 
@@ -118,6 +122,19 @@ export function fieldLabel(key: string) {
 }
 export const fields = (rows: RecordRow[]) => [...new Set(rows.flatMap((r) => Object.keys(r)))];
 export const numeric = (v: unknown) => typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN;
+// How wide a table's columns are, in characters: what nearly all their values take, so one long value wraps instead of
+// stretching its column, and a long name goes over a few lines.
+const widestColumn = 36;
+export function columnLayout(rows: RecordRow[], columns: string[]): { width: number; number: boolean }[] {
+  return columns.map((name) => {
+    const values = rows.map((row) => cell(row, name)).filter((v) => display(v));
+    const lengths = values.map((v) => display(v).length).sort((a, b) => a - b);
+    const label = fieldLabel(name);
+    const word = Math.max(...label.split(" ").map((w) => w.length));
+    const width = Math.max(lengths[Math.ceil(lengths.length * 0.95) - 1] ?? 0, Math.min(word, 14), Math.ceil(label.length / 3)) + 1;
+    return { width: Math.min(widestColumn, Math.max(4, width)), number: values.length > 0 && values.every((v) => !Number.isNaN(numeric(v))) };
+  });
+}
 export const filtered = (rows: RecordRow[], w: Widget) => w.filter ? rows.filter((r) => display(cell(r, w.filter)) === w.match) : rows;
 
 export interface Point { label: string; value: number; row?: number }
@@ -198,8 +215,8 @@ export function applyFilters(rows: RecordRow[], filters: Filters) {
 
 export interface Series { name: string; points: Point[] }
 export function seriesOf(rows: RecordRow[], w: Widget, labels: string[] = []): Series[] {
-  const multi = ["Bar", "Line", "Stacked area", "Scatter"].includes(w.view);
-  if (multi && w.split) {
+  const multi = multiViews.includes(w.view);
+  if (multi && w.split && !byFields(w)) {
     const groups = new Map<string, RecordRow[]>();
     for (const row of rows) {
       const name = display(cell(row, w.split)) || "(empty)";
@@ -222,6 +239,25 @@ export function seriesOf(rows: RecordRow[], w: Widget, labels: string[] = []): S
         })
       : summarize(rows, { ...w, value }, labels),
   }));
+}
+
+export const byFields = (w: Widget) => w.view === "Spider" && w.fieldAxes && w.measure !== "Count";
+
+export interface SpiderAxis { label: string; values: (number | null)[]; most: number }
+export const mostAxes = 24;
+// The axes of a spider graph and the shapes on it, at most one for each color; `left` counts the shapes without one.
+export function spiderOf(series: Series[], categories: ReturnType<typeof alignSeries>, w: Widget): { axes: SpiderAxis[]; shapes: string[]; left: number } {
+  const most = (values: (number | null)[]) => Math.max(0, ...values.map((v) => v ?? 0));
+  if (byFields(w)) {
+    const shown = categories.slice(0, colors.length);
+    const axes = series.map((s, i) => {
+      const values = shown.map((c) => c.values[i]);
+      return { label: fieldLabel(s.name), values, most: most(values) };
+    });
+    return { axes, shapes: shown.map((c) => c.label), left: categories.length - shown.length };
+  }
+  const shared = most(categories.flatMap((c) => c.values));
+  return { axes: categories.map((c) => ({ ...c, most: shared })), shapes: series.map((s) => s.name), left: 0 };
 }
 
 export function alignSeries(series: Series[], w: Widget) {

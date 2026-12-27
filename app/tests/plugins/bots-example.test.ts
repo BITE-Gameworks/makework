@@ -95,6 +95,8 @@ function createContext(
     aiImageModels: async () => [],
     aiAudio: async () => { throw new Error("No AI here."); },
     aiAudioModels: async () => [],
+    aiVideo: async () => { throw new Error("No AI here."); },
+    aiVideoModels: async () => [],
     aiSegmenter: async () => null,
     bot: { id: 90, type: "reply", nickname: "Archibald", config },
     api: new ApiClient(new MockTransport(new MockBackend())).plugin("bots"),

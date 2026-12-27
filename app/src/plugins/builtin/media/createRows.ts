@@ -1,7 +1,7 @@
 // A channel's rows as reactive lists, and changes to them that can be undone. Each action is one commit and one undo
 // step. Deleting only marks rows, so undo and redo keep every id.
-import { createSignal, onCleanup } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { batch, createSignal, onCleanup } from "solid-js";
+import { createStore, reconcile, unwrap } from "solid-js/store";
 import type { ApiValue, Row } from "../../../api/types";
 import { Changes } from "../../batch";
 import type { ChannelContext } from "../../types";
@@ -55,6 +55,7 @@ export function createRows<T extends Record<string, { id: number }>>(ctx: Channe
     const current = ++revision;
     const read = await Promise.all(entries.map(([, list]) => api.read(list.table, where)));
     if (current !== revision) return;
+    replaced.clear();
     entries.forEach(([key, list], i) => {
       const rows = read[i]!.filter((r) => !r.deleted).map(list.read);
       setList(key, reconcile(list.order ? rows.sort(list.order) : rows, { key: "id" }));
@@ -67,6 +68,8 @@ export function createRows<T extends Record<string, { id: number }>>(ctx: Channe
 
   // Rows shown with values that aren't saved yet (a slider being dragged), and their saved columns for undo.
   const previewed = new Map<string, Columns>();
+  // The fields a preview replaced, until the rows are read again.
+  const replaced = new Map<string, { table: string; id: number; values: object }>();
   const pending = new Set<string>();
   const listOf = (table: string) => entries.find(([, list]) => list.table === table)!;
   function savedColumns(table: string, id: number): Columns {
@@ -80,14 +83,19 @@ export function createRows<T extends Record<string, { id: number }>>(ctx: Channe
     const key = `${table}:${id}`;
     if (!previewed.has(key)) previewed.set(key, savedColumns(table, id));
     pending.add(key);
-    setList(listOf(table)[0], (r: { id: number }) => r.id === id, values);
+    const [name] = listOf(table);
+    const row = unwrap(state[name] as { id: number }[]).find((r) => r.id === id) as Record<string, unknown> | undefined;
+    const old = replaced.get(key)?.values;
+    if (row) replaced.set(key, { table, id, values: { ...Object.fromEntries(Object.keys(values).map((k) => [k, row[k]])), ...old } });
+    setList(name, (r: { id: number }) => r.id === id, values);
   }
 
-  // Drops values shown but not saved.
+  // Drops values shown but not saved. The rows are back at once, so another preview can start from them.
   async function endPreview() {
+    batch(() => { for (const { table, id, values } of replaced.values()) setList(listOf(table)[0], (r: { id: number }) => r.id === id, values); });
+    replaced.clear();
     pending.clear();
     previewed.clear();
-    await load();
   }
 
   // Runs an action as one commit and records it as one undo step. Returns the ids its inserts got.

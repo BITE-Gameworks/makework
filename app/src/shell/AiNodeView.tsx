@@ -5,8 +5,9 @@ import SearchField from "../ui/SearchField";
 import { For, Show, createResource, createSignal, onCleanup, type JSX } from "solid-js";
 import OfferedModels from "./OfferedModels";
 import { createStore, reconcile } from "solid-js/store";
+import AiNodeActivityCard from "./AiNodeActivity";
 import CardMemory from "./CardMemory";
-import { aiNodeApi, fitLabels, sameServer, type AiNodeAudioModel, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeProgram, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode,
+import { aiNodeApi, fitLabels, sameServer, type AiNodeAudioModel, type AiNodeCardMode, type AiNodeImageModel, type AiNodeModel, type AiNodePages, type AiNodeProgram, type AiNodeRuntime, type AiNodeSearch, type AiNodeSplitMode,
   type AiNodeStatus, type AiNodeTokenUse, type Fit,  type ImageModelSummary, type ImageSite, type ModelSummary } from "../core/ai/aiNode";
 import type { AiSource } from "../core/ai";
 import { agentContext, openCodeSettings } from "../core/ai/programSettings";
@@ -468,6 +469,17 @@ const idleChoices = [
   { value: "60", label: "After an hour unused" },
 ];
 
+const cardModeChoices: { value: AiNodeCardMode; label: string }[] = [
+  { value: "jobs", label: "Each makes its own" },
+  { value: "parts", label: "Share the work on one" },
+  { value: "one", label: "One after another" },
+];
+const cardModeHints: Record<AiNodeCardMode, string> = {
+  jobs: "What is asked for while a card is busy goes to another one its model fits on.",
+  parts: "The text encoder runs on another card when it fits there whole, leaving more room beside the model.",
+  one: "One card works, and the next job waits.",
+};
+
 // The computer's graphics card and memory, what holds that memory, and how much of it models may plan for.
 function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<unknown>) => Promise<void>; api: Api; onHardware: () => Promise<void> }) {
   const [usersOpen, setUsersOpen] = createSignal(false);
@@ -486,6 +498,24 @@ function ThisComputer(props: { status: AiNodeStatus; act: (work: () => Promise<u
       </For>
       <Show when={hardware().gpus.some((g) => g.on === false && g.uses?.some((u) => u.kind === "model"))}>
         <p class="hint">Models on a card you turned off stay until they stop.</p>
+      </Show>
+      <Show when={(props.status.imageCards?.cards.length ?? 0) > 1 && props.status.imageCards}>
+        {(chosen) => <>
+          <h4>Pictures and videos</h4>
+          <div class="ai-node-field">
+            <span>Several cards</span>
+            <Select label="How several cards make pictures and videos" value={chosen().mode ?? "jobs"} options={cardModeChoices}
+              onChange={(mode) => void props.act(() => props.api.setImageCards({ mode }))} />
+          </div>
+          <p class="hint">{cardModeHints[chosen().mode ?? "jobs"]} A model too large for one card uses several either way.</p>
+          <div class="ai-node-field">
+            <span>Use first</span>
+            <Select label="The card to use first" value={chosen().first ?? ""}
+              options={[{ value: "", label: "The one with the most free" }, ...chosen().cards.map((c) => ({ value: c.id, label: c.name }))]}
+              onChange={(first) => void props.act(() => props.api.setImageCards({ first: first || null }))} />
+          </div>
+          <p class="hint">Models that don't fit on it go to another card. A slower card takes longer.</p>
+        </>}
       </Show>
       <p class="hint">
         {sizeText(hardware().ram)} memory, {hardware().cpu.cores} threads{hardware().freeDisk !== null ? `, ${sizeText(hardware().freeDisk!)} free disk` : ""}
@@ -883,6 +913,7 @@ export default function AiNodeView(props: { source: AiSource }) {
         {(s) => (
           <div class="ai-node-layout">
             <div class="ai-node-side">
+              <Show when={s().activity}>{(activity) => <AiNodeActivityCard activity={activity()} onStop={(id) => void act(() => api.stopActivity(id))} />}</Show>
               <ThisComputer status={s()} act={act} api={api}
                 onHardware={() => act(async () => setState("status", "hardware", reconcile(await api.refreshHardware())))} />
               <Show when={s().runtime}>{(runtime) => <RunsModels status={s()} runtime={runtime()} act={act} api={api} />}</Show>

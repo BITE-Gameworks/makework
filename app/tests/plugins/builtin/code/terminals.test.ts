@@ -25,6 +25,7 @@ vi.mock("../../../../src/agents/helpers", () => ({
   readyHelper: async () => 42,
   removeHelper: vi.fn(async () => {}),
 }));
+vi.mock("../../../../src/core/attention", () => ({ needsAnswer: vi.fn() }));
 vi.mock("../../../../src/core/files", () => ({ openFile: () => {} }));
 vi.mock("../../../../src/ui/contextMenu", () => ({ openContextMenu: () => {} }));
 vi.mock("../../../../src/ui/clipboard", () => ({ copyToClipboard: () => {} }));

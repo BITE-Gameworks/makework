@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createUniqueId, onCleanup, onMount, type JSX } from "solid-js";
 import { trackEyes } from "./botEyes";
 import { botTypeLook } from "./botLook";
+import type { BotPreset } from "./botPresets";
 import type { BotFrame, BotPalette } from "../plugins/types";
 
 // Generated robot faces for bots, and only for bots: a head with a dark outline and a dark screen whose eyes glow
@@ -54,18 +55,19 @@ const heads = [
 
 const pick = <T,>(list: T[], r: () => number): T => list[Math.floor(r() * list.length)];
 
-export function botIconParts(seed: string, type: string, state: "on" | "off" | "waiting" = "on"): JSX.Element {
+export function botIconParts(seed: string, type: string, state: "on" | "off" | "waiting" = "on", preset?: BotPreset): JSX.Element {
   const r = random(`${seed}:look`);
   const look = botTypeLook(type);
   const base = look
     ? palettes[paletteIndex[pick(look.palettes, r)]]
     : palettes[(hash(type || seed) >>> 13) % palettes.length];
-  const palette = look?.eyes ? { ...base, glow: look.eyes } : base;
-  const head = look ? heads[pick(frames[look.frame], r)] : pick(heads, r);
-  const ears = pick(["round", "phones", "none", "round"] as const, r);
-  const antenna = pick(["ball", "twin", "fin", "none", "ball"] as const, r);
-  const eyes = pick(["round", "pill", "block", "round"] as const, r);
-  const mouth = pick(["line", "smile", "open", "none", "line"] as const, r);
+  const palette = preset?.colors ?? (look?.eyes ? { ...base, glow: look.eyes } : base);
+  const head = preset ? heads[preset.head] : look ? heads[pick(frames[look.frame], r)] : pick(heads, r);
+  const ears = preset?.ears ?? pick(["round", "phones", "none", "round"] as const, r);
+  const antenna = preset?.antenna ?? pick(["ball", "twin", "fin", "none", "ball"] as const, r);
+  const eyes = preset?.eyes ?? pick(["round", "pill", "block", "round"] as const, r);
+  // Glyph eyes read as one sign only without a mouth under them.
+  const mouth = preset && preset.eyes !== "block" ? "none" : pick(["line", "smile", "open", "none", "line"] as const, r);
   // Per drawing: a bot shown twice would share ids, and url(#id) picks the first, which fails inside a hidden view.
   const id = createUniqueId();
   const eyeY = head.eye;
@@ -104,6 +106,9 @@ export function botIconParts(seed: string, type: string, state: "on" | "off" | "
           </>
         )}</For>
       </Show>
+      <Show when={antenna === "burst"}>
+        <path d={`M50 ${head.top} V4 M50 ${head.top} L36 8 M50 ${head.top} L64 8 M50 ${head.top} L27 17 M50 ${head.top} L73 17`} {...stroke} stroke={palette.accent} fill="none" />
+      </Show>
       <path d={head.path} fill={palette.body} />
       <g clip-path={`url(#bot-clip-${id})`}>
         <path d="M70 0 H100 V100 H0 V88 H70 Z" fill={palette.shade} opacity="0.55" />
@@ -129,6 +134,17 @@ export function botIconParts(seed: string, type: string, state: "on" | "off" | "
         <Show when={eyes === "block"}>
           <For each={[50 - spread, 50 + spread]}>{(x) => <rect x={x - 7} y={eyeY - 5.5} width="14" height="11" rx="3.5" {...glow} />}</For>
         </Show>
+        <Show when={eyes === "prompt"}>
+          <path d={`M36 ${eyeY - 8} L46 ${eyeY} L36 ${eyeY + 8} M52 ${eyeY + 8} H65`} {...lit} stroke-width="5" stroke-linejoin="round" />
+        </Show>
+        <Show when={eyes === "goggles"}>
+          <For each={[37, 63]}>{(x) => <rect x={x - 9.5} y={eyeY - 9} width="19" height="18" rx="7" {...lit} />}</For>
+          <For each={[37, 63]}>{(x) => <circle cx={x} cy={eyeY} r="3" {...glow} />}</For>
+        </Show>
+        <Show when={eyes === "brackets"}>
+          <path d={`M40 ${eyeY - 10} H32 V${eyeY + 10} H40 M60 ${eyeY - 10} H68 V${eyeY + 10} H60`} {...lit} stroke-width="4.5" />
+          <rect x="46" y={eyeY - 5} width="8" height="10" rx="1.5" {...glow} />
+        </Show>
         </g>
       </g>
       <g class="bot-mouth">
@@ -142,9 +158,9 @@ export function botIconParts(seed: string, type: string, state: "on" | "off" | "
   );
 }
 
-export default function BotIcon(props: { seed: string; type?: string; state?: "on" | "off" | "waiting" }) {
+export default function BotIcon(props: { seed: string; type?: string; state?: "on" | "off" | "waiting"; preset?: BotPreset }) {
   let svg!: SVGSVGElement;
-  const parts = createMemo(() => botIconParts(props.seed, props.type ?? "", props.state ?? "on"));
+  const parts = createMemo(() => botIconParts(props.seed, props.type ?? "", props.state ?? "on", props.preset));
   // Every bot blinks on its own rhythm (5 to 9 s, at its own offset), so a row of bots never blinks together.
   onMount(() => {
     const r = random(`${props.seed}:blink`);

@@ -35,6 +35,7 @@ export default function EffectFields(props: {
     <div class="media-effect-fields">
       <Show when={props.kind.presets?.length ? props.kind.presets : undefined}>{(presets) =>
         <Select label="Preset" placeholder="Choose preset" value={-1} disabled={props.disabled} options={presets().map(({ label }, value) => ({ label, value }))}
+          onTry={(i) => (i === null ? props.onCancel() : props.onPreview({ ...defaultValues(fields()), ...presets()[i]!.values }))}
           onChange={(i) => props.onChange({ ...defaultValues(fields()), ...presets()[i]!.values }, `${props.kind.label}: ${presets()[i]!.label}`)} />
       }</Show>
       <For each={fields()}>{(p) => {
@@ -47,7 +48,8 @@ export default function EffectFields(props: {
           <Match when={p.type === "choice" && p}>{(c) =>
             <div class="media-effect-field"><span title={p.label}>{p.label}</span>
               <Select label={p.label} value={String(valueOf(p))} disabled={props.disabled}
-                options={c().options.map((o) => ({ label: o, value: o }))} onChange={(v) => change(p.key, v)} />
+                options={c().options.map((o) => ({ label: o, value: o }))} onChange={(v) => change(p.key, v)}
+                onTry={(v) => (v === null ? props.onCancel() : preview(p.key, v))} />
             </div>
           }</Match>
           <Match when={(p.type === "layer" || p.type === "palette") && p}>{(input) =>

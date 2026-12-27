@@ -68,9 +68,13 @@ type Args = Record<string, ApiValue>;
 export type ChannelScreen = (channelId: number) => boolean;
 
 const hiddenChannelError = "The member who asked can't see that channel.";
+const outsideLimitError = "This bot is limited to other categories.";
 
-function namedChannels(request: Omit<ApiRequest, "requestId">): number[] {
-  return [request.args, request.where, request.values].flatMap((part) => (part && part.channel_id != null ? [Number(part.channel_id)] : []));
+// Who a bot's client works for (`id`), and what it may reach. Without an id it only narrows the bot's own view.
+export interface BotScope { id?: number; visible: ChannelScreen; category?: (categoryId: number) => boolean }
+
+function named(request: Omit<ApiRequest, "requestId">, column: "channel_id" | "category_id"): number[] {
+  return [request.args, request.where, request.values].flatMap((part) => (part && part[column] != null ? [Number(part[column])] : []));
 }
 
 function screened(data: unknown, visible: ChannelScreen): unknown {
@@ -89,20 +93,23 @@ export class ApiClient {
   private describeCache?: { answer: Promise<PluginInfo[]>; stop: () => void };
 
   constructor(private readonly transport: Transport, private readonly actingAs?: number,
-    private readonly forMember?: { id: number; visible: ChannelScreen }) {}
+    private readonly scope?: BotScope) {}
 
-  // The same connection, with every request made as a bot the signed-in member hosts. With `forMember`, for that
-  // member: its changes must pass the workspace's rules as theirs too, and it sees only their channels.
-  forBot(botUserId: number, forMember?: { id: number; visible: ChannelScreen }): ApiClient {
-    return new ApiClient(this.transport, botUserId, forMember);
+  // The same connection, with every request made as a bot the signed-in member hosts. With a member in `scope`, for
+  // that member: its changes must pass the workspace's rules as theirs too, and it sees only their channels.
+  forBot(botUserId: number, scope?: BotScope): ApiClient {
+    return new ApiClient(this.transport, botUserId, scope);
   }
 
   async request<T>(request: Omit<ApiRequest, "requestId">): Promise<T> {
-    const screen = this.forMember?.visible;
-    if (screen && namedChannels(request).some((id) => !screen(id))) throw new ApiRequestError("access_denied", hiddenChannelError, null);
+    const screen = this.scope?.visible;
+    if (screen && named(request, "channel_id").some((id) => !screen(id)))
+      throw new ApiRequestError("access_denied", this.scope?.id === undefined ? outsideLimitError : hiddenChannelError, null);
+    const category = this.scope?.category;
+    if (category && named(request, "category_id").some((id) => !category(id))) throw new ApiRequestError("access_denied", outsideLimitError, null);
     const requestId = String(this.nextRequestId++);
     const raw = await this.transport.send(JSON.stringify({
-      requestId, ...(this.actingAs ? { as: this.actingAs } : {}), ...(this.actingAs && this.forMember ? { for: this.forMember.id } : {}), ...request,
+      requestId, ...(this.actingAs ? { as: this.actingAs } : {}), ...(this.actingAs && this.scope?.id !== undefined ? { for: this.scope.id } : {}), ...request,
     }));
     const response = JSON.parse(raw) as ApiResponse<T>;
     if (!response.ok)

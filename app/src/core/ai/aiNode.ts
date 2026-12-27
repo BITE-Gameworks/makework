@@ -111,6 +111,13 @@ export interface AiNodeAudio {
   running: string | null;
   models: AiNodeAudioModel[];
 }
+// What an AI Node works on, or did last (src/ainode/activity.ts).
+export interface AiNodeActivity {
+  id: string; kind: "text" | "embeddings" | "image" | "upscale" | "video" | "audio"; model: string; who: string;
+  state: "waiting" | "working" | "done" | "failed" | "stopped"; stage: string; share: number | null; card: string | null; seconds: number;
+}
+// How several cards make pictures and videos (src/ainode/imagePlacement.ts).
+export type AiNodeCardMode = "jobs" | "parts" | "one";
 export interface AiNodeStatus {
   name: string;
   version: string;
@@ -127,6 +134,8 @@ export interface AiNodeStatus {
   sdInstall?: AiNodeProgress | null;
   sdState?: "loading" | "ready" | "failed" | "stopped";
   sdError?: string | null;
+  imageCards?: { mode?: AiNodeCardMode; first?: string; cards: { id: string; name: string }[] };
+  activity?: AiNodeActivity[];
   images?: AiNodeImageModel[];
   audio?: AiNodeAudio;
   hasCivitaiKey?: boolean;
@@ -218,6 +227,8 @@ export function aiNodeApi(source: AiSource) {
     // null: back to what's free, and to never stopping.
     setMemory: (memory: { graphicsBudget?: number | null; idleMinutes?: number | null }) => go("/api/settings", { method: "POST", body: memory }),
     setCard: (card: string, on: boolean) => go("/api/settings", { method: "POST", body: { card, on } }),
+    setImageCards: (imageCards: { mode?: AiNodeCardMode; first?: string | null }) => go("/api/settings", { method: "POST", body: { imageCards } }),
+    stopActivity: (id: string) => go(`/api/activity/${encodeURIComponent(id)}`, { method: "DELETE" }),
     setRuntime: (runtime: AiNodeRuntime["kind"]) => go("/api/settings", { method: "POST", body: { runtime } }),
     setSearch: (search: { on?: boolean; safe?: SafeSearch }) => go("/api/search", { method: "POST", body: search }),
     updateSearch: () => go("/api/search/update", { method: "POST" }),

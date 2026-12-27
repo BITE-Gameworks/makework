@@ -1,5 +1,7 @@
 // Commits as things other channels link to: their links, and the newest ones for a channel connected to the repository.
 import { decodeEmoji } from "../../../markdown/emoji";
+import { desktop } from "../../../core/desktop";
+import { localFolder } from "./data";
 import type { LinkProvider, LinkResult, MentionRead, MentionSource } from "../../types";
 
 type Row = Record<string, unknown>;
@@ -61,8 +63,11 @@ export const commitMentions: MentionSource = {
       return [...new Set(names.flat())];
     },
   },
-  work: (channel) => `The work is done in the repository of the version control channel ${channel}: ask git_local_folder for its folder `
-    + "on this computer and change the files there, look at git_changes, and commit with git_commit.",
+  work: (channel, { workspaceId, channelId }) => {
+    const folder = desktop?.git && localFolder(workspaceId, channelId);
+    return `The work is done in the repository of the version control channel ${channel}: ${folder ? `its folder on this computer is ${folder}; ` : "ask git_local_folder for its folder on this computer and "}`
+      + "change the files there, look at git_changes, and commit with git_commit.";
+  },
 };
 
 export const commitLinks: LinkProvider = {

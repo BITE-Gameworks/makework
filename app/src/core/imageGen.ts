@@ -3,7 +3,9 @@
 import { localFetch } from "./localFetch";
 import { trimEnd } from "./text";
 
-export interface ImageServer { baseUrl: string; apiKey?: string }
+// `asker`: the member it is asked for, which the AI Node shows its owner.
+export interface ImageServer { baseUrl: string; apiKey?: string; asker?: string }
+export const forAsker = (path: string, asker?: string) => (asker ? `${path}?for=${encodeURIComponent(asker)}` : path);
 
 export interface ImageModelInfo {
   sources?: string[];
@@ -105,7 +107,7 @@ async function post(server: ImageServer, path: string, request: object, signal?:
   const done = new AbortController();
   if (onProgress) void followProgress(server, id, onProgress, done.signal).catch(() => {});
   try {
-    response = await localFetch(`${base(server)}${path}`, { method: "POST", body: JSON.stringify(body), headers: headers(server), signal });
+    response = await localFetch(`${base(server)}${forAsker(path, server.asker)}`, { method: "POST", body: JSON.stringify(body), headers: headers(server), signal });
   } catch (e) {
     if (signal?.aborted) throw e;
     throw new Error(`Could not reach the image server at ${base(server)}.`, { cause: e });

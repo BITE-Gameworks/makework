@@ -88,6 +88,7 @@ export default function TimelineTracks<T extends LaneTrack>(props: {
           </div>
           <div class="media-overlay" aria-hidden="true">
             <Show when={range()}>{(r) => <div class="media-range-shade" style={spanStyle(r())} />}</Show>
+            <Show when={t.linedUp() !== null}><div class="media-lined-up mw-fade-in" style={{ left: `${x(t.linedUp()!)}px` }} /></Show>
             <div class="media-cursor" classList={{ playing: props.playback.playing() }} style={{ left: `${x(t.cursor())}px` }} />
           </div>
         </div>

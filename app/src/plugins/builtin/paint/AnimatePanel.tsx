@@ -4,6 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { zipSync } from "fflate";
 import { Icon } from "../../../theme/icons";
 import { rangeFill } from "../../../ui/range";
+import { flourish } from "../../../ui/flourish";
 import { saveBlob } from "../../../ui/saveBlob";
 import Select from "../../../ui/Select";
 import { Checkbox } from "../../../ui/Checkbox";
@@ -158,6 +159,7 @@ export function AnimateSection(props: {
         stop.signal.throwIfAborted();
         saveBlob(blob, `${name}.${format === "awebp" ? "webp" : format === "gif" ? "gif" : "png"}`);
       }
+      flourish(props.ctx.playSound, null);
     } catch (e) {
       if (!stop.signal.aborted) props.fail(e);
     } finally {

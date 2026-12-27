@@ -11,6 +11,7 @@ export default function HistoryControls(props: { history: History; onError: (e: 
   const [open, setOpen] = createSignal(false);
   const last = () => h().entries()[h().position() - 1];
   const next = () => h().entries()[h().position()];
+  const pictured = () => h().entries().some((e) => e.picture);
   const run = (action: Promise<void>) => void action.catch(props.onError);
   return (
     <>
@@ -28,7 +29,17 @@ export default function HistoryControls(props: { history: History; onError: (e: 
           <Icon name="history" />
         </button>
         <Popover open={open()} onClose={() => setOpen(false)} label="History" placement="below" align="end">
-          <ol class="mw-history mw-scroll-fade">
+          <Show when={pictured()}>
+            <div class="mw-history-pictures mw-scroll-fade">
+              <For each={h().entries().map((entry, i) => ({ entry, i })).reverse()}>{({ entry, i }) =>
+                <PictureStep picture={entry.picture} icon={entry.icon} label={entry.label} title={new Date(entry.at).toLocaleTimeString()} current={h().position() === i + 1}
+                  undone={i >= h().position()} disabled={h().busy()} onPick={() => run(h().goTo(i + 1))} />
+              }</For>
+              <PictureStep picture={h().startPicture?.()} label="Start of session" title="Before the first step" current={h().position() === 0} undone={false} disabled={h().busy()}
+                onPick={() => run(h().goTo(0))} />
+            </div>
+          </Show>
+          <ol class="mw-history mw-scroll-fade" hidden={pictured()}>
             <li classList={{ current: h().position() === 0 }}>
               <button disabled={h().busy()} onClick={() => run(h().goTo(0))}><Icon name="history" /> Start of session</button>
             </li>
@@ -48,5 +59,15 @@ export default function HistoryControls(props: { history: History; onError: (e: 
         </Popover>
       </div>
     </>
+  );
+}
+
+// A step as the picture the work had after it.
+function PictureStep(props: { picture?: string; icon?: string; label: string; title: string; current: boolean; undone: boolean; disabled: boolean; onPick(): void }) {
+  return (
+    <button class="mw-history-picture" classList={{ current: props.current, undone: props.undone }} aria-current={props.current} disabled={props.disabled} title={`${props.label}, ${props.title}`} onClick={() => props.onPick()}>
+      <span class="mw-history-frame"><Show when={props.picture} fallback={<Icon name={props.icon ?? "history"} />}>{(url) => <img src={url()} alt="" />}</Show></span>
+      <span class="mw-history-label">{props.label}</span>
+    </button>
   );
 }

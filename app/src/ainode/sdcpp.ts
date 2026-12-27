@@ -192,8 +192,8 @@ export function videoJobRequest(request: VideoRequest, model: SdModel, loras: Sd
   };
 }
 
-// `share`: of the whole job (0 to 1), null while it waits its turn.
-export interface JobProgress { stage: string; share: number | null }
+// `share`: of the whole job (0 to 1), null while it waits its turn. `card`: what it runs on, once that is known.
+export interface JobProgress { stage: string; share: number | null; card?: string }
 interface StageProgress { stage?: string; pass?: number; completed?: number | null; total?: number | null }
 interface Job {
   status: "queued" | "generating" | "completed" | "failed" | "cancelled";

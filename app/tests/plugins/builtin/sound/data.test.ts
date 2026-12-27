@@ -136,6 +136,18 @@ describe("sound", () => {
     expect(sound.state.timelines[0]!.gain).toBe(1);
   });
 
+  it("takes a preview back at once, so the next one starts from the saved work", async () => {
+    const api = await soundApi();
+    const sound = createRoot(() => createSound({ api, channel: { id: 1 }, history: historyFor("sound-preview-back"), active: () => true, can: () => true } as unknown as ChannelContext));
+    const timeline = await sound.addTimeline("Timeline");
+    sound.previewTimeline(timeline, { effects: [newEffect("echo")] });
+    sound.previewTimeline(timeline, { effects: [newEffect("reverb")], gain: 0.5 });
+    void sound.endPreview();
+    expect(sound.state.timelines[0]).toMatchObject({ effects: [], gain: 1 });
+    await sound.setTimeline(timeline, { bpm: 90 });
+    expect(sound.state.timelines[0]).toMatchObject({ effects: [], gain: 1, bpm: 90 });
+  });
+
   it("undoes only what nobody changed since", async () => {
     const api = await soundApi();
     const history = historyFor("sound-shared-undo-test");

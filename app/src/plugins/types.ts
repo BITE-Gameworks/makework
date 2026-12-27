@@ -571,8 +571,9 @@ export interface MentionSource {
   // What its things can be narrowed to, the most used first: `noun` is what one is called, with its plural ("branch",
   // "branches").
   parts?: { noun: string; plural: string; list(from: { channelId: number; read: MentionRead }): Promise<string[]> };
-  // Tells an agent given work in a connected channel how to do it in this one; `channel` is the name skills take.
-  work?(channel: string): string;
+  // Tells an agent given work in a connected channel how to do it in this one; `channel` is the name skills take,
+  // `at` the channel itself.
+  work?(channel: string, at: { workspaceId: string; channelId: number }): string;
 }
 // Reads one of the source plugin's own tables, as the member or the bot looking.
 export type MentionRead = (table: string, where?: Record<string, string | number | boolean | null>) => Promise<Record<string, unknown>[]>;
@@ -623,6 +624,8 @@ export interface ExportProvider {
     element: HTMLElement,
   ): void | (() => void) | Promise<void | (() => void)>;
   file?(id: number | string, format: string, context: LinkContext): Promise<{ name: string; blob: Blob }>;
+  // The object an export is made from, as a link the channel's view opens; null (or without this) opens the channel.
+  link?(id: number | string): LinkTarget | null;
 }
 
 // What a channel holds, for the workspace's overview: every set at once, so a provider reads its rows once.
@@ -1008,6 +1011,8 @@ export interface BotContext {
     onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string[]>;
   readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string>;
   readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
+  readonly aiVideo: (request: import("../core/videoGen").VideoGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<Blob>;
+  readonly aiVideoModels: () => Promise<import("../core/videoGen").VideoModelInfo[]>;
   readonly aiAudio: (request: import("../core/audioGen").AudioGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) =>
     Promise<import("../core/audioGen").MadeAudio[]>;
   readonly aiAudioModels: () => Promise<import("../core/audioGen").AudioModelInfo[]>;
@@ -1084,7 +1089,8 @@ export interface BotContext {
 // are siblings; the seed (the bot's id) still varies ears, antenna, eyes and mouth.
 export type BotPalette = "blue" | "white" | "green" | "yellow" | "purple" | "orange" | "steel";
 export type BotFrame = "square" | "round";
-export interface BotLook { palettes: BotPalette[]; frame: BotFrame; eyes?: string }
+// `presets`: its bots can look like the coding agent they work for (ui/botPresets.ts).
+export interface BotLook { palettes: BotPalette[]; frame: BotFrame; eyes?: string; presets?: boolean }
 
 export interface BotType {
   label: string;
@@ -1099,10 +1105,11 @@ export interface BotType {
   stop?: (botUserId: number) => void;
   // How loud its voice and shared sound start for listeners in a call (1 is 100%), until they change it.
   defaultVolume?: number;
-  // "channel" is one channel; "channels" lists channels, empty meaning any.
+  // "channel" is one channel; "channels" lists channels, empty meaning any. "categories" under the key `categories`
+  // limits everything the bot sees and changes to channels in them, empty meaning any (core/bots.ts).
   // `suggest` offers values for a text field (a dropdown that also takes typing); `secret` hides what is typed.
   settings?: Record<string, {
-    label: string; type: "text" | "number" | "bool" | "channel" | "channels" | "credential"; default?: string | number | boolean;
+    label: string; type: "text" | "number" | "bool" | "channel" | "channels" | "categories" | "credential"; default?: string | number | boolean;
     // For channel settings: only channels of this type are offered ("voice").
     channelType?: string;
     // For number settings: the field's own short name ("Steps"), its bounds and decimals. Empty sets it back to the

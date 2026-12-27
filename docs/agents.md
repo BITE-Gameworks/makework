@@ -22,6 +22,10 @@ The bot's own data (bots plugin: memory, index) is exempt. The web and MCP serve
 bots' outside tools**, off for everyone until given. Jobs nobody asked for (the librarian, the automoderator) keep
 the bot's own permissions.
 
+A bot's host is picked on its card: a member, on any of their devices or only one of them (`_device` in its settings,
+`core/botHosts.ts`). Without a device the first one to start the bot keeps it. View windows run no bots; they only load
+who the bots are (`followBots`).
+
 Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`).
 
 Built-in bots are in `plugins/builtin/bots/` (automoderator, help, tasks, git, time); `examples/plugins/bots/` shows a
@@ -50,9 +54,9 @@ else the Smart role's, from the sources of the device that hosts the bot. They a
   belong to its plugin: `ClientPlugin.agentSkills` and `agentIndex` in `plugins/builtin/<type>/agentSkills.ts`. Agents
   never name a plugin's tables.
 - `channels_create` accepts `bookmarks`, `paint` (Image) and `video` alongside the other channel types. When the
-  workspace lacks the type's built-in plugin, the bot adds it before creating the channel. This also applies in
-  the bot scratchpad. Adding the plugin requires **Manage plugins**. Once it is registered, **Manage channels**
-  and the bot's channel permissions suffice.
+  workspace lacks the type's built-in plugin, a bot with **Manage plugins** adds it before creating the channel. For
+  one without, the app of a member with that permission adds it once the channel is there; **Manage channels** and the
+  bot's channel permissions suffice. This also applies in the bot scratchpad.
 - One message per task: the answer, the operations performed as `steps`, and an Undo button if something changed. A
   task that fails ends the same way, with the reason in place of the answer. A leader posts its helpers' reports even
   when the model can't check them.
@@ -99,6 +103,18 @@ Restart an agent session that was already running when the Coding agent bot was 
 After that, changes to channels or workspace plugins clear the cached API description and tell connected clients
 to refresh their tools. New sessions get updated instructions. In an open session, `workspace_info` lists current channels.
 
+- The tool list is a tree (`agents/toolTree.ts`, decision 0122): general, tasks and chat tools are always listed, the
+  others by kind with `tools_list`, run with `tool_look` (only looks) or `tool_use`. Instructions name the categories and
+  the kinds of channels in them; `workspace_info` with a category lists its channels. Each Coder has its own.
+- `tasks_read` and the other tools for one task find it by title on any board, and `tasks_read` names its board, the
+  connected channel and that repository's folder.
+- A Coding agent bot can be limited to categories (`categories` in its settings): its tools see and change only
+  channels in them, and its sub agents get the same limit. It is not a sandbox: rows that name no channel of their own
+  (a task's comments, read through `api_read`) aren't checked, and a program run in the workspace's folder can read
+  every file there.
+- Its face follows the program in its name or the one picked on its card (`ui/botPresets.ts`: Claude, Codex, Copilot,
+  OpenCode).
+
 - The agent works for the host's member: skills get them as `SkillEnv.askerId` (in chat, the member who asked), so
   `tasks_assigned` lists theirs too. It leaves out finished work and issues whose newest comment is the bot's while they
   wait for a test; `tasks_read` gives one task's description and comments, and `tasks_move` also sets an issue's status. `workspace_info` (connector only) names the bot, that member and every channel.
@@ -133,6 +149,9 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   (`.mcp.json` for Claude Code and Copilot CLI, `opencode.json`, `.codex/config.toml` unless the member has their own)
   send it as the `x-makework-terminal` header, so the session knows its terminal and a sub agent's terminal its Coder
   (decision 0093). Instructions name the session's Coder and list the channels, so agents need no call to start.
+- With several Coders served here, a terminal's bar has a list of them (`shell/CoderPicker.tsx`). Picking one switches
+  the agent running there from its next call on, tells it, and is kept for agents started there later and for resuming.
+  Popped-out terminals don't have it: move the terminal back first.
 - Session tools (`agents/sessionTools.ts`), offered when the session has a terminal: `terminal_show` lists a file in the
   terminal's Session files panel (a switch in its bar), opened in the app's viewer. `agent_start` needs `spawn` and
   returns immediately while the command awaits the member's usual terminal approval. Wait or ask the member about
@@ -145,6 +164,12 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
   (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.
+- Messages in chat (`agents/inbox.ts`, decision 0126): `@Coder text`, or a reply in a thread it spoke in last. Each is given once, with
+  the next tool's answer or from `mentions_check`; `mentions_answer` replies in the message's thread and needs no
+  permission. A message from the member the Coder works for is also typed into its agent's terminal, unless that is in its own window or
+  shows a question. When the agent ended, its session is continued first: in its terminal, or the console's saved ones.
+  What was written while the app was closed is found at the next start (not replies inside threads). `@Coder /status`
+  says whether its agent is working, done or waiting for an answer.
 - Shift+Enter in a terminal running an agent is sent as Alt+Enter, a new line in all four.
 - Terminals show pictures programs print (sixel and the iTerm protocol, `@xterm/addon-image`); file paths in the
   output open in the app's viewers, pictures show on hover, and pictures named in the output are found on disk and

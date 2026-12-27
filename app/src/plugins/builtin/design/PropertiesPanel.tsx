@@ -38,7 +38,7 @@ const alignButtons: [Align, string][] = [
   ["top", "Align top"], ["v-center", "Align vertical centers"], ["bottom", "Align bottom"],
 ];
 
-export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView }) {
+export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView; onExported(): void }) {
   const ed = props.editor;
   const nodes = () => ed.topSelected().map((id) => ed.node(id)!).filter(Boolean);
   const first = () => nodes()[0];
@@ -488,7 +488,10 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
             })() : undefined} />
           <ExportButton show={exportList().length > 0}
             label={nodes().length === 1 ? `Export ${first()!.name}` : `Export ${nodes().length} layers`}
-            onExport={() => ed.run(() => exportLayers(ed, nodes().map((n) => n.id)))} />
+            onExport={() => ed.run(async () => {
+              await exportLayers(ed, nodes().map((n) => n.id));
+              props.onExported();
+            })} />
         </Section>
       </Show>
       </Show>

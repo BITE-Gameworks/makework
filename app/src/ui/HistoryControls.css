@@ -53,3 +53,67 @@
   color: var(--mw-text-disabled);
   font-size: var(--mw-text-small);
 }
+
+.mw-history[hidden] {
+  display: none;
+}
+
+.mw-history-pictures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 340px;
+  max-width: 80vw;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.mw-history-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: var(--mw-radius);
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+  text-align: center;
+}
+
+.mw-history-picture > .mw-history-label {
+  flex: none;
+}
+
+.mw-history-frame {
+  display: grid;
+  place-items: center;
+  height: 64px;
+  border: var(--mw-border-width) solid var(--mw-darker);
+  border-radius: var(--mw-radius);
+  background: var(--mw-darker);
+  overflow: hidden;
+}
+
+.mw-history-frame > img {
+  max-width: 100%;
+  max-height: 64px;
+}
+
+.mw-history-picture.current {
+  color: var(--mw-accent);
+}
+
+.mw-history-picture.current > .mw-history-frame {
+  border-color: var(--mw-accent);
+}
+
+.mw-history-picture.undone {
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .mw-history-picture:hover:not(:disabled) {
+    background: var(--mw-light);
+    color: var(--mw-text);
+  }
+}

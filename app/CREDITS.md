@@ -40,6 +40,7 @@ All CC0 (public domain). Converted to mono MP3.
 | File | Source |
 |---|---|
 | task-done, upload-done, error, mute, unmute, deafen, undeafen, stream-stop | Kenney, Interface Sounds: confirmation_001, drop_002, error_004, switch_001, switch_002, switch_006, switch_007, minimize_006 (https://kenney.nl, https://opengameart.org/content/interface-sounds) |
+| snap, finish | Made for MakeWork |
 | join | Froey_, "Message Receive" (https://freesound.org/people/Froey_/sounds/760369/) |
 | leave | Froey_, "Message Sent" (https://freesound.org/people/Froey_/sounds/760370/) |
 | crow-caw (the @mention sound) | Supplied by the MakeWork project owner |

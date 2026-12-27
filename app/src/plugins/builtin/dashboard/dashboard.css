@@ -146,16 +146,16 @@
   font-weight: 500;
   color: var(--series);
 }
-.db-table table { min-width: max-content; border-collapse: collapse; font-size: var(--mw-text-small); width: 100%; }
+.db-table table { table-layout: fixed; border-collapse: collapse; font-size: var(--mw-text-small); }
 .db-table td, .db-table th {
   text-align: left;
   padding: var(--db-gap);
-  max-width: 26em;
   overflow-wrap: anywhere;
   vertical-align: top;
 }
 :root[data-outlines] .db-table td { border-bottom: var(--mw-border-width) solid var(--mw-border); }
-.db-table th { position: sticky; top: 0; background: var(--mw-darker); white-space: nowrap; }
+.db-table :is(td, th).number { text-align: right; font-variant-numeric: tabular-nums; }
+.db-table th { position: sticky; top: 0; background: var(--mw-darker); vertical-align: bottom; }
 .db-bar {
   display: grid;
   grid-template-columns: minmax(4em, 26%) minmax(2em, 1fr);
@@ -268,3 +268,10 @@
 .db-plot .db-strip { min-width: 0; }
 .db-plot .db-strip strong:empty { display: none; }
 .db-legend span { max-width: 100%; }
+.db-spider { flex: 1; min-height: 7em; display: flex; flex-direction: column; align-items: center; }
+.db-spider svg { flex: 1; min-height: 0; width: 100%; overflow: visible; }
+.db-spider text { font-size: 4.5px; fill: var(--mw-text-muted); } /* lint-allow: in the drawing's own units */
+.db-spider strong { font-size: var(--mw-text-small); min-height: 1.4em; }
+.db-spider-web { fill: none; stroke: var(--mw-text-muted); stroke-width: .3; opacity: .35; }
+.db-spider-shape { fill-opacity: .18; stroke-width: .9; stroke-linejoin: round; }
+.db-graph:has(.db-spider) { height: 100%; }

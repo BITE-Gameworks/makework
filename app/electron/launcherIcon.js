@@ -77,8 +77,16 @@ let lastCount = -1;
 export function setLauncherCount(count) {
   if (process.platform !== "linux" || count === lastCount) return;
   lastCount = count;
+  sendLauncher(`{'count': <int64 ${count}>, 'count-visible': <${count > 0}>}`);
+}
+
+// Whether the taskbar button asks for attention; Wayland has no other way to say so.
+export function setLauncherUrgent(urgent) {
+  if (process.platform === "linux") sendLauncher(`{'urgent': <${urgent}>}`);
+}
+
+function sendLauncher(properties) {
   const child = spawn("gdbus", ["emit", "--session", "--object-path", "/com/canonical/unity/launcherentry/makework",
-    "--signal", "com.canonical.Unity.LauncherEntry.Update", `application://${fileName}`,
-    `{'count': <int64 ${count}>, 'count-visible': <${count > 0}>}`], { stdio: "ignore" });
+    "--signal", "com.canonical.Unity.LauncherEntry.Update", `application://${fileName}`, properties], { stdio: "ignore" });
   child.on("error", () => {});
 }

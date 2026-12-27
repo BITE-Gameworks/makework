@@ -14,6 +14,9 @@ import { changesNothing, neutral, type AdjustKind, type Adjustment, type Adjustm
 import { ProgressBar } from "../../../ui/UploadList";
 import type { EffectInputs, ImageEffect, EffectValues } from "../../types";
 import SliderField from "./SliderField";
+import SurpriseMe from "../media/SurpriseMe";
+import { pictureMixes } from "../media/surprise";
+import { createTryOut } from "../../../ui/tryOut";
 
 export interface AdjustHooks {
   // Shows the layer in use as it would be; null shows it as it is.
@@ -154,6 +157,8 @@ export function EffectsSection(props: {
     }
     return result;
   };
+  // The stack as it was before a setting was dragged or tried.
+  let beforePreview: EffectSetting[] | null = null;
   const updateStack = (items: EffectSetting[]) => {
     setStack(items);
     if (items.length) writeJson(props.draftKey, items);
@@ -190,16 +195,24 @@ export function EffectsSection(props: {
   const effectKey = (e: ImageEffect) => JSON.stringify([e.category, e.label]);
   const visible = createMemo(() => (props.effects ?? []).filter((effect) =>
     (category() === "All" || (effect.category ?? "Other") === category()) && effect.label.toLowerCase().includes(search().trim().toLowerCase())));
-  const choose = (effect: ImageEffect) => {
-    writeJson("paint.recentEffects", setRecent([effectKey(effect), ...recent().filter((key) => key !== effectKey(effect))].slice(0, 4)));
+  // Effects shown on top of the stack while they are only tried.
+  const [tried, setTried] = createSignal<EffectSetting[]>([]);
+  const fresh = (effect: ImageEffect): EffectSetting => {
     const { type, parameters } = settingKind(effect);
-    updateStack([...stack(), { type, on: true, values: defaultValues(parameters) }]);
+    return { type, on: true, values: defaultValues(parameters) };
+  };
+  const tryEffect = (effect: ImageEffect | null | undefined) => setTried(effect ? [fresh(effect)] : []);
+  const hover = createTryOut<ImageEffect>(tryEffect);
+  const choose = (effect: ImageEffect) => {
+    hover.stop();
+    writeJson("paint.recentEffects", setRecent([effectKey(effect), ...recent().filter((key) => key !== effectKey(effect))].slice(0, 4)));
+    updateStack([...stack(), fresh(effect)]);
   };
   const [busy, setBusy] = createSignal(false);
   const reset = () => updateStack([]);
   createEffect(() => {
     const enabled = props.shown && !props.disabled && !busy() && !missing();
-    const effect = enabled ? stackedEffect(stack().flatMap((item) => {
+    const effect = enabled ? stackedEffect([...stack(), ...tried()].flatMap((item) => {
       const effect = resolve(item);
       return effect ? [stepOf(effect, item)] : [];
     }), inputs) : undefined;
@@ -228,15 +241,19 @@ export function EffectsSection(props: {
           <Show when={!search() && recent().length}><span class="paint-hint">Recently used</span></Show>
           <div class="paint-effect-picks">
             <For each={search() ? visible().slice(0, 6) : recent().flatMap((key) => visible().filter((e) => effectKey(e) === key))}>
-              {(effect) => <button class="mw-button mw-box paint-effect-pick" disabled={busy() || props.disabled} title={effect.category} onClick={() => choose(effect)}><canvas width="48" height="24" aria-hidden="true" ref={(canvas) => sample(canvas, effect)} />{effect.label}</button>}
+              {(effect) => <button class="mw-button mw-box paint-effect-pick" disabled={busy() || props.disabled} title={effect.category}
+                onPointerEnter={() => hover.over(effect)} onPointerLeave={() => hover.stop()} onClick={() => choose(effect)}><canvas width="48" height="24" aria-hidden="true" ref={(canvas) => sample(canvas, effect)} />{effect.label}</button>}
             </For>
             <Show when={!visible().length}><span class="paint-hint">No matching effects</span></Show>
           </div>
           <Select label="Effect" placeholder="Add effect" value={-1}
             disabled={busy() || props.disabled} options={visible().map(({ label }, value) => ({ label, value }))}
-            onChange={(value) => choose(visible()[value]!)} />
+            onChange={(value) => choose(visible()[value]!)} onTry={(value) => tryEffect(value === null ? null : visible()[value])} />
+          <SurpriseMe effects={stack()} mixes={pictureMixes} kindOf={(type) => effects().get(type)?.kind} disabled={busy() || props.disabled}
+            onTry={(mix) => setTried(mix?.effects ?? [])} onKeep={(mix) => updateStack([...stack(), ...mix.effects])} />
           <EffectStack effects={stack()} kindOf={(type) => effects().get(type)?.kind} disabled={busy() || props.disabled} inputs={inputOptions}
-            onChange={updateStack} onPreview={updateStack} onCancel={() => {}} />
+            onChange={(items) => { beforePreview = null; updateStack(items); }} onPreview={(items) => { beforePreview ??= stack(); setStack(items); }}
+            onCancel={() => { if (beforePreview) setStack(beforePreview); beforePreview = null; }} />
           <Show when={stack().length}><p class="paint-hint">Apply merges the effects that are on into the layer.</p></Show>
           <Show when={props.disabled}><p class="paint-hint">{props.reason}</p></Show>
           <Show when={missing()}><p class="paint-hint">Choose a valid input or remove unavailable effects to preview this stack.</p></Show>

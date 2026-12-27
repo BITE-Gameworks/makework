@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { createMemo, For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { hasTextSelection } from "../../../ui/textSelection";
 import Notice from "../../../ui/Notice";
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
@@ -16,6 +16,7 @@ import { historyKeymap, renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
+import { flourish } from "../../../ui/flourish";
 import UploadList from "../../../ui/UploadList";
 import type { ChannelContext, MenuEntry } from "../../types";
 import {
@@ -38,6 +39,7 @@ import { boneMenu, deleteBone, rigFrameOf } from "./rigActions";
 import { createRigView } from "./rigView";
 import Timeline from "./Timeline";
 import { rigExportMenu } from "./rigExport";
+import ToolPalette, { type ToolGroup } from "../../../ui/ToolPalette";
 import { designHints, designKeymap, designTools as tools, keyLabel } from "./keys";
 import ShortcutsButton from "../../ShortcutsButton";
 import { panelWidth, savePanelWidth, setPanelWidth } from "./panels";
@@ -546,48 +548,39 @@ export default function DesignView(props: { context: ChannelContext }) {
     });
   });
 
+  onCleanup(ctx.history.pictured?.(async () => {
+    if (!ed.live.value.length) return null;
+    const [{ designSvg }, { drawSvg }] = await Promise.all([import("./quickSvg"), import("../canvas/export")]);
+    return drawSvg(designSvg(ed.live.value, 320).svg, 1);
+  }) ?? (() => {}));
+
+  const locked = () => !ed.canEdit();
+  const toolList = createMemo((): ToolGroup[] => [
+    { label: "Draw", items: tools.map((t) => ({
+      id: t.id, label: t.label, icon: t.icon, key: keyLabel(`tool-${t.id}`), hint: t.hint, on: () => ed.tool() === t.id,
+      disabled: () => locked() && t.id !== "move" && t.id !== "hand", run: () => ed.setTool(t.id),
+    })) },
+    { label: "Add", items: [
+      { id: "images", label: "Images", icon: "image", hint: "Adds pictures from this computer", disabled: locked, run: () => picker.click() },
+      { id: "export", label: "Export", icon: "link", hint: "Adds an export from another channel, which follows its changes", disabled: locked, run: (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        pickExport({ x: r.left, top: r.top, bottom: r.bottom }, canvas.toWorld(canvas.center()));
+      } },
+      { id: "note", label: "Note", icon: "diagram-note", key: keyLabel("note"), disabled: locked, run: () => void addNote(ed, canvas.toWorld(canvas.center())) },
+      { id: "icons", label: "Icons", icon: "icons", hint: "Finds icons to drag in", on: () => ctx.isSidePanelOpen(iconsPanel), run: toggleIcons },
+      ...(ctx.pictures?.on("photos") ? [{ id: "photos", label: "Photos", icon: "photos", hint: "Finds free photos to drag in", on: () => ctx.isSidePanelOpen(photosPanel), run: togglePhotos }] : []),
+    ] },
+    { label: "Arrange", items: [
+      { id: "arrange", label: "Arrange", icon: "layout-grid", hint: "Lines up and spaces out 2 or more selected layers", disabled: () => locked() || ed.topSelected().length < 2,
+        run: (e) => ctx.openContextMenu(e, arrangeItems(ed.canEdit())) },
+    ] },
+  ]);
+
   return (
     <div class="view design" role="presentation" ref={root} onKeyDown={onKeyDown}>
       <header class="view-header">
         <PaneButton panes={panes} pane="layers" icon="design-group" label="Layers" />
-        <div class="view-tools mw-box" role="toolbar" aria-label="Tools">
-          <For each={tools}>
-            {(t) => (
-              <button class="icon-button" classList={{ on: ed.tool() === t.id }} title={`${t.label} (${keyLabel(`tool-${t.id}`)})`} aria-label={t.label}
-                aria-pressed={ed.tool() === t.id} disabled={!ed.canEdit() && t.id !== "move" && t.id !== "hand"}
-                onClick={() => ed.setTool(t.id)}>
-                <Icon name={t.icon} />
-              </button>
-            )}
-          </For>
-          <button class="icon-button" title="Add images" aria-label="Add images" disabled={!ed.canEdit()} onClick={() => picker.click()}>
-            <Icon name="image" />
-          </button>
-          <button class="icon-button" title="Add an export from another channel" aria-label="Add an export" disabled={!ed.canEdit()} onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            pickExport({ x: r.left, top: r.top, bottom: r.bottom }, canvas.toWorld(canvas.center()));
-          }}>
-            <Icon name="link" />
-          </button>
-          <button class="icon-button" title="Arrange (2 or more selected)" aria-label="Arrange" disabled={!ed.canEdit() || ed.topSelected().length < 2}
-            onClick={(e) => ctx.openContextMenu(e, arrangeItems(ed.canEdit()))}>
-            <Icon name="layout-grid" />
-          </button>
-          <button class="icon-button" title="Add note (N)" aria-label="Add note" disabled={!ed.canEdit()}
-            onClick={() => void addNote(ed, canvas.toWorld(canvas.center()))}>
-            <Icon name="diagram-note" />
-          </button>
-          <button class="icon-button" classList={{ on: ctx.isSidePanelOpen(iconsPanel) }} title="Icons" aria-label="Icons"
-            aria-expanded={ctx.isSidePanelOpen(iconsPanel)} onClick={toggleIcons}>
-            <Icon name="icons" />
-          </button>
-          <Show when={ctx.pictures?.on("photos")}>
-            <button class="icon-button" classList={{ on: ctx.isSidePanelOpen(photosPanel) }} title="Photos" aria-label="Photos"
-              aria-expanded={ctx.isSidePanelOpen(photosPanel)} onClick={togglePhotos}>
-              <Icon name="photos" />
-            </button>
-          </Show>
-        </div>
+        <ToolPalette view="design" at="bar" groups={toolList()} openMenu={ctx.openContextMenu} />
         <Show when={ed.palettes.value.palettes.length > 1}>
           <div class="view-tools mw-box">
             <Select class="design-palette-switch" label="Palette shown (for everyone)" value={ed.activePalette()}
@@ -629,6 +622,7 @@ export default function DesignView(props: { context: ChannelContext }) {
           <LayersPanel editor={ed} onContextMenu={(e) => { menuAt = null; ed.setBone(null); menu(e); }} />
           <ResizeHandle edge="right" label="Resize layers" setWidth={(w) => setPanelWidth("layers", w)} save={() => savePanelWidth("layers")} />
         </div>
+        <ToolPalette view="design" at="body" groups={toolList()} openMenu={ctx.openContextMenu} />
         <div class="design-center">
         <div class="design-stage">
           <Canvas editor={ed} context={ctx} spaceDown={spaceDown()} controls={(c) => (canvas = c)} rigView={rigView}
@@ -663,7 +657,7 @@ export default function DesignView(props: { context: ChannelContext }) {
               </For>
               <TabUnderline active={ed.panelTab()} />
             </nav>
-            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} />}>
+            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} onExported={() => flourish(ctx.playSound)} />}>
               <p class="design-hint"><strong>Prototype mode</strong> · Select a layer to connect it to a destination frame. Use Play to test interactions.</p>
               <PrototypePanel editor={ed} onPlay={(frame) => play(frame)} />
             </Show>

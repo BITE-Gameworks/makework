@@ -1432,3 +1432,62 @@ toolkit for it. If the image's layout changes, installs fall back to Vulkan unti
 
 Rejected: building it ourselves, which needs the CUDA toolkit in our releases; and running only this program in a
 container, since Podman 4.9 (Ubuntu 24.04) ignores the request for NVIDIA cards.
+
+## 0122 The connector's tools are a tree
+
+Every session paid for the schema of every tool: 128 tools and about 17,000 tokens in a workspace with all kinds of
+channels, most of them for design and pictures. The connector now lists the general, tasks and chat tools, and
+`tools_list` gives the others by kind of channel or MCP server. `tool_look` and `tool_use` run them. They are two
+tools so a client can still allow looking without asking and ask for changes. The instructions name categories, not
+every channel. A tool called directly by its name still works, for clients that remember it.
+
+Rejected: adding a kind's tools to the client's list after it was asked for (`tools/list_changed`), since not every
+client fetches its tools again in the middle of a session.
+
+## 0123 Several cards make pictures side by side
+
+`sd-server` runs its jobs one after another, so a second card sat idle while pictures waited. The AI Node now starts
+another `sd-server` on a card the model fits on whole, only while the first is busy. The owner can choose instead to
+share one job over the cards (the text encoder on the other one) or to use one at a time, and which card comes first,
+since the card with the most memory is often the one the desktop runs on.
+
+Rejected: a server on every card from the start, which keeps a model loaded twice for people who make one picture at a
+time; and giving each card a fixed role, which leaves a card idle whenever its role isn't asked for.
+
+## 0124 Managers' apps add the built-in plugin of a new channel
+
+The first channel of a built-in type needed Manage plugins, since it also adds the type's plugin to the workspace. Now
+anyone with Manage channels can make it, and the app of an online member with Manage plugins adds the plugin. With none
+online, the channel waits and says so.
+
+Rejected: letting everyone with Manage channels add built-in plugins. Members on older apps would refuse those changes
+and stop syncing, and the rule sees only a plugin's id, so it can't tell MakeWork's package from another with that id.
+
+## 0125 Batches go to the bigger card
+
+A picture alone takes little memory and a batch takes it per picture, so with several cards a batch gets the one with
+the most memory, also when the owner has another used first. Single pictures use that other one while they fit.
+Separate pictures asked for at once run on both.
+
+Rejected: splitting one batch over the cards, which needs a model on each and gives the pictures one by one anyway.
+
+## 0126 A Coder hears its messages in chat
+
+An agent in a terminal can't be spoken to from a phone. A message with @ to a Coder is kept for its agent, given once
+with the next tool's answer. From the member the Coder works for it is also typed into the agent's terminal, and an
+agent that ended is continued. Others' messages only wait: typing is what the member themselves would do, and nobody
+else gets to steer a program on their computer. They come marked as information, with every line quoted.
+
+An Enter could approve a command the agent asks about. So the text goes in as a paste, not while the screen shows a
+question or menu, and Enter is only pressed once the agent's input shows the text. The question then has to be
+answered at the terminal: approving from chat was rejected, since a chat message is easy to send by mistake and doesn't
+show what is approved.
+
+Rejected: the agent reading the channel, which gives it the same messages again and misses the ones it doesn't look for.
+
+## 0127 Trying things in the editors costs nothing
+
+Resting on an effect, preset, transition or filter shows it on the member's own work, and leaving takes it back. This is a
+preview in this app only: nothing is saved or sent before a click. The dice work the same way, with mixes made by hand
+rather than random values, since most random values look or sound broken. Pictures of earlier states are kept in memory
+with the undo history and go with it.

@@ -39,6 +39,9 @@ export function mimeOfName(name: string): string {
   return extensionMimes[ext] ?? "application/octet-stream";
 }
 
+// The extension for a media type, or "".
+export const extensionOfMime = (mime: string): string => mimeExtensions[mime.split(";")[0]] ?? "";
+
 // A name with an extension: kept when it has one, else the given one added ("photo", ".png" -> "photo.png").
 export function withExtension(name: string, extension: string): string {
   return !extension || /\.[A-Za-z0-9]{1,8}$/.test(name) ? name : `${name}${extension}`;

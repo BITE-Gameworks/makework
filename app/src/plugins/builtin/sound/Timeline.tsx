@@ -1,5 +1,5 @@
 // A timeline: tracks of regions over a ruler, like a multitrack editor, with the transport above and panels beside.
-import { Show, type JSX, createMemo, createSignal } from "solid-js";
+import { Show, type JSX, createMemo, createSignal, onCleanup } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { createPanes, PaneButton } from "../../../ui/narrowPanes";
@@ -14,10 +14,15 @@ import { regionEnd } from "../media/regions";
 import { sourceDrag } from "../media/sources";
 import { draggedSource } from "../media/SourceTree";
 import TimelineBar from "../media/TimelineBar";
+import type { ToolGroup } from "../../../ui/ToolPalette";
+import { newEffect } from "../media/audioEffects";
+import TimelineTools from "../media/TimelineTools";
 import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
 import { encodeWav } from "../media/wav";
+import { flourish } from "../../../ui/flourish";
+import { arrangementPicture } from "../media/arrangementPicture";
 import Waveform from "../media/Waveform";
 import { pickedSound } from "../media/pickedSound";
 import { takeCredit, takeFile, type AudioTake } from "../generate/audioTakes";
@@ -63,7 +68,7 @@ export default function TimelineEditor(props: TimelineProps) {
     edit: sound.editRegions,
     onSeek: (time) => playback.seek(time),
     onPickRegion: () => { if (tab() !== "clip" && tab() !== "track" && tab() !== "generate") setTab("clip"); },
-    onError: fail, onNotice: props.onNotice,
+    onError: fail, onNotice: props.onNotice, onSnap: () => { if (!playback.playing()) ctx.playSound("snap"); },
   });
 
   // A new mix only when something heard changed, so reloads that change nothing don't restart playback.
@@ -122,9 +127,23 @@ export default function TimelineEditor(props: TimelineProps) {
       sound.draftRegion(d, { timelineId: id, clipId, start, offset: 0, length, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, effects: [] }, sound.draftTrack(d, id, { name }, i))));
   }
 
+  onCleanup(ctx.history.pictured?.(() => arrangementPicture(tracks(), regions(), timeline.end())) ?? (() => {}));
+
   const run = (work: Promise<unknown>) => void work.catch(fail);
-  const downloadMix = async () =>
+  const switched = (type: string) => (r: Region) => ({ effects: r.effects.some((e) => e.type === type) ? r.effects.filter((e) => e.type !== type) : [...r.effects, newEffect(type)] });
+  const soundTool = (type: string, label: string, icon: string, hint: string) =>
+    ({ id: type, label, icon, hint: `${hint}. Again to stop that`, disabled: () => !canEdit() || !timeline.selected().length, run: () => run(timeline.adjust(label, "design-effects", switched(type))) });
+  const moreTools: ToolGroup[] = [{ label: "Play with it", items: [
+    soundTool("reverse", "Backwards", "back", "Plays the selected regions from end to start"),
+    soundTool("echo", "Echo", "refresh", "Repeats what is heard, softer each time"),
+    soundTool("reverb", "Big room", "layout-grid", "Sounds as if played in a hall"),
+    soundTool("telephone", "Telephone", "headset", "Thin and far away, like a call"),
+    soundTool("robot", "Robot", "bot", "Turns a voice into a machine's"),
+  ] }];
+  const downloadMix = async () => {
     saveBlob(encodeWav(await render(mix(), 0, Math.max(0.1, timeline.end()))), `${props.timeline.name.replace(/[\\/:*?"<>|]+/g, "-")}.wav`);
+    flourish(ctx.playSound);
+  };
   const activeTrack = () => tracks().find((t) => t.id === timeline.activeTrack()) ?? null;
 
   const region = (regionId: number, track: Track) =>
@@ -142,7 +161,7 @@ export default function TimelineEditor(props: TimelineProps) {
 
   return (
     <div ref={timeline.setEditor} class="media-editor" tabIndex={-1} onKeyDown={(e) => timelineKeyDown(e, soundKeymap, timeline, playback, ctx.history)}>
-      <TimelineBar ctx={ctx} timeline={timeline} playback={playback} bpm={props.timeline.bpm} gapLabel="Insert silence"
+      <TimelineBar ctx={ctx} timeline={timeline} playback={playback} bpm={props.timeline.bpm} gapLabel="Insert silence" more={moreTools}
         onTempo={(bpm) => run(sound.setTimeline(id, { bpm }, "Change tempo"))}
         tools={<button class="icon-button" title="Download the mix (WAV). More formats, stems and the timeline file are in Mix > Export." aria-label="Download mix"
           onClick={() => run(downloadMix())}><Icon name="download" /></button>}>
@@ -152,6 +171,7 @@ export default function TimelineEditor(props: TimelineProps) {
         </div>
       </TimelineBar>
       <div class="media-body">
+        <TimelineTools ctx={ctx} timeline={timeline} gapLabel="Insert silence" more={moreTools} at="body" />
         <div class="media-column">
           {props.tabs}
           <TimelineTracks timeline={timeline} playback={playback} tracks={tracks()} region={region}

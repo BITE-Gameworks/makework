@@ -33,13 +33,15 @@ export class AiAnswers {
     if (typeof checked === "string") return { ok: false, error: checked };
     const own = user === this.ledger.me;
     const limit = Number(this.ledger.select("workspace", "workspace_settings", { key: dailyTokensKey })[0]?.value) || 0;
-    if (!checked.id) return this.ai.run(this.workspaceId, user, limit, checked, { own });
+    const profile = this.ledger.select("members", "members_profiles", { user_id: user })[0];
+    const asker = String(profile?.nickname || profile?.display_name || profile?.username || "A member");
+    if (!checked.id) return this.ai.run(this.workspaceId, user, limit, checked, { own, asker });
     const key = `${peer}|${checked.id}`;
     const stop = new AbortController();
     this.running.get(key)?.abort();
     this.running.set(key, stop);
     try {
-      return await this.ai.run(this.workspaceId, user, limit, checked, { own, signal: stop.signal, onProgress: (progress) => void this.progressOf.set(key, progress) });
+      return await this.ai.run(this.workspaceId, user, limit, checked, { own, asker, signal: stop.signal, onProgress: (progress) => void this.progressOf.set(key, progress) });
     } finally {
       this.progressOf.delete(key);
       if (this.running.get(key) === stop) this.running.delete(key);

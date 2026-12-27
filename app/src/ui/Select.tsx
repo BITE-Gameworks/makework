@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
 import { Icon } from "../theme/icons";
 import Popover from "./Popover";
+import { createTryOut } from "./tryOut";
 import "./Select.css";
 
 let closeActiveSelect: (() => void) | undefined;
@@ -38,7 +39,15 @@ export default function Select<T extends string | number>(props: {
   disabled?: boolean;
   prefix?: JSX.Element;
   search?: boolean;
+  // Shows what an option would do while the pointer or keyboard rests on it; null takes that back, always before
+  // another one or `onChange`.
+  onTry?: (value: T | null) => void;
 }) {
+  const [resting, setResting] = createSignal(false);
+  const tryOut = createTryOut<T>((value) => {
+    setResting(value !== null);
+    props.onTry?.(value);
+  });
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal("");
   let searchInput: HTMLInputElement | undefined;
@@ -48,8 +57,8 @@ export default function Select<T extends string | number>(props: {
   };
   let button!: HTMLButtonElement;
   let list: HTMLDivElement | undefined;
-  // The option marked in the list: the mark stays where it was while the list fades out after a pick.
-  const marked = createMemo<T | null | undefined>((before) => (open() ? props.value : before));
+  // The option marked in the list: it stays where it was while the list fades out after a pick, and while others are tried.
+  const marked = createMemo<T | null | undefined>((before) => (open() && !resting() ? props.value : before));
   const chosen = () => props.options.find((o) => o.value === props.value);
   const items = () => (list ? optionsIn(list) : []);
 
@@ -66,6 +75,7 @@ export default function Select<T extends string | number>(props: {
     });
   };
   const close = (refocus = true) => {
+    tryOut.stop();
     setOpen(false);
     if (closeActiveSelect === closeActive) closeActiveSelect = undefined;
     if (refocus) button.focus();
@@ -109,7 +119,7 @@ export default function Select<T extends string | number>(props: {
             }} />
         </Show>
         <SelectList ref={(element) => (list = element)} options={shown()} value={marked()} label={props.label} filtered={!!query().trim()}
-          minWidth={Math.max(120, button?.offsetWidth ?? 0) - 14} onPick={pick} onLeave={() => close(false)} />
+          minWidth={Math.max(120, button?.offsetWidth ?? 0) - 14} onPick={pick} onLeave={() => close(false)} onRest={props.onTry && ((o) => (o && !o.disabled && o.value !== marked() ? tryOut.over(o.value) : tryOut.stop()))} />
       </Popover>
     </div>
   );
@@ -134,6 +144,8 @@ export function SelectList<T extends string | number>(props: {
   onPick: (option: SelectOption<T>) => void;
   // Tab leads out of it.
   onLeave: () => void;
+  // The option the pointer or keyboard is on, null once it leaves the list.
+  onRest?: (option: SelectOption<T> | null) => void;
   ref?: (list: HTMLDivElement) => void;
 }) {
   let list!: HTMLDivElement;
@@ -156,12 +168,12 @@ export function SelectList<T extends string | number>(props: {
 
   return (
     <div ref={(element) => { list = element; props.ref?.(element); }} class="mw-select-list mw-scroll-fade" role="listbox" tabIndex={-1} aria-label={props.label}
-      style={{ "min-width": `${props.minWidth ?? 120}px` }} onKeyDown={onKey}>
+      style={{ "min-width": `${props.minWidth ?? 120}px` }} onKeyDown={onKey} onPointerLeave={() => props.onRest?.(null)}>
       <For each={props.options}>
         {(o) => (
           <button type="button" class="mw-menu-item" role="option" aria-selected={o.value === props.value}
             classList={{ selected: o.value === props.value, "own-icon": !!o.icon, "mw-select-tree-row": !!o.guides, emphasis: !!o.emphasis }}
-            disabled={o.disabled} onClick={() => props.onPick(o)}>
+            disabled={o.disabled} onPointerEnter={() => props.onRest?.(o)} onFocus={() => props.onRest?.(o)} onClick={() => props.onPick(o)}>
             {/* A filtered list loses the tree's shape: its rows show their full label without guides. */}
             <Show when={!props.filtered && o.guides?.length}>
               <span class="mw-select-guides" aria-hidden="true">

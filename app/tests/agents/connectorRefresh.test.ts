@@ -23,7 +23,7 @@ it("refreshes a running Coder's tools and instructions after a channel is added 
   useAgentSource({ skills: () => bookmarksSkills, indexer: () => undefined, mentions: () => undefined });
   const context = {
     workspaceId: "w", bot: { id: 7, config: {}, nickname: "Coder" }, api: api.plugin("bots"),
-    member: () => ({ displayName: "Sam", username: "sam" }), channels: () => client.read("channels_channels"),
+    leave: () => {}, userId: 7, member: () => ({ displayName: "Sam", username: "sam" }), channels: () => client.read("channels_channels"),
     granted: (permission: string) => permission.endsWith(":bookmarks"),
   } as unknown as BotContext;
   vi.useFakeTimers();
@@ -37,12 +37,16 @@ it("refreshes a running Coder's tools and instructions after a channel is added 
     const { id } = await client.call<{ id: number }>("add-channel", { category_id, name: "links", type: "bookmarks" });
     expect(await api.describe()).not.toBe(before);
     await vi.runOnlyPendingTimersAsync();
-    expect(connector.refresh).toHaveBeenCalledWith("w", expect.stringContaining("links (bookmarks)"));
-    expect(await tools()).toContain("bookmarks_add");
+    expect(connector.refresh).toHaveBeenCalledWith("w", expect.stringMatching(/kinds of channels in them:\n- .+: bookmarks/), { 7: expect.stringContaining("tools_list") });
+    expect(await tools()).toEqual(expect.arrayContaining(["tools_list", "tool_look", "tool_use"]));
+    const call = async (name: string, args: object) => request("w", "call", { coderId: 7, params: { name, arguments: args } });
+    expect((await call("tools_list", { kind: "bookmarks" })).content[0].text).toContain("- bookmarks_add(");
+    expect((await call("tool_look", { tool: "bookmarks_add", arguments: {} })).content[0].text).toContain("run it with tool_use");
+    expect((await call("workspace_info", { category: "all" })).content[0].text).toContain("links (bookmarks)");
     await client.call("delete-channel", { channel_id: id });
     await vi.runOnlyPendingTimersAsync();
-    expect(connector.refresh).toHaveBeenLastCalledWith("w", expect.stringContaining("Channels: none"));
-    expect(await tools()).not.toContain("bookmarks_add");
+    expect(connector.refresh).toHaveBeenLastCalledWith("w", expect.stringContaining("Channels: none"), expect.anything());
+    expect(await tools()).not.toContain("tools_list");
     expect(connector.serve).toHaveBeenCalledOnce();
   } finally {
     stop();

@@ -23,6 +23,7 @@ import PromptForge from "./PromptForge";
 import { earlierVideoPrompts, savedVideoPrompts } from "./promptHistory";
 import { PromptLists } from "./PromptTools";
 import { makeCanvas } from "../canvas/makeCanvas";
+import { fitted, mostContinuedSeconds, referenceSide, within } from "./frames";
 import { dropTake, makeTake, making, takeOf, takes, type Take } from "./videoTakes";
 
 const shapes = [
@@ -58,25 +59,6 @@ const modes: { value: VideoMode; label: string; needs: VideoInput[] | "continues
 ];
 
 interface Frame { url: string; name: string; canvas: HTMLCanvasElement }
-const referenceSide = 1024;
-const mostContinuedSeconds = 60;
-
-// The middle of a picture at a size, filled whole.
-function fitted(source: HTMLCanvasElement, width: number, height: number, type = "image/png"): string {
-  const out = makeCanvas(width, height);
-  const c = out.getContext("2d")!;
-  c.fillStyle = "#ffffff";
-  c.fillRect(0, 0, width, height);
-  c.imageSmoothingQuality = "high";
-  const scale = Math.max(width / source.width, height / source.height);
-  const [w, h] = [source.width * scale, source.height * scale];
-  c.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
-  return out.toDataURL(type, 0.9);
-}
-function within(source: HTMLCanvasElement, side: number, type = "image/png"): string {
-  const scale = Math.min(1, side / Math.max(source.width, source.height));
-  return fitted(source, Math.max(1, Math.round(source.width * scale)), Math.max(1, Math.round(source.height * scale)), type);
-}
 
 // What the project the videos are for gives and takes.
 export interface VideoProject {

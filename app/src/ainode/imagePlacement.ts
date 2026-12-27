@@ -28,14 +28,32 @@ export function imageCards(listed: string, gpus: Gpu[]): ImageCard[] {
 // The memory a model split over cards can use.
 export const splitMemory = (free: number[]) => free.reduce((sum, f) => sum + Math.max(0, f - splitReserve), 0);
 
+// How the owner wants several cards used. "jobs": each makes its own picture or video. "parts": one job at a time, its
+// text encoder on another card than the model when it fits there whole. "one": one job at a time, on one card while it
+// fits. `first`: the id of the card to take while a model fits on it, instead of the one with the most free memory.
+export const cardModes = ["jobs", "parts", "one"] as const;
+export type CardMode = (typeof cardModes)[number];
+export interface CardChoice { mode?: CardMode; first?: string }
+
 // The `--backend` for a model, or null to leave it to stable-diffusion.cpp: one card, a model that fits whole on the
 // largest, or one too large for all of them together (which it runs in pieces from memory, on one card only). With
-// cards turned off, one card is named, else it could pick one of those. `need`: null for work that is no model's.
-export function placeImage(cards: ImageCard[], need: ImageNeed | null): string | null {
+// cards turned off or a choice made, one card is named, else it could pick another. `need`: null for work that is no model's.
+export function placeImage(cards: ImageCard[], need: ImageNeed | null, { mode = "one", first }: CardChoice = {}): string | null {
   const on = cards.filter((c) => !c.gpu.off).toSorted((a, b) => b.free - a.free);
-  const [main, second] = on;
-  if (!main) return cards.length ? "cpu" : null;
-  const one = on.length < cards.length ? main.name : null;
+  if (!on.length) return cards.length ? "cpu" : null;
+  const wanted = on.find((c) => c.gpu.id === first);
+  const whole = need ? need.text + need.picture + need.work : 0;
+  const apart = (main: ImageCard) => {
+    const other = on.find((c) => c !== main);
+    return mode === "parts" && need?.text && other && need.picture + need.work <= main.free && need.text + encoderWork <= other.free
+      ? `diffusion=${main.name},vae=${main.name},te=${other.name}` : null;
+  };
+  if (wanted && apart(wanted)) return apart(wanted);
+  if (wanted && whole <= wanted.free) return on.length > 1 || cards.length > 1 ? wanted.name : null;
+  const [main, second] = on as [ImageCard, ImageCard?];
+  const parts = apart(main);
+  if (parts) return parts;
+  const one = on.length < cards.length || (second && (mode !== "one" || wanted)) ? main.name : null;
   if (!need || !second || need.text + need.picture + need.work <= main.free) return one;
   if (need.picture + need.work <= main.free)
     return second.free - encoderWork >= need.text * leastEncoderShare ? `diffusion=${main.name},vae=${main.name},te=${second.name}` : one;
@@ -58,7 +76,8 @@ export function imageUse(cards: ImageCard[], placement: string | null, need: Ima
   const estimate: Record<string, number> = {};
   const note: Record<string, string> = {};
   if (placement === "cpu" || !on.length) return { estimate, note };
-  const named = (part: string) => new RegExp(`(?:^|,)${part}=([^,]+)`).exec(placement ?? "")?.[1]?.split("&");
+  const alone = placement && !placement.includes("=") ? [placement] : undefined;
+  const named = (part: string) => new RegExp(`(?:^|,)${part}=([^,]+)`).exec(placement ?? "")?.[1]?.split("&") ?? alone;
   const add = (names: string[], bytes: number) => {
     const holding = names.length ? on.filter((c) => names.includes(c.name)) : on.slice(0, 1);
     const all = holding.reduce((sum, c) => sum + c.free, 0) || 1;

@@ -1,6 +1,6 @@
 // Helper bots: bots a bot creates for work (config `_parent`), with the permissions it holds itself. An agent leader's
 // helpers and a coding agent's sub agents are both made and powered on here.
-import { botConfig, botParent } from "../core/botConfig";
+import { botCategories, botConfig, botParent } from "../core/botConfig";
 import { grantedPermissions } from "../core/botCommands";
 import { botTypeFor } from "../plugins/registry";
 import type { BotContext } from "../plugins/types";
@@ -40,6 +40,9 @@ export async function readyHelper(context: BotContext, row: Row, nickname: strin
   if (String(row.nickname) !== nickname) await context.renameBot(userId, nickname);
   const before = botConfig(row);
   const next: Record<string, unknown> = { ...before, ...config, _permissions: inheritedPermissions(context, String(row.type)) };
+  const limit = botCategories(context.bot.config);
+  if (limit.length) next.categories = limit;
+  else delete next.categories;
   delete next.server;
   delete next.apiKey;
   if (JSON.stringify(next) !== JSON.stringify(before) || (host !== undefined && Number(row.host) !== host))

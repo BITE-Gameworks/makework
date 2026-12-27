@@ -35,6 +35,8 @@ async function resolve(id: number | string, context: LinkContext) {
 }
 
 export const diagramExports: ExportProvider = {
+  link: (id) => (String(id).startsWith(objectPrefix) ? { kind: "shape", id: Number(String(id).slice(objectPrefix.length)) } : null),
+
   async list(context) {
     const pages = await listPages(context.api, context.channel.id);
     const items: ExportInfo[] = [];

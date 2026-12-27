@@ -22,7 +22,7 @@ import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
-import { setLauncherCount, setLauncherIcon } from "./launcherIcon.js";
+import { setLauncherCount, setLauncherIcon, setLauncherUrgent } from "./launcherIcon.js";
 import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
@@ -714,6 +714,17 @@ ipcMain.on("window:close", (event) => windowOf(event)?.close());
 ipcMain.on("window:focus", (event) => {
   const win = windowOf(event);
   if (win) showWindow(win);
+});
+ipcMain.on("window:attention", (event) => {
+  const win = windowOf(event);
+  if (!win || win.isFocused()) return;
+  win.flashFrame(true);
+  setLauncherUrgent(true);
+  if (process.platform === "darwin") app.dock?.bounce("critical");
+  win.once("focus", () => {
+    win.flashFrame(false);
+    setLauncherUrgent(false);
+  });
 });
 // The page's icon in the theme's colors, with its mention badge drawn on, plus the macOS dock's own badge. Linux
 // taskbars take the launcher's icon, which they read only when the window opens, so it gets the icon without the
@@ -2081,8 +2092,12 @@ ipcMain.handle("connector:serve", async (event, workspaceId, workspaceName, inst
   }
   await connector.serve(page, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName)), instructions, coders);
 });
-ipcMain.handle("connector:refresh", (event, workspaceId, instructions) =>
-  connector.refresh(event.sender, String(workspaceId), instructions));
+ipcMain.handle("connector:refresh", (event, workspaceId, instructions, byCoder) =>
+  connector.refresh(event.sender, String(workspaceId), instructions, byCoder));
+ipcMain.handle("connector:use-coder", (event, workspaceId, terminalId, coderId) => {
+  connector.useCoder(event.sender, String(workspaceId), Number(terminalId), Number(coderId));
+  codeTools.setTerminalCoder(event.sender, Number(terminalId), String(workspaceId), Number(coderId));
+});
 ipcMain.handle("connector:stop", async (event, workspaceId, workspaceName) =>
   connector.stop(event.sender, String(workspaceId), await mirrorBase(String(workspaceId), String(workspaceName))));
 ipcMain.on("connector:answer", (event, id, result, error) => {

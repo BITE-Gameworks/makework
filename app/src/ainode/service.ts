@@ -19,12 +19,13 @@ import { parseDevices, placeModel, splitModes, type Device, type Placement, type
 import { launchProcess, runToEnd, type Launched, type RuntimeKind } from "./runtime";
 import { samplingFor } from "./families";
 import { download, fileUrl, sha256Of, modelChoices, remoteGgufInfo, repoChoices, samplingDefaults, searchImageRepos, searchModels, imageRepo, isLoraRepo, searchLoraRepos, repoFiles, type HfChoice, type HfImageRepo, type HfModel } from "./huggingface";
-import { imageCards, imageUse, placeImage, widenedNeed, type ImageCard, type ImageNeed } from "./imagePlacement";
+import type { CardChoice, CardMode, ImageNeed } from "./imagePlacement";
 import { modelFolders, moveToModelFolders } from "./layout";
 import { hasLora, isFp8File, isImageArchitecture, isImageGguf, isLoraFile } from "./modelFiles";
 import { basesOfFamily, familyOfRepo, loraFamily, makesVideos, partsFor, repoImageChoices, repoLoraChoices, repoVideoChoices, speedUpOf, variantNamed, severalFiles, severalFilesByRecipe, severalFilesOf, type PartFile, type SeveralFiles } from "./imageFamilies";
 import { findFile, foundLlama, freePort, installLlama, LlamaRun, serverArgs, stableBuild, type RunSettings, type RunState } from "./llama";
 import { installSd, jobRequest, sdArgs, sdBackend, SdRun, upscaleScript, weightRam, videoJobRequest, type ImageRequest, type JobProgress, type SdLora, type SdState, type VideoRequest } from "./sdcpp";
+import { SdPool, type Place } from "./sdPool";
 import { upscalers } from "./upscalers";
 import { continueScript, minimaxOverlap } from "./continueScript";
 import { continueVideo, hasFfmpeg, toMp4 } from "./videoFiles";
@@ -40,6 +41,8 @@ export const awayMessage = "The drive with this AI Node's models isn't connected
 // Models hold their memory only while tasks come: one unused this long stops, and the next request starts it again.
 const defaultIdleMinutes = 15;
 const lowMemory = 3 * 1024 ** 3;
+// What the computer's memory keeps free beside another image server.
+const ramToSpare = 6 * 1024 ** 3;
 // A text model unused this long gives its memory to a model that needs it.
 const quietMs = 2 * 60_000;
 
@@ -98,6 +101,8 @@ export interface Status {
   sdInstall: Progress | null;
   sdState: SdState | "stopped";
   sdError: string | null;
+  // How several cards make pictures and videos, and the cards that can.
+  imageCards: CardChoice & { cards: { id: string; name: string }[] };
   // `fp8`: its weights are FP8, run as 16-bit ones ("wide") or, when too large for a card so, as they are ("slow" with LoRAs).
   images: (ImageModel & { video?: true; fp8?: "wide" | "slow" })[];
   hasCivitaiKey: boolean;
@@ -289,8 +294,15 @@ export class AiNodeService {
   readonly engines = new Engines();
   readonly sear: Sear;
   readonly pages: Pages;
-  private sd: SdRun | null = null;
-  private sdUsed = 0;
+  private readonly sd = new SdPool({
+    choice: () => this.imageCards(),
+    gpus: async () => {
+      this.hardware = await this.detect();
+      return this.sdGpus();
+    },
+    hasRam: (bytes) => freemem() - bytes > ramToSpare,
+    start: (name, place) => this.launchSd(name, place),
+  });
   private found: string | null = null;
   private readonly infos = new Map<string, Promise<GgufInfo | null>>();
   private readonly pipelines = new Map<string, string | null>();
@@ -435,7 +447,7 @@ export class AiNodeService {
       c.cardsOff = [...(c.cardsOff ?? []).filter((off) => off !== id), ...(on ? [] : [id])];
     });
     this.hardware = await this.detect();
-    this.sdStale = true;
+    this.sd.cardsChanged();
     // Picked for the memory there was.
     this.recommendations = null;
     this.hfImageRecommended = null;
@@ -453,10 +465,7 @@ export class AiNodeService {
       const onCards = placement ? Math.min(1, placement.layers / ((run.settings.info?.layers ?? 0) + 1)) : 0;
       servers.push({ label: id, pid: run.pid, estimate: Object.fromEntries(cards.map((card, i) => [card, need * onCards * ((placement?.split[i] ?? 0) / all)])) });
     }
-    if (this.sd) {
-      const { estimate, note } = this.sdNeed ? imageUse(this.sdCards, this.sdBackend, this.sdNeed) : { estimate: {}, note: {} };
-      servers.push({ label: this.sdModel ?? "Image models", pid: this.sd.pid, estimate, note });
-    }
+    servers.push(...this.sd.servers());
     const audio = this.audio.server();
     if (audio) servers.push(audio);
     return servers;
@@ -525,7 +534,7 @@ export class AiNodeService {
     }
     // Its weights can take most of the memory: they go sooner when other programs need it.
     const sdMinutes = freemem() < lowMemory ? Math.min(0.5, minutes) : minutes;
-    if (this.sd?.state === "ready" && !this.sd.waiting && Date.now() - this.sdUsed > sdMinutes * 60_000) void this.stopSd();
+    this.sd.stopUnused(sdMinutes * 60_000);
     if (this.audio.loaded && !this.audio.busy && Date.now() - this.audio.used > sdMinutes * 60_000) void this.audio.stop();
     if (this.segmenter.loaded && Date.now() - this.segmenter.used > minutes * 60_000) this.segmenter.unload();
   }
@@ -624,14 +633,14 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
-    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd?.stop(), this.audio.close(), this.sear.stop(), this.pages.stop()])
+    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd.stop(), this.audio.close(), this.sear.stop(), this.pages.stop()])
       .then(() => this.engines.close());
     await Promise.race([stopping, new Promise((done) => setTimeout(done, 10_000))]);
   }
 
   // Stops image models nobody waits for, and text models nothing was asked of lately, for a model that needs the card.
   private async makeRoom(): Promise<void> {
-    if (this.sd && !this.sdJobs) await this.stopSd();
+    await this.sd.stopIdle();
     await Promise.all([...this.runs].filter(([id, run]) => run.state === "ready" && this.use.unusedFor(id, quietMs)).map(([id]) => this.stop(id)));
   }
 
@@ -674,8 +683,9 @@ export class AiNodeService {
       hasHfToken: !!this.config.hfToken,
       sdcpp: docker ? image(this.config.sdImage) : this.config.sdcpp ? { build: this.config.sdcpp.build, backend: this.config.sdcpp.backend } : null,
       sdInstall: this.sdInstall && { text: this.sdInstall.text, done: this.sdInstall.done, total: this.sdInstall.total, error: this.sdInstall.error },
-      sdState: this.sd?.state ?? "stopped",
-      sdError: this.sd?.error ?? null,
+      sdState: this.sd.state,
+      sdError: this.sd.error,
+      imageCards: { ...this.imageCards(), cards: this.sdGpus().flatMap((g) => (g.id && !g.off ? [{ id: g.id, name: this.cardNames([g.id])! }] : [])) },
       images: this.config.images.map((m) => (m.kind === "checkpoint" && severalFilesByRecipe(m.recipe ?? "")?.video ? { ...m, video: true as const } : { ...m, ...this.fp8Runs(m.id) })),
       hasCivitaiKey: !!this.config.civitaiKey,
       graphicsBudget: this.config.graphicsBudget ?? null,
@@ -1241,42 +1251,38 @@ export class AiNodeService {
   }
 
   stopSd(): Promise<void> {
-    const run = this.sd;
-    this.sd = null;
-    return run?.stop() ?? Promise.resolve();
+    return this.sd.stop();
   }
 
-  // The running sd-server, started first when it isn't. What runs on which card is set when it starts, so it starts
-  // again for a model that needs that otherwise, unless other jobs are using it.
-  private sdStarting: Promise<SdRun> | null = null;
-  // The cards as they were before it took memory, and what it runs on them.
-  private sdCards: ImageCard[] = [];
-  private sdBackend: string | null = null;
-  private sdJobs = 0;
-  // Those sent to it and not finished, and whether it runs FP8 weights as 16-bit ones, which it then does to every
-  // model it loads: a GGUF would take several times its memory.
-  private sdSent = 0;
-  private sdWide = false;
-  // A card was turned on or off since it started.
-  private sdStale = false;
-  // The model it was last asked for, which it keeps loaded.
-  private sdModel: string | null = null;
-  private sdNeed: ImageNeed | null = null;
-  private async ensureSd(need?: ImageNeed): Promise<SdRun> {
-    const wide = !!widenedNeed(this.sdCards, need ?? null);
-    while (this.sd && this.sdWide && need && !wide) {
-      if (this.sdSent) await new Promise((done) => setTimeout(done, 200));
-      else await this.stopSd();
-    }
-    if (this.sd && this.sdJobs === 1 && !this.sdStarting && (this.sdStale || (need && (wide !== this.sdWide || placeImage(this.sdCards, widenedNeed(this.sdCards, need) ?? need) !== this.sdBackend)))) await this.stopSd();
-    if (!this.sd || this.sd.state === "failed") {
-      this.sdStarting ??= this.launchSd(need).finally(() => (this.sdStarting = null));
-      this.sd = await this.sdStarting;
-    }
-    const run = this.sd;
-    while (run.state === "loading") await new Promise((done) => setTimeout(done, 200));
-    if (run.state === "failed") throw new Error(run.error ?? "sd-server failed to start.");
-    return run;
+  private imageCards(): CardChoice {
+    return { mode: "jobs", ...this.config.imageCards };
+  }
+
+  // `first`: a card's id, or null for whichever has the most free memory.
+  async setImageCards({ mode, first }: { mode?: CardMode; first?: string | null }): Promise<void> {
+    if (first && !this.hardware.gpus.some((g) => g.id === first)) throw new Error("There is no such graphics card.");
+    await this.change((c) => {
+      c.imageCards = { ...c.imageCards, ...(mode && { mode }), ...(first !== undefined && { first: first ?? undefined }) };
+    });
+    this.sd.cardsChanged();
+  }
+
+  // The cards by the names people know them by, twins numbered.
+  cardNames(ids: string[]): string | undefined {
+    const names = ids.flatMap((id) => {
+      const gpu = this.hardware.gpus.find((g) => g.id === id);
+      if (!gpu) return [];
+      const twins = this.hardware.gpus.filter((g) => g.name === gpu.name);
+      return [twins.length > 1 ? `${gpu.name} (${twins.indexOf(gpu) + 1})` : gpu.name];
+    });
+    return names.join(" + ") || undefined;
+  }
+
+  // The cards a running text model is on.
+  textCards = (id: string) => this.cardNames(this.runCards.get(id) ?? []);
+
+  private sdGpus(): Gpu[] {
+    return this.config.runtime === "docker" ? cardsFor(this.hardware, this.imageBackend()) : reachedBy(this.hardware, this.imageBackend());
   }
 
   // The bytes a model's files take on the cards.
@@ -1291,36 +1297,24 @@ export class AiNodeService {
     return need;
   }
 
-  private async launchSd(need?: ImageNeed): Promise<SdRun> {
-    await this.sd?.stop();
+  private async launchSd(name: string, place: Place): Promise<SdRun> {
     const port = await freePort();
     this.hardware = await this.detect();
-    this.sdStale = false;
-    this.sdModel = null;
-    this.sdNeed = null;
-    const place = (listed: string, gpus: Gpu[]) => {
-      this.sdCards = imageCards(listed, gpus);
-      const wide = widenedNeed(this.sdCards, need ?? null);
-      this.sdWide = !!wide;
-      this.sdBackend = placeImage(this.sdCards, wide ?? need ?? null);
-      return this.sdBackend;
-    };
     if (this.config.runtime !== "docker") {
       const binary = this.config.sdcpp?.server;
       if (!binary) throw new Error("Install stable-diffusion.cpp first.");
-      const placement = place(await runToEnd(binary, ["--list-devices"]), reachedBy(this.hardware, this.imageBackend()));
-      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image, placement, weightRam(freemem()), this.sdWide), port, { cwd: dirname(binary) }), this.folders.image, () => {});
+      const { backend, wide } = place(await runToEnd(binary, ["--list-devices"]), this.sdGpus());
+      return new SdRun(launchProcess(binary, sdArgs("127.0.0.1", port, this.folders.image, backend, weightRam(freemem()), wide), port, { cwd: dirname(binary) }), this.folders.image, () => {});
     }
     const image = this.config.sdImage;
     if (!image) throw new Error("Get stable-diffusion.cpp's image first.");
-    const backend = image.backend as Backend;
-    const access = cardAccess(cardsFor(this.hardware, backend), backend);
-    const plan = (name: string, cmd: string[], published: number | null): ContainerPlan => ({
-      name: containerName(this.tag, name), image: image.image, entrypoint: ["/sd-server"], cmd, env: access.env, labels: { [ownLabel]: this.tag },
+    const access = cardAccess(this.sdGpus(), image.backend as Backend);
+    const plan = (container: string, cmd: string[], published: number | null): ContainerPlan => ({
+      name: containerName(this.tag, container), image: image.image, entrypoint: ["/sd-server"], cmd, env: access.env, labels: { [ownLabel]: this.tag },
       mounts: [[this.folders.image, modelsInside]], nvidia: access.nvidia, devices: access.devices, port: published, containerPort: portInside,
     });
-    const placement = place(await this.needDocker().runToEnd(plan("images-cards", ["--list-devices"], null)), cardsFor(this.hardware, backend));
-    const server = await this.needDocker().launch(plan("images", sdArgs("0.0.0.0", portInside, modelsInside, placement, weightRam(freemem()), this.sdWide), port));
+    const { backend, wide } = place(await this.needDocker().runToEnd(plan(`${name}-cards`, ["--list-devices"], null)), this.sdGpus());
+    const server = await this.needDocker().launch(plan(name, sdArgs("0.0.0.0", portInside, modelsInside, backend, weightRam(freemem()), wide), port));
     return new SdRun(server, modelsInside, () => {});
   }
 
@@ -1513,25 +1507,13 @@ export class AiNodeService {
     };
   }
 
-  // Runs a job of `checkpoint` on sd-server, started where the model fits best.
-  private async withSd<T>(checkpoint: ImageModel, work: (run: SdRun) => Promise<T>): Promise<T> {
-    this.sdJobs++;
-    try {
-      const need = await this.imageNeed(checkpoint);
-      const run = await this.ensureSd(need);
-      this.sdModel = checkpoint.id;
-      this.sdNeed = (this.sdWide ? widenedNeed(this.sdCards, need) : null) ?? need;
-      this.sdUsed = Date.now();
-      this.sdSent++;
-      try {
-        return await work(run);
-      } finally {
-        this.sdSent--;
-      }
-    } finally {
-      this.sdJobs--;
-      this.sdUsed = Date.now();
-    }
+  // Runs a job of `checkpoint` on an sd-server, started where the model fits best.
+  private async withSd<T>(checkpoint: ImageModel, signal: AbortSignal, onProgress: ((progress: JobProgress) => void) | undefined,
+    work: (run: SdRun, backend: string | null) => Promise<T>, pictures = 1): Promise<T> {
+    return this.sd.use({ need: await this.imageNeed(checkpoint), model: checkpoint.id, pictures, signal, onProgress }, (run, { backend, cards }) => {
+      onProgress?.({ stage: "loading", share: null, card: this.cardNames(cards) });
+      return work(run, backend);
+    });
   }
 
   // Makes images with a checkpoint and any LoRAs of its family; gives them as base64 PNGs.
@@ -1540,7 +1522,7 @@ export class AiNodeService {
     const { checkpoint, several, model, loras: picked, sampling } = this.picked(modelId, loras);
     if (several?.video) throw new Error(`There is no image model ${modelId} on this AI Node: it makes videos.`);
     const wanted = { ...request, steps: request.steps ?? sampling?.steps, cfgScale: request.cfgScale ?? sampling?.cfg };
-    return this.withSd(checkpoint, (run) => run.generate(jobRequest(wanted, model, picked), signal, onProgress));
+    return this.withSd(checkpoint, signal, onProgress, (run) => run.generate(jobRequest(wanted, model, picked), signal, onProgress), request.count);
   }
 
   // Makes a video, or carries one on: an MP4, or an AVI on a computer without ffmpeg, which the app converts.
@@ -1560,19 +1542,19 @@ export class AiNodeService {
     };
     const converts = await hasFfmpeg();
     if (!request.video) {
-      const made = Buffer.from(await this.withSd(checkpoint, (run) => run.video("vid_gen", videoJobRequest(wanted, model, picked), signal, onProgress)), "base64");
+      const made = Buffer.from(await this.withSd(checkpoint, signal, onProgress, (run) => run.video("vid_gen", videoJobRequest(wanted, model, picked), signal, onProgress)), "base64");
       return converts ? { type: "video/mp4", data: await toMp4(made, signal) } : { type: "video/x-msvideo", data: made };
     }
     if (!converts) throw new Error("Carrying on a video needs ffmpeg on the AI Node's computer. Install it and try again.");
     const data = await continueVideo(Buffer.from(request.video, "base64"), { width: wanted.width, height: wanted.height, fps: spec.fps, overlap: minimaxOverlap }, (tail) =>
-      this.withSd(checkpoint, async (run) => {
+      this.withSd(checkpoint, signal, onProgress, async (run, backend) => {
         const inside = (path: string | undefined) => {
           if (!path) throw new Error(`${checkpoint.name} is missing one of its files. Download it again.`);
           return run.inside(path);
         };
         const script = continueScript({
           model: inside(checkpoint.file), text: inside(checkpoint.parts?.llm), vae: inside(checkpoint.parts?.vae), audioVae: inside(checkpoint.parts?.audio_vae),
-          backend: this.sdBackend, loras: files.map((l) => ({ path: run.inside(l.file), weight: l.weight })),
+          backend, loras: files.map((l) => ({ path: run.inside(l.file), weight: l.weight })),
           width: wanted.width, height: wanted.height, fps: spec.fps, overlap: minimaxOverlap, frames: videoFrames(spec, seconds + minimaxOverlap / spec.fps),
           seed: request.seed ?? Math.floor(Math.random() * 2 ** 31), sigmas: spec.fixedSteps ? hyperflowSigmas : null, steps: wanted.steps ?? 20,
         });
@@ -1616,16 +1598,11 @@ export class AiNodeService {
   // Makes a picture (base64) four times as wide and high with an upscaler; gives it as a base64 PNG.
   async upscale(id: string, image: string, signal: AbortSignal, onProgress?: (progress: JobProgress) => void): Promise<string> {
     const file = await this.upscalerFile(id, signal);
-    this.sdJobs++;
-    try {
-      const run = await this.ensureSd();
-      this.sdUsed = Date.now();
+    return this.sd.use({ need: null, model: null, signal, onProgress }, async (run, { cards }) => {
+      onProgress?.({ stage: "loading", share: null, card: this.cardNames(cards) });
       const [out] = await run.script(upscaleScript(run.inside(relative(this.folders.image, file))), { input: image }, signal, onProgress);
       if (!out) throw new Error("The upscaler gave no picture.");
       return out;
-    } finally {
-      this.sdJobs--;
-      this.sdUsed = Date.now();
-    }
+    });
   }
 }

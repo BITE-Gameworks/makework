@@ -1009,6 +1009,14 @@
   margin-left: auto;
 }
 
+/* Room under the field for its list of members. */
+.bot-host {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  padding-top: calc(var(--mw-margin) / 4);
+}
+
 .bot-assignable {
   padding-top: calc(var(--mw-margin) / 4);
 }

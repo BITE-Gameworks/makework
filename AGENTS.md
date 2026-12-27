@@ -84,7 +84,11 @@ or writing a variant. Add new shared pieces to this list in the same commit.
   text, not auto-hiding banners. Toasts: `showToast` (via `core/clipboard`'s `copyText` for copying).
 - **Shortcuts:** a keymap from `core/keymap` (`createKeymap`, matched with `keymap.find`) and `plugins/ShortcutsButton`
   in the view's bar. Never a hand-written shortcut list in a panel.
-- **Undo:** `ctx.history` entries and `ui/HistoryControls`.
+- **An editor's tools:** `ui/ToolPalette`: groups of tools with a label, icon, key and hint, which members put in the bar, beside the
+  editor or popped out, with or without names. Never a hand-made tool row.
+- **Undo:** `ctx.history` entries and `ui/HistoryControls`. An editor gives each step a picture with `ctx.history.pictured`.
+- **Trying things out:** `ui/tryOut` (show a choice on the work while the pointer rests on it; `onTry` of `ui/Select`), `media/SurpriseMe`
+  with mixes in `media/surprise`, `ui/StarterTiles` for an empty channel, `canvas/snap` `createSnapSound`, and `ui/flourish` when an export is done.
 - **A chat beside a channel's own view** (voice): `ctx.conversation`, mounted in a right pane. Never import chat.
 - **Showing a linked thing inside text:** `LinkProvider.embed`, drawn by `ui/LinkEmbed` for `![label](link)`. Quoted
   messages: `messaging/MessageQuote`; Reply puts one at the message box's caret (`messaging/replying.ts`).
@@ -318,7 +322,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Photos from the web (Unsplash) in a view: `ui/PhotoSearch` with `ui/photoFit`; GIFs and other found pictures: `ui/PictureSearch`.
 - 6-digit codes (email, authenticator): `ui/CodeInput`, which submits its form once the code is whole.
 - New-password fields: `shell/PasswordRule` and "The passwords don't match." under the confirm field.
-- A plugin's icon: `plugins/PluginIcon`.
+- A plugin's icon: `plugins/PluginIcon`. A bot's face: `ui/Avatar`; coding agent programs' faces: `ui/botPresets`.
+  Who and which device runs a bot: `core/botHosting` (`moveBot`), `core/botHosts` (`mayRunHere`).
 - Short forms over the app: `ui/Dialog`. A layer that closes on Escape checks `!e.defaultPrevented && !dialogOpen()`.
 - Destructive confirms: `ui/ConfirmPrompt` (`ConfirmItem` in menus); inline rename in menus: `RenameItem`.
 - Trimming characters off text: `trimEnd`, `trimStart`, `trimChars` (`core/text.ts`), never a pattern like `/x+$/`.

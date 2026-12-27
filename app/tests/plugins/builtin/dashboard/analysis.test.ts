@@ -2,7 +2,7 @@ import { createRoot, createSignal } from "solid-js";
 import { expect, it, vi } from "vitest";
 import type { ChannelContext } from "../../../../src/plugins/types";
 import {
-  alignSeries, applyFilters, formatValue, newSource, newWidget, seriesOf, summarize, widgetConfig,
+  alignSeries, applyFilters, formatValue, newSource, columnLayout, newWidget, seriesOf, spiderOf, summarize, widgetConfig,
 } from "../../../../src/plugins/builtin/dashboard/model";
 import { createReading } from "../../../../src/plugins/builtin/dashboard/source";
 
@@ -35,6 +35,22 @@ it("normalizes stacked numeric columns and keeps zero totals finite", () => {
   const result = alignSeries(seriesOf([...samples, { date: "2026-12-03", frame: 0, physics: 0 }], w), w);
   expect(result[0].values[0]).toBeCloseTo(100 * 22 / 27);
   expect(result[2].values).toEqual([0, 0]);
+});
+
+it("draws spider graphs with an axis for each group, or for each field on its own scale", () => {
+  const spider = { ...frame, view: "Spider" as const, group: "gpu", series: ["physics"], measure: "Average" as const };
+  const of = (w: typeof spider) => { const series = seriesOf(samples, w); return spiderOf(series, alignSeries(series, w), w); };
+  expect(of(spider)).toEqual({ shapes: ["frame", "physics"], left: 0, axes: [
+    { label: "A", values: [14, 5.5], most: 16 }, { label: "B", values: [16, 5], most: 16 },
+  ] });
+  expect(of({ ...spider, fieldAxes: true })).toEqual({ shapes: ["A", "B"], left: 0, axes: [
+    { label: "Frame", values: [14, 16], most: 16 }, { label: "Physics", values: [5.5, 5], most: 5.5 },
+  ] });
+});
+
+it("sizes table columns by their values, not by long names or a single long value", () => {
+  const rows = Array.from({ length: 40 }, (_, i) => ({ damage_multiplier_against_shields: i, note: i ? "ok" : "x".repeat(200) }));
+  expect(columnLayout(rows, ["damage_multiplier_against_shields", "note"])).toEqual([{ width: 12, number: true }, { width: 5, number: false }]);
 });
 
 it("applies inclusive dates and multiple rules only where fields exist", () => {

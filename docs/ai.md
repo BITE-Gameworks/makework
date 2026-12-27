@@ -499,10 +499,32 @@ for one card is split over all of them, less 2 GiB of each. This is set when `sd
 starts again for a model that needs it otherwise, once no other image is being made. Their fit is reckoned against the
 largest card or the split, whichever is more (decision 0098).
 
+**Pictures and videos** on its page says how several cards are used (`imageCards` in `ai-node.json`, decision 0123):
+
+- **Each makes its own** (the default): a job asked for while the main `sd-server` is busy gets one of its own on another
+  card, when its model fits there whole and the computer has 6 GiB of memory to spare beside it (`ainode/sdPool.ts`).
+  With every such card busy, it goes to the first that is done. Otherwise it waits for the main one.
+- **Share the work on one:** the text encoder runs on another card whenever it fits there whole.
+- **One after another:** one card works while the model fits on it.
+
+A batch goes to the card with the most memory, also when another is used first (decision 0125). Separate pictures from the
+Image panel run two at a time, so both cards work on them.
+
+**Use first** names the card to take while a model fits on it, such as one no screen is connected to, instead of the one
+with the most free memory.
+
 **Use for AI** turns a card off or on for text and image models (`cardsOff` in `ai-node.json`, by PCI address), from the
 next time each starts; `sd-server` starts again for it at the next image. With every card off, models run on the
 processor. llama.cpp and stable-diffusion.cpp name the cards themselves, so `matchCards` (`ainode/hardware.ts`) tells
 which is which by name, chip, maker and memory. The builds to install are picked for every card, also those turned off.
+
+### What it is doing
+
+**Activity** at the top of the page lists what runs or waits (`ainode/activity.ts`, `activity` in `GET /api/status`): for
+whom, the model, the card, the time and, for pictures and videos, how far it is, each with **Stop**
+(`DELETE /api/activity/<id>`). **Done lately** has the last ten. It is kept in memory only and holds no prompts. Requests carry
+the member's name as `?for=` when a node or a sharing member passes them on, and only to AI Nodes; otherwise the paired
+device's name shows.
 
 ### What uses the cards
 
@@ -737,7 +759,15 @@ on. What it changes is the selected regions, else the selected range as heard, o
 the app closes (`generate/audioTakes.ts`), to hear, save, change again, or add: to the library, or on new tracks at the cursor or where the sound they
 were made from starts. Only a member's own AI Nodes and the workspace's servers make sounds, as with videos.
 
-Agents have `sound_list`, `sound_models`, `sound_generate` and `sound_edit` (`sound/agentSkills.ts`).
+Agents make pictures, sounds and videos with the settings members have: `paint_generate` (several at once, a masked area, size,
+sampler, clip skip and the rest), `sound_generate` and `sound_edit` (with steps and a negative prompt) and `video_generate`
+(`video/agentSkills.ts`, with `video_models` for what each model takes). Saved voices are the exception: they are
+listed for members only.
+
+Agents have `sound_list`, `sound_models`, `sound_generate` and `sound_edit` (`sound/agentSkills.ts`). They edit
+timelines with `sound_arrange` and `video_arrange`: a list of steps (`media/timelineSteps.ts`) saved as one commit, or
+not at all. `sound_add` and `video_add` bring files from other channels, `sound_effects` and `video_effects` list the
+effects, `video_list` the clips and timelines, and `video_look` shows frames of a timeline.
 
 ### Voices
 

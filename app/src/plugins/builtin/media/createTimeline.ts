@@ -1,6 +1,7 @@
 // A timeline's view state and editing, whatever its clips hold: zoom, snapping, the cursor and range, selection,
 // dragging, splitting and closing gaps. `TimelineTracks` draws it and `createPlayback` plays it.
 import { createEffect, createMemo, createSignal } from "solid-js";
+import { createSnapSound } from "../canvas/snap";
 import { closeGaps, cutTime, dragRegion, formatTime, openGap, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
 
 const minZoom = 4;
@@ -38,6 +39,8 @@ export interface TimelineOptions<R extends Region> {
   onPickRegion?(): void;
   onError(e: unknown): void;
   onNotice(text: string): void;
+  // Something dragged lines up with the cursor or another region.
+  onSnap?(): void;
 }
 
 export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
@@ -84,10 +87,18 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
   const noIds: number[] = [];
 
   // Snap targets: the grid, the cursor and other regions' edges, within 8 pixels.
+  const edgesBut = (ignore: number[]) => [cursor(), ...regions().filter((r) => !ignore.includes(r.id)).flatMap((r) => [r.start, regionEnd(r)])];
   function snap(t: number, ignore: number[] = []) {
     if (!grid()) return onFrame(t);
-    const edges = regions().filter((r) => !ignore.includes(r.id)).flatMap((r) => [r.start, regionEnd(r)]);
-    return onFrame(snapTime(t, step(), [cursor(), ...edges], 8 / zoom()));
+    return onFrame(snapTime(t, step(), edgesBut(ignore), 8 / zoom()));
+  }
+  // Where a dragged edge meets something, shown as a line across the tracks.
+  const [linedUp, setLinedUp] = createSignal<number | null>(null);
+  const snapSound = createSnapSound(() => options.onSnap?.());
+  function lineUp(t: number | null, ids: number[] = []) {
+    const met = t !== null && edgesBut(ids).some((edge) => Math.abs(edge - t) < 1e-3) ? t : null;
+    setLinedUp(met);
+    snapSound(met === null ? "" : met.toFixed(3));
   }
   function onFrame(t: number) {
     const frame = options.frame?.();
@@ -157,6 +168,11 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     setSelected([]);
     await edit("Delete and close the gap", "remove", closeGaps(regions().map((r) => ({ ...r })), ids));
   }
+  // Changes each selected region its own way, as one undo step.
+  async function adjust(label: string, icon: string, change: (r: R) => Partial<R>) {
+    const list = selectedRegions();
+    if (list.length) await edit(label, icon, { changes: list.map((r) => ({ id: r.id, values: change(r) })) });
+  }
   // Ends or starts regions at the cursor.
   async function trimToCursor(side: "trim-start" | "trim-end") {
     const at = cursor();
@@ -220,6 +236,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
       moved = true;
       const raw = (m.clientX - x0) / zoom();
       const target = mode === "fade-in" || mode === "fade-out" || m.shiftKey ? startEdge + raw : snap(startEdge + raw, ids);
+      if (mode !== "slip" && mode !== "gain") lineUp(m.shiftKey ? null : target, ids);
       let dt = target - startEdge;
       if (pair) {
         // As far as both can go, so they still meet.
@@ -239,6 +256,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
       window.removeEventListener("pointercancel", up);
       const d = drag();
       setDrag(null);
+      lineUp(null);
       if (d && moved) void drop(d, ripple).catch(onError);
     };
     window.addEventListener("pointermove", move);
@@ -301,9 +319,9 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     tracks: options.tracks, regions, canEdit, onError,
     zoom, trackHeight, setTrackHeight, waveZoom, setWaveZoom, beatsMode, setBeatsMode, grid, setGrid,
     cursor, setCursor, range, setRange, loop, setLoop, selected, setSelected, activeTrack, setActiveTrack,
-    end, length, x, ticks, snap, timeAt, focus, seek, zoomTo, fit,
+    end, length, x, ticks, snap, linedUp, timeAt, focus, seek, zoomTo, fit,
     selectedRegions, shownRegion: (id: number) => shownById().get(id), regionIdsOn: (trackId: number) => laneIds().get(trackId) ?? noIds,
-    split, duplicate, remove, removeAndClose, trimToCursor, stepBy, rippleDelete, insertGap, nudge, regionDown, timeDown,
+    split, duplicate, adjust, remove, removeAndClose, trimToCursor, stepBy, rippleDelete, insertGap, nudge, regionDown, timeDown,
     setEditor: (el: HTMLElement) => { editor = el; },
     setScroller: (el: HTMLElement) => { scroller = el; },
     setViewWidth,

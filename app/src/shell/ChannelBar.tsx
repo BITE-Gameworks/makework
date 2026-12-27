@@ -643,12 +643,10 @@ function AddChannelForm(props: { workspaceId: string; categoryId: number; onDone
       // plugin asks first; a built-in one is the app's own and is added as it is.
       if (found && sharesWithWorkspace(found) && declaredTypeOf(found.plugin.manifest) === chosen
         && !(await workspaceHas(props.workspaceId, chosen))) {
-        if (!can(props.workspaceId, "manage_plugins"))
-          throw new Error(found.origin === "built-in"
-            ? `A member with Manage plugins permission must make the first ${channelType(chosen).label} channel of this workspace.`
-            : "A member with Manage plugins permission must add this plugin to the workspace first.");
+        const manages = can(props.workspaceId, "manage_plugins");
+        if (!manages && found.origin !== "built-in") throw new Error("A member with Manage plugins permission must add this plugin to the workspace first.");
         if (found.origin === "built-in") {
-          await addPluginToWorkspace(props.workspaceId, found.plugin);
+          if (manages) await addPluginToWorkspace(props.workspaceId, found.plugin);
           await create(channelName, chosen);
           return;
         }

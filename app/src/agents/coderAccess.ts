@@ -3,13 +3,14 @@
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import { botConfig } from "../core/botConfig";
+import { moveBot } from "../core/botHosting";
+import { mayRunHere } from "../core/botHosts";
 import { grantedPermissions } from "../core/botCommands";
+import { needsAnswer } from "../core/attention";
 import { memberList, myId } from "../core/members";
-import { notify } from "../core/notifier";
 import { can, standingOf } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
 import { botTypeFor } from "../plugins/registry";
-import { playSound } from "../theme/sounds";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -28,9 +29,8 @@ export function requestPermission(workspaceId: string, request: PermissionReques
   const isNew = rest.length === permissionRequests(workspaceId).length;
   setRequests(workspaceId, [...rest, request]);
   if (!isNew) return;
-  playSound("notification");
-  notify({
-    kind: "workspace", tag: `permission:${workspaceId}:${request.botUserId}:${request.permission}`,
+  needsAnswer({
+    tag: `permission:${workspaceId}:${request.botUserId}:${request.permission}`,
     title: `${request.botName} asks for a permission`, body: `${request.permission}${request.reason ? `: ${request.reason}` : ""}`,
   });
 }
@@ -63,18 +63,19 @@ export type CoderSetup = { kind: "none" | "starting" } | { kind: "off" | "elsewh
 export async function coderSetup(workspaceId: string): Promise<CoderSetup> {
   const rows = await coderRows(workspaceId);
   const me = myId(workspaceId);
-  const mine = rows.find((row) => Number(row.host) === me) ?? rows[0];
+  const here = (row: Row) => Number(row.host) === me && mayRunHere(row);
+  const mine = rows.find(here) ?? rows[0];
   if (!mine) return { kind: "none" };
   if (mine.enabled === false || mine.status === "disabled") return { kind: "off", row: mine };
   // On and run here: it is served once it has started.
-  return Number(mine.host) === me ? { kind: "starting" } : { kind: "elsewhere", row: mine };
+  return here(mine) ? { kind: "starting" } : { kind: "elsewhere", row: mine };
 }
 
 // Turns the Coder on, run by this computer's member.
 export async function hostCoderHere(workspaceId: string, row: Row) {
   const me = myId(workspaceId);
   if (me === null) throw new Error("You aren't a member of this workspace.");
-  await bots(workspaceId).call("update", { id: Number(row.id), host: me });
+  await moveBot(workspaceId, row, me, null);
   await bots(workspaceId).call("set-status", { id: Number(row.id), status: "enabled" });
 }
 

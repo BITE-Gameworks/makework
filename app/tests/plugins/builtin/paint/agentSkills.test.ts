@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImageModelInfo } from "../../../../src/core/imageGen";
-import { imageSampling, layerCopy } from "../../../../src/plugins/builtin/paint/agentSkills";
+import { sampledWith } from "../../../../src/plugins/builtin/generate/sampling";
+import { layerCopy, retouchStrokes } from "../../../../src/plugins/builtin/paint/agentSkills";
 
 describe("paint_generate", () => {
   const model: ImageModelInfo = { id: "base", kind: "checkpoint", baseModel: "SDXL", family: "sdxl", trainedWords: [], steps: 25, cfg: 7 };
@@ -9,17 +10,24 @@ describe("paint_generate", () => {
 
   it("uses the first speed-up LoRA's defaults unless overridden", () => {
     const loras = '[{"model":"ink","weight":0.6},{"model":"fast"}]';
-    expect(imageSampling({ loras }, models, model)).toEqual({
+    expect(sampledWith({ loras }, models, model, "paint_models")).toEqual({
       loras: [{ model: "ink", weight: 0.6 }, { model: "fast", weight: 1 }], steps: 4, cfgScale: 1,
     });
-    expect(imageSampling({ loras, steps: 6, cfg: 2 }, models, model)).toMatchObject({ steps: 6, cfgScale: 2 });
-    expect(imageSampling({ loras: "" }, models, model)).toEqual({ loras: undefined, steps: undefined, cfgScale: undefined });
+    expect(sampledWith({ loras, steps: 6, cfg: 2 }, models, model, "paint_models")).toMatchObject({ steps: 6, cfgScale: 2 });
+    expect(sampledWith({ loras: "" }, models, model, "paint_models")).toEqual({ loras: undefined, steps: undefined, cfgScale: undefined });
   });
 
   it("rejects invalid lists, weights, missing LoRAs and incompatible families", () => {
     for (const loras of ["bad", "{}", "[null]", '[{"model":"ink","weight":3}]', '[{"model":"base"}]'])
-      expect(() => imageSampling({ loras }, models, model)).toThrow();
-    expect(() => imageSampling({ loras: '[{"model":"ink"}]' }, models, { ...model, family: "sd1" })).toThrow("family");
+      expect(() => sampledWith({ loras }, models, model, "paint_models")).toThrow();
+    expect(() => sampledWith({ loras: '[{"model":"ink"}]' }, models, { ...model, family: "sd1" }, "paint_models")).toThrow("family");
+  });
+});
+
+describe("paint_retouch", () => {
+  it("reads several strokes and refuses none", () => {
+    expect(retouchStrokes("10,10 90,40; 5,5")).toEqual([[{ x: 10, y: 10 }, { x: 90, y: 40 }], [{ x: 5, y: 5 }]]);
+    expect(() => retouchStrokes(" ; ")).toThrow("points");
   });
 });
 

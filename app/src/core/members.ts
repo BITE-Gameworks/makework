@@ -6,6 +6,7 @@ import { account } from "./account";
 import { cleanBotUsername } from "./botName";
 import { isAssignableBot, isRegisteredBot } from "./botStatus";
 import { isNode } from "./nodes";
+import { peerStatusOf } from "./presence";
 export { matchMembers } from "./memberMatch";
 
 export interface Member {
@@ -94,6 +95,12 @@ export function memberList(workspaceId: string): Member[] {
 
 export function memberListVisible(workspaceId: string): Member[] {
   return memberList(workspaceId).filter((m) => !isNode(workspaceId, m.id));
+}
+
+// The other members online and not hidden, each once however many devices they have open.
+export function onlineMembers(workspaceId: string): Member[] {
+  const mine = members[workspaceId]?.me;
+  return memberListVisible(workspaceId).filter((m) => m.id !== mine && peerStatusOf(workspaceId, m.id) !== null);
 }
 
 // Who can be mentioned: people, and bots that haven't been removed.

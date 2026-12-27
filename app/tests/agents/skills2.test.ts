@@ -161,13 +161,11 @@ describe("channel setup skills", () => {
     } as unknown as BotContext;
     const skill = allSkills().find((s) => s.name === "channels_create")!;
     const create = (type: string, name: string) => skill.run(context, { type, name, category: "" }, env);
-    await expect(create("bookmarks", "links")).rejects.toThrow("Manage plugins");
-    expect(call).not.toHaveBeenCalled();
-    can.mockReturnValue(true);
     await create("bookmarks", "links");
-    can.mockReturnValue(false);
+    expect(call.mock.calls.map(([action]) => action)).toEqual(["add-category", "add-channel"]);
+    can.mockReturnValue(true);
     await create("bookmarks", "references");
-    expect(call.mock.calls.map(([action]) => action)).toEqual(["add-plugin", "add-category", "add-channel", "add-channel"]);
+    expect(call.mock.calls.map(([action]) => action)).toEqual(["add-category", "add-channel", "add-plugin", "add-channel"]);
     expect(await channels.read("channels_plugins")).toMatchObject([{ plugin_id: bookmarksCore.manifest.id }]);
     for (const type of ["bookmarks", "paint", "video"]) expect(skill.description).toContain(type);
   });
@@ -217,6 +215,9 @@ describe("a board connected to a repository", () => {
     await assignTask(api.plugin("tasks"), Number(jump.id), 1, true);
     expect(await run("tasks_list", { channel: "board", finished: "no" })).toMatch(/version control channel game: ask git_local_folder/);
     expect(await run("tasks_assigned", { finished: "no" })).toMatch(/version control channel game.*tasks_comment, with the commit in mention/);
+    expect(await run("tasks_read", { channel: "", task: "jump" })).toMatch(/Board: board\nThe work is done in .*version control channel game/);
+    expect(await run("tasks_move", { channel: "", task: "jump", column: "Doing" })).toBe("Moved 'Fix the jump' to Doing.");
+    await expect(run("tasks_read", { channel: "", task: "nothing like it" })).rejects.toThrow(/any board you can see/);
   });
 
   it("mentions a commit in a comment, or names it when it isn't imported", async () => {

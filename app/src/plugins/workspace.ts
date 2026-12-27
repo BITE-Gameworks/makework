@@ -42,8 +42,8 @@ export async function addBuiltInFor(workspaceId: string, type: string, context?:
   if (!found || found.origin !== "built-in" || !sharesWithWorkspace(found) || declaredTypeOf(found.plugin.manifest) !== type) return;
   const channels = context?.write("channels");
   if (await workspaceHas(workspaceId, type, channels)) return;
-  if (context && !context.can(context.bot.id, "manage_plugins"))
-    throw new Error(`The bot needs Manage plugins to add the first ${type} channel. A member with that permission can add the plugin first.`);
+  // The app of a member with Manage plugins adds it once the channel is there (`addPluginsOfChannels`).
+  if (context && !context.can(context.bot.id, "manage_plugins")) return;
   await addPluginToWorkspace(workspaceId, found.plugin, channels);
 }
 
@@ -95,6 +95,7 @@ export function keepBuiltInsCurrent(): void {
       if (!followed.has(workspace.id)) {
         followed.add(workspace.id);
         followSignedBuiltIns(workspace.id);
+        followNewChannels(workspace.id);
       }
       if (checked.has(workspace.id) || !can(workspace.id, "manage_plugins")) continue;
       checked.add(workspace.id);
@@ -108,6 +109,41 @@ function followSignedBuiltIns(workspaceId: string): void {
   const check = () => void (running = running.then(() => takeSignedBuiltIns(workspaceId)));
   workspaceApi(workspaceId).onEvent((event) => event.plugin === "channels" && event.table === "channels_plugins" && check());
   check();
+}
+
+// Members who manage channels but not plugins can make the first channel of a built-in type: the app of any member with
+// Manage plugins then gives the workspace its plugin, at once or when it next opens the workspace.
+const mostWaitMs = 4000;
+function followNewChannels(workspaceId: string): void {
+  let running = Promise.resolve();
+  workspaceApi(workspaceId).onEvent((event) => {
+    if (event.plugin !== "channels" || event.table !== "channels_channels" || event.change !== "insert" || !can(workspaceId, "manage_plugins")) return;
+    running = running.then(async () => {
+      // Several managers can be online: each waits a different time, so one adds it and the others see that it did.
+      await new Promise((done) => setTimeout(done, Math.random() * mostWaitMs));
+      if (await caughtUp(workspaceId)) await addPluginsOfChannels(workspaceId);
+    }).catch((e) => console.warn(`Plugins of new channels not added to ${workspaceId}:`, e));
+  });
+}
+
+export async function addPluginsOfChannels(workspaceId: string): Promise<void> {
+  const channels = workspaceApi(workspaceId).plugin("channels");
+  const [rows, states, used] = await Promise.all([
+    channels.read("channels_plugins"), channels.read("channels_plugin_state"), channels.read("channels_channels"),
+  ]);
+  const types = new Set(used.map((channel) => channel.type));
+  for (const record of plugins()) {
+    const { id } = record.plugin.manifest;
+    if (record.origin !== "built-in" || !sharesWithWorkspace(record) || !types.has(declaredTypeOf(record.plugin.manifest))) continue;
+    if (rows.some((row) => row.plugin_id === id) || states.some((state) => state.plugin_id === id && state.status === "removed")) continue;
+    await addPluginToWorkspace(workspaceId, record.plugin).catch((e) => console.warn(`Built-in plugin ${id} not added to ${workspaceId}:`, e));
+  }
+}
+
+// Whether a channel can't be used until its built-in plugin is in the workspace.
+export function waitsForPlugin(type: string): boolean {
+  const found = pluginOfType(type);
+  return found?.origin === "built-in" && sharesWithWorkspace(found) && declaredTypeOf(found.plugin.manifest) === type && !packagedBuiltIn(type);
 }
 
 async function takeSignedBuiltIns(workspaceId: string): Promise<void> {
@@ -126,24 +162,19 @@ async function takeSignedBuiltIns(workspaceId: string): Promise<void> {
   }
 }
 
+async function caughtUp(workspaceId: string): Promise<boolean> {
+  const sync = await import("../core/serverless");
+  return !sync.isServerless(workspaceId) || sync.whenCaughtUp(workspaceId);
+}
+
 async function updateBuiltIns(workspaceId: string): Promise<void> {
   try {
     // A device that hasn't caught up would see old versions and update what another device already did.
-    const sync = await import("../core/serverless");
-    if (sync.isServerless(workspaceId) && !(await sync.whenCaughtUp(workspaceId))) return;
+    if (!(await caughtUp(workspaceId))) return;
     const channels = workspaceApi(workspaceId).plugin("channels");
-    const [rows, states, used] = await Promise.all([
-      channels.read("channels_plugins"), channels.read("channels_plugin_state"), channels.read("channels_channels"),
-    ]);
+    const [rows, states] = await Promise.all([channels.read("channels_plugins"), channels.read("channels_plugin_state")]);
     const removed = (id: unknown) => states.some((state) => state.plugin_id === id && state.status === "removed");
-    // Packaged built-ins register with a workspace's first channel of their type; channels made before that need it too.
-    for (const record of plugins()) {
-      const id = record.plugin.manifest.id;
-      if (record.origin !== "built-in" || !sharesWithWorkspace(record) || !packagedBuiltIn(id)) continue;
-      if (rows.some((row) => row.plugin_id === id) || removed(id) || !used.some((channel) => channel.type === id)) continue;
-      await addPluginToWorkspace(workspaceId, record.plugin)
-        .catch((e) => console.warn(`Built-in plugin ${id} not added to ${workspaceId}:`, e));
-    }
+    await addPluginsOfChannels(workspaceId);
     for (const row of rows) {
       if (newerOnDevice(row)?.origin !== "built-in") continue;
       if (removed(row.plugin_id)) continue;

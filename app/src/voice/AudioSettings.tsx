@@ -4,7 +4,7 @@ import { Checkbox } from "../ui/Checkbox";
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { notificationPermission, notificationsOn, enableNotifications } from "../core/notifier";
 import { Icon } from "../theme/icons";
-import { playSound, setSoundVolume, soundVolume } from "../theme/sounds";
+import { editorSounds, playSound, setEditorSounds, setSoundVolume, soundVolume } from "../theme/sounds";
 import { rangeFill } from "../ui/range";
 import {
   capturingPttKey, inputMode, noiseSuppression, pttKey, sensitivityDb, sensitivityRange, setCapturingPttKey,
@@ -116,6 +116,8 @@ export default function AudioSettings() {
       <h3>Sounds</h3>
       <VolumeSlider label="Sound volume" value={soundVolume()} max={1} onChange={setSoundVolume} onCommit={() => playSound("mention")} />
       <p class="hint">Plays for calls, mentions, finished tasks and uploads, and errors. Themes can change the sounds.</p>
+      <Checkbox label="Sounds while editing" checked={editorSounds()} onChange={setEditorSounds} />
+      <p class="hint">A soft tick when things line up, and a chime when an export is done.</p>
 
       <h3>Call volume</h3>
       <p class="hint">Everyone you hear in calls. Each member has their own volume too (right-click them).</p>

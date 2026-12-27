@@ -24,6 +24,7 @@ import {
 import SelectionHandles from "../canvas/SelectionHandles";
 import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { saveExports, svgFile, type ExportSetting } from "../canvas/export";
+import { flourish } from "../../../ui/flourish";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
 import {
   edgeGeometry, edgeGeometryOf, endLabelPoint, freeEnd, nearestPort, recolorIconSvg, renderDiagram, rowsByShape, shapeEnd, shapeSvgMarkup, type EdgeEnd,
@@ -1072,6 +1073,7 @@ export default function DiagramView(props: { context: ChannelContext }) {
     const { svg, width, height } = renderDiagram(current, allShapes(), edges(), target.shape ? [target.shape.id] : undefined, rowsLive.value);
     const files = await Promise.all(target.settings.map((setting) => svgFile(svg, width, height, target.name, setting)));
     await saveExports(files, target.name);
+    flourish(ctx.playSound);
   };
   const exportDrawio = () => {
     const current = page();

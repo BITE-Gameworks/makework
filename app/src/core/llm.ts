@@ -1,10 +1,12 @@
 // A client for a language model server: llama.cpp or any OpenAI-compatible one, reached over HTTP. Whoever uses it names
 // the server; requests to one server queue per device so a small GPU is never asked twice at once.
+import { forAsker } from "./imageGen";
 import { ShownError } from "../api/client";
 import { localFetch } from "./localFetch";
 import { trimEnd } from "./text";
 
-export interface LlmServer { baseUrl: string; apiKey?: string; model?: string }
+// `asker`: the member it is asked for, told to AI Nodes only.
+export interface LlmServer { baseUrl: string; apiKey?: string; model?: string; asker?: string }
 export type LlmPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 export interface LlmMessage { role: "system" | "user" | "assistant"; content: string | LlmPart[] }
 
@@ -166,7 +168,7 @@ const notUsable = "The model's answer wasn't usable. Try again, or pick another 
 
 async function answerTo(server: LlmServer, body: Record<string, unknown>, signal?: AbortSignal): Promise<Answer> {
   const started = Date.now();
-  const data = await request(server, "/v1/chat/completions", { method: "POST", body: JSON.stringify(body), signal });
+  const data = await request(server, forAsker("/v1/chat/completions", server.asker), { method: "POST", body: JSON.stringify(body), signal });
   const choice = data?.choices?.[0];
   const written = Number(data?.usage?.completion_tokens) || 0;
   const ended = written && written < Number(body.max_tokens) ? "context" : "limit";
@@ -285,7 +287,7 @@ export async function llmContextSize(server: LlmServer): Promise<number | null> 
 // Vectors for texts, in order (an embedding model, llama.cpp with --embedding).
 export async function llmEmbed(server: LlmServer, inputs: string[], signal?: AbortSignal): Promise<number[][]> {
   return slot(server, async () => {
-    const data = await request(server, "/v1/embeddings", {
+    const data = await request(server, forAsker("/v1/embeddings", server.asker), {
       method: "POST", signal, body: JSON.stringify({ input: inputs, ...(server.model?.trim() ? { model: server.model.trim() } : {}) }),
     });
     const rows: { embedding?: number[]; index?: number }[] = Array.isArray(data?.data) ? data.data : [];

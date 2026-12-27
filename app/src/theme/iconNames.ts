@@ -4,7 +4,7 @@ import { sendIcon } from "./sendIcon";
 // The app's own icons (Lucide and a few drawn here) by name, without the theme's icon packs (theme/icons.tsx), so
 // plugin packages can draw them.
 import {
-  AudioLines, Check, ChevronUp, ZoomIn, ZoomOut, Download, Expand, MonitorX, Paperclip, Reply, CornerLeftUp, Smile, VideoOff, CloudOff,
+  AudioLines, Check, ChevronUp, ZoomIn, ZoomOut, Download, Dices, Expand, MonitorX, Paperclip, Reply, CornerLeftUp, Smile, VideoOff, CloudOff,
   Bot, Box, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Copy, File, Folder, GitBranch,
   HeadphoneOff, Headphones, Image, Info, Mic, MicOff, Minus, Monitor, PenTool, PhoneOff, Plus, Search, Settings,
   Shuffle, SmilePlus, Square, SquareCheckBig, Star, Table, Video, Wrench, X,
@@ -165,6 +165,7 @@ export const lucide = {
   emoji: Smile,
   gif: gifBox,
   photos: Images,
+  dice: Dices,
   reply: Reply,
   // A reply's quote: the arrow points up at the message replied to.
   "replied-to": CornerLeftUp,

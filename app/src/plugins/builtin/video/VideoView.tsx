@@ -6,6 +6,7 @@ import { creditLine } from "../../../core/credits";
 import { CreditsDialog } from "../../../ui/Credits";
 import { Icon } from "../../../theme/icons";
 import HistoryControls from "../../../ui/HistoryControls";
+import StarterTiles from "../../../ui/StarterTiles";
 import { refreshRenders } from "../media/renders";
 import { timelineWork } from "./source";
 import { tables } from "./model";
@@ -115,6 +116,12 @@ export default function VideoView(props: { context: ChannelContext }) {
     const last = video.state.timelines.at(-1);
     const { width, height, fps } = last ?? { width: 1920, height: 1080, fps: 30 };
     openTimeline(await video.addTimeline({ name: `Timeline ${video.state.timelines.length + 1}`, width, height, fps, background: "#000000", bpm: 120, gain: 1, effects: [] }));
+  };
+
+  const startClip = async () => {
+    const { addTitledClip } = await import("./starter");
+    const id = await addTitledClip(video, importFiles);
+    if (id !== null) openTimeline(id);
   };
 
   // Several recordings of the same moment as one clip to cut between, lined up by their sound.
@@ -247,6 +254,10 @@ export default function VideoView(props: { context: ChannelContext }) {
             <Icon name="channel-video" size={40} />
             <p>{video.state.timelines.length ? "Open a timeline to edit it." : "Make a timeline, then drag clips onto its tracks."}</p>
             <button class="mw-button primary mw-box" disabled={!canEdit()} onClick={() => run(newTimeline())}><Icon name="add" />New timeline</button>
+            <StarterTiles disabled={!canEdit()} onError={fail} starters={[
+              { label: "A clip with a title", hint: "Six seconds of evening to make your own", icon: "channel-video", run: startClip },
+              { label: "Your own files", hint: "Videos, pictures and sound from this computer", icon: "upload", run: async () => picker.click() },
+            ]} />
           </div>
         }>{(timeline) =>
           <VideoEditor ctx={ctx} video={video} timeline={timeline} tabs={tabsRow()} importFiles={(files, made) => importFiles(files, made)} linkSource={linkSource}

@@ -1,5 +1,6 @@
 import { Match, Switch } from "solid-js";
-import { shownBotState as botState } from "./botLook";
+import { botTypeLook, shownBotState as botState } from "./botLook";
+import { presetFor } from "./botPresets";
 import BotIcon from "./BotIcon";
 import { identiconPath } from "./identicon";
 import "./Avatar.css";
@@ -30,7 +31,8 @@ export default function Avatar(props: { user: AvatarUser; size?: number }) {
       {/* Bots always get the robot face, whatever picture they carry: only bots look like this. */}
       <Match when={props.user.bot}>
         <span class="mw-avatar mw-avatar-bot" classList={{ off: botState(props.user.id as number | undefined) === "off" }} aria-hidden="true" style={style()}>
-          <BotIcon state={botState(props.user.id as number | undefined)} seed={avatar().startsWith("gen:") ? avatar().slice(4) : String(props.user.id ?? props.user.username ?? props.user.displayName)} type={props.user.botType} />
+          <BotIcon state={botState(props.user.id as number | undefined)} seed={avatar().startsWith("gen:") ? avatar().slice(4) : String(props.user.id ?? props.user.username ?? props.user.displayName)} type={props.user.botType}
+            preset={botTypeLook(props.user.botType ?? "")?.presets ? presetFor(avatar(), props.user.displayName) : undefined} />
         </span>
       </Match>
       <Match when={!props.user.bot}>

@@ -55,6 +55,8 @@ export function designExportList(nodes: DesignNode[]): ExportInfo[] {
 const safeName = (name: string) => name.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "_").trim() || "Export";
 
 export const designExports: ExportProvider = {
+  link: (id) => ({ kind: "node", id }),
+
   async list(context) {
     return designExportList(await listNodes(context.api, context.channel.id));
   },

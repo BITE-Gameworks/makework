@@ -192,7 +192,7 @@ export class AiNodeAudio {
       onProgress({ stage: "loading", share: null });
       const run = await this.ensure(entry);
       if (signal.aborted) throw new Error("Stopped.");
-      onProgress({ stage: "making", share: null });
+      onProgress({ stage: "making", share: null, card: run.card?.gpu.name });
       return run.make(request, signal, voice);
     }).finally(() => {
       this.waiting--;

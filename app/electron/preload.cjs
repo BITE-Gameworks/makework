@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
   close: () => ipcRenderer.send("window:close"),
   focus: () => ipcRenderer.send("window:focus"),
+  askAttention: () => ipcRenderer.send("window:attention"),
   setIcon: (pngDataUrl, count, extra) => ipcRenderer.send("window:set-icon", pngDataUrl, count, extra),
   isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
   // Tabs in their own window (src/core/popout.ts): the page asks, the main process decides where windows go.
@@ -449,7 +450,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
   },
   connector: {
     serve: (workspaceId, workspaceName, instructions, coders) => ipcRenderer.invoke("connector:serve", workspaceId, workspaceName, instructions, coders),
-    refresh: (workspaceId, instructions) => ipcRenderer.invoke("connector:refresh", workspaceId, instructions),
+    refresh: (workspaceId, instructions, byCoder) => ipcRenderer.invoke("connector:refresh", workspaceId, instructions, byCoder),
+    useCoder: (workspaceId, terminalId, coderId) => ipcRenderer.invoke("connector:use-coder", workspaceId, terminalId, coderId),
     stop: (workspaceId, workspaceName) => ipcRenderer.invoke("connector:stop", workspaceId, workspaceName),
     onRequest: (handler) => {
       const listener = (_event, id, workspaceId, kind, payload) => {
