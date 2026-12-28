@@ -95,6 +95,35 @@ describe("the language server client", () => {
     ]);
   });
 
+  it("takes edits a server asks for only while a command of a picked fix runs", async () => {
+    const session = await start();
+    const edit = { changes: { "file:///runs/w/1/main.py": [] } };
+    const answerTo = (id: number) => sent.find((message) => message.id === id && "result" in message)?.result;
+    say({ id: 50, method: "workspace/applyEdit", params: { edit } });
+    await settle();
+    expect(answerTo(50)).toMatchObject({ applied: false });
+    const edits = session.command({ title: "Fix", command: "server.fix", arguments: [1] });
+    await settle();
+    const asked = sent.find((message) => message.method === "workspace/executeCommand");
+    expect(asked.params).toEqual({ command: "server.fix", arguments: [1] });
+    say({ id: 51, method: "workspace/applyEdit", params: { edit } });
+    say({ id: asked.id, result: null });
+    expect(await edits).toEqual([edit]);
+    expect(answerTo(51)).toEqual({ applied: true });
+    say({ id: 52, method: "workspace/applyEdit", params: { edit } });
+    await settle();
+    expect(answerTo(52)).toMatchObject({ applied: false });
+  });
+
+  it("tells the server of a saved file and never lets it create or delete files", async () => {
+    const session = await start();
+    const { textDocument, workspace } = sent[0].params.capabilities;
+    expect(textDocument.synchronization.didSave).toBe(true);
+    expect(workspace.workspaceEdit.resourceOperations).toEqual([]);
+    session.saved("file:///runs/w/1/shape.h");
+    expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "file:///runs/w/1/shape.h" } } });
+  });
+
   it("says a server stopped only when nobody stopped it", async () => {
     const exits: string[] = [];
     const session = await start({ onExit: (message) => exits.push(message) });

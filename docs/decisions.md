@@ -1544,3 +1544,22 @@ call anyway.
 
 Rejected: putting workspace servers' addresses in OpenCode's settings (nodes and members have none, and keys would leave the
 app), and opening the address to the network (whoever reached it would act as this member).
+
+## 0132 Quick fixes come from a list of sources, and missing code is written by rules
+
+The code view showed errors but no help with them. Language servers were never asked for fixes, clangd and Pyright have
+none for a missing function or an interface nobody implemented, and Monaco's TypeScript adapter wrote a fix for another
+file into the open one. The light bulb, Ctrl+. and the Problems panel now ask a list of sources (`fixes.ts`): the file's
+language server, TypeScript itself in place of that adapter (which decision 0096 still kept), and rules for C, C++ and
+Python (`stubs/`), which write the declaration and an empty body from clangd's syntax tree or the text of the call. AI
+suggestions can become one more source. The rules read just enough of the text to place code in the file's own style;
+what a name means stays the server's answer. New C++ bodies return `{}` so the project still compiles.
+
+A fix is made when it is picked. It is refused when a file isn't the text it was made for, and servers change files only
+while a picked fix's command runs, only files of the channel, and never create or delete one. Files that aren't open
+change through their live text, so people typing in them lose nothing, and go back with the channel's undo; the open file
+has its own undo. The run folder gets the new text at once and the servers hear that it was saved: clangd reads a changed
+header only then.
+
+Rejected: letting Monaco apply the edits (it changes only files that are open, and code channels open one), clangd's own
+stubs for pure virtual methods (their `static_assert` stops the build), and parsing C++ in the page (clangd has done it).

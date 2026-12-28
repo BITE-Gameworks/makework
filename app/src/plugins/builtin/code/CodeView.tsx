@@ -12,6 +12,7 @@ import { devBuild } from "../../../core/devBuild";
 import { safeName } from "../../../core/fileNames";
 import { historyKeys } from "../../../core/history";
 import { copyLink } from "../../../core/links";
+import { showToast } from "../../../core/notices";
 import { fromBase64, openLiveText, toBase64 } from "../../../core/liveText";
 import { ConfirmItem, RenameItem } from "../../../shell/channelMenu";
 import { Icon } from "../../../theme/icons";
@@ -39,12 +40,15 @@ import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, rest
 import { createSuggestions } from "./ai";
 import AiStatus from "./AiStatus";
 import { aiOn } from "../../../core/ai";
-import { attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
+import { attachFixes, attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
 import { findNames, folderHits, nameIndex, searchStore, type Found, type Hit, type NameEntry, type NamesFound } from "./search";
 import { createCodeTree } from "./tree";
 import { createProgressive } from "../../../ui/progressive";
-import { fileUri, startLsp, type LspDiagnostic, type LspProgress, type LspSession } from "./lsp";
+import { fileUri, startLsp, uriKey, type LspDiagnostic, type LspProgress, type LspSession } from "./lsp";
+import { addedAt, exchangeText, fixedText, prepareFix, type FileFix } from "./fixFiles";
+import type { FixTarget } from "./fixMenu";
+import { positionAt, type FileEdits } from "./fixes";
 import { channelIdle, codingIdle, featuresOn, forgetChannel, idleTimeChanged, noteActivity, setFeaturesOn } from "./activity";
 import LanguageStatus, { type LanguageState, type LanguageStatusKind } from "./LanguageStatus";
 import OutsideFile, { type OutsideTarget } from "./OutsideFile";
@@ -73,8 +77,6 @@ type Drop = { id: number | null; inside: boolean };
 // A folder's own row, or (`loading`) the placeholder under an opened folder whose entries are on their way.
 type TreeRow = { id: number; depth: number; loading?: boolean };
 const textLimit = 1024 * 1024;
-// The same file seen from the editor and from a language server: their file:// addresses can differ in encoding and case.
-const uriKey = (uri: string) => decodeURIComponent(uri.replace(/^file:\/+/, "")).replaceAll("\\", "/").toLowerCase();
 const lspLanguage = (language: string) => (language === "shell" ? "shellscript" : language);
 // How a name is spelled in the run folder, and in a file:// address of it.
 const runName = (file: CodeFile) => safeName(file.name);
@@ -154,20 +156,32 @@ export default function CodeView(props: { context: ChannelContext }) {
     return found;
   };
   // The same, loading the folders on the way.
-  const entryAt = async (segments: string[]) => {
+  const entryAt = async (segments: string[], name: (file: CodeFile) => string = (file) => file.name) => {
     let parent: CodeFile | undefined;
     for (const segment of segments) {
       if (parent && parent.kind !== "folder") return undefined;
       await tree.ensure(parent?.id ?? null);
-      parent = tree.children(parent?.id ?? null).find((file) => file.name === segment);
+      parent = tree.children(parent?.id ?? null).find((file) => name(file) === segment);
       if (!parent) return undefined;
     }
     return parent;
   };
-  // A file by its run folder address, as `uriKey` gives it.
-  const fileAtKey = (key: string) => {
+  // A file by its run folder address, as `uriKey` gives it; `fileAtUri` loads the folders on the way.
+  const segmentsAtKey = (key: string) => {
     const prefix = `${uriKey(fileUri(projectRoot()))}/`;
-    const file = key.startsWith(prefix) ? entryIn(key.slice(prefix.length).split("/"), uriName) : undefined;
+    return key.startsWith(prefix) ? key.slice(prefix.length).split("/") : null;
+  };
+  const fileAtKey = (key: string) => {
+    const segments = segmentsAtKey(key);
+    const file = segments ? entryIn(segments, uriName) : undefined;
+    return file?.kind === "file" ? file : undefined;
+  };
+  const fileAtUri = async (uri: string) => {
+    const segments = segmentsAtKey(uriKey(uri));
+    if (!segments) return undefined;
+    // Names that differ only in case are different files, except where the server spells them its own way.
+    const spelled = decodeURIComponent(uri).split("/").slice(-segments.length);
+    const file = (await entryAt(spelled, runName)) ?? (await entryAt(segments, uriName));
     return file?.kind === "file" ? file : undefined;
   };
   const rows = createMemo(() => {
@@ -350,6 +364,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   let stopSelection: (() => void) | undefined;
   let reveal: { id: number; offset: number; length: number } | null = null;
   let revealLine: { id: number; line: number; column: number } | null = null;
+  // The file about to open that shows its menu of fixes at the caret.
+  let fixing: number | null = null;
   let lspClose: (() => void) | undefined;
   let seq = 0;
   // The file the last openText was for.
@@ -361,6 +377,8 @@ export default function CodeView(props: { context: ChannelContext }) {
     setDirty(file.id, false);
     try {
       await saveTextCopy(api, file.id, file.name, text, ctx.workspace.id);
+      // The run folder can hold a text that was never saved (undone since): no change of the tree corrects it.
+      if (inFolder?.id === file.id && inFolder.text !== text) syncSoon();
     } catch (e) {
       setDirty(file.id, true);
       fail(e);
@@ -371,6 +389,8 @@ export default function CodeView(props: { context: ChannelContext }) {
     stopSelection = undefined;
     lspClose?.();
     lspClose = undefined;
+    const shown = editor?.uri();
+    if (shown) attachFixes(shown, null);
     const last = current;
     current = undefined;
     editor?.closeModel();
@@ -473,7 +493,8 @@ export default function CodeView(props: { context: ChannelContext }) {
       if (mine !== seq) return void (await live.close());
       current = { file, live };
       editor?.openModel(file, live.ytext, !canEdit(), uriFor(file));
-      connectServer(file, live, mine);
+      if (canEdit()) attachFixes(editor!.uri()!, fixTarget);
+      const connected = connectServer(file, live, mine);
       live.doc.on("update", (_update: Uint8Array, origin: unknown) => {
         setTick((n) => n + 1);
         if (origin === "seed" || origin === "remote") return;
@@ -490,26 +511,32 @@ export default function CodeView(props: { context: ChannelContext }) {
       setPosition(editor?.position() ?? { line: 1, column: 1 });
       if (reveal?.id === file.id) { editor?.reveal(reveal.offset, reveal.length); reveal = null; }
       if (revealLine?.id === file.id) { editor?.revealLine(revealLine.line, revealLine.column); revealLine = null; }
+      if (fixing === file.id) void connected.then(() => mine === seq && editor?.quickFix());
+      fixing = null;
     } catch (e) { fail(e); } finally { if (mine === seq) setLoading(false); }
   };
 
   // The run folder: a copy of the channel's files on this computer (the open file with its newest text), written
   // once the whole tree has loaded in the background, again shortly after it changes, and right before a Run or a
   // search (`now`: those load the rest of the tree at once).
-  const syncFolder = async (now = false) => {
+  // `texts`: files just changed, whose new content the tree doesn't have yet.
+  const syncFolder = async (now = false, texts?: Map<number, string>) => {
     await tree.hydrate(now);
-    const entries = runFolderEntries(tree.all(), (file) => (current?.file.id === file.id ? current.live.ytext.toString() : undefined));
+    inFolder = current && { id: current.file.id, text: current.live.ytext.toString() };
+    const entries = runFolderEntries(tree.all(), (file) => (inFolder?.id === file.id ? inFolder.text : texts?.get(file.id)));
     const result = await desktop!.code!.sync(ctx.workspace.id, ctx.channel.id, entries);
     setFolder(result.folder);
     setSynced(true);
     return result;
   };
+  // The open file's text as the run folder last got it.
+  let inFolder: { id: number; text: string } | undefined;
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
-  createEffect(on([() => tree.complete, tree.changes], ([complete]) => {
-    if (!tools || !complete) return;
+  const syncSoon = () => {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => void syncFolder().catch(fail), untrack(synced) ? 1500 : 0);
-  }));
+  };
+  createEffect(on([() => tree.complete, tree.changes], ([complete]) => tools && complete && syncSoon()));
   // Language servers read the project from the run folder, so the open file connects to one once it is written.
   createEffect(on(synced, (ready) => {
     if (ready && current && !lspClose) connectServer(current.file, current.live, seq);
@@ -588,13 +615,13 @@ export default function CodeView(props: { context: ChannelContext }) {
   };
   const installServer = () => addServer((serverId) => desktop!.code!.installServer(serverId));
   const importServer = () => addServer((serverId) => desktop!.code!.importServer(serverId));
-  const connectServer = (file: CodeFile, live: OpenText, mine: number) => {
+  const connectServer = async (file: CodeFile, live: OpenText, mine: number) => {
     const uri = editor?.uri();
     if (!uri) return;
     const known = diagnostics.get(uriKey(uri));
     if (known) editor!.setDiagnostics(uri, known.list);
     const language = languageOf(file.name, file.language);
-    void sessionFor(language)?.then((session) => {
+    await sessionFor(language)?.then((session) => {
       if (!session || mine !== seq || current?.file.id !== file.id) return;
       session.open(uri, lspLanguage(language), live.ytext.toString());
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -611,7 +638,12 @@ export default function CodeView(props: { context: ChannelContext }) {
       // The server gets the newest text before every question, or it answers for what was there before the last key.
       attachServer(uri, {
         request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
-        semanticLegend: session.semanticLegend, triggers: session.triggers,
+        semanticLegend: session.semanticLegend, triggers: session.triggers, fixes: session.fixes,
+        command: (command) => { flush(); return session.command(command); },
+        async borrow(other, text, ask) {
+          session.open(other, lspLanguage(language), text);
+          try { return await ask(); } finally { session.close(other); }
+        },
       });
       live.ytext.observe(changed);
       lspClose = () => {
@@ -621,6 +653,54 @@ export default function CodeView(props: { context: ChannelContext }) {
         session.close(uri);
       };
     });
+  };
+  // The other files a quick fix, its undo or redo just changed, with their new text.
+  const written = new Map<number, string>();
+  // Servers check what they only read from disk again once the run folder has it (a header's change in the files that
+  // include it, cargo's errors).
+  const recheck = (uris: string[]) => {
+    if (!tools || !synced()) return written.clear();
+    const texts = new Map(written);
+    written.clear();
+    void syncFolder(false, texts).then(async () => {
+      for (const session of sessions.values()) for (const uri of uris) (await session)?.saved(uri);
+    }).catch(fail);
+  };
+  // Quick fixes that change other files. What they were made for is the run folder's copy, which servers and TypeScript
+  // read (on the web, the channel's own).
+  const fixTarget: FixTarget = {
+    async read(uri) {
+      const file = await fileAtUri(uri);
+      if (!file) return null;
+      const path = segmentsOf(file);
+      return (await (tools ? diskFiles(ctx.workspace.id, ctx.channel.id) : treeFiles(tree)).load({ list: [], deep: [], read: [path] })).files[path.join("/")] ?? null;
+    },
+    async prepare(title, edits) {
+      const fixes = await Promise.all(edits.map(async ({ uri, edits: changes, base }: FileEdits): Promise<FileFix> => {
+        const file = await fileAtUri(uri);
+        const text = base ?? (await fixTarget.read(uri));
+        if (!file || text === null) throw new Error(`${decodeURIComponent(uri.split("/").pop() ?? "")} isn't a file of this channel, so the fix can't change it.`);
+        return { file, edits: changes, base: text };
+      }));
+      const write = await prepareFix(api, ctx.workspace.id, fixes);
+      return async () => {
+        await write();
+        for (const fix of fixes) written.set(fix.file.id, fixedText(fix));
+        const exchange = async (back: boolean) => {
+          for (const fix of fixes) {
+            const [from, to] = back ? [fixedText(fix), fix.base] : [fix.base, fixedText(fix)];
+            written.set(fix.file.id, await exchangeText(api, ctx.workspace.id, fileOf(fix.file.id) ?? fix.file, from, to));
+          }
+          recheck(edits.map(({ uri }) => uri));
+        };
+        ctx.history.push({ label: title, icon: "quick-fix", undo: () => exchange(true), redo: () => exchange(false) });
+        const shown = fixes.find((fix) => addedAt(fix).body) ?? fixes[0];
+        const added = positionAt(fixedText(shown), addedAt(shown).at);
+        showToast(`Changed ${fixes.map(({ file }) => file.name).join(" and ")}.`, { ms: 8000, action: { label: "Open", run: () => openAt(shown.file, added.line + 1, added.character + 1) } });
+      };
+    },
+    done: (files) => recheck(files.map(({ uri }) => uri)),
+    failed: setError,
   };
   const stopServers = () => {
     for (const session of sessions.values()) void session.then((s) => s?.stop());
@@ -723,6 +803,12 @@ export default function CodeView(props: { context: ChannelContext }) {
     revealLine = { id: file.id, line, column };
     select(file.id);
   };
+  const fixAt = (file: CodeFile, line: number, column: number) => {
+    const shown = active() === file.id && current?.file.id === file.id;
+    fixing = shown ? null : file.id;
+    openAt(file, line, column);
+    if (shown) editor?.quickFix();
+  };
   const problemGroups = createMemo(() => {
     const groups: { file: CodeFile | undefined; path: string; problems: Problem[] }[] = [];
     const open = selected();
@@ -757,7 +843,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
-    <ProblemsPanel problems={problemGroups} onOpen={openAt} note={lspNote} install={lspInstall} onInstall={() => void installServer()} onImport={() => void importServer()} />
+    <ProblemsPanel problems={problemGroups} onOpen={openAt} onFix={canEdit() ? fixAt : undefined} note={lspNote} install={lspInstall} onInstall={() => void installServer()} onImport={() => void importServer()} />
   )));
   // Go to definition: a file of the channel opens in its tab; one outside it (an installed package in the run folder,
   // a TypeScript library) shows read only over the editor.

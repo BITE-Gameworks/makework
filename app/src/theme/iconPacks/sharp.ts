@@ -175,6 +175,7 @@ import i_paint_sharpen from "@material-symbols/svg-400/sharp/change_history.svg?
 import i_paint_dodge from "@material-symbols/svg-400/sharp/light_mode.svg?raw";
 import i_paint_burn from "@material-symbols/svg-400/sharp/dark_mode.svg?raw";
 import i_paint_wand from "@material-symbols/svg-400/sharp/wand_stars.svg?raw";
+import i_quick_fix from "@material-symbols/svg-400/sharp/lightbulb.svg?raw";
 import i_paint_clone from "@material-symbols/svg-400/sharp/approval.svg?raw";
 import i_paint_heal from "@material-symbols/svg-400/sharp/healing.svg?raw";
 import i_paint_warp from "@material-symbols/svg-400/sharp/cyclone.svg?raw";
@@ -417,6 +418,7 @@ export const icons: Record<string, string> = {
   "paint-dodge": i_paint_dodge,
   "paint-burn": i_paint_burn,
   "paint-wand": i_paint_wand,
+  "quick-fix": i_quick_fix,
   "paint-clone": i_paint_clone,
   "paint-heal": i_paint_heal,
   "paint-warp": i_paint_warp,

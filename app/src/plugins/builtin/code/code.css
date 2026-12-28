@@ -59,8 +59,10 @@
 .code-plain-bar { display: flex; flex: none; align-items: center; gap: var(--mw-margin); height: 36px; padding: 0 var(--mw-margin); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
 .code-plain-bar > .code-plain-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-monaco { position: absolute; inset: 0; }
+/* The menu of quick fixes sets its content's width, so its border and padding come on top. */
+.code-monaco .action-widget { --vscode-editorHoverWidget-border: var(--mw-light); --vscode-descriptionForeground: var(--mw-text-disabled); box-sizing: content-box; }
 /* Monaco's right-click menu sits in a shadow root in this element: only inherited variables and fonts reach it. */
-.code-monaco.monaco-component {
+.code-monaco.monaco-component, .code-monaco .action-widget {
   --vscode-menu-background: var(--mw-dark);
   --vscode-menu-foreground: var(--mw-text-muted);
   --vscode-menu-border: var(--mw-light);
@@ -89,6 +91,9 @@
 .code-language-message { white-space: normal; overflow-wrap: anywhere; }
 .code-language-state { margin: 0; color: var(--mw-text-muted); }
 .code-language-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); }
+.code-problem-row { position: relative; }
+.code-problem-row:has(.code-problem-fix) .code-problem { padding-right: 34px; }
+.code-problem-fix { position: absolute; top: 4px; right: 4px; }
 .code-problem { gap: 4px; }
 .code-problem:disabled { cursor: default; }
 .code-problem-line { display: flex; align-items: flex-start; gap: 6px; color: var(--mw-text); }

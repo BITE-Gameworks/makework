@@ -5,7 +5,7 @@
 import type * as TS from "typescript";
 import { initialize } from "monaco-editor/internal/common/initialize";
 import { Projects, canonical, libRoot, type Loaded, type LoadRequest } from "./projects";
-import type { Diagnostic, MessageChain, NavigationNode, PageMessage, Place, WorkerMessage } from "./protocol";
+import type { Diagnostic, Fix, FixedFile, MessageChain, NavigationNode, PageMessage, Place, WorkerMessage } from "./protocol";
 
 // TypeScript's own libraries, each loaded when a project first needs it.
 const libFiles = import.meta.glob<string>("/node_modules/typescript/lib/lib.*.d.ts", { query: "?raw", import: "default", exhaustive: true });
@@ -51,6 +51,9 @@ send({ type: "hello" });
 // TypeScript's own encoding of a semantic token, as VS Code's TypeScript extension reads it (legend.ts).
 const tokenTypeOffset = 8;
 const tokenModifierMask = (1 << tokenTypeOffset) - 1;
+
+// As VS Code's TypeScript extension asks for fixes by default.
+const fixPreferences: TS.UserPreferences = { quotePreference: "auto", importModuleSpecifierEnding: "auto", includePackageJsonAutoImports: "auto", providePrefixAndSuffixTextForRename: true };
 
 type Ask<T> = (service: TS.LanguageService, fileName: string, ts: typeof TS) => T;
 
@@ -123,9 +126,6 @@ class ProjectWorker {
   getRenameInfo(fileName: string, position: number, options: TS.UserPreferences) {
     return this.run(fileName, (service, file) => service.getRenameInfo(file, position, options), { canRename: false, localizedErrorMessage: "Language features are off." } as TS.RenameInfo);
   }
-  getCodeFixesAtPosition(fileName: string, start: number, end: number, errorCodes: number[], formatOptions: TS.FormatCodeSettings) {
-    return this.run(fileName, (service, file) => service.getCodeFixesAtPosition(file, start, end, errorCodes, formatOptions, {}), []);
-  }
   provideInlayHints(fileName: string, start: number, end: number) {
     return this.run(fileName, (service, file) => service.provideInlayHints(file, { start, length: end - start }, this.createData.inlayHintsOptions ?? {}), []);
   }
@@ -150,6 +150,34 @@ class ProjectWorker {
   references(fileName: string, position: number, includeDeclaration: boolean) {
     return this.run(fileName, (service, file) => this.places(service, (service.getReferencesAtPosition(file, position) ?? [])
       .filter((reference) => includeDeclaration || !(reference as TS.ReferenceEntry & { isDefinition?: boolean }).isDefinition)), [] as Place[]);
+  }
+  // Fixes for the errors at a place. Those that only make a new file, or install something, are left out.
+  codeFixes(fileName: string, start: number, end: number, errorCodes: number[], format: TS.FormatCodeSettings) {
+    return this.run(fileName, (service, file, ts) => {
+      const settings = { ...ts.getDefaultFormatCodeSettings(), ...format };
+      const known = new Set(ts.getSupportedCodeFixes().map(Number));
+      return service.getCodeFixesAtPosition(file, start, end, errorCodes.filter((code) => known.has(code)), settings, fixPreferences).flatMap((fix): Fix[] => {
+        const files = this.fixed(service, fix.changes);
+        return files ? [{ name: fix.fixName, title: fix.description, files, ...(fix.fixId && fix.fixAllDescription ? { all: { id: String(fix.fixId), title: fix.fixAllDescription } } : {}) }] : [];
+      });
+    }, [] as Fix[]);
+  }
+  allFixed(fileName: string, fixId: string, format: TS.FormatCodeSettings) {
+    return this.run(fileName, (service, file, ts) => this.fixed(service, service.getCombinedCodeFix({ type: "file", fileName: file }, fixId as unknown as {},
+      { ...ts.getDefaultFormatCodeSettings(), ...format }, fixPreferences).changes), null as FixedFile[] | null);
+  }
+  private fixed(service: TS.LanguageService, changes: readonly TS.FileTextChanges[]): FixedFile[] | null {
+    const program = service.getProgram();
+    const files: FixedFile[] = [];
+    for (const change of changes) {
+      const source = change.isNewFile ? undefined : program?.getSourceFile(change.fileName);
+      if (!source) return null;
+      files.push({
+        fileName: change.fileName, base: source.text,
+        edits: change.textChanges.map(({ span, newText }) => ({ start: source.getLineAndCharacterOfPosition(span.start), end: source.getLineAndCharacterOfPosition(span.start + span.length), newText })),
+      });
+    }
+    return files.length ? files : null;
   }
   navigationTree(fileName: string) {
     return this.run(fileName, (service, file) => {

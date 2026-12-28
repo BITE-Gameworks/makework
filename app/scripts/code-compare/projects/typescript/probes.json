@@ -26,6 +26,14 @@
       "probes": [
         { "kind": "completion", "find": "this.value +=", "at": 5, "expect": ["increment", "value"], "about": "members of this" }
       ]
+    },
+    {
+      "path": "src/gaps.ts",
+      "errors": [
+        { "find": "class Icon", "fix": true, "about": "interface not implemented" },
+        { "find": "counter.reset", "fix": true, "about": "missing method" },
+        { "find": "missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }

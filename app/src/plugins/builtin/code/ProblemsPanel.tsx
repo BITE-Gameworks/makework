@@ -1,5 +1,5 @@
 // Errors and warnings: the open file's (built-in checks and its language server) and every other file a language
-// server reported on. A click opens the file at that line.
+// server reported on. A click opens the file at that line, the light bulb its quick fixes there.
 import { For, Show } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import type { ManualDownload } from "../../../core/desktopTypes";
@@ -13,6 +13,8 @@ export interface ServerInstall { serverId: string; from: string | null; manual: 
 export default function ProblemsPanel(props: {
   problems: () => { file: CodeFile | undefined; path: string; problems: Problem[] }[];
   onOpen: (file: CodeFile, line: number, column: number) => void;
+  // Without it (a read-only channel), no light bulbs.
+  onFix?: (file: CodeFile, line: number, column: number) => void;
   note: () => string;
   install: () => ServerInstall | null;
   onInstall: () => void;
@@ -42,13 +44,20 @@ export default function ProblemsPanel(props: {
           <>
             <div class="code-find-file code-problem-file"><Icon name="code-file" size={14} /><span>{group.path}</span></div>
             <For each={group.problems}>{(problem) =>
-              <button class="mw-list-row code-find-hit code-problem" disabled={!group.file} onClick={() => group.file && props.onOpen(group.file, problem.line, problem.column)}>
-                <span class="code-problem-line">
-                  <Icon name={problem.severity === "error" ? "error" : problem.severity === "warning" ? "warning" : "info"} size={14} />
-                  <span class={`code-problem-text ${problem.severity}`}>{problem.message}</span>
-                </span>
-                <span class="code-problem-where">{problem.source ? `${problem.source} · ` : ""}Ln {problem.line}, Col {problem.column}</span>
-              </button>
+              <div class="code-problem-row">
+                <button class="mw-list-row code-find-hit code-problem" disabled={!group.file} onClick={() => group.file && props.onOpen(group.file, problem.line, problem.column)}>
+                  <span class="code-problem-line">
+                    <Icon name={problem.severity === "error" ? "error" : problem.severity === "warning" ? "warning" : "info"} size={14} />
+                    <span class={`code-problem-text ${problem.severity}`}>{problem.message}</span>
+                  </span>
+                  <span class="code-problem-where">{problem.source ? `${problem.source} · ` : ""}Ln {problem.line}, Col {problem.column}</span>
+                </button>
+                <Show when={props.onFix && group.file}>
+                  <button class="icon-button code-problem-fix" title="Quick fix" aria-label="Quick fix" onClick={() => props.onFix!(group.file!, problem.line, problem.column)}>
+                    <Icon name="quick-fix" size={16} />
+                  </button>
+                </Show>
+              </div>
             }</For>
           </>
         }</For>

@@ -16,6 +16,14 @@
         { "kind": "hover", "find": "shout(text)", "about": "dependency function" },
         { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
       ]
+    },
+    {
+      "path": "src/gaps.rs",
+      "errors": [
+        { "find": "impl Drawable for Icon", "fix": true, "about": "interface not implemented" },
+        { "find": "counter.reset", "fix": true, "about": "missing method" },
+        { "find": "missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }

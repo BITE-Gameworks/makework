@@ -2,8 +2,12 @@
 import * as Y from "yjs";
 import { colorVariable } from "../../../theme/apply";
 import { defaultSyntaxColors, syntaxKeys } from "../../../theme/schema";
-import type { LspDiagnostic, LspRange, SemanticLegend } from "./lsp";
+import { registerFixes, type FixTarget } from "./fixMenu";
+import { serverFixes } from "./fixes";
+import type { LspCommand, LspDiagnostic, LspRange, LspWorkspaceEdit, SemanticLegend } from "./lsp";
 import { languageWords } from "./snippets";
+import { cppFixes } from "./stubs/cpp";
+import { pythonFixes } from "./stubs/python";
 import { bracketColors, roleRules, semanticKinds, semanticTokensFor, type SyntaxColors } from "./syntax";
 import type { SyntaxHighlighter } from "./syntaxHighlighter";
 
@@ -32,6 +36,9 @@ async function load(): Promise<Loaded> {
     };
     registerProviders(monaco);
     typescript.setUpTypeScript(monaco);
+    registerFixes(monaco, [...lspLanguages, "typescript", "javascript"], [serverFixes, typescript.typeScriptFixes, cppFixes, pythonFixes], {
+      server: (uri) => servers.get(uri), target: (uri) => fixTargets.get(uri), reported: (uri) => reported.get(uri) ?? [], undoStep: (editor) => undoSteps.get(editor)?.(),
+    });
     if (!checks) applyChecks(monaco);
     return { monaco, MonacoBinding: binding.MonacoBinding as Loaded["MonacoBinding"] };
   });
@@ -70,6 +77,11 @@ export interface LanguageServer {
   triggers: string[];
   // How to read its semantic tokens; null when it sends none.
   semanticLegend: SemanticLegend | null;
+  // It offers fixes; and the edits one of its commands asks for.
+  fixes: boolean;
+  command(command: LspCommand): Promise<LspWorkspaceEdit[]>;
+  // Opens another file in the server while `ask` runs.
+  borrow<T>(uri: string, text: string, ask: () => Promise<T>): Promise<T>;
 }
 const servers = new Map<string, LanguageServer>();
 // Fired when a file's server comes or goes, so the editor asks for its semantic tokens again.
@@ -79,6 +91,13 @@ export const attachServer = (uri: string, server: LanguageServer | null) => {
   else servers.delete(uri);
   serversChanged?.fire();
 };
+// How a fix reaches the files around each open one. Without it, a fix changes the open file only.
+const fixTargets = new Map<string, FixTarget>();
+export const attachFixes = (uri: string, target: FixTarget | null) => void (target ? fixTargets.set(uri, target) : fixTargets.delete(uri));
+// What the language servers said about the open files, as they said it: they get it back when their fixes are asked for.
+const reported = new Map<string, LspDiagnostic[]>();
+// Makes what comes next a step of its own in an editor's undo.
+const undoSteps = new WeakMap<object, () => void>();
 type InlineSource = (model: { uri: string; name: string; language: string }, before: string, after: string, signal: AbortSignal) => Promise<string>;
 let inlineSource: InlineSource | null = null;
 export const setInlineSource = (source: InlineSource | null) => (inlineSource = source);
@@ -326,6 +345,8 @@ export interface CodeEditor {
   ownProblems(): Problem[];
   onProblems(listener: () => void): () => void;
   revealLine(line: number, column: number): void;
+  // Opens the menu of fixes at the caret.
+  quickFix(): void;
   setInline(on: boolean): void;
   // Asks for an AI suggestion at the caret at once, closing the completion list, which would hide it.
   suggestNow(): void;
@@ -436,8 +457,10 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     });
   });
 
+  undoSteps.set(editor, () => undo?.stopCapturing());
   const closeModel = () => {
     clearTimeout(rest);
+    if (model) reported.delete(model.uri.toString());
     undo?.destroy(); undo = undefined;
     binding?.destroy(); binding = undefined;
     remote = editor.deltaDecorations(remote, []);
@@ -475,11 +498,16 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     setDiagnostics(uri, diagnostics) {
       const target = monaco.editor.getModel(monaco.Uri.parse(uri));
       if (!target) return;
+      reported.set(target.uri.toString(), diagnostics);
       monaco.editor.setModelMarkers(target, "lsp", diagnostics.map((d) => ({
         startLineNumber: d.range.start.line + 1, startColumn: d.range.start.character + 1,
         endLineNumber: d.range.end.line + 1, endColumn: d.range.end.character + 1, message: d.message, source: d.source,
         severity: d.severity === 2 ? monaco.MarkerSeverity.Warning : d.severity === 3 ? monaco.MarkerSeverity.Info
           : d.severity === 4 ? monaco.MarkerSeverity.Hint : monaco.MarkerSeverity.Error,
+        relatedInformation: d.relatedInformation?.map(({ location, message }) => ({
+          resource: monaco.Uri.parse(location.uri), message, startLineNumber: location.range.start.line + 1, startColumn: location.range.start.character + 1,
+          endLineNumber: location.range.end.line + 1, endColumn: location.range.end.character + 1,
+        })),
       })));
     },
     ownProblems() {
@@ -496,6 +524,10 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
       editor.setPosition({ lineNumber: line, column });
       editor.revealPositionInCenter({ lineNumber: line, column });
       editor.focus();
+    },
+    quickFix() {
+      editor.focus();
+      editor.trigger("makework", "editor.action.quickFix", null);
     },
     setInline(on) {
       inline = on;

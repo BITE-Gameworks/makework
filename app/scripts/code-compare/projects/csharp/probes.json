@@ -17,6 +17,14 @@
         { "kind": "hover", "find": "Length", "about": "framework member" },
         { "kind": "completion", "find": "counter.Increment", "at": 8, "expect": ["Increment", "Value"], "about": "members" }
       ]
+    },
+    {
+      "path": "App/Gaps.cs",
+      "errors": [
+        { "find": ": IDrawable", "fix": true, "about": "interface not implemented" },
+        { "find": "icon.Reset", "fix": true, "about": "missing method" },
+        { "find": "Missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }
