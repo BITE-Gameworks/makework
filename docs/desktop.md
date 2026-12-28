@@ -55,9 +55,26 @@ Run again checks the same approval, including in a separate terminal window. Per
 covers the exact command and shell in that channel or workspace console, even when the files change.
 The first run after upgrading asks again because earlier prompts did not explain persistence.
 
+## Folders and files opened in place
+
+- *Open* in a code channel's explorer, or dropping a folder or file on the view, opens it in place of the shared files, for
+  this channel on this device (decision 0134). `electron/codeFolders.js` keeps what is open in `code-folders.json` and does all
+  reading and writing, by path segments inside the open folder or the number of a file opened alone.
+- `codeTools.folder` is then the open folder, so search, language servers, TypeScript, runs, terminals and the watch work there.
+  `codeTools.sync` refuses. The manifest and the C# project the app makes stay at the run folder's place, never beside the
+  person's files.
+- Unsaved texts are in `code-drafts/`, one file each, until they are saved or dropped.
+- Deleting uses the system's trash; where that fails on Linux, the app moves the file to the home folder's trash itself
+  (`electron/homeTrash.js`).
+- The Flatpak refuses folders outside the home folder: it sees them only at a path of its own, which programs on the computer
+  can't use.
+- Find in files looks at what git doesn't ignore, or outside a repository at everything but `node_modules`.
+- `MAKEWORK_TEST_CODE_FOLDER` and `MAKEWORK_TEST_CODE_FILE` replace the picker in automated checks.
+
 ## Where a code channel's terminals start
 
-- In the channel's run folder, unless its files were imported from a project: a folder directly in
+- In the folder open in the channel, if there is one.
+- Otherwise in the channel's run folder, unless its files were imported from a project: a folder directly in
   `~/MakeWork/Repositories` (`MakeWork-dev` in dev runs). Then new terminals start in that project's folder, with its git
   repository (decision 0116). Runs always use the run folder, which the run menu's "New terminal in the run folder" opens too.
 - Importing a folder (picked or dropped, the project or any folder in it) sets the project, for this channel on this

@@ -35,6 +35,8 @@
 .code-tab.active { color: var(--mw-text); background: color-mix(in srgb, var(--mw-accent) 22%, transparent); }
 .code-tab-end { display: grid; place-items: center; width: 18px; height: 18px; opacity: 0; transition: opacity var(--mw-duration) var(--mw-ease); }
 .code-tab:hover .code-tab-end, .code-tab.active .code-tab-end, .code-tab-end:has(.code-dirty), .code-tab-end:focus-visible { opacity: 1; }
+.code-prompt-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(var(--mw-margin) / 2); }
+.code-open-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); padding: calc(var(--mw-margin) / 2) var(--mw-margin); }
 .code-dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--mw-text); }
 .code-editor-host { position: relative; flex: 1; min-height: 0; }
 .code-overlay { position: absolute; inset: 0; z-index: 2; background: var(--mw-dark); }

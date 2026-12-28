@@ -1367,7 +1367,7 @@ hand.
 - Importing is the only way to set it. Version control channels get no terminal, and the workspace console stays in the
   workspace's folder.
 - Runs stay in the run folder: they run the channel's files as they are now.
-- The two copies stay apart. Edits in the channel don't reach the project's folder, and changes made in its terminal don't
+- The two copies stay apart (to edit the project itself, open its folder in place: decision 0134). Edits in the channel don't reach the project's folder, and changes made in its terminal don't
   reach the channel until they are imported.
 
 Rejected: starting in whatever folder was imported (the page would hold paths from anywhere on the computer), and copying
@@ -1586,3 +1586,27 @@ file's flags win.
 Rejected: libstdc++ (GPL headers of 20 MB, tied to one GCC), shipping the headers in the app (every download would carry
 them), a `.clangd` file in the run folder (it would sit among the channel's files), and clangd's `fallbackFlags` for the C++
 version (C files get them too, where they are an error). Running a program still takes a compiler on the computer.
+
+## 0134 The code view opens folders and files of this computer in place
+
+Importing made a copy in the channel, and the run folder is a copy of that copy, so git never saw an edit made in the code
+view. The desktop app now opens a folder or a file as other editors do and works on the real files. That takes the place of
+the Import button; the browser version, which can't open folders, keeps importing.
+
+- What is open is the person's own: remembered per channel on this device, never uploaded, not seen by other members, who
+  can open their own copy of the project. Changes are shared through git. The channel's shared files stay as they are and show
+  again once everything opened in place is closed. The plugin API and the workspace connector work on shared files only;
+  a coding agent reaches an open folder through the channel's terminals.
+- Files change on disk when the person saves (Ctrl+S), so a dev server doesn't reload while they type. Unsaved texts are
+  kept in the app's data folder. Shared files still save themselves.
+- Nothing is written over a file that changed since it was read, unless the person chooses to. Line ends, the byte order mark,
+  permissions and links are kept, and a file that isn't UTF-8 opens read only, since saving would damage it.
+- The page never names a path of the computer: only the system's picker or a dropped file opens something, and everything after
+  that is a path inside the open folder. Links that leave the folder can be read, not written, and `.git` can't be reached.
+- Search, language servers, TypeScript, runs and terminals already worked on one folder per channel. The open folder takes
+  the run folder's place there, except for `sync`, which deletes and overwrites files and refuses to run while one is open.
+  Approvals for commands and language servers name the open folder and are asked for each one.
+- The view gets its files through `CodeSource` (`code/source.ts`), once for shared files and once for the disk.
+
+Rejected: writing the channel's files back to the project they were imported from (every member's edits would change one
+member's repository, and two sources of truth need merging), saving while typing, and uploading an opened folder.

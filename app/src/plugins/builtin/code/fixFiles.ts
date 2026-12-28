@@ -1,5 +1,6 @@
 // Writes a quick fix into the channel's files that aren't open here. Each changes through its live text, so people who
 // edit it at the same moment keep what they typed.
+import type * as Y from "yjs";
 import type { PluginClient } from "../../../api/client";
 import { contentBlob } from "../../../core/content";
 import { liveTextLocal, openLiveText } from "../../../core/liveText";
@@ -8,7 +9,18 @@ import { bodyIn, changesOf, edited } from "./fixes";
 import type { LspTextEdit } from "./lsp";
 
 export interface FileFix { file: CodeFile; edits: LspTextEdit[]; base: string }
-type Change = { start: number; remove: number; insert: string };
+export interface Change { start: number; remove: number; insert: string }
+export const changedMeanwhile = (name: string) => new Error(`${name} changed meanwhile. Try the fix again in a moment.`);
+
+// Applies changes, the last place first.
+export function applyChanges(doc: Y.Doc, ytext: Y.Text, changes: Change[]): void {
+  doc.transact(() => {
+    for (const { start, remove, insert } of changes) {
+      if (remove) ytext.delete(start, remove);
+      if (insert) ytext.insert(start, insert);
+    }
+  }, liveTextLocal);
+}
 
 async function openText(api: PluginClient, file: CodeFile) {
   let failed: unknown;
@@ -23,14 +35,9 @@ async function openText(api: PluginClient, file: CodeFile) {
     await live.close();
     throw failed;
   }
-  // Applies changes (last place first) and saves them.
+  // Applies changes and saves them.
   const write = async (changes: Change[], workspaceId: string) => {
-    live.doc.transact(() => {
-      for (const { start, remove, insert } of changes) {
-        if (remove) live.ytext.delete(start, remove);
-        if (insert) live.ytext.insert(start, insert);
-      }
-    }, liveTextLocal);
+    applyChanges(live.doc, live.ytext, changes);
     const text = live.ytext.toString();
     await live.close();
     if (failed) throw failed;
@@ -48,7 +55,7 @@ export async function prepareFix(api: PluginClient, workspaceId: string, fixes: 
     for (const fix of fixes) {
       const live = await openText(api, fix.file);
       opened.push({ fix, live });
-      if (live.text !== fix.base) throw new Error(`${fix.file.name} changed meanwhile. Try the fix again in a moment.`);
+      if (live.text !== fix.base) throw changedMeanwhile(fix.file.name);
     }
   } catch (e) {
     await closeAll();
@@ -59,22 +66,27 @@ export async function prepareFix(api: PluginClient, workspaceId: string, fixes: 
   };
 }
 
-// Turns one text into the other in a file, for undoing and redoing a fix. When others changed the file since, only the
-// fix's own part is exchanged, as long as it is still there once. The result is the file's new text.
+// What turns one text into the other in a file that has `text` now, for undoing and redoing a fix. When others changed the
+// file since, only the fix's own part is exchanged, as long as it is still there once.
+export function exchangeIn(name: string, text: string, from: string, to: string): Change {
+  const change = textChange(from, to);
+  if (text === from) return change;
+  const [before, after] = [from.slice(Math.max(0, change.start - 40), change.start), from.slice(change.start + change.remove, change.start + change.remove + 40)];
+  const part = before + from.slice(change.start, change.start + change.remove) + after;
+  const at = text.indexOf(part);
+  if (at < 0 || text.indexOf(part, at + 1) >= 0) throw new Error(`${name} changed there since. Change it by hand.`);
+  return { ...change, start: at + before.length };
+}
+
+// The result is the file's new text.
 export async function exchangeText(api: PluginClient, workspaceId: string, file: CodeFile, from: string, to: string): Promise<string> {
   const live = await openText(api, file);
-  const change = textChange(from, to);
-  if (live.text !== from) {
-    const [before, after] = [from.slice(Math.max(0, change.start - 40), change.start), from.slice(change.start + change.remove, change.start + change.remove + 40)];
-    const part = before + from.slice(change.start, change.start + change.remove) + after;
-    const at = live.text.indexOf(part);
-    if (at < 0 || live.text.indexOf(part, at + 1) >= 0) {
-      await live.close();
-      throw new Error(`${file.name} changed there since. Change it by hand.`);
-    }
-    change.start = at + before.length;
+  try {
+    return await live.write([exchangeIn(file.name, live.text, from, to)], workspaceId);
+  } catch (e) {
+    await live.close();
+    throw e;
   }
-  return live.write([change], workspaceId);
 }
 
 export const fixedText = ({ base, edits }: FileFix) => edited(base, edits);

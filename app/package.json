@@ -146,6 +146,8 @@
       "electron/mediaSource.js",
       "electron/videoTools.js",
       "electron/codeTools.js",
+      "electron/codeFolders.js",
+      "electron/homeTrash.js",
       "electron/textSearch.js",
       "electron/hostTerminal.js",
       "electron/agentUsage.js",

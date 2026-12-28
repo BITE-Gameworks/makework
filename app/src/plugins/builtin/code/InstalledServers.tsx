@@ -37,21 +37,23 @@ export default function InstalledServers() {
           return (
             <li>
               <div class="code-server-row">
-                <span class="code-server-name">{server.label}</span>
-                <span class="code-server-state">
-                  {working() ? (server.size === null ? "Installing..." : "Removing...")
-                    : server.size !== null ? formatBytes(server.size) : server.found ? `Uses ${name()} on this computer` : "Not installed"}
-                </span>
-                <Show when={working()}><span class="mw-spinner" /></Show>
+                <div class="code-server-about">
+                  <span class="code-server-name">{server.label}</span>
+                  <span class="code-server-state">
+                    {working() ? (server.size === null ? "Installing..." : "Removing...")
+                      : server.size !== null ? formatBytes(server.size) : server.found ? `Uses ${name()} on this computer` : "Not installed"}
+                    <Show when={working()}><span class="mw-spinner" /></Show>
+                  </span>
+                </div>
                 <Show when={!working() && server.size !== null}>
-                  <button type="button" class="mw-button mw-box" onClick={() => setConfirming(server.id)}>Uninstall</button>
+                  <button type="button" class="mw-button mw-box code-server-action" onClick={() => setConfirming(server.id)}>Uninstall</button>
                 </Show>
                 <Show when={missing() && server.manual}>
-                  <button type="button" class="mw-button mw-box" title={`Installs ${server.manual!.file}, if you downloaded it yourself`}
+                  <button type="button" class="mw-button mw-box code-server-import" title={`Installs ${server.manual!.file}, if you downloaded it yourself`}
                     onClick={() => void act(server.id, desktop!.code!.importServer(server.id))}>Import file...</button>
                 </Show>
                 <Show when={missing() && server.from}>
-                  <button type="button" class="mw-button mw-box" title={`Downloads ${server.from}`}
+                  <button type="button" class="mw-button mw-box code-server-action" title={`Downloads ${server.from}`}
                     onClick={() => void act(server.id, desktop!.code!.installServer(server.id))}>Install</button>
                 </Show>
               </div>

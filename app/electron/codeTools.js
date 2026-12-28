@@ -1,5 +1,6 @@
 // Code channels on desktop: a run folder per channel (a one-way copy of its files, so build output never flows back
-// into the channel), language servers from a fixed list, and terminals (node-pty) that run in that folder.
+// into the channel), language servers from a fixed list, and terminals (node-pty) that run in that folder. A folder the
+// person opened in the channel (codeFolders.js) takes the run folder's place in everything but the copying.
 // The page names a workspace and channel, never a path; commands come from the user's own Run click.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -97,9 +98,8 @@ function hasProject(dir, depth = 3) {
 }
 
 // csharp-ls stops at once in a folder without a project or solution. For loose .cs files the app writes a solution
-// and project next to the run folder (never into it) that compile every .cs file there, for .NET `major`.
-function looseCSharpSolution(root, major) {
-  const dir = `${root}.csharp`;
+// and project into `dir` (never into the folder itself) that compile every .cs file there, for .NET `major`.
+function looseCSharpSolution(root, dir, major) {
   const include = path.join(root, "**", "*.cs").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("%", "%25").replaceAll(";", "%3B");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "Channel.csproj"), `<Project Sdk="Microsoft.NET.Sdk">
@@ -166,7 +166,8 @@ function usableCommand(name, file) {
 // `host`: inside Flatpak, the host's shells, terminals and programs (hostTerminal.js); terminals and language servers
 // fall back to the sandbox's own when the app may not run programs on the host.
 // `terminalEnv(workspaceId)`: more variables for the workspace's terminals (the connector's address and token).
-export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, terminalEnv: moreEnv = async () => ({}) }) {
+// `folders`: the folders opened in channels (codeFolders.js).
+export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, folders = null, terminalEnv: moreEnv = async () => ({}) }) {
   // Whether language servers and the tools that install them run on the host, which has the person's compilers, headers
   // and SDKs; the sandbox has none.
   const usesHost = async () => !!host && !!(await onHost());
@@ -214,11 +215,14 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return Number(/^(\d+)/.exec(version)?.[1]) || 8;
   }
 
-  const rootOf = (workspaceId, channelId) => {
+  const runFolderOf = (workspaceId, channelId) => {
     const channel = Number(channelId);
     if (!Number.isSafeInteger(channel)) throw new Error("Not a channel.");
     return path.join(baseDir, safeSegment(String(workspaceId)), String(channel));
   };
+  // Where a channel's tools work. Only `sync` always means the run folder: it overwrites and deletes what is there.
+  const openFolderOf = (workspaceId, channelId) => folders?.folder(workspaceId, channelId) ?? null;
+  const rootOf = (workspaceId, channelId) => openFolderOf(workspaceId, channelId) ?? runFolderOf(workspaceId, channelId);
   const manifestOf = (root) => `${root}.json`;
   const inside = (root, segments) => {
     const file = path.join(root, ...segments.map(safeSegment));
@@ -230,7 +234,8 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   // Writes the channel's files into its run folder: changed ones again, removed ones away. Files the app didn't
   // write (build output, installed packages) are left alone. Returns the folder and how many weren't on this device.
   async function sync(workspaceId, channelId, entries) {
-    const root = rootOf(workspaceId, channelId);
+    if (openFolderOf(workspaceId, channelId)) throw new Error("A folder of this computer is open here, so the channel's files aren't written.");
+    const root = runFolderOf(workspaceId, channelId);
     const previous = syncing.get(root) ?? Promise.resolve();
     const task = previous.catch(() => {}).then(() => write(root, Array.isArray(entries) ? entries : []));
     syncing.set(root, task);
@@ -287,7 +292,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   // Find in files over the run folder: only the files the app wrote there (its manifest), never build output or
-  // installed packages. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
+  // installed packages; in an open folder, the files git doesn't ignore. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
   // relative to the folder, in segments.
   const searches = new Map();
   async function search(workspaceId, channelId, query) {
@@ -295,23 +300,26 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const mine = {};
     searches.set(root, mine);
     const needle = String(query ?? "").toLowerCase();
-    let manifest = {};
-    try {
-      manifest = JSON.parse(await fs.readFile(manifestOf(root), "utf8"));
-    } catch {
-      // Not synced yet: nothing to search.
+    const opened = !!openFolderOf(workspaceId, channelId);
+    let names = [];
+    if (opened) names = needle ? (await folders.files(workspaceId, channelId)).map((segments) => segments.join(path.sep)) : [];
+    else {
+      const manifest = await fs.readFile(manifestOf(root), "utf8").then(JSON.parse).catch(() => ({})); // Not synced yet: nothing to search.
+      names = Object.keys(manifest).filter((relative) => manifest[relative]?.size <= searchLimit);
     }
     const hits = [];
-    for (const [relative, entry] of Object.entries(manifest)) {
+    for (const relative of names) {
       if (searches.get(root) !== mine) return null;
       if (!needle || hits.length >= maxHits) break;
-      if (!(entry?.size <= searchLimit)) continue;
       const file = path.join(root, relative);
       if (!isInside(root, file)) continue;
+      if (opened && !((await fs.stat(file).catch(() => null))?.size <= searchLimit)) continue;
       const bytes = await fs.readFile(file).catch(() => null);
       if (!bytes || bytes.subarray(0, 8192).includes(0)) continue;
       // Text read in the page loses its byte order mark, and offsets count from after it.
-      const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      const read = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      // The editor has an open folder's files with \n alone (codeFolders.js), which offsets have to match.
+      const text = opened ? read.replaceAll("\r\n", "\n") : read;
       for (const hit of findIn(text, needle, maxHits - hits.length)) hits.push({ path: relative.split(path.sep), ...hit });
     }
     if (searches.get(root) === mine) searches.delete(root);
@@ -429,7 +437,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     }
     await confirm({ label: languageServers[serverId].label, program: command[0] });
     const root = rootOf(workspaceId, channelId);
-    if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root, await dotnetMajor())];
+    if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, await dotnetMajor())];
     const there = await usesHost();
     let library = null;
     if (serverId === "c") {

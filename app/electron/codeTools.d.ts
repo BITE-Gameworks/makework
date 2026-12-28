@@ -1,5 +1,6 @@
 // Types for electron/codeTools.js, which the main process runs as plain JavaScript (only what tests use).
 import type { HostTerminalOptions, HostTerminals } from "./hostTerminal.js";
+import type { CodeFolders } from "./codeFolders.js";
 import type { ManualDownload } from "./lspInstall.js";
 import type { TextHit } from "./textSearch.js";
 
@@ -31,6 +32,7 @@ export function createCodeTools(deps: {
   spawn: (...args: never[]) => unknown;
   loadPty: () => Promise<unknown>;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  folders?: Pick<CodeFolders, "folder" | "files"> | null;
   host?: Pick<HostTerminals, "shells"> & Partial<Pick<HostTerminals, "programs" | "start">> & { terminal(options: HostTerminalOptions): unknown } | null;
 }): {
   startServer(sender: Page & { id?: number }, serverId: string, workspaceId: string, channelId: number, override: string | undefined,

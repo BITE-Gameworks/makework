@@ -37,6 +37,8 @@ import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
+import { createCodeFolders } from "./codeFolders.js";
+import { homeTrash } from "./homeTrash.js";
 import { createAgentUsage, usageAgents } from "./agentUsage.js";
 import { createHostTerminals } from "./hostTerminal.js";
 import { commandText, createCommandApproval, terminalApproval } from "./commandApproval.js";
@@ -1797,7 +1799,26 @@ async function askPerson({ event, message, detail, confirm, remember }) {
 }
 const commandApproval = createCommandApproval({ file: path.join(app.getPath("userData"), "approved-commands.json"), ask: askPerson });
 const approvalFor = (event) => ({ require: (what, question) => commandApproval.require(what, { ...question, event }) });
+// Folders and files of this computer opened in code channels. Git only lists files here, and no program the
+// repository's own settings name runs for that.
+const codeFolders = createCodeFolders({
+  file: path.join(app.getPath("userData"), "code-folders.json"), draftsDir: path.join(app.getPath("userData"), "code-drafts"),
+  git: (cwd, args) => runGit(cwd, ["-c", "core.fsmonitor=false", ...args]), shown: (at) => shownPath(at),
+  async trash(file) {
+    try {
+      await shell.trashItem(file);
+    } catch (e) {
+      if (process.platform !== "linux") throw e;
+      await homeTrash(file);
+    }
+  },
+  // The Flatpak sees folders outside the home folder only through the picker's portal, at a path of its own that
+  // terminals and language servers, which run on the computer itself, can't use.
+  refuse: (picked) => (process.env.FLATPAK_ID && /^\/run\/(user\/\d+|flatpak)\/doc\//.test(picked)
+    ? "The app can only open folders and files in your home folder: it runs in Flatpak, which keeps the rest of the computer from it." : null),
+});
 const codeTools = createCodeTools({
+  folders: codeFolders,
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
   host: process.env.FLATPAK_ID ? createHostTerminals() : null,
@@ -1810,21 +1831,54 @@ ipcMain.handle("code:search", (_event, workspaceId, channelId, query) => codeToo
 ipcMain.handle("code:load", (_event, workspaceId, channelId, request) => codeTools.load(workspaceId, channelId, request));
 ipcMain.handle("code:watch", (event, workspaceId, channelId) => codeTools.watchRun(event.sender, workspaceId, channelId));
 ipcMain.on("code:unwatch", (_event, id) => codeTools.unwatchRun(id));
+// MAKEWORK_TEST_CODE_FOLDER and MAKEWORK_TEST_CODE_FILE replace the dialog in automated checks.
+const pickToOpen = async (event, title, property, test) => {
+  const testPath = testEnv(test);
+  if (testPath) return testPath;
+  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title, properties: [property] });
+  return picked.canceled ? null : picked.filePaths[0] ?? null;
+};
+ipcMain.handle("code:opened", (_event, workspaceId, channelId) => codeFolders.opened(workspaceId, channelId));
+ipcMain.handle("code:pick-folder", async (event, workspaceId, channelId) => {
+  const picked = await pickToOpen(event, "Open a folder", "openDirectory", "MAKEWORK_TEST_CODE_FOLDER");
+  if (picked) await codeFolders.openFolder(workspaceId, channelId, picked);
+  return !!picked;
+});
+ipcMain.handle("code:pick-file", async (event, workspaceId, channelId) => {
+  const picked = await pickToOpen(event, "Open a file", "openFile", "MAKEWORK_TEST_CODE_FILE");
+  return picked ? codeFolders.openFile(workspaceId, channelId, picked) : null;
+});
+// `file`: the path of something dropped on the page, which the preload script reads from the drop itself.
+ipcMain.handle("code:open-dropped", async (_event, workspaceId, channelId, file) => {
+  if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("Only files and folders of this computer can be opened.");
+  if (!(await isFolder(file))) return codeFolders.openFile(workspaceId, channelId, file);
+  await codeFolders.openFolder(workspaceId, channelId, file);
+  return null;
+});
+for (const [name, call] of Object.entries({
+  "close-folder": codeFolders.closeFolder, "close-file": codeFolders.closeFile, list: codeFolders.list, files: codeFolders.files,
+  "read-text": codeFolders.readText, "read-bytes": codeFolders.readBytes, "write-text": codeFolders.writeText, create: codeFolders.create,
+  move: codeFolders.move, trash: codeFolders.trash, drafts: codeFolders.drafts, "save-draft": codeFolders.saveDraft, "drop-draft": codeFolders.dropDraft,
+})) ipcMain.handle(`code:disk-${name}`, (_event, ...args) => call(...args));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
   const folder = codeTools.folder(workspaceId, channelId);
-  await fs.mkdir(folder, { recursive: true });
+  if (!codeFolders.folder(workspaceId, channelId)) await fs.mkdir(folder, { recursive: true });
   return openPath(folder);
 });
 setExtensionConfirm((event, partition, extension) => approvalFor(event).require(["browser extension", partition, extension.id], {
   message: `Turn on the extension ${extension.name} in this browser channel?`, confirm: "Turn on",
   detail: "A member of this workspace chose it. Extensions can see and change every page opened in the channel, including where you are signed in.",
 }));
-ipcMain.handle("lsp:start", (event, serverId, workspaceId, channelId, override) =>
-  codeTools.startServer(event.sender, String(serverId), workspaceId, channelId, override, ({ label, program }) =>
-    approvalFor(event).require(["language server", workspaceId, channelId, String(serverId), program], {
-      message: `Start the ${label} language server for this channel?`, confirm: "Start",
-      detail: `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
-    })));
+ipcMain.handle("lsp:start", async (event, serverId, workspaceId, channelId, override) => {
+  const opened = codeFolders.folder(workspaceId, channelId);
+  const where = opened && await shownPath(opened);
+  return codeTools.startServer(event.sender, String(serverId), workspaceId, channelId, override, ({ label, program }) =>
+    approvalFor(event).require(["language server", workspaceId, channelId, String(serverId), program, ...(opened ? [opened] : [])], {
+      message: opened ? `Start the ${label} language server in this folder?` : `Start the ${label} language server for this channel?`, confirm: "Start",
+      detail: opened ? `${program}\n\nIn ${where}\n\nLanguage servers read the folder's files, and some run code from them (build scripts, project files). Start it only if you trust what is in this folder.`
+        : `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
+    }));
+});
 ipcMain.handle("lsp:install", (_event, serverId) => codeTools.installServer(String(serverId)));
 // The person picks the file, so the page never names one. Resolves with whether one was picked.
 ipcMain.handle("lsp:import", async (event, serverId) => {
@@ -1842,13 +1896,16 @@ async function approveTerminal(event, options, inWorkspace) {
   return approvalFor(event).require(what, question);
 }
 
-// Where a terminal starts: a console in its workspace's folder, one of a channel whose files came from a project in
-// that project's folder, any other in the channel's run folder (also once the project is gone).
+// Where a terminal starts: a console in its workspace's folder, one of a channel with a folder open in that folder, one
+// of a channel whose files came from a project in that project's folder, any other in the channel's run folder (also once
+// the project is gone). Approval is kept per project (its name) and per open folder (its path).
 ipcMain.handle("term:start", async (event, options) => {
   const { workspaceId, workspaceName } = options;
   const inWorkspace = typeof workspaceName === "string";
-  let folder = inWorkspace ? null : await projectFolders.folderOf(options.project);
-  const start = { ...options, folder: folder ?? undefined, project: folder ? options.project : undefined };
+  const opened = inWorkspace ? null : codeFolders.folder(workspaceId, options.channelId);
+  if (opened && !(await isFolder(opened))) throw new Error(goneMessage(opened));
+  let folder = inWorkspace ? null : opened ?? await projectFolders.folderOf(options.project);
+  const start = { ...options, folder: folder ?? undefined, project: opened ?? (folder ? options.project : undefined) };
   await approveTerminal(event, start, inWorkspace);
   if (inWorkspace) {
     folder = await mirrorBase(workspaceId, workspaceName);

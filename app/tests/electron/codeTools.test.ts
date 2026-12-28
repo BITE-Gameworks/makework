@@ -2,7 +2,7 @@
 // terminal popped out into a terminal window keeps running, its output follows it, and closing that window returns it
 // to the page it came from (2026-10-30).
 import { spawn as spawnNode } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -437,5 +437,42 @@ describe("find in files", () => {
     const newer = code.search("w1", 5, "needle");
     expect(await older).toBeNull();
     expect(await newer).toHaveLength(1);
+  });
+});
+
+// A folder of this computer open in a channel takes the run folder's place (electron/codeFolders.js).
+describe("with an open folder", () => {
+  function opened(files: string[][]) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mw-code-"));
+    dirs.push(dir);
+    const project = path.join(dir, "project");
+    mkdirSync(project);
+    const pty = fakePty();
+    const code = createCodeTools({
+      baseDir: path.join(dir, "code"), serversDir: dir, findContent: () => null, spawn: () => null, loadPty: async () => pty.module,
+      folders: { folder: (_workspace: string, channel: number) => (channel === 5 ? project : null), files: async () => files },
+    });
+    return { dir, project, code, pty };
+  }
+
+  it("never writes the channel's files into it, or anything beside it", async () => {
+    const { dir, project, code } = opened([]);
+    writeFileSync(path.join(project, "a.ts"), "mine");
+    await expect(code.sync("w1", 5, [{ path: ["a.ts"], text: "theirs" }])).rejects.toThrow("open here");
+    await expect(code.sync("w1", 5, [])).rejects.toThrow("open here");
+    expect(readFileSync(path.join(project, "a.ts"), "utf8")).toBe("mine");
+    expect(readdirSync(dir)).toEqual(["project"]);
+    const other = await code.sync("w1", 6, [{ path: ["a.ts"], text: "shared" }]);
+    expect(other.folder.startsWith(path.join(dir, "code"))).toBe(true);
+    expect(code.folder("w1", 5)).toBe(project);
+  });
+
+  it("searches the files it is given, with offsets as the editor counts them", async () => {
+    const { project, code } = opened([["win.txt"], ["gone.txt"]]);
+    writeFileSync(path.join(project, "win.txt"), "one\r\ntwo needle\r\n");
+    writeFileSync(path.join(project, "ignored.txt"), "needle");
+    expect(await code.search("w1", 5, "needle")).toEqual([
+      { path: ["win.txt"], offset: 8, length: 6, line: 2, before: "two ", match: "needle", after: "" },
+    ]);
   });
 });

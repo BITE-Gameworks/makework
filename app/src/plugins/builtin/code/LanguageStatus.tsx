@@ -39,7 +39,7 @@ function describe(state: LanguageState): string {
     case "ready": return "Ready.";
     case "missing": return "No language server was found for this language.";
     case "stopped": return "The language server stopped.";
-    case "unavailable": return "Language servers run in the desktop app.";
+    case "unavailable": return state.message ?? "Language servers run in the desktop app.";
   }
 }
 

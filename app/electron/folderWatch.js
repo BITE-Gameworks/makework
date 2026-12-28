@@ -1,4 +1,4 @@
-// Watches a run folder for files that change, come or go, for the code view's TypeScript and its language servers
+// Watches a run folder, or a folder opened in place, for files that change, come or go, for the code view's TypeScript and its language servers
 // (workspace/didChangeWatchedFiles). As with VS Code's default files.watcherExclude, nothing inside .git or inside an
 // installed package (node_modules/<package>/...) is watched; packages coming and going are.
 import { watch } from "node:fs";
@@ -56,7 +56,7 @@ export function watchFolder(root, onChange) {
   };
   // Watches a folder and the folders below it; `found` gets the files already in a folder that just came.
   const walk = async (relative, found) => {
-    if (closed || !watchedFolder(segmentsOf(relative))) return;
+    if (closed || watchers.size >= maxFolders || !watchedFolder(segmentsOf(relative))) return;
     listen(relative);
     const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {

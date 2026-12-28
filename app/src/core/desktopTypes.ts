@@ -34,6 +34,41 @@ export interface TerminalState {
   project?: string | null;
 }
 
+// Where a file opened in a code channel is: path segments in the open folder, or the number of a file opened alone.
+export type DiskPlace = string[] | number;
+export interface OpenedPlace { path: string; name: string; shown: string; gone: boolean }
+export interface CodeDisk {
+  // `shown`: the path as people know it ("~/project"). `gone`: it was moved or deleted, or its drive isn't connected.
+  opened(workspaceId: string, channelId: number): Promise<{ folder: OpenedPlace | null; files: (OpenedPlace & { id: number })[] }>;
+  // Asks for a folder to open instead of the one open now; false when none was picked.
+  pickFolder(workspaceId: string, channelId: number): Promise<boolean>;
+  // Asks for a file to open, and says where it is; null when none was picked.
+  pickFile(workspaceId: string, channelId: number): Promise<DiskPlace | null>;
+  // Opens something dropped on the page; null for a folder.
+  openDropped(workspaceId: string, channelId: number, file: File): Promise<DiskPlace | null>;
+  // Closing drops the unsaved texts of what is closed.
+  closeFolder(workspaceId: string, channelId: number): Promise<void>;
+  closeFile(workspaceId: string, channelId: number, id: number): Promise<void>;
+  // The entries of folders in the order asked, null for one that isn't there.
+  list(workspaceId: string, channelId: number, folders: string[][]): Promise<({ name: string; dir: boolean }[] | null)[]>;
+  // Every file git doesn't ignore (outside a repository: all but node_modules).
+  files(workspaceId: string, channelId: number): Promise<string[][]>;
+  // null when it isn't text or is too big. `readOnly` says why it can't be saved.
+  readText(workspaceId: string, channelId: number, at: DiskPlace): Promise<{ text: string; version: string; readOnly: string | null } | null>;
+  readBytes(workspaceId: string, channelId: number, at: DiskPlace): Promise<Uint8Array<ArrayBuffer> | null>;
+  // Saves over `version`, the one the text was made from; `force` saves over whatever is there.
+  writeText(workspaceId: string, channelId: number, at: DiskPlace, text: string, options: { version: string | null; force?: boolean }): Promise<
+    { saved: true; version: string } | { saved: false; reason: "changed" | "gone" }>;
+  create(workspaceId: string, channelId: number, path: string[], folder: boolean): Promise<void>;
+  move(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
+  // Moves it to the system's trash.
+  trash(workspaceId: string, channelId: number, path: string[]): Promise<void>;
+  // Unsaved texts, kept until they are saved or dropped.
+  drafts(workspaceId: string, channelId: number): Promise<{ at: DiskPlace; text: string; version: string | null }[]>;
+  saveDraft(workspaceId: string, channelId: number, at: DiskPlace, text: string, version: string | null): Promise<void>;
+  dropDraft(workspaceId: string, channelId: number, at: DiskPlace): Promise<void>;
+}
+
 export interface DesktopBridge {
   platform: string;
   // Not an installed app (core/devBuild.ts).
@@ -471,6 +506,9 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
+    // The folder and files of this computer a channel has open in place, on this device only. While a folder is open,
+    // everything above works in it instead of the run folder, except `sync`, which refuses.
+    disk: CodeDisk;
     // clangd's: `target`, the system it checks for when that isn't the computer's usual one, and `library`, what the app
     // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too).
     startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
