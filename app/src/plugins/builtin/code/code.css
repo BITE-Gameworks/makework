@@ -45,6 +45,10 @@
 .code-status > span { white-space: nowrap; }
 /* A long model name gives way before anything else in the bar. */
 .code-model { flex-shrink: 20; min-width: 64px; max-width: 240px; }
+/* A picked model that has no entry in the list. */
+.code-model .mw-select-value.placeholder { color: inherit; }
+.code-model.away .mw-select-value { color: var(--mw-danger); }
+.code-language-state.mw-model-away { color: var(--mw-danger); }
 .code-find { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); height: 100%; min-height: 0; padding: calc(var(--mw-margin) / 2); }
 .code-find-results { flex: 1; min-height: 0; overflow: auto; }
 .code-find-hit { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }

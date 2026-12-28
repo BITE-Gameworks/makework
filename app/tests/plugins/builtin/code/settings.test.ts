@@ -4,7 +4,6 @@ import { setAiEnabled } from "../../../../src/core/ai";
 // Their components need a page.
 vi.mock("../../../../src/plugins/builtin/code/InstalledServers", () => ({ default: () => null }));
 vi.mock("../../../../src/plugins/builtin/code/CodeModel", () => ({ default: () => null }));
-vi.mock("../../../../src/plugins/builtin/code/ModelReach", () => ({ default: () => null }));
 import { codeSetting, pickSuggestionModel, suggestionsOn } from "../../../../src/plugins/builtin/code/settings";
 
 const kept = () => [suggestionsOn(), codeSetting("ai.model"), codeSetting("ai.place")];

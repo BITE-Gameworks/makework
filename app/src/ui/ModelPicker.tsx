@@ -4,8 +4,9 @@ import { Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 import { aiEveryModel, ownSources, type AiModelEntry } from "../core/ai";
 import { workspaceList } from "../core/workspaces";
 import Combobox, { type Suggestion } from "./Combobox";
+import { createAwayText } from "./modelAway";
 
-// Sources come and go while the settings are open. core/ai keeps their answers a while, so asking often costs little.
+// Sources come and go while the settings are open.
 const againMs = 15_000;
 
 export interface EveryModel { entries: () => AiModelEntry[]; asked: () => boolean; refresh: () => void }
@@ -49,10 +50,10 @@ export default function ModelPicker(props: {
   const offered = () => props.list.entries().filter((e) => e.model === props.model);
   const there = () => offered().find((e) => e.place === props.place);
   const away = () => !!props.model && props.list.asked() && (props.place ? !there() : !offered().length);
+  const awayText = createAwayText(() => (away() ? { model: props.model, place: props.place } : null));
   const sources = () => offered().map((e) => e.from).join("; ");
   const suggestions = (): Suggestion[] => [
     { value: "", label: props.empty, detail: props.emptyDetail },
-    ...(props.model && props.list.asked() && !offered().length ? [{ value: props.model, detail: "not offered now" }] : []),
     ...props.list.entries().map((e) => ({ value: e.model, detail: e.from, key: e.place })),
   ];
   return (
@@ -61,7 +62,7 @@ export default function ModelPicker(props: {
         onOpen={props.list.refresh} onCommit={(model, place) => props.onPick(model.trim(), place)} />
       <Show when={props.model} fallback={<Show when={props.emptyDetail}><span class="hint">{props.emptyDetail}</span></Show>}>
         <Show when={away()} fallback={<Show when={there()?.from ?? sources()}>{(from) => <span class="hint">{from()}</span>}</Show>}>
-          <span class="warning">{offered().length ? `Not offered there now. Used instead: ${sources()}` : "Not offered now"}</span>
+          <span class="mw-model-away">{awayText()}</span>
         </Show>
       </Show>
     </span>

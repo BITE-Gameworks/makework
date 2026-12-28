@@ -292,6 +292,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   What a package draws there itself is a `custom` setting with `mount`.
 - Yes or no choices: `ui/Checkbox` (every native checkbox is themed in `theme/base.css`). `ui/Switch` is only for
   something that starts and stops or is turned on as a whole: a node or AI Node run by this app, a plugin.
+- Picking an AI model in the user's settings: `ui/ModelPicker`. A picked model that isn't responding: `ui/modelAway`
+  (one red line with its host), never a row in the list.
 - Dropdowns: `ui/Select` (its list alone, for choices opened elsewhere: `SelectList`); text fields with suggestions:
   `ui/Combobox`. Never a native `<select>` or `<datalist>`.
 - Right-click choices from a list: one submenu entry (`{ label, icon, items }`, `ui/contextMenu.ts`).

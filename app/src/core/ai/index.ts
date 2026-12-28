@@ -18,6 +18,7 @@ import { serverPage, serverRead, serverSearch, webOffers } from "../searchServer
 import { readSearchReply, readWebPage, type SearchQuery, type SearchReply, type WebPageText } from "../searchResults";
 import { aiNodeApi, localAiNode, sameServer } from "./aiNode";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
+import { member, memberLoaded } from "../members";
 import { workspaceList } from "../workspaces";
 import { aiChoice, aiEnabled, aiOn, ownRolePlace, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
 
@@ -257,7 +258,7 @@ async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSigna
   }
 }
 
-function sourceName({ source }: Endpoint) {
+function sourceName({ source }: Pick<Endpoint, "source">) {
   if (source.label.trim()) return source.label.trim();
   if (source.kind === "anthropic") return "Claude";
   try {
@@ -289,12 +290,35 @@ export async function aiModelOptions(workspaceId?: string) {
 // sources is two entries, told apart by `place`.
 export interface AiModelEntry { model: string; place: string; from: string }
 
+// The source a pick was made at (AiModelEntry `place`), named as in the lists, also while it is away. null: it was removed.
+export async function aiPlaceName(place: string): Promise<string | null> {
+  if (place.startsWith("own:")) {
+    const source = ownSources().find((s) => place === `own:${s.id}`);
+    return source ? sourceName({ source }) : null;
+  }
+  const workspace = workspaceList().find(({ id }) => place.startsWith(`${id}/`));
+  if (!workspace) return null;
+  const [, kind, id] = /^(server|node|member):(.*)$/.exec(place.slice(workspace.id.length + 1)) ?? [];
+  const user = Number(id);
+  const name = kind === "node" ? nodeLinkOf(workspace.id)?.nodeName(user) ?? "a node"
+    : kind === "member" ? (memberLoaded(workspace.id, user) ? `${member(workspace.id, user).displayName}'s AI Node` : "a member's AI Node")
+      : await workspaceAi(workspace.id).then(({ sources }) => sources.find((s) => s.id === id)).then((source) => source && sourceName({ source }));
+  return name ? `${name}, in ${workspace.info.name}` : null;
+}
+
+// Pickers show what responds now, so they don't take a source's word from longer ago than this.
+const pickerListMs = 10_000;
+function forgetOldLists(e: Endpoint): void {
+  for (const lists of [listCache, imageLists]) if (Date.now() - (lists.get(endpointKey(e))?.at ?? 0) > pickerListMs) lists.delete(endpointKey(e));
+}
+
 // Every model of this device and its workspaces, or with `workspaceId` those that workspace's work may use, given to `add`
 // as each source answers. A source that doesn't is left out.
 export async function aiEveryModel(kind: "text" | "image", add: (entries: AiModelEntry[]) => void, workspaceId?: string): Promise<void> {
   if (!aiOn(kind)) return;
   const sources: Awaited<ReturnType<typeof everyEndpoint>> = workspaceId ? (await allEndpoints(workspaceId)).map((endpoint) => ({ endpoint })) : await everyEndpoint();
   await Promise.all(sources.map(async ({ endpoint, workspace }) => {
+    forgetOldLists(endpoint);
     const models = await (kind === "image" ? imageModelsOf : modelsOf)(endpoint);
     const unused = workspace && aiChoice(workspace.id) === "own" ? " (set to My own only)" : "";
     const from = `${sourceName(endpoint)}${workspace ? `, in ${workspace.name}${unused}` : ""}`;
@@ -442,13 +466,6 @@ export async function aiLoading(target: AiTarget): Promise<boolean | null> {
   if (endpoint.node || !endpoint.source.aiNode) return null;
   const found = (await aiNodeApi(endpoint.source).status()).models.find((m) => m.id === model);
   return found ? found.state === "loading" : null;
-}
-
-// Whether a workspace's work can go to a model: "own" when only this device's own sources offer it and the workspace
-// doesn't use those here (`aiChoice`), "none" when no source that answers does.
-export async function aiModelReach(model: string, workspaceId: string): Promise<"offered" | "own" | "none"> {
-  if ((await aiModelNames(workspaceId)).includes(model)) return "offered";
-  return aiChoice(workspaceId) === "workspace" && (await aiModelNames()).includes(model) ? "own" : "none";
 }
 
 // Image models (docs/ai.md, Image models): AI Nodes and nodes offer them; other servers list none.

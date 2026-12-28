@@ -41,6 +41,7 @@ import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, rest
 import { createSuggestions, suggestionTarget } from "./ai";
 import AiStatus from "./AiStatus";
 import ModelSwitch from "./ModelSwitch";
+import { createSuggestionModels } from "./suggestionModels";
 import { aiOn } from "../../../core/ai";
 import { attachFixes, attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
@@ -946,6 +947,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   setInlineSource(async (model, before, after, signal) =>
     (suggestionsOn() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
   createEffect(() => editorReady() && editor?.setInline(suggestionsOn()));
+  const models = createSuggestionModels(ctx.workspace.id, () => ctx.active(), () => suggestions.state().status);
   createEffect(on(() => JSON.stringify(suggestionTarget(ctx.workspace.id)), () => suggestions.reset(), { defer: true }));
   // What went wrong is told once until a request works again, not at every pause; the status bar keeps showing it.
   let told = "";
@@ -1385,9 +1387,9 @@ export default function CodeView(props: { context: ChannelContext }) {
             onInstall={() => void installServer()} />}
         </Show>
         <Show when={suggestionsOn() && selected()}>
-          <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
+          <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} away={models.awayText()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
         </Show>
-        <Show when={aiOn("text")}><ModelSwitch workspaceId={ctx.workspace.id} /></Show>
+        <Show when={aiOn("text")}><ModelSwitch models={models} /></Show>
         <Show when={!canEdit()}><span>Read only</span></Show>
         <Show when={selected() && !unsupported() && !narrow()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>

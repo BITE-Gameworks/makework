@@ -1,10 +1,8 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { createComponent } from "solid-js";
 import { aiOn, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
 import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
 import CodeModel from "./CodeModel";
 import InstalledServers from "./InstalledServers";
-import ModelReach from "./ModelReach";
 import type { PluginSetting } from "../../types";
 
 const pluginId = "makework.code";
@@ -66,10 +64,6 @@ export const codeSettings: PluginSetting[] = [
     hint: "Tab takes a suggestion. The open file is sent to the model.",
   },
   { type: "custom", key: "ai.model", label: "Model", when: suggestsCode, render: CodeModel },
-  {
-    type: "custom", key: "ai.reach", label: "This model works in", when: (value) => suggestsCode(value) && !!value("ai.model"),
-    render: () => createComponent(ModelReach, { get model() { return String(codeSetting("ai.model") ?? ""); } }),
-  },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },
 ];

@@ -40,6 +40,7 @@ export default function Select<T extends string | number>(props: {
   disabled?: boolean;
   prefix?: JSX.Element;
   search?: boolean;
+  note?: string;          // something wrong, said above the options
   // Shows what an option would do while the pointer or keyboard rests on it; null takes that back, always before
   // another one or `onChange`.
   onTry?: (value: T | null) => void;
@@ -111,6 +112,7 @@ export default function Select<T extends string | number>(props: {
         <Icon name="expanded" size={12} />
       </button>
       <Popover open={open()} onClose={() => close(false)} label={props.label} placement="below">
+        <Show when={props.note}><p class="mw-select-note mw-model-away">{props.note}</p></Show>
         <Show when={props.search}>
           <input ref={searchInput} class="mw-input mw-box mw-select-search" type="search" placeholder="Search"
             aria-label={`Search ${props.label}`} value={query()} onInput={(e) => setQuery(e.currentTarget.value)}

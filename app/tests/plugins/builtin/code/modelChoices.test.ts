@@ -30,17 +30,22 @@ describe("the entries", () => {
     expect(chosen({ picked: { model: "small" } })?.detail).toBe("My box");
   });
 
-  it("keep a picked model that is away, and say so once all sources answered", () => {
-    expect(chosen({ picked: { model: "gone" } })).toMatchObject({ label: "gone", detail: "not offered now" });
-    expect(chosen({ picked: { model: "small", place: "v/server:s1" } })).toMatchObject({ label: "small", detail: "not offered there now" });
-    expect(chosen({ picked: { model: "small", place: "own:a" }, offered: [], asked: false })).toMatchObject({ label: "small", detail: undefined });
+  it("leave out a picked model that doesn't respond, which counts as away once all sources were asked", () => {
+    for (const picked of [{ model: "gone" }, { model: "small", place: "v/server:s1" }]) {
+      expect(chosen({ picked })).toBeUndefined();
+      expect(choices({ picked }).options).toEqual(choices().options);
+      expect(choices({ picked }).away).toBe(true);
+      expect(choices({ picked, asked: false }).away).toBe(false);
+      expect(choices({ picked, on: false }).away).toBe(false);
+    }
+    expect([choices().away, choices({ picked: { model: "small" } }).away]).toEqual([false, false]);
   });
 });
 
 it("gives back the pick an entry stands for", () => {
-  const picks = choices({ picked: { model: "gone" } }).options.map((option) => pickOf(option.value));
+  const picks = choices().options.map((option) => pickOf(option.value));
   expect(picks).toEqual([
-    null, { model: "" }, { model: "gone", place: undefined }, { model: "small", place: "own:a" }, { model: "small", place: "w/node:7" }, { model: "big", place: "own:b" },
+    null, { model: "" }, { model: "small", place: "own:a" }, { model: "small", place: "w/node:7" }, { model: "big", place: "own:b" },
   ]);
 });
 

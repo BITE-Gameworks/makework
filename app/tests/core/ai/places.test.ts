@@ -23,10 +23,11 @@ const member = {
   nodeName: () => "Box",
   aiModels: vi.fn(async () => ({ models: [{ id: "old", busy: 0, context: 8192 }] })),
 };
+vi.mock("../../../src/core/members", () => ({ memberLoaded: (_id: string, user: number) => user === 9, member: () => ({ displayName: "Ada" }) }));
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
 vi.mock("../../../src/p2p/memberAi", () => ({ memberAiLinkOf: (id: string) => (id === "v" ? member : undefined) }));
 import {
-  aiAnswerer, aiChatModels, aiComplete, aiEmbed, aiEveryModel, aiImage, aiProgramChat, aiProgramModels, aiRoleSet, aiWorkspaceRoles, ownSources, removeOwnSource, roleModel, saveOwnSource, setAiChoice,
+  aiAnswerer, aiChatModels, aiComplete, aiEmbed, aiEveryModel, aiImage, aiPlaceName, aiProgramChat, aiProgramModels, aiRoleSet, aiWorkspaceRoles, ownSources, removeOwnSource, roleModel, saveOwnSource, setAiChoice,
   setAiEnabled, setOwnRole, type AiModelEntry, type AiRole,
 } from "../../../src/core/ai";
 
@@ -116,6 +117,25 @@ describe("the list of every model", () => {
     expect(await usable()).toEqual(["claude on gwim", "shared on gwim"]);
     setAiChoice("w", "own");
     expect(await usable()).toEqual(["mine on My box"]);
+  });
+
+  it("leaves out a source that stopped a moment ago, which other work still counts on", async () => {
+    own("box", ["mine"]);
+    const listed = async () => (await every()).filter((e) => e.place === "own:box").length;
+    expect(await listed()).toBe(1);
+    servers[url("box")].down = true;
+    vi.setSystemTime(Date.now() + 9_000);
+    expect(await listed()).toBe(1);
+    vi.setSystemTime(Date.now() + 2_000);
+    expect(await listed()).toBe(0);
+  });
+
+  it("names the place of a pick while its source is away, and nothing once that was removed", async () => {
+    own("box", [], { down: true });
+    roles("w", {}, [{ id: "s1", label: "Server", url: url("srv") }]);
+    const named = await Promise.all(["own:box", "w/server:s1", "w/node:7", "v/node:7", "v/member:9", "v/member:4"].map(aiPlaceName));
+    expect(named).toEqual(["My box", "Server, in Studio", "gwim, in Studio", "a node, in Club", "Ada's AI Node, in Club", "a member's AI Node, in Club"]);
+    expect(await Promise.all(["own:sold", "w/server:s2", "left/node:7"].map(aiPlaceName))).toEqual([null, null, null]);
   });
 
   it("lists image models for the Images role", async () => {

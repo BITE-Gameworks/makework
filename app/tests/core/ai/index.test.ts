@@ -10,7 +10,7 @@ const node = {
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
 const here = vi.hoisted(() => ({ aiNode: null as { url: string; name: string; token: string } | null }));
 vi.mock("../../../src/core/ai/aiNode", async (original) => ({ ...await original<object>(), localAiNode: async () => here.aiNode }));
-import { aiAnswerer, aiChatModels, aiComplete, aiJson, aiLoading, aiModelReach, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+import { aiAnswerer, aiChatModels, aiComplete, aiJson, aiLoading, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -63,16 +63,12 @@ describe("core/ai", () => {
     expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big", sources: { big: "B", small: "A" } });
   });
 
-  it("tells which source answers, and whether a workspace uses the one that has a model", async () => {
+  it("tells which source answers", async () => {
     serve();
     setAiEnabled(true);
     saveOwnSource({ id: "b", label: "My node", kind: "openai", url: "http://b" });
     expect(await aiAnswerer({ model: "big" })).toEqual({ model: "big", source: "My node", shared: false });
     expect(await aiAnswerer({ model: "claude", workspaceId: "w" })).toMatchObject({ model: "claude", shared: true });
-    expect([await aiModelReach("big", "w"), await aiModelReach("claude", "w"), await aiModelReach("gone", "w")]).toEqual(["offered", "offered", "none"]);
-    setAiChoice("w", "workspace");
-    expect([await aiModelReach("big", "w"), await aiModelReach("claude", "w"), await aiModelReach("gone", "w")]).toEqual(["own", "offered", "none"]);
-    setAiChoice("w", "both");
   });
 
   it("asks this device's AI Node whether a model is being loaded", async () => {

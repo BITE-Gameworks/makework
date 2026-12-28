@@ -7,7 +7,6 @@ import { Icon } from "../../../theme/icons";
 import Popover from "../../../ui/Popover";
 import { pickedModel, suggestionTarget, type SuggestionState } from "./ai";
 import { codeKeymap } from "./keys";
-import ModelReach from "./ModelReach";
 
 const shortText: Partial<Record<SuggestionState["status"], string>> = { loading: "Starting the model", failed: "No answer" };
 
@@ -22,7 +21,7 @@ function describe(state: SuggestionState): string {
   }
 }
 
-export default function AiStatus(props: { workspaceId: string; state: SuggestionState; canAsk: boolean; onAsk: () => void }) {
+export default function AiStatus(props: { workspaceId: string; state: SuggestionState; away: string; canAsk: boolean; onAsk: () => void }) {
   const [open, setOpen] = createSignal(false);
   // Looked up each time it opens and when the picked model changes: sources come and go.
   const [answerer] = createResource(() => open() && { model: pickedModel() }, () => aiAnswerer(suggestionTarget(props.workspaceId)).catch(() => null));
@@ -45,7 +44,7 @@ export default function AiStatus(props: { workspaceId: string; state: Suggestion
             </Show>
           </div>
           <p class="code-language-state" classList={{ warning: failed() }}>{describe(props.state)}</p>
-          <Show when={pickedModel()}>{(model) => <ModelReach model={model()} workspaceId={props.workspaceId} />}</Show>
+          <Show when={props.away}><p class="code-language-state mw-model-away">{props.away}</p></Show>
           <div class="code-language-actions">
             <button class="mw-button mw-box" disabled={!props.canAsk} title={chordLabel(codeKeymap.keysOf("suggest")[0] ?? "") || undefined}
               onClick={() => { setOpen(false); props.onAsk(); }}>

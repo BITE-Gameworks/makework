@@ -132,8 +132,11 @@ typing** is on in Settings > Plugins > Code. It asks the model picked there, els
 - The status bar shows how it goes (`AiStatus.tsx`): asking, the model starting (only this device's own AI Nodes say
   so), ready, nothing to add, or why there is no answer. A model that uses all its room before it writes any code counts
   as no answer.
-- A picked model that a workspace doesn't use, or that no source there offers, is named under the setting and in the
-  status bar (`ModelReach.tsx`): with **The workspace's only**, this device's own sources aren't asked.
+- A picked model that isn't responding leaves the lists, and one red line says so and where it is hosted
+  (`ui/modelAway.ts`): under the setting, and in the status bar, where the model's name turns red. There it is about the
+  workspace, which may not use a source that does respond (`aiChoice`). Until it responds again, the same model at another
+  source or the Code role's model answers. The view looks for it when it is shown and after each suggestion, and every 15
+  seconds only while it is away (`suggestionModels.ts`).
 
 ## Settings
 
@@ -147,8 +150,9 @@ typing** is on in Settings > Plugins > Code. It asks the model picked there, els
 - Roles: which model each role uses when a plugin has no model picked. Every role lists all language models of this device
   and its workspaces with where each one is (Images lists image models). Sources that answer late are added as they do, and
   the lists are asked again while the page is open. **The workspace's choice** comes first and is picked at the start: it
-  names each workspace's model. A picked model that nobody offers stays, marked **Not offered now**. Where neither the user
-  nor the workspace has a Smart model, agents and bots can't work, so the field says so and offers the usual chat model.
+  names each workspace's model. The lists have only models that respond now; a picked one that doesn't stays picked, with
+  a red line that names its host. Where neither the user nor the workspace has a Smart model, agents and bots can't work,
+  so the field says so and offers the usual chat model.
 - Per workspace: **My own**, **The workspace's**, or **The workspace's, then my own**. This decides whose servers may be
   used, not which model: with **The workspace's** nothing is sent to the user's own servers, whatever is picked.
 - **Other programs** (desktop app): the same models for programs on this computer (Every model for other programs, below).
