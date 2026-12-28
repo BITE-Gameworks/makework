@@ -23,7 +23,9 @@ bots' outside tools**, off for everyone until given. Jobs nobody asked for (the 
 the bot's own permissions.
 
 A bot's host is picked on its card: a member, on any of their devices or only one of them (`_device` in its settings,
-`core/botHosts.ts`). Without a device the first one to start the bot keeps it. View windows run no bots; they only load
+`core/botHosts.ts`). Without a device the first one to start the bot keeps it. A new Coding agent bot has no host (`noHost`,
+`core/botHosting.ts`): the first member who manages bots and starts a coding agent in the console takes it
+(`agents/coderAccess.ts`), and it stays with them until someone picks another host or frees it on its card. View windows run no bots; they only load
 who the bots are (`followBots`).
 
 Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`).

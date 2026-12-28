@@ -2,7 +2,7 @@
 // dragging, splitting and closing gaps. `TimelineTracks` draws it and `createPlayback` plays it.
 import { createEffect, createMemo, createSignal } from "solid-js";
 import { createSnapSound } from "../canvas/snap";
-import { closeGaps, cutTime, dragRegion, formatTime, openGap, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
+import { closeGaps, cutTime, dragRegion, formatTime, moveTogether, openGap, placeCopies, regionEnd, snapTime, splitRegion, timelineEnd, type Drag, type DragMode, type Region, type TimelineEdit } from "./regions";
 
 const minZoom = 4;
 const maxZoom = 2000;
@@ -16,12 +16,17 @@ const dragLabels: Record<DragMode, string> = {
   move: "Move", "trim-start": "Trim", "trim-end": "Trim", "fade-in": "Fade in", "fade-out": "Fade out", gain: "Region volume", slip: "Slip", roll: "Move the cut",
 };
 
+// Regions copied from a timeline, for the timelines of the same channel.
+let clipboard: { from: string; regions: { row: number; region: Omit<Region, "id"> }[] } | null = null;
+
 export interface TimeRange { from: number; to: number }
 interface SavedView { zoom?: number; grid?: number; beats?: boolean; height?: number; waveZoom?: number }
 
 export interface TimelineOptions<R extends Region> {
   // Where this device remembers the zoom, grid and track height.
   viewKey: string;
+  // Regions copy between timelines with the same `from`; `into` is what a pasted one takes from this timeline.
+  copies: { from: string; into: Partial<R> };
   tracks(): { id: number }[];
   regions(): R[];
   bpm(): number;
@@ -55,7 +60,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
   const [cursor, setCursor] = createSignal(0);
   const [range, setRange] = createSignal<TimeRange | null>(null);
   const [loop, setLoop] = createSignal(false);
-  const [selected, setSelected] = createSignal<number[]>([]);
+  const [selected, pickRegions] = createSignal<number[]>([]);
   const [activeTrack, setActiveTrack] = createSignal<number | null>(null);
   const [drag, setDrag] = createSignal<Drag | null>(null);
   const [viewWidth, setViewWidth] = createSignal(800);
@@ -109,7 +114,7 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
   const ticks = createMemo(() => {
     const beats = beatsMode();
     const unit = beats ? beat() : 1;
-    const steps = beats ? [0.25, 0.5, 1, 4, 8, 16, 32, 64] : [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300];
+    const steps = beats ? [0.25, 0.5, 1, 4, 8, 16, 32, 64, 256, 1024, 4096] : [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300, 600, 1800, 3600, 14_400];
     const every = steps.find((s) => s * unit * zoom() >= 70) ?? steps.at(-1)!;
     const barLabel = (at: number) => `${Math.floor(at / 4) + 1}${every < 4 ? "." + (Math.floor(at) % 4 + 1) : ""}`;
     const list: { t: number; label: string }[] = [];
@@ -124,21 +129,43 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
   let editor: HTMLElement | undefined;
   let scroller: HTMLElement | undefined;
   const focus = () => editor?.focus({ preventScroll: true });
+  // A panel's field being typed in is saved for the regions it was about before others are picked.
+  function setSelected(ids: number[]) {
+    const now = selected();
+    const field = document.activeElement;
+    if ((ids.length !== now.length || ids.some((id, i) => id !== now[i])) && editor?.contains(field) && field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
+    pickRegions(ids);
+  }
 
+  // The zoom that shows all of the timeline.
+  const wholeZoom = () => Math.max(1, (scroller?.clientWidth ?? 0) - 40) / Math.max(1, end());
   // Zoom keeps the time under the pointer (or the cursor) in place.
   function zoomTo(value: number, anchorX?: number) {
     if (!scroller) return void setZoom(value);
-    const z = Math.max(minZoom, Math.min(maxZoom, value));
+    // Out as far as the whole timeline, however long it is.
+    const least = Math.min(minZoom, wholeZoom());
+    const z = Math.max(least, Math.min(maxZoom, value));
     const ax = anchorX ?? Math.max(0, x(cursor()) - scroller.scrollLeft);
     const t = (scroller.scrollLeft + ax) / zoom();
     setZoom(z);
     scroller.scrollLeft = Math.max(0, t * z - ax);
   }
-  const fit = () => scroller && setZoom(Math.max(minZoom, Math.min(maxZoom, (scroller.clientWidth - 40) / Math.max(1, end()))));
+  const fit = () => {
+    if (!scroller) return;
+    setZoom(Math.min(maxZoom, wholeZoom()));
+    scroller.scrollLeft = 0;
+  };
 
   function seek(time: number) {
     setCursor(time);
     options.onSeek(time);
+  }
+
+  // Keeps a time in view: while playing, and where something was added.
+  function reveal(time: number) {
+    if (!scroller) return;
+    const px = x(time);
+    if (px > scroller.scrollLeft + scroller.clientWidth - 40 || px < scroller.scrollLeft) scroller.scrollLeft = px - 40;
   }
 
   async function split(at = cursor(), everywhere = false) {
@@ -155,6 +182,41 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     if (!list.length) return;
     const span = Math.max(...list.map(regionEnd)) - Math.min(...list.map((r) => r.start));
     setSelected(await edit("Duplicate", "add", { added: list.map((r) => ({ ...withoutId(r), start: r.start + span })) }));
+    reveal(Math.min(...list.map((r) => r.start)) + span);
+  }
+  function copy() {
+    const list = selectedRegions();
+    if (!list.length) return false;
+    const order = trackOrder();
+    clipboard = { from: options.copies.from, regions: list.map((r) => ({ row: order.indexOf(r.trackId), region: JSON.parse(JSON.stringify(withoutId(r))) as Omit<R, "id"> })) };
+    return true;
+  }
+  const canPaste = () => clipboard?.from === options.copies.from;
+  // At the cursor, from the picked track down; the cursor goes to their end, so pasting again continues there.
+  let pasting: Promise<unknown> = Promise.resolve();
+  // One after another, so each starts where the one before ended.
+  function paste(): Promise<void> {
+    const next = pasting.then(pasteOnce);
+    pasting = next.catch(() => {});
+    return next;
+  }
+  async function pasteOnce() {
+    if (!clipboard || !canPaste()) return;
+    const order = trackOrder();
+    if (!order.length) return onNotice("Add a track to paste on first.");
+    const picked = order.indexOf(activeTrack() ?? -1);
+    const copied = clipboard.regions as { row: number; region: Omit<R, "id"> }[];
+    const rows = copied.map((c) => c.row);
+    const needed = Math.max(...rows) - Math.min(...rows) + 1;
+    if (needed > order.length) return onNotice(`These regions are on ${needed} tracks and this timeline has ${order.length}. Add tracks first.`);
+    const added = placeCopies<R>(copied, cursor(), picked >= 0 ? picked : Math.min(...copied.map((c) => c.row)), order).map((r) => ({ ...r, ...options.copies.into }));
+    const ids = await edit("Paste", "add", { added });
+    setSelected(ids);
+    reveal(cursor());
+    seek(onFrame(Math.max(...added.map((r) => regionEnd(r as unknown as R)))));
+  }
+  async function cut() {
+    if (copy()) await remove();
   }
   async function remove() {
     const ids = selected();
@@ -200,10 +262,11 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     const gap = r ? r.to - r.from : 4 * beat();
     if (regions().length) await edit(label, "add", openGap(regions().map((g) => ({ ...g })), at, gap));
   }
-  const nudge = (direction: number) => shift(selectedRegions(), (grid() ? step() : 0.1) * direction, "Nudge");
+  const nudge = (direction: number) => shift(selectedRegions(), (grid() ? step() : options.frame?.() ?? 0.1) * direction, "Nudge");
   async function shift(list: R[], by: number, label: string) {
     if (!list.length) return;
-    await edit(label, "rename", { changes: list.map((r) => ({ id: r.id, values: { start: Math.max(0, r.start + by) } as Partial<R> })) });
+    const all = Math.max(by, -Math.min(...list.map((r) => r.start)));
+    await edit(label, "rename", { changes: list.map((r) => ({ id: r.id, values: { start: r.start + all } as Partial<R> })) });
   }
 
   // Pointer work on a region: edges trim (Ctrl moves the cut to the next region too, Alt closes or opens the gap), top
@@ -235,8 +298,16 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
       if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return;
       moved = true;
       const raw = (m.clientX - x0) / zoom();
-      const target = mode === "fade-in" || mode === "fade-out" || m.shiftKey ? startEdge + raw : snap(startEdge + raw, ids);
-      if (mode !== "slip" && mode !== "gain") lineUp(m.shiftKey ? null : target, ids);
+      let endMet = false;
+      let target = mode === "fade-in" || mode === "fade-out" || m.shiftKey ? startEdge + raw : snap(startEdge + raw, ids);
+      // A moved region also meets others with its end, when its start meets nothing.
+      if (mode === "move" && !m.shiftKey && grid() && !edgesBut(ids).some((edge) => Math.abs(edge - target) < 1e-3)) {
+        const meets = edgesBut(ids).map((edge) => edge - r.length).filter((start) => Math.abs(start - startEdge - raw) < 8 / zoom());
+        if (meets.length) {
+          target = onFrame(meets.reduce((best, start) => (Math.abs(start - startEdge - raw) < Math.abs(best - startEdge - raw) ? start : best)));
+          endMet = true;
+        }
+      }
       let dt = target - startEdge;
       if (pair) {
         // As far as both can go, so they still meet.
@@ -244,10 +315,13 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
         const allowed = [regionEnd(first!) - regionEnd(pair[0]!), second!.start - pair[1]!.start];
         dt = dt > 0 ? Math.min(...allowed) : Math.max(...allowed);
       }
-      setDrag({
+      const next = moveTogether(regions(), {
         mode, ids, dt, copy: mode === "move" && m.altKey,
         tracks: mode === "move" ? Math.round((m.clientY - y0) / trackHeight()) : 0, value: (y0 - m.clientY) / 4,
-      });
+      }, trackOrder());
+      const met = endMet ? target + r.length : target;
+      if (mode !== "slip" && mode !== "gain") lineUp(m.shiftKey || next.dt !== dt ? null : met, ids);
+      setDrag(next);
     };
     // On the window: a region moved to another track is drawn by a new element.
     const up = () => {
@@ -321,17 +395,12 @@ export function createTimeline<R extends Region>(options: TimelineOptions<R>) {
     cursor, setCursor, range, setRange, loop, setLoop, selected, setSelected, activeTrack, setActiveTrack,
     end, length, x, ticks, snap, linedUp, timeAt, focus, seek, zoomTo, fit,
     selectedRegions, shownRegion: (id: number) => shownById().get(id), regionIdsOn: (trackId: number) => laneIds().get(trackId) ?? noIds,
-    split, duplicate, adjust, remove, removeAndClose, trimToCursor, stepBy, rippleDelete, insertGap, nudge, regionDown, timeDown,
-    setEditor: (el: HTMLElement) => { editor = el; },
+    split, duplicate, copy, cut, paste, canPaste, adjust, remove, removeAndClose, trimToCursor, stepBy, rippleDelete, insertGap, nudge, regionDown, timeDown,
+    setEditor: (el: HTMLElement) => { editor = el; }, editor: () => editor,
     setScroller: (el: HTMLElement) => { scroller = el; },
     setViewWidth,
     scrollToStart: () => { if (scroller) scroller.scrollLeft = 0; },
-    // Keeps a time in view while playing.
-    reveal(time: number) {
-      if (!scroller) return;
-      const px = x(time);
-      if (px > scroller.scrollLeft + scroller.clientWidth - 40 || px < scroller.scrollLeft) scroller.scrollLeft = px - 40;
-    },
+    reveal,
   };
 }
 

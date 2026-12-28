@@ -1022,3 +1022,9 @@
   font-size: var(--mw-text-small);
   overflow-wrap: anywhere;
 }
+
+/* Beside the name of a picture with changes on their way to storage. */
+.paint-saving {
+  margin-left: 0.25em;
+  color: var(--mw-accent);
+}

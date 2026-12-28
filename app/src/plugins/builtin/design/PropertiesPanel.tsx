@@ -196,7 +196,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
           }</Show>
 
           <Section title="Geometry">
-            <strong>{nodes().length === 1 ? first()!.name : nodes().length + " layers"}</strong>
+            <strong class="design-section-name" title={nodes().length === 1 ? first()!.name : undefined}>{nodes().length === 1 ? first()!.name : nodes().length + " layers"}</strong>
             <div class="design-grid">
               <NumberField label="X" title="X, from the left of its frame" value={common((n) => n.x)} {...numberProps("Move", (_, v) => ({ x: v }))} />
               <NumberField label="Y" title="Y, from the top of its frame" value={common((n) => n.y)} {...numberProps("Move", (_, v) => ({ y: v }))} />

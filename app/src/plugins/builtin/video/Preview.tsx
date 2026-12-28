@@ -9,7 +9,7 @@ import type { Compositor, Project } from "./compositor";
 import { fitScale } from "./compositor";
 import { naturalSize, withValue } from "./editing";
 import type { LookEdit } from "./look";
-import { lookAt, localTime, type Look, type Region, type Timeline } from "./model";
+import { lookAt, localTime, movingIn, type Look, type Region, type Timeline } from "./model";
 
 const qualities = [{ value: 1, label: "Full" }, { value: 0.5, label: "Half" }, { value: 0.25, label: "Quarter" }];
 const cornerSigns = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
@@ -103,7 +103,7 @@ export default function Preview(props: {
   // The picked region while the cursor is in it.
   const held = createMemo(() => {
     const [r, more] = props.edit.regions();
-    if (!r || more || props.playing || !props.edit.canEdit() || props.cursor < r.start || props.cursor >= r.start + r.length || (r.kind === "adjust" && !props.masking)) return null;
+    if (!r || more || props.playing || !props.edit.canEdit() || props.cursor < r.start || props.cursor >= r.start + r.length || movingIn(r, props.cursor) || (r.kind === "adjust" && !props.masking)) return null;
     const natural = naturalSize(props.project, r, props.timeline);
     if (!natural) return null;
     const look = lookAt(r.look, localTime(r, props.cursor));

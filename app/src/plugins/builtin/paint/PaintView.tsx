@@ -6,6 +6,8 @@ import { userMessage } from "../../../api/client";
 import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
+import { isSaving } from "./saving";
+import { paintKeymap } from "./keys";
 import { ProgressBar } from "../../../ui/UploadList";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
@@ -176,6 +178,12 @@ export default function PaintView(props: { context: ChannelContext }) {
     setRenaming(id);
   };
 
+  // Anywhere in the view, also while typing a number in a panel.
+  const saveKey = (e: KeyboardEvent) => {
+    if (!paintKeymap.is(e, "save")) return;
+    e.preventDefault();
+    if (!e.repeat) void controls?.saveNow().catch(fail);
+  };
   // Undoes or redoes a step in its picture. The step may come from an editor closed since, so the one open now saves the
   // flattened picture.
   const stepIn = async (id: number, step: () => Promise<unknown>) => {
@@ -394,7 +402,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
           <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
             onContextMenu={(e) => menu(e, file())}>
-            <Icon name="channel-paint" size={14} /><span class="paint-tab-name" title={file().name}>{file().name}</span>
+            <Icon name="channel-paint" size={14} /><span class="paint-tab-name" title={file().name}>{file().name}<Show when={isSaving(id)}><span class="paint-saving" title="Saving">*</span></Show></span>
             <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
           </button>}</Show>}</For>
       </div>
@@ -418,7 +426,7 @@ export default function PaintView(props: { context: ChannelContext }) {
   );
 
   return (
-    <div class="code-view paint-view" onPaste={(e) => void paste(e).catch(fail)}>
+    <div class="code-view paint-view" onPaste={(e) => void paste(e).catch(fail)} onKeyDown={saveKey}>
       <aside class="code-explorer" classList={panes.classes("explorer", "left")} style={{ width: panelWidth("paint.explorer") ? `${panelWidth("paint.explorer")}px` : undefined }}
         onKeyDown={(e) => {
           if (!renameKeymap.is(e, "rename") || (e.target as HTMLElement).closest("input, textarea") || selected() === null || !canEdit()) return;
@@ -458,7 +466,7 @@ export default function PaintView(props: { context: ChannelContext }) {
                       <span class="code-chevron" classList={{ open: expanded().has(f().id) }}><Icon name="collapsed" size={14} /></span>
                     </Show>
                     <Icon name={folder() ? "code-folder" : "channel-paint"} size={14} />
-                    <Show when={renaming() === f().id} fallback={<span class="code-tree-name">{f().name}</span>}>
+                    <Show when={renaming() === f().id} fallback={<span class="code-tree-name">{f().name}<Show when={isSaving(f().id)}><span class="paint-saving" title="Saving">*</span></Show></span>}>
                       <input class="code-rename" value={f().name} aria-label="Name" ref={(el) => requestAnimationFrame(() => el.select())}
                         onClick={(e) => e.stopPropagation()}
                         onBlur={(e) => { setRenaming(null); void rename(f(), e.currentTarget.value.trim()).catch(fail); }}

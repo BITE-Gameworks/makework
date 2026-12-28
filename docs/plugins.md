@@ -560,6 +560,19 @@ access, an `active()` accessor and an `open()` shortcut. Set `wide` for a full r
 Each dashboard contributes a wide Metrics card. Expand a feed name to manage its connection for all its widgets. Live feeds require a separate
 connection in this view and stop polling while the card is out of view.
 
+### Sheets
+
+A cell is typed in directly or in the formula bar; Enter, Tab or picking another cell saves it. Copying puts what the
+cells show on the clipboard for other programs, and keeps formulas and styles for sheets here (`sheets/cellClip.ts`).
+References in pasted formulas move along unless they are fixed with `$`; cut cells keep referring to the same cells, and
+the other formulas of the sheet follow them. A
+selection that holds the copied cells several times is filled with them. A leading `'` keeps text as it is written.
+
+Dropdowns, checkboxes and conditional formatting move with their cells when rows or columns are inserted or deleted,
+which can be undone. Undoing leaves alone what others changed meanwhile. An empty cell counts as 0 in a calculation, and
+dates can be added to and subtracted. A selection with several numbers shows their sum and average next to the sheet's
+size.
+
 ### Sound
 
 A sound channel has a library of sounds and any number of timelines, laid out like Paint: the library on the
@@ -577,7 +590,9 @@ A timeline holds tracks of regions. Drag a sound from the library onto a track, 
 one. Drag a region to move it (Alt copies, and it can move between tracks), its edges to trim, and the dots at its
 top corners to fade. Drag on the ruler to select a range, which loops with L, exports on its own, or is deleted
 from every track with Shift+Delete. S splits at the cursor. Snapping follows the tempo's bars and beats, the cursor
-and other regions' edges; Shift ignores it.
+and other regions' edges, with a moved region's start or end; Shift ignores it. Ctrl+C, X and V copy, cut and paste
+regions, also into another timeline of the channel: they land at the cursor from the picked track down, and the cursor
+moves to their end. A region's right-click menu has these too. Several regions moved together keep their distances.
 
 Regions have volume, fades, speed (pitch follows) and an effect chain; tracks have volume, pan, mute, solo, stereo or
 mono (channels mixed down) and an effect chain; the Mix panel has the master volume and chain. Effects cover level

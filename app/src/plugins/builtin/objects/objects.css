@@ -398,7 +398,7 @@
   gap: 6px;
 }
 
-.objects-field-config input {
+.objects-field-config input:not([type="checkbox"]) {
   width: 100%;
   min-width: 0;
 }

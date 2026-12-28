@@ -32,6 +32,8 @@ export default function PrototypePanel(props: { editor: Editor; onPlay: (frame: 
   };
   const actions = (): Action[] => ["navigate", "back", "overlay", "close", ...(variants().length > 1 ? ["change-to" as const] : [])];
   const list = () => one()?.props.interactions ?? [];
+  // Play mode uses the first interaction of each trigger.
+  const freeTrigger = () => (Object.keys(triggerLabels) as Interaction["trigger"][]).find((trigger) => !list().some((i) => i.trigger === trigger)) ?? "click";
   const save = (next: Interaction[], label: string) =>
     setProps(ed, label, () => ({ interactions: JSON.parse(JSON.stringify(next)) as Interaction[] }), "play");
   // A new interaction goes to the next frame to the right, a common first link.
@@ -66,7 +68,7 @@ export default function PrototypePanel(props: { editor: Editor; onPlay: (frame: 
           <fieldset class="design-fieldset" disabled={!ed.canEdit()}>
             <Section title="Interactions" actions={
               <button class="icon-button" title="Add interaction" aria-label="Add interaction"
-                onClick={() => save([...list(), interaction(nextFrame())], "Add interaction")}>
+                onClick={() => save([...list(), { ...interaction(nextFrame()), trigger: freeTrigger() }], "Add interaction")}>
                 <Icon name="add" />
               </button>
             }>
@@ -136,6 +138,9 @@ export default function PrototypePanel(props: { editor: Editor; onPlay: (frame: 
                               onChange={(easing) => edit({ easing }, "Change easing")} />
                           </div>
                         </Show>
+                      </Show>
+                      <Show when={list().findIndex((x) => x.trigger === it().trigger) < i}>
+                        <p class="design-note warning">Doesn't run: an interaction above has the same trigger.</p>
                       </Show>
                       <Show when={targetGone(it())}>
                         <p class="design-note warning">{it().action === "change-to" ? "That variant" : "That frame"} was deleted.</p>

@@ -1,9 +1,9 @@
-import { For, Show, createEffect, on, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, on, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import Notice from "../../../ui/Notice";
 import type { ChannelContext } from "../../types";
 import { Icon } from "../../../theme/icons";
 import { cellAddress, columnIndex, columnName, FormulaBook, type CellValue } from "./formula";
-import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, type CellStyle, type SheetRule } from "./data";
+import { addSheet, colWidth, rowHeight, createWorkbook, deleteCols, deleteRows, deleteRule, deleteSheet, deleteWithUndo, insertCols, insertRows, moveSheet, renameSheet, setCells, setRule, setSheet, tables, type CellStyle, type SheetRule } from "./data";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import ModeSwitch from "../../../ui/ModeSwitch";
 import Select from "../../../ui/Select";
@@ -20,6 +20,8 @@ import "./sheets.css";
 import { historyKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
 import { sheetsHints, sheetsKeymap } from "./keys";
+import { cellsMime, cellsText, followCut, pastedCells, pastedSize, readClip, textCells, type CellClip } from "./cellClip";
+import type { HistoryEntry } from "../../../core/history";
 import { copyToClipboard } from "../../../ui/clipboard";
 
 const rowHead = 52;
@@ -27,6 +29,8 @@ const colHead = 30;
 const gridLimitRows = 100_000;
 const gridLimitCols = 1_000;
 const maxPasteCharacters = 1_000_000;
+// The cut whose cells haven't been put down yet (its clip's id).
+let openCut = "";
 const cellConflictWindowMs = 5_000;
 const cellConflictDisplayMs = 10_000;
 const currencyCodes = typeof Intl.supportedValuesOf === "function"
@@ -45,6 +49,9 @@ const decodeRange = (text: string) => {
   if (!m) return null;
   return { a: { row: Number(m[2]) - 1, col: columnIndex(m[1]) }, b: { row: Number(m[4] ?? m[2]) - 1, col: columnIndex(m[3] ?? m[1]) } };
 };
+// Cells saved in one commit, and the most pasted at once.
+const cellsPerWrite = 400;
+const mostPasted = 5000;
 // Calendar cells all sit in column A (rows by date), so this range is every calendar cell.
 const allCalendarCells = "A1:A1000000";
 const cellIn = (at: Address, range: string) => {
@@ -186,6 +193,15 @@ export default function SheetsView(props: { context: ChannelContext }) {
     for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) cells.push({ row, col });
     return cells;
   };
+  // What the numbers in a selection of several cells add up to.
+  const selectionSum = createMemo(() => {
+    if (sheet()?.mode === "calendar" || selectionCellCount() < 2) return "";
+    const numbers = (sheet()?.cells ?? []).filter(isSelected).map(getValue).filter((value) => typeof value === "number");
+    if (numbers.length < 2) return "";
+    const sum = numbers.reduce((total, value) => total + value, 0);
+    const shown = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return `Sum ${shown(sum)}, average ${shown(sum / numbers.length)}, ${numbers.length} numbers`;
+  });
   // In calendar mode the sheet's own style (calendar.cellStyle) sits under every cell's style.
   const sheetStyle = (): CellStyle => sheet()?.mode === "calendar" ? (sheet()?.calendar.cellStyle as CellStyle | undefined) ?? {} : {};
   const styleAt = (at: Address): CellStyle => ({ ...sheetStyle(), ...cellsByAddress().get(keyOf(at))?.style });
@@ -271,8 +287,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
   });
 
   createEffect(() => {
-    const current = currentCell();
-    setFormulaText(current?.value ?? "");
+    const value = currentCell()?.value ?? "";
+    // Other cells changing leaves what is being typed.
+    if (!untrack(editing)) setFormulaText(value);
   });
 
   const updatePresence = () => context.presence.set({
@@ -311,22 +328,45 @@ export default function SheetsView(props: { context: ChannelContext }) {
 
   const snapshot = (addresses: Address[]) => addresses.map((at) => {
     const cell = cellsByAddress().get(keyOf(at));
-    return { row: at.row, col: at.col, value: cell?.value ?? null, style: cell?.style ?? null };
+    // A copy: the workbook's own objects change along with the cells.
+    const style = { ...cell?.style };
+    return { row: at.row, col: at.col, value: cell?.value || null, style: Object.keys(style).length ? style : null };
   });
 
-  const saveChanges = async (changes: { row: number; col: number; value?: string | null; style?: CellStyle | null }[], label: string) => {
+  // A step to undo, kept from changing its sheet while that is locked.
+  const remember = (sheetId: number, entry: HistoryEntry) => {
+    const unlocked = async (change: () => Promise<unknown>) => {
+      const [now] = await api.read(tables.sheets, { id: sheetId });
+      if (now?.locked) throw new Error(`${String(now.name)} is locked. Unlock it first.`);
+      setError("");
+      return change();
+    };
+    context.history.push({ ...entry, undo: () => unlocked(entry.undo), redo: () => unlocked(entry.redo) });
+  };
+
+  const saveChanges = async (changes: { row: number; col: number; value?: string | null; style?: CellStyle | null }[], label: string, onChange?: (done: boolean) => void) => {
     if (!sheet() || !changes.length) return;
     if (!canEditSheet()) { setError("This sheet is locked or you don't have permission to edit it."); return; }
     const sheetId = sheet()!.id;
     const simultaneous = changes.filter((change) => lockedBy(change));
     simultaneous.forEach((at) => markConflict(sheetId, at, true));
     const before = snapshot(changes);
-    await setCells(api, sheetId, changes);
-    context.history.push({
-      label,
-      undo: () => setCells(api, sheetId, before),
-      redo: () => setCells(api, sheetId, changes),
-    });
+    let written = 0;
+    const write = async (cells: typeof changes) => {
+      for (written = 0; written < cells.length; written += cellsPerWrite) await setCells(api, sheetId, cells.slice(written, written + cellsPerWrite));
+    };
+    onChange?.(true);
+    try { await write(changes); }
+    finally {
+      // What was saved before a failure can be undone too.
+      const count = Math.min(written, changes.length);
+      if (!count) onChange?.(false);
+      else remember(sheetId, {
+        label,
+        undo: async () => { await write(before.slice(0, count)); onChange?.(false); },
+        redo: async () => { await write(changes.slice(0, count)); onChange?.(true); },
+      });
+    }
   };
 
   const commit = async (value = formulaText()) => {
@@ -336,6 +376,15 @@ export default function SheetsView(props: { context: ChannelContext }) {
     setEditing(false);
     updatePresence();
     if (old !== value) await run(() => saveChanges([{ ...at, value: value || null }], "Edit cells"));
+  };
+
+  // Moves on from the cell being typed in at once, so what is typed next isn't lost while it is saved.
+  const leaveCell = (rows: number, cols: number) => {
+    const at = selected();
+    selectCell({ row: Math.min(sizeRows() - 1, Math.max(0, at.row + rows)), col: Math.min(sizeCols() - 1, Math.max(0, at.col + cols)) });
+    if (editing()) void commit();
+    showCell(selected());
+    scroller.focus();
   };
 
   const selectCell = (at: Address, extend = false) => {
@@ -370,7 +419,14 @@ export default function SheetsView(props: { context: ChannelContext }) {
     setEditing(true);
     setFormulaText(value ?? raw(selected()));
     updatePresence();
-    requestAnimationFrame(() => cellEditor?.focus());
+    // At once, so the next keys go to the editor.
+    const focus = () => {
+      if (!cellEditor?.isConnected) return false;
+      cellEditor.focus();
+      cellEditor.setSelectionRange(cellEditor.value.length, cellEditor.value.length);
+      return true;
+    };
+    if (!focus()) requestAnimationFrame(focus);
   };
 
   const formatCells = async (addresses: Address[], change: Partial<CellStyle>) => {
@@ -439,6 +495,16 @@ export default function SheetsView(props: { context: ChannelContext }) {
     });
   };
 
+  const showCell = (at: Address) => {
+    if (!scroller?.isConnected) return;
+    const { rows, cols, rowPositions, colPositions } = dimensions();
+    const into = (from: number, size: number, scroll: number, room: number) =>
+      from < scroll ? from : from + size > scroll + room ? from + size - room : scroll;
+    scroller.scrollTop = into(rowPositions[at.row], rows[at.row], scroller.scrollTop, scroller.clientHeight - colHead);
+    scroller.scrollLeft = into(colPositions[at.col], cols[at.col], scroller.scrollLeft, scroller.clientWidth - rowHead);
+    handleScroll();
+  };
+
   const visibleRows = () => Array.from({ length: Math.max(0, windowRange().lastRow - windowRange().firstRow) }, (_, i) => i + windowRange().firstRow);
   const visibleCols = () => Array.from({ length: Math.max(0, windowRange().lastCol - windowRange().firstCol) }, (_, i) => i + windowRange().firstCol);
   const shownRows = visibleRows;
@@ -464,20 +530,30 @@ export default function SheetsView(props: { context: ChannelContext }) {
     let next: Address | undefined;
     if (event.key === "ArrowDown") next = { row: Math.min(sizeRows() - 1, at.row + 1), col: at.col };
     else if (event.key === "ArrowUp") next = { row: Math.max(0, at.row - 1), col: at.col };
-    else if (event.key === "ArrowRight" || event.key === "Tab") next = { row: at.row, col: Math.min(sizeCols() - 1, at.col + 1) };
+    else if (event.key === "Tab") next = { row: at.row, col: Math.min(sizeCols() - 1, Math.max(0, at.col + (event.shiftKey ? -1 : 1))) };
+    else if (event.key === "ArrowRight") next = { row: at.row, col: Math.min(sizeCols() - 1, at.col + 1) };
     else if (event.key === "ArrowLeft") next = { row: at.row, col: Math.max(0, at.col - 1) };
-    else if (event.key === "Enter") next = { row: Math.min(sizeRows() - 1, at.row + (event.shiftKey ? -1 : 1)), col: at.col };
+    else if (event.key === "Enter") next = { row: Math.min(sizeRows() - 1, Math.max(0, at.row + (event.shiftKey ? -1 : 1))), col: at.col };
+    else if (event.key === "Home") next = { row: event.ctrlKey || event.metaKey ? 0 : at.row, col: 0 };
+    else if (event.key === "End") {
+      const cells = (sheet()?.cells ?? []).filter((cell) => cell.value !== null && cell.value !== "" && (event.ctrlKey || event.metaKey || cell.row === at.row));
+      next = { row: event.ctrlKey || event.metaKey ? Math.max(0, ...cells.map((cell) => cell.row)) : at.row, col: Math.max(0, ...cells.map((cell) => cell.col)) };
+    } else if (event.key === "PageDown" || event.key === "PageUp") {
+      const page = Math.max(1, Math.floor(scroller.clientHeight / rowHeight) - 2);
+      next = { row: Math.min(sizeRows() - 1, Math.max(0, at.row + (event.key === "PageDown" ? page : -page))), col: at.col };
+    }
     if (next) {
       event.preventDefault();
-      selectCell(next, event.shiftKey);
+      selectCell(next, event.shiftKey && event.key !== "Tab" && event.key !== "Enter");
+      showCell(selected());
       return;
     }
     if (action === "edit") { event.preventDefault(); beginEdit(); return; }
     if (action === "clear") {
       event.preventDefault();
       if (!canEditSheet()) return;
-      const addresses = selectionCells();
-      if (!addresses) { setError("Clear a selection of up to 500 cells at a time."); return; }
+      const addresses = selectionCells(mostPasted);
+      if (!addresses) { setError(`Clear up to ${mostPasted.toLocaleString()} cells at a time.`); return; }
       void saveChanges(addresses.map((cell) => ({ ...cell, value: null })), "Clear cells").catch((e) => setError((e as Error).message));
       return;
     }
@@ -492,32 +568,79 @@ export default function SheetsView(props: { context: ChannelContext }) {
     }
   };
 
-  const copy = (event: ClipboardEvent) => {
-    const addresses = selectionCells(100_000);
-    if (!addresses) { setError("Copy a selection of up to 100,000 cells at a time."); event.preventDefault(); return; }
-    const values = addresses.map((at) => raw(at)).join("\t");
-    event.clipboardData?.setData("text/plain", values);
+  // Other programs get what the cells show, sheets here their formulas and styles too.
+  const copy = (event: ClipboardEvent, cut = ""): Address[] | null => {
+    if (event.target instanceof HTMLInputElement) return null;
     event.preventDefault();
+    const addresses = selectionCells(100_000);
+    if (!addresses) { setError("Copy a selection of up to 100,000 cells at a time."); return null; }
+    const rows: Address[][] = [];
+    for (const at of [...addresses].sort((a, b) => a.row - b.row || a.col - b.col)) {
+      if (rows.at(-1)?.[0]?.row === at.row) rows.at(-1)!.push(at);
+      else rows.push([at]);
+    }
+    event.clipboardData?.setData("text/plain", cellsText(rows.map((row) => row.map(formulaValue))));
+    const clip: CellClip = {
+      id: cut || crypto.randomUUID(), sheet: sheet()!.id,
+      row: rows[0]![0]!.row, col: rows[0]![0]!.col, cut: !!cut,
+      cells: rows.map((row) => row.map((at) => ({ value: raw(at) || null, style: cellsByAddress().get(keyOf(at))?.style ?? null }))),
+    };
+    // Cells picked one by one leave gaps that the formulas would be moved over wrongly.
+    if (!multiSelected().length) event.clipboardData?.setData(cellsMime, JSON.stringify(clip));
+    return addresses;
+  };
+  const cut = (event: ClipboardEvent) => {
+    if (!canEditSheet()) return;
+    if (!(event.target instanceof HTMLInputElement) && (multiSelected().length || selectionCellCount() > mostPasted)) {
+      event.preventDefault();
+      setError(`Cut one area of up to ${mostPasted.toLocaleString()} cells at a time.`);
+      return;
+    }
+    const id = crypto.randomUUID();
+    const addresses = copy(event, id);
+    if (addresses) void run(() => saveChanges(addresses.map((at) => ({ ...at, value: null, style: null })), "Cut cells", (done) => { openCut = done ? id : ""; }));
   };
 
   const paste = (event: ClipboardEvent) => {
+    if (event.target instanceof HTMLInputElement) return;
     const text = event.clipboardData?.getData("text/plain");
     if (text === undefined || !sheet()) return;
     event.preventDefault();
     if (!canEditSheet()) return;
-    if (text.length > maxPasteCharacters) { setError("Paste up to 1,000,000 characters at a time."); return; }
-    const rows = text.replaceAll("\r\n", "\n").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
-    if (rows.reduce((count, row) => count + row.length, 0) > 500) { setError("Paste up to 500 cells at a time."); return; }
-    const changes = rows.flatMap((row, r) => row.map((value, c) => ({ row: selected().row + r, col: selected().col + c, value: value || null })));
+    const clip = readClip(event.clipboardData?.getData(cellsMime) ?? "");
+    if (!clip && text.length > maxPasteCharacters) { setError("Paste up to 1,000,000 characters at a time."); return; }
+    const to = multiSelected().length ? { top: selected().row, bottom: selected().row, left: selected().col, right: selected().col } : selection();
+    const cells = clip?.cells ?? textCells(text);
+    const changes = pastedSize(cells, to) > mostPasted ? null : pastedCells(cells, to, clip ?? undefined);
+    if (!changes) { setError(`Paste up to ${mostPasted.toLocaleString()} cells at a time.`); return; }
     if (changes.some((at) => at.row >= sizeRows() || at.col >= sizeCols())) { setError("Paste would go outside the sheet's size limits."); return; }
-    void run(() => saveChanges(changes, "Paste cells"));
+    // The first time cut cells are put down in their sheet, they moved there.
+    const cutId = clip?.cut && clip.id === openCut ? clip.id : "";
+    if (clip && cutId && clip.sheet === sheet()!.id && changes.length === pastedSize(clip.cells, { top: 0, left: 0, bottom: 0, right: 0 })) {
+      changes.push(...followCut(sheet()!.cells, clip, { row: to.top, col: to.left }));
+    }
+    void run(() => saveChanges(changes, "Paste cells", cutId ? (done) => { openCut = done ? "" : cutId; } : undefined));
   };
 
-  const addRow = (at = selected().row + 1) => run(() => insertRows(api, sheet()!.id, at));
-  const addCol = (at = selected().col + 1) => run(() => insertCols(api, sheet()!.id, at));
+  const addRow = (at = selected().row + 1) => run(async () => {
+    const id = sheet()!.id;
+    await insertRows(api, id, at);
+    remember(id, { label: "Insert row", undo: () => deleteRows(api, id, at), redo: () => insertRows(api, id, at) });
+  });
+  const addCol = (at = selected().col + 1) => run(async () => {
+    const id = sheet()!.id;
+    await insertCols(api, id, at);
+    remember(id, { label: "Insert column", undo: () => deleteCols(api, id, at), redo: () => insertCols(api, id, at) });
+  });
+  const removeStructure = ({ axis, at }: { axis: "row" | "column"; at: number }) => run(async () => {
+    const id = sheet()!.id;
+    const remove = () => deleteWithUndo(api, id, axis === "row" ? "row" : "col", at);
+    let putBack = await remove();
+    remember(id, { label: `Delete ${axis}`, undo: () => putBack(), redo: async () => { putBack = await remove(); } });
+  });
   const clearCell = (at: Address) => run(() => saveChanges([{ ...at, value: null }], "Clear cell"));
   const copyCell = async (at: Address) => {
-    await copyToClipboard(raw(at));
+    await copyToClipboard(formulaValue(at));
   };
   const confirmStructureDelete = (axis: "row" | "column", at: number, cell: HTMLElement) => {
     setDeleteAnchor(cell);
@@ -588,6 +711,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
     const entries: MenuEntry[] = [
       { label: `Edit ${addressName(at)}`, icon: "rename", action: () => beginEdit(), disabled: !editable },
       { label: "Copy value", icon: "copy", action: () => void copyCell(at) },
+      ...(raw(at).startsWith("=") ? [{ label: "Copy formula", icon: "copy", action: () => void copyToClipboard(raw(at)) }] : []),
       { label: "Clear cell", icon: "delete", danger: true, action: () => void clearCell(at), disabled: !editable || !raw(at) },
       "separator",
       { label: "Style", icon: "design-palette", items: styleEntries, disabled: !editable },
@@ -658,7 +782,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
     return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}, ${row % perDay() + 1}`;
   };
   // The selection stays in the month shown: today's first cell, or the month's first.
-  createEffect(on([() => sheet()?.mode, calendarMonth], ([mode, shown]) => {
+  createEffect(on([() => sheet()?.mode, calendarMonth, () => sheet()?.id], ([mode, shown]) => {
     if (mode !== "calendar") return;
     const [year, month] = shown.split("-").map(Number);
     const first = Date.UTC(year, month - 1, 1) / 86_400_000;
@@ -785,18 +909,18 @@ export default function SheetsView(props: { context: ChannelContext }) {
     });
   });
 
-  createEffect(() => {
-    if (!sheet() || !scroller || !cursorOverlay) return;
-    // Read only so the effect runs again for another sheet.
-    void sheet()?.id;
+  createEffect(on([() => sheet()?.id, scrollerElement], ([id, element], before) => {
+    if (before?.[0] === id && before?.[1] === element) return;
+    if (!id || !element || sheet()?.mode === "calendar") return;
     scroller.scrollTop = 0;
     scroller.scrollLeft = 0;
     setSelected({ row: 0, col: 0 });
     setRangeStart({ row: 0, col: 0 });
     setMultiSelected([]);
     setEditing(false);
+    setFormulaText(raw({ row: 0, col: 0 }));
     handleScroll();
-  });
+  }));
 
   createEffect(() => {
     const element = scrollerElement();
@@ -962,10 +1086,16 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <div class="mw-sheets-formula">
         <code>{selectedName()}</code>
         <input ref={formulaEditor} aria-label="Formula bar" value={formulaText()} disabled={!canEditSheet()}
-          onInput={(e) => setFormulaText(e.currentTarget.value)}
+          onInput={(e) => {
+            // The cell shows what is typed here and is taken meanwhile, as when typing in it.
+            setEditing(true);
+            setFormulaText(e.currentTarget.value);
+            updatePresence();
+          }}
+          onBlur={() => { if (editing()) void commit(); }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") { e.preventDefault(); void commit(); }
-            if (e.key === "Escape") { setFormulaText(raw(selected())); formulaEditor.blur(); }
+            if (e.key === "Enter") { e.preventDefault(); void commit(); scroller?.focus(); }
+            if (e.key === "Escape") { setEditing(false); setFormulaText(raw(selected())); updatePresence(); formulaEditor.blur(); }
           }} />
       </div>
       <Show when={workbook.error}>
@@ -975,7 +1105,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
       <Show when={sheet()?.mode === "calendar"} fallback={
         <Show when={sheet()} fallback={<Skeleton kind="grid" header={false} />}>
         {(current) => <div class="mw-sheets-scroller mw-box" role="region" aria-label="Sheet cells" ref={(el) => { scroller = el; setScrollerElement(el); }} tabIndex={0} onMouseDown={() => scroller.focus()} onMouseUp={() => setDragging(false)} onScroll={handleScroll} onKeyDown={onGridKey}
-          onCopy={copy} onPaste={paste}>
+          onCopy={(e) => void copy(e)} onCut={cut} onPaste={paste}>
           <div class="mw-sheets-grid-space" style={{
             width: `${rowHead + dimensions().colPositions[sizeCols()] + (current().cols != null && sizeCols() < gridLimitCols ? dimensions().cols.at(-1) ?? colWidth : 0)}px`,
             height: `${colHead + dimensions().rowPositions[sizeRows()] + (current().rows != null && sizeRows() < gridLimitRows ? dimensions().rows.at(-1) ?? rowHeight : 0)}px`,
@@ -1068,8 +1198,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
                             type="text" value={formulaText()} onInput={(e) => setFormulaText(e.currentTarget.value)}
                             onMouseDown={(e) => e.stopPropagation()}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") { e.preventDefault(); void commit().then(() => selectCell({ row: row + 1, col })); }
-                              if (e.key === "Escape") { setEditing(false); setFormulaText(raw(at)); updatePresence(); }
+                              if (e.key === "Enter") { e.preventDefault(); leaveCell(e.shiftKey ? -1 : 1, 0); }
+                              if (e.key === "Tab") { e.preventDefault(); leaveCell(0, e.shiftKey ? -1 : 1); }
+                              if (e.key === "Escape") { setEditing(false); setFormulaText(raw(at)); updatePresence(); scroller.focus(); }
                             }}
                             onBlur={() => { if (editing() && selectedCell()) void commit(); }} />
                         </Show>
@@ -1199,7 +1330,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
                     ]);
                   }}>{item.name}</button>
               }>
-                <input ref={(element) => { renameInput = element; element.focus(); }}
+                <input ref={(element) => { renameInput = element; queueMicrotask(() => element.select()); }}
                   aria-label="Sheet name" value={renameText()} disabled={!context.can("edit_content") || item.locked} onInput={(e) => setRenameText(e.currentTarget.value)}
                   onBlur={() => {
                     const name = renameText().trim();
@@ -1225,6 +1356,7 @@ export default function SheetsView(props: { context: ChannelContext }) {
               setSelectedId(id);
             })}><Icon name="add" /></button>
         </div>
+        <Show when={selectionSum()}>{(sum) => <span class="mw-sheets-sum">{sum()}</span>}</Show>
         <div class="mw-popover-anchor mw-sheets-size-control">
           <button type="button" class="mw-box" onClick={() => setSizeOpen((open) => !open)}>Size: {sizeLabel()}</button>
           <Popover open={sizeOpen() && !!sheet()} onClose={() => setSizeOpen(false)} label="Sheet size">
@@ -1273,9 +1405,9 @@ export default function SheetsView(props: { context: ChannelContext }) {
         confirmLabel="Delete" onConfirm={() => {
           const pending = structureDelete();
           setStructureDelete(undefined);
-          if (pending) void run(() => pending.axis === "row"
-            ? deleteRows(api, sheet()!.id, pending.at)
-            : deleteCols(api, sheet()!.id, pending.at));
+          // The sheet's shortcuts go on, such as undo.
+          scroller?.focus({ preventScroll: true });
+          if (pending) void removeStructure(pending);
         }} onCancel={() => setStructureDelete(undefined)} />
     </div>
   );

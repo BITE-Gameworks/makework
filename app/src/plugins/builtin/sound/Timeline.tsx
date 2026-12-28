@@ -8,6 +8,7 @@ import { panelWidth, savePanelWidth, setPanelWidth } from "../canvas/panels";
 import { render, type Mix } from "../media/audioEngine";
 import { createClipAudio } from "../media/clipAudio";
 import { createPlayback } from "../media/createPlayback";
+import { keepFocus } from "../../../core/history";
 import { createTimeline } from "../media/createTimeline";
 import RegionBox from "../media/RegionBox";
 import { regionEnd } from "../media/regions";
@@ -17,7 +18,7 @@ import TimelineBar from "../media/TimelineBar";
 import type { ToolGroup } from "../../../ui/ToolPalette";
 import { newEffect } from "../media/audioEffects";
 import TimelineTools from "../media/TimelineTools";
-import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
+import { regionEntries, timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
 import { encodeWav } from "../media/wav";
@@ -63,6 +64,7 @@ export default function TimelineEditor(props: TimelineProps) {
   const audio = createClipAudio({ files: ctx.files!, clip: (clipId) => clipById().get(clipId), used: () => regions().map((r) => r.clipId) });
   const timeline = createTimeline<Region>({
     viewKey: `sound.view.${ctx.workspace.id}.${id}`,
+    copies: { from: `sound:${ctx.workspace.id}:${ctx.channel.id}`, into: { timelineId: id } },
     tracks, regions, canEdit, bpm: () => props.timeline.bpm,
     clipLength: (r) => audio.bufferOf(r.clipId)?.duration ?? Infinity,
     edit: sound.editRegions,
@@ -70,6 +72,7 @@ export default function TimelineEditor(props: TimelineProps) {
     onPickRegion: () => { if (tab() !== "clip" && tab() !== "track" && tab() !== "generate") setTab("clip"); },
     onError: fail, onNotice: props.onNotice, onSnap: () => { if (!playback.playing()) ctx.playSound("snap"); },
   });
+  keepFocus(ctx.history, timeline.editor);
 
   // A new mix only when something heard changed, so reloads that change nothing don't restart playback.
   const mix = createMemo<Mix<Region, Track, Timeline> & { key: string }>((previous) => {
@@ -153,6 +156,7 @@ export default function TimelineEditor(props: TimelineProps) {
       return (
         <RegionBox region={r()} zoom={timeline.zoom()} name={clipById().get(r().clipId)?.name ?? "Missing sound"} selected={timeline.selected().includes(regionId)} muted={track.mute}
           failed={failed()} status={failed() ? "Cannot decode" : peaks() ? undefined : "Loading…"} onPointerDown={(e) => timeline.regionDown(e, regionId)}
+          onContextMenu={(e) => { e.preventDefault(); ctx.openContextMenu(e, regionEntries(timeline, regionId)); }}
           onDblClick={() => { timeline.setCursor(r().start); timeline.setRange({ from: r().start, to: regionEnd(r()) }); }}>
           <Waveform region={r()} peaks={peaks()} zoom={timeline.zoom()} height={timeline.trackHeight()} scale={timeline.waveZoom()} mono={track.mono} />
         </RegionBox>

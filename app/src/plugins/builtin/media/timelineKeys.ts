@@ -2,6 +2,7 @@
 import { historyKeys, type History } from "../../../core/history";
 import type { KeyAction, Keymap } from "../../../core/keymap";
 import type { Playback } from "./createPlayback";
+import type { MenuEntry } from "../../types";
 import type { TimelineView } from "./createTimeline";
 
 export const timelineKeys: KeyAction[] = [
@@ -11,6 +12,9 @@ export const timelineKeys: KeyAction[] = [
   { id: "trim-start", label: "Start the region at the cursor", keys: ["Q"] },
   { id: "trim-end", label: "End the region at the cursor", keys: ["W"] },
   { id: "duplicate", label: "Duplicate regions", keys: ["Mod+D"] },
+  { id: "copy", label: "Copy regions", keys: ["Mod+C"] },
+  { id: "cut", label: "Cut regions", keys: ["Mod+X"] },
+  { id: "paste", label: "Paste regions at the cursor", keys: ["Mod+V"] },
   { id: "select-all", label: "Select all regions", keys: ["Mod+A"] },
   { id: "delete", label: "Delete regions", keys: ["Delete", "Backspace"] },
   { id: "delete-close", label: "Delete regions and close the gap", keys: ["Mod+Delete", "Mod+Backspace"] },
@@ -39,6 +43,24 @@ export const timelineHints: [string, string][] = [
   ["Ctrl + scroll", "Zoom"],
 ];
 
+// What a region's menu has on every timeline; the region right clicked is picked first when it wasn't.
+export function regionEntries(t: TimelineView, regionId: number): MenuEntry[] {
+  if (!t.selected().includes(regionId)) t.setSelected([regionId]);
+  t.setActiveTrack(t.tracks().find((track) => t.regionIdsOn(track.id).includes(regionId))?.id ?? t.activeTrack());
+  const disabled = !t.canEdit();
+  const run = (work: () => Promise<unknown>) => () => void work().catch(t.onError);
+  return [
+    { label: "Split at the cursor", icon: "flip-h", disabled, action: run(() => t.split()) },
+    { label: "Duplicate", icon: "copy", disabled, action: run(t.duplicate) },
+    { label: "Copy", icon: "copy", action: () => void t.copy() },
+    { label: "Cut", icon: "remove", disabled, action: run(t.cut) },
+    { label: "Paste at the cursor", icon: "add", disabled: disabled || !t.canPaste(), action: run(t.paste) },
+    "separator",
+    { label: "Delete", icon: "delete", danger: true, disabled, action: run(t.remove) },
+    { label: "Delete and close the gap", icon: "remove", danger: true, disabled, action: run(t.removeAndClose) },
+  ];
+}
+
 // Runs the shortcut a key press on a timeline stands for.
 export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineView, playback: Playback, history: History) {
   if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
@@ -53,6 +75,9 @@ export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineVie
     "step-back": () => t.stepBy(-1),
     "step-forward": () => t.stepBy(1),
     duplicate: edit(t.duplicate),
+    copy: t.copy,
+    cut: edit(t.cut),
+    paste: edit(t.paste),
     "select-all": () => t.setSelected(t.tracks().flatMap((track) => t.regionIdsOn(track.id))),
     delete: edit(t.remove),
     "delete-time": edit(t.rippleDelete),
@@ -66,6 +91,8 @@ export function timelineKeyDown(e: KeyboardEvent, keymap: Keymap, t: TimelineVie
     "nudge-right": edit(() => t.nudge(1)),
   };
   const action = keymap.find(e);
+  // Text picked in a panel copies as text.
+  if (action === "copy" && !getSelection()?.isCollapsed) return;
   if (!action || !actions[action]) return historyKeys(history, t.onError)(e);
   e.preventDefault();
   t.focus();

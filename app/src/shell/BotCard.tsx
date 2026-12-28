@@ -21,7 +21,7 @@ import { botUsername, cleanBotUsername } from "../core/botName";
 import { botPermissionLabel, declares, grantedPermissions } from "../core/botCommands";
 import { botConfig, botDevice } from "../core/botConfig";
 import { botDeviceId } from "../core/botHosts";
-import { moveBot } from "../core/botHosting";
+import { canBeFree, isFree, moveBot, noHost } from "../core/botHosting";
 import { botPresets, chosenFace, faceByName, plainFace, presetFace } from "../ui/botPresets";
 import MemberSearch from "../ui/MemberSearch";
 import Collapse from "../ui/Collapse";
@@ -250,11 +250,14 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
         <BotMemory workspaceId={props.workspaceId} botId={Number(props.row.id)} />
       </Show>
       <footer class="bot-card-footer">
-        <span class="hint">{props.row.status === "enabled" ? "Enabled" : "Disabled"} · runs on {hostIsMe() ? "your devices" : `${member(props.workspaceId, host()).displayName}'s devices`}{device() ? (onlyHere() ? ", only this one" : ", only one of them") : ""}</span>
+        <span class="hint">{props.row.status === "enabled" ? "Enabled" : "Disabled"} · {isFree(props.row) ? "free: runs for the first member whose coding agent needs it" : "runs on "}{isFree(props.row) ? "" : hostIsMe() ? "your devices" : `${member(props.workspaceId, host()).displayName}'s devices`}{device() ? (onlyHere() ? ", only this one" : ", only one of them") : ""}</span>
         <Show when={!hostIsMe()}>
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void move(myId(props.workspaceId)!, null)}>Run on my devices</button>
         </Show>
-        <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} aria-expanded={choosingHost()} onClick={() => setChoosingHost(!choosingHost())}>Change host</button>
+        <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} aria-expanded={choosingHost()} onClick={() => setChoosingHost(!choosingHost())}>{isFree(props.row) ? "Choose a host" : "Change host"}</button>
+        <Show when={canBeFree(String(props.row.type)) && !isFree(props.row)}>
+          <button class="mw-button mw-box" title="No host until a member's coding agent needs it" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => void move(noHost, null)}>Free it</button>
+        </Show>
         <Show when={hostIsMe() && definition()?.type.isBusy?.(Number(props.row.user_id))}>
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => definition()?.type.stop?.(Number(props.row.user_id))}>Stop</button>
         </Show>
