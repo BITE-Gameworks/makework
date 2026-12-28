@@ -256,7 +256,7 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
   setInterval(() => {
     videos.sweep();
     sounds.sweep();
-  }, 60_000).unref();
+  }, 10_000).unref();
 
   const deviceOf = (request: IncomingMessage): PairedDevice | undefined => {
     const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];

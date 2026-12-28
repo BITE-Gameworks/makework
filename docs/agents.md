@@ -109,7 +109,8 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
 - `tasks_read` and the other tools for one task find it by title on any board, and `tasks_read` names its board, the
   connected channel and that repository's folder.
 - A Coding agent bot can be limited to categories (`categories` in its settings): its tools see and change only
-  channels in them, and its sub agents get the same limit. It is not a sandbox: rows that name no channel of their own
+  channels in them, and its sub agents get the same limit. Its agent can't pick a
+  Coder that reaches further with `coder_select`; the member can, on the terminal. It is not a sandbox: rows that name no channel of their own
   (a task's comments, read through `api_read`) aren't checked, and a program run in the workspace's folder can read
   every file there.
 - Its face follows the program in its name or the one picked on its card (`ui/botPresets.ts`: Claude, Codex, Copilot,

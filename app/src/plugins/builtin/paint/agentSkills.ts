@@ -103,6 +103,7 @@ function existingLayer(opened: Awaited<ReturnType<typeof open>>, name: unknown):
 
 // Saves the picture flattened, for the readable folder and embeds.
 async function saveImage(opened: Awaited<ReturnType<typeof open>>) {
+  if (!opened.doc.complete) return;
   await setImage(opened.api, opened.file.id, await opened.doc.content.store(await opened.doc.png(true), `${opened.file.name}.png`));
 }
 

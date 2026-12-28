@@ -130,6 +130,7 @@ export default function PaintEditor(props: {
     setVersion((n) => n + 1);
     redraw();
   });
+  doc.onFail = (e) => fail(e);
   const project = createLive(api, { layers: [], stored: [], strokes: [] } as Awaited<ReturnType<typeof loadProject>>, () => props.file.id, () => loadProject(api, props.file.id));
   createEffect(() => {
     const value = project.value;
@@ -814,6 +815,10 @@ export default function PaintEditor(props: {
       props.onError(`${l.name} is still ${kindOf(l.object)}: rasterize it to change its pixels.`);
       return false;
     }
+    if (doc.isPartial(l.id)) {
+      props.onError(`${l.name} hasn't arrived on this device yet. It shows as soon as it does.`);
+      return false;
+    }
     const held = ownerOf(layers(), l) ?? l;
     if (held.locked || !held.visible) {
       props.onError(held.locked ? `${held.name} is locked.` : `${held.name} is hidden.`);
@@ -905,6 +910,8 @@ export default function PaintEditor(props: {
     finishLiquid();
   };
   onMount(() => {
+    // The graphics card's memory can be taken from a canvas; it comes back empty.
+    display.addEventListener("contextrestored", redraw);
     const editor = stage.closest(".paint-editor")!;
     editor.addEventListener("pointerdown", beforeInput, true);
     onCleanup(() => {
@@ -920,14 +927,15 @@ export default function PaintEditor(props: {
     if (imageTimer === undefined) return;
     clearTimeout(imageTimer);
     imageTimer = undefined;
-    const file = props.file;
-    await setImage(api, file.id, await doc.content.store(await doc.png(true), `${file.name}.png`));
+    // A picture with a layer missing would replace the good one.
+    if (!doc.complete) return;
+    await setImage(api, doc.file.id, await doc.content.store(await doc.png(true), `${doc.file.name}.png`));
   };
   doc.onEdit = () => {
     clearTimeout(imageTimer);
     imageTimer = setTimeout(() => void saveImage().catch(fail), imageDelay);
   };
-  onCleanup(() => void saveImage().catch(() => {}));
+  onCleanup(() => void doc.settled().then(saveImage).catch(() => {}).finally(() => doc.close()));
   const ops = layerOps(ctx, doc, () => props.file.id, layers, () => project.value.stored, layer, pickLayer, fail);
 
   const pick = (e: PointerEvent | MouseEvent) => {
@@ -2152,7 +2160,7 @@ export default function PaintEditor(props: {
         <ToolPalette view="paint" at="bar" groups={toolList()} openMenu={ctx.openContextMenu} />
         <div class="view-tools view-history mw-box">
           <Show when={selectionSize()}>{(rect) => <small>{rect().w} × {rect().h} px at {rect().x}, {rect().y} · Shift adds, Alt subtracts</small>}</Show>
-          <Show when={simulating() || pendingCount()}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
+          <Show when={simulating() || (version(), pendingCount() + doc.unsaved)}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
           <HistoryControls history={history} onError={(e) => props.onError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">

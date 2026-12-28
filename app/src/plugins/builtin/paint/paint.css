@@ -1013,3 +1013,12 @@
   padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0;
   overflow-wrap: anywhere;
 }
+
+/* Images on their way in, above the list of pictures. */
+.paint-importing {
+  position: relative;
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+  overflow-wrap: anywhere;
+}

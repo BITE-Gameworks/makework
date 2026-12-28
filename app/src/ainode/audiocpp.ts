@@ -240,7 +240,8 @@ export class AudioRun {
   state: AudioState = "loading";
   error: string | null = null;
   private readonly log: string[] = [];
-  private stopped = false;
+  // Hangs up on what it is asked when it is stopped: it may finish a request before it ends.
+  private readonly ending = new AbortController();
 
   constructor(private readonly server: Launched, readonly entry: AudioModelEntry, readonly card: AudioCard | null) {
     server.onOutput((text) => {
@@ -248,7 +249,7 @@ export class AudioRun {
       this.log.splice(0, Math.max(0, this.log.length - 40));
     });
     server.onExit((code, error) => {
-      if (this.stopped) return;
+      if (this.ending.signal.aborted) return;
       this.state = "failed";
       this.error = error ?? `audio.cpp stopped (${code ?? "signal"}): ${this.lastLines()}`;
     });
@@ -264,13 +265,14 @@ export class AudioRun {
 
   async waitReady(): Promise<void> {
     const until = Date.now() + 60_000;
-    while (this.state === "loading" && Date.now() < until) {
+    while (this.state === "loading" && !this.ending.signal.aborted && Date.now() < until) {
       if (await fetch(`http://${this.server.host}:${this.server.port}/health`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false)) {
         if (this.state === "loading") this.state = "ready";
         break;
       }
       await new Promise((r) => setTimeout(r, 200));
     }
+    if (this.ending.signal.aborted) throw new Error("Stopped.");
     if (this.state === "ready") return;
     const error = this.error ?? "audio.cpp didn't start within a minute.";
     await this.stop();
@@ -296,7 +298,8 @@ export class AudioRun {
   }
 
   // Not fetch: that gives up when an answer takes over five minutes to start.
-  private post(path: string, body: string, signal: AbortSignal): Promise<{ status: number; text: string }> {
+  private post(path: string, body: string, asker: AbortSignal): Promise<{ status: number; text: string }> {
+    const signal = AbortSignal.any([asker, this.ending.signal]);
     return new Promise((resolve, reject) => {
       const data = Buffer.from(body);
       const asked = httpRequest({
@@ -305,7 +308,7 @@ export class AudioRun {
         const chunks: Buffer[] = [];
         answer.on("data", (chunk: Buffer) => chunks.push(chunk));
         answer.on("end", () => resolve({ status: answer.statusCode ?? 502, text: String(Buffer.concat(chunks)) }));
-        answer.on("error", reject);
+        answer.on("error", (e) => reject(signal.aborted ? new Error("Stopped.") : e));
       });
       asked.on("error", (e) => reject(signal.aborted ? new Error("Stopped.") : new Error(this.error ?? (this.lastLines() || e.message))));
       asked.end(data);
@@ -313,7 +316,7 @@ export class AudioRun {
   }
 
   stop(): Promise<void> {
-    this.stopped = true;
+    this.ending.abort();
     return this.server.stop();
   }
 }

@@ -2,6 +2,9 @@
 // containers (docker.ts). Either way a started server is a `Launched`, reached over HTTP.
 import { execFile, spawn } from "node:child_process";
 
+// How long a program may take to end by itself, and then to be gone once ended by force.
+const endMs = 5000;
+
 export type RuntimeKind = "local" | "docker";
 
 // A started server: where it answers, what it prints, and its end.
@@ -12,16 +15,20 @@ export interface Launched {
   port: number;
   onOutput(listener: (text: string) => void): void;
   onExit(listener: (code: number | null, error?: string) => void): void;
-  // Stops it; resolves once it's gone.
+  // Stops it, by force when it doesn't end by itself; resolves once it's gone, or can't be ended.
   stop(): Promise<void>;
 }
 
 // A program on this computer, listening on `port` on localhost.
-export function launchProcess(binary: string, args: string[], port: number, options: { cwd?: string; env?: Record<string, string> } = {}): Launched {
+export function launchProcess(binary: string, args: string[], port: number, options: { cwd?: string; env?: Record<string, string>; endMs?: number } = {}): Launched {
   const child = spawn(binary, args, {
     cwd: options.cwd, env: options.env ? { ...process.env, ...options.env } : undefined, stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
   });
   const exited = new Promise<void>((done) => child.once("close", () => done()));
+  const goneWithin = (ms: number) => new Promise<boolean>((done) => {
+    const timer = setTimeout(() => done(false), ms);
+    void exited.then(() => { clearTimeout(timer); done(true); });
+  });
   return {
     pid: child.pid ?? null,
     host: "127.0.0.1",
@@ -34,9 +41,13 @@ export function launchProcess(binary: string, args: string[], port: number, opti
       child.on("error", (e) => listener(null, e.message));
       child.on("exit", (code, signal) => listener(code, signal === "SIGILL" ? "This build needs instructions this computer's processor doesn't have." : undefined));
     },
-    stop: () => {
+    stop: async () => {
+      if (child.pid === undefined) return;
+      const wait = options.endMs ?? endMs;
       if (child.exitCode === null && child.signalCode === null) child.kill();
-      return child.pid === undefined ? Promise.resolve() : exited;
+      if (await goneWithin(wait)) return;
+      child.kill("SIGKILL");
+      if (!await goneWithin(wait)) console.warn(`${binary} (process ${child.pid}) doesn't end, and may still hold graphics memory.`);
     },
   };
 }

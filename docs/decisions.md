@@ -516,6 +516,10 @@ layers and drops their strokes. Rejected: one PNG per layer rewritten on each st
 overwrite each other's strokes); storing brush input to replay (every device would have to paint the same pixels from
 it, brushes and pressure included).
 
+A stroke shows, and can be undone, before it is saved; until its row comes back it is drawn on top of whatever the rows give.
+A layer is baked only when all its strokes are saved, and a layer whose image can't be read yet isn't painted on, baked or
+saved: it is read again until it is there. Importing images is one undo step and leaves the open picture open.
+
 The picture is also kept flattened (`paint_files.image`): the painting member saves one PNG a few seconds after
 painting stops, for the readable folder and agents, which then need neither the layers nor the strokes. `$` embeds draw
 from the layers instead, so they follow painting at once.

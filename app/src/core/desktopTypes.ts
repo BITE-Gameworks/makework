@@ -522,7 +522,7 @@ export interface DesktopBridge {
     // Serves the workspace and writes the agent's settings (`.mcp.json`) into its readable folder.
     // `temporary`: a sub agent's Coder, chosen only by the terminal it runs in. A Coder's own `instructions` go before
     // the workspace's.
-    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean; instructions?: string }[]): Promise<void>;
+    serve(workspaceId: string, workspaceName: string, instructions: string, coders: { id: number; name: string; temporary?: boolean; instructions?: string; categories?: number[] }[]): Promise<void>;
     // `byCoder`: each Coder's own, by its id.
     refresh(workspaceId: string, instructions: string, byCoder?: Record<number, string>): Promise<void>;
     stop(workspaceId: string, workspaceName: string): Promise<void>;

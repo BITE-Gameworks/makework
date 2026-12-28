@@ -701,7 +701,7 @@ Models are listed under Video models in Get models, kept in `images` with the ot
 A video takes minutes, longer than a request may stay open, so it is a job in the shape of OpenAI's videos API
 (`ainode/mediaJobs.ts`): `POST /v1/videos` answers an `id`; `GET /v1/videos/<id>` its `status` and `progress`;
 `GET /v1/videos/<id>/content` the video in base64 (`b64_json`, `mime_type`), as the desktop app's relay for servers on the local network
-carries only text; `DELETE` stops or forgets it. A job nobody asks after for three minutes is stopped, and a finished one is kept for ten.
+carries only text; `DELETE` stops or forgets it. A job nobody asks after for a minute and a half is stopped, and a finished one is kept for ten.
 The request takes `model`, `prompt`, `negative_prompt`, `size`, `seconds`, `seed`, `steps`, `cfg_scale`, `loras`, and one of: `first`
 and `last` (pictures), `references` (pictures), or `video` (one to carry on, `seconds` being what is added).
 
@@ -739,6 +739,12 @@ other models run in containers. Its models are a fixed list (`ainode/audioModels
 
 One model is loaded at a time, in an `audiocpp_server` of its own, on the card with the most free memory that holds it whole. When
 none does, sd-server and language models nobody used for two minutes are stopped first; then it runs on the processor.
+MOSS-SoundEffect always works on 30 seconds, however short the effect is, so on the processor one takes many minutes. The AI Node
+prints which card each sound ran on, with which build and for how long.
+
+A stopped sound ends at once for whoever asked. Its `audiocpp_server` is stopped too and the next sound starts a new one: some models
+only notice at their end that nobody waits. A program that doesn't end within five seconds of being asked is ended by force
+(`ainode/runtime.ts`), and nothing new starts before it is gone.
 
 Making a sound is a job like a video (`ainode/mediaJobs.ts`; the app's side is `core/mediaJob.ts`): `POST /v1/audio/jobs` answers an
 `id`, `GET /v1/audio/jobs/<id>` its `status` and `progress` (stages only: audio.cpp doesn't tell how far it is), `GET …/files` what

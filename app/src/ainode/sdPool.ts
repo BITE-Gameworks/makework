@@ -69,6 +69,8 @@ export class SdPool {
   private others: Worker[] = [];
   private gpusRead: { at: number; gpus: Promise<Gpu[]> } | null = null;
   private readonly refused = new Map<string, number>();
+  // Stopped servers are gone once this resolves, and their memory free.
+  private stopping: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly parts: SdPoolParts) {}
 
@@ -125,7 +127,10 @@ export class SdPool {
     const { run } = w;
     w.run = null;
     if (w.card) this.others = this.others.filter((other) => other !== w);
-    await run?.stop();
+    if (!run) return;
+    const gone = run.stop();
+    this.stopping = Promise.all([this.stopping, gone]);
+    await gone;
   }
 
   private async stopOthers(): Promise<void> {
@@ -202,7 +207,7 @@ export class SdPool {
   }
 
   private async launch(w: Worker, need: ImageNeed | null): Promise<SdRun> {
-    await w.run?.stop();
+    await Promise.all([this.stopping, w.run?.stop()]);
     Object.assign(w, { stale: false, model: null, need: null, cards: [], backend: null });
     // A model too large for one card needs the others free.
     if (!w.card && bytesOf(need) > Math.max(0, ...(await this.gpus()).map((g) => g.memory))) await this.stopOthers();

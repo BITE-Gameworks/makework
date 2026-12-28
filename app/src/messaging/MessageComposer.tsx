@@ -16,12 +16,10 @@ import { EmojiGrid } from "../ui/Reactions";
 import PictureSearch from "../ui/PictureSearch";
 import { fetchPicture, findPictures, pictureSearchOn, suggestGifTerms, type FoundPicture } from "../core/pictureSearch";
 import { ProgressBar } from "../ui/UploadList";
+import { clearDraft, draftOf, setDraft } from "./drafts";
 import { requestEdit } from "./editing";
 import { ScheduleButton, ScheduledList } from "./Scheduling";
 import { quoteRequest } from "./replying";
-
-// Unsent text per place, for this session.
-const drafts = new Map<string, string>();
 
 export interface ComposerApi {
   addFiles(files: File[]): void;
@@ -79,7 +77,7 @@ export default function MessageComposer(props: {
       const now = editor.markdown();
       if (now === markdown) {
         editor.clear();
-        drafts.delete(props.place);
+        clearDraft(props.place);
       } else if (now.startsWith(markdown)) editor.setMarkdown(now.slice(markdown.length).replace(/^\s+/, ""));
       setFiles(files().filter((f) => !sending.includes(f)));
       setError("");
@@ -106,7 +104,7 @@ export default function MessageComposer(props: {
     try {
       await props.schedule!.send(markdown, at);
       editor.clear();
-      drafts.delete(props.place);
+      clearDraft(props.place);
       setError("");
       return true;
     } catch (e) {
@@ -178,7 +176,7 @@ export default function MessageComposer(props: {
       <Show when={props.schedule}>
         <ScheduledList place={props.place} onEdit={(text) => {
           editor.setMarkdown(text);
-          drafts.set(props.place, text);
+          setDraft(props.place, text);
           editor.focus();
         }} />
       </Show>
@@ -215,7 +213,7 @@ export default function MessageComposer(props: {
           e.currentTarget.value = "";
         }} />
       <Show when={!props.unavailable} fallback={<p class="warning chat-composer-error">{props.unavailable}</p>}>
-        <RichEditor workspaceId={props.workspaceId} value={drafts.get(props.place)} placeholder={props.placeholder}
+        <RichEditor workspaceId={props.workspaceId} value={draftOf(props.place)} placeholder={props.placeholder}
           class="chat-editor" minRows={1} ref={(api) => (editor = api)} actions={actions}
           onSubmit={(md) => void send(md)} onKeyDown={(e) => {
             if (e.key !== "ArrowUp" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || editor.markdown().trim() || files().length) return;
@@ -226,7 +224,7 @@ export default function MessageComposer(props: {
           }}
           onInput={(md) => {
             setError("");
-            drafts.set(props.place, md);
+            setDraft(props.place, md);
             props.onInput?.(md);
           }}
           onPasteFiles={(pasted) => !props.noFiles && setFiles([...files(), ...pasted])} />

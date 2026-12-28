@@ -3,6 +3,7 @@
 // images from the web wait for a click, since loading them tells whoever hosts them who read the text.
 import { For, Index, Match, Show, Switch, createContext, createEffect, createResource, createSignal, useContext, type JSX } from "solid-js";
 import { shownContent, waitingText } from "../core/content";
+import { imageSpace, storedImageSize } from "../core/imageSize";
 import { customEmojiName, splitEmoji } from "./emoji";
 import { customEmojiByName, customEmojiSrc, loadCustomEmoji } from "../core/customEmoji";
 import { highlight } from "./highlight";
@@ -124,6 +125,7 @@ function MdImage(props: { url: string; alt: string; workspaceId?: string }) {
   const stored = props.url.startsWith("mwc:");
   const [load, setLoad] = createSignal(stored);
   const src = stored ? shownContent(props.workspaceId, props.url) : () => props.url;
+  const size = stored ? storedImageSize(props.url) : () => null;
   const host = () => {
     try {
       return new URL(props.url).host;
@@ -136,7 +138,10 @@ function MdImage(props: { url: string; alt: string; workspaceId?: string }) {
       <button class="md-image-ask mw-box" title={props.url} onClick={() => setLoad(true)}>Show image{props.alt ? ` "${props.alt}"` : ""} from {host()}</button>
     }>
       <Show when={src()} fallback={<span class="md-image-wait mw-box">{waitingText(props.workspaceId, props.url, props.alt || "Image")}</span>}>
-        <img class="md-image mw-box" src={src()!} alt={props.alt} title={props.alt || undefined} referrerPolicy="no-referrer" loading="lazy" />
+        <Show when={size() !== undefined}>
+          <img class="md-image mw-box" src={src()!} alt={props.alt} title={props.alt || undefined} referrerPolicy="no-referrer" loading="lazy"
+            decoding="async" style={imageSpace(size()?.width, size()?.height, "70vh")} />
+        </Show>
       </Show>
     </Show>
   );

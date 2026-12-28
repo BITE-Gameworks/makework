@@ -7,6 +7,7 @@ import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "s
 import { account } from "../core/account";
 import { contentRef, contentUrl } from "../core/content";
 import { fileFromUrl, openFile } from "../core/files";
+import { imageSpace } from "../core/imageSize";
 import { current, messagesHome, moveToWindow, openConversation, openFriends, openInNewTab, type Location } from "../core/navigation";
 import { isPopout } from "../core/popout";
 import { formatBytes } from "../core/time";
@@ -471,7 +472,7 @@ function AttachmentView(props: { peer: string; attachment: Attachment; mine: boo
         <button class="chat-image mw-box mw-fade-in" classList={{ ghost: !src() }}
           title={src() ? `Open ${a().name}` : `${a().name} (${formatBytes(a().size)}): click to download`}
           onClick={() => (src() ? open() : void download())}>
-          <img src={src() ?? a().thumb!} alt={a().name} loading="lazy" width={a().width ?? undefined} height={a().height ?? undefined} />
+          <img src={src() ?? a().thumb!} alt={a().name} loading="lazy" decoding="async" style={imageSpace(a().width, a().height, "900px")} />
           <Show when={!src()}>
             <span class="chat-image-badge mw-box">
               <Icon name="download" /> {isOnline(props.peer) || props.mine ? formatBytes(a().size) : "Sender offline"}
