@@ -51,7 +51,7 @@ import { changesSettings, serverSettings, type ServerSettings } from "./lspSetti
 import { diskFiles, treeFiles } from "./projectFiles";
 import { addProject, libraryText, projectFilesChanged, reloadProject, setProjectOff, setTypeScriptPaused } from "./typescript/client";
 import { canonical, libRoot } from "./typescript/projects";
-import ProblemsPanel from "./ProblemsPanel";
+import ProblemsPanel, { type ServerInstall } from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
 import { importedProject, projectOf, rememberProject } from "./project";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
@@ -118,7 +118,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   const runs = createRuns(api, ctx.channel.id);
   const [folder, setFolder] = createSignal<string | null>(null);
   const [lspNote, setLspNote] = createSignal("");
-  const [lspInstall, setLspInstall] = createSignal<{ serverId: string; from: string; busy: boolean } | null>(null);
+  const [lspInstall, setLspInstall] = createSignal<ServerInstall | null>(null);
   // Each language server's state, for the status bar: what runs it, whether it is busy, what it last said.
   const [serverStates, setServerStates] = createStore<Record<string, { status: LanguageStatusKind; program?: string; progress: LspProgress | null; message: string }>>({});
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
@@ -554,7 +554,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         }
         setServerStates(serverId, { status: "missing", message: `Looked for ${started.missing.join(", ")}.` });
         setLspNote(`No ${label} language server was found (${started.missing.join(", ")}). Install one, or set its path in Settings > Plugins > Code.`);
-        if (started.install) setLspInstall({ serverId, from: started.install, busy: false });
+        if (started.install || started.manual) setLspInstall({ serverId, from: started.install, manual: started.manual, busy: false, failed: false });
         return null;
       }, (e) => {
         const message = userMessage(desktopError(e));
@@ -566,21 +566,27 @@ export default function CodeView(props: { context: ChannelContext }) {
     }
     return session;
   };
-  const installServer = async () => {
+  // Puts the missing server in place with `add`, which resolves with false when the person picked no file.
+  const addServer = async (add: (serverId: string) => Promise<boolean | void>) => {
     const install = lspInstall();
     if (!install || install.busy) return;
     setLspInstall({ ...install, busy: true });
     try {
-      await desktop!.code!.installServer(install.serverId);
+      if ((await add(install.serverId)) === false) {
+        setLspInstall(install);
+        return;
+      }
       sessions.delete(install.serverId);
       setLspInstall(null);
       setLspNote("");
       if (current) connectServer(current.file, current.live, seq);
     } catch (e) {
-      setLspInstall({ ...install, busy: false });
-      setLspNote(`Installing ${install.from} failed: ${userMessage(desktopError(e))}`);
+      setLspInstall({ ...install, busy: false, failed: true });
+      setLspNote(`Installing ${install.from ?? "the language server"} failed: ${userMessage(desktopError(e))}`);
     }
   };
+  const installServer = () => addServer((serverId) => desktop!.code!.installServer(serverId));
+  const importServer = () => addServer((serverId) => desktop!.code!.importServer(serverId));
   const connectServer = (file: CodeFile, live: OpenText, mine: number) => {
     const uri = editor?.uri();
     if (!uri) return;
@@ -750,7 +756,7 @@ export default function CodeView(props: { context: ChannelContext }) {
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
-    <ProblemsPanel problems={problemGroups} onOpen={openAt} note={lspNote} install={lspInstall} onInstall={() => void installServer()} />
+    <ProblemsPanel problems={problemGroups} onOpen={openAt} note={lspNote} install={lspInstall} onInstall={() => void installServer()} onImport={() => void importServer()} />
   )));
   // Go to definition: a file of the channel opens in its tab; one outside it (an installed package in the run folder,
   // a TypeScript library) shows read only over the editor.

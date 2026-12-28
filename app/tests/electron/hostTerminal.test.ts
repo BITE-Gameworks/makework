@@ -1,7 +1,10 @@
 // Terminals on the host from inside Flatpak (electron/hostTerminal.js): flatpak-spawn's arguments, the host's shells,
 // and a program on a terminal of its own, run here in place of the host.
-import { spawn as spawnNode } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { execFile as execFileNode, spawn as spawnNode } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { createHostTerminals, hostCommand, parseHostShells } from "../../electron/hostTerminal.js";
 
 describe("host terminals", () => {
@@ -57,5 +60,62 @@ describe("host terminals", () => {
     const ended = new Promise<object>((resolve) => terminal.onExit(resolve));
     terminal.kill();
     expect(await ended).toEqual({ exitCode: 1, signal: "SIGHUP" });
+  });
+});
+
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+describe.skipIf(process.platform === "win32")("host programs", () => {
+  // The scripts run here in place of the host: what follows flatpak-spawn's own options.
+  const command = (args: string[]) => args.slice(args.findIndex((arg) => !arg.startsWith("--")));
+  const hosts = createHostTerminals({
+    execFile: ((_file: string, args: string[], options: object, done: never) => execFileNode(command(args)[0], command(args).slice(1), options, done)) as never,
+    spawn: ((_file: string, args: string[], options: object) => spawnNode(command(args)[0], command(args).slice(1), options)) as never,
+  });
+  function folder(programs: Record<string, string>) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mw host "));
+    dirs.push(dir);
+    for (const [name, script] of Object.entries(programs)) {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`);
+      chmodSync(path.join(dir, name), 0o700);
+    }
+    return dir;
+  }
+
+  it("finds programs on the host's PATH, in the folders given and by their file", async () => {
+    const dir = folder({ "mw-tool": "", "other/mw-server": "" });
+    const file = path.join(dir, "other/mw-server");
+    expect(await hosts.programs(["mw-none", "mw-tool", file, "sh"], [dir])).toEqual({ "mw-tool": path.join(dir, "mw-tool"), [file]: file, sh: expect.stringMatching(/^\/.*\/sh$/) });
+  });
+
+  it("never runs a name as a command", async () => {
+    const dir = folder({});
+    expect(await hosts.programs([`$(touch "${dir}/made")`, `; touch "${dir}/made"`], [dir])).toEqual({});
+    expect(await hosts.programs(["made"], [dir])).toEqual({});
+  });
+
+  it("passes over rustup's proxy for a rust-analyzer that isn't installed", async () => {
+    const without = folder({ "rust-analyzer": "", rustup: "exit 1" });
+    const withIt = folder({ "rust-analyzer": "", rustup: "exit 0" });
+    const found = async (dir: string) => (await hosts.programs([path.join(dir, "rust-analyzer")], []))?.[path.join(dir, "rust-analyzer")];
+    expect(await found(without)).toBeUndefined();
+    expect(await found(withIt)).toBe(path.join(withIt, "rust-analyzer"));
+  });
+
+  it("runs a program with its arguments, those folders on its PATH, and pipes", async () => {
+    const dir = folder({ "mw-main": 'read line; echo "$1 $line"; mw-helper', "mw-helper": "echo helped" });
+    const child = hosts.start({ program: path.join(dir, "mw-main"), args: ["it's here"], cwd: "/", folders: [dir], stdio: ["pipe", "pipe", "pipe"] });
+    let output = "";
+    child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.stdin!.end("hello\n");
+    expect(await new Promise((resolve) => child.on("exit", resolve))).toBe(0);
+    expect(output).toBe("it's here hello\nhelped\n");
+  });
+
+  it("gives null when the app may not ask", async () => {
+    const closed = createHostTerminals({ execFile: ((_f: string, _a: string[], _o: object, done: (e: Error) => void) => done(new Error("Portal call failed"))) as never });
+    expect(await closed.programs(["sh"])).toBeNull();
   });
 });

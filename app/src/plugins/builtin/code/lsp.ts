@@ -1,6 +1,7 @@
 // A small Language Server Protocol client: the server runs in the desktop process (electron/codeTools.js) in the
 // channel's run folder; this side keeps documents in step and asks for completion, hover and definitions.
 import { desktop } from "../../../core/desktop";
+import type { ManualDownload } from "../../../core/desktopTypes";
 import { globMatcher } from "./glob";
 
 export interface LspPosition { line: number; character: number }
@@ -92,10 +93,10 @@ export async function startLsp(options: {
   // What it is busy with, null once it isn't; and what it last told the user (window/showMessage).
   onProgress?(progress: LspProgress | null): void;
   onMessage?(message: string): void;
-}): Promise<LspSession | { missing: string[]; install: string | null }> {
+}): Promise<LspSession | { missing: string[]; install: string | null; manual: ManualDownload | null }> {
   const bridge = desktop!.code!;
   const started = await bridge.startServer(options.serverId, options.workspaceId, options.channelId, options.override);
-  if (!started.ok) return { missing: started.missing, install: started.install };
+  if (!started.ok) return { missing: started.missing, install: started.install, manual: started.manual };
   const id = started.id;
   let next = 1;
   let stopped = false;

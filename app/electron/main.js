@@ -1825,6 +1825,13 @@ ipcMain.handle("lsp:start", (event, serverId, workspaceId, channelId, override) 
       detail: `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
     })));
 ipcMain.handle("lsp:install", (_event, serverId) => codeTools.installServer(String(serverId)));
+// The person picks the file, so the page never names one. Resolves with whether one was picked.
+ipcMain.handle("lsp:import", async (event, serverId) => {
+  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title: "Choose the language server you downloaded", properties: ["openFile"] });
+  if (picked.canceled || !picked.filePaths[0]) return false;
+  await codeTools.importServer(String(serverId), picked.filePaths[0]);
+  return true;
+});
 ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));

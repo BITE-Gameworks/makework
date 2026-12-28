@@ -966,7 +966,7 @@ it had no job control, Ctrl+C or `/dev/tty`; the host refuses to hand it over (`
 would make a terminal on the host side, isn't installed everywhere (Fedora Atomic). So the app opens a terminal of its
 own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
 Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
-Language servers and git still run in the sandbox.
+Git still runs in the sandbox; language servers run on the host since 0128.
 
 ## 0093 Agents in MakeWork terminals are known by their terminal; sub agents are temporary Coders
 
@@ -1495,3 +1495,24 @@ Resting on an effect, preset, transition or filter shows it on the member's own 
 preview in this app only: nothing is saved or sent before a click. The dice work the same way, with mixes made by hand
 rather than random values, since most random values look or sound broken. Pictures of earlier states are kept in memory
 with the undo history and go with it.
+
+## 0128 In Flatpak, language servers run on the computer itself, and any can come from a file
+
+Language servers ran in the Flatpak's sandbox, where Go, Shell and C# servers couldn't be installed (`go`, `npm` and
+`dotnet` are on the host), servers people had installed weren't found, and clangd saw none of the computer's headers.
+They now run on the host like terminals (0092), with the same permission. The app asks before it starts one for a
+channel, as before. Python's server stays in the sandbox: it runs on the app's own Node, which the host doesn't have.
+
+A server can also be installed from a file the person downloaded, for when a download fails. The file has to hold that
+server for this system before anything in the app's folder changes. Java's server comes only this way, and Go's and
+Shell's never do: their projects publish no ready-made file.
+
+Rejected: shipping Go, Node.js and .NET in the Flatpak (hundreds of megabytes, and still not the person's own SDKs), and
+running each server in a container (no access to the headers and packages it is meant to read).
+
+## 0129 A browser extension is what its publisher signed
+
+Chromium gives an extension loaded from a folder an id made from that folder, unless its manifest holds the publisher's
+key, which the Chrome Web Store leaves out. The app takes the key from the downloaded CRX file and writes it into the
+manifest. The key has to give the extension's id and to have signed the file, so the id check still says who made it.
+Only CRX version 3 is read, the one the store sends.

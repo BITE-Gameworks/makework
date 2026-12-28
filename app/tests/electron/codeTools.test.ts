@@ -1,7 +1,8 @@
 // Terminals of code channels in the main process (electron/codeTools.js), with a fake pty and fake windows: a
 // terminal popped out into a terminal window keeps running, its output follows it, and closing that window returns it
 // to the page it came from (2026-10-30).
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn as spawnNode } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -104,6 +105,99 @@ describe("terminals inside Flatpak", () => {
     expect(onHost).toHaveLength(0);
     expect(pty.spawned).toHaveLength(1);
     expect(await code.terminalsSandboxed()).toBe(true);
+  });
+});
+
+describe("language servers inside Flatpak", () => {
+  // A server that answers its first message with where it ran, and ends when its input does.
+  const answer = `const send = (m) => { const t = JSON.stringify(m); process.stdout.write("Content-Length: " + t.length + "\\r\\n\\r\\n" + t); };
+    process.stdin.once("data", () => send({ cwd: process.cwd() })).on("end", () => process.exit(0));`;
+  type Start = { program: string; args: string[]; cwd: string; env?: Record<string, string>; folders?: string[] };
+
+  // `onHost`: programs the host has; null when the app may not run any there.
+  function flatpak(onHost: Record<string, string> | null) {
+    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mw-lsp-host-")));
+    dirs.push(dir);
+    const hosted: Start[] = [], inside: string[][] = [];
+    const run = (options: object) => spawnNode(process.execPath, ["-e", answer], { ...options, stdio: ["pipe", "pipe", "pipe"] });
+    const code = createCodeTools({
+      baseDir: path.join(dir, "code"), serversDir: path.join(dir, "servers"), findContent: () => null, loadPty: async () => null,
+      spawn: ((file: string, args: string[], options: { cwd?: string }) => (inside.push([file, ...args]), run({ cwd: options.cwd }))) as never,
+      host: {
+        shells: async () => (onHost ? { login: null, shells: ["sh"] } : null), terminal: () => null,
+        programs: async (names: string[]) => onHost && Object.fromEntries(names.filter((name) => onHost[name]).map((name) => [name, onHost[name]])),
+        start: (options: Start) => (hosted.push(options), run({ cwd: options.cwd }) as never),
+      },
+    });
+    const install = (id: string, server: { file: string; args: string[]; node?: boolean }) => {
+      mkdirSync(path.join(dir, "servers", id), { recursive: true });
+      writeFileSync(path.join(dir, "servers", id, server.file), "");
+      writeFileSync(path.join(dir, "servers", id, "server.json"), JSON.stringify(server));
+    };
+    return { dir, code, hosted, inside, install };
+  }
+  const agree = async () => {};
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+
+  it("run on the host in the run folder, and talk through pipes until they are stopped", async () => {
+    const { dir, code, hosted, inside } = flatpak({ clangd: "/usr/bin/clangd" });
+    const { folder } = await code.sync("w1", 5, [{ path: ["main.cpp"], text: "int main() {}" }]);
+    const window = page();
+    const asked: object[] = [];
+    const started = await code.startServer(window, "c", "w1", 5, undefined, async (what) => void asked.push(what));
+    expect(asked).toEqual([{ label: "C and C++", program: "/usr/bin/clangd" }]);
+    expect(started).toMatchObject({ ok: true, command: "/usr/bin/clangd" });
+    expect(hosted).toMatchObject([{ program: "/usr/bin/clangd", args: [], cwd: folder, env: {} }]);
+    expect(folder.startsWith(dir)).toBe(true);
+    expect(inside).toEqual([]);
+    const { id } = started as { id: number };
+    code.sendServer(id, "{}");
+    await until(() => window.sent.some(([channel]) => channel === "lsp:message"));
+    expect(window.sent[0]).toEqual(["lsp:message", id, JSON.stringify({ cwd: folder })]);
+    code.stopServer(id);
+    await until(() => window.sent.some(([channel]) => channel === "lsp:exit"));
+  });
+
+  it("downloaded ones run on the host too, but those for the app's own runtime in the sandbox", async () => {
+    const { dir, code, hosted, inside, install } = flatpak({});
+    install("c", { file: "clangd", args: [] });
+    install("python", { file: "langserver.index.js", args: ["--stdio"], node: true });
+    const window = page();
+    const ids = [await code.startServer(window, "c", "w1", 5, undefined, agree), await code.startServer(window, "python", "w1", 5, undefined, agree)].map((s) => (s as { id: number }).id);
+    expect(hosted.map((h) => h.program)).toEqual([path.join(dir, "servers/c/clangd")]);
+    expect(inside).toEqual([[process.execPath, path.join(dir, "servers/python/langserver.index.js"), "--stdio"]]);
+    ids.forEach((id) => code.stopServer(id));
+    await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === 2);
+  });
+
+  it("run in the sandbox when the app may not run programs on the host", async () => {
+    const { code, hosted, inside, install } = flatpak(null);
+    install("rust", { file: "mw-rust-analyzer", args: [] });
+    const window = page();
+    const started = await code.startServer(window, "rust", "w1", 5, undefined, agree) as { id: number };
+    expect(hosted).toEqual([]);
+    expect(inside).toHaveLength(1);
+    code.stopServer(started.id);
+    await until(() => window.sent.some(([channel]) => channel === "lsp:exit"));
+  });
+
+  it("take a path from the settings when the host has that program", async () => {
+    const { code, hosted } = flatpak({ "/opt/llvm/bin/clangd": "/opt/llvm/bin/clangd" });
+    const window = page();
+    await expect(code.startServer(window, "c", "w1", 5, "/opt/none/clangd", agree)).rejects.toThrow("isn't a program on this computer");
+    const started = await code.startServer(window, "c", "w1", 5, "/opt/llvm/bin/clangd", agree) as { id: number };
+    expect(hosted[0].program).toBe("/opt/llvm/bin/clangd");
+    code.stopServer(started.id);
+    await until(() => window.sent.some(([channel]) => channel === "lsp:exit"));
+  });
+
+  it("show in the settings which programs the host has, and what to download by hand", async () => {
+    const { code } = flatpak({ gopls: "/home/me/go/bin/gopls" });
+    const servers = Object.fromEntries((await code.installedServers()).map((server) => [server.id, server]));
+    expect(servers.go).toMatchObject({ found: "/home/me/go/bin/gopls", manual: null });
+    expect(servers.java).toMatchObject({ from: null, found: null, manual: { file: "jdt-language-server-latest.tar.gz" } });
   });
 });
 

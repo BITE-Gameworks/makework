@@ -1,15 +1,21 @@
 // Types for electron/lspInstall.js, which the main process runs as plain JavaScript.
 type FetchLike = (url: string, init?: RequestInit) => Promise<Pick<Response, "ok" | "status" | "url" | "json" | "arrayBuffer">>;
+// A server's file to download by hand, and the page it is on.
+export interface ManualDownload { file: string; page: string }
 export function csharpLsVersion(sdkList: string): string | null;
+export function programSystems(data: Uint8Array): string[];
 export function createLspInstaller(deps: {
   baseDir: string;
-  findCommand: (name: string) => string | null;
+  findTool: (name: string) => Promise<string | null>;
   run: (file: string, args: string[], env?: Record<string, string>) => Promise<string>;
+  sandboxed?: () => Promise<boolean>;
   fetch?: FetchLike;
 }): {
   installed(id: string): [string, string[], Record<string, string>] | null;
-  list(): Promise<{ id: string; from: string; installing: boolean; size: number | null }[]>;
+  list(): Promise<{ id: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null }[]>;
   uninstall(id: string): Promise<void>;
   source(id: string): string | null;
+  manual(id: string): ManualDownload | null;
   install(id: string): Promise<void>;
+  importFile(id: string, file: string): Promise<void>;
 };

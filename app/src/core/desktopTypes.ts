@@ -470,11 +470,17 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
-    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string } | { ok: false; missing: string[]; install: string | null }>;
+    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string }
+      | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
     installServer(serverId: string): Promise<void>;
-    // Servers the app can install here; `size` in bytes while installed, `found` a program on PATH used first.
-    installedServers(): Promise<{ id: string; label: string; from: string; installing: boolean; size: number | null; found: string | null }[]>;
+    // Asks for a file the person downloaded (`manual` says which) and installs the server from it; false when none was picked.
+    importServer(serverId: string): Promise<boolean>;
+    // Servers the app can install here (`from`, null: only from a file); `size` in bytes while installed, `found` a program
+    // on this computer used first.
+    installedServers(): Promise<{
+      id: string; label: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null; found: string | null;
+    }[]>;
     uninstallServer(serverId: string): Promise<void>;
     sendServer(id: number, text: string): void;
     stopServer(id: number): void;
@@ -549,6 +555,9 @@ export interface DesktopBridge {
 // A file in a workspace's readable folder that differs from what the app wrote (electron/mirror.js scan). `path`
 // starts at the readable folder (["channels", ...]); `base` is what the app wrote there (a content hash, or
 // "text:<sha256>"); `hash`, `text` (small .md/.json/.svg/.txt files), size and time are the file now.
+// A language server's file to download by hand, and the page it is on.
+export interface ManualDownload { file: string; page: string }
+
 export interface FolderChange {
   kind: "added" | "changed" | "removed";
   path: string[];

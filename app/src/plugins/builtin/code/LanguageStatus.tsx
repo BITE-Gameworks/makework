@@ -46,7 +46,7 @@ export default function LanguageStatus(props: {
   on: boolean;
   onSwitch: (on: boolean) => void;
   onRestart: () => void;
-  install?: { from: string; busy: boolean } | null;
+  install?: { from: string | null; busy: boolean } | null;
   onInstall?: () => void;
 }) {
   const [open, setOpen] = createSignal(false);
@@ -72,9 +72,9 @@ export default function LanguageStatus(props: {
             <button class="mw-button mw-box" disabled={!props.on || props.state.status === "unavailable"} onClick={() => props.onRestart()}>
               <Icon name="refresh" />Restart
             </button>
-            <Show when={props.install}>{(install) =>
-              <button class="mw-button mw-box primary" disabled={install().busy} onClick={() => props.onInstall?.()}>
-                <Icon name="download" />{install().busy ? "Installing…" : `Install ${install().from}`}
+            <Show when={props.install?.from}>{(from) =>
+              <button class="mw-button mw-box primary" disabled={props.install?.busy} onClick={() => props.onInstall?.()}>
+                <Icon name="download" />{props.install?.busy ? "Installing…" : `Install ${from()}`}
               </button>}
             </Show>
           </div>

@@ -400,6 +400,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
     startServer: (serverId, workspaceId, channelId, override) => ipcRenderer.invoke("lsp:start", serverId, workspaceId, channelId, override),
     installServer: (serverId) => ipcRenderer.invoke("lsp:install", serverId),
+    importServer: (serverId) => ipcRenderer.invoke("lsp:import", serverId),
     installedServers: () => ipcRenderer.invoke("lsp:installed"),
     uninstallServer: (serverId) => ipcRenderer.invoke("lsp:uninstall", serverId),
     sendServer: (id, text) => ipcRenderer.send("lsp:send", id, text),

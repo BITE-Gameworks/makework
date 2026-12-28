@@ -1,6 +1,7 @@
-// Terminals on the computer itself when the app runs in Flatpak (docs/desktop.md, Linux; decision 0092). The sandbox
-// has only its runtime's bash and sh, so consoles, code terminals and Runs start on the host through flatpak-spawn,
-// which needs the app's `--talk-name=org.freedesktop.Flatpak` permission.
+// Terminals and language servers on the computer itself when the app runs in Flatpak (docs/desktop.md, Linux; decisions
+// 0092 and 0128). The sandbox has only its runtime's bash and sh, so consoles, code terminals, Runs, language servers and
+// the tools that install them start on the host through flatpak-spawn, which needs the app's
+// `--talk-name=org.freedesktop.Flatpak` permission.
 import { execFile as execFileNode, spawn as spawnNode } from "node:child_process";
 import { closeSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -31,6 +32,28 @@ export function parseHostShells(output) {
 const shellsScript = (names) =>
   `printf 'login:%s\\n' "$(getent passwd "$(id -un)" | cut -d: -f7)"; for s in ${names.join(" ")}; do command -v "$s" >/dev/null 2>&1 && echo "shell:$s"; done; exit 0`;
 
+// Prints where the host finds each program asked for, by its place in the list. `$1`: folders to look in after its PATH;
+// the rest: names or absolute paths. rustup puts a proxy for rust-analyzer on PATH even when the component isn't
+// installed, so one next to rustup counts only when rustup knows it.
+const programsScript = `PATH="$PATH:$1"; shift; i=0
+for p in "$@"; do
+  f=$(command -v "$p" 2>/dev/null)
+  case "$f" in */rust-analyzer) r="\${f%/*}/rustup"; if [ -x "$r" ] && ! "$r" which rust-analyzer >/dev/null 2>&1; then f=; fi;; esac
+  case "$f" in /*) echo "program:$i:$f";; esac
+  i=$((i+1))
+done
+exit 0`;
+
+// Runs a program with those folders on its PATH too: tools start others by name (npm needs node).
+const startScript = `PATH="$PATH:$1"; export PATH; shift; exec "$@"`;
+
+// The host's answer to `programsScript`: the file found for each of `names`.
+export function parseHostPrograms(output, names) {
+  const found = {};
+  for (const [, at, file] of String(output).matchAll(/^program:(\d+):(\/.*)$/gm)) if (names[at] !== undefined) found[names[at]] = file;
+  return found;
+}
+
 export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode, loadNative } = {}) {
   // node-pty's own binding: `open` gives a terminal without starting a program on it.
   const native = () => (loadNative ?? (() => require(`@lydell/node-pty-${process.platform}-${process.arch}/pty.node`)))();
@@ -43,6 +66,20 @@ export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode
         execFile("flatpak-spawn", hostCommand("sh", ["-c", shellsScript(names)], os.homedir()), { timeout: 10_000 },
           (error, stdout) => resolve(error ? null : parseHostShells(stdout)));
       });
+    },
+
+    // Where the host has each of `names` (names, or absolute paths), by name; null when the app may not ask. `folders`
+    // are looked in after the host's PATH.
+    programs(names, folders = []) {
+      return new Promise((resolve) => {
+        execFile("flatpak-spawn", hostCommand("sh", ["-c", programsScript, "sh", folders.join(":"), ...names], os.homedir()), { timeout: 10_000 },
+          (error, stdout) => resolve(error ? null : parseHostPrograms(stdout, names)));
+      });
+    },
+
+    // A program on the host without a terminal, as a child process whose pipes and signals reach it.
+    start({ program, args, cwd, env = {}, folders = [], stdio }) {
+      return spawn("flatpak-spawn", hostCommand("sh", ["-c", startScript, "sh", folders.join(":"), program, ...args], cwd, env), { stdio });
     },
 
     // A program on the host in a terminal, with what codeTools uses of a node-pty terminal. The program gets a terminal

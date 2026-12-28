@@ -129,6 +129,7 @@
       "electron/mirror.js",
       "electron/shareAudio.js",
       "electron/sharedBrowser.js",
+      "electron/webStore.js",
       "electron/webLookup.js",
       "electron/publicProxy.js",
       "electron/aiNode.js",

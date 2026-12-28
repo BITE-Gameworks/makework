@@ -9,6 +9,7 @@
 
 .code-server-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--mw-margin) / 2);
   min-height: 2em;
@@ -22,5 +23,14 @@
 .code-server-state {
   flex: 1;
   color: var(--mw-text-muted);
-  min-width: 0;
+  min-width: 8em;
+}
+
+.code-servers p {
+  margin: 0;
+  padding-bottom: calc(var(--mw-margin) / 2);
+}
+
+.code-servers .hint.warning {
+  color: var(--mw-warning);
 }

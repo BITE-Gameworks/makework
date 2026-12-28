@@ -1,5 +1,6 @@
 // Types for electron/codeTools.js, which the main process runs as plain JavaScript (only what tests use).
 import type { HostTerminalOptions, HostTerminals } from "./hostTerminal.js";
+import type { ManualDownload } from "./lspInstall.js";
 import type { TextHit } from "./textSearch.js";
 
 export function toolFailure(output: string): string;
@@ -30,8 +31,17 @@ export function createCodeTools(deps: {
   spawn: (...args: never[]) => unknown;
   loadPty: () => Promise<unknown>;
   fetch?: (url: string, init?: RequestInit) => Promise<Response>;
-  host?: Pick<HostTerminals, "shells"> & { terminal(options: HostTerminalOptions): unknown } | null;
+  host?: Pick<HostTerminals, "shells"> & Partial<Pick<HostTerminals, "programs" | "start">> & { terminal(options: HostTerminalOptions): unknown } | null;
 }): {
+  startServer(sender: Page & { id?: number }, serverId: string, workspaceId: string, channelId: number, override: string | undefined,
+    confirm: (what: { label: string; program: string }) => Promise<void>): Promise<{ ok: true; id: number; command: string }
+      | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
+  sendServer(id: number, text: string): void;
+  stopServer(id: number): void;
+  installServer(serverId: string): Promise<void>;
+  importServer(serverId: string, file: string): Promise<void>;
+  installedServers(): Promise<{ id: string; label: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null; found: string | null }[]>;
+  uninstallServer(serverId: string): Promise<void>;
   sync(workspaceId: string, channelId: number, entries: { path: string[]; text?: string; hash?: string }[]): Promise<{ folder: string; missing: number }>;
   search(workspaceId: string, channelId: number, query: string): Promise<({ path: string[] } & TextHit)[] | null>;
   folder(workspaceId: string, channelId: number): string;

@@ -2,16 +2,21 @@
 // server reported on. A click opens the file at that line.
 import { For, Show } from "solid-js";
 import { Icon } from "../../../theme/icons";
+import type { ManualDownload } from "../../../core/desktopTypes";
 import type { CodeFile } from "./data";
 import type { Problem } from "./editor";
+import ManualInstall from "./ManualInstall";
+
+// A missing language server the app can download (`from`) or take from a file (`manual`).
+export interface ServerInstall { serverId: string; from: string | null; manual: ManualDownload | null; busy: boolean; failed: boolean }
 
 export default function ProblemsPanel(props: {
   problems: () => { file: CodeFile | undefined; path: string; problems: Problem[] }[];
   onOpen: (file: CodeFile, line: number, column: number) => void;
   note: () => string;
-  // A missing language server the app can download.
-  install: () => { from: string; busy: boolean } | null;
+  install: () => ServerInstall | null;
   onInstall: () => void;
+  onImport: () => void;
 }) {
   const total = () => props.problems().reduce((sum, group) => sum + group.problems.length, 0);
   return (
@@ -19,11 +24,17 @@ export default function ProblemsPanel(props: {
       <Show when={props.note()}><p class="code-find-note">{props.note()}</p></Show>
       <Show when={props.install()}>{(install) =>
         <div class="code-find-note code-install">
-          <button class="mw-button mw-box" disabled={install().busy} onClick={props.onInstall}>
-            <Show when={install().busy} fallback={<Icon name="download" size={14} />}><span class="mw-spinner" /></Show>
-            <span>{install().busy ? "Installing..." : "Install it for me"}</span>
-          </button>
-          <span>Downloads {install().from} into the app's own folder.</span>
+          <Show when={install().from}>
+            <button class="mw-button mw-box" disabled={install().busy} onClick={() => props.onInstall()}>
+              <Show when={install().busy} fallback={<Icon name="download" size={14} />}><span class="mw-spinner" /></Show>
+              <span>{install().busy ? "Installing..." : "Install it for me"}</span>
+            </button>
+            <span>Downloads {install().from} into the app's own folder.</span>
+          </Show>
+          <Show when={install().manual && (install().failed || !install().from)}>
+            <button class="mw-button mw-box mw-fade-in" disabled={install().busy} onClick={() => props.onImport()}>Import file...</button>
+            <ManualInstall manual={install().manual!} />
+          </Show>
         </div>
       }</Show>
       <div class="code-find-results mw-scroll-fade">
