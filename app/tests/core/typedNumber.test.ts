@@ -18,5 +18,5 @@ it("converts times to the field's unit and refuses units of another kind", () =>
 });
 
 it("takes nothing else for a number", () => {
-  expect(["", "abc", "1/0", "2+", "(1", "12abc", "1 2", "1.2.3"].map((text) => typedNumber(text))).toEqual(Array(8).fill(null));
+  expect(["", "abc", "1/0", "2+", "(1", "12abc", "1 2", "1.2.3", "1920x2", "5s3"].map((text) => typedNumber(text))).toEqual(Array(10).fill(null));
 });

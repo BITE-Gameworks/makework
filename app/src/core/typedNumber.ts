@@ -14,7 +14,7 @@ export function typedNumber(text: string, unit = ""): number | null {
     // 1,920 has a thousands separator, 1,5 and 0,125 a decimal comma.
     .replace(/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/g, (all) => all.replaceAll(",", "")).replaceAll(",", ".")
     .replaceAll("×", "*").replaceAll("÷", "/").replaceAll("−", "-")
-    .replace(/(\d+\.?\d*|\.\d+)\s*(px|deg|dB|bpm|ms|Hz|st|s|x|%|°)(?![a-z])/gi, inOwn);
+    .replace(/(\d+\.?\d*|\.\d+)\s*(px|deg|dB|bpm|ms|Hz|st|s|x|%|°)(?![a-z\d.])/gi, inOwn);
   const tokens = source.match(/\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|[-+*/()]|\S/gi) ?? [];
   let at = 0;
   const value = (): number => {
