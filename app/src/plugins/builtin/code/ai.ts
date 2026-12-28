@@ -14,8 +14,8 @@ const prompt = (file: string, language: string, before: string, after: string) =
   `File: ${file} (${language})\n\n${before}<CURSOR>${after}`;
 
 export const pickedModel = () => String(codeSetting("ai.model") ?? "").trim();
-export const suggestionTarget = (workspaceId: string): AiTarget =>
-  ({ workspaceId, model: pickedModel(), place: String(codeSetting("ai.place") ?? "") || undefined, role: "code" });
+export const pickedPlace = () => String(codeSetting("ai.place") ?? "") || undefined;
+export const suggestionTarget = (workspaceId: string): AiTarget => ({ workspaceId, model: pickedModel(), place: pickedPlace(), role: "code" });
 
 const operatorAtEnd = /(?:<<|>>|::|->|=>|&&|\|\||[=!<>+\-*/%]=|\/\/)(\s*)$/;
 // Words that something always follows after a space.
@@ -97,5 +97,10 @@ export function createSuggestions(workspaceId: string) {
       clearTimeout(slow);
     }
   }
-  return { state, ask };
+  // Forgets how it went, and what is still being asked: another model answers from here on.
+  const reset = () => {
+    latest++;
+    settle({ status: "idle" });
+  };
+  return { state, ask, reset };
 }

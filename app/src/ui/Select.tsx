@@ -33,6 +33,7 @@ export default function Select<T extends string | number>(props: {
   value: T | null | undefined;
   options: SelectOption<T>[];
   onChange: (value: T) => void;
+  onOpen?: () => void;
   label: string;          // for screen readers, and the title
   placeholder?: string;   // shown when the value matches no option ("Mixed")
   class?: string;
@@ -69,6 +70,7 @@ export default function Select<T extends string | number>(props: {
     closeActiveSelect = closeActive;
     setQuery("");
     setOpen(true);
+    props.onOpen?.();
     requestAnimationFrame(() => {
       if (list) focusSelected(list);
       searchInput?.focus();

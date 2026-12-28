@@ -12,6 +12,7 @@ import { devBuild } from "../../../core/devBuild";
 import { safeName } from "../../../core/fileNames";
 import { historyKeys } from "../../../core/history";
 import { copyLink } from "../../../core/links";
+import { narrow } from "../../../core/ui";
 import { showToast } from "../../../core/notices";
 import { fromBase64, openLiveText, toBase64 } from "../../../core/liveText";
 import { ConfirmItem, RenameItem } from "../../../shell/channelMenu";
@@ -37,8 +38,9 @@ import NewFileForm from "../NewFileForm";
 import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
 import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
-import { createSuggestions } from "./ai";
+import { createSuggestions, suggestionTarget } from "./ai";
 import AiStatus from "./AiStatus";
+import ModelSwitch from "./ModelSwitch";
 import { aiOn } from "../../../core/ai";
 import { attachFixes, attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
@@ -61,7 +63,7 @@ import ProblemsPanel, { type ServerInstall } from "./ProblemsPanel";
 import RunPanel from "./RunPanel";
 import { importedProject, projectOf, rememberProject } from "./project";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
-import { codeSetting, serverFor, serverLanguages } from "./settings";
+import { codeSetting, serverFor, serverLanguages, suggestionsOn } from "./settings";
 import TerminalPanel from "./TerminalPanel";
 import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
 import {
@@ -939,12 +941,12 @@ export default function CodeView(props: { context: ChannelContext }) {
   });
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
-  // AI suggestions, when turned on in the plugin's settings.
-  const suggesting = () => codeSetting("ai") === true && aiOn("text");
+  // AI suggestions, when turned on in the status bar or the plugin's settings.
   const suggestions = createSuggestions(ctx.workspace.id);
   setInlineSource(async (model, before, after, signal) =>
-    (suggesting() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
-  createEffect(() => editorReady() && editor?.setInline(suggesting()));
+    (suggestionsOn() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
+  createEffect(() => editorReady() && editor?.setInline(suggestionsOn()));
+  createEffect(on(() => JSON.stringify(suggestionTarget(ctx.workspace.id)), () => suggestions.reset(), { defer: true }));
   // What went wrong is told once until a request works again, not at every pause; the status bar keeps showing it.
   let told = "";
   createEffect(on(suggestions.state, (state) => {
@@ -953,7 +955,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     told = state.message;
     setError(`AI suggestion: ${told}`);
   }));
-  const canSuggest = () => suggesting() && canEdit() && selected()?.kind === "file" && !unsupported() && !media();
+  const canSuggest = () => suggestionsOn() && canEdit() && selected()?.kind === "file" && !unsupported() && !media();
   onCleanup(() => {
     setInlineSource(null);
     setOpener(null);
@@ -1382,11 +1384,12 @@ export default function CodeView(props: { context: ChannelContext }) {
             install={lackingHere() ?? (lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null)}
             onInstall={() => void installServer()} />}
         </Show>
-        <Show when={suggesting() && selected()}>
+        <Show when={suggestionsOn() && selected()}>
           <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
         </Show>
+        <Show when={aiOn("text")}><ModelSwitch workspaceId={ctx.workspace.id} /></Show>
         <Show when={!canEdit()}><span>Read only</span></Show>
-        <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>
+        <Show when={selected() && !unsupported() && !narrow()}><span>Ln {position().line}, Col {position().column}</span></Show>
         <Show when={selected() && dirty[selected()!.id]}><span>Saving…</span></Show>
       </div>
     </main>

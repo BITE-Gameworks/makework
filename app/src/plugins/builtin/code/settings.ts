@@ -27,6 +27,16 @@ export const serverFor = (language: string) => Object.keys(serverLanguages).find
 const lspOn = (value: (key: string) => unknown) => value("lsp") !== false;
 const suggestsCode = (value: (key: string) => unknown) => aiOn("text") && value("ai") === true;
 
+export const suggestionsOn = () => suggestsCode(codeSetting);
+// Suggestions from a model (an empty one: the Code role's), or none with null, which keeps the model for later.
+export function pickSuggestionModel(pick: { model: string; place?: string } | null): void {
+  if (pick) {
+    setCodeSetting("ai.model", pick.model || undefined);
+    setCodeSetting("ai.place", pick.model ? pick.place : undefined);
+  }
+  setPluginSetting(pluginId, "ai", !!pick);
+}
+
 export const codeSettings: PluginSetting[] = [
   { type: "heading", key: "features.heading", label: "Language features" },
   {

@@ -142,6 +142,21 @@ describe("asking for a suggestion", () => {
     await second;
     expect(state()).toEqual({ status: "none" });
   });
+
+  it("forgets a failure and a request on its way when the model changes", async () => {
+    const { state, ask, reset } = start();
+    ai.complete.mockRejectedValueOnce(new Error("broken"));
+    await ask();
+    expect(state().status).toBe("failed");
+    reset();
+    expect(state()).toEqual({ status: "idle" });
+    const answer = later();
+    const asked = ask();
+    reset();
+    answer(reply("1"));
+    await asked;
+    expect(state()).toEqual({ status: "idle" });
+  });
 });
 
 it("has a shortcut to ask for one now", () => {

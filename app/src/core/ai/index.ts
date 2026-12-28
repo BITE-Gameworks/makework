@@ -289,10 +289,12 @@ export async function aiModelOptions(workspaceId?: string) {
 // sources is two entries, told apart by `place`.
 export interface AiModelEntry { model: string; place: string; from: string }
 
-// Every model of this device and its workspaces, given to `add` as each source answers. A source that doesn't is left out.
-export async function aiEveryModel(kind: "text" | "image", add: (entries: AiModelEntry[]) => void): Promise<void> {
+// Every model of this device and its workspaces, or with `workspaceId` those that workspace's work may use, given to `add`
+// as each source answers. A source that doesn't is left out.
+export async function aiEveryModel(kind: "text" | "image", add: (entries: AiModelEntry[]) => void, workspaceId?: string): Promise<void> {
   if (!aiOn(kind)) return;
-  await Promise.all((await everyEndpoint()).map(async ({ endpoint, workspace }) => {
+  const sources: Awaited<ReturnType<typeof everyEndpoint>> = workspaceId ? (await allEndpoints(workspaceId)).map((endpoint) => ({ endpoint })) : await everyEndpoint();
+  await Promise.all(sources.map(async ({ endpoint, workspace }) => {
     const models = await (kind === "image" ? imageModelsOf : modelsOf)(endpoint);
     const unused = workspace && aiChoice(workspace.id) === "own" ? " (set to My own only)" : "";
     const from = `${sourceName(endpoint)}${workspace ? `, in ${workspace.name}${unused}` : ""}`;

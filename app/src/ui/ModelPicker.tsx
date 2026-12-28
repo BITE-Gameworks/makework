@@ -14,8 +14,9 @@ const keyOf = (entry: AiModelEntry) => `${entry.model}|${entry.place}`;
 const ownFirst = (a: AiModelEntry, b: AiModelEntry) =>
   Number(b.place.startsWith("own:")) - Number(a.place.startsWith("own:")) || a.from.localeCompare(b.from) || a.model.localeCompare(b.model);
 
-// The list several pickers share. It grows as sources answer; `asked`: all have, once.
-export function createEveryModel(kind: "text" | "image"): EveryModel {
+// The list several pickers share. It grows as sources answer; `asked`: all have, once. `workspaceId`: only the models that
+// workspace's work may use. `onRequest`: sources are asked by `refresh` alone, for a view that stays open.
+export function createEveryModel(kind: "text" | "image", options: { workspaceId?: string; onRequest?: boolean } = {}): EveryModel {
   const [entries, setEntries] = createSignal<AiModelEntry[]>([]);
   const [asked, setAsked] = createSignal(false);
   let latest = 0;
@@ -28,13 +29,14 @@ export function createEveryModel(kind: "text" | "image"): EveryModel {
     await aiEveryModel(kind, (added) => {
       for (const entry of added) found.set(keyOf(entry), entry);
       show(entries());
-    }).catch(() => {});
+    }, options.workspaceId).catch(() => {});
     if (id !== latest) return;
     show([]);
     setAsked(true);
     running = false;
   };
   const refresh = () => { if (!running) void load(); };
+  if (options.onRequest) return { entries, asked, refresh };
   createEffect(on(() => JSON.stringify([ownSources(), workspaceList().map((w) => w.id)]), () => void load()));
   const timer = setInterval(refresh, againMs);
   onCleanup(() => clearInterval(timer));

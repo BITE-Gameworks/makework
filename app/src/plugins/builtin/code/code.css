@@ -42,6 +42,9 @@
 .code-empty { display: grid; place-items: center; color: var(--mw-text-disabled); }
 .code-status { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--mw-margin); height: 32px; padding: 0 var(--mw-margin); border-top: var(--mw-border-width) solid var(--mw-darker); color: var(--mw-text-muted); font-size: var(--mw-text-small); }
 .code-status > :first-child { margin-right: auto; }
+.code-status > span { white-space: nowrap; }
+/* A long model name gives way before anything else in the bar. */
+.code-model { flex-shrink: 20; min-width: 64px; max-width: 240px; }
 .code-find { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); height: 100%; min-height: 0; padding: calc(var(--mw-margin) / 2); }
 .code-find-results { flex: 1; min-height: 0; overflow: auto; }
 .code-find-hit { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }

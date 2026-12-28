@@ -104,6 +104,20 @@ describe("the list of every model", () => {
     expect(await every()).toContainEqual({ model: "shared", place: "w/node:7", from: "gwim, in Studio (set to My own only)" });
   });
 
+  it("has only what one workspace's work may use, when asked for that", async () => {
+    own("box", ["mine"]);
+    const usable = async () => {
+      const found: AiModelEntry[] = [];
+      await aiEveryModel("text", (more) => found.push(...more), "w");
+      return found.map((e) => `${e.model} on ${e.from}`).toSorted();
+    };
+    expect(await usable()).toEqual(["claude on gwim", "mine on My box", "shared on gwim"]);
+    setAiChoice("w", "workspace");
+    expect(await usable()).toEqual(["claude on gwim", "shared on gwim"]);
+    setAiChoice("w", "own");
+    expect(await usable()).toEqual(["mine on My box"]);
+  });
+
   it("lists image models for the Images role", async () => {
     node.aiModels.mockResolvedValue({ models: [], images: [picture("sdxl"), { ...picture("style"), kind: "lora" }] });
     expect(await every("image")).toEqual([{ model: "sdxl", place: "w/node:7", from: "gwim, in Studio" }]);

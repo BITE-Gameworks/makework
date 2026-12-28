@@ -122,6 +122,9 @@ This happens where the source is asked: on the member's device, or on the node t
 The code editor (`plugins/builtin/code/ai.ts`) asks for text at the caret when typing rests, once **Suggest code while
 typing** is on in Settings > Plugins > Code. It asks the model picked there, else the Code role's:
 
+- The status bar switches the model too (`ModelSwitch.tsx`), while language models are on: the same choice as in the
+  settings, used from the next suggestion on. It lists only what the workspace's work may use (`aiEveryModel` with a
+  workspace), and asks the sources when it opens. **Off** stops suggestions and keeps the model for later.
 - Monaco hides a suggestion that doesn't match the entry chosen in its completion list. When the list closes, `editor.ts`
   asks again. **Suggest code now** (Alt+\, or **Try now** in the status bar) closes the list and asks at once.
 - What the model repeats of the line, word or operator before the caret, or of the lines after it, is left out, and a
