@@ -20,7 +20,7 @@ const stopped: number[] = [];
 vi.mock("../../../../src/core/desktop", () => ({
   desktop: {
     code: {
-      startServer: async () => ({ ok: true, id: 7, command: "/usr/bin/fake-server" }),
+      startServer: async (serverId: string) => ({ ok: true, id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }) }),
       sendServer: (_id: number, text: string) => {
         const message = JSON.parse(text);
         sent.push(message);
@@ -49,6 +49,18 @@ async function start(extra: Partial<Parameters<typeof import("../../../../src/pl
 }
 
 describe("the language server client", () => {
+  it("tells clangd which system to check for, and how to compile a file", async () => {
+    const session = await start({ serverId: "c" });
+    expect(sent[0].params.initializationOptions).toEqual({ fallbackFlags: ["--target=x86_64-w64-windows-gnu"] });
+    session.compileWith({ file: "/runs/w/1/main.cpp", workingDirectory: "/runs/w/1", compilationCommand: ["clang++", "-std=gnu++20", "main.cpp"] });
+    expect(sent.at(-1)).toEqual({
+      jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
+      params: { settings: { compilationDatabaseChanges: { "/runs/w/1/main.cpp": { workingDirectory: "/runs/w/1", compilationCommand: ["clang++", "-std=gnu++20", "main.cpp"] } } } },
+    });
+    await start();
+    expect(sent[0].params).not.toHaveProperty("initializationOptions");
+  });
+
   it("answers workspace/configuration with the settings it was given, null for the rest", async () => {
     await start({ settings: (section) => (section === "python" ? { pythonPath: "/runs/w/1/.venv/bin/python" } : null) });
     say({ id: 40, method: "workspace/configuration", params: { items: [{ section: "python" }, { section: "python.analysis" }] } });

@@ -127,6 +127,9 @@ The first run after upgrading asks again because earlier prompts did not explain
   way, without a terminal (`programs` and `start` in `electron/hostTerminal.js`, decision 0128). Only servers written for
   Node that the app downloads itself (Python's) run in the sandbox, on the app's own runtime. Without the permission all
   of them stay in the sandbox, and an install that needs a tool says how to give it.
+- clangd takes the C and C++ standard libraries' headers from the computer. Where it finds none, the app downloads them by itself
+  (`electron/cHeaders.js`, decision 0133) into `language-servers/c-library` in its data folder and names them in clangd's
+  environment. They are for checking code only: Run needs a compiler.
 - Web search's container runs outside the Flatpak's sandbox through the same permission, but only once the person allowed
   it (`docs/ai.md`, Web search and On one computer). A socket that both sides use goes into
   `$XDG_RUNTIME_DIR/app/<app id>`, which has the same path on both.

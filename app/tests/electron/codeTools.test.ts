@@ -114,19 +114,28 @@ describe("language servers inside Flatpak", () => {
     process.stdin.once("data", () => send({ cwd: process.cwd() })).on("end", () => process.exit(0));`;
   type Start = { program: string; args: string[]; cwd: string; env?: Record<string, string>; folders?: string[] };
 
-  // `onHost`: programs the host has; null when the app may not run any there.
-  function flatpak(onHost: Record<string, string> | null) {
+  // What a clangd says that is asked to check a file, and ends: it misses the headers in `lacks`.
+  const check = (lacks: string[]) => `const header = /<(.+)>/.exec(require("fs").readFileSync(process.argv[1].slice(8), "utf8"))[1];
+    if (${JSON.stringify(lacks)}.includes(header)) console.error("'" + header + "' file not found");`;
+
+  // `onHost`: programs the host has; null when the app may not run any there. `hosted` leaves out clangd's checks.
+  function flatpak(onHost: Record<string, string> | null, lacks: string[] = []) {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mw-lsp-host-")));
     dirs.push(dir);
     const hosted: Start[] = [], inside: string[][] = [];
     const run = (options: object) => spawnNode(process.execPath, ["-e", answer], { ...options, stdio: ["pipe", "pipe", "pipe"] });
+    const start = (options: Start) => {
+      if (options.args[0]?.startsWith("--check=")) return spawnNode(process.execPath, ["-e", check(lacks), "--", ...options.args], { cwd: options.cwd }) as never;
+      hosted.push(options);
+      return run({ cwd: options.cwd }) as never;
+    };
     const code = createCodeTools({
       baseDir: path.join(dir, "code"), serversDir: path.join(dir, "servers"), findContent: () => null, loadPty: async () => null,
       spawn: ((file: string, args: string[], options: { cwd?: string }) => (inside.push([file, ...args]), run({ cwd: options.cwd }))) as never,
       host: {
         shells: async () => (onHost ? { login: null, shells: ["sh"] } : null), terminal: () => null,
         programs: async (names: string[]) => onHost && Object.fromEntries(names.filter((name) => onHost[name]).map((name) => [name, onHost[name]])),
-        start: (options: Start) => (hosted.push(options), run({ cwd: options.cwd }) as never),
+        start,
       },
     });
     const install = (id: string, server: { file: string; args: string[]; node?: boolean }) => {
@@ -169,6 +178,26 @@ describe("language servers inside Flatpak", () => {
     expect(hosted.map((h) => h.program)).toEqual([path.join(dir, "servers/c/clangd")]);
     expect(inside).toEqual([[process.execPath, path.join(dir, "servers/python/langserver.index.js"), "--stdio"]]);
     ids.forEach((id) => code.stopServer(id));
+    await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === 2);
+  });
+
+  it("clangd gets the C++ library the app downloaded where the host has none, and the page hears when it is missing", async () => {
+    const { dir, code, hosted } = flatpak({ clangd: "/usr/bin/clangd" }, ["cstddef"]);
+    const window = page();
+    const row = async () => (await code.installedServers()).find((server) => server.id === "c-library");
+    const first = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
+    expect(first).toMatchObject({ ok: true, library: { from: "LLVM's C++ library (1 MB)", c: false } });
+    expect(hosted[0].env).toEqual({});
+    expect(await row()).toMatchObject({ label: "C++ standard library", from: "LLVM's C++ library (1 MB)", size: null, found: null });
+    const library = path.join(dir, "servers", "c-library");
+    mkdirSync(path.join(library, "c++"), { recursive: true });
+    writeFileSync(path.join(library, "headers.json"), JSON.stringify({ cpp: "c++", c: [] }));
+    const second = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
+    expect(second).toMatchObject({ ok: true, library: null });
+    expect(hosted[1].env).toEqual({ CPLUS_INCLUDE_PATH: path.join(library, "c++") });
+    expect((await row())?.size).toBeGreaterThan(0);
+    await code.uninstallServer("c-library");
+    expect(existsSync(library)).toBe(false);
     await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === 2);
   });
 

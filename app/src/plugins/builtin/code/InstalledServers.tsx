@@ -62,7 +62,7 @@ export default function InstalledServers() {
               <Show when={server.size !== null && server.found}>
                 <p class="hint">{name()} on this computer is used before this one.</p>
               </Show>
-              <ConfirmPrompt open={confirming() === server.id} question={`Remove the ${server.label} language server the app downloaded?`}
+              <ConfirmPrompt open={confirming() === server.id} question={server.id === "c-library" ? `Remove the ${server.label} the app downloaded? It is downloaded again when a file that needs it is opened.` : `Remove the ${server.label} language server the app downloaded?`}
                 confirmLabel="Uninstall" onCancel={() => setConfirming(null)}
                 onConfirm={() => {
                   setConfirming(null);

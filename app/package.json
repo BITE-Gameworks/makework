@@ -111,6 +111,7 @@
       "electron/main.js",
       "electron/installed.js",
       "electron/background.js",
+      "electron/cHeaders.js",
       "electron/quitCheck.js",
       "electron/relaunch.js",
       "electron/launcherIcon.js",

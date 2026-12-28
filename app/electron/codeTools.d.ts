@@ -34,7 +34,7 @@ export function createCodeTools(deps: {
   host?: Pick<HostTerminals, "shells"> & Partial<Pick<HostTerminals, "programs" | "start">> & { terminal(options: HostTerminalOptions): unknown } | null;
 }): {
   startServer(sender: Page & { id?: number }, serverId: string, workspaceId: string, channelId: number, override: string | undefined,
-    confirm: (what: { label: string; program: string }) => Promise<void>): Promise<{ ok: true; id: number; command: string }
+    confirm: (what: { label: string; program: string }) => Promise<void>): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
       | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
   sendServer(id: number, text: string): void;
   stopServer(id: number): void;

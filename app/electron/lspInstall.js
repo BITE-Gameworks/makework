@@ -47,7 +47,7 @@ function downloadError(url, cause) {
   return new Error(`Couldn't download from ${new URL(url).host}: ${cause}`);
 }
 
-async function folderSize(dir) {
+export async function folderSize(dir) {
   let total = 0;
   for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
     const file = path.join(dir, entry.name);
@@ -57,7 +57,7 @@ async function folderSize(dir) {
   return total;
 }
 
-async function writeFiles(dir, files, strip = 0) {
+export async function writeFiles(dir, files, strip = 0) {
   for (const [name, data] of files) {
     if (name.endsWith("/")) continue;
     // Either slash separates: Windows reads "..\x.exe" as leaving the folder.
@@ -71,7 +71,7 @@ async function writeFiles(dir, files, strip = 0) {
 }
 
 // Files of a tar archive (ustar, with pax and GNU long names), directories left out.
-function untar(data) {
+export function untar(data) {
   const files = [];
   // Fields end at their first NUL.
   const untilNul = (value) => (value.includes("\0") ? value.slice(0, value.indexOf("\0")) : value);
@@ -142,11 +142,9 @@ function readDownload(data) {
   }
 }
 
-// `fetch`: the app passes Electron's net.fetch, which goes through the system's proxy and certificates (Node's fetch
-// doesn't, and failed on Windows). Its responses have an empty `url`. `findTool(name)` resolves with a program's file or
-// null, `run(file, args, env)` with its output. `sandboxed()`: whether programs are looked for only in Flatpak's sandbox.
-export function createLspInstaller({ baseDir, findTool, run, sandboxed = async () => false, fetch = globalThis.fetch }) {
-  const dirOf = (id) => path.join(baseDir, id);
+// Fetches files, with errors that name the host. `fetch`: the app passes Electron's net.fetch, which goes through the
+// system's proxy and certificates (Node's fetch doesn't, and failed on Windows). Its responses have an empty `url`.
+export function createDownloads(fetch = globalThis.fetch) {
   const get = async (url, headers = {}) => {
     let response;
     try {
@@ -157,7 +155,14 @@ export function createLspInstaller({ baseDir, findTool, run, sandboxed = async (
     if (!response.ok) throw downloadError(url, `the server answered ${response.status}.`);
     return response;
   };
-  const download = async (url) => new Uint8Array(await (await get(url)).arrayBuffer());
+  return { get, download: async (url) => new Uint8Array(await (await get(url)).arrayBuffer()) };
+}
+
+// `findTool(name)` resolves with a program's file or null, `run(file, args, env)` with its output. `sandboxed()`: whether
+// programs are looked for only in Flatpak's sandbox. `fetch` as for createDownloads.
+export function createLspInstaller({ baseDir, findTool, run, sandboxed = async () => false, fetch }) {
+  const dirOf = (id) => path.join(baseDir, id);
+  const { get, download } = createDownloads(fetch);
   const needs = async (tool) => {
     const file = await findTool(tool);
     if (file) return file;

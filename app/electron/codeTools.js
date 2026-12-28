@@ -7,9 +7,10 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createCHeaders, headersId } from "./cHeaders.js";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
-import { createLspInstaller } from "./lspInstall.js";
+import { createDownloads, createLspInstaller } from "./lspInstall.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
@@ -200,7 +201,11 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
         : reject(new Error(toolFailure(errors) || toolFailure(output) || `${path.basename(file)} failed.`))));
     });
   }
-  const installer = createLspInstaller({ baseDir: serversDir, findTool, sandboxed, run, ...(fetch ? { fetch } : {}) });
+  const installer = createLspInstaller({ baseDir: serversDir, findTool, sandboxed, run, fetch });
+  const headers = createCHeaders({
+    baseDir: serversDir, ...createDownloads(fetch),
+    start: ({ there, file, env }, args, options) => launch(there, file, args, { ...options, env }),
+  });
 
   // The .NET a project without one of its own is for: the newest SDK's, else 8 (the server reports a missing SDK itself).
   async function dotnetMajor() {
@@ -403,6 +408,19 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return command ? [found[command[0]], command[1], {}] : installer.installed(serverId);
   }
 
+  // The clangd that code channels use: this computer's, the app's own, or the last one a path in the settings named.
+  let usedClangd = null;
+  async function clangd() {
+    const command = await serverCommand("c");
+    return command ? { there: await usesHost(), file: command[0], env: command[2] } : usedClangd;
+  }
+
+  async function installHeaders() {
+    const program = await clangd();
+    if (!program) throw new Error("Install the C and C++ language server first.");
+    await headers.install(program);
+  }
+
   // `confirm` rejects unless the user agrees: the run folder holds files other members wrote.
   async function startServer(sender, serverId, workspaceId, channelId, override, confirm) {
     const command = await serverCommand(serverId, override);
@@ -413,7 +431,13 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const root = rootOf(workspaceId, channelId);
     if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root, await dotnetMajor())];
     const there = await usesHost();
-    const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env: command[2], stdio: ["pipe", "pipe", "pipe"] });
+    let library = null;
+    if (serverId === "c") {
+      usedClangd = { there, file: command[0], env: command[2] };
+      library = await headers.setup(usedClangd, !there).catch(() => null);
+    }
+    const env = { ...command[2], ...library?.env };
+    const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
     let buffer = Buffer.alloc(0);
     let errors = "";
@@ -448,7 +472,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     });
     servers.set(id, { child, owner: sender.id, serverId });
     sender.once("destroyed", () => stopServer(id));
-    return { ok: true, id, command: command[0] };
+    return { ok: true, id, command: command[0], ...(library && { target: library.target, library: library.offer }) };
   }
 
   function sendServer(id, text) {
@@ -666,7 +690,13 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     sync, search, load, watchRun, unwatchRun,
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
-    installServer: (serverId) => noted(`Installing the ${serverId} language server`, () => installer.install(serverId)),
+    installServer: (serverId) => (serverId === headersId
+      ? noted("Installing the C++ standard library", installHeaders)
+      : noted(`Installing the ${serverId} language server`, async () => {
+        await installer.install(serverId);
+        // clangd works without the library too: when that fails, it is offered again where C++ is open.
+        if (serverId === "c") await noted("Installing the C++ standard library", installHeaders).catch(() => {});
+      })),
     // Installs a server from a file the person downloaded.
     importServer: (serverId, file) => noted(`Importing the ${serverId} language server`, () => installer.importFile(serverId, file)),
     // Installed servers, and which program on this computer is used before the installed one.
@@ -674,13 +704,24 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       const names = (id) => languageServers[id].commands.map(([name]) => name);
       const list = await installer.list();
       const found = await findPrograms(list.flatMap(({ id }) => names(id)));
-      return list.map((server) => ({
+      const all = list.map((server) => ({
         ...server, label: languageServers[server.id].label, found: names(server.id).map((name) => found[name]).find(Boolean) ?? null,
       }));
+      // The C++ library, once the app has it or a clangd here lacks it.
+      const program = await clangd().catch(() => null);
+      const [size, from] = await Promise.all([headers.size(), program ? headers.source(program).catch(() => null) : null]);
+      if (size === null && !from) return all;
+      const library = {
+        id: headersId, label: "C++ standard library", from, manual: null, installing: headers.installing(), size,
+        found: size !== null && program && !from ? "The compiler's library" : null,
+      };
+      return all.flatMap((server) => (server.id === "c" ? [server, library] : [server]));
     },
     async uninstallServer(serverId) {
-      for (const server of servers.values()) if (server.serverId === serverId) server.child.kill();
-      await installer.uninstall(serverId);
+      const used = serverId === headersId ? "c" : serverId;
+      for (const server of servers.values()) if (server.serverId === used) server.child.kill();
+      if (serverId !== headersId) await installer.uninstall(serverId);
+      if (used === "c") await headers.uninstall();
     },
     async terminalShells() {
       const hostShell = await askHost();

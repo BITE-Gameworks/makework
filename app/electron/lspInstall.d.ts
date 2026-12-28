@@ -4,6 +4,10 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Pick<Response, "ok
 export interface ManualDownload { file: string; page: string }
 export function csharpLsVersion(sdkList: string): string | null;
 export function programSystems(data: Uint8Array): string[];
+export function createDownloads(fetch?: FetchLike): {
+  get(url: string, headers?: Record<string, string>): ReturnType<FetchLike>;
+  download(url: string): Promise<Uint8Array>;
+};
 export function createLspInstaller(deps: {
   baseDir: string;
   findTool: (name: string) => Promise<string | null>;

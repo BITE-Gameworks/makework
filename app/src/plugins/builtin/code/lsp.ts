@@ -2,6 +2,7 @@
 // channel's run folder; this side keeps documents in step and asks for completion, hover, definitions and fixes.
 import { desktop } from "../../../core/desktop";
 import type { ManualDownload } from "../../../core/desktopTypes";
+import type { CompileCommand } from "./clangd";
 import { globMatcher } from "./glob";
 
 export interface LspPosition { line: number; character: number }
@@ -83,6 +84,11 @@ export interface LspSession {
   // A file was written to the run folder. Servers check again what they only read from disk (clangd its headers,
   // rust-analyzer what cargo says).
   saved(uri: string): void;
+  // clangd's: the system it checks for when that isn't the computer's usual one, what the app can download when the
+  // standard library is missing (desktopTypes.ts), and how to compile a file, which it follows at once.
+  target?: string;
+  library: { from: string; c: boolean } | null;
+  compileWith(command: CompileCommand): void;
   stop(): void;
 }
 
@@ -204,6 +210,7 @@ export async function startLsp(options: {
   const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] }; semanticTokensProvider?: unknown; codeActionProvider?: unknown } }>("initialize", {
     processId: null, rootUri: root, rootPath: options.folder, workspaceFolders: [{ uri: root, name: "project" }],
     clientInfo: { name: "MakeWork" },
+    ...(started.target ? { initializationOptions: { fallbackFlags: [`--target=${started.target}`] } } : {}),
     capabilities: {
       textDocument: {
         synchronization: { dynamicRegistration: false, didSave: true },
@@ -276,6 +283,9 @@ export async function startLsp(options: {
       return run;
     },
     saved: (uri) => notify("textDocument/didSave", { textDocument: { uri } }),
+    target: started.target,
+    library: started.library ?? null,
+    compileWith: ({ file, ...command }) => notify("workspace/didChangeConfiguration", { settings: { compilationDatabaseChanges: { [file]: command } } }),
     stop() {
       if (stopped || stopping) return;
       stopping = true;

@@ -52,6 +52,7 @@ import { positionAt, type FileEdits } from "./fixes";
 import { channelIdle, codingIdle, featuresOn, forgetChannel, idleTimeChanged, noteActivity, setFeaturesOn } from "./activity";
 import LanguageStatus, { type LanguageState, type LanguageStatusKind } from "./LanguageStatus";
 import OutsideFile, { type OutsideTarget } from "./OutsideFile";
+import { changesCompileCommand, compileCommand } from "./clangd";
 import { changesSettings, serverSettings, type ServerSettings } from "./lspSettings";
 import { diskFiles, treeFiles } from "./projectFiles";
 import { addProject, libraryText, projectFilesChanged, reloadProject, setProjectOff, setTypeScriptPaused } from "./typescript/client";
@@ -122,6 +123,8 @@ export default function CodeView(props: { context: ChannelContext }) {
   const [folder, setFolder] = createSignal<string | null>(null);
   const [lspNote, setLspNote] = createSignal("");
   const [lspInstall, setLspInstall] = createSignal<ServerInstall | null>(null);
+  // The C++ standard library, where clangd runs without one (`c`: without C's headers too).
+  const [lacking, setLacking] = createSignal<ServerInstall & { c: boolean } | null>(null);
   // Each language server's state, for the status bar: what runs it, whether it is busy, what it last said.
   const [serverStates, setServerStates] = createStore<Record<string, { status: LanguageStatusKind; program?: string; progress: LspProgress | null; message: string }>>({});
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
@@ -578,11 +581,14 @@ export default function CodeView(props: { context: ChannelContext }) {
       })).then((started) => {
         if (!("missing" in started)) {
           setServerStates(serverId, { status: "ready", program: started.program });
+          if (serverId === "c") setLacking(started.library && {
+            ...started.library, serverId: "c-library", action: "Add C++ standard library", manual: null, busy: false, failed: false,
+          });
           return started;
         }
         setServerStates(serverId, { status: "missing", message: `Looked for ${started.missing.join(", ")}.` });
         setLspNote(`No ${label} language server was found (${started.missing.join(", ")}). Install one, or set its path in Settings > Plugins > Code.`);
-        if (started.install || started.manual) setLspInstall({ serverId, from: started.install, manual: started.manual, busy: false, failed: false });
+        if (started.install || started.manual) setLspInstall({ serverId, action: "Install it for me", from: started.install, manual: started.manual, busy: false, failed: false });
         return null;
       }, (e) => {
         const message = userMessage(desktopError(e));
@@ -594,35 +600,89 @@ export default function CodeView(props: { context: ChannelContext }) {
     }
     return session;
   };
-  // Puts the missing server in place with `add`, which resolves with false when the person picked no file.
+  // Starts a server again, with the open file.
+  const reconnect = (serverId: string) => {
+    lspClose?.();
+    lspClose = undefined;
+    void sessions.get(serverId)?.then((session) => session?.stop());
+    sessions.delete(serverId);
+    if (current) connectServer(current.file, current.live, seq);
+  };
+  // The C++ library, while a file is open that misses it.
+  const lackingHere = createMemo(() => {
+    const library = lacking();
+    const file = selected();
+    const language = file?.kind === "file" ? languageOf(file.name, file.language) : "";
+    return library && (language === "cpp" || (language === "c" && library.c)) ? library : null;
+  });
+  const lackingNote = () => {
+    const library = lackingHere();
+    if (!library || library.failed) return lspNote();
+    const [names, header] = library.c ? ["C and C++ standard libraries", "<stdio.h>"] : ["C++ standard library", "<iostream>"];
+    return library.busy ? `Adding the ${names}, which this computer doesn't have. Headers like ${header} are found once that is done.`
+      : `The ${names} can't be found on this computer, so headers like ${header} are missing.`;
+  };
+  // Whether this view added it, so that one clangd can't use isn't added over and over.
+  let libraryAdded = false;
+  // Puts the missing server or library in place with `add`, which resolves with false when the person picked no file.
   const addServer = async (add: (serverId: string) => Promise<boolean | void>) => {
-    const install = lspInstall();
+    const library = lackingHere();
+    const install = library ?? lspInstall();
     if (!install || install.busy) return;
-    setLspInstall({ ...install, busy: true });
+    const show = (change: Partial<ServerInstall> | null) => (library ? setLacking(change && { ...library, ...change }) : setLspInstall(change && { ...install, ...change }));
+    show({ busy: true });
     try {
       if ((await add(install.serverId)) === false) {
-        setLspInstall(install);
+        show({});
         return;
       }
-      sessions.delete(install.serverId);
-      setLspInstall(null);
+      if (library) libraryAdded = true;
+      show(null);
       setLspNote("");
-      if (current) connectServer(current.file, current.live, seq);
+      reconnect(library ? "c" : install.serverId);
     } catch (e) {
-      setLspInstall({ ...install, busy: false, failed: true });
+      show({ busy: false, failed: true });
       setLspNote(`Installing ${install.from ?? "the language server"} failed: ${userMessage(desktopError(e))}`);
     }
   };
   const installServer = () => addServer((serverId) => desktop!.code!.installServer(serverId));
+  // The library comes by itself; its button is for when that failed. clangd starting again tries again.
+  createEffect(() => {
+    const library = lackingHere();
+    if (library && !library.busy && !library.failed && !libraryAdded) untrack(() => void installServer());
+  });
   const importServer = () => addServer((serverId) => desktop!.code!.importServer(serverId));
+  // Tells clangd how to compile a C++ file whose project doesn't say (clangd.ts), and whether it did.
+  const compileAs = async (session: LspSession, file: CodeFile) => {
+    if (languageOf(file.name, file.language) !== "cpp") return false;
+    const command = await compileCommand(folder()!, segmentsOf(file), diskFiles(ctx.workspace.id, ctx.channel.id), session.target).catch(() => null);
+    if (command) session.compileWith(command);
+    return !!command;
+  };
+  // Whether clangd was told so about the open file. It takes a new command at once, but none back: once the project has
+  // its own, clangd starts again.
+  let compiled = false;
+  const recompile = async () => {
+    const session = await sessions.get("c");
+    if (!session || !current || !lspClose) return;
+    const had = compiled;
+    compiled = await compileAs(session, current.file);
+    if (had && !compiled) reconnect("c");
+  };
+  // Counts the calls, as only the last one connects: a server can be started again while it is still asked for.
+  let connects = 0;
   const connectServer = async (file: CodeFile, live: OpenText, mine: number) => {
+    const turn = ++connects;
     const uri = editor?.uri();
     if (!uri) return;
     const known = diagnostics.get(uriKey(uri));
     if (known) editor!.setDiagnostics(uri, known.list);
     const language = languageOf(file.name, file.language);
-    await sessionFor(language)?.then((session) => {
-      if (!session || mine !== seq || current?.file.id !== file.id) return;
+    await sessionFor(language)?.then(async (session) => {
+      const wanted = () => turn === connects && mine === seq && current?.file.id === file.id;
+      if (!session || !wanted()) return;
+      compiled = await compileAs(session, file);
+      if (!wanted()) return;
       session.open(uri, lspLanguage(language), live.ytext.toString());
       let timer: ReturnType<typeof setTimeout> | undefined;
       const flush = () => {
@@ -641,6 +701,8 @@ export default function CodeView(props: { context: ChannelContext }) {
         semanticLegend: session.semanticLegend, triggers: session.triggers, fixes: session.fixes,
         command: (command) => { flush(); return session.command(command); },
         async borrow(other, text, ask) {
+          const borrowed = await fileAtUri(other);
+          if (borrowed) await compileAs(session, borrowed);
           session.open(other, lspLanguage(language), text);
           try { return await ask(); } finally { session.close(other); }
         },
@@ -726,6 +788,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     if (!wanted) {
       stopServers();
       setLspInstall(null);
+      setLacking(null);
       if (channelIdle(place)) return;
       setLspNote("");
       diagnostics.clear();
@@ -752,6 +815,7 @@ export default function CodeView(props: { context: ChannelContext }) {
     let closed = false;
     void desktop!.code!.watch(ctx.workspace.id, ctx.channel.id, (changes) => {
       projectFilesChanged(root, changes.map((change) => change.path));
+      if (changes.some((change) => changesCompileCommand(change.path))) void recompile();
       for (const [serverId, session] of sessions) {
         void session.then(async (started) => {
           if (!started) return;
@@ -838,12 +902,15 @@ export default function CodeView(props: { context: ChannelContext }) {
     if (codeSetting("lsp") === false) return { label, status: "off", message: "Language servers are turned off in Settings > Plugins > Code." };
     const server = serverStates[serverId!];
     if (!server) return { label, status: "starting", message: lspNote() };
-    return { label, program: server.program, status: server.progress ? "indexing" : server.status, progress: server.progress, message: server.message || lspNote() };
+    const status = server.progress ? "indexing" : server.status;
+    if (status === "ready" && lackingHere()) return { label, program: server.program, status, lacks: lackingHere()!.busy ? "Adding C++ library" : "No C++ library", message: lackingNote() };
+    return { label, program: server.program, status, progress: server.progress, message: server.message || lspNote() };
   });
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
-    <ProblemsPanel problems={problemGroups} onOpen={openAt} onFix={canEdit() ? fixAt : undefined} note={lspNote} install={lspInstall} onInstall={() => void installServer()} onImport={() => void importServer()} />
+    <ProblemsPanel problems={problemGroups} onOpen={openAt} onFix={canEdit() ? fixAt : undefined} note={lackingNote}
+      install={() => lackingHere() ?? lspInstall()} onInstall={() => void installServer()} onImport={() => void importServer()} />
   )));
   // Go to definition: a file of the channel opens in its tab; one outside it (an installed package in the run folder,
   // a TypeScript library) shows read only over the editor.
@@ -1312,7 +1379,7 @@ export default function CodeView(props: { context: ChannelContext }) {
         </Show>
         <Show when={languageState()}>{(state) =>
           <LanguageStatus state={state()} on={featuresEnabled()} onSwitch={(on) => { coded(); setFeaturesOn(place, on); }} onRestart={restartFeatures}
-            install={lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null}
+            install={lackingHere() ?? (lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null)}
             onInstall={() => void installServer()} />}
         </Show>
         <Show when={suggesting() && selected()}>

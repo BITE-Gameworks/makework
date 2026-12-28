@@ -18,6 +18,8 @@ export interface LanguageState {
   progress?: LspProgress | null;
   // The server's last word: a message it showed, or why it stopped.
   message?: string;
+  // What a server that is ready does without, in a few words.
+  lacks?: string;
 }
 
 const shortText: Record<LanguageStatusKind, string> = {
@@ -46,11 +48,11 @@ export default function LanguageStatus(props: {
   on: boolean;
   onSwitch: (on: boolean) => void;
   onRestart: () => void;
-  install?: { from: string | null; busy: boolean } | null;
+  install?: { action: string; from: string | null; busy: boolean } | null;
   onInstall?: () => void;
 }) {
   const [open, setOpen] = createSignal(false);
-  const busy = () => props.state.status === "starting" || props.state.status === "indexing";
+  const busy = () => props.state.status === "starting" || props.state.status === "indexing" || !!props.install?.busy;
   return (
     <span class="code-language">
       <button class="code-problems-button" classList={{ on: open() }} aria-expanded={open()} aria-label={`Language features: ${describe(props.state)}`}
@@ -58,7 +60,7 @@ export default function LanguageStatus(props: {
         <Choose fallback={<Icon name="format-code" size={14} />}>
           <Match when={busy()}><span class="mw-spinner" aria-hidden="true" /></Match>
         </Choose>
-        <Show when={shortText[props.state.status]}><span>{shortText[props.state.status]}</span></Show>
+        <Show when={shortText[props.state.status] || props.state.lacks}>{(text) => <span>{text()}</span>}</Show>
       </button>
       <Popover open={open()} onClose={() => setOpen(false)} label="Language features" placement="above" align="end">
         <div class="code-language-panel">
@@ -72,9 +74,9 @@ export default function LanguageStatus(props: {
             <button class="mw-button mw-box" disabled={!props.on || props.state.status === "unavailable"} onClick={() => props.onRestart()}>
               <Icon name="refresh" />Restart
             </button>
-            <Show when={props.install?.from}>{(from) =>
-              <button class="mw-button mw-box primary" disabled={props.install?.busy} onClick={() => props.onInstall?.()}>
-                <Icon name="download" />{props.install?.busy ? "Installing…" : `Install ${from()}`}
+            <Show when={props.install?.from ? props.install : null}>{(install) =>
+              <button class="mw-button mw-box primary" disabled={install().busy} title={`Downloads ${install().from}`} onClick={() => props.onInstall?.()}>
+                <Icon name="download" />{install().busy ? "Installing…" : install().action}
               </button>}
             </Show>
           </div>

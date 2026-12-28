@@ -1563,3 +1563,26 @@ header only then.
 
 Rejected: letting Monaco apply the edits (it changes only files that are open, and code channels open one), clangd's own
 stubs for pure virtual methods (their `static_assert` stops the build), and parsing C++ in the page (clangd has done it).
+
+## 0133 clangd gets a C++ standard library when the computer has none
+
+clangd brings only the compiler's own headers and reads the standard library of a compiler on the computer. Many computers
+have none (Linux without g++, Windows without Visual Studio, the Flatpak without access to the host), and there every
+`#include <iostream>` was an error. The app now downloads LLVM's C++ library (libc++, 1 MB, packed by conda-forge) with
+clangd, or by itself when a C++ file is opened and clangd was there before; a button is left only for when that failed. Where C's headers are missing too, they come from the
+Zig project's package, which has them for every system in one file (102 MB, of which 10 to 65 MB are kept). Both are checked
+against their published checksums.
+
+Before it starts, clangd itself is asked to check a file with one `#include` (`electron/cHeaders.js`, some 50 ms). A library
+on the computer always goes first, since that is what the program is built with: one installed later takes over at the next
+start. clangd gets the folders through `CPLUS_INCLUDE_PATH` and `C_INCLUDE_PATH`, which also reach projects with a
+`compile_commands.json`, and nothing is written into the project. On Windows it then checks for MinGW, whose headers these
+are. It takes clangd 16 or newer: older ones can't read the oldest libc++ conda-forge has.
+
+A C++ file whose project says nothing about compiling is checked as the version its `CMakeLists.txt` names, else C++20
+(`code/clangd.ts`), not clangd's C++17. A `compile_commands.json` or `compile_flags.txt` decides alone, and a `.clangd`
+file's flags win.
+
+Rejected: libstdc++ (GPL headers of 20 MB, tied to one GCC), shipping the headers in the app (every download would carry
+them), a `.clangd` file in the run folder (it would sit among the channel's files), and clangd's `fallbackFlags` for the C++
+version (C files get them too, where they are an error). Running a program still takes a compiler on the computer.

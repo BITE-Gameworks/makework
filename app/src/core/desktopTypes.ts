@@ -471,7 +471,9 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
-    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string }
+    // clangd's: `target`, the system it checks for when that isn't the computer's usual one, and `library`, what the app
+    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too).
+    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
       | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
     installServer(serverId: string): Promise<void>;

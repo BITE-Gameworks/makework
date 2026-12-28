@@ -7,8 +7,9 @@ import type { CodeFile } from "./data";
 import type { Problem } from "./editor";
 import ManualInstall from "./ManualInstall";
 
-// A missing language server the app can download (`from`) or take from a file (`manual`).
-export interface ServerInstall { serverId: string; from: string | null; manual: ManualDownload | null; busy: boolean; failed: boolean }
+// A missing language server the app can download (`from`) or take from a file (`manual`), or the library one needs;
+// `action` names what the button does.
+export interface ServerInstall { serverId: string; action: string; from: string | null; manual: ManualDownload | null; busy: boolean; failed: boolean }
 
 export default function ProblemsPanel(props: {
   problems: () => { file: CodeFile | undefined; path: string; problems: Problem[] }[];
@@ -29,7 +30,7 @@ export default function ProblemsPanel(props: {
           <Show when={install().from}>
             <button class="mw-button mw-box" disabled={install().busy} onClick={() => props.onInstall()}>
               <Show when={install().busy} fallback={<Icon name="download" size={14} />}><span class="mw-spinner" /></Show>
-              <span>{install().busy ? "Installing..." : "Install it for me"}</span>
+              <span>{install().busy ? "Installing..." : install().action}</span>
             </button>
             <span>Downloads {install().from} into the app's own folder.</span>
           </Show>
