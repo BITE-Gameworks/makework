@@ -79,6 +79,7 @@
 .code-problems-button { appearance: none; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .code-problems-button:hover { color: var(--mw-text); }
 .code-problems-button > span { margin-right: 6px; }
+.code-problems-button.warning { color: var(--mw-warning); }
 .code-language { display: flex; align-items: center; }
 .code-language .mw-spinner { width: 14px; height: 14px; }
 .code-language-panel { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); width: min(320px, calc(100vw - 2 * var(--mw-margin))); padding: var(--mw-margin); }

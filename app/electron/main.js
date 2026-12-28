@@ -22,6 +22,7 @@ import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
+import { createProgramModels } from "./programModels.js";
 import { setLauncherCount, setLauncherIcon, setLauncherUrgent } from "./launcherIcon.js";
 import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
@@ -2111,6 +2112,43 @@ ipcMain.on("connector:answer", (event, id, result, error) => {
   const request = connectorRequests.get(id);
   if (!request || request.target !== event.sender) return;
   connectorRequests.delete(id);
+  if (error) request.reject(new Error(String(error)));
+  else request.resolve(result);
+});
+
+// Other programs using the models (electron/programModels.js): the main window's page answers.
+const programRequests = new Map();
+let programPage = null;
+let nextProgramRequest = 1;
+const programModels = createProgramModels({
+  file: path.join(app.getPath("userData"), "program-models.json"),
+  port: installed ? 47617 : 47618,
+  ask: (request) => new Promise((resolve, reject) => {
+    if (!programPage || programPage.isDestroyed()) return reject(new Error("MakeWork's window is closed."));
+    const id = nextProgramRequest++;
+    programRequests.set(id, { resolve, reject });
+    programPage.send("programs:request", id, request);
+  }),
+});
+ipcMain.handle("programs:serve", (event) => {
+  const page = event.sender;
+  // A page that closed or loaded again never answers what it was asked before.
+  const drop = () => {
+    for (const [id, { reject }] of programRequests) {
+      programRequests.delete(id);
+      reject(new Error("MakeWork's window closed."));
+    }
+  };
+  drop();
+  if (programPage !== page) page.once("destroyed", () => programPage === page && drop());
+  programPage = page;
+  return programModels.resume();
+});
+ipcMain.handle("programs:allow", (_event, on) => programModels.allow(on === true));
+ipcMain.on("programs:answer", (event, id, result, error) => {
+  const request = programRequests.get(id);
+  if (!request || event.sender !== programPage) return;
+  programRequests.delete(id);
   if (error) request.reject(new Error(String(error)));
   else request.resolve(result);
 });

@@ -58,8 +58,9 @@ export function reportCrash(error: unknown, where: string): void {
 }
 
 // Requests fail all the time for ordinary reasons (offline, a refused permission); those aren't crashes.
+// "Canceled" is what Monaco's own promises end with when typing or another file makes a request pointless.
 function isExpected(reason: unknown): boolean {
-  if (!(reason instanceof Error) || reason instanceof UserServerError || reason instanceof DOMException) return true;
+  if (!(reason instanceof Error) || reason instanceof UserServerError || reason instanceof DOMException || reason.name === "Canceled") return true;
   return reason instanceof TypeError && /fetch|network/i.test(reason.message);
 }
 

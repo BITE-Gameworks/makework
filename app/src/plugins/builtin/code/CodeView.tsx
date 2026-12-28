@@ -36,7 +36,8 @@ import NewFileForm from "../NewFileForm";
 import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
 import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage, type CodeFile } from "./data";
-import { suggest } from "./ai";
+import { createSuggestions } from "./ai";
+import AiStatus from "./AiStatus";
 import { aiOn } from "../../../core/ai";
 import { attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
@@ -786,16 +787,20 @@ export default function CodeView(props: { context: ChannelContext }) {
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the plugin's settings.
-  setInlineSource(async (model, before, after, signal) => {
-    if (codeSetting("ai") !== true || !aiOn("text")) return "";
-    try {
-      return await suggest(ctx.workspace.id, selected()?.name ?? model.name, model.language, before, after, signal);
-    } catch (e) {
-      if (!signal.aborted) setError(`AI suggestion: ${userMessage(e)}`);
-      return "";
-    }
-  });
-  createEffect(() => editorReady() && editor?.setInline(codeSetting("ai") === true && aiOn("text")));
+  const suggesting = () => codeSetting("ai") === true && aiOn("text");
+  const suggestions = createSuggestions(ctx.workspace.id);
+  setInlineSource(async (model, before, after, signal) =>
+    (suggesting() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
+  createEffect(() => editorReady() && editor?.setInline(suggesting()));
+  // What went wrong is told once until a request works again, not at every pause; the status bar keeps showing it.
+  let told = "";
+  createEffect(on(suggestions.state, (state) => {
+    if (state.status === "ready" || state.status === "none") told = "";
+    if (state.status !== "failed" || state.message === told) return;
+    told = state.message;
+    setError(`AI suggestion: ${told}`);
+  }));
+  const canSuggest = () => suggesting() && canEdit() && selected()?.kind === "file" && !unsupported() && !media();
   onCleanup(() => {
     setInlineSource(null);
     setOpener(null);
@@ -1013,6 +1018,11 @@ export default function CodeView(props: { context: ChannelContext }) {
   const undoKeys = historyKeys(ctx.history, fail);
   const keys = (event: KeyboardEvent) => {
     if (findKeys(event)) return;
+    if (codeKeymap.is(event, "suggest") && canSuggest()) {
+      event.preventDefault();
+      editor?.suggestNow();
+      return;
+    }
     if (renameKeymap.is(event, "rename")) {
       const target = event.target as HTMLElement;
       if (target.closest(".monaco-editor, input, textarea") || !selected() || !canEdit()) return;
@@ -1218,6 +1228,9 @@ export default function CodeView(props: { context: ChannelContext }) {
           <LanguageStatus state={state()} on={featuresEnabled()} onSwitch={(on) => { coded(); setFeaturesOn(place, on); }} onRestart={restartFeatures}
             install={lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null}
             onInstall={() => void installServer()} />}
+        </Show>
+        <Show when={suggesting() && selected()}>
+          <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
         </Show>
         <Show when={!canEdit()}><span>Read only</span></Show>
         <Show when={selected() && !unsupported()}><span>Ln {position().line}, Col {position().column}</span></Show>

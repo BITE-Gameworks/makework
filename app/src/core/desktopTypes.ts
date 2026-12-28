@@ -1,5 +1,6 @@
 // The desktop bridge's types, apart from core/desktop.ts so builds that only use the bridge object (the node) don't
 // change when the bridge's shape does.
+import type { LlmCompletion } from "./llm";
 import type { StoredCheckpoint } from "../p2p/ledger";
 import type { Commit } from "../p2p/log";
 import type { DiskEntry } from "../plugins/types";
@@ -537,6 +538,12 @@ export interface DesktopBridge {
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;
   };
+  // An address on this computer where other programs use the models this app reaches (electron/programModels.js).
+  programs?: {
+    // This page answers their requests from now on. Both give how programs get in, null while they may not.
+    serve(answer: (request: ProgramRequest) => Promise<ProgramAnswer>): Promise<ProgramAccess | null>;
+    allow(on: boolean): Promise<ProgramAccess | null>;
+  };
   // The workspace's readable folder (p2p/diskView.ts) in ~/MakeWork/<server>/..., or in the workspace's own folder: kept
   // content by hash and generated text files. `key` is the workspace id.
   mirror?: {
@@ -550,6 +557,16 @@ export interface DesktopBridge {
     adopt?(key: string, relative: string, stats: { hash?: string; size: number; mtimeMs: number }, moveTo?: string): Promise<boolean>;
     onChanges?(handler: (key: string, changes: FolderChange[]) => void): () => void;
   };
+}
+
+export interface ProgramAccess { url: string; token: string }
+export type ProgramRequest = { do: "models" } | { do: "chat"; id: string; model: string; body: unknown } | { do: "stop"; id: string };
+// `server`: where the chat goes on to as it is. `completion`: the answer itself.
+export interface ProgramAnswer {
+  models?: string[];
+  server?: { url: string; key: string | null; model: string };
+  completion?: LlmCompletion;
+  error?: { status: number; message: string };
 }
 
 // A file in a workspace's readable folder that differs from what the app wrote (electron/mirror.js scan). `path`

@@ -1,11 +1,15 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { aiOn, aiModelOptions, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
+import { createComponent } from "solid-js";
+import { aiOn, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
 import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
+import CodeModel from "./CodeModel";
 import InstalledServers from "./InstalledServers";
+import ModelReach from "./ModelReach";
 import type { PluginSetting } from "../../types";
 
 const pluginId = "makework.code";
 export const codeSetting = (key: string) => pluginSetting(pluginId, key);
+export const setCodeSetting = (key: string, value: string | undefined) => setPluginSetting(pluginId, key, value);
 export const codeSecret = (key: string) => pluginSecret(pluginId, key);
 
 // Language servers by id (electron/codeTools.js `languageServers`) with the Monaco languages they serve.
@@ -51,9 +55,10 @@ export const codeSettings: PluginSetting[] = [
     type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
     hint: "Tab takes a suggestion. The open file is sent to the model.",
   },
+  { type: "custom", key: "ai.model", label: "Model", when: suggestsCode, render: CodeModel },
   {
-    type: "suggest", key: "ai.model", label: "Model", when: suggestsCode, placeholder: "The Code role's model (Settings > AI)",
-    suggest: () => aiModelOptions(),
+    type: "custom", key: "ai.reach", label: "This model works in", when: (value) => suggestsCode(value) && !!value("ai.model"),
+    render: () => createComponent(ModelReach, { get model() { return String(codeSetting("ai.model") ?? ""); } }),
   },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },

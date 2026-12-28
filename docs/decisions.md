@@ -1516,3 +1516,31 @@ Chromium gives an extension loaded from a folder an id made from that folder, un
 key, which the Chrome Web Store leaves out. The app takes the key from the downloaded CRX file and writes it into the
 manifest. The key has to give the extension's id and to have signed the file, so the id check still says who made it.
 Only CRX version 3 is read, the one the store sends.
+
+## 0130 A role's model can be a workspace's, and is tied to where it was picked
+
+Settings > AI listed only this device's own models for its roles. An empty field meant the workspace's model, which nothing
+said, and with "The workspace's only" a pick there was ignored. Now every role lists the models of this device and of all
+workspaces, one entry for each source, and the first entry says that the workspace chooses. A pick counts in every workspace
+whose allowed sources offer it; elsewhere the workspace's own pick does. "In workspaces" decides only whose servers may be
+used, so nothing goes to a person's own server that didn't before.
+
+The source is kept beside the model's name, not in it, so picks made before this keep working. It is a preference: a model
+that moved to another node still answers.
+
+Rejected: roles for each workspace (seven fields times the number of workspaces, for a choice most people make once), and
+asking another workspace's servers when only they have the picked model (its members share them for that workspace's work).
+
+## 0131 Programs reach every model through the desktop app
+
+OpenCode could use one AI Node's models, not those shared in workspaces, since only the app is a member there. The app now
+offers all of them at one address on this computer, off until turned on, with a token that opens nothing else. Requests that
+nodes and members pass on can carry tools for this, in the form programs send them; plugins' requests stay as they were. An
+older node or member says nothing about tools, so its models are listed and marked instead of failing halfway.
+
+A server this computer reaches itself gets the program's request unchanged and streams its answer. Answers over a workspace
+come whole: streaming them needs messages in order over links that can change on the way, and an agent waits for the whole
+call anyway.
+
+Rejected: putting workspace servers' addresses in OpenCode's settings (nodes and members have none, and keys would leave the
+app), and opening the address to the network (whoever reached it would act as this member).

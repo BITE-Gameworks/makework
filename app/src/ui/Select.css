@@ -89,6 +89,11 @@
   min-width: 0;
 }
 
+.mw-combobox .empty-choice::placeholder {
+  color: var(--mw-text);
+  opacity: 1;
+}
+
 .mw-select-list .mw-menu-item.active {
   background: var(--mw-light);
   color: var(--mw-text);
@@ -180,4 +185,17 @@
   color: var(--mw-text-disabled);
   font-size: var(--mw-text-small);
   font-weight: 400;
+}
+
+.mw-model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  min-width: 0;
+}
+
+.mw-model-picker > .hint,
+.mw-model-picker > .warning {
+  font-size: var(--mw-text-small);
+  overflow-wrap: anywhere;
 }

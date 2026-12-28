@@ -82,6 +82,8 @@ export const attachServer = (uri: string, server: LanguageServer | null) => {
 type InlineSource = (model: { uri: string; name: string; language: string }, before: string, after: string, signal: AbortSignal) => Promise<string>;
 let inlineSource: InlineSource | null = null;
 export const setInlineSource = (source: InlineSource | null) => (inlineSource = source);
+// How long typing rests before a suggestion is asked for.
+const restMs = 350;
 type Opener = (uri: string, line: number, column: number) => boolean;
 let opener: Opener | null = null;
 export const setOpener = (open: Opener | null) => (opener = open);
@@ -212,10 +214,10 @@ function registerProviders(monaco: any) {
     });
   }
   monaco.languages.registerInlineCompletionsProvider({ pattern: "**" }, {
-    async provideInlineCompletions(model: any, position: any, _context: unknown, token: any) {
+    async provideInlineCompletions(model: any, position: any, context: { triggerKind: number }, token: any) {
       const source = inlineSource;
       if (!source) return { items: [] };
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (context.triggerKind !== monaco.languages.InlineCompletionTriggerKind.Explicit) await new Promise((resolve) => setTimeout(resolve, restMs));
       if (token.isCancellationRequested) return { items: [] };
       const abort = new AbortController();
       token.onCancellationRequested(() => abort.abort());
@@ -325,6 +327,8 @@ export interface CodeEditor {
   onProblems(listener: () => void): () => void;
   revealLine(line: number, column: number): void;
   setInline(on: boolean): void;
+  // Asks for an AI suggestion at the caret at once, closing the completion list, which would hide it.
+  suggestNow(): void;
   // A file edited alone (no live text): Monaco keeps the text and its own undo. `uri`: where it is, so language
   // features treat it as part of its project (a package's types read from the run folder).
   openPlain(name: string, text: string, readOnly: boolean, uri?: string): void;
@@ -410,7 +414,30 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     run: () => (undo ? undo.redo() : editor.trigger("makework", "redo", null)),
   });
 
+  // Monaco hides a suggestion behind the open completion list and stops asking for it when the list closes, until the
+  // next key. So it is asked for again then, unless typing goes on or the caret was moved away.
+  let inline = false, moved = false;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const askInline = () => editor.trigger("makework", "editor.action.inlineSuggest.trigger", {});
+  editor.onDidChangeModelContent(() => {
+    moved = false;
+    clearTimeout(rest);
+  });
+  editor.onDidChangeCursorPosition((event: any) => {
+    if (event.reason === monaco.editor.CursorChangeReason.Explicit) moved = true;
+  });
+  // Not in Monaco's typings: its completion list, made when it first opens.
+  const lists = editor.getContribution("editor.contrib.suggestController") as any;
+  const listOpened = lists?.model?.onDidTrigger?.(() => {
+    listOpened.dispose();
+    lists.widget.value.onDidHide(() => {
+      clearTimeout(rest);
+      if (inline) rest = setTimeout(() => !moved && editor.hasTextFocus() && askInline(), restMs);
+    });
+  });
+
   const closeModel = () => {
+    clearTimeout(rest);
     undo?.destroy(); undo = undefined;
     binding?.destroy(); binding = undefined;
     remote = editor.deltaDecorations(remote, []);
@@ -470,7 +497,16 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
       editor.revealPositionInCenter({ lineNumber: line, column });
       editor.focus();
     },
-    setInline: (on) => editor.updateOptions({ inlineSuggest: { enabled: on } }),
+    setInline(on) {
+      inline = on;
+      editor.updateOptions({ inlineSuggest: { enabled: on } });
+    },
+    suggestNow() {
+      editor.focus();
+      editor.trigger("makework", "hideSuggestWidget", {});
+      clearTimeout(rest);
+      askInline();
+    },
     value: () => model?.getValue() ?? "",
     onChange(listener) {
       const subscription = editor.onDidChangeModelContent(listener);

@@ -149,6 +149,7 @@
       "electron/hostTerminal.js",
       "electron/agentUsage.js",
       "electron/connector.js",
+      "electron/programModels.js",
       "electron/commandApproval.js",
       "electron/projectFolders.js",
       "electron/lspInstall.js",

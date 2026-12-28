@@ -465,6 +465,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       return () => ipcRenderer.off("connector:request", listener);
     },
   },
+  programs: {
+    serve: (answer) => {
+      ipcRenderer.on("programs:request", (_event, id, request) => {
+        Promise.resolve()
+          .then(() => answer(request))
+          .then((result) => ipcRenderer.send("programs:answer", id, result, null), (e) => ipcRenderer.send("programs:answer", id, null, String(e?.message ?? e)));
+      });
+      return ipcRenderer.invoke("programs:serve");
+    },
+    allow: (on) => ipcRenderer.invoke("programs:allow", on),
+  },
   mirror: {
     apply: (key, workspaceName, entries) => ipcRenderer.invoke("mirror:apply", key, workspaceName, entries),
     open: (key, workspaceName, inner) => ipcRenderer.invoke("mirror:open", key, workspaceName, inner),

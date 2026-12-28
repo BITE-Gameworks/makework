@@ -3,7 +3,7 @@
 // workspace's limit.
 import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
 import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
-import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
+import { llmBusy, llmChat, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
 import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
 import { trimEnd } from "../text";
 import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
@@ -122,11 +122,13 @@ export class AiServer {
   // `own`: asked by the account whose sources these are.
   async models(own = false): Promise<AiModelsReply> {
     const [search, pages] = [this.searchSource(), this.pageSource(own)];
-    const offered = new Map<string, { busy: number; source: ServedSource }>();
+    const offered = new Map<string, { busy: number; source: ServedSource; tools: boolean }>();
     for (const source of await this.listSources()) {
       for (const id of await this.modelsOf(source).catch((): string[] => [])) {
         const busy = this.busy(source);
-        if (!offered.has(id) || busy < offered.get(id)!.busy) offered.set(id, { busy, source });
+        const known = offered.get(id);
+        const tools = known?.tools || takesTools(source);
+        offered.set(id, known && busy >= known.busy ? { ...known, tools } : { busy, source, tools });
       }
     }
     const images = new Map<string, ImageModelInfo & { busy: number }>();
@@ -136,7 +138,7 @@ export class AiServer {
         if (m.kind !== "segmenter" && (!images.has(m.id) || busy < images.get(m.id)!.busy)) images.set(m.id, { ...m, busy });
     }
     return {
-      models: await Promise.all([...offered].map(async ([id, { busy, source }]) => ({ id, busy, ...await this.info(source, id) }))),
+      models: await Promise.all([...offered].map(async ([id, { busy, source, tools }]) => ({ id, busy, tools, ...await this.info(source, id) }))),
       ...(images.size ? { images: [...images.values()] } : {}),
       ...(await search ? { search: true } : {}),
       ...(await pages ? { pages: true } : {}),
@@ -172,8 +174,8 @@ export class AiServer {
     if (request.kind === "search" || request.kind === "read") return this.lookUp(workspaceId, user, request, signal);
     const candidates: ServedSource[] = [];
     for (const source of await this.listSources())
-      if ((await this.modelsOf(source).catch((): string[] => [])).includes(request.model)) candidates.push(source);
-    if (!candidates.length) return { ok: false, error: `This node doesn't offer ${request.model}.` };
+      if ((request.kind !== "tools" || takesTools(source)) && (await this.modelsOf(source).catch((): string[] => [])).includes(request.model)) candidates.push(source);
+    if (!candidates.length) return { ok: false, error: `This node doesn't offer ${request.model}${request.kind === "tools" ? " to other programs" : ""}.` };
     const source = candidates.reduce((a, b) => (this.busy(b) < this.busy(a) ? b : a));
     // Names stay with AI Nodes, the only sources with image models of their own.
     const isAiNode = (await this.imageModelsOf(source).catch((): ImageModelInfo[] => [])).length > 0;
@@ -184,6 +186,11 @@ export class AiServer {
         const vectors = await llmEmbed(to, request.texts, signal);
         this.count(workspaceId, user, Math.ceil(request.texts.join("").length / charsPerToken));
         return { ok: true, vectors };
+      }
+      if (request.kind === "tools") {
+        const completion = await llmChat(to, request.chat, signal);
+        this.count(workspaceId, user, completion.usage.total_tokens);
+        return { ok: true, completion };
       }
       const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, think: request.think, signal };
       const reply = source.kind === "anthropic"
@@ -252,6 +259,9 @@ export class AiServer {
     }
   }
 }
+
+// Claude takes tools in a form of its own.
+const takesTools = (source: ServedSource) => source.kind === "openai";
 
 // What to tell the asker: the source's address stays here.
 function failure(source: ServedSource, e: unknown, signal?: AbortSignal): AiRunReply & { ok: false } {

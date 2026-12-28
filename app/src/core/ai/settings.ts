@@ -45,6 +45,8 @@ interface DeviceAi {
   off?: Partial<Record<AiKind, boolean>>;
   sources: AiSource[];
   roles: Partial<Record<AiRole, string>>;
+  // The source each role's model was picked at (core/ai `Endpoint.place`); missing: any that offers it.
+  rolePlaces?: Partial<Record<AiRole, string>>;
   workspaces: Record<string, AiChoice>;
   // The desktop app runs an AI Node itself (Settings > AI > Run AI on this computer).
   hostNode?: boolean;
@@ -85,6 +87,7 @@ export function setAiNodeLan(on: boolean): void {
 
 export const ownSources = () => device.sources;
 export const ownRoles = () => device.roles;
+export const ownRolePlace = (role: AiRole) => device.rolePlaces?.[role];
 export const aiChoice = (workspaceId: string): AiChoice => device.workspaces[workspaceId] ?? "both";
 
 export function setAiChoice(workspaceId: string, choice: AiChoice): void {
@@ -99,8 +102,9 @@ export function setSourceShared(workspaceId: string, sourceId: string, on: boole
   save();
 }
 
-export function setOwnRole(role: AiRole, model: string): void {
+export function setOwnRole(role: AiRole, model: string, place?: string): void {
   setDevice("roles", role, model.trim() || undefined);
+  setDevice("rolePlaces", (all) => ({ ...all, [role]: model.trim() ? place : undefined }));
   save();
 }
 

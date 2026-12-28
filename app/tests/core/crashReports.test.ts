@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { crashText, reportCrash, scrub } from "../../src/core/crashReports";
+import { crashText, reportCrash, scrub, startCrashReports } from "../../src/core/crashReports";
 import { notices } from "../../src/core/notices";
 
 describe("scrub", () => {
@@ -19,6 +19,18 @@ describe("scrub", () => {
     expect(scrub("two glued: a@b.cd+e@f.gh, done")).toBe("two glued: [email][email], done");
     expect(scrub(`token ${"a1B2".repeat(12)} refused`)).toBe("token [long value] refused");
   });
+});
+
+it("doesn't take a request the code editor canceled for a crash", () => {
+  const listeners = new Map<string, (event: { reason: unknown }) => void>();
+  vi.stubEnv("DEV", false);
+  vi.stubGlobal("window", { addEventListener: (type: string, listener: (event: { reason: unknown }) => void) => listeners.set(type, listener) });
+  startCrashReports();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  const before = notices().length;
+  listeners.get("unhandledrejection")!({ reason: Object.assign(new Error("Canceled"), { name: "Canceled" }) });
+  expect(notices()).toHaveLength(before);
 });
 
 describe("reportCrash", () => {

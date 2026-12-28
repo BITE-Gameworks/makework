@@ -11,4 +11,9 @@ describe("settings for other programs", () => {
       large: { name: "large", limit: { context: 131072, output: 8192 } },
     });
   });
+
+  it("names where a model is, and leaves out a context nobody knows", () => {
+    const text = openCodeSettings({ name: "MakeWork", url: "http://127.0.0.1:47617/v1", token: "secret" }, [{ id: "m@w/node:7", name: "m (gwim, in Studio)", context: null }]);
+    expect(JSON.parse(text).provider.makework.models).toEqual({ "m@w/node:7": { name: "m (gwim, in Studio)" } });
+  });
 });
