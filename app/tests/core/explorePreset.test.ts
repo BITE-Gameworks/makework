@@ -20,6 +20,7 @@ import { convertValues, type MockManifest } from "../../src/system/data";
 import { resolveDeclared } from "../../src/system/declared";
 import type { ClientPlugin } from "../../src/plugins/types";
 import bookmarksManifest from "../../src/plugins/builtin/bookmarks/manifest.json";
+import socialsManifest from "../../src/plugins/builtin/socials/manifest.json";
 import objectsManifest from "../../src/plugins/builtin/objects/manifest.json";
 import dashboardManifest from "../../src/plugins/builtin/dashboard/manifest.json";
 import soundManifest from "../../src/plugins/builtin/sound/manifest.json";
@@ -32,7 +33,7 @@ const manifests: Record<string, MockManifest> = {
   chat: chat.manifest, docs: docs.manifest, tasks: tasks.manifest, voice: voice.manifest,
   browser: browser.manifest, design: design.manifest, diagram: diagram.manifest, files: files.manifest, git: git.manifest,
   sheets: sheets.manifest,
-  ...Object.fromEntries([bookmarksManifest, objectsManifest, paintManifest, dashboardManifest, soundManifest, videoManifest].map((manifest) => {
+  ...Object.fromEntries([bookmarksManifest, objectsManifest, socialsManifest, paintManifest, dashboardManifest, soundManifest, videoManifest].map((manifest) => {
     const declared = resolveDeclared({ manifest } as unknown as ClientPlugin);
     return [declared.name, { ...declared, description: "" } as MockManifest];
   })),

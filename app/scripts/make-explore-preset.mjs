@@ -289,6 +289,7 @@ const guideDocs = () => archive("guide", "docs", {
       `- [lighthouses](${link("lighthouses")}): objects with typed fields and links between them, exported as JSON for games and tools.`,
       `- [soundtrack](${link("soundtrack")}) has three original sounds and an eight-second mix. Solo Beacon, bypass its echo on a region, then drag across the ruler and press L to loop the selection.`,
       `- [trailer](${link("trailer")}): a short video cut from pictures, titles and sound. Press Space to play it, then select a picture and move its keys.`,
+      `- [socials](${link("socials")}): posts for several accounts, written once, with one inbox and how they did.`,
       `- [sprites](${link("sprites")}): pictures and pixel art with layers, brushes and palettes.`,
       `- [shared-files](${link("shared-files")}): folders and files everyone can open.`,
       "",
@@ -992,6 +993,40 @@ const readingList = () => {
   }, files);
 };
 
+// Socials: accounts posted to by hand, so nothing here can go out by itself.
+const socials = () => {
+  const files = {};
+  const account = (id, platform, handle, z) => ({
+    id, channel_id: 1, platform, handle, name: "Lighthouse", url: "", remote_id: null, config: "{}", credential_id: null, bot_id: null, followers: null, checked_at: "", error: "", z,
+  });
+  const post = (id, text, extra = {}) => ({ id, channel_id: 1, author_id: GUIDE, text, title: "", campaign: "Launch", scheduled_at: "", created_at: at(), ...extra });
+  const target = (id, post_id, account_id, status, extra = {}) => ({
+    id, channel_id: 1, post_id, account_id, text: null, options: "{}", status, error: "", remote_id: null, url: "", sent_at: "", likes: null, replies: null, shares: null, views: null,
+    numbers: "{}", measured_at: "", ...extra,
+  });
+  const pic = storedPicture(files, "lighthouse.png");
+  return archive("socials", "socials", {
+    makework_socials_accounts: [account(1, "bluesky", "lighthouse.example", 1), account(2, "youtube", "Lighthouse", 2), account(3, "instagram", "lighthouse.example", 3)],
+    makework_socials_posts: [
+      post(10, "The light is on! Lighthouse comes out this autumn."),
+      post(11, lines(
+        "This is a draft. Press the pencil to change it, pick its accounts and see how it looks on each.", "",
+        "These accounts are made up and posted to by hand: MakeWork opens the site with your text and you press Post there. Add your own with Add account.",
+      )),
+      post(12, "Our trailer is ready. In the trailer channel, open Export, pick the shape Tall and choose Send to... to bring it here.", { title: "Lighthouse trailer" }),
+    ],
+    makework_socials_media: [{
+      id: 20, channel_id: 1, post_id: 10, name: "lighthouse.png", url: pic.url, mime: pic.mime, size: pic.size, thumb: pic.thumb, width: pic.width, height: pic.height,
+      seconds: 0, source: "{}", alt: "A lighthouse at night", z: 0,
+    }],
+    makework_socials_targets: [
+      target(30, 10, 1, "sent", { sent_at: at(), likes: 42, replies: 5, shares: 11 }), target(31, 10, 3, "sent", { sent_at: at(), likes: 63, replies: 8 }),
+      target(32, 11, 1, "draft"), target(33, 12, 2, "draft"),
+    ],
+    makework_socials_snippets: [{ id: 40, channel_id: 1, text: "Thank you! It means a lot to us.", z: 1 }],
+  }, files);
+};
+
 // ---------- Code and web ----------
 
 // The repository's history is read from GitHub when someone presses Update in the channel.
@@ -1217,7 +1252,7 @@ async function main() {
   const channels = [
     welcome(), guideDocs(), general(), lounge(), botPlayground(), roadmap(), budget(), flows(),
     handbook(), website(), moodBoard(), lighthouses(), sprites(), await files.build(), helloWorld(), research(), readingList(),
-    workspaceHandbook(), launch(), soundtrack(), trailer(),
+    workspaceHandbook(), launch(), soundtrack(), trailer(), socials(),
   ];
   await mkdir(outDir, { recursive: true });
   for (const old of await readdir(outDir)) if (old.endsWith(".zip")) await rm(join(outDir, old));

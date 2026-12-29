@@ -37,6 +37,7 @@
         { "name": "soundtrack", "type": "sound", "file": "channels/soundtrack.zip" },
         { "name": "trailer", "type": "video", "file": "channels/trailer.zip" },
         { "name": "sprites", "type": "paint", "file": "channels/sprites.zip" },
+        { "name": "socials", "type": "socials", "file": "channels/socials.zip" },
         { "name": "shared-files", "type": "files", "file": "channels/shared-files.zip" }
       ]
     },
