@@ -1,6 +1,6 @@
 // Every built-in client plugin, in one list. Each plugin in builtin/<name>/ contributes its own channel types, views and
 // data. Lightweight mode takes light.ts instead (index.ts).
-import { registerBuiltIn } from "../registry";
+import { isBuiltInRegistered, registerBuiltIn } from "../registry";
 import { agentsPlugin } from "./agents";
 import { bookmarksPackage, bookmarksPlugin } from "./bookmarks";
 import { botsPlugin } from "./bots";
@@ -23,27 +23,32 @@ import { videoPackage, videoPlugin } from "./video";
 import { viewersPlugin } from "../../viewers";
 import { voicePlugin } from "../../voice/plugin";
 
+// Lightweight mode may have registered some already, and a newer signed copy may have taken the place of one since.
+const register: typeof registerBuiltIn = (plugin, options) => {
+  if (!isBuiltInRegistered(plugin.manifest.id)) registerBuiltIn(plugin, options);
+};
+
 export function registerAll(): void {
   // In the order the new channel form lists their channel types.
-  registerBuiltIn(chatPlugin);
-  registerBuiltIn(voicePlugin);
-  registerBuiltIn(viewersPlugin);
-  registerBuiltIn(gitPlugin);
-  registerBuiltIn(filesPlugin);
-  registerBuiltIn(tasksPlugin, { workspacePackage: tasksPackage });
-  registerBuiltIn(sheetsPlugin, { workspacePackage: sheetsPackage });
-  registerBuiltIn(objectsPlugin, { workspacePackage: objectsPackage });
-  registerBuiltIn(dashboardPlugin, { workspacePackage: dashboardPackage });
-  registerBuiltIn(soundPlugin, { workspacePackage: soundPackage });
-  registerBuiltIn(videoPlugin, { workspacePackage: videoPackage });
-  registerBuiltIn(designPlugin, { workspacePackage: designPackage });
-  registerBuiltIn(diagramPlugin, { workspacePackage: diagramPackage });
-  registerBuiltIn(paintPlugin, { workspacePackage: paintPackage });
-  registerBuiltIn(docsPlugin, { workspacePackage: docsPackage });
-  registerBuiltIn(bookmarksPlugin, { workspacePackage: bookmarksPackage });
-  registerBuiltIn(codePlugin);
-  registerBuiltIn(browserPlugin);
-  registerBuiltIn(searPlugin);
-  registerBuiltIn(botsPlugin);
-  registerBuiltIn(agentsPlugin, { defaultOff: true });
+  register(chatPlugin);
+  register(voicePlugin);
+  register(viewersPlugin);
+  register(gitPlugin);
+  register(filesPlugin);
+  register(tasksPlugin, { workspacePackage: tasksPackage });
+  register(sheetsPlugin, { workspacePackage: sheetsPackage });
+  register(objectsPlugin, { workspacePackage: objectsPackage });
+  register(dashboardPlugin, { workspacePackage: dashboardPackage });
+  register(soundPlugin, { workspacePackage: soundPackage });
+  register(videoPlugin, { workspacePackage: videoPackage });
+  register(designPlugin, { workspacePackage: designPackage });
+  register(diagramPlugin, { workspacePackage: diagramPackage });
+  register(paintPlugin, { workspacePackage: paintPackage });
+  register(docsPlugin, { workspacePackage: docsPackage });
+  register(bookmarksPlugin, { workspacePackage: bookmarksPackage });
+  register(codePlugin);
+  register(browserPlugin);
+  register(searPlugin);
+  register(botsPlugin);
+  register(agentsPlugin, { defaultOff: true });
 }

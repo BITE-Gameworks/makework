@@ -123,9 +123,19 @@ function followNewChannels(workspaceId: string): void {
     running = running.then(async () => {
       // Several managers can be online: each waits a different time, so one adds it and the others see that it did.
       await new Promise((done) => setTimeout(done, Math.random() * mostWaitMs));
-      if (await caughtUp(workspaceId)) await addPluginsOfChannels(workspaceId);
+      if (!(await caughtUp(workspaceId))) return;
+      if (await lacksLeftOutPlugin(workspaceId)) await (await import("./builtin")).registerEveryBuiltIn();
+      await addPluginsOfChannels(workspaceId);
     }).catch((e) => console.warn(`Plugins of new channels not added to ${workspaceId}:`, e));
   });
+}
+
+// Whether a channel's type is one lightweight mode leaves out and the workspace has no plugin for it yet.
+async function lacksLeftOutPlugin(workspaceId: string): Promise<boolean> {
+  const used = await workspaceApi(workspaceId).plugin("channels").read("channels_channels");
+  for (const type of new Set(used.map((channel) => String(channel.type))))
+    if (!typeLoads(type) && !(await workspaceHas(workspaceId, type))) return true;
+  return false;
 }
 
 export async function addPluginsOfChannels(workspaceId: string): Promise<void> {

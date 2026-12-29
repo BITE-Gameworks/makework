@@ -247,6 +247,8 @@ export function onBotContributionsChange(handler: () => void): () => void {
   return () => botContributionListeners.delete(handler);
 }
 
+export const isBuiltInRegistered = (id: string): boolean => builtInRecords.has(id);
+
 // `defaultOff` plugins start disabled on a device until the user turns them on (decided once per plugin).
 // `workspacePackage` gives a built-in with declared data its .mwp, shared with each workspace that uses it.
 export function registerBuiltIn(plugin: ClientPlugin, options: { defaultOff?: boolean; workspacePackage?: () => Promise<Uint8Array> } = {}): void {
@@ -293,6 +295,8 @@ export async function installPlugin(bytes: ArrayBuffer | Uint8Array): Promise<Pl
     throw new Error(`'${id}' is a built-in plugin.`);
   if (records().some((r) => r.origin === "installed" && r.plugin.manifest.id === id))
     throw new Error(`'${id}' is already installed. Use Update from file to replace it.`);
+  if (lightMode() && await dbGet("plugins", id))
+    throw new Error(`'${id}' is already installed, but lightweight mode doesn't load it. Turn that off to replace it.`);
   await savePluginPackage(plugin, packageBytes, sha256);
   return plugin.manifest;
 }
