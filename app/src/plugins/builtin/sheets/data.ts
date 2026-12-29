@@ -5,7 +5,7 @@ import type { ApiValue } from "../../../api/types";
 import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import { Changes } from "../../batch";
 import { createLive } from "../../live";
-import { shiftReferences } from "./shift";
+import { renameReferences, shiftReferences } from "./shift";
 
 type Row = Record<string, ApiValue>;
 
@@ -160,8 +160,11 @@ function sheetName(value: string): string {
   return encodeEmoji(result);
 }
 
+// Formulas find a sheet by its name in any case.
+const sameName = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase();
+
 async function checkUniqueName(api: PluginClient, channelId: number, name: string, except?: number) {
-  if ((await api.read(tables.sheets, { channel_id: channelId })).some((s) => Number(s.id) !== except && s.name === name))
+  if ((await api.read(tables.sheets, { channel_id: channelId })).some((s) => Number(s.id) !== except && sameName(s.name, name)))
     throw new ShownError("A sheet with that name already exists.");
 }
 
@@ -227,7 +230,7 @@ function calendarText(calendar: Record<string, unknown>): string {
 export async function addSheet(api: PluginClient, channelId: number, name: string): Promise<{ id: number }> {
   const stored = sheetName(name);
   const siblings = await api.read(tables.sheets, { channel_id: channelId });
-  if (siblings.some((s) => s.name === stored)) throw new ShownError("A sheet with that name already exists.");
+  if (siblings.some((s) => sameName(s.name, stored))) throw new ShownError("A sheet with that name already exists.");
   return { id: await api.insert(tables.sheets, {
     channel_id: channelId, name: stored, z: Math.max(0, ...siblings.map((s) => Number(s.z) || 0)) + 1, color: "", rows: 1000, cols: 26,
     mode: "grid", calendar: JSON.stringify({ itemsPerDay: 4 }), locked: false, frozen_rows: 0, frozen_cols: 0, col_widths: "{}", row_heights: "{}",
@@ -238,7 +241,24 @@ export async function renameSheet(api: PluginClient, sheetId: number, name: stri
   const row = await sheetRow(api, sheetId);
   const stored = sheetName(name);
   await checkUniqueName(api, Number(row.channel_id), stored, sheetId);
-  await api.update(tables.sheets, { name: stored }, { id: sheetId });
+  const commits = new Commits();
+  await followName(api, commits, row, stored);
+  commits.update(tables.sheets, { name: stored }, { id: sheetId });
+  await commits.send(api);
+}
+
+// The formulas that name a sheet, changed to its new name.
+async function followName(api: PluginClient, commits: Commits, sheet: Row, name: string): Promise<void> {
+  if (sheet.name === name) return;
+  const renamed = new Map([[String(sheet.name).toLowerCase(), name]]);
+  for (const other of await api.read(tables.sheets, { channel_id: Number(sheet.channel_id) }))
+    for (const cell of await api.read(tables.cells, { sheet_id: Number(other.id) })) {
+      const before = String(cell.value ?? "");
+      const value = renameReferences(before, renamed);
+      if (value === before) continue;
+      if (other.locked) throw new ShownError(`${String(other.name)} is locked and has formulas that name this sheet. Unlock it first.`);
+      commits.update(tables.cells, { value }, { id: Number(cell.id) });
+    }
 }
 
 export async function moveSheet(api: PluginClient, sheetId: number, z: number): Promise<void> {
@@ -331,6 +351,7 @@ export async function setSheet(api: PluginClient, sheetId: number, settings: She
   if (values.cols !== undefined && cols != null && cells.some((c) => Number(c.col) >= Number(cols)))
     throw new ShownError("The column limit can't exclude existing cells.");
   const commits = new Commits();
+  if (values.name !== undefined) await followName(api, commits, row, String(values.name));
   for (const move of moves) commits.update(tables.cells, { row: move.row }, { id: move.id });
   if (Object.keys(values).length) commits.update(tables.sheets, values, { id: sheetId });
   await commits.send(api);
@@ -432,6 +453,12 @@ async function shift(api: PluginClient, sheetId: number, axis: "row" | "col", at
   }
   for (const [id, value] of formulas) commits.update(tables.cells, { value }, { id });
 
+  for (const rule of await api.read(tables.rules, { sheet_id: sheetId })) {
+    const range = shiftReferences(`=${String(rule.range)}`, sheetId, sheetId, names, axis, at, count, deleting).slice(1);
+    if (range.includes("#REF!")) commits.delete(tables.rules, { id: Number(rule.id) });
+    else if (range !== rule.range) commits.update(tables.rules, { range }, { id: Number(rule.id) });
+  }
+
   const sizesKey = axis === "row" ? "row_heights" : "col_widths";
   const sizes = JSON.parse(String(sheet[sizesKey] ?? "{}")) as Record<string, number>;
   const shifted: Record<string, number> = {};
@@ -451,6 +478,49 @@ export const insertRows = (api: PluginClient, sheetId: number, at: number, count
 export const deleteRows = (api: PluginClient, sheetId: number, at: number, count = 1) => shift(api, sheetId, "row", at, count, true);
 export const insertCols = (api: PluginClient, sheetId: number, at: number) => shift(api, sheetId, "col", at, 1, false);
 export const deleteCols = (api: PluginClient, sheetId: number, at: number, count = 1) => shift(api, sheetId, "col", at, count, true);
+
+// Deletes a row or column, and gives what puts it back: its cells, size and field types, and the formulas that used it.
+// What others changed meanwhile stays.
+export async function deleteWithUndo(api: PluginClient, sheetId: number, axis: "row" | "col", at: number): Promise<() => Promise<void>> {
+  const sheet = await sheetRow(api, sheetId);
+  const sizesKey = axis === "row" ? "row_heights" : "col_widths";
+  const size = (JSON.parse(String(sheet[sizesKey] ?? "{}")) as Record<string, number>)[at];
+  const sheets = await api.read(tables.sheets, { channel_id: Number(sheet.channel_id) });
+  const names = new Map(sheets.map((s) => [String(s.name).toLowerCase(), Number(s.id)]));
+  // A formula or range as deleting and inserting again leaves it.
+  const returned = (formula: string, id: number) => shiftReferences(
+    shiftReferences(formula, id, sheetId, names, axis, at, 1, true), id, sheetId, names, axis, at, 1, false);
+  const gone: Row[] = [];
+  const changed: { id: number; before: string; after: string }[] = [];
+  for (const { id } of sheets) for (const cell of await api.read(tables.cells, { sheet_id: Number(id) })) {
+    if (Number(id) === sheetId && Number(cell[axis]) === at) gone.push(cell);
+    else {
+      const before = String(cell.value ?? "");
+      const after = returned(before, Number(id));
+      if (after !== before) changed.push({ id: Number(cell.id), before, after });
+    }
+  }
+  const rules = (await api.read(tables.rules, { sheet_id: sheetId }))
+    .map((rule) => ({ rule, after: returned(`=${String(rule.range)}`, sheetId).slice(1) })).filter(({ rule, after }) => after !== rule.range);
+  await shift(api, sheetId, axis, at, 1, true);
+  return async () => {
+    await shift(api, sheetId, axis, at, 1, false);
+    const commits = new Commits();
+    const now = await sheetRow(api, sheetId);
+    if (size !== undefined)
+      commits.update(tables.sheets, { [sizesKey]: JSON.stringify({ ...JSON.parse(String(now[sizesKey] ?? "{}")) as object, [at]: size }) }, { id: sheetId });
+    for (const { row, col, value, style, updated_at } of gone) commits.insert(tables.cells, { sheet_id: sheetId, row, col, value, style, updated_at });
+    const values = new Map<number, unknown>();
+    for (const { id } of sheets) for (const cell of await api.read(tables.cells, { sheet_id: Number(id) })) values.set(Number(cell.id), cell.value);
+    for (const { id, before, after } of changed) if (values.get(id) === after) commits.update(tables.cells, { value: before }, { id });
+    const ranges = new Map((await api.read(tables.rules, { sheet_id: sheetId })).map((rule) => [Number(rule.id), rule.range]));
+    for (const { rule: { id, range, kind, config }, after } of rules) {
+      if (after.includes("#REF!")) commits.insert(tables.rules, { sheet_id: sheetId, range, kind, config });
+      else if (ranges.get(Number(id)) === after) commits.update(tables.rules, { range }, { id: Number(id) });
+    }
+    await commits.send(api);
+  };
+}
 
 function ruleConfig(kind: SheetRule["kind"], config: Record<string, unknown>): string {
   if (!isObject(config)) throw new ShownError("config must be a JSON object.");

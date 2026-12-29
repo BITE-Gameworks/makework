@@ -258,7 +258,7 @@ export class FormulaBook {
     if (expr.type === "unary") {
       const value = this.evalExpr(expr.value, currentSheet);
       if (errorValue(value)) return value;
-      const n = numeric(value);
+      const n = operand(first(value));
       return n === null ? error("#VALUE!") : expr.op === "-" ? -n : n;
     }
     if (expr.type === "binary") {
@@ -312,17 +312,53 @@ export class FormulaBook {
       case "COUNT": return numbers.length;
       case "COUNTA": return values.filter((value) => value !== null && value !== "").length;
       case "ROUND": return n(at(0)) === null ? error("#VALUE!") : round(n(at(0))!, n(at(1)) ?? 0);
+      case "ROUNDUP": case "ROUNDDOWN": case "INT": case "MOD": case "SQRT": case "POWER": {
+        const [a, b] = [operand(first(at(0))), operand(first(at(1)))];
+        if (a === null || b === null) return error("#VALUE!");
+        if (name === "INT") return Math.floor(a);
+        if (name === "MOD") return b === 0 ? error("#DIV/0!") : a - b * Math.floor(a / b);
+        if (name === "SQRT") return a < 0 ? error("#VALUE!") : Math.sqrt(a);
+        if (name === "POWER") return a ** b;
+        const scaled = Number((Math.abs(a) * 10 ** Math.trunc(b)).toPrecision(15));
+        return Math.sign(a) * (name === "ROUNDUP" ? Math.ceil(scaled) : Math.floor(scaled)) / 10 ** Math.trunc(b);
+      }
+      case "PRODUCT": return numbers.length ? numbers.reduce((product, value) => product * value, 1) : 0;
+      case "MEDIAN": {
+        const sorted = numbers.toSorted((a, b) => a - b);
+        const middle = sorted.length / 2;
+        return !sorted.length ? error("#VALUE!") : sorted.length % 2 ? sorted[Math.floor(middle)]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+      }
+      case "ISBLANK": return first(at(0)) === null;
+      case "SUBSTITUTE": return text(at(1)) ? text(at(0)).replaceAll(text(at(1)), () => text(at(2))) : text(at(0));
+      case "FIND": case "SEARCH": {
+        const [part, whole] = name === "FIND" ? [text(at(0)), text(at(1))] : [text(at(0)).toLowerCase(), text(at(1)).toLowerCase()];
+        const found = whole.indexOf(part, Math.max(0, (n(at(2)) ?? 1) - 1));
+        return found < 0 ? error("#VALUE!") : found + 1;
+      }
+      case "AVERAGEIF": {
+        const range = flatten(at(0) ?? null);
+        const averaged = at(2) == null ? range : flatten(at(2)!);
+        const found = range.flatMap((value, i) => (matches(value, at(1)) && typeof averaged[i] === "number" ? [averaged[i]] : []));
+        return found.length ? found.reduce((sum, value) => sum + value, 0) / found.length : error("#DIV/0!");
+      }
+      case "COUNTIFS": case "SUMIFS": {
+        const sum = name === "SUMIFS" ? flatten(at(0) ?? null) : null;
+        const tests = args.slice(sum ? 1 : 0);
+        const ranges = tests.filter((_, i) => i % 2 === 0).map(flatten);
+        const hits = (ranges[0] ?? []).flatMap((_, i) => (ranges.every((range, r) => matches(range[i] ?? null, tests[r * 2 + 1])) ? [i] : []));
+        return sum ? hits.reduce((total, i) => total + (numeric(sum[i] ?? null) ?? 0), 0) : hits.length;
+      }
       case "ABS": return n(at(0)) === null ? error("#VALUE!") : Math.abs(n(at(0))!);
       case "CONCAT": case "CONCATENATE": return values.map(text).join("");
       case "TEXTJOIN": return values.slice(2).filter((value) => value !== "" && value !== null).map(text).join(text(at(0)));
       case "LEFT": return text(at(0)).slice(0, Math.max(0, n(at(1)) ?? 1));
-      case "RIGHT": return text(at(0)).slice(-Math.max(0, n(at(1)) ?? 1));
+      case "RIGHT": return text(at(0)).slice(Math.max(0, text(at(0)).length - Math.max(0, n(at(1)) ?? 1)));
       case "MID": return text(at(0)).slice(Math.max(0, (n(at(1)) ?? 1) - 1), Math.max(0, (n(at(1)) ?? 1) - 1) + Math.max(0, n(at(2)) ?? 0));
       case "LEN": return [...text(at(0))].length;
       case "UPPER": return text(at(0)).toUpperCase();
       case "LOWER": return text(at(0)).toLowerCase();
       case "TRIM": return text(at(0)).trim().replace(/\s+/g, " ");
-      case "TODAY": return new Date(new Date().toISOString().slice(0, 10));
+      case "TODAY": { const now = new Date(); return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())); }
       case "NOW": return new Date();
       case "DATE": return new Date(Date.UTC(n(at(0)) ?? 1900, (n(at(1)) ?? 1) - 1, n(at(2)) ?? 1));
       case "YEAR": return date(at(0))?.getUTCFullYear() ?? error("#VALUE!");
@@ -370,8 +406,10 @@ function numeric(value: Evaluated): number | null {
   return null;
 }
 
-function parseCellValue(value: string | null | undefined): CellValue {
-  if (value == null) return null;
+export function parseCellValue(value: string | null | undefined): CellValue {
+  if (value == null || value === "") return null;
+  // Text whatever it looks like.
+  if (value.startsWith("'")) return value.slice(1);
   const trimmed = value.trim();
   if (/^(true|false)$/i.test(trimmed)) return trimmed.toLowerCase() === "true";
   if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)) return Number(trimmed);
@@ -394,8 +432,15 @@ function flatten(value: Evaluated): CellValue[] {
 }
 
 function binary(op: string, a: CellValue, b: CellValue): CellValue {
-  const left = numeric(a);
-  const right = numeric(b);
+  const left = operand(a);
+  const right = operand(b);
+  if (op === "+" || op === "-") {
+    const day = asDay(a);
+    const other = asDay(b);
+    if (day && other && op === "-") return Math.round((day.getTime() - other.getTime()) / dayMs);
+    if (day && right !== null) return new Date(day.getTime() + (op === "+" ? right : -right) * dayMs);
+    if (other && left !== null && op === "+") return new Date(other.getTime() + left * dayMs);
+  }
   switch (op) {
     case "&": return `${a ?? ""}${b ?? ""}`;
     case "=": return same(a, b);
@@ -414,13 +459,26 @@ function binary(op: string, a: CellValue, b: CellValue): CellValue {
   }
 }
 
+// An empty cell counts as 0 where a number is needed.
+const operand = (value: CellValue): number | null => (value === null ? 0 : numeric(value));
+
+const dayMs = 86_400_000;
+// A date, or a cell holding one as it is typed.
+const asDay = (value: CellValue): Date | null =>
+  value instanceof Date ? value : typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? date(value.trim()) : null;
+
 function same(a: Evaluated, b: Evaluated): boolean {
-  return a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b;
+  if (a === null || b === null) return [a, b].every((v) => v === null || v === "" || v === 0 || v === false);
+  if (typeof a === "string" && typeof b === "string") return a.toLowerCase() === b.toLowerCase();
+  const [day, other] = [asDay(first(a)), asDay(first(b))];
+  if (day && other) return day.getTime() === other.getTime();
+  return a === b;
 }
 
 function round(value: number, places: number): number {
   const factor = 10 ** Math.trunc(places);
-  return Math.round(value * factor) / factor;
+  // Halves go away from zero, also those a hair below for how numbers are kept (1.005).
+  return Math.sign(value) * Math.round(Number((Math.abs(value) * factor).toPrecision(15))) / factor;
 }
 
 function date(value: Evaluated | undefined): Date | null {
@@ -462,10 +520,11 @@ function lookup(args: Evaluated[], approximate: boolean): Evaluated {
     }
     const table = matchGrid;
     const col = Math.max(0, (numeric(args[2]) ?? 1) - 1);
-    for (const row of table) {
-      if (same(row[0] ?? null, args[0] ?? null) || (approximate && matches(row[0] ?? null, args[0])))
-        return row[col] ?? error("#REF!");
-    }
+    const wanted = args[0] ?? null;
+    // Approximate, in a table sorted by its first column: the last row that isn't past it.
+    const found = !approximate ? table.find((row) => row[0] !== null && same(row[0] ?? null, wanted))
+      : table.filter((row) => row[0] !== null && binary("<=", first(row[0] ?? null), first(wanted)) === true).at(-1);
+    if (found) return col < found.length ? found[col] ?? null : error("#REF!");
   }
   return error("#N/A");
 }

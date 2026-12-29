@@ -7,6 +7,7 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import { dbAll, dbDelete, dbGet, dbPut } from "../core/db";
+import { lightMode, typeLoads } from "../core/lightMode";
 import { readJson, removeKey, writeJson } from "../core/storage";
 import { appVersion } from "../core/version";
 import { registerIconSet, type IconName } from "../theme/icons";
@@ -74,7 +75,8 @@ function enabled(): ClientPlugin[] {
 
 export function allChannelTypes(): ChannelTypeInfo[] {
   const byId = new Map<string, ChannelTypeInfo>();
-  for (const plugin of enabled()) for (const type of plugin.manifest.contributes?.channelTypes ?? []) byId.set(type.id, type);
+  for (const plugin of enabled()) 
+    for (const type of plugin.manifest.contributes?.channelTypes ?? []) if (typeLoads(type.id)) byId.set(type.id, type);
   return [...byId.values()];
 }
 
@@ -349,7 +351,11 @@ export async function loadInstalledPlugins(): Promise<void> {
       continue;
     }
     try {
-      add({ plugin: await loadPackage(stored), origin: "installed" });
+      // Plugins with data have a channel type of their own, so their code isn't even read.
+      if (lightMode() && manifestObject(readPackage(bytesOf(stored.bytes))).data !== undefined) continue;
+      const plugin = await loadPackage(stored);
+      if (plugin.manifest.contributes?.channelTypes?.some((type) => !typeLoads(type.id))) continue;
+      add({ plugin, origin: "installed" });
     } catch (e) {
       setLoadErrors((errors) => [...errors, `${stored.id}: ${(e as Error).message}`]);
     }

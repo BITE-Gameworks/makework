@@ -116,3 +116,15 @@ export function shiftReferences(formula: string, formulaSheet: number, targetShe
   }
   return output;
 }
+
+// A formula after sheets got other names. `renamed` maps the old names (lowercase) to the new ones.
+export function renameReferences(formula: string, renamed: Map<string, string>): string {
+  if (!formula.startsWith("=")) return formula;
+  return formula.replace(/"(?:[^"]|"")*"|'((?:[^']|'')*)'!|(?<![\w.$'])([A-Za-z_][\w.]*)!/g, (all: string, quoted?: string, plain?: string) => {
+    const name = renamed.get((quoted?.replaceAll("''", "'") ?? plain ?? "").toLowerCase());
+    if (name === undefined) return all;
+    // A name that could be read as a cell needs quotes too.
+    const bare = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name);
+    return bare ? `${name}!` : `'${name.replaceAll("'", "''")}'!`;
+  });
+}

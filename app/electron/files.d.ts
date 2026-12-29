@@ -6,3 +6,4 @@ export function removeOrDefer(file: string, how: {
   rm: (file: string, options: { force: boolean; maxRetries: number; retryDelay: number }) => Promise<void>;
   later: (file: string) => Promise<void>;
 }): Promise<void>;
+export function numbered(name: string, n: number): string;

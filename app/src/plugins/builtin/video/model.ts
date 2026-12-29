@@ -141,6 +141,12 @@ export function withKeys(look: Look, change: (keys: Key<number | string>[]) => K
   return { ...look, keys: each(look.keys) as Look["keys"], effects: look.effects.map((e) => (e.keys ? { ...e, keys: each(e.keys) } : e)) };
 }
 
+// Whether a region is still on its way to its place, in a transition that moves it.
+export function movingIn(r: Region, time: number): boolean {
+  const { transition } = r.look;
+  return !!transition && /^(?:push|slide|zoom)/.test(transition.type) && time < r.start + transition.length;
+}
+
 // The region before this one that it cuts from, for a transition between the two.
 export const regionBefore = <R extends Region>(regions: readonly R[], r: R) =>
   regions.find((other) => other.trackId === r.trackId && other.id !== r.id && other.kind !== "adjust" && Math.abs(other.start + other.length - r.start) < 0.02);

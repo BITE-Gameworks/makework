@@ -5,6 +5,7 @@ import { powerSavingChoice, setPowerSavingChoice, type PowerSavingChoice } from 
 import { ghostThresholdMb, setGhostThresholdMb } from "../core/ui";
 import { aiEnabled, aiKinds, aiOn, setAiEnabled, setAiKindOn } from "../core/ai";
 import Collapse from "../ui/Collapse";
+import { lightMode, setLightMode } from "../core/lightMode";
 import { lowMemory, setLowMemory } from "../core/lowMemory";
 import Select from "../ui/Select";
 import { RestartToApply } from "./RestartToApply";
@@ -42,6 +43,13 @@ export default function ApplicationSettings() {
         Leaves out effects that redraw the window all the time: the fading edges of scrolling areas, animated typing
         and loading dots, blinking bots and the Nodes globe turning by itself; spinners tick instead of turning.
         Scrolling stays smoother on a laptop and the battery lasts longer. Set for this device only.
+      </p>
+      <h3>Lightweight mode</h3>
+      <Checkbox class="settings-check" checked={lightMode()} onChange={setLightMode} label="Only chat, voice, messages and tasks" />
+      <p class="hint">
+        Leaves every other kind of channel out of this device's channel lists and doesn't load the code for them, so the app
+        starts faster and uses less memory. Their data still syncs, and they are back when you turn this off. On by default
+        on phones. Changing it reloads the app. Set for this device only.
       </p>
       <h3>Memory and graphics</h3>
       <Checkbox class="settings-check" checked={lowMemory()} onChange={(on) => setLowMemory(on)} label="Use less memory" />

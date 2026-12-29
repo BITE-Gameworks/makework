@@ -142,6 +142,29 @@ export function dragRegion<R extends Region>(r: R, d: Drag, order: number[], sou
   }
 }
 
+// A move as far as every region can go, so several keep their distances: none before 0, none past the outer tracks.
+export function moveTogether(regions: Region[], d: Drag, order: number[]): Drag {
+  const list = regions.filter((r) => d.ids.includes(r.id));
+  if (d.mode !== "move" || !list.length) return d;
+  const rows = list.map((r) => order.indexOf(r.trackId));
+  return {
+    ...d, dt: Math.max(d.dt, -Math.min(...list.map((r) => r.start))),
+    tracks: Math.max(-Math.min(...rows), Math.min(order.length - 1 - Math.max(...rows), d.tracks)),
+  };
+}
+
+// Copied regions put down at `at`, the topmost on `row` of the tracks, or lower ones as high as lets all of them fit.
+export function placeCopies<R extends Region>(copied: { row: number; region: Omit<R, "id"> }[], at: number, row: number, order: number[]): Omit<R, "id">[] {
+  if (!copied.length || !order.length) return [];
+  const first = Math.min(...copied.map((c) => c.region.start));
+  const top = Math.min(...copied.map((c) => c.row));
+  const deep = Math.max(...copied.map((c) => c.row)) - top;
+  const from = Math.max(0, Math.min(row, order.length - 1 - deep));
+  return copied.map(({ row: own, region }) => ({
+    ...region, start: at + region.start - first, trackId: order[Math.min(order.length - 1, from + own - top)]!,
+  }));
+}
+
 // The nearest grid step or edge to `t`; an edge counts within `reach` seconds.
 export function snapTime(t: number, step: number, edges: number[], reach: number) {
   let best = Math.round(t / step) * step;

@@ -22,7 +22,7 @@ import TypeMark from "./TypeMark";
 import { hasOutsideFiles } from "./FileValue";
 import FieldsEditor, { type FieldActions, type TypeActions } from "./FieldsEditor";
 import {
-  exportText, fieldsOf, isFileRef, isLinkKind, objectMatcher, objectSorter, type DataObject, type ExportFormat,
+  exportText, fieldsOf, isFileRef, isLinkKind, objectMatcher, renamedInQuery, objectSorter, type DataObject, type ExportFormat,
   type Field, type ObjectType, type SortColumn,
 } from "./model";
 import ObjectCard from "./ObjectCard";
@@ -111,6 +111,8 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     const object = byId().get(id);
     if (!object) return;
     if (typeId() !== null && typeId() !== object.typeId) setTypeId(object.typeId);
+    // A search that hides the object gives way, so the list shows what is open.
+    if (!matches()(object)) setQuery("");
     setShowFields(false);
     setSelectedId(id);
     panes.close();
@@ -127,27 +129,36 @@ export default function ObjectsView(props: { context: ChannelContext }) {
 
   // ---- edits, each undoable where it can be put back as it was
 
-  const edit = (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>) =>
-    run(apply().then(() => ctx.history.push({ label, undo: revert, redo: apply })));
+  const edit = async (label: string, apply: () => Promise<unknown>, revert: () => Promise<unknown>): Promise<boolean> => {
+    let saved = false;
+    await run(apply().then(() => {
+      ctx.history.push({ label, undo: revert, redo: apply });
+      saved = true;
+    }));
+    return saved;
+  };
+
+  // What undo puts back is a copy: the catalog's own objects change along with it.
+  const copied = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
   const objectActions: ObjectActions = {
     rename(object, name) {
       const { id, name: before } = object;
-      if (name !== before) edit(`rename ${before}`, () => setObject(api, id, { name }), () => setObject(api, id, { name: before }));
+      return edit(`rename ${before}`, () => setObject(api, id, { name }), () => setObject(api, id, { name: before }));
     },
     rekey(object, key) {
       const { id, key: before } = object;
-      if (key !== before) edit(`change the key of ${object.name}`, () => setObject(api, id, { key }), () => setObject(api, id, { key: before }));
+      return edit(`change the key of ${object.name}`, () => setObject(api, id, { key }), () => setObject(api, id, { key: before }));
     },
     value(object, field, value) {
       const { id } = object;
-      const before = object.values[field.id] ?? null;
-      edit(`edit ${field.name} of ${object.name}`, () => setValues(api, id, { [field.id]: value }), () => setValues(api, id, { [field.id]: before }));
+      const before = copied(object.values[field.id] ?? null);
+      void edit(`edit ${field.name} of ${object.name}`, () => setValues(api, id, { [field.id]: value }), () => setValues(api, id, { [field.id]: before }));
     },
     links(object, field, targets) {
       const { id } = object;
       const before = [...(object.links[field.id] ?? [])];
-      edit(`edit ${field.name} of ${object.name}`, () => setLinks(api, id, field.id, targets), () => setLinks(api, id, field.id, before));
+      void edit(`edit ${field.name} of ${object.name}`, () => setLinks(api, id, field.id, targets), () => setLinks(api, id, field.id, before));
     },
     open,
   };
@@ -156,10 +167,13 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     add: (name, kind) => run(addField(api, type()!.id, name, kind)),
     change(field, changes) {
       const { id, name, kind, config } = field;
-      const before = { name, kind, config: { ...config } };
+      const before = { name, kind, config: copied(config) };
       // A new kind can drop values that don't fit it, so it can't be undone.
-      if (changes.kind !== undefined) void run(setField(api, id, changes));
-      else edit(`edit the field ${name}`, () => setField(api, id, changes), () => setField(api, id, { name: before.name, config: before.config }));
+      if (changes.kind !== undefined) return run(setField(api, id, changes)).then(() => true);
+      return edit(`edit the field ${name}`, () => setField(api, id, changes), () => setField(api, id, { name: before.name, config: before.config })).then((saved) => {
+        if (saved && changes.name) setQuery((text) => renamedInQuery(text, name, changes.name!));
+        return saved;
+      });
     },
     move(field, by) {
       const fields = fieldsOf(data(), field.typeId);
@@ -170,7 +184,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
       const [fieldId, otherId] = [field.id, other.id];
       const swap = (za: number, zb: number) => Promise.all([setField(api, fieldId, { z: za }), setField(api, otherId, { z: zb })]);
       // Two fields with the same place (made at once on two devices) get apart.
-      edit(`move the field ${field.name}`, () => swap(b === a ? a + by : b, a), () => swap(a, b));
+      void edit(`move the field ${field.name}`, () => swap(b === a ? a + by : b, a), () => swap(a, b));
     },
     remove: (field) => run(deleteField(api, field.id)),
   };
@@ -251,6 +265,17 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     ]);
   };
 
+  const duplicate = ({ id, name }: DataObject) => run(duplicateObject(api, id).then((made) => {
+    let current = made.id;
+    ctx.history.push({
+      label: `duplicate ${name}`,
+      undo: () => deleteObjects(api, [current]),
+      redo: () => duplicateObject(api, id).then((again) => { current = again.id; }),
+    });
+    setShowFields(false);
+    setSelectedId(made.id);
+  }));
+
   const objectMenu = (e: MouseEvent, object: DataObject) => {
     e.preventDefault();
     const { id, key } = object;
@@ -260,7 +285,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
       { label: "Copy key", icon: "copy", action: () => void copyText(key, "Key copied") },
     ];
     if (canEdit()) entries.push(
-      { label: "Duplicate", icon: "add", action: () => void run(duplicateObject(api, id).then((made) => setSelectedId(made.id))) },
+      { label: "Duplicate", icon: "add", action: () => void duplicate(object) },
       "separator",
       { label: "Delete...", icon: "delete", danger: true, action: () => { open(id); setDeleting(id); } });
     ctx.openContextMenu(e, entries);
@@ -269,16 +294,16 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   const typeActions: TypeActions = {
     rename: (t, name) => {
       const { id, name: before } = t;
-      if (name !== before) edit(`rename ${before}`, () => setType(api, id, { name }), () => setType(api, id, { name: before }));
+      return edit(`rename ${before}`, () => setType(api, id, { name }), () => setType(api, id, { name: before }));
     },
     color: (t, color) => {
       const { id, color: before } = t;
-      edit(`change the color of ${t.name}`, () => setType(api, id, { color }), () => setType(api, id, { color: before }));
+      void edit(`change the color of ${t.name}`, () => setType(api, id, { color }), () => setType(api, id, { color: before }));
     },
     icon: (t, icon) => {
       const { id } = t;
       const before = t.icon ? { name: t.icon, svg: t.iconSvg } : null;
-      edit(icon ? `change the icon of ${t.name}` : `remove the icon of ${t.name}`, () => setType(api, id, { icon }), () => setType(api, id, { icon: before }));
+      void edit(icon ? `change the icon of ${t.name}` : `remove the icon of ${t.name}`, () => setType(api, id, { icon }), () => setType(api, id, { icon: before }));
     },
     remove: (t) => run(deleteType(api, t.id).then(() => {
       setShowFields(false);

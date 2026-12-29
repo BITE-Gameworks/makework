@@ -276,7 +276,7 @@ export class NodeLink {
   // A model's answer from a node.
   async aiRun(peer: string, request: AiRunRequest): Promise<AiRunReply> {
     if (!this.aiRunAsk) return { ok: false, error: "Not connected to the workspace." };
-    return this.aiRunAsk.request(request, { target: peer, timeoutMs: aiRunTimeoutMs });
+    return this.aiRunAsk.request(request, { target: peer, timeoutMs: aiRunTimeoutMs(request) });
   }
 
   // Whether the node stopped the request `id` this member sent it.

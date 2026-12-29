@@ -23,7 +23,9 @@ bots' outside tools**, off for everyone until given. Jobs nobody asked for (the 
 the bot's own permissions.
 
 A bot's host is picked on its card: a member, on any of their devices or only one of them (`_device` in its settings,
-`core/botHosts.ts`). Without a device the first one to start the bot keeps it. View windows run no bots; they only load
+`core/botHosts.ts`). Without a device the first one to start the bot keeps it. A new Coding agent bot has no host (`noHost`,
+`core/botHosting.ts`): the first member who manages bots and starts a coding agent in the console takes it
+(`agents/coderAccess.ts`), and it stays with them until someone picks another host or frees it on its card. View windows run no bots; they only load
 who the bots are (`followBots`).
 
 Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`).
@@ -109,7 +111,8 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
 - `tasks_read` and the other tools for one task find it by title on any board, and `tasks_read` names its board, the
   connected channel and that repository's folder.
 - A Coding agent bot can be limited to categories (`categories` in its settings): its tools see and change only
-  channels in them, and its sub agents get the same limit. It is not a sandbox: rows that name no channel of their own
+  channels in them, and its sub agents get the same limit. Its agent can't pick a
+  Coder that reaches further with `coder_select`; the member can, on the terminal. It is not a sandbox: rows that name no channel of their own
   (a task's comments, read through `api_read`) aren't checked, and a program run in the workspace's folder can read
   every file there.
 - Its face follows the program in its name or the one picked on its card (`ui/botPresets.ts`: Claude, Codex, Copilot,

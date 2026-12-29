@@ -1,11 +1,12 @@
 // The page's side of the code view's TypeScript (worker.ts): it starts the workers Monaco asks for, serves their reads
 // from the code views' files, and gives Monaco what VS Code's TypeScript extension gives VS Code where Monaco's own
 // adapters differ: errors ("ts" errors, kept on screen while they are checked again), definitions and references in
-// other files, VS Code's outline, and semantic tokens.
+// other files, quick fixes that change other files, VS Code's outline, and semantic tokens.
+import { offsetAt, type CodeFix, type FixSource } from "../fixes";
 import { semanticKinds, semanticTokensFor } from "../syntax";
 import { typeScriptLegend } from "./legend";
 import { canonical, dirOf, libRoot, type Entry, type Loaded } from "./projects";
-import type { Diagnostic, MessageChain, NavigationNode, PageMessage, Place, WorkerMessage } from "./protocol";
+import type { Diagnostic, Fix, FixedFile, MessageChain, NavigationNode, PageMessage, Place, WorkerMessage } from "./protocol";
 import ProjectWorker from "./worker?worker";
 
 // How a code view reads its channel's files: paths are segments below its folder, and results come back keyed by
@@ -191,6 +192,8 @@ interface WorkerCalls {
   diagnostics(fileName: string): Promise<Diagnostic[]>;
   definitions(fileName: string, position: number): Promise<Place[]>;
   references(fileName: string, position: number, includeDeclaration: boolean): Promise<Place[]>;
+  codeFixes(fileName: string, start: number, end: number, errorCodes: number[], format: object): Promise<Fix[]>;
+  allFixed(fileName: string, fixId: string, format: object): Promise<FixedFile[] | null>;
   navigationTree(fileName: string): Promise<NavigationNode | null>;
   semanticTokens(fileName: string): Promise<number[] | null>;
 }
@@ -251,14 +254,48 @@ export function outlineOf(monaco: any, tree: NavigationNode | null): any[] {
   return result;
 }
 
+// The fixes VS Code's TypeScript extension prefers (its fixNames.ts): the likely repair, when there are several.
+const preferredFixes = new Set([
+  "annotateWithTypeFromJSDoc", "constructorForDerivedNeedSuperCall", "extendsInterfaceBecomesImplements", "fixAwaitInSyncFunction", "fixClassIncorrectlyImplementsInterface",
+  "fixClassDoesntImplementInheritedAbstractMember", "fixUnreachableCode", "unusedIdentifier", "forgottenThisPropertyAccess", "spelling", "addMissingAwait",
+  "fixOverrideModifier", "addMissingNewOperator", "import",
+]);
+const workerOf = (uri: unknown, language: string): Promise<WorkerCalls> => workerFor(language === "javascript" ? "javascript" : "typescript", uri);
+
+export const typeScriptFixes: FixSource = async ({ uri, language, text, diagnostics, all, indent }) => {
+  const errors = diagnostics.filter((diagnostic) => diagnostic.source === source && diagnostic.code !== undefined);
+  if (!monacoOf || !languages.includes(language) || !errors.length) return [];
+  const worker = await workerOf(monacoOf.Uri.parse(uri), language);
+  const format = { convertTabsToSpaces: !indent.includes("\t"), indentSize: indent.includes("\t") ? 4 : indent.length || 2, tabSize: indent.includes("\t") ? 4 : indent.length || 2 };
+  const editsOf = (files: FixedFile[]) => files.map(({ fileName, base, edits }) => ({
+    uri: uriOf(monacoOf, fileName).toString(), base, edits: edits.map(({ start, end, newText }) => ({ range: { start, end }, newText })),
+  }));
+  const lists = await Promise.all(errors.map(async (error) => {
+    // The whole error, wherever in it the caret is.
+    const from = offsetAt(text, error.range.start);
+    const found = await worker.codeFixes(uri, from, Math.max(from, offsetAt(text, error.range.end)), [Number(error.code)], format);
+    return found.flatMap((fix): CodeFix[] => {
+      const more = fix.all && all.filter((each) => each.source === source && each.code === error.code).length > 1 ? fix.all : undefined;
+      return [
+        { title: fix.title, kind: "quickfix", preferred: preferredFixes.has(fix.name), diagnostics: [error], edit: async () => editsOf(fix.files) },
+        ...(more ? [{ title: more.title, kind: "quickfix", diagnostics: [error], edit: async () => {
+          const files = await worker.allFixed(uri, more.id, format);
+          return files && editsOf(files);
+        } }] : []),
+      ];
+    });
+  }));
+  return lists.flat();
+};
+
 export function setUpTypeScript(monaco: any) {
   monacoOf = monaco;
   const typescript = monaco.typescript;
   // The page's own providers below take over these from Monaco's adapters.
   for (const defaults of [typescript.typescriptDefaults, typescript.javascriptDefaults]) {
-    defaults.setModeConfiguration({ ...defaults.modeConfiguration, diagnostics: false, definitions: false, references: false, documentSymbols: false });
+    defaults.setModeConfiguration({ ...defaults.modeConfiguration, diagnostics: false, definitions: false, references: false, documentSymbols: false, codeActions: false });
   }
-  const workerOf = (model: any): Promise<WorkerCalls> => workerFor(model.getLanguageId() === "javascript" ? "javascript" : "typescript", model.uri);
+  const workerOfModel = (model: any) => workerOf(model.uri, model.getLanguageId());
   const at = (model: any, position: any) => model.getOffsetAt(position);
   const locations = (places: Place[]) => places.map((place) => ({
     uri: uriOf(monaco, place.fileName),
@@ -276,7 +313,7 @@ export function setUpTypeScript(monaco: any) {
     const { model } = entry;
     const seq = ++entry.seq;
     if (off(model)) return monaco.editor.setModelMarkers(model, owner, []);
-    const list = await workerOf(model).then((worker) => worker.diagnostics(model.uri.toString())).catch(() => null);
+    const list = await workerOfModel(model).then((worker) => worker.diagnostics(model.uri.toString())).catch(() => null);
     if (!list || model.isDisposed() || seq !== entry.seq) return;
     monaco.editor.setModelMarkers(model, owner, list.map((diagnostic) => {
       const from = model.getPositionAt(diagnostic.start ?? 0);
@@ -330,21 +367,21 @@ export function setUpTypeScript(monaco: any) {
   const legend = { tokenTypes: semanticKinds, tokenModifiers: [] };
   for (const language of languages) {
     monaco.languages.registerDefinitionProvider(language, {
-      provideDefinition: async (model: any, position: any) => locations(await (await workerOf(model)).definitions(model.uri.toString(), at(model, position))),
+      provideDefinition: async (model: any, position: any) => locations(await (await workerOfModel(model)).definitions(model.uri.toString(), at(model, position))),
     });
     monaco.languages.registerReferenceProvider(language, {
       provideReferences: async (model: any, position: any, context: { includeDeclaration: boolean }) =>
-        locations(await (await workerOf(model)).references(model.uri.toString(), at(model, position), context.includeDeclaration)),
+        locations(await (await workerOfModel(model)).references(model.uri.toString(), at(model, position), context.includeDeclaration)),
     });
     monaco.languages.registerDocumentSymbolProvider(language, {
       displayName: "TypeScript",
-      provideDocumentSymbols: async (model: any) => outlineOf(monaco, await (await workerOf(model)).navigationTree(model.uri.toString())),
+      provideDocumentSymbols: async (model: any) => outlineOf(monaco, await (await workerOfModel(model)).navigationTree(model.uri.toString())),
     });
     monaco.languages.registerDocumentSemanticTokensProvider(language, {
       onDidChange: tokensChanged.event,
       getLegend: () => legend,
       async provideDocumentSemanticTokens(model: any) {
-        const data = await (await workerOf(model)).semanticTokens(model.uri.toString());
+        const data = await (await workerOfModel(model)).semanticTokens(model.uri.toString());
         return data ? { data: semanticTokensFor(data, typeScriptLegend) } : null;
       },
       releaseDocumentSemanticTokens() {},

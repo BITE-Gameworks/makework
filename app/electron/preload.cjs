@@ -398,8 +398,28 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       };
     },
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
+    disk: {
+      opened: (workspaceId, channelId) => ipcRenderer.invoke("code:opened", workspaceId, channelId),
+      pickFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-folder", workspaceId, channelId),
+      pickFile: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-file", workspaceId, channelId),
+      openDropped: async (workspaceId, channelId, file) => ipcRenderer.invoke("code:open-dropped", workspaceId, channelId, webUtils.getPathForFile(file)),
+      closeFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-close-folder", workspaceId, channelId),
+      closeFile: (workspaceId, channelId, id) => ipcRenderer.invoke("code:disk-close-file", workspaceId, channelId, id),
+      list: (workspaceId, channelId, folders) => ipcRenderer.invoke("code:disk-list", workspaceId, channelId, folders),
+      files: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-files", workspaceId, channelId),
+      readText: (workspaceId, channelId, at) => ipcRenderer.invoke("code:disk-read-text", workspaceId, channelId, at),
+      readBytes: (workspaceId, channelId, at) => ipcRenderer.invoke("code:disk-read-bytes", workspaceId, channelId, at),
+      writeText: (workspaceId, channelId, at, text, options) => ipcRenderer.invoke("code:disk-write-text", workspaceId, channelId, at, text, options),
+      create: (workspaceId, channelId, path, folder) => ipcRenderer.invoke("code:disk-create", workspaceId, channelId, path, folder),
+      move: (workspaceId, channelId, from, to) => ipcRenderer.invoke("code:disk-move", workspaceId, channelId, from, to),
+      trash: (workspaceId, channelId, path) => ipcRenderer.invoke("code:disk-trash", workspaceId, channelId, path),
+      drafts: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-drafts", workspaceId, channelId),
+      saveDraft: (workspaceId, channelId, at, text, version) => ipcRenderer.invoke("code:disk-save-draft", workspaceId, channelId, at, text, version),
+      dropDraft: (workspaceId, channelId, at) => ipcRenderer.invoke("code:disk-drop-draft", workspaceId, channelId, at),
+    },
     startServer: (serverId, workspaceId, channelId, override) => ipcRenderer.invoke("lsp:start", serverId, workspaceId, channelId, override),
     installServer: (serverId) => ipcRenderer.invoke("lsp:install", serverId),
+    importServer: (serverId) => ipcRenderer.invoke("lsp:import", serverId),
     installedServers: () => ipcRenderer.invoke("lsp:installed"),
     uninstallServer: (serverId) => ipcRenderer.invoke("lsp:uninstall", serverId),
     sendServer: (id, text) => ipcRenderer.send("lsp:send", id, text),
@@ -463,6 +483,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       ipcRenderer.on("connector:request", listener);
       return () => ipcRenderer.off("connector:request", listener);
     },
+  },
+  programs: {
+    serve: (answer) => {
+      ipcRenderer.on("programs:request", (_event, id, request) => {
+        Promise.resolve()
+          .then(() => answer(request))
+          .then((result) => ipcRenderer.send("programs:answer", id, result, null), (e) => ipcRenderer.send("programs:answer", id, null, String(e?.message ?? e)));
+      });
+      return ipcRenderer.invoke("programs:serve");
+    },
+    allow: (on) => ipcRenderer.invoke("programs:allow", on),
   },
   mirror: {
     apply: (key, workspaceName, entries) => ipcRenderer.invoke("mirror:apply", key, workspaceName, entries),

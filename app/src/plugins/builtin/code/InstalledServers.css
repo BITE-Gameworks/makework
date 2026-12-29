@@ -1,26 +1,61 @@
+/* Every row shares the columns: the server, its import button, and install or uninstall. The last keeps room for either
+   label, so nothing moves when one takes the other's place. */
 .code-servers {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(6em, auto);
   gap: calc(var(--mw-margin) / 2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.code-servers > li,
 .code-server-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.code-servers > li > * {
+  grid-column: 1 / -1;
+}
+
+.code-server-row {
   align-items: center;
-  gap: calc(var(--mw-margin) / 2);
-  min-height: 2em;
+}
+
+.code-server-about {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .code-server-name {
-  min-width: 8em;
   color: var(--mw-text);
 }
 
 .code-server-state {
-  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
   color: var(--mw-text-muted);
-  min-width: 0;
+  font-size: var(--mw-text-small);
+}
+
+.code-server-import {
+  grid-column: 2;
+}
+
+.code-server-action {
+  grid-column: 3;
+  justify-content: center;
+}
+
+.code-servers p {
+  margin: 0;
+  padding-bottom: calc(var(--mw-margin) / 2);
+}
+
+.code-servers .hint.warning {
+  color: var(--mw-warning);
 }

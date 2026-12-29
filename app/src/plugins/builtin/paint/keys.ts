@@ -12,6 +12,7 @@ export const paintKeymap = createKeymap("paint", "Image", [
   { id: "fade-brush", label: "Brush opacity: hold and move", keys: ["Shift+F"] },
   { id: "smaller", label: "Smaller brush", keys: ["["] },
   { id: "bigger", label: "Bigger brush", keys: ["]"] },
+  { id: "save", label: "Save now", keys: ["Mod+S"] },
   { id: "swap-colors", label: "Swap colors", keys: ["X"] },
   { id: "default-colors", label: "Black and white", keys: ["D"] },
   { id: "new-layer", label: "New layer", keys: ["Mod+Shift+N"] },

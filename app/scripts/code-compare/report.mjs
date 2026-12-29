@@ -61,6 +61,16 @@ function sameAnswer(kind, a, b, rootA, rootB, probe) {
   return has(a) === has(b) && (a.count > 0) === (b.count > 0) ? "same" : "differs";
 }
 
+const fixesAt = (answers, line) => {
+  const titles = answers?.fixes?.find((each) => each.line === line)?.titles;
+  return Array.isArray(titles) ? titles : [];
+};
+// Fixes have other names in each editor, so offering some counts as a match.
+const sameFixes = (reference, own) => {
+  if (!reference.length !== !own.length) return own.length ? "only MakeWork has one" : "differs";
+  return reference.join() === own.join() ? "same" : "both answer";
+};
+
 const flagged = (diagnostics, line) => (Array.isArray(diagnostics) ? diagnostics : [])
   .filter((d) => d.line === line && (d.severity === "error" || d.severity === "warning"));
 const diagnosticText = (d) => `${d.severity}${d.code ? ` ${d.source ? `${d.source} ` : ""}${d.code}` : ""} ${quote(d.message, 80)}`;
@@ -157,6 +167,14 @@ function projectSection(entry, tally) {
       }
       lines.push(...compare((reference, own) => ((flagged(fileOf(reference)?.diagnostics, error.line).length > 0) === (flagged(fileOf(own)?.diagnostics, error.line).length > 0) ? "same" : "differs")));
     }
+    for (const error of file.errors.filter((each) => each.fix)) {
+      lines.push(`- Quick fixes on line ${error.line + 1}, ${error.about}`);
+      for (const editor of editors) {
+        const titles = fixesAt(fileOf(editor.result), error.line);
+        lines.push(`  - ${editor.name}: ${titles.length ? titles.slice(0, 6).map((title) => quote(title)).join(", ") : "none"}`);
+      }
+      lines.push(...compare((reference, own) => sameFixes(fixesAt(fileOf(reference), error.line), fixesAt(fileOf(own), error.line))));
+    }
     for (const probe of file.probes) {
       const where = `line ${probe.position.line + 1}, \`${probe.find}\``;
       lines.push(`- ${probe.kind}, ${probe.about ?? ""} (${where})${probe.kind === "definition" && probe.expect ? `, expected ${probe.expect.join(" or ")}` : ""}`);
@@ -202,8 +220,8 @@ export function writeReport({ entries, skipped, started, notes }) {
     "# The code view next to VS Code",
     "",
     `Run ${started.toISOString().slice(0, 16).replace("T", " ")} by scripts/code-compare. Each probe asks both editors the same question at the`,
-    "same place: errors, go to definition, hover, completion, outline and semantic tokens. \"both answer\" means both",
-    "answered with different words (servers word hovers differently) and counts as a match.",
+    "same place: errors, quick fixes, go to definition, hover, completion, outline and semantic tokens. \"both answer\"",
+    "means both answered with different words (servers word hovers and fixes differently) and counts as a match.",
     "",
     "## Summary",
     "",

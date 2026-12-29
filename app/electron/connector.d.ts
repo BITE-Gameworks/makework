@@ -6,7 +6,7 @@ export function createConnector<Target>(options: {
   call: (target: Target, workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>;
   terminalOf?: (token: string) => { id: number; workspaceId: string; coderId?: number } | null;
 }): {
-  serve(target: Target, workspaceId: string, folder: string, instructions: string, coders?: { id: number; name: string; temporary?: boolean; instructions?: string }[]): Promise<void>;
+  serve(target: Target, workspaceId: string, folder: string, instructions: string, coders?: { id: number; name: string; temporary?: boolean; instructions?: string; categories?: number[] }[]): Promise<void>;
   refresh(target: Target, workspaceId: string, instructions: string, byCoder?: Record<number, string>): Promise<void>;
   stop(target: Target, workspaceId: string, folder: string): Promise<void>;
   useCoder(target: Target, workspaceId: string, terminalId: number, coderId: number): void;

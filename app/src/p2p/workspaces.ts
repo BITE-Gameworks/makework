@@ -154,6 +154,10 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
     Object.assign(entry, upgradeEntry(entry));
     await updateJoined(account, (list) => list.map((item) => item.id === entry.id ? { ...item, ...entry } : item));
   }
+  // An offline account has no user server: its workspaces stay local, with only the other tabs of this browser.
+  const online = account.offline !== true && account.offlineMode !== true;
+  // TURN goes with every connection (sync.ts), so it is asked for before the first one, while the history loads.
+  const turnLoaded = online ? loadTurn() : null;
   let ledger!: Ledger;
   const readSnapshot = snapshotLoader(() => ledger, async (hash) => (await storedBlob(hash))?.text() ?? null);
   ledger = new Ledger(entry.id, signerFor(account, entry), workspacePolicy, await commitStoreFor(entry.id), readSnapshot);
@@ -165,10 +169,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
   // rows unloads and reloads them, then replays the log so their commits are re-checked and kept.
   const stopDeclared = loadDeclared(ledger, backend);
   const userId = ledger.me;
-  // An offline account has no user server: its workspaces stay local, with only the other tabs of this browser.
-  const online = account.offline !== true && account.offlineMode !== true;
-  // TURN goes with every connection (sync.ts), so it is there before the first one; fetched once, at most 5 s.
-  if (online) await loadTurn();
+  await turnLoaded;
   // Before anything joins a room: a failure here then leaves nothing open behind it.
   const folderDescription = await describeFolder(entry, ledger);
   let updateAsked = false;

@@ -61,6 +61,59 @@ describe("image servers", () => {
     await Promise.all(jobs);
   });
 
+  // An RTX 3090 and an RTX 3070 Ti, the smaller one used first.
+  const mixed = { first: "b", second: { memory: 8 * gib, free: 7 * gib } };
+
+  it("make a picture with a model that fits only the large card there, beside one on the small card", async () => {
+    const { ask, running, finish } = setUp(mixed);
+    const jobs = [ask("small", 4)];
+    await vi.waitFor(() => expect(running).toEqual([["b"]]));
+    jobs.push(ask("large", 15));
+    await vi.waitFor(() => expect(running).toEqual([["b"], ["a"]]));
+    finish.forEach((done) => done());
+    await Promise.all(jobs);
+  });
+
+  it("let a waiting picture be stopped without touching those being made", async () => {
+    const { pool, ask, running, finish } = setUp(mixed);
+    const jobs = [ask("small", 4), ask("small", 4)];
+    await vi.waitFor(() => expect(running).toHaveLength(2));
+    const stop = new AbortController();
+    const stages: string[] = [];
+    const work = vi.fn(async () => {});
+    const waiting = pool.use({ need: need(4), model: "small", signal: stop.signal, onProgress: ({ stage }) => void stages.push(stage) }, work);
+    await vi.waitFor(() => expect(stages).toContain("queued"));
+    stop.abort();
+    await expect(waiting).rejects.toThrow();
+    expect(work).not.toHaveBeenCalled();
+    expect(pool.busy).toBe(true);
+    finish.forEach((done) => done());
+    await Promise.all(jobs);
+    expect(pool.busy).toBe(false);
+  });
+
+  it("start a server only once the one stopped before is gone", async () => {
+    let gone!: () => void;
+    const starts: number[] = [];
+    const pool = new SdPool({
+      choice: () => ({ mode: "one" }), gpus: async () => [], hasRam: () => true,
+      start: async (_name, place) => {
+        place("", []);
+        starts.push(starts.length);
+        return { state: "ready", error: null, pid: 1, stop: () => new Promise<void>((done) => (gone = done)) } as unknown as SdRun;
+      },
+    });
+    const use = () => pool.use({ need: null, model: null, signal: new AbortController().signal }, async () => {});
+    await use();
+    void pool.stop();
+    const next = use();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(starts).toHaveLength(1);
+    gone();
+    await next;
+    expect(starts).toHaveLength(2);
+  });
+
   it.each([
     ["turned off", { mode: "one" as const }],
     ["without room on the other card", { second: { free: 4 * gib } }],

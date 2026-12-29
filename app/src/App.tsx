@@ -19,7 +19,7 @@ import { linksReady } from "./core/openLinks";
 import PopoutShell from "./shell/PopoutShell";
 import Shell from "./shell/Shell";
 
-registerBuiltInPlugins();
+void registerBuiltInPlugins();
 
 let networkModeChanges = 0;
 
@@ -72,6 +72,7 @@ async function start() {
   void navigator.storage?.persist?.().catch(() => {});
   try {
     setBootStatus("Loading plugins...");
+    await registerBuiltInPlugins();
     await loadInstalledPlugins();
     if (!isPopout()) startUpdateChecks();
     if (isPopout()) {
@@ -92,6 +93,7 @@ async function start() {
     serveViewWindows();
     keepBuiltInsCurrent();
     void import("./core/ai/aiNode").then(({ keepHostedAiNode }) => keepHostedAiNode());
+    void import("./core/ai/programs").then(({ servePrograms }) => servePrograms());
     setBootStatus("Opening workspaces...");
     const joined = await listServerless();
     if (!restoreTabs(joined) && joined[0]) openWorkspace(joined[0]);

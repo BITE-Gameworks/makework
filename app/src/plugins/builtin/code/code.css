@@ -35,6 +35,8 @@
 .code-tab.active { color: var(--mw-text); background: color-mix(in srgb, var(--mw-accent) 22%, transparent); }
 .code-tab-end { display: grid; place-items: center; width: 18px; height: 18px; opacity: 0; transition: opacity var(--mw-duration) var(--mw-ease); }
 .code-tab:hover .code-tab-end, .code-tab.active .code-tab-end, .code-tab-end:has(.code-dirty), .code-tab-end:focus-visible { opacity: 1; }
+.code-prompt-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: calc(var(--mw-margin) / 2); }
+.code-open-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); padding: calc(var(--mw-margin) / 2) var(--mw-margin); }
 .code-dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--mw-text); }
 .code-editor-host { position: relative; flex: 1; min-height: 0; }
 .code-overlay { position: absolute; inset: 0; z-index: 2; background: var(--mw-dark); }
@@ -42,6 +44,13 @@
 .code-empty { display: grid; place-items: center; color: var(--mw-text-disabled); }
 .code-status { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--mw-margin); height: 32px; padding: 0 var(--mw-margin); border-top: var(--mw-border-width) solid var(--mw-darker); color: var(--mw-text-muted); font-size: var(--mw-text-small); }
 .code-status > :first-child { margin-right: auto; }
+.code-status > span { white-space: nowrap; }
+/* A long model name gives way before anything else in the bar. */
+.code-model { flex-shrink: 20; min-width: 64px; max-width: 240px; }
+/* A picked model that has no entry in the list. */
+.code-model .mw-select-value.placeholder { color: inherit; }
+.code-model.away .mw-select-value { color: var(--mw-danger); }
+.code-language-state.mw-model-away { color: var(--mw-danger); }
 .code-find { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); height: 100%; min-height: 0; padding: calc(var(--mw-margin) / 2); }
 .code-find-results { flex: 1; min-height: 0; overflow: auto; }
 .code-find-hit { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: calc(var(--mw-margin) / 2); border: 0; background: transparent; color: var(--mw-text-muted); font: inherit; text-align: left; cursor: pointer; }
@@ -59,8 +68,10 @@
 .code-plain-bar { display: flex; flex: none; align-items: center; gap: var(--mw-margin); height: 36px; padding: 0 var(--mw-margin); border-bottom: var(--mw-border-width) solid var(--mw-darker); }
 .code-plain-bar > .code-plain-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-monaco { position: absolute; inset: 0; }
+/* The menu of quick fixes sets its content's width, so its border and padding come on top. */
+.code-monaco .action-widget { --vscode-editorHoverWidget-border: var(--mw-light); --vscode-descriptionForeground: var(--mw-text-disabled); box-sizing: content-box; }
 /* Monaco's right-click menu sits in a shadow root in this element: only inherited variables and fonts reach it. */
-.code-monaco.monaco-component {
+.code-monaco.monaco-component, .code-monaco .action-widget {
   --vscode-menu-background: var(--mw-dark);
   --vscode-menu-foreground: var(--mw-text-muted);
   --vscode-menu-border: var(--mw-light);
@@ -79,6 +90,7 @@
 .code-problems-button { appearance: none; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .code-problems-button:hover { color: var(--mw-text); }
 .code-problems-button > span { margin-right: 6px; }
+.code-problems-button.warning { color: var(--mw-warning); }
 .code-language { display: flex; align-items: center; }
 .code-language .mw-spinner { width: 14px; height: 14px; }
 .code-language-panel { display: flex; flex-direction: column; gap: calc(var(--mw-margin) / 2); width: min(320px, calc(100vw - 2 * var(--mw-margin))); padding: var(--mw-margin); }
@@ -88,6 +100,9 @@
 .code-language-message { white-space: normal; overflow-wrap: anywhere; }
 .code-language-state { margin: 0; color: var(--mw-text-muted); }
 .code-language-actions { display: flex; flex-wrap: wrap; gap: calc(var(--mw-margin) / 2); }
+.code-problem-row { position: relative; }
+.code-problem-row:has(.code-problem-fix) .code-problem { padding-right: 34px; }
+.code-problem-fix { position: absolute; top: 4px; right: 4px; }
 .code-problem { gap: 4px; }
 .code-problem:disabled { cursor: default; }
 .code-problem-line { display: flex; align-items: flex-start; gap: 6px; color: var(--mw-text); }

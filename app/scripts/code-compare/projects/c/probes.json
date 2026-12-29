@@ -1,6 +1,6 @@
 {
   "name": "C",
-  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "cc", "args": ["-std=c11", "-I{root}/include"], "sources": ["src/main.c", "src/util.c", "src/broken.c"] }],
+  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "cc", "args": ["-std=c11", "-I{root}/include"], "sources": ["src/main.c", "src/util.c", "src/broken.c", "src/gaps.c"] }],
   "files": [
     {
       "path": "src/main.c",
@@ -15,6 +15,12 @@
     {
       "path": "src/broken.c",
       "errors": [{ "find": "not_here.h", "about": "missing include" }]
+    },
+    {
+      "path": "src/gaps.c",
+      "errors": [
+        { "find": "missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }

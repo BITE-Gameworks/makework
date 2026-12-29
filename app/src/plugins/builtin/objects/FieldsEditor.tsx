@@ -6,18 +6,20 @@ import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import IconSearch from "../../../ui/IconSearch";
 import Popover from "../../../ui/Popover";
 import Select from "../../../ui/Select";
+import { typedNumber } from "../../../core/typedNumber";
+import { commitName } from "./commitName";
 import TypeMark from "./TypeMark";
 import { fieldKinds, fieldsOf, kindLabels, type Catalog, type Field, type FieldConfig, type FieldKind, type ObjectType } from "./model";
 
 export interface FieldActions {
   add(name: string, kind: FieldKind): Promise<void>;
-  change(field: Field, changes: { name?: string; kind?: FieldKind; config?: FieldConfig }): void;
+  change(field: Field, changes: { name?: string; kind?: FieldKind; config?: FieldConfig }): Promise<boolean>;
   move(field: Field, by: -1 | 1): void;
   remove(field: Field): Promise<void>;
 }
 
 export interface TypeActions {
-  rename(type: ObjectType, name: string): void;
+  rename(type: ObjectType, name: string): Promise<boolean>;
   color(type: ObjectType, color: string): void;
   icon(type: ObjectType, icon: { name: string; svg: string } | null): void;
   remove(type: ObjectType): void;
@@ -67,7 +69,7 @@ export default function FieldsEditor(props: {
             </Popover>
           </span>
           <input class="mw-input mw-box objects-editor-name" aria-label="Type name" value={props.type.name} disabled={props.disabled}
-            onChange={(e) => e.currentTarget.value.trim() && props.typeActions.rename(props.type, e.currentTarget.value.trim())}
+            onChange={(e) => void commitName(e.currentTarget, () => props.type.name, (name) => props.typeActions.rename(props.type, name))}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         </div>
         <div class="objects-type-colors">
@@ -108,18 +110,17 @@ function FieldRow(props: { catalog: Catalog; field: Field; first: boolean; last:
   const setConfig = (changes: Partial<FieldConfig>) => {
     const next: FieldConfig = { ...config(), ...changes };
     for (const key of Object.keys(next) as (keyof FieldConfig)[]) if (next[key] === undefined) delete next[key];
-    props.actions.change(props.field, { config: next });
+    void props.actions.change(props.field, { config: next });
   };
-  const numberOrUndefined = (text: string) => (text.trim() === "" || !Number.isFinite(Number(text)) ? undefined : Number(text));
   const typeOptions = () => [{ value: 0, label: "Any type" }, ...props.catalog.types.map((t) => ({ value: t.id, label: t.name, swatch: t.color || undefined }))];
   return (
     <div class="objects-field mw-box">
       <div class="objects-field-head">
         <input class="mw-input mw-box objects-field-name" aria-label="Field name" value={props.field.name} disabled={props.disabled}
-          onChange={(e) => e.currentTarget.value.trim() && props.actions.change(props.field, { name: e.currentTarget.value.trim() })}
+          onChange={(e) => void commitName(e.currentTarget, () => props.field.name, (name) => props.actions.change(props.field, { name }))}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         <Select label="Kind" value={props.field.kind} options={kindOptions} disabled={props.disabled}
-          onChange={(kind) => props.actions.change(props.field, { kind })} />
+          onChange={(kind) => void props.actions.change(props.field, { kind })} />
         <Show when={!props.disabled}>
           <div class="objects-field-tools">
             <button type="button" class="icon-button" title="Move up" aria-label="Move up" disabled={props.first} onClick={() => props.actions.move(props.field, -1)}>
@@ -143,8 +144,12 @@ function FieldRow(props: { catalog: Catalog; field: Field; first: boolean; last:
             <For each={[["default", "Default"], ["min", "Min"], ["max", "Max"], ["step", "Step"]] as const}>
               {([key, label]) => (
                 <label>{label}
-                  <input class="mw-input mw-box" type="number" step="any" disabled={props.disabled} value={config()[key] === undefined ? "" : String(config()[key])}
-                    onChange={(e) => setConfig({ [key]: numberOrUndefined(e.currentTarget.value) })} />
+                  <input class="mw-input mw-box" inputmode="decimal" disabled={props.disabled} value={config()[key] === undefined ? "" : String(config()[key])}
+                    onChange={(e) => {
+                      const typed = typedNumber(e.currentTarget.value);
+                      if (typed !== null || !e.currentTarget.value.trim()) setConfig({ [key]: typed ?? undefined });
+                      else e.currentTarget.value = String(config()[key] ?? "");
+                    }} />
                 </label>
               )}
             </For>
@@ -172,7 +177,7 @@ function FieldRow(props: { catalog: Catalog; field: Field; first: boolean; last:
                 onChange={(target) => setConfig({ target: target || null })} />
             </label>
           </Match>
-          <Match when={true}>
+          <Match when={props.field.kind !== "file"}>
             <label class="objects-wide">Default
               <input class="mw-input mw-box" disabled={props.disabled} value={String(config().default ?? "")}
                 onChange={(e) => setConfig({ default: e.currentTarget.value || undefined })} />

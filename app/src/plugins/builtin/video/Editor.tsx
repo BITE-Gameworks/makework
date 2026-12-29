@@ -14,6 +14,7 @@ import type { Take } from "../generate/videoTakes";
 import { createClipAudio } from "../media/clipAudio";
 import { createPlayback } from "../media/createPlayback";
 import type { Draft } from "../media/createRows";
+import { keepFocus } from "../../../core/history";
 import { createTimeline, type Grid } from "../media/createTimeline";
 import type { MixStore } from "../media/MixPanels";
 import RegionBox from "../media/RegionBox";
@@ -24,7 +25,7 @@ import { sourceDrag } from "../media/sources";
 import { draggedSource } from "../media/SourceTree";
 import TimelineBar from "../media/TimelineBar";
 import TimelineTools from "../media/TimelineTools";
-import { timelineHints, timelineKeyDown } from "../media/timelineKeys";
+import { regionEntries, timelineHints, timelineKeyDown } from "../media/timelineKeys";
 import TimelineTracks from "../media/TimelineTracks";
 import TrackHead from "../media/TrackHead";
 import { parseCaptions, speechCaptions, splitCaption, type Caption } from "../media/video/captions";
@@ -98,6 +99,7 @@ export default function VideoEditor(props: EditorProps) {
   });
   const timeline = createTimeline<Region>({
     viewKey: `video.view.${ctx.workspace.id}.${id}`,
+    copies: { from: `video:${ctx.workspace.id}:${ctx.channel.id}`, into: { timelineId: id } },
     tracks, regions, canEdit, bpm: () => props.timeline.bpm, frame: () => 1 / props.timeline.fps, grid: -1,
     clipLength: (r) => clipLength(r, project.clip(r.clipId)),
     edit: (label, icon, change) => video.editRegions(label, icon, { ...change, changes: change.changes && withLooks(change.changes) }),
@@ -105,6 +107,7 @@ export default function VideoEditor(props: EditorProps) {
     onPickRegion: () => { if (tab() !== "clip" && tab() !== "look") setTab("clip"); },
     onError: fail, onNotice: props.onNotice, onSnap: () => { if (!player.playing()) ctx.playSound("snap"); },
   });
+  keepFocus(ctx.history, timeline.editor);
 
   const [made, setMade] = createSignal<ReadonlyMap<string, AudioBuffer>>(new Map());
   // A new mix only when something heard changed, so other edits don't restart playback.
@@ -470,18 +473,18 @@ export default function VideoEditor(props: EditorProps) {
   }
   function regionMenu(e: MouseEvent, r: Region) {
     e.preventDefault();
-    if (!timeline.selected().includes(r.id)) timeline.setSelected([r.id]);
+    const common = regionEntries(timeline, r.id);
     const clip = r.kind === "clip" ? project.clip(r.clipId) : undefined;
     const locked = !canEdit();
     ctx.openContextMenu(e, [
-      { label: "Split at the cursor", icon: "flip-h", disabled: locked, action: () => run(timeline.split()) },
+      ...common.slice(0, 5),
+      "separator" as const,
       { label: "Copy look", icon: "copy", action: () => setCopied(JSON.parse(JSON.stringify(r.look)) as Look) },
       { label: "Paste look", icon: "add", disabled: locked || !copied(), action: () => edit.set((look) => pastedLook(copied()!, look), "Paste look") },
       ...(clip?.hasSound && clip.kind !== "audio" ? [{ label: "Detach sound", icon: "volume", disabled: locked, action: detachSound }] : []),
       ...(clip?.made.timelineId ? [{ label: "Open its timeline", icon: "columns", action: () => props.openTimeline(clip.made.timelineId!) }] : []),
       { label: "Make a timeline of these", icon: "columns", disabled: locked, action: () => run(nest()) },
-      { label: "Delete", icon: "delete", disabled: locked, action: () => run(timeline.remove()) },
-      { label: "Delete and close the gap", icon: "remove", disabled: locked, action: () => run(timeline.removeAndClose()) },
+      ...common.slice(5),
     ]);
   }
 

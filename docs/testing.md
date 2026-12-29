@@ -86,12 +86,12 @@ widgets on the history source: a Line view grouped by `label` with the measure "
 
 `app/scripts/code-compare/` opens small projects (`projects/<language>/`: TypeScript, JavaScript, Python, Rust, Go,
 C, C++, Java, C#, shell, and JSON, CSS and HTML) in VS Code and in the code view of the development desktop app, and
-asks both the same questions at the same places (`probes.json`): errors, go to definition, hover, completion, the
-outline and semantic tokens. VS Code runs in throwaway profiles with a probe extension of its own: once with the
-extensions people install for each language, once with the language servers MakeWork runs. The languages the page
-handles itself (TypeScript, JavaScript, JSON, CSS, HTML) are also asked in the web app, served by Vite in a plain
-window, which reads the channel's own files and has no installed packages. The report says, per language, what each
-answers alike and what differs. Languages whose toolchain isn't installed are skipped and listed.
+asks both the same questions at the same places (`probes.json`): errors, the quick fixes of errors about missing code,
+go to definition, hover, completion, the outline and semantic tokens. VS Code runs in throwaway profiles with a probe
+extension of its own: once with the extensions people install for each language, once with the language servers MakeWork
+runs. The languages the page handles itself (TypeScript, JavaScript, JSON, CSS, HTML) are also asked in the web app,
+served by Vite in a plain window, which reads the channel's own files and has no installed packages. The report says,
+per language, what each answers alike and what differs. Languages whose toolchain isn't installed are skipped and listed.
 
 With `--measure` (Linux) it also records what each editor uses: processes, memory (PSS) and CPU while typing a key a
 second with completion asked for after each, while waiting afterwards, and for MakeWork with the channel's language

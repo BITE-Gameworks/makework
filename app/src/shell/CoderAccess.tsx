@@ -1,12 +1,14 @@
 // Over the workspace console: what keeps coding agents here from the workspace (no Coding agent bot served on this
 // computer, or a permission an agent asked for), with the fix for members who manage bots and a way to ask for others.
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createResource, createSignal, untrack } from "solid-js";
 import { Icon } from "../theme/icons";
 import {
   addCoder, askManagers, coderSetup, dropRequest, grantPermission, hostCoderHere, managesBots, permissionRequests,
   servedCoders, type CoderSetup, type PermissionRequest,
 } from "../agents/coderAccess";
 import { showToast } from "../core/notices";
+import { terminals } from "../plugins/builtin/code/terminals";
+import { consolePlace } from "./consoles";
 
 function Bar(props: { text: string; children: import("solid-js").JSX.Element; onDismiss?: () => void }) {
   return (
@@ -46,16 +48,26 @@ export default function CoderAccess(props: { workspaceId: string }) {
     const name = "row" in s ? String(s.row.nickname) : "";
     return s.kind === "none" ? "Coding agents here can't reach the workspace: it has no Coding agent bot."
       : s.kind === "off" ? `Coding agents here can't reach the workspace: the Coding agent bot ${name} is off.`
+      : s.kind === "free" ? `Coding agents here can't reach the workspace yet. The Coding agent bot ${name} is free.`
       : `Coding agents here can't reach the workspace: the Coding agent bot ${name} runs on another computer.`;
   };
   const fixSetup = () => {
     const s = setup();
     if (!s) return;
-    if (s.kind !== "off") void act(() => addCoder(props.workspaceId), "Added a Coding agent bot. Start your agent again to use it.");
+    if (s.kind !== "off" && s.kind !== "free") void act(() => addCoder(props.workspaceId), "Added a Coding agent bot. Start your agent again to use it.");
     else moveHere(s.row);
   };
   const moveHere = (row: Extract<CoderSetup, { row: unknown }>["row"]) =>
     void act(() => hostCoderHere(props.workspaceId, row), `${String(row.nickname)} runs here now. Start your agent again to use it.`);
+  // A coding agent that starts here takes a free one.
+  const agentRuns = () => (terminals[consolePlace(props.workspaceId)] ?? []).some((t) => t.running && t.agent);
+  let took = false;
+  createEffect(() => {
+    const s = setup();
+    if (took || !agentRuns() || s?.kind !== "free" || !managesBots(props.workspaceId)) return;
+    took = true;
+    untrack(() => moveHere(s.row));
+  });
   const elsewhere = () => { const s = setup(); return s?.kind === "elsewhere" ? s : null; };
   const grant = (request: PermissionRequest) =>
     void act(() => grantPermission(props.workspaceId, request), `${request.botName} has ${request.permission} now.`);
@@ -74,7 +86,7 @@ export default function CoderAccess(props: { workspaceId: string }) {
               <button class="mw-button" disabled={busy()} onClick={() => moveHere(s().row)}>Move it to this computer</button>
             }</Show>
             <button class="mw-button primary" disabled={busy()} onClick={fixSetup}>
-              {setup()!.kind === "off" ? "Run it on this computer" : elsewhere() ? "Add one for this computer" : "Add a Coding agent bot"}
+              {setup()!.kind === "free" ? "Use it on this computer" : setup()!.kind === "off" ? "Run it on this computer" : elsewhere() ? "Add one for this computer" : "Add a Coding agent bot"}
             </button>
           </Show>
         </Bar>

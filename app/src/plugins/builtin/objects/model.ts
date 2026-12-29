@@ -254,6 +254,13 @@ function words(query: string): string[] {
   return out;
 }
 
+// A search after a field was renamed: conditions on it go by the new name.
+export function renamedInQuery(query: string, from: string, to: string): string {
+  const name = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const next = /\s/.test(to) ? `"${to}"` : to;
+  return query.replace(new RegExp(`(^|\\s)(?:"${name}"|${name})(?=:|>=|<=|!=|>|<|=)`, "gi"), (_, before: string) => before + next);
+}
+
 const condition = /^([^:<>=!]+)(:|>=|<=|!=|>|<|=)(.*)$/;
 
 function compare(actual: unknown, op: string, wanted: string): boolean {

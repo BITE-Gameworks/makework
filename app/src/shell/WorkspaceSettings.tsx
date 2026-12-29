@@ -51,6 +51,7 @@ import WorkspacePlugins from "./WorkspacePlugins";
 import { BotRow } from "./BotCard";
 import { botTypes } from "../plugins/registry";
 import { botPermissionLabel } from "../core/botCommands";
+import { canBeFree, noHost } from "../core/botHosting";
 import { openContextMenu, type MenuEntry } from "../ui/contextMenu";
 import Disclosure from "../ui/Disclosure";
 import { profilePanel, userMenu } from "./userMenu";
@@ -272,7 +273,7 @@ function Bots(props: { workspaceId: string }) {
     if (!type()) throw new Error("Choose a bot type.");
     const name = nickname().trim() || botTypes().find((b) => b.id === type())?.type.randomName?.(userId) || "";
     const created = await workspaceApi(props.workspaceId).plugin("bots").call<{ nickname: string; bot_number: number }>("create", {
-      user_id: userId, type: type(), nickname: name,
+      user_id: userId, type: type(), nickname: name, ...(canBeFree(type()) ? { host: noHost } : {}),
       config: JSON.stringify({ ...botTypes().find((b) => b.id === type())?.type.defaultConfig?.(), _permissions: wanted().filter((permission) => !declined().includes(permission)) }),
     });
     await workspaceApi(props.workspaceId).plugin("members").call("set-bot-profile", {

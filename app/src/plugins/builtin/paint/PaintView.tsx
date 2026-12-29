@@ -1,11 +1,14 @@
 // A paint channel: its projects and folders on the left, open projects as tabs, and the open one to paint on.
 import { pastedByMiddleClick, watchMiddleButton } from "../../../ui/middlePaste";
 import Notice from "../../../ui/Notice";
-import { For, Index, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { userMessage } from "../../../api/client";
 import { readJson, writeJson } from "../../../core/storage";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
+import { isSaving } from "./saving";
+import { paintKeymap } from "./keys";
+import { ProgressBar } from "../../../ui/UploadList";
 import { saveBlob } from "../../../ui/saveBlob";
 import HistoryControls from "../../../ui/HistoryControls";
 import StarterTiles from "../../../ui/StarterTiles";
@@ -134,6 +137,8 @@ export default function PaintView(props: { context: ChannelContext }) {
     const f = selected() === null ? undefined : byId().get(selected()!);
     return f ? (f.kind === "folder" ? f.id : f.parentId) : null;
   };
+  // The list marks the picture that is open, not also one picked before it.
+  createEffect(on(active, (id) => { if (id !== null) setSelected(id); }, { defer: true }));
   const [renaming, setRenaming] = createSignal<number | null>(null);
   const [creating, setCreating] = createSignal<{ parentId: number | null } | null>(null);
   const [resizing, setResizing] = createSignal<PaintFile | null>(null);
@@ -173,6 +178,19 @@ export default function PaintView(props: { context: ChannelContext }) {
     setRenaming(id);
   };
 
+  // Anywhere in the view, also while typing a number in a panel.
+  const saveKey = (e: KeyboardEvent) => {
+    if (!paintKeymap.is(e, "save")) return;
+    e.preventDefault();
+    if (!e.repeat) void controls?.saveNow().catch(fail);
+  };
+  // Undoes or redoes a step in its picture. The step may come from an editor closed since, so the one open now saves the
+  // flattened picture.
+  const stepIn = async (id: number, step: () => Promise<unknown>) => {
+    if (active() !== id) openFile(id);
+    await step();
+    if (controls?.doc.file.id === id) controls.doc.onEdit?.();
+  };
   // Images become projects, one pixel of the image to one unit.
   const pictureContext = (file: PaintFile): typeof ctx => ({
     ...ctx,
@@ -181,8 +199,8 @@ export default function PaintView(props: { context: ChannelContext }) {
       push(entry) {
         ctx.history.push({
           ...entry, label: entry.label + " · " + file.name,
-          undo: () => { if (active() !== file.id) openFile(file.id); return entry.undo(); },
-          redo: () => { if (active() !== file.id) openFile(file.id); return entry.redo(); },
+          undo: () => stepIn(file.id, entry.undo),
+          redo: () => stepIn(file.id, entry.redo),
         });
       },
     },
@@ -207,16 +225,43 @@ export default function PaintView(props: { context: ChannelContext }) {
     ctx.history.push({ label: `New picture ${doodle.name}`, icon: "add", undo: () => removeFile(api, id), redo: async () => { await restoreFile(api, id); openFile(id); } });
     openFile(id);
   };
+  // Images on their way in, over all imports running now.
+  const [importing, setImporting] = createSignal({ done: 0, total: 0, name: "" });
+  // One step in the history, from when it was started: what is painted while images come in is undone before it. A
+  // picture already open stays open, so nobody is taken away from what they are painting.
   const importImages = async (list: File[], parentId: number | null) => {
+    if (!list.length) return;
+    const made: number[] = [];
+    const problems: string[] = [];
+    let undone = false;
+    setImporting((i) => ({ ...i, total: i.total + list.length }));
+    ctx.history.push({
+      label: list.length === 1 ? `Import ${list[0]!.name}` : `Import ${list.length} pictures`, icon: "upload",
+      undo: async () => { undone = true; for (const id of made) await removeFile(api, id); },
+      redo: async () => { undone = false; for (const id of made) await restoreFile(api, id); },
+    });
+    if (parentId !== null) setExpanded(new Set([...expanded(), parentId]));
     for (const file of list) {
+      setImporting((i) => ({ ...i, name: file.name }));
       try {
+        if (undone) continue;
         if (!/^image\//.test(file.type)) throw new Error(`${file.name} isn't an image.`);
-        const bitmap = await createImageBitmap(file);
-        const c = makeCanvas(bitmap.width, bitmap.height);
+        const bitmap = await createImageBitmap(file).catch(() => { throw new Error(`${file.name} couldn't be read.`); });
+        const { width, height } = bitmap;
+        const c = makeCanvas(width, height);
         c.getContext("2d")!.drawImage(bitmap, 0, 0);
-        await pictureFrom(c, file.name.replace(/\.[^.]+$/, "") || "Image", parentId, [{ title: file.name }]);
+        bitmap.close();
+        const name = file.name.replace(/\.[^.]+$/, "") || "Image";
+        const hash = await uploadPng(c, `${name}.png`, filesContent(ctx.files));
+        const { id } = await addProject(api, channelId, { parentId, name: uniqueName(parentId, name), ...importedSize(width, height), background: "", hash, ...creditValues([{ title: file.name }]) });
+        made.push(id);
+        if (undone) await removeFile(api, id);
+        else if (active() === null) openFile(id);
       } catch (e) {
-        fail(e);
+        problems.push(userMessage(e));
+        setError(problems.join(" "));
+      } finally {
+        setImporting((i) => (i.done + 1 === i.total ? { done: 0, total: 0, name: i.name } : { ...i, done: i.done + 1 }));
       }
     }
   };
@@ -357,7 +402,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         <For each={open()}>{(id) => <Show when={byId().get(id)}>{(file) =>
           <button classList={{ "code-tab": true, active: active() === id }} onClick={() => setActive(id)} onAuxClick={(e) => e.button === 1 && close(id)}
             onContextMenu={(e) => menu(e, file())}>
-            <Icon name="channel-paint" size={14} /><span class="paint-tab-name" title={file().name}>{file().name}</span>
+            <Icon name="channel-paint" size={14} /><span class="paint-tab-name" title={file().name}>{file().name}<Show when={isSaving(id)}><span class="paint-saving" title="Saving">*</span></Show></span>
             <TabClose onClose={() => close(id)}><Icon name="close" size={12} /></TabClose>
           </button>}</Show>}</For>
       </div>
@@ -381,7 +426,7 @@ export default function PaintView(props: { context: ChannelContext }) {
   );
 
   return (
-    <div class="code-view paint-view" onPaste={(e) => void paste(e).catch(fail)}>
+    <div class="code-view paint-view" onPaste={(e) => void paste(e).catch(fail)} onKeyDown={saveKey}>
       <aside class="code-explorer" classList={panes.classes("explorer", "left")} style={{ width: panelWidth("paint.explorer") ? `${panelWidth("paint.explorer")}px` : undefined }}
         onKeyDown={(e) => {
           if (!renameKeymap.is(e, "rename") || (e.target as HTMLElement).closest("input, textarea") || selected() === null || !canEdit()) return;
@@ -396,6 +441,12 @@ export default function PaintView(props: { context: ChannelContext }) {
         </div>
         <input ref={picker} type="file" multiple hidden accept="image/*"
           onChange={(e) => { const list = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; void importImages(list, importParent); }} />
+        <Collapse open={importing().total > 0}>
+          <div class="paint-importing" role="status">
+            <span>Importing {Math.min(importing().done + 1, importing().total)} of {importing().total}: {importing().name}</span>
+            <ProgressBar value={importing().total ? importing().done / importing().total : 1} label="Importing pictures" />
+          </div>
+        </Collapse>
         <div class="code-tree mw-scroll-fade" classList={{ "drop-root": dropAt() === null }} role="tree" aria-label="Pictures" tabIndex={-1}
           onContextMenu={(e) => menu(e, null)} onDragOver={(e) => dropOn(e, null)} onDragLeave={() => setDropAt(undefined)} onDrop={(e) => drop(e, null)}>
           <Show when={files.loaded} fallback={<Skeleton kind="list" header={false} />}>
@@ -415,7 +466,7 @@ export default function PaintView(props: { context: ChannelContext }) {
                       <span class="code-chevron" classList={{ open: expanded().has(f().id) }}><Icon name="collapsed" size={14} /></span>
                     </Show>
                     <Icon name={folder() ? "code-folder" : "channel-paint"} size={14} />
-                    <Show when={renaming() === f().id} fallback={<span class="code-tree-name">{f().name}</span>}>
+                    <Show when={renaming() === f().id} fallback={<span class="code-tree-name">{f().name}<Show when={isSaving(f().id)}><span class="paint-saving" title="Saving">*</span></Show></span>}>
                       <input class="code-rename" value={f().name} aria-label="Name" ref={(el) => requestAnimationFrame(() => el.select())}
                         onClick={(e) => e.stopPropagation()}
                         onBlur={(e) => { setRenaming(null); void rename(f(), e.currentTarget.value.trim()).catch(fail); }}

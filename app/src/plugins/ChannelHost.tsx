@@ -52,6 +52,7 @@ import { contentBlob, ensureLocal, isForgotten, refHash } from "../core/content"
 import { unzipSync, strFromU8 } from "fflate";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { parseDeclared } from "../system/declared";
+import { setLightMode, typeLoads } from "../core/lightMode";
 import ForgottenChannel from "../shell/ForgottenChannel";
 import { contentHosting } from "../p2p/nodes";
 import type { ChannelContext, Mount, SidePanelHost } from "./types";
@@ -64,7 +65,24 @@ type WorkspacePlugin = { id: string; version: string; package: string; manifest:
 // its side panels closed and its API client quiet (plugins/live.ts) until it shows again.
 
 
-export default function ChannelHost(props: { workspaceId: string; channel: Channel; fallback: JSX.Element; active?: boolean }) {
+type HostProps = { workspaceId: string; channel: Channel; fallback: JSX.Element; active?: boolean };
+
+export default function ChannelHost(props: HostProps) {
+  return (
+    <Show when={typeLoads(props.channel.type)} fallback={(
+      <div class="channel-host">
+        <div class="channel-plugin-banner">
+          <span>This kind of channel isn't loaded in lightweight mode.</span>
+          <button class="mw-button mw-box" onClick={() => setLightMode(false)}>Turn off lightweight mode</button>
+        </div>
+      </div>
+    )}>
+      <LoadedChannel {...props} />
+    </Show>
+  );
+}
+
+function LoadedChannel(props: HostProps) {
   const active = () => props.active ?? true;
   const api = () => workspaceApi(props.workspaceId);
   // One client as long as the workspace connection and channel type stay (a reconnect makes a new one): the

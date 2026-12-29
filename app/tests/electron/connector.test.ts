@@ -98,6 +98,28 @@ describe("workspace connector", () => {
   });
 });
 
+it("lets the agent of a limited Coder pick only Coders within its limit", async () => {
+  const { connector, folder, config } = setUp();
+  const page = {};
+  const limited = { id: 2, name: "Codex", categories: [10, 11] };
+  const others = [{ id: 1, name: "Claude", categories: [] }, { id: 3, name: "Rover", categories: [11] }, { id: 4, name: "Scout", categories: [11, 12] }];
+  await connector.serve(page, "w1", folder, "", [...others, limited]);
+  const { url, headers } = config().mcpServers.makework;
+  const request = (method: string, params: object, session?: string) => fetch(url, {
+    method: "POST", headers: { ...headers, ...(session ? { "Mcp-Session-Id": session } : {}) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const session = (await request("initialize", { clientInfo: { name: "codex" } })).headers.get("Mcp-Session-Id")!;
+  const select = async (coder: string) =>
+    !(await (await request("tools/call", { name: "coder_select", arguments: { coder } }, session)).json()).result.isError;
+  expect(await select("Claude")).toBe(false);
+  expect(await select("Scout")).toBe(false);
+  // Its Coder stopping doesn't lift the limit.
+  await connector.serve(page, "w1", folder, "", others);
+  expect(await select("Claude")).toBe(false);
+  expect(await select("Rover")).toBe(true);
+});
+
 it("keeps Codex and Claude on separate Coders and switches only the requesting session", async () => {
   const { connector, folder, calls, config } = setUp();
   const page = {};

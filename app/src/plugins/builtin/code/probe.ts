@@ -88,6 +88,13 @@ function probeOf(target: ProbeTarget) {
       const labels: string[] = (list?.suggestions ?? []).map((item: any) => (typeof item.label === "string" ? item.label : item.label.label));
       return { labels: labels.slice(0, 400), count: labels.length };
     },
+    // The quick fixes at a place, in the menu's order.
+    async fixes(position: Position) {
+      const { monaco, model } = await editorAndModel();
+      const at = new monaco.Range(position.line + 1, position.character + 1, position.line + 1, position.character + 1);
+      const actions: any[] = (await monaco.editor.getEditors()[0]._commandService.executeCommand("_executeCodeActionProvider", model.uri, at, "quickfix")) ?? [];
+      return actions.map((action) => ({ title: action.title, preferred: !!action.isPreferred }));
+    },
     async symbols() {
       const { monaco } = await editorAndModel();
       const result: { name: string; kind: string; line: number; depth: number }[] = [];

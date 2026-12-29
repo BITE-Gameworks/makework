@@ -44,6 +44,23 @@ describe("TURN credentials", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("are kept on the device, so an app started again has them without asking", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value),
+    });
+    const fetch = worker([]);
+    await (await ice()).loadTurn();
+    const again = await ice();
+    await again.loadTurn();
+    expect(again.currentTurn()).toEqual(servers);
+    expect(fetch).toHaveBeenCalledOnce();
+    // Not once they ran out.
+    vi.setSystemTime(31 * minute);
+    await (await ice()).loadTurn();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("are asked for again after an answer without a lifetime or servers, instead of never", async () => {
     const fetch = worker([{ reason: "busy" }, { iceServers: servers }, {}]);
     const { loadTurn, currentTurn } = await ice();

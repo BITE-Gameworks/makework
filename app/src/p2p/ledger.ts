@@ -118,6 +118,9 @@ export interface StoredCheckpoint {
 
 const checkpointEvery = 256;
 const persistCheckpointEvery = 2048;
+// The stored checkpoint stays this far behind the newest commit. Members write at the same time, so their commits often
+// sort just before the newest ones here, and one landing before the only checkpoint replays the whole history.
+const storedBehind = 256;
 const coalesceMs = 20;
 
 // Checkpoints near the end are dense, older ones sparse: the last few at 256, 1,024 and 4,096 commits apart, then
@@ -271,14 +274,14 @@ export class Ledger {
 
   // For an app that may be killed without closing its workspaces (a phone's, in the background).
   async saveCheckpointIfBehind(): Promise<void> {
-    if (this.applied - (this.persistedCheckpointIndex ?? 0) >= checkpointEvery) await this.flushCheckpoint();
+    if ((this.checkpointToStore()?.index ?? this.applied) - (this.persistedCheckpointIndex ?? 0) >= checkpointEvery) await this.flushCheckpoint();
   }
 
-  // Writes a checkpoint of the latest complete commit prefix. Called when closing a workspace.
+  // Writes the checkpoint the next start begins from (checkpointToStore). Called when closing a workspace.
   async flushCheckpoint(): Promise<void> {
     await this.flush();
     this.applyWaiting();
-    if (this.applied > 0) this.checkpoint(this.applied, true);
+    if (this.applied > 0 && !this.checkpointToStore()) this.checkpoint(this.applied, true);
     this.cancelCheckpointWrite?.();
     this.cancelCheckpointWrite = null;
     await this.writeCheckpoint();
@@ -805,6 +808,11 @@ export class Ledger {
 
   private finishReplay(before: Tables, from: number): void {
     this.applied = this.commits.length;
+    // The replay dropped the stored checkpoint: without a new one, the next start replays everything.
+    if (this.persistedCheckpointIndex === null && this.applied >= checkpointEvery) {
+      if (this.checkpoints.length === 0) this.checkpoint(this.applied, true);
+      else this.scheduleCheckpointWrite();
+    }
     const touched = new Map<string, Set<number>>();
     for (let i = from; i < this.commits.length; i++)
       for (const op of replayCommit(this.commits[i]).ops) {
@@ -1023,6 +1031,9 @@ export class Ledger {
       || !Array.isArray(checkpoint.rejected)) return false;
     const genesis = this.commits.find((commit) => commit.server === "");
     if (!genesis || checkpoint.genesisHash !== genesis.hash) return false;
+    // Made while a snapshot's state was missing here: the state has come since, so the snapshot has to be replayed.
+    const refused = new Set(checkpoint.rejected.map(([hash]) => hash));
+    if (this.commits.some((commit) => refused.has(commit.hash) && this.snapshotStates.has(commit.hash))) return false;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
     const seenTables = new Set<string>();
     const slices = createSlices();
@@ -1077,6 +1088,12 @@ export class Ledger {
     }
   }
 
+  // The newest checkpoint `storedBehind` commits back; undefined for a short history, which is stored whole.
+  private checkpointToStore(): Checkpoint | undefined {
+    if (this.applied < storedBehind + checkpointEvery) return undefined;
+    return this.checkpoints.findLast((checkpoint) => checkpoint.index <= this.applied - storedBehind);
+  }
+
   private scheduleCheckpointWrite(): void {
     if (!this.store.saveCheckpoint || this.cancelCheckpointWrite) return;
     const write = () => {
@@ -1100,8 +1117,10 @@ export class Ledger {
     if (!this.store.saveCheckpoint) return Promise.resolve();
     this.checkpointWriting = this.checkpointWriting.catch(() => {}).then(async () => {
       await this.flush();
-      const checkpoint = this.checkpoints.at(-1);
-      if (!checkpoint || checkpoint.index > this.commits.length) return;
+      // Late commits in the log that aren't applied yet moved the places the checkpoints were made at.
+      if (this.dirty !== null) return this.scheduleCheckpointWrite();
+      const checkpoint = this.checkpointToStore() ?? this.checkpoints.at(-1);
+      if (!checkpoint || checkpoint.index > this.commits.length || checkpoint.index === this.persistedCheckpointIndex) return;
       const anchor = this.commits[checkpoint.index - 1];
       const genesis = checkpoint.genesis;
       if (!anchor?.hash || !genesis?.hash) return;

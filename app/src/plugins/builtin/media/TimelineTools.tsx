@@ -4,6 +4,9 @@ import type { ChannelContext } from "../../types";
 import type { TimelineView } from "./createTimeline";
 import type { Region } from "./regions";
 
+// Shorter fades only keep a region from clicking.
+const heardFade = 0.02;
+
 const fadeSeconds = 1;
 const mostGain = 4;
 
@@ -26,8 +29,8 @@ export default function TimelineTools(props: { ctx: ChannelContext; timeline: Ti
     { id: "delete-time", label: "Delete time", icon: "remove", key: "Shift+Delete", hint: "Takes the selected time out of every track and closes the gap", disabled: () => locked() || !t.range(), run: () => run(t.rippleDelete()) },
     { id: "gap", label: props.gapLabel, icon: "distribute-h", hint: "At the cursor: the selected range's length, or a bar", disabled: locked, run: () => run(t.insertGap(props.gapLabel)) },
   ] }, { label: "Change", items: [
-    { id: "fade-in", label: "Fade in", icon: "sort-up", hint: "Starts the selected regions softly. Again to stop that", disabled: unpicked, run: change("Fade in", "volume", (r) => ({ fadeIn: r.fadeIn ? 0 : fade(r) })) },
-    { id: "fade-out", label: "Fade out", icon: "sort-down", hint: "Ends the selected regions softly. Again to stop that", disabled: unpicked, run: change("Fade out", "volume", (r) => ({ fadeOut: r.fadeOut ? 0 : fade(r) })) },
+    { id: "fade-in", label: "Fade in", icon: "sort-up", hint: "Starts the selected regions softly. Again to stop that", disabled: unpicked, run: change("Fade in", "volume", (r) => ({ fadeIn: r.fadeIn > heardFade ? 0 : fade(r) })) },
+    { id: "fade-out", label: "Fade out", icon: "sort-down", hint: "Ends the selected regions softly. Again to stop that", disabled: unpicked, run: change("Fade out", "volume", (r) => ({ fadeOut: r.fadeOut > heardFade ? 0 : fade(r) })) },
     { id: "louder", label: "Louder", icon: "volume", disabled: unpicked, run: change("Louder", "volume", louder(1.25)) },
     { id: "quieter", label: "Quieter", icon: "volume-off", disabled: unpicked, run: change("Quieter", "volume", louder(0.8)) },
     { id: "faster", label: "Faster", icon: "play", hint: "Plays the selected regions a quarter faster", disabled: unpicked, run: change("Faster", "activity", faster(1.25)) },

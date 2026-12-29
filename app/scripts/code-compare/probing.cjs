@@ -8,6 +8,7 @@
 //   completion(position, trigger): { labels: string[], count }
 //   symbols(): [{ name, kind, line, depth }]
 //   tokens(): [{ line, character, length, type, modifiers }] or null when nothing gives semantic tokens
+//   fixes(position): [title], the quick fixes at a place, in the menu's order
 //   failed(): why the file's language features won't come up, or "" (optional)
 // Lines and characters count from 0.
 
@@ -42,7 +43,10 @@ function planFile(text, file) {
     const position = positionOf(text, probe);
     return { ...probe, id: `${probe.kind}-${index + 1}`, position, trigger: probe.kind === "completion" ? triggerOf(text, position) : undefined };
   });
-  const errors = (file.errors ?? []).map((error) => ({ ...error, line: positionOf(text, error).line }));
+  const errors = (file.errors ?? []).map((error) => {
+    const position = positionOf(text, error);
+    return { ...error, line: position.line, position };
+  });
   return { path: file.path, probes, errors };
 }
 
@@ -101,6 +105,14 @@ async function probeFile(api, file, { timeout = 120_000, quiet = 6_000, minimum 
     }
     results.push({ id: each.id, result });
   }
+  // The fixes of the errors that stand for missing code (`fix`), where the editor flags them.
+  const diagnostics = JSON.parse(last);
+  const fixes = [];
+  for (const { fix, line, position } of file.errors ?? []) {
+    if (!fix) continue;
+    const flagged = Array.isArray(diagnostics) ? diagnostics.find((d) => d.line === line && d.severity === "error") : undefined;
+    fixes.push({ line, titles: await api.fixes(flagged ? { line, character: flagged.character } : position).catch((e) => ({ error: String(e?.message ?? e) })) });
+  }
   const safely = async (ask, fallback) => {
     try {
       return await ask();
@@ -110,7 +122,7 @@ async function probeFile(api, file, { timeout = 120_000, quiet = 6_000, minimum 
   };
   return {
     path: file.path, ready, readyMs, failed,
-    diagnostics: JSON.parse(last),
+    diagnostics, fixes,
     symbols: await safely(() => api.symbols(), []),
     tokens: await safely(() => api.tokens(), null),
     probes: results,

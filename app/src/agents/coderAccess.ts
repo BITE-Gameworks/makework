@@ -3,11 +3,11 @@
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import { botConfig } from "../core/botConfig";
-import { moveBot } from "../core/botHosting";
+import { isFree, moveBot } from "../core/botHosting";
 import { mayRunHere } from "../core/botHosts";
 import { grantedPermissions } from "../core/botCommands";
 import { needsAnswer } from "../core/attention";
-import { memberList, myId } from "../core/members";
+import { member, memberList, myId } from "../core/members";
 import { can, standingOf } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
 import { botTypeFor } from "../plugins/registry";
@@ -57,25 +57,29 @@ export const managesBots = (workspaceId: string) => can(workspaceId, "manage_bot
 const bots = (workspaceId: string) => workspaceApi(workspaceId).plugin("bots");
 const coderRows = async (workspaceId: string) => (await bots(workspaceId).read("bots_bots")).filter((row) => row.type === "coder" && !botConfig(row)._temporary);
 
-export type CoderSetup = { kind: "none" | "starting" } | { kind: "off" | "elsewhere"; row: Row };
+export type CoderSetup = { kind: "none" | "starting" } | { kind: "off" | "elsewhere" | "free"; row: Row };
 
 // What stops agents here from reaching the workspace when no Coder is served on this computer.
 export async function coderSetup(workspaceId: string): Promise<CoderSetup> {
   const rows = await coderRows(workspaceId);
   const me = myId(workspaceId);
   const here = (row: Row) => Number(row.host) === me && mayRunHere(row);
-  const mine = rows.find(here) ?? rows[0];
+  const usable = (row: Row) => row.enabled !== false && row.status !== "disabled";
+  const mine = rows.find((row) => here(row) && usable(row)) ?? rows.find((row) => isFree(row) && usable(row)) ?? rows.find(here) ?? rows[0];
   if (!mine) return { kind: "none" };
   if (mine.enabled === false || mine.status === "disabled") return { kind: "off", row: mine };
   // On and run here: it is served once it has started.
-  return here(mine) ? { kind: "starting" } : { kind: "elsewhere", row: mine };
+  return here(mine) ? { kind: "starting" } : { kind: isFree(mine) ? "free" : "elsewhere", row: mine };
 }
 
 // Turns the Coder on, run by this computer's member.
 export async function hostCoderHere(workspaceId: string, row: Row) {
   const me = myId(workspaceId);
   if (me === null) throw new Error("You aren't a member of this workspace.");
-  await moveBot(workspaceId, row, me, null);
+  // Someone else may have taken a free one just now.
+  const [now] = await bots(workspaceId).read("bots_bots", { id: Number(row.id) });
+  if (isFree(row) && now && !isFree(now) && Number(now.host) !== me) throw new Error(`${String(row.nickname)} was just taken by ${member(workspaceId, Number(now.host)).displayName}.`);
+  await moveBot(workspaceId, now ?? row, me, null);
   await bots(workspaceId).call("set-status", { id: Number(row.id), status: "enabled" });
 }
 

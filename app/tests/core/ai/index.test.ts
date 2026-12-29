@@ -10,7 +10,7 @@ const node = {
 vi.mock("../../../src/p2p/nodes", () => ({ nodeLinkOf: (id: string) => (id === "w" ? node : undefined) }));
 const here = vi.hoisted(() => ({ aiNode: null as { url: string; name: string; token: string } | null }));
 vi.mock("../../../src/core/ai/aiNode", async (original) => ({ ...await original<object>(), localAiNode: async () => here.aiNode }));
-import { aiChatModels, aiComplete, aiJson, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
+import { aiAnswerer, aiChatModels, aiComplete, aiJson, aiLoading, aiModelNames, aiModelOptions, aiNodeSearchesHere, aiPageSources, aiSearchSources, removeOwnSource, saveOwnSource, setAiChoice, setAiEnabled, setOwnRole } from "../../../src/core/ai";
 
 const servers: Record<string, string[]> = { "http://a": ["small"], "http://b": ["big"], "http://local-node": ["an-embedding", "chat"] };
 const asked: { url: string; model: unknown }[] = [];
@@ -61,6 +61,29 @@ describe("core/ai", () => {
     saveOwnSource({ id: "b", label: "B", kind: "openai", url: "http://b" });
     setOwnRole("smart", "big");
     expect(await aiChatModels("fast")).toEqual({ models: ["big", "small"], usual: "big", sources: { big: "B", small: "A" } });
+  });
+
+  it("tells which source answers", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "b", label: "My node", kind: "openai", url: "http://b" });
+    expect(await aiAnswerer({ model: "big" })).toEqual({ model: "big", source: "My node", shared: false });
+    expect(await aiAnswerer({ model: "claude", workspaceId: "w" })).toMatchObject({ model: "claude", shared: true });
+  });
+
+  it("asks this device's AI Node whether a model is being loaded", async () => {
+    serve();
+    setAiEnabled(true);
+    saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://a" });
+    saveOwnSource({ id: "ainode", label: "Node", kind: "openai", url: "http://local-node", aiNode: true });
+    const others = fetch;
+    let state = "loading";
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      (url === "http://local-node/api/status" ? { ok: true, status: 200, json: async () => ({ models: [{ id: "chat", state }] }) } : others(url, init))));
+    expect(await aiLoading({ model: "chat" })).toBe(true);
+    state = "ready";
+    expect(await aiLoading({ model: "chat" })).toBe(false);
+    expect(await aiLoading({ model: "small" })).toBeNull();
   });
 
   it("sends text cut inside an emoji so that a server can read it", async () => {
