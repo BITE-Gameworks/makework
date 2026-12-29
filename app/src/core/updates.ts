@@ -4,6 +4,7 @@
 import { createSignal } from "solid-js";
 import { desktop, desktopError, type UpdateProgress } from "./desktop";
 import { showNotice, showToast } from "./notices";
+import { notify } from "./notifier";
 import { readJson, writeJson } from "./storage";
 import { userServerOffline } from "./userServer";
 import { appVersion, compareVersions, validVersion } from "./version";
@@ -50,6 +51,8 @@ export async function installUpdate(): Promise<void> {
   try {
     await desktop!.update!(version);
   } catch (e) {
+    // Started from the tray, nobody may be looking at the window.
+    if (document.hidden) notify({ kind: "workspace", tag: "update-failed", title: `MakeWork ${version} wasn't installed`, body: desktopError(e).message });
     showNotice(`MakeWork ${version} wasn't installed`, desktopError(e).message, [
       { label: "Download page", run: openDownloadPage },
       { label: "OK", run: () => {} },

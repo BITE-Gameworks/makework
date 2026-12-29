@@ -26,7 +26,7 @@ import { createProgramModels } from "./programModels.js";
 import { setLauncherCount, setLauncherIcon, setLauncherUrgent } from "./launcherIcon.js";
 import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, blurBehind, confirmQuit, hiddenArg, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -792,11 +792,12 @@ ipcMain.handle("app:update", (event, version) => {
       onProgress: (value) => send({ ...value, stage: "downloading" }),
     });
     if (!(await confirmQuit())) return;
+    const args = argsAgain();
     send({ done: 1, total: 1, stage: "installing" });
     const next = await appUpdate.install(kind, file);
     send({ done: 1, total: 1, stage: "restarting" });
     if (next.onQuit) app.once("will-quit", next.onQuit);
-    if (next.relaunch) relaunch(app, process.argv.slice(1));
+    if (next.relaunch) relaunch(app, args);
     app.quit();
   })().finally(() => {
     if (!isQuitting()) updating = null;
@@ -805,7 +806,8 @@ ipcMain.handle("app:update", (event, version) => {
 });
 // Quits as usual and starts again, deciding afresh whether to run through XWayland. Under dev.js, which restarts it
 // on exit code 76.
-ipcMain.handle("app:restart", async () => {
+ipcMain.handle("app:restart", restartApp);
+async function restartApp() {
   if (!(await confirmQuit())) return;
   if (devUrl) {
     app.once("will-quit", (event) => {
@@ -813,11 +815,15 @@ ipcMain.handle("app:restart", async () => {
       app.exit(76);
     });
   } else {
-    const args = process.argv.slice(1).filter((arg) => arg !== "--ozone-platform=x11");
-    relaunch(app, args);
+    relaunch(app, argsAgain().filter((arg) => arg !== "--ozone-platform=x11"));
   }
   app.quit();
-});
+}
+// What to start again with: hidden in the tray only when it is now, however this run started.
+function argsAgain() {
+  const args = process.argv.slice(1).filter((arg) => arg !== hiddenArg);
+  return mainWindowOf()?.isVisible() === false ? [...args, hiddenArg] : args;
+}
 ipcMain.handle("app:take-last-crash", () => {
   try {
     const crash = JSON.parse(readFileSync(lastCrashFile, "utf8"));
@@ -2475,7 +2481,7 @@ app.whenReady().then(async () => {
   locations = Object.assign(Object.create(null), await readRegistry(registryFile()));
   await loadPlacements();
   setUpSession();
-  setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath });
+  setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath, restart: () => void restartApp() });
   createWindow();
   app.on("activate", () => {
     const win = mainWindowOf();
