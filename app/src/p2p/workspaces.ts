@@ -9,6 +9,7 @@ import { dbGet, dbPut } from "../core/db";
 import { desktop } from "../core/desktop";
 import { storedBlob } from "../core/content";
 import { snapshotLoader } from "../core/workspaceSnapshots";
+import { keepCompacted } from "../core/compaction";
 import { notify } from "../core/notifier";
 import { showNotice } from "../core/notices";
 import { isPopout } from "../core/popout";
@@ -219,7 +220,9 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
   const mapLink = new MapLink(entry.id, ledger, sync, {
     privateKey: accountKey, shareLocation, closestNode: () => nodeLink.closest()?.user ?? null, nodeUser: (peer) => nodeLink.nodeUser(peer),
   });
-  const contentLink = new ContentLink(entry.id, backend, sync, userId, `mw.sync.${account.id}.${entry.id}`, (peers, hash) => nodeLink.orderFor(hash, peers));
+  const contentLink = new ContentLink(entry.id, backend, sync, userId, `mw.sync.${account.id}.${entry.id}`, (peers, hash) => nodeLink.orderFor(hash, peers),
+    () => ledger.snapshotForBootstrap()?.ref.content);
+  const stopCompaction = online && !isPopout() ? keepCompacted(ledger, sync, nodeLink) : () => {};
   const api = new ApiClient(new KeyedTransport(new MockTransport(backend), keyring));
   // Keys that arrive read chat again, so locked messages open.
   keyring.start(api.plugin("chat"), () => backend.emit({ plugin: "chat", table: "chat_keys", change: "update", ids: [] }));
@@ -400,6 +403,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
     },
     async close() {
       closing.abort();
+      stopCompaction();
       stopWatching();
       folderDescription.stop();
       stopDeclared();

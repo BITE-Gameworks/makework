@@ -6,6 +6,8 @@
 // age; a durable copy is written every 2,048 commits while idle and on close). Late commits arriving within
 // `coalesceMs` replay once: replaying the whole log each time cost about 105 ms per late commit at 3,000 commits and
 // held chat messages back by seconds (mesh-test NODES-REPORT.md, F1).
+// A signed snapshot holds the tables at a cutoff well behind the newest commit. The newest one is the log's `base`: no
+// replay goes back past it, and the commits before it may be deleted (decision 0138).
 import { createSlices } from "../core/breathe";
 import type { ApiValue, ServerEvent } from "../api/types";
 import { MockBackend, type Services } from "../system/backend";
@@ -15,7 +17,7 @@ import { identifier, toJson } from "../system/values";
 import { sign } from "../core/identity";
 import { compareText } from "../core/text";
 import {
-  canonical, compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommit,
+  compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommit,
   type Commit, type Op, type SnapshotRef, type UnsignedCommit,
 } from "./log";
 
@@ -32,6 +34,34 @@ interface AcceptedSnapshot {
   commit: Commit;
   index: number;
   ref: SnapshotRef;
+}
+
+// The snapshot the log starts from. `place`: how many commits here sort up to its cutoff (none of them is replayed).
+// `loaded`: read from its state only when a replay needs it.
+interface Base {
+  commit: Commit;
+  ref: SnapshotRef;
+  place: number;
+  loaded: { tables: Tables; rejected: [string, string][] } | null;
+}
+
+// The history from a piece of the archive on (core/workspaceSnapshots.ts): the state it starts with (null: the
+// workspace's beginning) and its commits up to the base's cutoff.
+export interface ArchivedHistory {
+  start: StoredCheckpoint | null;
+  commits: Commit[];
+}
+
+// What a new snapshot holds, to be stored and signed (`Ledger.cut`). `commits`: those since the previous archive piece,
+// or since `history` when changes that came late were put in their place.
+export interface HistoryCut {
+  // What the log started from.
+  base: SnapshotRef | null;
+  state: StoredCheckpoint;
+  order: SnapshotRef["order"];
+  vector: Record<string, number>;
+  commits: Commit[];
+  history: ArchivedHistory | null;
 }
 
 export interface HistoryNotice {
@@ -114,6 +144,9 @@ export interface StoredCheckpoint {
   genesisHash: string;
   tables: [string, [number, RowState][]][];
   rejected: [string, string][];
+  // Only in a device's own checkpoint: the base it was made on, and the snapshots refused so far.
+  base?: string;
+  refused?: [string, string][];
 }
 
 const checkpointEvery = 256;
@@ -148,6 +181,7 @@ export function newRowId(): number {
 }
 
 const tableKey = (ext: string, table: string) => `${ext}/${table}`;
+const lateReason = "This change arrived after the history before it was compacted. The next compaction adds it.";
 const rowExists = (id: number) => `Row ${id} already exists.`;
 
 function snapshotPrefixHas(ref: SnapshotRef, commit: Commit): boolean {
@@ -157,6 +191,16 @@ function snapshotPrefixHas(ref: SnapshotRef, commit: Commit): boolean {
 function compareWithCutoff(ref: SnapshotRef, commit: Commit): number {
   return commit.clock - ref.order.clock || compareText(commit.author, ref.order.author)
     || compareText(commit.replica, ref.order.replica) || commit.seq - ref.order.seq || compareText(commit.hash, ref.hash);
+}
+
+const covers = (vector: Record<string, number>, other: Record<string, number>): boolean =>
+  Object.entries(other).every(([replica, seq]) => (vector[replica] ?? -1) >= seq);
+
+// Every device picks the same snapshot: the latest cutoff, then the one with more changes before it.
+function compareSnapshots(a: Commit, b: Commit): number {
+  const [x, y] = [a.snapshot!, b.snapshot!];
+  return x.order.clock - y.order.clock || compareText(x.order.author, y.order.author) || compareText(x.order.replica, y.order.replica)
+    || x.order.seq - y.order.seq || x.index - y.index || compareCommits(a, b);
 }
 
 // Where a row of a commit refused for an id clash goes when the commit is written again: the same millisecond (so
@@ -191,8 +235,13 @@ export class Ledger {
   private acceptTurn: Promise<void> = Promise.resolve();
   private readonly rejected = new Map<Commit, string>();
   private readonly snapshotStates = new Map<string, StoredCheckpoint>();
-  private activeSnapshot: AcceptedSnapshot | null = null;
-  private snapshotBaseVector: Record<string, number> = {};
+  private base: Base | null = null;
+  // Snapshots that don't match the history here, and those whose state isn't on this device yet.
+  private readonly refusedSnapshots = new Map<string, string>();
+  private readonly unavailableSnapshots = new Set<string>();
+  // Snapshots this device made: their state is its own.
+  private readonly ownSnapshots = new Set<string>();
+  private settling: Promise<unknown> = Promise.resolve();
   // This device's commits refused because another member's change took a row id first, to be written again.
   private clashes: Commit[] = [];
   private redoing = false;
@@ -253,23 +302,37 @@ export class Ledger {
       this.store.load(this.workspaceId), this.store.loadCheckpoint?.(this.workspaceId) ?? Promise.resolve(null),
     ]);
     this.add(stored);
-    for (const commit of this.commits) {
-      if (!commit.snapshot) continue;
-      const state = await this.readSnapshot(commit.snapshot);
-      if (state) this.snapshotStates.set(commit.hash, state);
-    }
+    for (const [hash, reason] of checkpoint?.refused ?? []) this.refusedSnapshots.set(hash, reason);
     this.seq = Math.max(-1, ...this.commits.filter((c) => c.replica === this.signer.replica).map((c) => c.seq)) + 1;
     if (checkpoint) beforeCheckpoint?.(checkpoint);
+    this.base = this.storedBase(checkpoint);
+    this.continueSeq();
     if (checkpoint && await this.restoreCheckpoint(checkpoint)) {
       this.persistedCheckpointIndex = checkpoint.index;
+      this.refuseLate();
       await this.replayInSlices(checkpoint.index);
     } else {
       if (checkpoint) {
-        console.warn("Workspace checkpoint is invalid; replaying the complete history.");
+        console.warn("Workspace checkpoint is invalid; replaying the history.");
         await this.store.deleteCheckpoint?.(this.workspaceId);
       }
-      await this.replayInSlices(0);
+      await this.loadBase().catch((e) => {
+        console.warn("Workspace snapshot not loaded:", e);
+        this.unavailableSnapshots.add(this.base!.commit.hash);
+        this.base = null;
+      });
+      this.refuseLate();
+      await this.replayInSlices(this.base?.place ?? 0);
     }
+    if (this.bestSnapshot()) void this.settleSnapshots();
+  }
+
+  // The base of the stored checkpoint; without one, a snapshot whose earlier history isn't all here (whatever made it
+  // the base before still holds). Any other is checked first (`settleSnapshots`).
+  private storedBase(checkpoint: StoredCheckpoint | null): Base | null {
+    const snapshots = this.commits.filter((commit) => commit.snapshot && !this.refusedSnapshots.has(commit.hash)).sort(compareSnapshots);
+    const commit = snapshots.find((c) => c.hash === checkpoint?.base) ?? snapshots.findLast((c) => !this.wholeBefore(c.snapshot!));
+    return commit ? { commit, ref: commit.snapshot!, place: this.placeOf(commit.snapshot!), loaded: null } : null;
   }
 
   // For an app that may be killed without closing its workspaces (a phone's, in the background).
@@ -290,18 +353,20 @@ export class Ledger {
   // Replays the whole log from the start. Used after tables a plugin registered late (a workspace's declared
   // plugins, loadDeclared) are known: commits to them were rejected at load and are re-checked and applied now.
   async reregister(): Promise<void> {
-    if (this.slimEnd > 0) {
+    if (this.slimEnd > 0 || this.base) {
       this.holds++;
       try {
         await this.hydrate();
+        // Its rows are read again with the tables as they are now.
+        await this.loadBase(true);
         this.replayAll();
       } finally {
         this.holds--;
       }
       this.slimOld();
-      return;
-    }
-    this.replayAll();
+    } else this.replayAll();
+    this.refusedSnapshots.clear();
+    if (this.bestSnapshot()) void this.settleSnapshots();
   }
 
   private replayAll(): void {
@@ -356,7 +421,7 @@ export class Ledger {
 
   // Every commit in order with whether it was accepted, for the history.
   log(): { commit: Commit; rejected: string | null }[] {
-    return this.commits.filter((c) => c.hash).map((commit) => ({ commit, rejected: this.rejected.get(commit) ?? null }));
+    return this.commits.filter((c) => c.hash).map((commit) => ({ commit, rejected: this.refusal(commit) }));
   }
 
   async snapshotState(): Promise<StoredCheckpoint> {
@@ -364,9 +429,8 @@ export class Ledger {
     this.applyWaiting();
     const anchor = this.commits.at(-1);
     if (!anchor?.hash || !this.genesis?.hash) throw new Error("The workspace history isn't ready to snapshot.");
-    const rejected = new Map<string, string>();
-    const previous = this.activeSnapshot && this.snapshotStates.get(this.activeSnapshot.commit.hash);
-    previous?.rejected.forEach(([hash, reason]) => rejected.set(hash, reason));
+    await this.loadBase();
+    const rejected = new Map<string, string>(this.base?.loaded?.rejected);
     for (const commit of this.commits) {
       const reason = this.rejected.get(commit);
       if (reason) rejected.set(commit.hash, reason);
@@ -378,11 +442,43 @@ export class Ledger {
     };
   }
 
+  // How many commits there are with the deleted ones, without those that wait for a compaction.
   private historyLength(): number {
-    const snapshot = this.activeSnapshot;
-    if (!snapshot) return this.commits.length;
-    return snapshot.ref.index + 1 + this.commits.filter((commit) =>
-      commit.hash !== snapshot.commit.hash && !snapshotPrefixHas(snapshot.ref, commit)).length;
+    return this.base ? this.base.ref.index + this.commits.length - this.base.place : this.commits.length;
+  }
+
+  // The commits up to `ref`'s cutoff that are here.
+  private placeOf(ref: SnapshotRef): number {
+    const after = this.commits.findIndex((commit) => compareWithCutoff(ref, commit) > 0);
+    return after < 0 ? this.commits.length : after;
+  }
+
+  private wholeBefore(ref: SnapshotRef): boolean {
+    return this.commits.filter((commit) => snapshotPrefixHas(ref, commit)).length === ref.index;
+  }
+
+  private lateFor(ref: SnapshotRef, place: number): Commit[] {
+    return this.commits.slice(0, place).filter((commit) => !snapshotPrefixHas(ref, commit));
+  }
+
+  private refuseLate(): void {
+    if (this.base) for (const commit of this.lateFor(this.base.ref, this.base.place)) this.rejected.set(commit, lateReason);
+  }
+
+  // Whether commits the base stands for are still here (`compactSnapshot` deletes them).
+  holdsCompacted(): boolean {
+    const { base } = this;
+    return !!base && this.commits.slice(0, base.place).some((commit) => commit.server !== "" && snapshotPrefixHas(base.ref, commit));
+  }
+
+  // Changes that arrived after the history before them was compacted, for the next compaction to add.
+  lateCommits(): Commit[] {
+    return this.base ? this.lateFor(this.base.ref, this.base.place) : [];
+  }
+
+  // The commits a compaction would leave out, so how far the history has grown past the last one.
+  get sinceCompaction(): number {
+    return this.commits.length - (this.base?.place ?? 0);
   }
 
   async stateAt(index: number): Promise<StoredCheckpoint> {
@@ -390,28 +486,48 @@ export class Ledger {
     this.applyWaiting();
     if (!Number.isSafeInteger(index) || index < 1 || index > this.commits.length)
       throw new RangeError("History position is outside the workspace log.");
-    const commits = await this.inFull(this.commits.slice(0, index));
-    const store: CommitStore = {
-      load: async () => commits,
-      add: async () => {},
+    const { base } = this;
+    const fromBase = !!base && index >= base.place;
+    if (base && !fromBase && !this.wholeBefore(base.ref)) throw new RangeError("The history this far back was compacted.");
+    if (fromBase) await this.loadBase();
+    const commits = await this.inFull(this.commits.slice(fromBase ? base.place : 0, index).filter((commit) => this.rejected.get(commit) !== lateReason));
+    const scratch = await this.applyAside(fromBase ? base.loaded!.tables : null, commits);
+    const anchor = this.commits[index - 1];
+    return {
+      version: 1, index, hash: anchor.hash, genesisHash: this.genesis!.hash, tables: this.serializeTables(scratch.tables),
+      rejected: [...scratch.rejected].map(([commit, reason]) => [commit.hash, reason]),
     };
-    const snapshots = new Map(this.commits
-      .filter((commit) => commit.snapshot && this.snapshotStates.has(commit.hash))
-      .map((commit) => [commit.snapshot!.content, this.snapshotStates.get(commit.hash)!]));
-    const ledger = new Ledger(this.workspaceId, this.signer, this.policy, store,
-      async (ref) => snapshots.get(ref.content) ?? null);
-    for (const manifest of this.manifests.values()) ledger.register(manifest);
-    await ledger.load();
-    return ledger.snapshotState();
+  }
+
+  // The tables after `commits` on top of `start` (none: from the workspace's first commit), worked out aside in slices.
+  private async applyAside(start: Tables | null, commits: Commit[]): Promise<Ledger> {
+    const scratch = new Ledger(this.workspaceId, this.signer, this.policy, { load: async () => [], add: async () => {} });
+    for (const manifest of this.manifests.values()) scratch.register(manifest);
+    if (start) {
+      scratch.genesis = this.genesisCommit();
+      for (const [key, rows] of start) scratch.tables.set(key, new Map(rows));
+    }
+    const slices = createSlices();
+    for (const commit of commits) {
+      scratch.applyCommit(commit, new Map());
+      if (slices.due()) await slices.rest();
+    }
+    return scratch;
+  }
+
+  private genesisCommit(): Commit | null {
+    return this.commits.find((commit) => commit.server === "") ?? null;
   }
 
   snapshotForBootstrap(): AcceptedSnapshot | null {
-    return this.activeSnapshot;
+    const { base } = this;
+    return base && { commit: base.commit, index: this.commits.indexOf(base.commit), ref: base.ref };
   }
 
   // Why a commit in the log was refused, or null when it applied.
   refusal(commit: Commit): string | null {
-    return this.rejected.get(commit) ?? null;
+    return this.rejected.get(commit) ?? this.refusedSnapshots.get(commit.hash)
+      ?? (this.unavailableSnapshots.has(commit.hash) ? "The snapshot's data isn't on this device yet." : null);
   }
 
   // A snapshot's state from this device's store, through the loader the ledger was made with (the app's content store
@@ -420,52 +536,286 @@ export class Ledger {
     return this.snapshotLoader?.(ref) ?? Promise.resolve(null);
   }
 
-  // Snapshots refused because their state wasn't on this device yet (a joiner that couldn't fetch it in time keeps
-  // only what came after the snapshot) are taken up once it is: the log replays from the earliest of them. Returns
-  // whether one was. Before, such a member stayed without the workspace's data for good (mesh-test s12).
-  async retrySnapshots(): Promise<boolean> {
-    const loaded: Commit[] = [];
-    for (const commit of this.commits.filter((c) => c.snapshot && !this.snapshotStates.has(c.hash) && this.rejected.has(c))) {
-      const state = await this.readSnapshot(commit.snapshot!);
-      if (!state) continue;
-      this.snapshotStates.set(commit.hash, state);
-      loaded.push(commit);
-    }
-    if (loaded.length === 0) return false;
-    await this.hydrate();
-    this.applyWaiting();
-    this.replay(Math.min(...loaded.map((commit) => this.commits.indexOf(commit)).filter((i) => i >= 0)), true);
-    return true;
+  // Snapshots whose state wasn't on this device yet (a joiner that couldn't fetch it in time keeps only what came after
+  // the snapshot) are taken up once it is. Returns whether one was. Before, such a member stayed without the workspace's
+  // data for good (mesh-test s12).
+  retrySnapshots(): Promise<boolean> {
+    return this.settleSnapshots();
   }
 
-  // Whether a snapshot in the log is still refused for want of its state (see retrySnapshots).
+  // Whether a snapshot this device needs still lacks its state (see retrySnapshots).
   waitingForSnapshot(): boolean {
-    return this.commits.some((commit) => commit.snapshot && !this.snapshotStates.has(commit.hash) && this.rejected.has(commit));
+    const { base } = this;
+    return this.commits.some((commit) => this.unavailableSnapshots.has(commit.hash) && (!base || compareSnapshots(commit, base.commit) > 0));
   }
 
-  async compactSnapshot(): Promise<number> {
+  // The best snapshot to start from that isn't the base yet.
+  private bestSnapshot(skip?: Set<string>): Commit | null {
+    let best = this.base?.commit ?? null;
+    for (const commit of this.commits) {
+      if (!commit.snapshot || !commit.hash || skip?.has(commit.hash) || this.refusedSnapshots.has(commit.hash)) continue;
+      if (best && compareSnapshots(commit, best) <= 0) continue;
+      if (this.rejected.has(commit) && this.wholeBefore(commit.snapshot)) continue;
+      best = commit;
+    }
+    return best === this.base?.commit ? null : best;
+  }
+
+  // Makes the best snapshot the base. With all the history before its cutoff here, its state has to be what that history
+  // gives; without it, its signer has to be allowed to make it. Resolves with whether there is a new base.
+  settleSnapshots(loader: SnapshotLoader | undefined = this.snapshotLoader): Promise<boolean> {
+    return this.alone(async () => {
+      const skip = new Set<string>();
+      let changed = false;
+      for (let commit = this.bestSnapshot(skip); commit; commit = this.bestSnapshot(skip)) {
+        const refused = await this.takeSnapshot(commit, loader);
+        if (refused === null) changed = true;
+        else if (refused) this.refusedSnapshots.set(commit.hash, refused);
+        else skip.add(commit.hash);
+      }
+      return changed;
+    });
+  }
+
+  // One change of the base, or of what lies before it, at a time.
+  private alone<T>(run: () => Promise<T>): Promise<T> {
+    const done = this.settling.then(run);
+    this.settling = done.catch((e) => console.warn("Workspace history not compacted:", e));
+    return done;
+  }
+
+  // This device's next commit comes after those of its own the base stands for.
+  private continueSeq(): void {
+    this.seq = Math.max(this.seq, (this.base?.ref.vector[this.signer.replica] ?? -1) + 1);
+  }
+
+  // Null once it is the base, "" when its state isn't here, else why it is refused.
+  private async takeSnapshot(commit: Commit, loader: SnapshotLoader | undefined): Promise<string | null> {
+    const ref = commit.snapshot!;
+    const state = this.snapshotStates.get(commit.hash) ?? await loader?.(ref).catch((e) => {
+      console.warn("Workspace snapshot not loaded:", e);
+      return null;
+    }) ?? null;
+    const whole = this.wholeBefore(ref);
+    if (!state) {
+      if (!whole) this.unavailableSnapshots.add(commit.hash);
+      return "";
+    }
+    this.snapshotStates.set(commit.hash, state);
+    this.unavailableSnapshots.delete(commit.hash);
+    this.applyWaiting();
+    // The state alone can't vouch for its signer on a device that has some of the history itself.
+    const joining = !this.base && !this.commits.some((c) => c.server !== "" && snapshotPrefixHas(ref, c));
+    if (!whole && !joining && this.rejected.has(commit)) {
+      this.unavailableSnapshots.add(commit.hash);
+      return "";
+    }
+    const tables = this.snapshotTables((await this.inFull([commit]))[0], state);
+    if (typeof tables === "string") return tables;
+    if (whole && !this.ownSnapshots.has(commit.hash) && !(await sameTables(tables, (await this.replayBefore(ref)).tables)))
+      return "Snapshot tables don't match the signed history at its cutoff.";
+    await this.rebase({ commit, ref, place: 0, loaded: { tables, rejected: state.rejected } }, whole);
+    // Read again from the store when it is needed; without one it is kept.
+    if (this.snapshotLoader) this.snapshotStates.clear();
+    return null;
+  }
+
+  // The state's rows, or why the snapshot can't be used.
+  private snapshotTables(commit: Commit, state: StoredCheckpoint): Tables | string {
+    const ref = commit.snapshot!;
+    if (!recordsSnapshot(replayCommit(commit))) return "Snapshot metadata doesn't match its signed payload.";
+    const anchor = this.commits.find((c) => c.hash === ref.hash);
+    if (anchor && compareWithCutoff(ref, anchor) !== 0) return "Snapshot data or its signed cutoff is invalid.";
+    if (ref.genesisHash !== this.genesisCommit()?.hash || state.version !== 1 || state.index !== ref.index || state.hash !== ref.hash
+      || state.genesisHash !== ref.genesisHash || !Array.isArray(state.rejected)
+      || state.rejected.some((entry) => !Array.isArray(entry) || entry.length !== 2 || entry.some((text) => typeof text !== "string")))
+      return "Snapshot data or its signed cutoff is invalid.";
+    const tables = this.decodeTables(state.tables);
+    if (!tables) return "Snapshot tables don't match this workspace's registered data.";
+    const current = this.tables;
+    const { genesis } = this;
+    this.tables = new Map([...tables].map(([key, rows]) => [key, new Map(rows)]));
+    this.genesis = this.genesisCommit();
+    try {
+      for (const op of replayCommit(commit).ops) {
+        const reason = this.applyOp(op, commit.author, "workspace.snapshot", { action: commit.action, time: commit.time, ops: [], undo: [], changed: new Map() });
+        if (reason) return reason;
+      }
+      return tables;
+    } finally {
+      this.tables = current;
+      this.genesis = genesis;
+    }
+  }
+
+  // The tables this device's own commits give at `ref`'s cutoff.
+  private async replayBefore(ref: SnapshotRef): Promise<Ledger> {
+    const { base } = this;
+    const fromBase = !!base && covers(ref.vector, base.ref.vector)
+      && !this.lateFor(base.ref, base.place).some((commit) => snapshotPrefixHas(ref, commit));
+    if (fromBase) await this.loadBase();
+    const commits = this.commits.slice(fromBase ? base.place : 0).filter((commit) => snapshotPrefixHas(ref, commit));
+    return this.applyAside(fromBase ? base.loaded!.tables : null, await this.inFull(commits));
+  }
+
+  private async loadBase(again = false): Promise<void> {
+    const { base } = this;
+    if (!base || (base.loaded && !again)) return;
+    const state = this.snapshotStates.get(base.commit.hash) ?? await this.readSnapshot(base.ref);
+    const tables = state ? this.snapshotTables((await this.inFull([base.commit]))[0], state) : "It isn't on this device.";
+    if (!state || typeof tables === "string") throw new Error(`The workspace snapshot the history starts from can't be used. ${tables}`);
+    base.loaded = { tables, rejected: state.rejected };
+  }
+
+  // Starts the log from `next`. The tables stay as they are when the same commits apply as before; else what comes after
+  // the cutoff is applied again aside, and taken over once nothing came in between.
+  private async rebase(next: Base, whole: boolean): Promise<void> {
+    this.holds++;
+    try {
+      this.applyWaiting();
+      next.place = this.placeOf(next.ref);
+      const late = this.lateFor(next.ref, next.place);
+      const lateNow = new Set(this.lateCommits());
+      if (whole && late.length === lateNow.size && late.every((commit) => lateNow.has(commit))) {
+        this.base = next;
+        this.checkpoints = this.checkpoints.filter((checkpoint) => checkpoint.index >= next.place);
+        this.slimEnd = this.slimEnd < next.place ? 0 : this.slimEnd;
+      } else {
+        await this.hydrate();
+        let rest: Commit[] = [];
+        let aside: Ledger | null = null;
+        for (let attempt = 0; attempt < 3 && !aside; attempt++) {
+          this.applyWaiting();
+          next.place = this.placeOf(next.ref);
+          rest = this.commits.slice(next.place);
+          const applied = await this.applyAside(next.loaded!.tables, rest);
+          if (this.placeOf(next.ref) === next.place && rest.every((commit, i) => this.commits[next.place + i] === commit)) aside = applied;
+        }
+        this.takeBase(next, rest, aside);
+      }
+    } finally {
+      this.holds--;
+    }
+    this.persistedCheckpointIndex = null;
+    if (this.checkpoints.length > 0) this.scheduleCheckpointWrite();
+    this.slimOld();
+  }
+
+  private takeBase(next: Base, rest: Commit[], aside: Ledger | null): void {
+    const previousRejected = new Map(this.rejected);
+    const before = this.tables;
+    next.place = this.placeOf(next.ref);
+    this.base = next;
+    this.continueSeq();
+    this.slimEnd = 0;
+    this.checkpoints = [];
+    const reasons = new Map(next.loaded!.rejected);
+    this.rejected.clear();
+    for (const commit of this.commits.slice(0, next.place)) if (reasons.has(commit.hash)) this.rejected.set(commit, reasons.get(commit.hash)!);
+    this.refuseLate();
+    if (aside) {
+      this.tables = aside.tables;
+      for (const [commit, reason] of aside.rejected) this.rejected.set(commit, reason);
+      this.clashes = aside.clashes;
+      this.applied = next.place + rest.length;
+    } else {
+      this.tables = copyTables(next.loaded!.tables);
+      this.applied = next.place;
+    }
+    this.genesis = this.genesisCommit();
+    this.readyWaiters.splice(0).forEach((resolve) => resolve());
+    this.dirty = null;
+    for (let i = this.applied; i < this.commits.length; i++) this.applyCommit(this.commits[i], new Map());
+    this.applied = this.commits.length;
+    this.checkpoint(this.applied, true);
+    this.emit(diff(before, this.tables));
+    this.redoClashes();
+    this.publishHistoryNotices(previousRejected, next.place);
+  }
+
+  // What a snapshot that keeps the newest `keep` commits out holds, or null when there is nothing to compact. Changes that
+  // came late go in their place: `archive` gives the history from before the first of them.
+  cut(keep: number, archive: (first: Commit, base: SnapshotRef) => Promise<ArchivedHistory>): Promise<HistoryCut | null> {
+    return this.alone(() => this.cutNow(keep, archive));
+  }
+
+  private async cutNow(keep: number, archive: (first: Commit, base: SnapshotRef) => Promise<ArchivedHistory>): Promise<HistoryCut | null> {
+    if (this.bestSnapshot()) throw new Error("The workspace's newest snapshot isn't on this device yet.");
     await this.flush();
     this.applyWaiting();
-    const snapshot = this.activeSnapshot;
-    if (!snapshot?.ref.archiveContent) throw new Error("A verified snapshot archive is required before compaction.");
-    await this.hydrate();
-    const remove = this.commits.slice(1, snapshot.index);
-    if (!remove.length) return 0;
-    const hashes = remove.map((commit) => commit.hash);
-    await this.store.compact?.(this.workspaceId, hashes);
-    const removed = new Set(remove);
-    this.commits.splice(0, this.commits.length, ...this.commits.filter((commit) => !removed.has(commit)));
-    remove.forEach((commit) => {
+    this.holds++;
+    try {
+      await this.loadBase();
+      const { base } = this;
+      const place = base?.place ?? 0;
+      const vector = this.vector();
+      const complete = (commit: Commit) => commit.seq <= (vector[commit.replica] ?? -1);
+      const late = this.lateCommits().filter(complete);
+      // Never past a commit whose replica has one missing before it.
+      const gap = this.commits.findIndex((commit, i) => i >= place && !complete(commit));
+      const end = Math.max(place, Math.min(this.commits.length - keep, gap < 0 ? Infinity : gap));
+      if (end === place && late.length === 0) return null;
+      const fresh = this.commits.slice(place, end);
+      const cutVector = { ...base?.ref.vector };
+      for (const commit of [...late, ...fresh]) cutVector[commit.replica] = Math.max(cutVector[commit.replica] ?? -1, commit.seq);
+      if (this.commits.slice(end).some((commit) => commit.seq <= (cutVector[commit.replica] ?? -1)))
+        throw new Error("A device's changes aren't in order, so the history can't be compacted here.");
+      const anchor = fresh.at(-1);
+      const order = anchor ? { clock: anchor.clock, author: anchor.author, replica: anchor.replica, seq: anchor.seq } : base!.ref.order;
+      const hash = anchor?.hash ?? base!.ref.hash;
+      const index = (base?.ref.index ?? 0) + late.length + fresh.length;
+      const added = await this.inFull([...late, ...fresh]);
+      const history = late.length ? await archive(late[0], base!.ref) : null;
+      const commits = history ? [...history.commits, ...added].sort(compareCommits) : added;
+      const start = history ? history.start && this.decodeTables(history.start.tables) : base?.loaded!.tables ?? null;
+      if (history?.start && !start) throw new Error("The archive's data can't be read here.");
+      const aside = await this.applyAside(start, commits);
+      const rejected = new Map(history ? history.start?.rejected : base?.loaded!.rejected);
+      for (const [commit, reason] of aside.rejected) rejected.set(commit.hash, reason);
+      return {
+        state: {
+          version: 1, index, hash, genesisHash: this.genesisCommit()!.hash, tables: this.serializeTables(aside.tables), rejected: [...rejected],
+        },
+        base: base?.ref ?? null, order, vector: cutVector, commits, history,
+      };
+    } finally {
+      this.holds--;
+    }
+  }
+
+  // Deletes the commits the base's state stands for. Only for when its archive is safe somewhere else.
+  // `expected`: the snapshot whose archive that was found out for.
+  compactSnapshot(expected = this.base?.commit.hash): Promise<number> {
+    return this.alone(() => this.compactNow(expected));
+  }
+
+  private async compactNow(expected: string | undefined): Promise<number> {
+    if (this.base?.commit.hash !== expected) return 0;
+    await this.flush();
+    this.applyWaiting();
+    if (!this.base?.ref.archiveContent) throw new Error("A verified snapshot archive is required before compaction.");
+    await this.loadBase();
+    const { base } = this;
+    const removed = new Set(this.commits.slice(0, base.place).filter((commit) => commit.server !== "" && snapshotPrefixHas(base.ref, commit)));
+    if (!removed.size) return 0;
+    const kept = this.commits.filter((commit) => !removed.has(commit));
+    this.commits.length = 0;
+    for (const commit of kept) this.commits.push(commit);
+    for (const commit of removed) {
       this.hashes.delete(commit.hash);
       this.sigs.delete(commit.sig);
       this.rejected.delete(commit);
-      this.snapshotStates.delete(commit.hash);
-    });
-    this.checkpoints = [];
+    }
+    this.slimEnd = this.slimEnd > base.place ? this.slimEnd - removed.size : 0;
+    base.place -= removed.size;
+    this.applied -= removed.size;
+    if (this.dirty !== null) this.dirty -= removed.size;
+    for (const checkpoint of this.checkpoints) checkpoint.index -= removed.size;
     this.persistedCheckpointIndex = null;
+    await this.store.compact?.(this.workspaceId, [...removed].map((commit) => commit.hash));
     await this.store.deleteCheckpoint?.(this.workspaceId);
-    this.replay(0);
-    return remove.length;
+    await this.flushCheckpoint();
+    return removed.size;
   }
 
   // Highest seq per replica with nothing missing below it. An active snapshot holds everything up to its vector, so
@@ -475,9 +825,9 @@ export class Ledger {
     const seqs = new Map<string, Set<number>>();
     for (const c of this.commits) if (c.hash) (seqs.get(c.replica) ?? seqs.set(c.replica, new Set()).get(c.replica)!).add(c.seq);
     const vector: Record<string, number> = {};
-    for (const replica of new Set([...seqs.keys(), ...Object.keys(this.snapshotBaseVector)])) {
+    for (const replica of new Set([...seqs.keys(), ...Object.keys(this.base?.ref.vector ?? {})])) {
       const set = seqs.get(replica);
-      let n = this.snapshotBaseVector[replica] ?? -1;
+      let n = this.base?.ref.vector[replica] ?? -1;
       while (set?.has(n + 1)) n++;
       vector[replica] = n;
     }
@@ -490,16 +840,14 @@ export class Ledger {
   }
 
   private missingCommits(vector: Record<string, number>, fullHistory: boolean): Commit[] {
-    const genesis = this.commits.find((commit) => commit.server === "");
+    const genesis = this.genesisCommit();
     const onlyGenesis = Object.entries(vector).every(([replica, seq]) =>
       replica === genesis?.replica ? seq <= genesis.seq : seq < 0);
-    if (!fullHistory && this.activeSnapshot && onlyGenesis && genesis) {
-      const { commit: snapshot, index } = this.activeSnapshot;
-      return [
-        genesis,
-        ...(snapshot.seq > (vector[snapshot.replica] ?? -1) ? [snapshot] : []),
-        ...this.commits.slice(index + 1).filter((commit) => commit.seq > (vector[commit.replica] ?? -1)),
-      ];
+    if (!fullHistory && this.base && onlyGenesis && genesis) {
+      const { commit: snapshot, ref } = this.base;
+      const lacks = (commit: Commit) => !!commit.hash && commit.seq > (vector[commit.replica] ?? -1);
+      return [genesis, ...[snapshot].filter(lacks),
+        ...this.commits.filter((commit) => commit !== snapshot && !snapshotPrefixHas(ref, commit) && lacks(commit))];
     }
     return this.commits.filter((c) => c.hash && c.seq > (vector[c.replica] ?? -1));
   }
@@ -531,36 +879,43 @@ export class Ledger {
     const turn = this.acceptTurn;
     let done!: () => void;
     this.acceptTurn = new Promise((resolve) => (done = resolve));
+    const fresh: Commit[] = [];
     try {
       const verified = await Promise.all(candidates.map(verifyCommit));
       await turn;
-      const fresh: Commit[] = [];
       for (const commit of verified) {
         if (!commit || this.hashes.has(commit.hash)) continue;
         if (commit.server !== this.workspaceId && !(commit.server === "" && (await workspaceIdOf(commit)) === this.workspaceId)) continue;
         fresh.push(commit);
       }
       if (fresh.length === 0) return [];
+      // A device with the history before the cutoff takes the snapshot later, without holding up what comes next.
+      const vector = this.vector();
       for (const commit of fresh) {
-        if (!commit.snapshot) continue;
+        if (!commit.snapshot || covers(vector, commit.snapshot.vector)) continue;
         const state = await loadSnapshot?.(commit.snapshot) ?? null;
         if (state) this.snapshotStates.set(commit.hash, state);
       }
-      await this.store.add(this.workspaceId, fresh);
       this.holds++;
       try {
-        if (this.slimEnd > 0 && fresh.some((commit) => commit.snapshot || commit.action === "workspace.snapshot"
-          || compareCommits(commit, this.commits[this.slimEnd]) < 0)) await this.hydrate();
+        const replayed = fresh.filter((commit) => !this.base || compareWithCutoff(this.base.ref, commit) > 0);
+        if (this.slimEnd > 0 && replayed.some((commit) => compareCommits(commit, this.commits[this.slimEnd]) < 0)) await this.hydrate();
+        const oldest = this.checkpoints[0];
+        if (this.base && (!oldest || replayed.some((commit) => compareCommits(commit, this.commits[oldest.index - 1]) < 0))) await this.loadBase();
+        await this.store.add(this.workspaceId, fresh);
         await this.integrate(fresh);
+        // Without the history before it, nothing works until it is the base.
+        if (fresh.some((commit) => commit.snapshot && !covers(vector, commit.snapshot.vector))) await this.settleSnapshots(loadSnapshot);
       } finally {
         this.holds--;
       }
       this.slimOld();
-      return fresh;
     } finally {
       done();
       for (const sig of claimed) this.inflight.delete(sig);
     }
+    if (fresh.some((commit) => commit.snapshot) && this.bestSnapshot()) await this.settleSnapshots(loadSnapshot);
+    return fresh;
   }
 
   // Runs one request's writes as one commit.
@@ -570,10 +925,8 @@ export class Ledger {
     this.applyWaiting();
     if ((action === "workspace.snapshot") !== !!snapshot)
       throw new AccessDenied("A signed workspace snapshot must include its verified cutoff and data.");
-    if (snapshot && (snapshot.ref.index !== this.historyLength()
-      || snapshot.ref.hash !== this.commits.at(-1)?.hash
-      || snapshot.state.index !== snapshot.ref.index || snapshot.state.hash !== snapshot.ref.hash))
-      throw new AccessDenied("The workspace history changed while the snapshot was being prepared. Try again.");
+    if (snapshot && (snapshot.state.index !== snapshot.ref.index || snapshot.state.hash !== snapshot.ref.hash))
+      throw new AccessDenied("The snapshot's data doesn't match its cutoff.");
     this.pending = { action, time: Date.now(), ops: [], undo: [], changed: new Map(), ...(snapshot ? { snapshot } : {}) };
     try {
       const result = run();
@@ -667,9 +1020,23 @@ export class Ledger {
       while (i > 0 && compareCommits(this.commits[i - 1], commit) > 0) i--;
       this.commits.splice(i, 0, commit);
       if (i < this.slimEnd) this.slimEnd++;
-      first = Math.min(first, i);
+      if (this.base && compareWithCutoff(this.base.ref, commit) <= 0) {
+        this.addBeforeBase(commit);
+        first++;
+      } else first = Math.min(first, i);
     }
     return first;
+  }
+
+  // A commit from before the base's cutoff applies nothing: the base has it already, or it waits for the next compaction.
+  private addBeforeBase(commit: Commit): void {
+    this.base!.place++;
+    this.applied++;
+    if (this.dirty !== null) this.dirty++;
+    for (const checkpoint of this.checkpoints) checkpoint.index++;
+    if (!snapshotPrefixHas(this.base!.ref, commit)) this.rejected.set(commit, lateReason);
+    this.persistedCheckpointIndex = null;
+    if (this.checkpoints.length > 0) this.scheduleCheckpointWrite();
   }
 
   // New commits at the end apply at once; ones that sort before applied ones wait `coalesceMs` for more, then replay
@@ -677,9 +1044,7 @@ export class Ledger {
   private integrate(commits: Commit[]): Promise<void> {
     const first = this.add(commits);
     if (this.dirty === null && first >= this.applied) {
-      if (commits.some((commit) => commit.action === "workspace.snapshot" || commit.snapshot))
-        this.replay(first, true);
-      else this.applyFrom(this.applied);
+      this.applyFrom(this.applied);
       return Promise.resolve();
     }
     this.dirty = Math.min(this.dirty ?? first, first);
@@ -693,16 +1058,19 @@ export class Ledger {
     this.dirtyTimer = undefined;
     const start = Math.min(this.dirty ?? Infinity, from ?? Infinity);
     this.dirty = null;
-    if (start < this.applied) this.replay(start, true);
-    else if (this.applied < this.commits.length) this.applyFrom(this.applied);
-    this.dirtyWaiters.splice(0).forEach((resolve) => resolve());
+    try {
+      if (start < this.applied) this.replay(start, true);
+      else if (this.applied < this.commits.length) this.applyFrom(this.applied);
+    } finally {
+      this.dirtyWaiters.splice(0).forEach((resolve) => resolve());
+    }
   }
 
   private applyFrom(start: number) {
     const previousRejected = new Map(this.rejected);
     const changed: Changes = new Map();
     for (let i = start; i < this.commits.length; i++) {
-      this.applyCommit(this.commits[i], changed, i);
+      this.applyCommit(this.commits[i], changed);
       this.checkpoint(i + 1);
     }
     this.applied = this.commits.length;
@@ -714,12 +1082,11 @@ export class Ledger {
 
   // Replays the log from `start` (its place changed: a commit landed there), beginning at the closest checkpoint at
   // or before it. Only rows the replayed commits touch can differ, so only those are compared for the events.
-  private replay(start = 0, notify = false, retryFullHistory = true) {
+  private replay(start = 0, notify = false) {
     const { before, from, previousRejected } = this.startReplay(start);
-    if (this.replaySnapshots(from, retryFullHistory)) {
-      this.clashes = [];
-      this.replay(0, notify, false);
-      return;
+    for (let i = from; i < this.commits.length; i++) {
+      this.applyCommit(this.commits[i], new Map());
+      this.checkpoint(i + 1);
     }
     this.finishReplay(before, from);
     if (notify) this.publishHistoryNotices(previousRejected, start);
@@ -727,13 +1094,11 @@ export class Ledger {
   }
 
   // The replay of `load`, giving way to the page between slices: nothing else uses the ledger until it is loaded.
-  // Snapshots are rare and reorder what comes before them, so a log with one to replay goes in one piece.
   private async replayInSlices(start: number): Promise<void> {
-    if (this.commits.slice(start).some((commit) => commit.snapshot)) return this.replay(start);
     const { before, from } = this.startReplay(start);
     const slices = createSlices();
     for (let i = from; i < this.commits.length; i++) {
-      this.applyCommit(this.commits[i], new Map(), i);
+      this.applyCommit(this.commits[i], new Map());
       this.checkpoint(i + 1);
       if (slices.due()) await slices.rest();
     }
@@ -741,9 +1106,12 @@ export class Ledger {
     this.slimOld();
   }
 
-  // Puts the tables back to the closest checkpoint at or before `start`.
-  private startReplay(start: number): { before: Tables; from: number; previousRejected: Map<Commit, string> } {
-    if (start < this.slimEnd) throw new Error("The workspace's older history isn't loaded for this replay.");
+  // Puts the tables back to the closest checkpoint at or before `start`, or to the base.
+  private startReplay(place: number): { before: Tables; from: number; previousRejected: Map<Commit, string> } {
+    const start = Math.max(place, this.base?.place ?? 0);
+    const base = this.checkpoints.findLast((c) => c.index <= start)
+      ?? (this.base && { index: this.base.place, tables: this.base.loaded?.tables, genesis: this.genesisCommit() });
+    if (start < this.slimEnd || (base && !base.tables)) throw new Error("The workspace's older history isn't loaded for this replay.");
     const previousRejected = new Map(this.rejected);
     if (this.persistedCheckpointIndex !== null && start < this.persistedCheckpointIndex) {
       this.persistedCheckpointIndex = null;
@@ -751,59 +1119,12 @@ export class Ledger {
     }
     const before = this.tables;
     this.checkpoints = this.checkpoints.filter((c) => c.index <= start);
-    const base = this.checkpoints.at(-1);
     const from = base?.index ?? 0;
-    this.tables = base ? copyTables(base.tables) : new Map();
+    this.tables = base ? copyTables(base.tables!) : new Map();
     for (const key of before.keys()) if (!this.tables.has(key)) this.tables.set(key, new Map());
     this.genesis = base?.genesis ?? null;
-    this.activeSnapshot = null;
-    this.snapshotBaseVector = {};
-    for (let i = from - 1; i >= 0; i--) {
-      const commit = this.commits[i];
-      if (commit.action !== "workspace.snapshot" || !commit.snapshot || this.rejected.has(commit)) continue;
-      this.activeSnapshot = { commit, index: i, ref: commit.snapshot };
-      this.snapshotBaseVector = { ...commit.snapshot.vector };
-      break;
-    }
     for (let i = from; i < this.commits.length; i++) this.rejected.delete(this.commits[i]);
     return { before, from, previousRejected };
-  }
-
-  // Applies the commits from `from` on. Returns whether the whole log has to be replayed again (a snapshot refused).
-  private replaySnapshots(from: number, retryFullHistory: boolean): boolean {
-    let segmentStart = from;
-    let retry = false;
-    for (let i = from; i < this.commits.length; i++) {
-      const commit = this.commits[i];
-      if (commit.action !== "workspace.snapshot" || !commit.snapshot) continue;
-      const ref = commit.snapshot;
-      const hasCutoff = this.commits.slice(0, i).some((previous) => previous.hash === ref.hash);
-      if (!hasCutoff || retryFullHistory) {
-        const deferred: Commit[] = [];
-        for (let j = segmentStart; j < i; j++) {
-          const prior = this.commits[j];
-          if (!snapshotPrefixHas(ref, prior)) {
-            if (compareWithCutoff(ref, prior) < 0) this.rejected.set(prior, "This change arrived after the workspace snapshot cutoff.");
-            else deferred.push(prior);
-          } else {
-            this.applyCommit(prior, new Map(), j);
-          }
-        }
-        this.applyCommit(commit, new Map(), i);
-        if (hasCutoff && this.rejected.has(commit)) retry = true;
-        for (const late of deferred) this.applyCommit(late, new Map(), this.commits.indexOf(late));
-      } else {
-        for (let j = segmentStart; j < i; j++) this.applyCommit(this.commits[j], new Map(), j);
-        this.applyCommit(commit, new Map(), i);
-      }
-      segmentStart = i + 1;
-      this.checkpoint(i + 1);
-    }
-    for (let i = segmentStart; i < this.commits.length; i++) {
-      this.applyCommit(this.commits[i], new Map(), i);
-      this.checkpoint(i + 1);
-    }
-    return retry && retryFullHistory;
   }
 
   private finishReplay(before: Tables, from: number): void {
@@ -850,6 +1171,7 @@ export class Ledger {
 
   // Drops the ops of commits before the newest checkpoint at least `keepRecent` commits back; that checkpoint stays.
   private slimOld(): void {
+    this.thinCheckpoints(this.applied);
     if (!this.store.copies || this.unsaved > 0 || this.holds > 0 || this.dirty !== null || this.pending) return;
     const limit = this.applied - this.keepRecent;
     const base = this.checkpoints.findLast((checkpoint) => checkpoint.index <= limit);
@@ -1020,8 +1342,13 @@ export class Ledger {
     }
     this.checkpoints.push({ index, tables: copyTables(this.tables), genesis: this.genesis });
     this.checkpoints.sort((a, b) => a.index - b.index);
-    this.checkpoints = this.checkpoints.filter((c) => keepCheckpoint(c.index, index) || (c.index === this.slimEnd && c.index > 0));
+    this.thinCheckpoints(index);
     if (force || index % persistCheckpointEvery === 0) this.scheduleCheckpointWrite();
+  }
+
+  private thinCheckpoints(index: number): void {
+    if (this.holds === 0)
+      this.checkpoints = this.checkpoints.filter((c) => keepCheckpoint(c.index, index) || (c.index === this.slimEnd && c.index > 0));
   }
 
   private async restoreCheckpoint(checkpoint: StoredCheckpoint): Promise<boolean> {
@@ -1031,9 +1358,7 @@ export class Ledger {
       || !Array.isArray(checkpoint.rejected)) return false;
     const genesis = this.commits.find((commit) => commit.server === "");
     if (!genesis || checkpoint.genesisHash !== genesis.hash) return false;
-    // Made while a snapshot's state was missing here: the state has come since, so the snapshot has to be replayed.
-    const refused = new Set(checkpoint.rejected.map(([hash]) => hash));
-    if (this.commits.some((commit) => refused.has(commit.hash) && this.snapshotStates.has(commit.hash))) return false;
+    if (this.base ? checkpoint.base !== this.base.commit.hash || checkpoint.index < this.base.place : checkpoint.base) return false;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
     const seenTables = new Set<string>();
     const slices = createSlices();
@@ -1132,6 +1457,8 @@ export class Ledger {
         tables: [...checkpoint.tables].map(([key, rows]) => [key, [...rows].map(([id, row]) => [id, row])]),
         rejected: this.commits.slice(0, checkpoint.index)
           .flatMap((commit) => this.rejected.has(commit) ? [[commit.hash, this.rejected.get(commit)!] as [string, string]] : []),
+        ...(this.base ? { base: this.base.commit.hash } : {}),
+        ...(this.refusedSnapshots.size ? { refused: [...this.refusedSnapshots] } : {}),
       };
       await this.store.saveCheckpoint!(this.workspaceId, stored);
       if (this.checkpoints.includes(checkpoint) && this.commits[checkpoint.index - 1]?.hash === stored.hash)
@@ -1149,7 +1476,7 @@ export class Ledger {
     void this.checkpointWriting.catch((e) => console.warn("Stale workspace checkpoint not cleared:", e));
   }
 
-  private applyCommit(commit: Commit, changed: Changes, index: number) {
+  private applyCommit(commit: Commit, changed: Changes) {
     const applied = replayCommit(commit);
     if (commit.server === "") {
       if (this.genesis || applied.action !== genesisAction || applied.ops.length > 0) {
@@ -1164,8 +1491,8 @@ export class Ledger {
       this.rejected.set(commit, "Made before the workspace existed.");
       return;
     }
-    if (applied.action === "workspace.snapshot" || commit.snapshot) {
-      this.applySnapshotCommit(commit, applied.action, changed, index);
+    if ((applied.action === "workspace.snapshot" || commit.snapshot) && !recordsSnapshot(applied)) {
+      this.rejected.set(commit, "Snapshot metadata doesn't match its signed payload.");
       return;
     }
     const pending: Pending = { action: applied.action, time: commit.time, ops: [], undo: [], changed: new Map() };
@@ -1181,88 +1508,7 @@ export class Ledger {
     for (const [key, ids] of pending.changed) for (const [id, change] of ids) track(changed, key, id, change);
   }
 
-  private applySnapshotCommit(commit: Commit, action: string, changed: Changes, index: number): void {
-    const ref = commit.snapshot;
-    const state = this.snapshotStates.get(commit.hash);
-    const genesis = this.commits.find((item) => item.server === "");
-    if (action !== "workspace.snapshot" || !ref || !state || !genesis || ref.genesisHash !== genesis.hash
-      || state.version !== 1 || state.index !== ref.index || state.hash !== ref.hash || state.genesisHash !== ref.genesisHash) {
-      this.rejected.set(commit, "Snapshot data or its signed cutoff is invalid or unavailable.");
-      return;
-    }
-    const snapshotTables = this.decodeTables(state.tables);
-    if (!snapshotTables) {
-      this.rejected.set(commit, "Snapshot tables don't match this workspace's registered data.");
-      return;
-    }
-    const snapshotOp = replayCommit(commit).ops;
-    const row = snapshotOp[0]?.values;
-    if (snapshotOp.length !== 1 || snapshotOp[0].ext !== "members" || snapshotOp[0].table !== "members_snapshots"
-      || snapshotOp[0].kind !== "insert" || row?.cutoff_index !== ref.index || row.cutoff_hash !== ref.hash
-      || row.genesis_hash !== ref.genesisHash || row.content !== ref.content || row.vector !== JSON.stringify(ref.vector)
-      || row.archive_content !== (ref.archiveContent ?? null)
-      || row.created_by !== userNumberOf(commit.author) || !Array.isArray(state.rejected)
-      || state.rejected.some((entry) => !Array.isArray(entry) || entry.length !== 2
-        || typeof entry[0] !== "string" || typeof entry[1] !== "string")) {
-      this.rejected.set(commit, "Snapshot metadata doesn't match its signed payload.");
-      return;
-    }
-    const currentTables = this.tables;
-    this.tables = snapshotTables;
-    const permissionCheck: Pending = { action, time: commit.time, ops: [], undo: [], changed: new Map() };
-    let permissionError: string | null = null;
-    for (const op of snapshotOp) {
-      permissionError = this.applyOp(op, commit.author, action, permissionCheck);
-      if (permissionError) break;
-    }
-    this.undo(permissionCheck);
-    this.tables = currentTables;
-    if (permissionError) {
-      this.rejected.set(commit, permissionError);
-      return;
-    }
-    const cutoffIndex = this.commits.findIndex((item) => item.hash === ref.hash);
-    const cutoff = cutoffIndex >= 0 ? this.commits[cutoffIndex] : null;
-    if (cutoff && (cutoffIndex >= index || compareCommits(cutoff, commit) >= 0
-      || cutoff.clock !== ref.order.clock || cutoff.author !== ref.order.author
-      || cutoff.replica !== ref.order.replica || cutoff.seq !== ref.order.seq)) {
-      this.rejected.set(commit, "Snapshot cutoff doesn't match its signed history.");
-      return;
-    }
-    const replaceTables = !cutoff;
-    if (!replaceTables) {
-      if (canonical(this.serializeTables(this.tables)) !== canonical(this.serializeTables(snapshotTables))) {
-        this.rejected.set(commit, "Snapshot tables don't match the signed history at its cutoff.");
-        return;
-      }
-    }
-    const previous = this.tables;
-    const previousVector = this.snapshotBaseVector;
-    if (replaceTables) {
-      this.tables = snapshotTables;
-      this.snapshotBaseVector = { ...ref.vector };
-    }
-    const pending: Pending = { action, time: commit.time, ops: [], undo: [], changed: new Map() };
-    for (const op of replayCommit(commit).ops) {
-      const reason = this.applyOp(op, commit.author, action, pending);
-      if (reason) {
-        this.tables = previous;
-        this.snapshotBaseVector = previousVector;
-        this.rejected.set(commit, reason);
-        return;
-      }
-    }
-    if (replaceTables) {
-      for (const [key, rows] of snapshotTables) for (const id of rows.keys()) track(changed, key, id, "insert");
-      for (const [key, rows] of previous) for (const id of rows.keys()) {
-        if (!snapshotTables.get(key)?.has(id)) track(changed, key, id, "delete");
-      }
-    }
-    for (const [key, ids] of pending.changed) for (const [id, change] of ids) track(changed, key, id, change);
-    this.activeSnapshot = { commit, index, ref };
-    this.snapshotBaseVector = { ...ref.vector };
-  }
-
+  // A state may be from before an app update: tables and columns added since are empty, as replaying its commits gives.
   private decodeTables(entries: StoredCheckpoint["tables"]): Tables | null {
     if (!Array.isArray(entries)) return null;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
@@ -1277,6 +1523,7 @@ export class Ledger {
         const [ext, tableName] = key.split("/");
         const manifest = this.manifests.get(ext)?.tables.find((table) => table.name === tableName);
         if (!manifest) return null;
+        const columns = Object.keys(manifest.columns);
         for (const row of rows) {
           if (!Array.isArray(row) || row.length !== 2) return null;
           const [id, state] = row;
@@ -1284,14 +1531,10 @@ export class Ledger {
             || !Number.isSafeInteger(state.creator) || !state.values || typeof state.values !== "object"
             || Array.isArray(state.values)) return null;
           const values = convertValues(tableName, manifest.columns, state.values as Values);
-          if (Object.keys(values).length !== Object.keys(manifest.columns).length) return null;
-          tableRows.set(id, {
-            values: Object.fromEntries(Object.entries(values).map(([column, value]) => [column, toJson(value)])),
-            creator: state.creator,
-          });
+          tableRows.set(id, { values: Object.fromEntries(columns.map((column) => [column, toJson(values[column] ?? null)])), creator: state.creator });
         }
       }
-      return seen.size === tables.size ? tables : null;
+      return tables;
     } catch {
       return null;
     }
@@ -1407,8 +1650,7 @@ export class Ledger {
       this.sigs.add(commit.sig);
       if (pending.snapshot && commit.action === "workspace.snapshot") {
         this.snapshotStates.set(commit.hash, pending.snapshot.state);
-        this.activeSnapshot = { commit, index: this.commits.indexOf(commit), ref: pending.snapshot.ref };
-        this.snapshotBaseVector = { ...pending.snapshot.ref.vector };
+        this.ownSnapshots.add(commit.hash);
       }
       await this.store.add(this.workspaceId, [commit]);
       this.unsaved--;
@@ -1432,6 +1674,31 @@ export class Ledger {
 function sigOf(raw: unknown): string | null {
   const sig = raw && typeof raw === "object" ? (raw as { sig?: unknown }).sig : undefined;
   return typeof sig === "string" && sig !== "" ? sig : null;
+}
+
+// Whether a snapshot commit is only the record of the snapshot it is signed with.
+function recordsSnapshot(commit: Commit): boolean {
+  const ref = commit.snapshot;
+  const [op, ...others] = commit.ops;
+  const row = op?.values;
+  return commit.action === "workspace.snapshot" && !!ref && others.length === 0 && op?.ext === "members" && op.table === "members_snapshots"
+    && op.kind === "insert" && row?.cutoff_index === ref.index && row.cutoff_hash === ref.hash && row.genesis_hash === ref.genesisHash
+    && row.content === ref.content && row.vector === JSON.stringify(ref.vector) && row.archive_content === (ref.archiveContent ?? null)
+    && row.created_by === userNumberOf(commit.author);
+}
+
+async function sameTables(a: Tables, b: Tables): Promise<boolean> {
+  const slices = createSlices();
+  for (const key of new Set([...a.keys(), ...b.keys()])) {
+    const [x, y] = [a.get(key), b.get(key)];
+    if ((x?.size ?? 0) !== (y?.size ?? 0)) return false;
+    for (const [id, row] of x ?? []) {
+      const other = y!.get(id);
+      if (!other || other.creator !== row.creator || !sameValues(row.values, other.values)) return false;
+      if (slices.due()) await slices.rest();
+    }
+  }
+  return true;
 }
 
 // Several changes to one row in a batch add up: inserted then updated is an insert, inserted then deleted is nothing.

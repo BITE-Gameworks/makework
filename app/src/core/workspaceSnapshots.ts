@@ -1,9 +1,12 @@
-import { contentRef, deleteContent, retainContent, setSynced, storedBlob } from "./content";
+// Compacting a workspace's history: a snapshot commit holds the tables at a cutoff, and an archive the commits before it
+// (decision 0138). The archive is a chain of pieces, one per snapshot, so compacting again only stores what came since.
+import { contentRef, deleteContent, ensureContent, retainContent, setSynced, storedBlob } from "./content";
 import { storeFile } from "./stream";
-import { Ledger, newRowId, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
+import { Ledger, newRowId, type ArchivedHistory, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
 import { compareCommits, verifyCommit, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
 import { registerDeclared } from "../system/declared";
 
+// The whole history before a cutoff: what "Export archive" saves, and the content of archives made before pieces.
 export interface WorkspaceArchive {
   version: 1;
   workspaceId: string;
@@ -11,57 +14,138 @@ export interface WorkspaceArchive {
   commits: Commit[];
 }
 
-export async function createWorkspaceSnapshot(ledger: Ledger): Promise<Commit> {
-  const state = await ledger.snapshotState();
-  const log = (await ledger.fullLog()).map(({ commit }) => commit);
-  const anchor = log.at(-1);
-  if (!anchor || anchor.hash !== state.hash) throw new Error("The snapshot cutoff is no longer the latest signed commit.");
-  const previous = ledger.snapshotForBootstrap();
-  let previousCommits: Commit[] = [];
-  if (previous) {
-    if (!previous.ref.archiveContent) throw new Error("The previous snapshot has no history archive to preserve.");
-    const previousArchive = await exportWorkspaceArchive(previous.ref.archiveContent);
-    previousCommits = await readWorkspaceArchive(previousArchive, ledger.workspaceId, previous.ref.hash, previous.ref.index);
+// The commits after the cutoff of the piece `previous` (its archive content; null for the first), up to `cutoffHash`.
+// `start`: the content of the state they apply on.
+export interface ArchivePiece {
+  version: 2;
+  workspaceId: string;
+  cutoffHash: string;
+  previous: string | null;
+  start: string | null;
+  commits: Commit[];
+}
+
+type ContentText = (ref: string) => Promise<string>;
+
+// Where archives and states are kept: this device's content store, which the workspace's nodes and members copy from.
+export interface SnapshotContent {
+  text: ContentText;
+  store(text: string): Promise<{ hash: string; existed: boolean }>;
+}
+
+const sharedContent = (workspaceId: string): SnapshotContent => ({
+  text: contentText(workspaceId),
+  store: (text) => storeFile(new Blob([text]), { workspaceId }),
+});
+
+// Content by its reference, from this device or, when it isn't here, from the nodes and members that have it.
+const contentText = (workspaceId: string): ContentText => async (ref) => {
+  const hash = refOf(ref);
+  const blob = (await storedBlob(hash)) ?? ((await ensureContent(workspaceId, hash)) ? await storedBlob(hash) : null);
+  if (!blob) throw new Error("A part of the workspace's history archive can't be reached now.");
+  return blob.text();
+};
+
+function refOf(content: string): string {
+  const hash = content.startsWith("mwc:") ? content.slice(4) : "";
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("The history archive reference is invalid.");
+  return hash;
+}
+
+async function checkCommits({ workspaceId, commits }: ArchivePiece): Promise<void> {
+  for (let from = 0; from < commits.length; from += 500) {
+    const verified = await Promise.all(commits.slice(from, from + 500).map(async (raw, i) => {
+      const commit = await verifyCommit(raw);
+      const previous = commits[from + i - 1];
+      return !!commit && commit.hash === raw.hash && (!previous || compareCommits(previous, commit) < 0)
+        && (commit.server || await workspaceIdOf(commit)) === workspaceId;
+    }));
+    if (verified.includes(false)) throw new Error("The history archive has invalid changes.");
   }
-  const commitsByHash = new Map([...previousCommits, ...log].map((commit) => [commit.hash, commit]));
-  const commits = [...commitsByHash.values()].sort(compareCommits);
-  if (commits.length !== state.index || commits.at(-1)?.hash !== anchor.hash)
-    throw new Error("The complete history archive doesn't match the snapshot cutoff.");
-  const archive: WorkspaceArchive = { version: 1, workspaceId: ledger.workspaceId, cutoffHash: anchor.hash, commits };
-  const archived = await storeFile(new Blob([JSON.stringify(archive)]), { workspaceId: ledger.workspaceId });
-  const stored = await storeFile(new Blob([JSON.stringify(state)]), { workspaceId: ledger.workspaceId });
-  const releaseArchive = retainContent(ledger.workspaceId, [archived.hash]);
+}
+
+// The archive's pieces, the newest first, until `enough` says so or it begins.
+async function readPieces(ledger: Ledger, archive: string, text: ContentText, enough: (piece: ArchivePiece) => boolean): Promise<ArchivePiece[]> {
+  const pieces: ArchivePiece[] = [];
+  for (let next: string | null = archive; next; ) {
+    const value: unknown = JSON.parse(await text(next));
+    if (!isArchive(value) || value.workspaceId !== ledger.workspaceId) throw new Error("The history archive doesn't belong to this workspace.");
+    const piece: ArchivePiece = value.version === 1 ? { ...value, version: 2, previous: null, start: null } : value;
+    await checkCommits(piece);
+    pieces.push(piece);
+    next = enough(piece) ? null : piece.previous;
+  }
+  return pieces;
+}
+
+const noArchive = "The previous snapshot has no history archive to preserve.";
+
+// Makes a snapshot that leaves the newest `keep` commits as they are, with the changes that came too late for the last
+// one. Null when there is nothing to compact.
+export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, content = sharedContent(ledger.workspaceId)): Promise<Commit | null> {
+  let from: Pick<ArchivePiece, "previous" | "start"> | null = null;
+  const cut = await ledger.cut(keep, async (first, base): Promise<ArchivedHistory> => {
+    if (!base.archiveContent) throw new Error(noArchive);
+    const pieces = await readPieces(ledger, base.archiveContent, content.text, (piece) => piece.commits.length > 0 && compareCommits(piece.commits[0], first) < 0);
+    const oldest = pieces.at(-1)!;
+    from = oldest;
+    const start: unknown = oldest.start ? JSON.parse(await content.text(oldest.start)) : null;
+    if (oldest.start && !isSnapshotState(start)) throw new Error("The history archive's data can't be read.");
+    const state = start as StoredCheckpoint | null;
+    if (state) registerDeclared(ledger, state);
+    const commits = pieces.reverse().flatMap((piece) => piece.commits);
+    if ((state?.index ?? 0) + commits.length !== base.index) throw new Error("The history archive isn't complete.");
+    return { start: state, commits };
+  });
+  if (!cut) return null;
+  if (cut.base && !cut.base.archiveContent) throw new Error(noArchive);
+  const { previous, start } = from ?? { previous: cut.base?.archiveContent ?? null, start: cut.base?.content ?? null };
+  const { state, order, vector, commits } = cut;
+  const piece: ArchivePiece = { version: 2, workspaceId: ledger.workspaceId, cutoffHash: state.hash, previous, start, commits };
+  const archived = await content.store(JSON.stringify(piece));
+  const stored = await content.store(JSON.stringify(state));
+  const release = retainContent(ledger.workspaceId, [archived.hash, stored.hash]);
   const ref: SnapshotRef = {
-    version: 1, index: state.index, hash: state.hash, genesisHash: state.genesisHash,
-    order: { clock: anchor.clock, author: anchor.author, replica: anchor.replica, seq: anchor.seq },
-    vector: ledger.vector(), content: contentRef(stored.hash), archiveContent: contentRef(archived.hash),
+    version: 1, index: state.index, hash: state.hash, genesisHash: state.genesisHash, order, vector,
+    content: contentRef(stored.hash), archiveContent: contentRef(archived.hash),
   };
-  const snapshotRowId = newRowId();
-  const row = {
-    cutoff_index: ref.index, cutoff_hash: ref.hash, genesis_hash: ref.genesisHash, vector: JSON.stringify(ref.vector),
-    content: ref.content, archive_content: ref.archiveContent ?? null, created_by: ledger.me, created_at: new Date().toISOString(),
-  };
-  let committed = false;
+  const id = newRowId();
   try {
-    ledger.transact("workspace.snapshot", () => {
-      ledger.write({ ext: "members", table: "members_snapshots", kind: "insert", id: snapshotRowId, values: row });
-    }, { ref, state });
-    await ledger.flush();
-    const active = ledger.snapshotForBootstrap();
-    if (!active || active.ref.content !== ref.content) throw new Error("The signed workspace snapshot wasn't saved.");
-    committed = true;
-    setSynced(ledger.workspaceId, { kind: "archive", id: snapshotRowId }, true);
-    await ledger.compactSnapshot();
-    return active.commit;
+    writeSnapshot(ledger, ref, state, id);
   } catch (error) {
-    if (!committed) {
-      if (!stored.existed) await deleteContent(stored.hash);
-      if (!archived.existed) await deleteContent(archived.hash);
-    }
+    if (!stored.existed) await deleteContent(stored.hash);
+    if (!archived.existed) await deleteContent(archived.hash);
     throw error;
   } finally {
-    releaseArchive();
+    release();
   }
+  setSynced(ledger.workspaceId, { kind: "archive", id }, true);
+  await ledger.flush();
+  await ledger.settleSnapshots();
+  const commit = ledger.log().findLast((entry) => entry.commit.snapshot?.content === ref.content)?.commit;
+  if (!commit) throw new Error("The signed workspace snapshot wasn't saved.");
+  return commit;
+}
+
+// Changes a snapshot in the log stands for but this device doesn't have, from that snapshot's archive: two snapshots made
+// apart may each lack what the other has, and only one of them is what the log starts from.
+export async function recoverOmitted(ledger: Ledger, content = sharedContent(ledger.workspaceId)): Promise<void> {
+  for (const { commit: { snapshot } } of ledger.log()) {
+    const vector = ledger.vector();
+    const lacks = (commit: Pick<Commit, "replica" | "seq">) => commit.seq > (vector[commit.replica] ?? -1);
+    if (!snapshot?.archiveContent || !Object.entries(snapshot.vector).some(([replica, seq]) => lacks({ replica, seq }))) continue;
+    const pieces = await readPieces(ledger, snapshot.archiveContent, content.text, () => false);
+    await ledger.accept(pieces.reverse().flatMap((piece) => piece.commits).filter(lacks));
+  }
+}
+
+function writeSnapshot(ledger: Ledger, ref: SnapshotRef, state: StoredCheckpoint, id: number): void {
+  ledger.transact("workspace.snapshot", () => ledger.write({
+    ext: "members", table: "members_snapshots", kind: "insert", id, values: {
+      cutoff_index: ref.index, cutoff_hash: ref.hash, genesis_hash: ref.genesisHash, vector: JSON.stringify(ref.vector),
+      content: ref.content, archive_content: ref.archiveContent ?? null, created_by: ledger.me, created_at: new Date().toISOString(),
+    },
+  }), { ref, state });
 }
 
 export function isSnapshotState(value: unknown): value is StoredCheckpoint {
@@ -94,7 +178,7 @@ export function snapshotLoader(ledger: () => Ledger, text: (hash: string) => Pro
 
 export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cutoffHash: string, cutoffIndex: number): Promise<Commit[]> {
   const value: unknown = JSON.parse(await blob.text());
-  if (!isWorkspaceArchive(value) || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
+  if (!isArchive(value) || value.version !== 1 || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
     || value.commits.length !== cutoffIndex)
     throw new Error("This archive doesn't match the workspace snapshot.");
   const verified = await Promise.all(value.commits.map(verifyCommit));
@@ -116,18 +200,23 @@ export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cuto
   return commits;
 }
 
-function isWorkspaceArchive(value: unknown): value is WorkspaceArchive {
+function isArchive(value: unknown): value is WorkspaceArchive | ArchivePiece {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const archive = value as Partial<WorkspaceArchive>;
-  return archive.version === 1 && typeof archive.workspaceId === "string" && typeof archive.cutoffHash === "string"
+  const archive = value as Partial<Omit<ArchivePiece, "version">> & { version?: number };
+  const ref = (content: unknown) => content === null || typeof content === "string";
+  return (archive.version === 1 || (archive.version === 2 && ref(archive.previous) && ref(archive.start)))
+    && typeof archive.workspaceId === "string" && typeof archive.cutoffHash === "string"
     && Array.isArray(archive.commits) && archive.commits.every((commit) =>
       !!commit && typeof commit === "object" && typeof commit.hash === "string");
 }
 
-export async function exportWorkspaceArchive(content: string): Promise<Blob> {
-  const hash = content.startsWith("mwc:") ? content.slice(4) : "";
-  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("The history archive reference is invalid.");
-  const blob = await storedBlob(hash);
-  if (!blob) throw new Error("This history archive isn't on this device.");
-  return blob;
+// The whole history before the last cutoff as one file.
+export async function exportWorkspaceArchive(ledger: Ledger, text = contentText(ledger.workspaceId)): Promise<Blob> {
+  const base = ledger.snapshotForBootstrap()?.ref;
+  if (!base?.archiveContent) throw new Error("The workspace has no history archive.");
+  const pieces = await readPieces(ledger, base.archiveContent, text, () => false);
+  const archive: WorkspaceArchive = {
+    version: 1, workspaceId: ledger.workspaceId, cutoffHash: base.hash, commits: pieces.reverse().flatMap((piece) => piece.commits),
+  };
+  return new Blob([JSON.stringify(archive)]);
 }

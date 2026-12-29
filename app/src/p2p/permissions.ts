@@ -7,7 +7,7 @@ export const permissionInfo = {
   administrator: { label: "Administrator", description: "Every permission. Roles above theirs still can't be changed." },
   manage_workspace: { label: "Manage workspace", description: "Change workspace settings." },
   manage_invites: { label: "Manage invites", description: "Create, revoke and permanently delete invitations to this workspace." },
-  manage_history: { label: "Manage history", description: "Create snapshots and archive older workspace history." },
+  manage_history: { label: "Manage history", description: "Compact older workspace history, and set how much is kept." },
   manage_plugins: { label: "Manage plugins", description: "Add, update, disable or remove plugins in the workspace." },
   manage_emojis: { label: "Manage emoji", description: "Add and remove the workspace's custom emoji." },
   manage_bots: { label: "Manage bots", description: "Create, configure, run and remove bots in the workspace." },

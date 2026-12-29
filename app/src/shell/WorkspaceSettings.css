@@ -1107,6 +1107,18 @@
   flex-basis: 100%;
 }
 
+.history-keep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  margin-top: calc(var(--mw-margin) / 2);
+}
+
+.history-keep .mw-input {
+  width: 120px;
+}
+
 .history-more {
   margin-top: var(--mw-margin);
 }

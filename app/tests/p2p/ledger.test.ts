@@ -448,7 +448,7 @@ describe("ledger", () => {
     stopB();
   });
 
-  it("rejects a late pre-cutoff commit without invalidating a full-history snapshot", async () => {
+  it("keeps a late pre-cutoff commit waiting without invalidating a full-history snapshot", async () => {
     const { workspaceId, a } = await server();
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "at cutoff" });
     const state = await a.ledger.snapshotState();
@@ -470,7 +470,7 @@ describe("ledger", () => {
 
     const entries = full.ledger.log();
     expect(entries.find(({ commit }) => commit.hash === late.hash)?.rejected)
-      .toBe("This change arrived after the workspace snapshot cutoff.");
+      .toMatch(/The next compaction adds it/);
     expect(entries.find(({ commit }) => commit.hash === snapshot.hash)?.rejected).toBeNull();
     expect(await full.api.plugin("chat").read("chat_messages")).toMatchObject([{ body: "at cutoff" }]);
   });

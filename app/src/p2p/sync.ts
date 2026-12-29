@@ -796,7 +796,7 @@ export class WorkspaceSync {
     if (this.snapshotRetry !== undefined || this.closed) return;
     this.snapshotRetry = setTimeout(async () => {
       this.snapshotRetry = undefined;
-      if (this.closed || this.ledger.snapshotForBootstrap()) return;
+      if (this.closed || !this.ledger.waitingForSnapshot()) return;
       if (await this.ensureContent(hash).catch(() => false)) {
         await this.ledger.retrySnapshots();
         if (!this.ledger.waitingForSnapshot()) return;

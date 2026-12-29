@@ -43,6 +43,10 @@ up to 12 members connect to each other; more than that form a grid of rooms (see
   replayed commits touch are compared for change events. The checkpoint stored for the next start stays at least 256
   commits behind the newest one (a shorter history is stored whole), so the late commits of a catch-up land after it
   (decision 0136).
+- **Compaction** (`core/compaction.ts`, `core/workspaceSnapshots.ts`, decision 0138). Past twice the number of changes a
+  workspace keeps, a member's device signs a snapshot of the tables at an earlier cutoff, and every replay starts there
+  at the earliest (`Base` in `p2p/ledger.ts`). Changes from before the cutoff that the snapshot lacks wait for the next one.
+  The changes before it go to an archive in pieces, and devices delete theirs once a node holds it.
 - **Old history stays on disk.** With a store that keeps its own copies (IndexedDB, a folder, the node's files),
   commits before the newest checkpoint at least 4,096 commits back keep only their order, hash, signature, author
   and action in memory; their ops are dropped once every local commit is stored. A late commit landing there, a
