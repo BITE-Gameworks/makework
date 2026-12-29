@@ -98,7 +98,22 @@ type Message = ({ kind: "hello" } & Hello) | { kind: "commits"; commits: unknown
 // How this device takes part in the member rooms (null: in none).
 type MemberMode = "passive" | "active" | null;
 
+// What this member lacks of what its source has. `first`: it is downloading (nearly) the whole workspace.
+export type SyncProgress =
+  | { kind: "current" }
+  | { kind: "looking"; first: boolean }
+  | { kind: "behind"; missing: number; total: number; first: boolean };
+
+const progressEveryMs = 1_000;
+// Smaller workspaces arrive at once.
+const firstDownloadFrom = 1_000;
+
 export class WorkspaceSync {
+  readonly progress: Accessor<SyncProgress>;
+  private readonly setProgress: (progress: SyncProgress) => void;
+  private readonly startedEmpty: boolean;
+  private firstDownload = false;
+  private reachedSource = false;
   readonly peers: Accessor<number>;
   private readonly setPeers: (count: number) => void;
   // Peers that said they have commits: a joiner with no data waits for one of these.
@@ -215,6 +230,8 @@ export class WorkspaceSync {
   ) {
     this.snapshotRetryMs = options.snapshotRetryMs ?? 5_000;
     [this.peers, this.setPeers] = createSignal(0);
+    [this.progress, this.setProgress] = createSignal<SyncProgress>({ kind: "current" });
+    this.startedEmpty = ledger.owner === null;
     [this.peersWithData, this.setPeersWithData] = createSignal(0);
     this.scheduler = options.scheduler ?? syncScheduler;
     this.stallMs = options.stallMs ?? 10_000;
@@ -353,6 +370,13 @@ export class WorkspaceSync {
         this.stalled.delete(peerId);
         if (peerId === this.source) this.setSource(this.pick());
       });
+      if (this.role === "member") {
+        this.measure();
+        const progressTimer = setInterval(() => {
+          if (this.progress().kind === "behind") this.measure();
+        }, progressEveryMs);
+        this.cleanups.push(() => clearInterval(progressTimer));
+      }
       const stallTimer = setInterval(() => {
         this.checkSource();
         this.refreshPeerAccess();
@@ -614,6 +638,26 @@ export class WorkspaceSync {
     return !theirs || covers(this.ledger.vector(), theirs);
   }
 
+  private measure(): void {
+    if (this.role !== "member" || this.closed) return;
+    const theirs = this.source !== null ? this.vectors.get(this.source) : undefined;
+    if (!theirs || Object.keys(theirs).length === 0) {
+      this.setProgress(this.reachedSource ? { kind: "current" } : { kind: "looking", first: this.firstDownload });
+      return;
+    }
+    const mine = this.ledger.vector();
+    let missing = 0;
+    let total = 0;
+    for (const [replica, seq] of Object.entries(theirs)) {
+      total += seq + 1;
+      missing += Math.max(0, seq - (mine[replica] ?? -1));
+    }
+    if (missing > 0 && !this.reachedSource && total >= firstDownloadFrom && (this.startedEmpty || missing > total / 4)) this.firstDownload = true;
+    this.reachedSource = missing === 0;
+    if (this.reachedSource) this.firstDownload = false;
+    this.setProgress(missing === 0 ? { kind: "current" } : { kind: "behind", missing, total, first: this.firstDownload });
+  }
+
   private onlineSeen(now: number): number {
     const count = (this.mesh?.peers() ?? []).filter((peer) => !this.nodes?.isNode(peer)).length + 1;
     if (count >= this.online.count || now - this.online.at > onlineMemoryMs) this.online = { count, at: now };
@@ -667,6 +711,7 @@ export class WorkspaceSync {
   private setSource(peer: string | null) {
     this.source = peer;
     this.lastProgress = performance.now();
+    this.measure();
     for (const p of this.mesh?.directPeers() ?? []) void this.sendRoom?.(this.helloTo(p, false), p);
   }
 
@@ -728,6 +773,7 @@ export class WorkspaceSync {
         const sourceHas = this.source === null ? undefined : this.vectors.get(this.source);
         if (from !== this.source && sourceHas && covers(vector, sourceHas) && !covers(sourceHas, vector) && !covers(this.ledger.vector(), vector))
           this.setSource(from);
+        if (from === this.source) this.measure();
         if (message.ask !== false) this.catchUp(from, message.since ?? vector, message.fullHistory === true);
         if (message.reply) reply(this.helloTo(from, false));
         // The source's vector is known now: ask the others for what it lacks.

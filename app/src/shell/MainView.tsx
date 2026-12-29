@@ -8,6 +8,8 @@ import { channelTypeOf, findChannel, workspaces, type Channel } from "../core/wo
 import ChannelDetails from "./ChannelDetails";
 import { bootStatus, setSidePanel } from "../core/ui";
 import NewTab from "./NewTab";
+import { SyncCover } from "./SyncStatus";
+import { hidesWorkspace } from "../core/syncStatus";
 import LoadingView, { loadingNote } from "./LoadingView";
 import OverviewView from "../overview/OverviewView";
 import ConsoleView from "./ConsoleView";
@@ -36,6 +38,11 @@ export default function MainView() {
     return bootStatus() ?? (here && workspaces.byId[here.workspaceId]?.status === "loading" ? loadingNote(isServerless(here.workspaceId)) : null);
   };
 
+  const downloading = () => {
+    const id = current()?.workspaceId;
+    return id && status() === null && !showingMessages() && hidesWorkspace(id) ? id : undefined;
+  };
+
   // Every channel type is kept (a type opts out with `keepAlive: false`): its view stays mounted, hidden, while
   // the member is elsewhere, and comes back as it was. Opted-out types render through the in-flow path below.
   const keptHere = () => {
@@ -46,7 +53,7 @@ export default function MainView() {
     const c = channel();
     if (c && workspaces.byId[current()!.workspaceId]?.status !== "loading" && keptHere()) showKept(current()!.workspaceId, c.id, c.type);
   });
-  const shownKey = () => (status() === null && keptHere() ? viewKey(current()!.workspaceId, channel()!.id) : undefined);
+  const shownKey = () => (status() === null && !downloading() && keptHere() ? viewKey(current()!.workspaceId, channel()!.id) : undefined);
 
   // The in-flow layer (messages, the empty state, opted-out channels) transitions with solid-transition-group as
   // before; its arriving view waits, hidden, for a kept view that is still sliding out underneath the kept layer.
@@ -67,6 +74,7 @@ export default function MainView() {
   return (
     <main class="main-view">
       <Show when={status() === null} fallback={<LoadingView status={status()!} kind={loaderFor(openingType())} />}>
+        <Show when={!downloading()} fallback={<SyncCover workspaceId={downloading()!} />}>
         <Transition mode="outin" onEnter={flow.enter} onExit={flow.exit}>
           <Show when={!showingMessages()} fallback={<MessagesView />}>
           <Show when={channel()} fallback={<NoChannel />} keyed>
@@ -79,6 +87,7 @@ export default function MainView() {
           </Show>
           </Show>
         </Transition>
+        </Show>
       </Show>
       <For each={keptInPlace()}>
         {(view) => {

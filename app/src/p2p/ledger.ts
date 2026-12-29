@@ -415,6 +415,11 @@ export class Ledger {
   }
 
   // Changes whenever a commit comes in: lets derived data (members' keys) be kept until then.
+  // Whether this device made the commit, rather than another of the member's.
+  madeHere(commit: Commit): boolean {
+    return commit.replica === this.signer.replica;
+  }
+
   get commitCount(): number {
     return this.commits.length;
   }

@@ -23,6 +23,7 @@ import {
 import OverlayButton from "../ui/OverlayButton";
 import { animateLayoutJumps } from "../ui/layoutJumps";
 import { newConsole } from "./consoles";
+import { SyncLine } from "./SyncStatus";
 import { loadingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
@@ -163,6 +164,7 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
           </Show>
         </div>
       </header>
+      <SyncLine workspaceId={props.workspace.id} />
       <div class="channel-tools">
         <SearchBox class="channel-search" icon="filter" workspaceId={props.workspace.id} value={query()} onInput={setQuery}
           operators={[]} placeholder="Filter channels..." label="Filter channels">

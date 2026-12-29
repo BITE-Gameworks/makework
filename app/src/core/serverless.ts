@@ -4,6 +4,7 @@
 import { countMessagesSince, watchMessages } from "../plugins/builtin/chat/mentions";
 import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import type { HistoryNotice, Ledger } from "../p2p/ledger";
+import type { SyncProgress } from "../p2p/sync";
 import { userNumberOf } from "../p2p/log";
 import {
   adoptNewerSecret, createWorkspace, importWorkspace, joinWorkspace, joinWorkspaceEntry, joinedWorkspaces, leaveWorkspace, moveWorkspace, openWorkspace, postMemberNote, type ExistingFolder,
@@ -51,7 +52,15 @@ function me() {
 export function attach(server: OpenWorkspace) {
   const id = server.entry.id;
   historyNoticeStops.get(id)?.();
-  historyNoticeStops.set(id, server.ledger.subscribeNotices((notices) => showHistoryNotices(id, notices)));
+  historyNoticeStops.set(id, server.ledger.subscribeNotices((notices) => {
+    if (server.sync.progress().kind === "current") return showHistoryNotices(id, notices);
+    // Changes refused long ago come by again while catching up; the device that made them was told then.
+    const here = notices.filter((notice) => server.ledger.madeHere(notice.commit));
+    if (here.length) void afterCatchUp(server.sync).then(() => {
+      const still = here.filter((notice) => notice.kind !== "rejected" || server.ledger.refusal(notice.commit) !== null);
+      if (open.get(id) === server && still.length) showHistoryNotices(id, still);
+    });
+  }));
   open.set(id, server);
   awakeUntil.set(id, Date.now() + catchUpMs);
   noteSeen(id);
@@ -65,7 +74,19 @@ export function attach(server: OpenWorkspace) {
   // Calls and mention pings belong to the main window; a view window only needs the data it shows.
   if (!isPopout()) {
     void watchVoice(id, server.api);
-    watchMessages(id, server.api);
+    watchMessages(id, server.api, () => afterCatchUp(server.sync));
+  }
+}
+
+// Resolves once the workspace isn't catching up, or its catch-up got stuck.
+const stuckMs = 30_000;
+export async function afterCatchUp(sync: Pick<OpenWorkspace["sync"], "progress">): Promise<void> {
+  let least = Infinity;
+  let since = Date.now();
+  for (let now = sync.progress(); now.kind === "behind"; now = sync.progress()) {
+    if (now.missing < least) [least, since] = [now.missing, Date.now()];
+    else if (Date.now() - since > stuckMs) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
@@ -722,6 +743,18 @@ export async function postKickNote(id: string, userId: number, name: string, ban
 export function onlinePeers(id: string): number {
   version();
   return open.get(id)?.sync.peers() ?? 0;
+}
+
+export function syncProgress(id: string): SyncProgress | undefined {
+  version();
+  return open.get(id)?.sync.progress();
+}
+
+// Whether there is anyone else to sync with: another member, or a node.
+export function peopleElsewhere(id: string): boolean {
+  version();
+  const ledger = open.get(id)?.ledger;
+  return !!ledger && ledger.select("members", "members_profiles", {}).some((row) => row.user_id !== ledger.me);
 }
 
 // Connected members that have this workspace's data to give.

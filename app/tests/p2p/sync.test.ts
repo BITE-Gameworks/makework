@@ -7,7 +7,7 @@ import { members } from "../../src/system/members";
 import { MockTransport } from "../../src/mock/transport";
 import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, type Signer, type SnapshotLoader, type StoredCheckpoint } from "../../src/p2p/ledger";
-import { WorkspaceSync, gridCell } from "../../src/p2p/sync";
+import { WorkspaceSync, gridCell, type SyncProgress } from "../../src/p2p/sync";
 import { logVersion, userNumberOf, wire } from "../../src/p2p/log";
 import { workspacePolicy } from "../../src/p2p/policy";
 import { Network } from "./fakeNetwork";
@@ -90,6 +90,30 @@ describe("ledger sync between members", () => {
     await a.ledger.adopt(genesis);
     return { workspaceId, a };
   }
+
+  it("says it is looking for others, then how much of a first download is missing, then nothing", async () => {
+    const network = new Network();
+    const owner = await signer();
+    const { workspaceId, genesis } = await Ledger.createGenesis(owner);
+    const a = await member(network, "a", workspaceId, owner);
+    await a.ledger.adopt(genesis);
+    expect(syncs[0].progress()).toEqual({ kind: "looking", first: false });
+    for (let i = 0; i < 1_200; i++) await a.chat.call("post-message", { channel_id: 1, body: `m${i}` });
+    await a.ledger.flush();
+
+    const seen: SyncProgress[] = [];
+    const joiner = await member(network, "b", workspaceId, await signer());
+    const sync = syncs[1];
+    joiner.ledger.subscribe(() => seen.push(sync.progress()));
+    network.link("a", "b");
+    await vi.waitFor(() => expect(joiner.ledger.commitCount).toBe(1_201), { timeout: 20_000 });
+    await vi.waitFor(() => expect(sync.progress()).toEqual({ kind: "current" }), { timeout: 5_000 });
+    expect(seen[0]).toEqual({ kind: "behind", missing: 1_201, total: 1_201, first: true });
+    // Losing the others once it has everything is nothing to tell.
+    network.unlink("a", "b");
+    await settle();
+    expect(sync.progress()).toEqual({ kind: "current" });
+  }, 30_000);
 
   it("refuses history sync with a peer on the old log protocol", async () => {
     const network = new Network();

@@ -1,0 +1,12 @@
+.sync-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 8px;
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+}
+
+.sync-cover .mw-progress {
+  width: min(320px, 100%);
+}
