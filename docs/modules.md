@@ -63,7 +63,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `dm/` private messages and friends. `voice/` calls, the mic chain, screen sharing and its quality. `watch/` watch
   parties (decision 0024).
 - `editor/` `RichEditor`. `markdown/` rendering and emoji. `viewers/` file viewers.
-- `theme/` themes, icons and icon packs, sounds. `ui/` shared components (see "Consistency" in `AGENTS.md`).
+- `theme/` themes, icons and icon packs, sounds. `ui/` shared components (see [ui.md](ui.md)).
 - `presets/` workspace presets ("Explore MakeWork"). `dev/` the dev meter.
 
 ## Other folders

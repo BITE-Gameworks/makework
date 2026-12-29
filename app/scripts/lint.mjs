@@ -1,7 +1,8 @@
-// The repo's rules that a pattern can check (AGENTS.md "Consistency" and "Conventions"), so they hold without anyone
+// The repo's rules that a pattern can check (AGENTS.md, docs/ui.md), so they hold without anyone
 // remembering them: `npm run lint`, run in CI next to the typecheck and the tests. Each problem says what to use.
-// A line can opt out with a `lint-allow: <why>` comment.
-import { readdirSync, readFileSync } from "node:fs";
+// A line can opt out with a `lint-allow: <why>` comment. lint-known.json counts the older problems of rules that came
+// later, by rule and file: more than that fails, and `npm run lint -- --known` lowers the counts once some are gone.
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "./isMain.mjs";
@@ -83,7 +84,78 @@ const rules = [
     skip: /(^|\/)electron\/installed\.js$/,
     message: "Electron counts the dev runs' renamed MakeWork-dev.exe as packaged: use `installed` (electron/installed.js).",
   },
+  {
+    rule: "endless-animation", files: /\.css$/, pattern: /animation:[^;]*\binfinite\b/, unless: /\bsteps\(/,
+    message: "An endless animation draws every frame while it shows: play it a few times, then in steps() (voice.css has examples), " +
+      "or use .mw-spinner.",
+  },
+  {
+    rule: "trim-pattern", files: code, pattern: /\.replace\(\/(\[[^\]]*\]|\\?.)[+*]\$\//,
+    message: "A pattern like /x+$/ is slow on long text: use trimEnd, trimStart or trimChars (core/text.ts).",
+  },
+  {
+    rule: "shortcut-key", files: /(^|\/)src\/plugins\/builtin\/.*\.tsx?$/, pattern: /\.key(\.toLowerCase\(\))?\s*===?\s*"[a-zA-Z]"/,
+    message: "People can't rebind a key compared by hand: use a keymap (createKeymap in core/keymap.ts, keymap.find).",
+  },
+  {
+    rule: "download-link", files: code, pattern: /\.download\s*=[^=]|<a\s[^>]*\sdownload\b/, skip: /(^|\/)src\/ui\/saveBlob\.ts$/,
+    message: "On desktop content is another origin, so a download link navigates the page and leaves calls: use saveContent or saveBlob (ui/download.ts).",
+  },
+  {
+    rule: "web-frame", files: /\.tsx$/, pattern: /<(webview|iframe)[\s>]/,
+    skip: /(^|\/)src\/(messaging\/VideoEmbedView|plugins\/SandboxFrame|plugins\/builtin\/bookmarks\/Reader)\.tsx$/,
+    message: "A web page inside a view goes through ChannelContext.showPage (plugins/livePages.ts), never a frame of its own.",
+  },
+  {
+    rule: "policy-clock", files: /(^|\/)src\/p2p\/policy\.ts$/, pattern: /\bDate\.now\(|\bnew Date\(\)/,
+    message: "Every member must judge a commit alike: read the commit's time, never the clock (decision 0008).",
+  },
 ];
+
+const dashOrEmoji = /[\u2013\u2014\u{1F300}-\u{1FAFF}]/u;
+const hoverMessage = "Touch screens keep :hover on whatever a finger touched last: put it inside @media (hover: hover).";
+const pluginMessage = "A plugin never imports another one's code: meet through a contract any plugin can use (ShareTarget, LinkProvider, " +
+  "ExportProvider, FileSource), or move the shared part to ui/, canvas/ or builtin/media/. If neither fits, propose a contract first.";
+
+// Folders in plugins/builtin/ whose code is shared by the plugins, and the pieces of plugins every view may use.
+const sharedFolders = new Set(["canvas", "generate", "media"]);
+const sharedPieces = /^(design\/fields|design\/design\.css|code\/code\.css|code\/TabClose)$/;
+
+function pluginImports(name, text) {
+  const own = /(?:^|\/)src\/plugins\/builtin\/([^/]+)\/(.+)$/.exec(name);
+  if (!own) return [];
+  const found = [];
+  text.split("\n").forEach((line, index) => {
+    if (comment.test(line) || line.includes("lint-allow")) return;
+    for (const [, from] of line.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"(\.[^"?]+)/g)) {
+      const target = path.posix.join(own[1], path.posix.dirname(own[2]), from);
+      const folder = target.split("/")[0];
+      if (target.startsWith("..") || !target.includes("/") || folder === own[1] || sharedFolders.has(folder) || sharedPieces.test(target)) continue;
+      found.push(index + 1);
+    }
+  });
+  return found;
+}
+
+// The lines whose :hover selector stands outside @media (hover: hover).
+function looseHovers(text) {
+  const found = [];
+  const open = [];
+  let selector = "";
+  let line = 1;
+  const lines = text.split("\n");
+  for (const char of text.replace(/\/\*[\s\S]*?\*\//g, (gone) => gone.replace(/[^\n]/g, " "))) {
+    if (char === "\n") line++;
+    if (char === "{") {
+      const hovers = /:hover\b/.test(selector) && !selector.trim().startsWith("@");
+      if (hovers && !open.some((s) => /hover:\s*hover/.test(s)) && !lines[line - 1].includes("lint-allow")) found.push(line);
+      open.push(selector);
+    }
+    if (char === "}") open.pop();
+    selector = char === "{" || char === "}" || char === ";" ? "" : selector + char;
+  }
+  return found;
+}
 
 const comment = /^\s*(\/\/|\/?\*)/;
 
@@ -91,14 +163,40 @@ const comment = /^\s*(\/\/|\/?\*)/;
 export function lintText(file, text) {
   const problems = [];
   const name = file.replaceAll("\\", "/");
+  const add = (line, rule, message) => problems.push({ file: name, line, rule, message });
+  if (/(^|\/)src\/.*\.test\.tsx?$/.test(name)) add(1, "test-place", "Tests live in app/tests/, mirroring src/, never next to the code.");
+  if (name.endsWith(".css")) for (const line of looseHovers(text)) add(line, "hover", hoverMessage);
+  for (const line of pluginImports(name, text)) add(line, "plugin-import", pluginMessage);
   text.split("\n").forEach((line, index) => {
+    if (comment.test(line) && dashOrEmoji.test(line) && !line.includes("lint-allow"))
+      add(index + 1, "comment-style", "No dashes or emojis in comments: use a comma, a colon, parentheses or a new sentence.");
     if (comment.test(line) || line.includes("lint-allow")) return;
     for (const r of rules) {
       if (!r.files.test(name) || r.skip?.test(name) || r.unless?.test(line) || !r.pattern.test(line)) continue;
-      problems.push({ file: name, line: index + 1, rule: r.rule, message: r.message });
+      add(index + 1, r.rule, r.message);
     }
   });
   return problems;
+}
+
+const countOf = (problems) => {
+  const counts = {};
+  for (const { rule, file } of problems) (counts[rule] ??= {})[file] = (counts[rule][file] ?? 0) + 1;
+  return counts;
+};
+
+// The problems of each rule and file that has more of them than `known` counts.
+export function newProblems(problems, known) {
+  const counts = countOf(problems);
+  return problems.filter(({ rule, file }) => counts[rule][file] > (known[rule]?.[file] ?? 0));
+}
+
+// `known` with every count lowered to what is left. It never goes up.
+export function lowered(problems, known) {
+  const counts = countOf(problems);
+  return Object.fromEntries(Object.entries(known).map(([rule, files]) => [rule, Object.fromEntries(Object.entries(files)
+    .map(([file, count]) => [file, Math.min(count, counts[rule]?.[file] ?? 0)]).filter(([, count]) => count > 0))])
+    .filter(([, files]) => Object.keys(files).length));
 }
 
 function* walk(dir, files) {
@@ -111,11 +209,17 @@ function* walk(dir, files) {
 
 if (isMain(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const problems = [...walk(path.join(root, "src"), /\.(ts|tsx|css)$/), ...walk(path.join(root, "electron"), /\.(js|cjs)$/)]
+  const knownFile = path.join(root, "scripts", "lint-known.json");
+  const known = JSON.parse(readFileSync(knownFile, "utf8"));
+  const all = [...walk(path.join(root, "src"), /\.(ts|tsx|css)$/), ...walk(path.join(root, "electron"), /\.(js|cjs)$/)]
     .flatMap((file) => lintText(path.relative(root, file), readFileSync(file, "utf8")));
+  if (process.argv.includes("--known")) writeFileSync(knownFile, `${JSON.stringify(lowered(all, known), null, 2)}\n`);
+  const problems = newProblems(all, known);
   for (const p of problems) console.log(`${p.file}:${p.line} ${p.rule}: ${p.message}`);
   if (problems.length) {
     console.log(`\n${problems.length} problem${problems.length === 1 ? "" : "s"}.`);
+    if (problems.some(({ rule, file }) => known[rule]?.[file]))
+      console.log("Some of these files had older problems of the same rule (lint-known.json), listed too: fix the one you added.");
     process.exit(1);
   }
 }

@@ -2,6 +2,7 @@
 // against the plugin that backs its channel, the same column and value rules applied on import
 // (core/channelArchive.ts writes through p2p/ledger.ts, which converts each value the way system/data.ts does),
 // so a wrong column name or value type would otherwise only show up when a user creates the preset.
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
@@ -96,6 +97,15 @@ describe("Explore MakeWork preset", () => {
 
   it("has a channel for every built-in plugin", () => {
     expect(new Set(channels.map((c) => c.type))).toEqual(new Set(Object.keys(manifests)));
+  });
+
+  it("shows every kind of channel, or says here why it can't", async () => {
+    // Agents, bots and search aren't channels, and code needs the desktop app and a folder.
+    const without = new Set(["agents", "bots", "sear", "code"]);
+    const builtin = new URL("../../src/plugins/builtin/", import.meta.url);
+    const plugins = (await readdir(builtin, { withFileTypes: true })).filter((e) => e.isDirectory() && existsSync(new URL(`${e.name}/index.ts`, builtin)));
+    const missing = plugins.map((e) => e.name).filter((name) => !without.has(name) && !channels.some((c) => c.type === name));
+    expect(missing, "add an example channel (scripts/make-explore-preset.mjs, presets/explore/preset.json)").toEqual([]);
   });
 
   it.each(channels)("$name has unique row ids, references inside it and the content it points at", async (channel) => {

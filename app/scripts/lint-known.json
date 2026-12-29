@@ -1,0 +1,79 @@
+{
+  "comment-style": {
+    "src/p2p/sync.ts": 1
+  },
+  "endless-animation": {
+    "src/plugins/builtin/bookmarks/bookmarks.css": 1,
+    "src/plugins/builtin/chat/chat.css": 1,
+    "src/plugins/builtin/git/git.css": 1,
+    "src/plugins/builtin/paint/paint.css": 1,
+    "src/plugins/builtin/sound/sound.css": 1,
+    "src/theme/base.css": 1,
+    "src/ui/Skeleton.css": 1
+  },
+  "hover": {
+    "src/editor/editor.css": 1,
+    "src/markdown/markdown.css": 1,
+    "src/plugins/GenericView.css": 1,
+    "src/plugins/builtin/bookmarks/bookmarks.css": 3,
+    "src/plugins/builtin/browser/browser.css": 2,
+    "src/plugins/builtin/canvas/canvas.css": 1,
+    "src/plugins/builtin/chat/chat.css": 8,
+    "src/plugins/builtin/code/code.css": 5,
+    "src/plugins/builtin/design/design.css": 3,
+    "src/plugins/builtin/design/fields.css": 1,
+    "src/plugins/builtin/diagram/diagram.css": 2,
+    "src/plugins/builtin/docs/docs.css": 3,
+    "src/plugins/builtin/files/files.css": 3,
+    "src/plugins/builtin/generate/generate.css": 1,
+    "src/plugins/builtin/git/git.css": 5,
+    "src/plugins/builtin/media/media.css": 2,
+    "src/plugins/builtin/paint/paint.css": 3,
+    "src/plugins/builtin/sheets/sheets.css": 1,
+    "src/plugins/builtin/tasks/tasks.css": 8,
+    "src/shell/WorkspaceSettings.css": 2,
+    "src/shell/auth.css": 2,
+    "src/shell/shell.css": 14,
+    "src/theme/base.css": 17,
+    "src/ui/Avatar.css": 1,
+    "src/ui/ColorSwatches.css": 1,
+    "src/ui/Disclosure.css": 1,
+    "src/ui/HistoryControls.css": 1,
+    "src/ui/IconSearch.css": 1,
+    "src/ui/KeymapPanel.css": 1,
+    "src/ui/LinkChip.css": 1,
+    "src/ui/Popover.css": 1,
+    "src/ui/Reactions.css": 5,
+    "src/ui/ResizeHandle.css": 1,
+    "src/ui/Select.css": 1,
+    "src/ui/TagChip.css": 2,
+    "src/viewers/viewers.css": 1,
+    "src/voice/voice.css": 10
+  },
+  "plugin-import": {
+    "src/plugins/builtin/agents/agent.ts": 2,
+    "src/plugins/builtin/agents/coder.ts": 1,
+    "src/plugins/builtin/agents/leader.ts": 1,
+    "src/plugins/builtin/bots/imagebot.ts": 1,
+    "src/plugins/builtin/code/CodeView.tsx": 2,
+    "src/plugins/builtin/code/project.ts": 1,
+    "src/plugins/builtin/code/transfer.ts": 1,
+    "src/plugins/builtin/design/agentSkills.ts": 2,
+    "src/plugins/builtin/docs/DocsView.tsx": 1,
+    "src/plugins/builtin/docs/transfer.ts": 1,
+    "src/plugins/builtin/files/OpenInSheets.tsx": 1,
+    "src/plugins/builtin/files/TextEditPanel.tsx": 1
+  },
+  "shortcut-key": {
+    "src/plugins/builtin/design/Player.tsx": 1
+  },
+  "trim-pattern": {
+    "src/core/ai/aiNode.ts": 2,
+    "src/core/ai/segment.ts": 1,
+    "src/core/videoPrompts.ts": 1,
+    "src/plugins/builtin/code/stubs/cppTypes.ts": 1,
+    "src/plugins/builtin/paint/brushFiles.ts": 1,
+    "src/plugins/builtin/paint/transparent.ts": 1,
+    "src/plugins/builtin/tasks/Connection.tsx": 1
+  }
+}

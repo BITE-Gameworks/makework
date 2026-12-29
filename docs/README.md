@@ -9,6 +9,7 @@ peer to peer. Optional **nodes** (always-on headless members) keep files and ser
 | Document | What it covers |
 |---|---|
 | [development.md](development.md) | Setting up, running, building packages, versions and releases |
+| [ui.md](ui.md) | Building views: the shared pieces to use and how views look, move and lay out |
 | [modules.md](modules.md) | Where the code is and how the parts fit |
 | [architecture.md](architecture.md) | Workspaces without a server: the signed log, sync, who connects to whom, nodes, files |
 | [accounts.md](accounts.md) | Accounts, sign-in and two-step sign-in, recovery, the user server and the TURN worker |

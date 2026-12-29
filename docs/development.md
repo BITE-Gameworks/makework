@@ -130,6 +130,7 @@ To release, push a tag with the current version (`git tag v1.2.7 && git push ori
 `.github/workflows/release.yml` builds every package on GitHub's Linux and Windows runners and the APK, and puts them in a draft release with `latest.json`.
 
 The node, the AI Node and the servers are released on their own, only when they changed (decision 0088).
+`npm run release_check -- <version>` in `app/` says what the version still lacks (changelog, docs pages, performance report).
 `npm run release_parts` in `app/` lists which changed since their last release: the node and AI Node by
 comparing their builds then and now (with the version left out), so changes to types, comments or code they don't
 include don't count, and the packages the node installs beside its build (mediasoup, maxmind and what they need) by their lock
