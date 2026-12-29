@@ -1612,9 +1612,15 @@ Rejected: writing the channel's files back to the project they were imported fro
 member's repository, and two sources of truth need merging), saving while typing, and uploading an opened folder.
 
 ## 0135 The code view's keys are VS Code's, except where the app has the key
+## 0135 A node's status is written when it changes
 
 The explorer took F2, the arrows and Enter, but Delete did nothing, and most of what an editor's file list does was only in
 the right-click menu. The keys are now VS Code's defaults (`code/keys.ts`, rebound from the Shortcuts panel like any other).
+A node wrote `status.json` every 10 s, which kept a hard drive with its data busy and audible all day. Now it is written
+when something in it changed other than the transfers going on, or once an hour, and deleted when the node stops. Its
+age no longer says whether the node runs, so `list`, the desktop app and the installer check that its process is there
+and that the report is from after the computer started (`electron/nodeStatus.js`). The hourly report limits how long
+another program that got the pid of a crashed node can pass for it.
 
 - Keys that change files act on the row that has the keyboard, so the same key keeps its meaning in the text, a name field
   and the terminal. A clicked row has the keyboard and shows it.
@@ -1625,6 +1631,74 @@ the right-click menu. The keys are now VS Code's defaults (`code/keys.ts`, rebou
   it is on disk, since a copy must not save someone's edits for them, and the view says when that leaves edits out.
 - A copied path is the full one for a file of this computer, and the path inside the channel for a shared file, whose place
   on disk differs per member.
+Rejected: keeping the file in the system's temporary folder, which a service or container can have to itself, so
+`list` would not find it.
 
 Left for later: selecting several rows, since the menu, dragging and every action would have to work on many files at once.
 Rejected: using the system's clipboard for files. It would paste into other programs, but shared files have no path there.
+## 0136 The stored checkpoint stays behind the newest commits
+
+A workspace opens from its stored checkpoint, made at the newest commit when it closed. Members write at the same time,
+so about 3% of commits sort before some that were already there (1,090 of 34,883 in a real workspace), and the first of
+them after a start came before the only checkpoint. The whole history was replayed in one go, and the checkpoint was
+deleted, so the next start replayed it again. In that workspace on a desktop this took 3.1 s and 8.3 s, on a phone
+several times as long: chats were slow to open and slower to catch up.
+
+- The stored checkpoint is the newest one at least 256 commits back. The start replays up to 511 commits more, which takes well
+  under 0.1 s on a desktop. The same late commit now takes 0.1 s, and only 0.4% of commits land further back.
+- After a replay that dropped it, a new one is stored soon, not only when the workspace closes.
+- TURN credentials are kept on the device until they run out, asked for while the history loads, and waited for 1.2 s at most
+  (it was up to 5 s after loading).
+
+Rejected: storing several checkpoints, each a full copy of the tables.
+
+## 0137 Lightweight mode loads only chat, voice and tasks
+
+Phones read the code of every channel type at start and kept it in memory, though they are mostly used to talk. In
+lightweight mode (`core/lightMode.ts`, on by default on phones) the app registers only chat, voice, tasks, the file viewers and
+bots, whose looks and commands chat shows. The full list is a chunk of its own (`plugins/builtin/all.ts`), a third of the code
+read at start.
+
+- Channels of other types are left out of the channel list and search. A link to one says why it isn't shown and can turn the
+  mode off.
+- Their data syncs as before: tables belong to the workspace's data side (`p2p/plugins.ts`, declared plugins), not to
+  the views, so every device still checks every change the same way.
+- Making a workspace or importing a channel that needs the other plugins registers them for that run.
+- Installed plugins with a channel type of their own aren't loaded either; themes and other plugins are.
+
+Rejected: not syncing the other channels' data, since all of a workspace's changes are one signed history.
+
+## 0138 Old history is compacted by itself
+
+A full replay (an update that changes the tables, a lost checkpoint, a new member) takes as long as the workspace is old, and
+only grows. Snapshots could be made by hand, but nobody did, and a change that arrived after one from before its cutoff was
+refused for good.
+
+- **How much is kept** is a workspace setting (`history.keep`), 10,000 changes by default and at least. Busy workspaces set
+  more. Once there are twice as many since the last snapshot, a new one leaves the newest that many as they are, so a replay
+  covers about 20,000 changes at most by default.
+- **The snapshot is the log's base.** It holds the tables at its cutoff. A device that has the history before the cutoff
+  checks the state against it. One that doesn't trusts the signer's permission, by its own tables if it has any. The
+  snapshot with the latest cutoff wins, the same one on every device.
+- **Late changes wait.** One from before the cutoff that the snapshot doesn't have is kept and listed in the history, but not
+  applied, on every device. The next compaction, soon after, reads the archive back to before it, applies it in its place and
+  replays from there. This is slow, but only happens when someone was offline across a compaction.
+- **The archive is a chain of pieces**, one per snapshot, each with the state it starts from, so a compaction stores only
+  what is new. A late change replaces the pieces from its place on.
+- **Two snapshots made apart** may each lack something of the other. A device that starts from one gets what it lacks from
+  the other's archive, as late changes.
+- **Nothing is deleted without a copy.** A device deletes its old changes when the snapshot is a day old and a node holds
+  every piece and state. Workspaces without a node keep everything on their members' devices, but still start faster. Nodes
+  keep the whole history.
+- **A member's device makes the snapshot**, one with "Manage history" that is caught up, connected to others and not in
+  lightweight mode. Devices wait a random time first, so usually only one does.
+- Older apps would refuse the setting and end with other tables, so the log version is 15: they don't sync with newer ones
+  until they update.
+
+In a workspace of 34,916 changes on a desktop, applying them all took 8.8 s. Reading the state and applying the newest 10,000
+takes 1.5 s, with the same result. Making the snapshot takes 1.6 s, plus storing it.
+
+A table or column that is renamed later has to be renamed in snapshot states too, not only in old commits (`replayCommit`).
+
+Rejected: having nodes make the snapshots, since every member checks that its signer may. Keeping fewer than 10,000, since
+changes a few hours late would often need the archive. One archive rewritten whole each time, since it only grows.

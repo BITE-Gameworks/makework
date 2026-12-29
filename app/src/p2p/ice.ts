@@ -4,7 +4,8 @@
 // Short-lived Cloudflare credentials come from our worker (`turn-worker/`), which stops handing them out at a monthly
 // cap and gives them only to signed requests of user server accounts, a few per account and address an hour. So they
 // are fetched when a workspace opens without fresh ones, and renewed only when a connection is made after they got old,
-// never in the background: an app left running doesn't use up the account's grants.
+// never in the background: an app left running doesn't use up the account's grants. They are kept on the device until
+// they run out, so an app started again has them at once.
 import { createSignal } from "solid-js";
 import { account, accountKey } from "../core/account";
 import { readJson, writeJson } from "../core/storage";
@@ -15,10 +16,14 @@ export const defaultTurnServer = normalizeUrl(import.meta.env.VITE_TURN_URL || "
 const storageKey = "mw.turnServer";
 const [turnServer, setTurnServerUrl] = createSignal(readJson(storageKey, defaultTurnServer));
 export { turnServer };
-const timeoutMs = 5000;
+// A workspace shows only once this wait is over, and connections made later get credentials that come after it.
+const timeoutMs = 1200;
 const retryMs = 60_000;
 // Renewed when a connection is made this long before the credentials run out.
 const marginMs = 600_000;
+
+const keptKey = "mw.turnCredentials";
+interface KeptCredentials { account: string; server: string; iceServers: RTCIceServer[]; expiresAt: number }
 
 let turnServers: RTCIceServer[] = [];
 let fetching: Promise<void> | null = null;
@@ -39,11 +44,21 @@ export function currentTurn(): RTCIceServer[] {
 
 // Fetches credentials unless fresh ones are here; resolves once they are in or after a few seconds.
 export function loadTurn(): Promise<void> {
+  if (expiresAt === 0) useKept();
   if (Date.now() < renewAt) return Promise.resolve();
   const fetched = startRefresh();
   // Counted from the request, so workspaces opening one after another don't each wait the whole time.
   const left = Math.max(0, fetchingSince + timeoutMs - Date.now());
   return Promise.race([fetched, new Promise<void>((resolve) => setTimeout(resolve, left))]);
+}
+
+function useKept(): void {
+  const kept = readJson<KeptCredentials | null>(keptKey, null);
+  if (!kept || kept.account !== account()?.id || kept.server !== turnServer() || !Array.isArray(kept.iceServers)) return;
+  if (!Number.isFinite(kept.expiresAt) || Date.now() >= kept.expiresAt) return;
+  turnServers = kept.iceServers;
+  expiresAt = kept.expiresAt;
+  renewAt = expiresAt - marginMs;
 }
 
 function startRefresh(): Promise<void> {
@@ -72,6 +87,7 @@ async function refresh(): Promise<void> {
       expiresAt = Date.now() + ttl * 1000;
       renewAt = expiresAt - marginMs;
       refusal = null;
+      writeJson(keptKey, { account: me.id, server: url, iceServers: servers, expiresAt } satisfies KeptCredentials);
     } else {
       console.warn("TURN credentials not given:", body.reason ?? response.status);
       refusal = String(body.reason ?? (servers.length ? "no lifetime given" : response.status));

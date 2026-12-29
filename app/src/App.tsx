@@ -19,7 +19,7 @@ import { linksReady } from "./core/openLinks";
 import PopoutShell from "./shell/PopoutShell";
 import Shell from "./shell/Shell";
 
-registerBuiltInPlugins();
+void registerBuiltInPlugins();
 
 let networkModeChanges = 0;
 
@@ -72,6 +72,7 @@ async function start() {
   void navigator.storage?.persist?.().catch(() => {});
   try {
     setBootStatus("Loading plugins...");
+    await registerBuiltInPlugins();
     await loadInstalledPlugins();
     if (!isPopout()) startUpdateChecks();
     if (isPopout()) {

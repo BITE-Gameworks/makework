@@ -84,10 +84,10 @@ export interface DesktopBridge {
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
   onUpdateProgress?(handler: (progress: UpdateProgress) => void): () => void;
-  // The tray's view of the call and uploads, and its menu's call actions (core/trayStatus.ts).
+  // The tray's view of the call and uploads, and its menu's actions (core/trayStatus.ts).
   tray?: {
     setStatus(status: TrayStatus): void;
-    onAction(handler: (action: "mute" | "leave") => void): () => void;
+    onAction(handler: (action: "mute" | "leave" | "update") => void): () => void;
   };
   // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
   restart?(): Promise<void>;
@@ -945,4 +945,7 @@ export interface TrayStatus {
   sharing: boolean;
   uploads: number;
   uploadProgress: number;
+  // The version this copy can update itself to, and how far that is (0 to 1) while it runs.
+  update: string | null;
+  updateProgress: number | null;
 }

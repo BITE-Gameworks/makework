@@ -11,6 +11,7 @@ import { desktop } from "../core/desktop";
 import { quickSwitcherOpen, setQuickSwitcherOpen } from "../core/quickSwitcher";
 import { relativeTime } from "../core/time";
 import { appSettings, closeOverlays, narrow, showOverlay, workspacePage, type Overlay } from "../core/ui";
+import { typeLoads } from "../core/lightMode";
 import { channelLabel, findChannel, workspaceApi, workspaces, type Channel } from "../core/workspaces";
 import { decodeEmoji } from "../markdown/emoji";
 import { listMessages, snippet, type ChatMessage } from "../plugins/builtin/chat/data";
@@ -93,7 +94,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
   const channelRows = (): Row[] => {
     const q = parsed();
     if (narrowed()) return [];
-    const all = workspaces.order.flatMap((id) => (workspaces.byId[id]?.channels ?? []).map((c) => ({ id, c })));
+    const all = workspaces.order.flatMap((id) => (workspaces.byId[id]?.channels ?? []).filter((c) => typeLoads(c.type)).map((c) => ({ id, c })));
     // The current workspace's come first.
     const ordered = [...all.filter((x) => x.id === workspaceId()), ...all.filter((x) => x.id !== workspaceId())];
     return ordered.filter(({ c }) => holdsWords(c.name, q.words)).slice(0, channelLimit).map(({ id, c }) => channelRow(id, c, "Channels"));

@@ -24,18 +24,20 @@ export function countMessagesSince(workspaceId: string, time: number): void {
   asleepSince.set(workspaceId, time);
 }
 
-export function watchMessages(workspaceId: string, api: ApiClient): void {
+// `ready`: resolves when the workspace isn't catching up, which pings wait for.
+export function watchMessages(workspaceId: string, api: ApiClient, ready: () => Promise<void> = () => Promise.resolve()): void {
   const chat = api.plugin("chat");
   chat.onEvent(async (event) => {
     if (event.table !== "chat_messages" || event.change !== "insert") return;
     const me = myId(workspaceId);
     if (me === null) return;
+    const from = Math.min(Date.now() - recentMs, asleepSince.get(workspaceId) ?? Infinity);
+    await ready();
     const mine = member(workspaceId, me);
     let pinged = false;
     let replied = false;
     for (const id of event.ids) {
       const message = await getMessage(chat, id).catch(() => null);
-      const from = Math.min(Date.now() - recentMs, asleepSince.get(workspaceId) ?? Infinity);
       if (!message || message.authorId === me || isMemberEvent(message) || Date.parse(message.createdAt) < from) continue;
       if (isBlockedMember(message.authorId)) continue;
       const mentioned = mentionsMember(workspaceId, message.body, message.authorId, mine);

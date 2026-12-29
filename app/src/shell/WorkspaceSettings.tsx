@@ -16,10 +16,11 @@ import { historyKinds, workspaceHistory, type HistoryKind } from "../core/worksp
 import {
   applyWorkspaceRevert, applyWorkspaceUndo, planWorkspaceRevert, planWorkspaceUndo, type RevertPlan, type UndoPlan,
 } from "../core/workspaceHistoryActions";
-import { deleteContent, isSynced, setSynced } from "../core/content";
+import { isSynced, setSynced } from "../core/content";
 import { customEmojiList, customEmojiSrc, loadCustomEmoji, removeCustomEmoji, type CustomEmoji } from "../core/customEmoji";
 import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive } from "../core/workspaceSnapshots";
-import { storeFile } from "../core/stream";
+import { historyKeep, importHistory } from "../core/compaction";
+import { historyKeepKey, historyKept, leastHistoryKept } from "../system/workspace";
 import { formatBytes, relativeTime, timeUntil } from "../core/time";
 import { channelLabel, workspaceApi, workspaceImage, workspaces } from "../core/workspaces";
 import { botFocus, closeOverlays, openSettings, setBotFocus, sidePanelShowing, toggleSidePanel } from "../core/ui";
@@ -1360,8 +1361,16 @@ function History(props: { workspaceId: string }) {
   const [kind, setKind] = createSignal<HistoryKind | null>(null);
   const [refusedOnly, setRefusedOnly] = createSignal(false);
   const [shown, setShown] = createSignal(historyPage);
-  const [snapshotPrompt, setSnapshotPrompt] = createSignal(false);
-  const [snapshotError, runSnapshot] = useError();
+  const [compacting, setCompacting] = createSignal(false);
+  const keep = () => {
+    version();
+    return ledger ? historyKeep(ledger) : leastHistoryKept;
+  };
+  const canCompact = () => {
+    version();
+    return !!ledger && (ledger.sinceCompaction > keep() || ledger.lateCommits().length > 0);
+  };
+  const [snapshotError, runSnapshot, saveKeep] = useError();
   const [archiveError, runArchive] = useError();
   let archivePicker!: HTMLInputElement;
   const [undoPlan, setUndoPlan] = createSignal<UndoPlan | null>(null);
@@ -1506,16 +1515,14 @@ function History(props: { workspaceId: string }) {
             </button>
           </Show>
           <Show when={can(props.workspaceId, "manage_history") || (latestSnapshot()?.ref.archiveContent && archiveId() !== null)}>
-            <Disclosure class="history-more" open={snapshotsOpen()} onToggle={() => setSnapshotsOpen(!snapshotsOpen())}>Snapshots and archive</Disclosure>
+            <Disclosure class="history-more" open={snapshotsOpen()} onToggle={() => setSnapshotsOpen(!snapshotsOpen())}>Compacting and archive</Disclosure>
             <Collapse open={snapshotsOpen()}>
           <Show when={latestSnapshot()?.ref.archiveContent && archiveId() !== null}>
             <div class="history-archive">
-              <p class="hint">Older history is archived with this snapshot. Import the archive to browse or search it.</p>
+              <p class="hint">Older history is archived with this snapshot. Import the archive to browse or search it until the app closes.</p>
               <Checkbox class="role-check" checked={isSynced(props.workspaceId, { kind: "archive", id: archiveId()! })} onChange={(on) => setSynced(props.workspaceId, { kind: "archive", id: archiveId()! }, on)}><span>Keep the archive on this device</span></Checkbox>
               <button class="mw-button mw-box" onClick={() => void runArchive(async () => {
-                const archive = latestSnapshot()?.ref.archiveContent;
-                if (!archive) throw new Error("The workspace has no history archive.");
-                saveBlob(await exportWorkspaceArchive(archive), `${workspaces.byId[props.workspaceId]?.info.name ?? "workspace"}-history.mwhistory`);
+                if (ledger) saveBlob(await exportWorkspaceArchive(ledger), `${workspaces.byId[props.workspaceId]?.info.name ?? "workspace"}-history.mwhistory`);
               })}>Export archive</button>
               <button class="mw-button mw-box" onClick={() => archivePicker.click()}>Import archive</button>
               <input ref={archivePicker} type="file" accept=".mwhistory,application/json" hidden onChange={(event) => {
@@ -1526,19 +1533,7 @@ function History(props: { workspaceId: string }) {
                   const snapshot = latestSnapshot();
                   if (!snapshot?.ref.archiveContent) throw new Error("The workspace has no snapshot archive.");
                   const commits = await readWorkspaceArchive(file, props.workspaceId, snapshot.ref.hash, snapshot.ref.index);
-                  const stored = await storeFile(file, { workspaceId: props.workspaceId });
-                  if (stored.hash !== snapshot.ref.archiveContent.slice(4)) {
-                    if (!stored.existed) await deleteContent(stored.hash);
-                    throw new Error("This file doesn't match the archive content signed by the snapshot.");
-                  }
-                  await ledger.accept(commits);
-                  const rowId = snapshot.commit.ops.find((op) => op.table === "members_snapshots")?.id;
-                  if (rowId === undefined) throw new Error("The signed snapshot record is missing.");
-                  setSynced(props.workspaceId, { kind: "archive", id: rowId }, true);
-                  const archivedSnapshot = ledger.log().find(({ commit }) => commit.hash === snapshot.commit.hash);
-                  if (!archivedSnapshot || archivedSnapshot.rejected
-                    || ledger.snapshotForBootstrap()?.commit.hash !== snapshot.commit.hash)
-                    throw new Error("The archive didn't match the signed snapshot and was not accepted as full history.");
+                  await importHistory(ledger, commits);
                 });
               }} />
               <Show when={archiveError()}><p class="warning">{archiveError()}</p></Show>
@@ -1546,18 +1541,23 @@ function History(props: { workspaceId: string }) {
           </Show>
           <Show when={can(props.workspaceId, "manage_history")}>
             <p class="hint">
-              Before making a snapshot, ask members who have been offline to sync. Changes that arrive before its cutoff
-              later will be refused.
+              Older changes are compacted by themselves, so opening the workspace stays fast. The newest ones stay as they are,
+              at least {leastHistoryKept.toLocaleString()}. Set more for a busy workspace, where that many are made in a day.
             </p>
-            <button class="mw-button mw-box" onClick={() => setSnapshotPrompt(true)}>Make snapshot</button>
-            <ConfirmPrompt open={snapshotPrompt()}
-              question="Create a signed snapshot of the current workspace tables? Members who haven't synced through the cutoff may need to reapply their changes."
-              confirmLabel="Make snapshot"
-              onCancel={() => setSnapshotPrompt(false)}
-              onConfirm={() => {
-                setSnapshotPrompt(false);
-                if (ledger) void runSnapshot(() => createWorkspaceSnapshot(ledger));
-              }} />
+            <div class="history-keep">
+              <label for="history-keep">Newest changes to keep</label>
+              <input id="history-keep" class="mw-input mw-box" type="number" min={leastHistoryKept} step="10000" value={keep()}
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  void saveKeep(() => workspaceApi(props.workspaceId).plugin("workspace").call("set", { key: historyKeepKey, value: String(historyKept(input.value)) }))
+                    .then(() => { input.value = String(keep()); });
+                }} />
+              <button class="mw-button mw-box" disabled={compacting() || !canCompact()} onClick={() => {
+                if (!ledger) return;
+                setCompacting(true);
+                void runSnapshot(() => createWorkspaceSnapshot(ledger, keep())).finally(() => setCompacting(false));
+              }}>{compacting() ? "Compacting..." : "Compact now"}</button>
+            </div>
             <Show when={snapshotError()}><p class="warning">{snapshotError()}</p></Show>
           </Show>
             </Collapse>

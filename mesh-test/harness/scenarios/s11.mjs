@@ -219,7 +219,7 @@ async function nodeLostPhase(ctx, call, members, nodes, hearMs) {
 
 // ---- Helpers ----
 
-// Every node's calls for this server as its status.json says (rewritten every 10 s, so read after that long):
+// Every node's calls for this server as its status.json says (at most 10 s behind, so read after that long):
 // members, own producers, producers piped in, and each bridge (other node, link id, transport up, pipes out/in).
 async function bridgeSnapshot(nodes, serverId) {
   await sleep(11_000);

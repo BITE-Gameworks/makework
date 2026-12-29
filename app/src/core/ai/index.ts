@@ -10,9 +10,10 @@ import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGe
 import { addAudioVoice, audioGenerate, audioModels, audioVoices, removeAudioVoice, type AudioGenRequest, type AudioModelInfo, type MadeAudio } from "../audioGen";
 import type { NewVoice, SavedVoice } from "../savedVoice";
 import { videoGenerate, videoModels, type VideoGenRequest, type VideoModelInfo } from "../videoGen";
+import { base64Of, blobOf } from "../mediaJob";
 import { memberAiLinkOf } from "../../p2p/memberAi";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
-import { toolChat, type AiModelsReply, type AiRunReply, type AiRunRequest } from "../../p2p/nodeAi";
+import { toolChat, type AiModelsReply, type AiRunReply, type AiRunRequest, type SentFile } from "../../p2p/nodeAi";
 import { pageWaitMs, readPageAnswer, type PageAnswer, type PageAsk } from "../pageStream";
 import { serverPage, serverRead, serverSearch, webOffers } from "../searchServer";
 import { readSearchReply, readWebPage, type SearchQuery, type SearchReply, type WebPageText } from "../searchResults";
@@ -544,56 +545,77 @@ export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "
   }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`, wanted?.place);
 }
 
-// Video and audio models (docs/ai.md), on this member's own AI Nodes and the workspace's servers: nodes and members'
-// shared AI Nodes don't pass them on. Lists are asked for each time, as a picker opens.
-async function mediaLists<T extends { id: string }>(kind: AiKind, workspaceId: string | undefined, list: (server: ImageServer) => Promise<T[]>) {
-  const all = (await endpoints(workspaceId, kind)).filter((e) => !e.node && e.source.kind !== "anthropic");
+// Video and audio models (docs/ai.md), wherever they are offered. Lists are asked for each time, as a picker opens.
+type FromServer<T> = (server: ImageServer) => Promise<T[]>;
+type FromNode<T> = (reply: AiModelsReply) => (T & { busy?: number })[];
+
+async function mediaLists<T extends { id: string }>(kind: AiKind, workspaceId: string | undefined, list: FromServer<T>, fromNode?: FromNode<T>) {
+  const all = (await endpoints(workspaceId, kind)).filter((e) => (e.node ? !!fromNode : e.source.kind !== "anthropic"));
   return Promise.all(all.map(async (endpoint) => {
-    const from: ImageServer = { baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined };
-    return { endpoint, from, models: await list(from).catch((): T[] => []) };
+    const models: Promise<(T & { busy?: number })[]> = endpoint.node ? endpoint.node.link.aiModels(endpoint.node.peer).then(fromNode!) : list(serverOf(endpoint));
+    return { endpoint, models: await models.catch((): (T & { busy?: number })[] => []) };
   }));
 }
 
-async function mediaModels<T extends { id: string }>(kind: AiKind, workspaceId: string | undefined, list: (server: ImageServer) => Promise<T[]>): Promise<(T & { sources: string[] })[]> {
-  const lists = await mediaLists(kind, workspaceId, list);
+const serverOf = (e: Endpoint): ImageServer => ({ baseUrl: e.source.url, apiKey: e.apiKey ?? undefined });
+
+async function mediaModels<T extends { id: string }>(kind: AiKind, workspaceId: string | undefined, list: FromServer<T>, fromNode?: FromNode<T>): Promise<(T & { sources: string[] })[]> {
+  const lists = await mediaLists(kind, workspaceId, list, fromNode);
   const names = modelSources(lists.map((l) => l.endpoint), lists.map((l) => l.models.map((m) => m.id)));
   const seen = new Map<string, T & { sources: string[] }>();
   for (const m of lists.flatMap((l) => l.models)) if (!seen.has(m.id)) seen.set(m.id, { ...m, sources: [...names.get(m.id)!] });
   return [...seen.values()];
 }
 
-// Runs `make` on the AI Node with the model that has the least waiting from this device.
-async function atMediaSource<T extends { id: string }, R>(kind: AiKind, workspaceId: string | undefined, list: (server: ImageServer) => Promise<T[]>, model: string,
-  make: (server: ImageServer) => Promise<R>): Promise<R> {
-  const offering = (await mediaLists(kind, workspaceId, list)).filter((l) => l.models.some((m) => m.id === model));
+// Runs `make` at the source with the model that has the least waiting.
+async function atMediaSource<T extends { id: string }, R>(kind: AiKind, workspaceId: string | undefined, list: FromServer<T>, model: string,
+  make: (endpoint: Endpoint) => Promise<R>, fromNode?: FromNode<T>): Promise<R> {
+  const offering = (await mediaLists(kind, workspaceId, list, fromNode)).filter((l) => l.models.some((m) => m.id === model));
   if (!offering.length) throw new AiUnavailable(`No AI source offers ${model}.`);
-  const waiting = (l: (typeof offering)[number]) => sentImages.get(endpointKey(l.endpoint)) ?? 0;
-  const { endpoint, from } = offering.reduce((a, b) => (waiting(b) < waiting(a) ? b : a));
+  const waiting = (l: (typeof offering)[number]) => (l.models.find((m) => m.id === model)?.busy ?? 0) + (sentImages.get(endpointKey(l.endpoint)) ?? 0);
+  const { endpoint } = offering.reduce((a, b) => (waiting(b) < waiting(a) ? b : a));
   const key = endpointKey(endpoint);
   sentImages.set(key, (sentImages.get(key) ?? 0) + 1);
   try {
-    return await make(from);
+    return await make(endpoint);
   } finally {
     sentImages.set(key, (sentImages.get(key) ?? 1) - 1);
   }
 }
 
-export const aiVideoModels = (workspaceId?: string): Promise<VideoModelInfo[]> => mediaModels("image", workspaceId, videoModels);
+const sent = async (blob: Blob) => ({ mime_type: blob.type, b64_json: await base64Of(blob) });
+const madeFiles = (files: SentFile[] | undefined) => {
+  if (!files?.length) throw new Error("The AI Node sent nothing back.");
+  return files.map((file) => ({ name: file.name ?? "", blob: blobOf(file) }));
+};
+
+const nodeVideos: FromNode<VideoModelInfo> = (reply) => reply.videos ?? [];
+const nodeAudio: FromNode<AudioModelInfo> = (reply) => reply.audio ?? [];
+
+export const aiVideoModels = (workspaceId?: string): Promise<VideoModelInfo[]> => mediaModels("image", workspaceId, videoModels, nodeVideos);
 export const aiVideo = (target: { workspaceId?: string }, request: VideoGenRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<Blob> =>
-  atMediaSource("image", target.workspaceId, videoModels, request.model, (server) => videoGenerate(server, request, signal, onProgress));
+  atMediaSource("image", target.workspaceId, videoModels, request.model, async (e) => {
+    if (!e.node) return videoGenerate(serverOf(e), request, signal, onProgress);
+    const { video, ...rest } = request;
+    return madeFiles((await askNode(e.node, { kind: "video", request: { ...rest, ...(video ? { video: await sent(video) } : {}) } }, signal, onProgress)).files)[0].blob;
+  }, nodeVideos);
 
-export const aiAudioModels = (workspaceId?: string): Promise<AudioModelInfo[]> => mediaModels("audio", workspaceId, audioModels);
+export const aiAudioModels = (workspaceId?: string): Promise<AudioModelInfo[]> => mediaModels("audio", workspaceId, audioModels, nodeAudio);
 export const aiAudio = (target: { workspaceId?: string }, request: AudioGenRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<MadeAudio[]> =>
-  atMediaSource("audio", target.workspaceId, request.savedVoice ? modelsBeside(request.savedVoice) : audioModels, request.model, (server) => audioGenerate(server, request, signal, onProgress));
+  atMediaSource("audio", target.workspaceId, request.savedVoice ? modelsBeside(request.savedVoice) : audioModels, request.model, async (e) => {
+    if (!e.node) return audioGenerate(serverOf(e), request, signal, onProgress);
+    const { audio, ...rest } = request;
+    return madeFiles((await askNode(e.node, { kind: "audio", request: { ...rest, ...(audio ? { audio: await sent(audio) } : {}) } }, signal, onProgress)).files);
+  }, request.savedVoice ? undefined : nodeAudio);
 
-// The models of an AI Node that has the voice: voices stay on the one they were added to.
+// The models of an AI Node that has the voice: voices stay on the one they were added to, and with its owner.
 const modelsBeside = (voice: string) => async (server: ImageServer) => ((await audioVoices(server)).some((v) => v.id === voice) ? audioModels(server) : []);
 export const aiAudioVoices = (workspaceId?: string): Promise<SavedVoice[]> => mediaModels("audio", workspaceId, audioVoices);
 // Added where `model`, which speaks in it, is offered.
 export const aiAddAudioVoice = (workspaceId: string | undefined, model: string, voice: NewVoice): Promise<SavedVoice> =>
-  atMediaSource("audio", workspaceId, audioModels, model, (server) => addAudioVoice(server, voice));
+  atMediaSource("audio", workspaceId, audioModels, model, (e) => addAudioVoice(serverOf(e), voice));
 export const aiRemoveAudioVoice = async (workspaceId: string | undefined, id: string): Promise<void> =>
-  void await atMediaSource("audio", workspaceId, audioVoices, id, (server) => removeAudioVoice(server, id));
+  void await atMediaSource("audio", workspaceId, audioVoices, id, (e) => removeAudioVoice(serverOf(e), id));
 
 // An AI Node of this member's that offers Segment Anything (nodes don't pass it on), or null.
 export async function aiSegmentServer(workspaceId?: string): Promise<ImageServer | null> {

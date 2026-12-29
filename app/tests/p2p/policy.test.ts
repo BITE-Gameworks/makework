@@ -6,6 +6,7 @@ import { createIdentity } from "../../src/core/identity";
 import { channels } from "../../src/system/channels";
 import { bots } from "../../src/system/bots";
 import { chat } from "../../src/system/chat";
+import { workspace } from "../../src/system/workspace";
 import { diagram } from "../../src/system/diagram";
 import { emoji } from "../../src/system/emoji";
 import { files } from "../../src/system/files";
@@ -30,7 +31,7 @@ async function signer(): Promise<Signer> {
 async function member(workspaceId: string, who: Signer) {
   const ledger = new Ledger(workspaceId, who, workspacePolicy, memoryCommits());
   const backend = createLedgerBackend(ledger);
-  for (const plugin of [channels, members, roles, chat, files, bots, git, nodes, sheets, diagram, emoji, watch]) backend.load(plugin);
+  for (const plugin of [channels, members, roles, chat, files, bots, git, nodes, sheets, diagram, emoji, watch, workspace]) backend.load(plugin);
   await ledger.load();
   const api = new ApiClient(new MockTransport(backend));
   return { ledger, backend, api, id: ledger.me };
@@ -82,6 +83,14 @@ describe("server policy", () => {
     await sync(a, b);
     await expect(addChannel(b, categoryId, "late")).rejects.toThrow(/Manage channels/);
     expect(await channelNames(a)).toEqual(["early"]);
+  });
+
+  it("lets only those with Manage history set how much history is kept", async () => {
+    const { a, b, c } = await server();
+    const set = (who: typeof a, value: string) => who.api.plugin("workspace").call("set", { key: "history.keep", value });
+    await set(a, "20000");
+    await sync(a, b, c);
+    await expect(set(b, "30000")).rejects.toThrow(/Manage history/);
   });
 
   it("lets members post but only moderators delete other people's messages", async () => {

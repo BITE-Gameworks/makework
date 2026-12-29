@@ -768,8 +768,9 @@ ffmpeg joins both. The whole video can be 60 seconds.
 
 **Generate video** (`generate/GenerateVideo.tsx`) is in the Video channel's Generate panel. Frames come
 from the project or a file. Results stay until the app closes, also when the channel is closed
-(`generate/videoTakes.ts`), to save, continue, or add as clips. Only a member's own AI Nodes and the workspace's servers
-make videos: nodes and AI Nodes shared by members don't pass them on yet.
+(`generate/videoTakes.ts`), to save, continue, or add as clips. Nodes and AI Nodes shared by members make videos and sounds for
+others too: the request and what it makes go over the mesh, as pictures do. Voices kept on an AI Node, and the models that need one,
+stay with its owner.
 
 ### Audio models
 

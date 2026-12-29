@@ -3,7 +3,7 @@
 // it). The harness runs in a container and can't reach host processes or the node's data folder, so this does, over
 // HTTP with a token:
 //   GET  /proc       pid, running, CPU % since the last call, RSS, uptime
-//   GET  /status     the node's status.json (written every 10 s)
+//   GET  /status     the node's status.json (at most 10 s behind)
 //   GET  /log?from=n its output since byte n (only while this agent started it), { text, next }
 //   GET  /identity   the node's account id and user id (from its code; the code's pair secret never leaves here)
 //   POST /stop  /start  /restart

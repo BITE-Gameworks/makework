@@ -26,6 +26,9 @@ import WindowControls from "./WindowControls";
 import "./auth.css";
 import { focusWhenShown } from "../ui/focus";
 
+// The forms whose other ways to sign in are folded; the others are steps on the way in, with a way back.
+const foldedModes: Mode[] = ["sign-in", "online", "register", "import"];
+
 type Mode = "sign-in" | "online" | "register" | "import" | "reset" | "github" | "github-unlinked";
 
 export default function Auth() {
@@ -89,7 +92,8 @@ export default function Auth() {
   const [othersOpen, setOthersOpen] = createSignal(false);
   // On wide screens the other ways open in a column to the right of the sign-in form; on narrow ones below it.
   // The card widens first and the column fades in once it is wide; closing fades it out while the card narrows.
-  const othersBeside = () => mode() === "sign-in" && othersOpen() && !narrow();
+  const folded = () => foldedModes.includes(mode());
+  const othersBeside = () => folded() && othersOpen() && !narrow();
   const [columnShown, setColumnShown] = createSignal(false);
   const column = createPresence(columnShown);
   createEffect(() => {
@@ -97,8 +101,13 @@ export default function Auth() {
     const timer = setTimeout(() => setColumnShown(true), motionMs());
     onCleanup(() => clearTimeout(timer));
   });
-  const othersToggle = (
+  const othersToggle = () => (
     <Disclosure class="auth-others-toggle" open={othersOpen()} onToggle={() => setOthersOpen(!othersOpen())}>Other ways to sign in</Disclosure>
+  );
+  const createLink = () => (
+    <p class="auth-switch">
+      New here? <button class="mw-link-button auth-link" onClick={() => switchTo("register")}>Create an account</button>
+    </p>
   );
   const others = () => <>
       <Show when={googleAvailable()}>
@@ -123,12 +132,8 @@ export default function Auth() {
       </Show>
 
 
-      <Show when={mode() !== "register"}>
-        <p class="auth-switch">
-          New here? <button class="mw-link-button auth-link" onClick={() => switchTo("register")}>Create an account</button>
-        </p>
-      </Show>
-      <Show when={mode() !== "online"}>
+      <Show when={mode() !== "online" && mode() !== "register"}>
+        {createLink()}
         <p class="auth-switch">
           Account on another computer? <button class="mw-link-button auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
         </p>
@@ -161,7 +166,7 @@ export default function Auth() {
             <div class="auth-column">
               <Switch>
                 <Match when={mode() === "sign-in"}>
-                  <SignInForm accounts={accounts() ?? []} busy={locked()} action={othersToggle}
+                  <SignInForm accounts={accounts() ?? []} busy={locked()} action={othersToggle()}
                     onSubmit={(id, password) => attempt(() => signIn(id, password, remember()))}
                     onGoogle={(email) => attempt(() => continueWithGoogle(remember(), email))}
                     onGitHub={github} onForgot={() => switchTo("reset")}
@@ -172,11 +177,11 @@ export default function Auth() {
                     })} />
                 </Match>
                 <Match when={mode() === "online"}>
-                  <OnlineSignInForm busy={locked()} remember={remember()} attempt={attempt}
+                  <OnlineSignInForm action={othersToggle()} busy={locked()} remember={remember()} attempt={attempt}
                     onForgot={() => switchTo("reset")} onBack={() => setError("")} />
                 </Match>
                 <Match when={mode() === "register"}>
-                  <RegisterForm busy={!agreed()} onSubmit={async (input) => {
+                  <RegisterForm action={othersToggle()} busy={!agreed()} onSubmit={async (input) => {
                     await register({ ...input, remember: remember() });
                     rememberAgreement();
                   }} />
@@ -214,7 +219,7 @@ export default function Auth() {
                   <ResetForm busy={locked()} remember={remember()} attempt={attempt} onCancel={() => switchTo("online")} />
                 </Match>
                 <Match when={mode() === "import"}>
-                  <ImportForm busy={locked()} onSubmit={(text, password) => attempt(() => importAccount(text, password, remember()))} />
+                  <ImportForm action={othersToggle()} busy={locked()} onSubmit={(text, password) => attempt(() => importAccount(text, password, remember()))} />
                 </Match>
               </Switch>
 
@@ -224,8 +229,15 @@ export default function Auth() {
 
               <Checkbox class="auth-remember" checked={remember()} onChange={(on) => setRemember(on)} label="Stay signed in on this device" />
 
-              {/* With accounts on this device, the other ways in stay folded so the card stays short. */}
-              <Show when={mode() === "sign-in"} fallback={others()}>
+              <Show when={mode() === "online"}>{createLink()}</Show>
+              <Show when={mode() === "register"}>
+                <p class="auth-switch">
+                  Already have an account? <button class="mw-link-button auth-link" onClick={() => switchTo("online")}>Sign in with email</button>
+                </p>
+              </Show>
+
+              {/* The other ways in stay folded so the card stays short. */}
+              <Show when={folded()} fallback={others()}>
                 <Collapse open={othersOpen() && narrow()}><div class="auth-others">{others()}</div></Collapse>
               </Show>
             </div>
@@ -343,7 +355,7 @@ function forgetQuestion(a: Account): string {
 // Email and password, then a second step: the user server hands an account's key to this computer only with a code
 // from the account's authenticator app, or else one it mails to the account's email. (Accounts from before emails
 // sign in with their username in the same field.) `onBack` runs when the person returns from the code to the password.
-function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: Attempt; onForgot: () => void; onBack: () => void }) {
+function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: Attempt; onForgot: () => void; onBack: () => void; action?: JSX.Element }) {
   const [login, setLogin] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [code, setCode] = createSignal("");
@@ -362,7 +374,7 @@ function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: At
         e.preventDefault();
         void signIn();
       }}>
-        <h2>Sign in</h2>
+        <div class="auth-heading"><h2>Sign in</h2>{props.action}</div>
         <Field label="Email">
           <input class="mw-input mw-box" type="text" inputMode="email" autocomplete="username" required maxLength={254} spellcheck={false}
             value={login()} onInput={(e) => setLogin(e.currentTarget.value)} />
@@ -381,7 +393,7 @@ function OnlineSignInForm(props: { busy: boolean; remember: boolean; attempt: At
         e.preventDefault();
         void signIn({ kind: confirming()!, code: code() });
       }}>
-        <h2>Confirm it's you</h2>
+        <div class="auth-heading"><h2>Confirm it's you</h2>{props.action}</div>
         <Show when={confirming() === "totp"} fallback={
           <CodeField email={login().trim()} value={code()} onInput={setCode} busy={props.busy} onResend={() => signIn()} />
         }>
@@ -586,7 +598,7 @@ function KeyChoices(props: {
   );
 }
 
-function ImportForm(props: { busy: boolean; onSubmit: (text: string, password: string) => void }) {
+function ImportForm(props: { action?: JSX.Element; busy: boolean; onSubmit: (text: string, password: string) => void }) {
   const [file, setFile] = createSignal<File | null>(null);
   const [password, setPassword] = createSignal("");
   let picker!: HTMLInputElement;
@@ -597,7 +609,7 @@ function ImportForm(props: { busy: boolean; onSubmit: (text: string, password: s
       const chosen = file();
       if (chosen) void chosen.text().then((text) => props.onSubmit(text, password()));
     }}>
-      <h2>Import account</h2>
+      <div class="auth-heading"><h2>Import account</h2>{props.action}</div>
       <p class="hint">Use the account file you exported from MakeWork on another computer.</p>
       <button class="mw-button mw-box" type="button" onClick={() => picker.click()}>
         {file()?.name ?? "Choose account file..."}

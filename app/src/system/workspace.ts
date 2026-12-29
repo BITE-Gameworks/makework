@@ -11,10 +11,15 @@ export const dailyTokensKey = "ai.dailyTokens";
 // The members (user ids) whose shared AI Nodes the others use (p2p/memberAi.ts).
 export const aiSharersKey = "ai.sharers";
 
+// How many of the newest changes compacting leaves as they are, and how many more there are before it is due.
+export const historyKeepKey = "history.keep";
+export const leastHistoryKept = 10_000;
+export const historyKept = (value: unknown): number => Math.max(leastHistoryKept, Math.round(Number(value) || 0));
+
 const keyPattern = /^[a-z][a-z0-9]*(\.[a-zA-Z0-9_-]+)+$/;
 export const settingValueLimit = 16 * 1024;
 
-const prefixPermissions: Record<string, Permission> = { ai: "manage_ai" };
+const prefixPermissions: Record<string, Permission> = { ai: "manage_ai", history: "manage_history" };
 
 // The permission that changes a key, or null for keys no app knows yet (refused).
 export function settingPermission(key: unknown): Permission | null {

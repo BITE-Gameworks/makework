@@ -1,6 +1,6 @@
 // Work on an AI Node that takes minutes, a video or a sound (ainode/mediaJobs.ts): asked for, followed and fetched in
 // requests of their own.
-import type { ImageServer, OnImageProgress } from "./imageGen";
+import { forAsker, type ImageServer, type OnImageProgress } from "./imageGen";
 import { localFetch } from "./localFetch";
 import { trimEnd } from "./text";
 
@@ -41,7 +41,18 @@ export function dataUrlOf(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
-export const base64Of = async (blob: Blob) => (await dataUrlOf(blob)).replace(/^[^,]*,/, "");
+
+// A multiple of 3, so the parts join into one base64 text.
+const base64Part = 3 * 8192;
+
+export async function base64Of(blob: Blob): Promise<string> {
+  // Nodes have no FileReader.
+  if (typeof FileReader !== "undefined") return (await dataUrlOf(blob)).replace(/^[^,]*,/, "");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += base64Part) parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + base64Part))));
+  return parts.join("");
+}
 
 export function blobOf(made: { mime_type: string; b64_json: string }): Blob {
   const text = atob(made.b64_json);
@@ -56,7 +67,7 @@ type Job = { id: string; status: string; progress?: { stage?: string; share?: nu
 // signal stops the work.
 export async function runMediaJob<T>(server: ImageServer, path: string, body: Record<string, unknown>, fetchMade: (jobPath: string) => Promise<T>,
   signal?: AbortSignal, onProgress?: OnImageProgress): Promise<T> {
-  const { id } = await ask<Job>(server, path, { method: "POST", body: JSON.stringify(body), signal });
+  const { id } = await ask<Job>(server, forAsker(path, server.asker), { method: "POST", body: JSON.stringify(body), signal });
   const jobPath = `${path}/${id}`;
   try {
     let misses = 0;
