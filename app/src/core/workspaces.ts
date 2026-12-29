@@ -40,6 +40,7 @@ export interface Channel {
   position: number;
   // Seconds a member must wait between messages; 0 is off (chat channels).
   slowMode: number;
+  description: string;
 }
 
 export interface WorkspaceData {
@@ -329,6 +330,10 @@ export async function renameChannel(workspaceId: string, channelId: number, name
   await workspaceApi(workspaceId).plugin("channels").call("rename-channel", { channel_id: channelId, name });
 }
 
+export async function setChannelDescription(workspaceId: string, channelId: number, description: string): Promise<void> {
+  await workspaceApi(workspaceId).plugin("channels").call("set-description", { channel_id: channelId, description });
+}
+
 export async function setSlowMode(workspaceId: string, channelId: number, seconds: number): Promise<void> {
   await workspaceApi(workspaceId).plugin("channels").call("set-slow-mode", { channel_id: channelId, seconds });
 }
@@ -373,6 +378,7 @@ function toCategory(row: Row): Category {
 function toChannel(row: Row): Channel {
   return {
     id: row.id, categoryId: Number(row.category_id), name: String(row.name ?? ""),
+    description: String(row.description ?? ""),
     type: String(row.type ?? ""), position: Number(row.position ?? 0), slowMode: Number(row.slow_mode ?? 0),
   };
 }

@@ -6,7 +6,8 @@ import { member } from "../core/members";
 import { current, moveToWindow, openChannel, openInNewTab, poppable } from "../core/navigation";
 import { canPopOutWindows } from "../core/popout";
 import { can } from "../core/roles";
-import { findCategory, findChannel, seenBy, setSlowMode, workspaces, type Channel } from "../core/workspaces";
+import { findCategory, findChannel, seenBy, setChannelDescription, setSlowMode, workspaces, type Channel } from "../core/workspaces";
+import { autoGrow } from "../ui/autoGrow";
 import Select from "../ui/Select";
 import { isStarred, isUnread, mentionCount, toggleStar } from "../core/sidebar";
 import { isNode } from "../core/nodes";
@@ -62,6 +63,17 @@ export default function ChannelDetails(props: { workspaceId: string; channel: Ch
           <Icon name="link" /> Copy link
         </button>
       </InfoActions>
+
+      <Show when={can(props.workspaceId, "manage_channels") || channel().description}>
+        <InfoSection title="Description">
+          <Show when={can(props.workspaceId, "manage_channels")} fallback={<p style={{ "overflow-wrap": "anywhere", "white-space": "pre-wrap" }}>{channel().description}</p>}>
+            <textarea class="mw-input mw-box" aria-label="Channel description" placeholder="What is this channel for?"
+              rows={1} maxLength={240} value={channel().description} style={{ overflow: "hidden", resize: "none", width: "100%" }}
+              ref={(el) => autoGrow(el, () => channel().description)}
+              onChange={(e) => void setChannelDescription(props.workspaceId, channel().id, e.currentTarget.value)} />
+          </Show>
+        </InfoSection>
+      </Show>
 
       <InfoSection title="For you">
         <InfoRow icon="star" action={

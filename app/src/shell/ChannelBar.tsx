@@ -471,7 +471,7 @@ function ChannelRow(props: {
       "in-call": isInCall(props.workspaceId, props.channel.id),
       forgotten: forgotten(),
     }}>
-      <button class="channel-open" title={`${type().label}: ${props.channel.name}`}
+      <button class="channel-open" title={[`${type().label}: ${props.channel.name}`, props.channel.description].filter(Boolean).join("\n")}
         aria-current={active() ? "page" : undefined}
         onAuxClick={(e) => e.button === 1 && openInNewTab({ workspaceId: props.workspaceId, channelId: props.channel.id })}
         onMouseDown={(e) => e.button === 1 && e.preventDefault()}

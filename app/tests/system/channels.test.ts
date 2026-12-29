@@ -6,6 +6,20 @@ import { channels } from "../../src/system/channels";
 import { MockTransport } from "../../src/mock/transport";
 
 describe("channels plugin", () => {
+  it("sets and clears a channel description", async () => {
+    const backend = new MockBackend();
+    backend.load(channels);
+    const api = new ApiClient(new MockTransport(backend, 0)).plugin("channels");
+    const { id: category_id } = await api.call<{ id: number }>("add-category", { name: "Team" });
+    const { id } = await api.call<{ id: number }>("add-channel", { category_id, name: "art", type: "chat" });
+    const set = (description: string) => api.call("set-description", { channel_id: id, description });
+    await set("  Review sketches  ");
+    expect((await api.read("channels_channels", { id }))[0].description).toBe("Review sketches");
+    await expect(set("x".repeat(241))).rejects.toMatchObject({ code: "invalid_request" });
+    await set("");
+    expect((await api.read("channels_channels", { id }))[0].description).toBe("");
+  });
+
   it("moves channels within and between categories", async () => {
     const backend = new MockBackend();
     backend.load(channels);

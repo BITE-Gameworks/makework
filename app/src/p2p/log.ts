@@ -65,7 +65,8 @@ export const genesisAction = "workspace.create";
 // p2p/permissions.ts); older apps would refuse those bots' changes.
 // 15 (2026-12-29): snapshots cut behind the newest commits, whose late changes wait for the next one (decision 0138), and
 // the workspace setting "history.keep"; older apps would refuse both and keep other tables.
-export const logVersion = 15;
+// 16 (2026-12-29): the description column on channels_channels; older apps would refuse it.
+export const logVersion = 16;
 
 // Old signed commits keep their original names and hashes; map them only for replay.
 export function replayCommit(commit: Commit): Commit {
