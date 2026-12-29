@@ -99,6 +99,24 @@ describe("ledger", () => {
     expect(commit.action).toBe("members.set-server-profile");
   });
 
+  it("puts a reply behind the message it answers when the clock is behind its author's", async () => {
+    const { a } = await server();
+    const minutes = (n: number) => newRowId() + n * 60_000 * 2048;
+    const seen = (id: number) => a.ledger.transact("chat.post-message", () => a.ledger.write({
+      ext: "chat", table: "chat_messages", kind: "insert", id,
+      values: { channel_id: 1, author_id: a.ledger.me, thread_id: null, kind: "message", body: "question", created_at: new Date().toISOString() },
+    }));
+    const post = async (body: string) => (await a.api.plugin("chat").call<{ id: number }>("post-message", { channel_id: 1, body })).id;
+    const ahead = minutes(3);
+    seen(ahead);
+    const reply = await post("answer");
+    expect(reply).toBeGreaterThan(ahead);
+    expect(await post("and more")).toBeGreaterThan(reply);
+    const wrong = minutes(60);
+    seen(wrong);
+    expect(await post("not pulled an hour ahead")).toBeLessThan(wrong);
+  });
+
   it("shows one member's writes to the other, with events", async () => {
     const { a, b } = await server();
     const { id } = await a.api.plugin("chat").call<{ id: number }>("post-message", { channel_id: 1, body: "hi" });

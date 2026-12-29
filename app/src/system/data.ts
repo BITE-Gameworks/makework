@@ -25,7 +25,8 @@ export type Values = Record<string, unknown>;
 
 // A plugin's tables, like context.Data: in memory here, or a synced document for serverless workspaces.
 export interface PluginStore {
-  insert(table: string, values: Values): number;
+  // `after`: the id of a row the new one must sort behind, whatever this device's clock says.
+  insert(table: string, values: Values, after?: number): number;
   select(table: string, where?: Values): JsonRow[];
   update(table: string, values: Values, where: Values): number;
   delete(table: string, where: Values): number;

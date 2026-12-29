@@ -2,7 +2,7 @@
 // send them as shortcodes. On a member's device, text goes into the ledger sealed with the channel's key and comes out
 // opened (ADR 0021, `services.chat`); without the service (nodes, tests) it is stored and listed as it is.
 import type { MockPlugin } from "./backend";
-import { groupRows, type JsonRow } from "./data";
+import { groupRows, type JsonRow, type Values } from "./data";
 import { InvalidRequest } from "./errors";
 import { appVersion } from "../core/version";
 
@@ -81,6 +81,11 @@ export const chat: MockPlugin = {
       const [row] = data.select("chat_messages", { id: id as number });
       if (!row) throw new InvalidRequest(`Unknown message ${id}`);
       return row;
+    };
+    // Messages are listed by id, so a new one goes behind those its author can see, also when their clock is behind.
+    const insertMessage = (values: Values & { channel_id: unknown }): number => {
+      const newest = data.select("chat_messages", { channel_id: values.channel_id }).reduce((last, m) => Math.max(last, m.id), 0);
+      return data.insert("chat_messages", values, newest);
     };
     const ownMessage = (id: unknown, userId: number) => {
       const row = message(id);
@@ -205,7 +210,7 @@ export const chat: MockPlugin = {
       (r) => {
         if (r.args.thread_id !== null) message(r.args.thread_id);
         return {
-          id: data.insert("chat_messages", {
+          id: insertMessage({
             channel_id: r.args.channel_id, author_id: r.userId, thread_id: r.args.thread_id, kind: "message",
             body: seal(r.args.channel_id, r.userId, r.args.body), created_at: new Date().toISOString(),
             ...(r.args.action === true ? { action: true } : {}), ...(r.args.buttons ? { buttons: cleanButtons(r.args.buttons) } : {}),
@@ -222,7 +227,7 @@ export const chat: MockPlugin = {
     ], (r) => {
       if (r.args.thread_id !== null) message(r.args.thread_id);
       return {
-        id: data.insert("chat_messages", {
+        id: insertMessage({
           channel_id: r.args.channel_id, author_id: r.args.bot_user_id, thread_id: r.args.thread_id, kind: "message",
           body: seal(r.args.channel_id, r.args.bot_user_id, r.args.body), created_at: new Date().toISOString(), buttons: cleanButtons(r.args.buttons),
         }),
@@ -232,7 +237,7 @@ export const chat: MockPlugin = {
     onApi("post-leave", "Posts the signed-in user's \"left the workspace\" message; returns its id.",
       [{ name: "channel_id", type: "bigint", description: "The workspace's welcome channel." }],
       (r) => ({
-        id: data.insert("chat_messages", {
+        id: insertMessage({
           channel_id: r.args.channel_id, author_id: r.userId, thread_id: null, kind: "leave", body: "", created_at: new Date().toISOString(),
         }),
       }));
@@ -246,7 +251,7 @@ export const chat: MockPlugin = {
         { name: "ban", type: "bool", required: false, description: "They were banned, not only kicked." },
       ],
       (r) => ({
-        id: data.insert("chat_messages", {
+        id: insertMessage({
           channel_id: r.args.channel_id, author_id: r.userId, thread_id: null, kind: "kick",
           body: JSON.stringify({ user_id: r.args.user_id, name: String(r.args.name).slice(0, 64), ...(r.args.ban === true && { ban: true }) }),
           created_at: new Date().toISOString(),
@@ -256,7 +261,7 @@ export const chat: MockPlugin = {
     onApi("post-join", "Posts the signed-in user's \"joined the workspace\" message; returns its id.",
       [{ name: "channel_id", type: "bigint", description: "The workspace's welcome channel." }],
       (r) => ({
-        id: data.insert("chat_messages", {
+        id: insertMessage({
           channel_id: r.args.channel_id, author_id: r.userId, thread_id: null, kind: "join", body: "", created_at: new Date().toISOString(),
         }),
       }));
@@ -343,7 +348,7 @@ export const chat: MockPlugin = {
         if (!String(r.args.question)) throw new InvalidRequest("'question' can't be empty.");
         if (options.length < 2 || options.length > 10) throw new InvalidRequest("A poll needs 2 to 10 answers.");
         if (r.args.thread_id !== null) message(r.args.thread_id);
-        const id = data.insert("chat_messages", {
+        const id = insertMessage({
           channel_id: r.args.channel_id, author_id: r.userId, thread_id: r.args.thread_id, kind: "poll",
           body: seal(r.args.channel_id, r.userId, r.args.question), created_at: new Date().toISOString(),
         });

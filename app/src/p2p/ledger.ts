@@ -180,6 +180,16 @@ export function newRowId(): number {
   return lastId;
 }
 
+// How far past this device's clock an id may follow another member's row, so one clock far ahead can't pull everyone along.
+const followMs = 10 * 60_000;
+
+// An id later than `after`, a row this device knows, also when this device's clock is behind its author's.
+export function rowIdAfter(after: number): number {
+  const id = newRowId();
+  if (id > after || after > (Date.now() + followMs) * 2048) return id;
+  return after + 1 + Math.floor(Math.random() * 2048);
+}
+
 const tableKey = (ext: string, table: string) => `${ext}/${table}`;
 const lateReason = "This change arrived after the history before it was compacted. The next compaction adds it.";
 const rowExists = (id: number) => `Row ${id} already exists.`;
@@ -1769,12 +1779,12 @@ function sameValues(a: Record<string, ApiValue>, b: Record<string, ApiValue>) {
 class LedgerTables implements PluginStore {
   constructor(private readonly ledger: Ledger, private readonly manifest: MockManifest) {}
 
-  insert(table: string, values: Values): number {
+  insert(table: string, values: Values, after = 0): number {
     const t = this.own(table);
     const converted = convertValues(t.name, t.columns, values);
-    let id = newRowId();
+    let id = rowIdAfter(after);
     // Another member's row may hold the id this device drew (both drew it in the same millisecond): draw again.
-    while (this.ledger.has(this.manifest.name, t.name, id)) id = newRowId();
+    while (this.ledger.has(this.manifest.name, t.name, id)) id = rowIdAfter(after);
     const full: Record<string, ApiValue> = {};
     for (const column of Object.keys(t.columns)) full[column] = toJson(converted[column] ?? null);
     this.ledger.write({ ext: this.manifest.name, table: t.name, kind: "insert", id, values: full });
