@@ -1,6 +1,7 @@
 import { createEffect, createRoot } from "solid-js";
 import { contentBlob, whenKept } from "../core/content";
 import { prepareUpload } from "../core/files";
+import { typeLoads } from "../core/lightMode";
 import { can } from "../core/roles";
 import { workspaceApi, workspaceList } from "../core/workspaces";
 import { parseDeclared } from "../system/declared";
@@ -38,6 +39,7 @@ export async function workspaceHas(workspaceId: string, type: string, channels =
 // Adds the built-in plugin behind a channel type to the workspace when its data needs one and the workspace has none,
 // as making the first channel of that type does.
 export async function addBuiltInFor(workspaceId: string, type: string, context?: BotContext): Promise<void> {
+  if (!typeLoads(type)) await (await import("./builtin")).registerEveryBuiltIn();
   const found = pluginOfType(type);
   if (!found || found.origin !== "built-in" || !sharesWithWorkspace(found) || declaredTypeOf(found.plugin.manifest) !== type) return;
   const channels = context?.write("channels");

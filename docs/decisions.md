@@ -1621,3 +1621,35 @@ the pid of a crashed node can pass for it.
 
 Rejected: keeping the file in the system's temporary folder, which a service or container can have to itself, so
 `list` would not find it.
+
+## 0136 The stored checkpoint stays behind the newest commits
+
+A workspace opens from its stored checkpoint, made at the newest commit when it closed. Members write at the same time,
+so about 3% of commits sort before some that were already there (1,090 of 34,883 in a real workspace), and the first of
+them after a start came before the only checkpoint. The whole history was replayed in one go, and the checkpoint was
+deleted, so the next start replayed it again. In that workspace on a desktop this took 3.1 s and 8.3 s, on a phone
+several times as long: chats were slow to open and slower to catch up.
+
+- The stored checkpoint is the newest one at least 256 commits back. The start replays up to 511 commits more, which takes well
+  under 0.1 s on a desktop. The same late commit now takes 0.1 s, and only 0.4% of commits land further back.
+- After a replay that dropped it, a new one is stored soon, not only when the workspace closes.
+- TURN credentials are kept on the device until they run out, asked for while the history loads, and waited for 1.2 s at most
+  (it was up to 5 s after loading).
+
+Rejected: storing several checkpoints, each a full copy of the tables.
+
+## 0137 Lightweight mode loads only chat, voice and tasks
+
+Phones read the code of every channel type at start and kept it in memory, though they are mostly used to talk. In
+lightweight mode (`core/lightMode.ts`, on by default on phones) the app registers only chat, voice, tasks, the file viewers and
+bots, whose looks and commands chat shows. The full list is a chunk of its own (`plugins/builtin/all.ts`), a third of the code
+read at start.
+
+- Channels of other types are left out of the channel list and search. A link to one says why it isn't shown and can turn the
+  mode off.
+- Their data syncs as before: tables belong to the workspace's data side (`p2p/plugins.ts`, declared plugins), not to
+  the views, so every device still checks every change the same way.
+- Making a workspace or importing a channel that needs the other plugins registers them for that run.
+- Installed plugins with a channel type of their own aren't loaded either; themes and other plugins are.
+
+Rejected: not syncing the other channels' data, since all of a workspace's changes are one signed history.

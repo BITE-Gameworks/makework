@@ -287,6 +287,38 @@ describe("ledger", () => {
     expect((await reopened.api.plugin("chat").read("chat_messages")).some((row) => row.body === "late")).toBe(true);
   });
 
+  it("stores a checkpoint behind the newest commits, which a late commit leaves in place", async () => {
+    const owner = await signer();
+    const { workspaceId, genesis } = await Ledger.createGenesis(owner);
+    const store = durableCommits();
+    const first = await member(workspaceId, owner, store);
+    await first.ledger.adopt(genesis);
+    // A short history is stored whole, and again once it grew.
+    await first.ledger.flushCheckpoint();
+    expect((await store.loadCheckpoint(workspaceId))?.index).toBe(1);
+    for (let i = 0; i < 599; i++)
+      await first.api.plugin("chat").call("post-message", { channel_id: 1, body: `message ${i}` });
+    await first.ledger.flushCheckpoint();
+    expect((await store.loadCheckpoint(workspaceId))?.index).toBe(256);
+
+    const reopened = await member(workspaceId, owner, store);
+    const late = await signCommit({
+      server: workspaceId, author: owner.author, key: owner.key, replica: "000-late", seq: 0, clock: 590,
+      time: Date.now(), action: "chat.post-message",
+      ops: [{
+        ext: "chat", table: "chat_messages", kind: "insert", id: newRowId(),
+        values: {
+          channel_id: 1, author_id: userNumberOf(owner.author), thread_id: null, kind: "message", body: "late",
+          created_at: new Date().toISOString(), edited_at: null, deleted: false,
+        },
+      }],
+    }, owner.privateKey);
+    await reopened.ledger.receive([late]);
+    expect(await reopened.api.plugin("chat").read("chat_messages")).toHaveLength(600);
+    await reopened.ledger.flush();
+    expect((await store.loadCheckpoint(workspaceId))?.index).toBe(256);
+  });
+
   it("stores and applies batches in the order they came in, even when an earlier one takes longer", async () => {
     const { workspaceId, a } = await server();
     await a.api.plugin("chat").call("post-message", { channel_id: 1, body: "before snapshot" });
