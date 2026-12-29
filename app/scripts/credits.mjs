@@ -10,7 +10,10 @@ const bundled = [
   "solid-js", "solid-transition-group", "trystero", "yjs", "fflate", "@noble/hashes", "uqr",
   "@sapphi-red/web-noise-suppressor", "lucide-static", "@material-symbols/svg-400", "@phosphor-icons/core",
   "@fontsource-variable/comfortaa", "@fontsource/barlow-condensed", "@fontsource/rajdhani", "d3-geo", "topojson-client",
-  "world-atlas", "adblock-rs", "mediabunny",
+  "world-atlas", "adblock-rs", "mediabunny", "@anthropic-ai/sdk", "@e965/xlsx", "@fontsource-variable/fira-code",
+  "@lydell/node-pty", "@mozilla/readability", "@noble/ciphers", "@noble/curves", "@xterm/addon-fit", "@xterm/addon-image",
+  "@xterm/xterm", "dompurify", "fzstd", "mediasoup-client", "monaco-editor", "onnxruntime-web", "paper", "rrweb", "shiki",
+  "y-monaco", "y-protocols",
 ];
 
 const packageDir = (name, from = ".") => {
@@ -33,7 +36,7 @@ bundled.forEach((name) => visit(name, "."));
 
 const licenseText = (dir) => {
   const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.(md|txt))?$/i.test(f));
-  return file ? readFileSync(join(dir, file), "utf8").trim() : null;
+  return file ? readFileSync(join(dir, file), "utf8").replaceAll("\r\n", "\n").trim() : null;
 };
 const fence = (text) => "```text\n" + text.replaceAll("```", "'''") + "\n```";
 const soundCredits = readFileSync("src/theme/sounds/CREDITS.md", "utf8").replace(/^# Default sounds\s*/, "");

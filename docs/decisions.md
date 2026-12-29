@@ -1702,3 +1702,16 @@ A table or column that is renamed later has to be renamed in snapshot states too
 
 Rejected: having nodes make the snapshots, since every member checks that its signer may. Keeping fewer than 10,000, since
 changes a few hours late would often need the archive. One archive rewritten whole each time, since it only grows.
+
+## 0139 Installers leave out what is already in the interface's build
+
+electron-builder copies every package under `dependencies` into the installers. The interface's packages were there, though
+Vite had already built them into `dist`, so Monaco, onnxruntime-web and others shipped twice. Now `dependencies` holds only
+what `electron/` loads at run time, the rest is under `devDependencies`, and the one rrweb file the shared browser reads is
+named in `build.files`. The AppImage uses electron-builder's newer tools (`toolsets.appimage`), still called beta there, for
+zstd compression and a runtime that doesn't need libfuse2. The AppImage went from 237 MB to 146 MB, and reading files from
+it takes less than half as long as with gzip.
+
+Rejected: zstd with 1 MB blocks, 14 MB smaller but twice as slow as gzip for reads all over a file. Patches between
+versions: the one from 1.2.2 to 1.2.3 would be 3 MB, but each installer needs its own way to apply it, with the full
+download to fall back on.
