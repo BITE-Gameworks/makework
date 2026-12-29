@@ -6,7 +6,6 @@ import { WorkspaceAiSettings } from "./AiSettings";
 import { showToast } from "../core/notices";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { credentials, removeCredential, replaceCredential, storeCredential } from "../core/credentials";
 import { detailedMessage, ShownError, userMessage } from "../api/client";
 import { account, accountAgreementKey, avatarColors } from "../core/account";
 import { matchMembers, member, memberListVisible, myId, type Member } from "../core/members";
@@ -47,6 +46,7 @@ import { isNode } from "../core/nodes";
 import { AccessTitle, ChannelAccess } from "./VisibilityPanel";
 import type { VisibilityTarget } from "../p2p/visibility";
 import { channelType } from "../core/channelTypes";
+import Credentials from "./Credentials";
 import WorkspacePlugins from "./WorkspacePlugins";
 import { BotRow } from "./BotCard";
 import { botTypes } from "../plugins/registry";
@@ -348,53 +348,6 @@ function Bots(props: { workspaceId: string }) {
         </main>
       </div>
       <Show when={error()}><p class="warning">{error()}</p></Show>
-    </section>
-  );
-}
-
-// Secrets bots can use (a model server's key). Sealed for the members who store credentials; never shown again.
-function Credentials(props: { workspaceId: string }) {
-  const [list, { refetch }] = createResource(() => props.workspaceId, credentials);
-  const [name, setName] = createSignal("");
-  const [secret, setSecret] = createSignal("");
-  const [error, setError] = createSignal("");
-  const [removing, setRemoving] = createSignal<Row | null>(null);
-  const [replacing, setReplacing] = createSignal<number | null>(null);
-  onCleanup(workspaceApi(props.workspaceId).plugin("bots").onEvent((event) => { if (event.table === "bots_credentials") void refetch(); }));
-  const run = async (action: () => Promise<void>) => {
-    setError("");
-    try { await action(); void refetch(); } catch (e) { setError(detailedMessage(e)); }
-  };
-  return (
-    <section class="settings-section credentials">
-      <h2>Credentials</h2>
-      <p class="hint">Secrets for bots and plugins, such as a model server's key or a dashboard feed's token, used by name.
-        Only members who store credentials can read them.</p>
-      <Show when={can(props.workspaceId, "store_credentials")} fallback={<p class="hint">Your role can't store credentials.</p>}>
-      <For each={list() ?? []}>{(row) =>
-        <div class="bot-credential">
-          <span>{String(row.name)}</span>
-          <Show when={replacing() === Number(row.id)} fallback={
-            <button class="mw-button mw-box" onClick={() => { setSecret(""); setReplacing(Number(row.id)); }}>Replace</button>
-          }>
-            <input class="mw-input mw-box" type="password" placeholder="New secret" value={secret()} onInput={(e) => setSecret(e.currentTarget.value)} />
-            <button class="mw-button mw-box" onClick={() => void run(async () => { await replaceCredential(props.workspaceId, Number(row.id), String(row.name), secret()); setReplacing(null); setSecret(""); })}>Save</button>
-            <button class="mw-button mw-box" onClick={() => setReplacing(null)}>Cancel</button>
-          </Show>
-          <button class="mw-button mw-box" onClick={() => setRemoving(row)}>Remove</button>
-        </div>
-      }</For>
-      <div class="bot-credential">
-        <input class="mw-input mw-box" placeholder="Name" maxLength={64} value={name()} onInput={(e) => setName(e.currentTarget.value)} />
-        <input class="mw-input mw-box" type="password" placeholder="Secret" autocomplete="off" value={secret()} onInput={(e) => setSecret(e.currentTarget.value)} />
-        <button class="mw-button mw-box" disabled={!name().trim() || !secret() || replacing() !== null}
-          onClick={() => void run(async () => { await storeCredential(props.workspaceId, name().trim(), secret()); setName(""); setSecret(""); })}>Save credential</button>
-      </div>
-      <Show when={error()}><p class="warning">{error()}</p></Show>
-      <ConfirmPrompt open={removing() !== null} question={`Remove the credential '${String(removing()?.name ?? "")}'? Bots and plugins using it stop being able to sign in.`} confirmLabel="Remove"
-        onCancel={() => setRemoving(null)}
-        onConfirm={() => { const row = removing(); setRemoving(null); if (row) void run(() => removeCredential(props.workspaceId, Number(row.id))); }} />
-      </Show>
     </section>
   );
 }

@@ -4,7 +4,7 @@
 
 A bot is a member whose host's device runs it (`core/bots.ts`). `BotContext` (`plugins/types.ts`) is everything it may
 do, each part gated by a permission the admin ticked (`read:<plugin>`, `write:<plugin>`, `memory`, `presence`, `spawn`,
-`voice`, `web`, `mcp:<server>`). A bot's writes are commits its host signs and marks `as` the bot (`p2p/log.ts`); the ledger checks that
+`voice`, `web`, `services`, `mcp:<server>`). A bot's writes are commits its host signs and marks `as` the bot (`p2p/log.ts`); the ledger checks that
 the bot is enabled and hosted by the signer, then runs every policy rule with the bot as author.
 
 A bot's changes pass the workspace's rules like any member's, with its roles' permissions. Some bot permissions bring
@@ -28,7 +28,8 @@ A bot's host is picked on its card: a member, on any of their devices or only on
 (`agents/coderAccess.ts`), and it stays with them until someone picks another host or frees it on its card. View windows run no bots; they only load
 who the bots are (`followBots`).
 
-Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`).
+Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`). The member who
+runs the bot gets the secret once the credential's owner gave the bot access (Workspace settings > Credentials, decision 0128).
 
 Built-in bots are in `plugins/builtin/bots/` (automoderator, help, tasks, git, time); `examples/plugins/bots/` shows a
 bot in an installable package.

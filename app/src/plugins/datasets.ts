@@ -7,7 +7,7 @@ export function channelDatasets(id: string): NonNullable<ChannelContext["dataset
   return {
     list: () => (workspaces.byId[id]?.channels ?? []).flatMap((c) =>
       Object.entries(datasetsFor(c.type) ?? {}).map(([key, provider]) => ({
-        channelId: c.id, key, label: channelLabel(id, c) + " · " + provider.label,
+        channelId: c.id, key, label: channelLabel(id, c) + " · " + provider.label, widgets: provider.widgets,
       }))),
     async read(channelId, key, categories) {
       const channel = findChannel(id, channelId);

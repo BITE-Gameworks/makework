@@ -1,0 +1,90 @@
+{
+  "id": "makework.socials",
+  "name": "Socials",
+  "version": "1",
+  "description": "Social media accounts: one post to several, one inbox for replies, and how posts do.",
+  "author": "MakeWork",
+  "data": {
+    "type": "socials",
+    "tables": {
+      "makework_socials_accounts": {
+        "columns": {
+          "platform": "text", "handle": "text", "name": "text", "url": "text", "remote_id": "text", "config": "json",
+          "credential_id": "integer", "bot_id": "user", "followers": "integer", "checked_at": "text", "error": "text", "z": "real"
+        },
+        "channel": true
+      },
+      "makework_socials_posts": {
+        "columns": { "author_id": "user", "text": "text", "title": "text", "campaign": "text", "scheduled_at": "text", "created_at": "text" },
+        "channel": true,
+        "authored": "author_id"
+      },
+      "makework_socials_media": {
+        "columns": {
+          "post_id": "integer", "url": "text", "name": "text", "mime": "text", "size": "integer", "thumb": "text",
+          "width": "integer", "height": "integer", "alt": "text", "z": "real"
+        },
+        "channel": true
+      },
+      "makework_socials_targets": {
+        "columns": {
+          "post_id": "integer", "account_id": "integer", "text": "text", "options": "json", "status": "text", "error": "text",
+          "remote_id": "text", "url": "text", "sent_at": "text", "likes": "integer", "replies": "integer", "shares": "integer",
+          "views": "integer", "numbers": "json", "measured_at": "text"
+        },
+        "channel": true
+      },
+      "makework_socials_approvals": {
+        "columns": { "target_id": "integer", "user_id": "user", "digest": "text", "at": "text" },
+        "channel": true,
+        "authored": "user_id",
+        "owned": true,
+        "final": true
+      },
+      "makework_socials_messages": {
+        "columns": {
+          "account_id": "integer", "remote_id": "text", "kind": "text", "from_name": "text", "from_handle": "text", "text": "text",
+          "url": "text", "at": "text", "context": "json", "done": "bool", "assignee_id": "user"
+        },
+        "channel": true
+      },
+      "makework_socials_replies": {
+        "columns": { "message_id": "integer", "user_id": "user", "text": "text", "at": "text" },
+        "channel": true,
+        "authored": "user_id",
+        "owned": true,
+        "final": true
+      },
+      "makework_socials_answers": {
+        "columns": { "reply_id": "integer", "status": "text", "error": "text", "url": "text", "at": "text" },
+        "channel": true
+      },
+      "makework_socials_days": {
+        "columns": {
+          "account_id": "integer", "day": "text", "followers": "integer", "likes": "integer", "replies": "integer", "shares": "integer",
+          "views": "integer", "numbers": "json"
+        },
+        "channel": true
+      },
+      "makework_socials_seen": {
+        "columns": {
+          "account_id": "integer", "remote_id": "text", "url": "text", "text": "text", "at": "text", "likes": "integer", "replies": "integer",
+          "shares": "integer", "views": "integer", "numbers": "json"
+        },
+        "channel": true
+      },
+      "makework_socials_snippets": {
+        "columns": { "text": "text", "z": "real" },
+        "channel": true
+      },
+      "makework_socials_alerts": {
+        "columns": { "bot_id": "user", "chat_id": "integer", "config": "json" },
+        "channel": true
+      },
+      "makework_socials_audience": {
+        "columns": { "account_id": "integer", "kind": "text", "parts": "json", "at": "text" },
+        "channel": true
+      }
+    }
+  }
+}

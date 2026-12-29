@@ -48,6 +48,8 @@ export interface DeclaredTable {
   authored?: string;
   // Rows are their author's, or anyone's with manage_messages.
   owned?: boolean;
+  // Rows are never changed, by anyone, only added and deleted: what someone said yes to stays what they saw.
+  final?: boolean;
 }
 
 export interface PluginDataManifest {
@@ -119,14 +121,27 @@ export type HomeCardContext = Pick<ChannelContext, "api" | "channel" | "datasets
 };
 
 export type DatasetCategories = Record<string, string[]>;
+// A graph a dashboard can start with (the fields of a dashboard's widget; what is left out has its usual value).
+export interface DatasetWidget {
+  title: string;
+  view: "Bar" | "Line" | "Stacked area" | "Pie" | "Spider" | "Scatter" | "Number" | "Table";
+  group?: string; split?: string; value?: string; series?: string[]; filter?: string; match?: string;
+  measure?: "Count" | "Sum" | "Average" | "Median" | "Percentile" | "Minimum" | "Maximum" | "Values";
+  sort?: "Source order" | "Highest first" | "Lowest first" | "Label";
+  unit?: string; decimals?: number; color?: string;
+  // On 12 columns, and in rows.
+  width: number; height: number;
+}
 export interface DatasetProvider {
   label: string;
+  // The graphs "Start from a channel" makes of it.
+  widgets?: DatasetWidget[];
   read(context: LinkContext, categories?: (values: DatasetCategories) => void): Promise<Record<string, string | number | boolean | null>[]>;
 }
 
 export interface ChannelContext {
   datasets?: {
-    list(): { channelId: number; key: string; label: string }[];
+    list(): { channelId: number; key: string; label: string; widgets?: DatasetWidget[] }[];
     read(channelId: number, key: string, categories?: (values: DatasetCategories) => void): ReturnType<DatasetProvider["read"]>;
     watch(channelId: number, refresh: () => void): () => void;
   };
@@ -290,6 +305,8 @@ export interface ChannelContext {
     // Null when there is no such credential, this member doesn't hold it, or they said no.
     secret(name: string): Promise<string | null>;
   };
+  // Accounts on outside services. Only for MakeWork's own plugins; older apps have none, so packages check for it.
+  services?: ChannelServices;
   // The device's AI for this workspace (core/ai), for views in declared plugins' packages, which can't import it.
   // Optional: older apps have none, so packages check for it.
   ai?: ChannelAi;
@@ -307,6 +324,45 @@ export interface ChannelContext {
   // their own. Missing when no plugin offers it, and in channels of the type that offers it. With `host`, the side
   // panels it opens (search, threads) go there instead of the app's side panel.
   conversation?: (host?: SidePanelHost) => Mount;
+}
+
+export interface ServiceInit { method?: string; headers?: Record<string, string>; body?: string | Uint8Array<ArrayBuffer> }
+// `headers`: content-type, location, range and retry-after, where the answer has them.
+export interface ServiceReply { status: number; headers: Record<string, string>; body: string }
+
+export interface ChannelServices {
+  // Whether a member (the signed-in one when left out) may work through a credential, holding its secret or not.
+  mayUse(credentialId: number, userId?: number): boolean;
+  // The chat channels this member sees, for choosing where the plugin's bot writes; reactive.
+  chats(): { id: number; name: string }[];
+  // Connecting accounts; only in the desktop app.
+  connect?: {
+    redirect: string;
+    allowed(): boolean;
+    // Public https addresses only; redirects aren't followed.
+    request(url: string, init?: ServiceInit): Promise<ServiceReply>;
+    // Opens a sign-in page in the system browser; resolves with the address it came back to.
+    signIn(url: string, state: string): Promise<string>;
+    // The user id of the plugin's bot this member runs, added when there is none.
+    bot(): Promise<number>;
+    // Keeps a secret as a credential that the bot may use; resolves with its id.
+    keep(name: string, secret: string, botId: number): Promise<number>;
+    drop(credentialId: number): Promise<void>;
+  };
+}
+
+// Outside services for a bot. All but `available` and `mayUse` need its services permission.
+export interface BotServices {
+  available(): boolean;
+  request(url: string, init?: ServiceInit): Promise<ServiceReply>;
+  // A credential's secret, when the bot was given it and its host holds it.
+  credential(id: number): Promise<string | null>;
+  mayUse(credentialId: number, userId: number): boolean;
+  // A file kept in the workspace's content, fetched first if needed.
+  file(url: string): Promise<Blob | null>;
+  // Kept on this device only: `session` for secrets that change by themselves (tokens), `notes` for the rest.
+  session: { get(key: string): Promise<string | null>; set(key: string, value: string): Promise<void> };
+  notes: { get(key: string): string | null; set(key: string, value: string): void };
 }
 
 // A live web page as it is now (ChannelContext.showPage).
@@ -937,10 +993,11 @@ export interface SettingContext {
 //   memory         keep its own data (shown, with a clear button, in the Bots tab)
 //   presence       see who is online
 //   web            search the web and read public pages (desktop app only)
+//   services       work with accounts on outside services, with the credentials it was given (desktop app only)
 //   voice          join a voice channel as a member of the call and send sound and picture there
 //   mcp:<name>     use the tools of the workspace's MCP server of that name
 // Reading and writing chat in the channels it can see, and sending messages, need no permission.
-export type BotPermission = `read:${string}` | `write:${string}` | `mcp:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice";
+export type BotPermission = `read:${string}` | `write:${string}` | `mcp:${string}` | "run:code" | "memory" | "presence" | "spawn" | "web" | "voice" | "services";
 
 export interface BotAttachment { name: string; mime: string; url: string; thumb: string | null }
 export interface BotMessage { id: number; channelId: number; threadId: number | null; authorId: number; body: string; createdAt: string; attachments?: BotAttachment[] }
@@ -1073,6 +1130,8 @@ export interface BotContext {
   readonly forMember: (userId: number) => BotContext;
   // The secret a "credential" setting points to, when this device's account holds it (see core/credentials.ts).
   readonly secret: (setting: string) => Promise<string | null>;
+  // Accounts on outside services. Only for bots of MakeWork's own plugins.
+  readonly services: BotServices;
   // Needs memory; throws without it.
   readonly memory: BotMemory;
   // Needs memory.

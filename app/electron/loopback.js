@@ -1,11 +1,11 @@
 // A one-off loopback server for a sign-in in the system browser (the OAuth way for installed apps, RFC 8252): the
 // first request to `path` that `accept` takes is answered with the sign-in page `page(url)` describes and ends it; `promise` resolves with that
 // request's URL. `open(base, port)` runs once it listens (base is `http://127.0.0.1:<port>`, without a slash), to
-// send the browser off. Nothing on another device can reach it, so only the browser on this computer finishes it.
+// send the browser off. `port` asks for that port, for services that only come back to a registered one. Nothing on another device can reach it, so only the browser on this computer finishes it.
 import http from "node:http";
 import { signInPage } from "./signInPage.js";
 
-export function loopbackOnce({ path, accept, page, open, timeoutMs }) {
+export function loopbackOnce({ path, accept, page, open, timeoutMs, port: wanted = 0 }) {
   let cancel = () => {};
   const promise = new Promise((resolve, reject) => {
     let done = false;
@@ -34,7 +34,7 @@ export function loopbackOnce({ path, accept, page, open, timeoutMs }) {
     const timeout = setTimeout(() => fail(new Error("Sign-in took too long. Try again.")), timeoutMs);
     cancel = () => fail(new Error("Sign-in was cancelled."));
     server.on("error", fail);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(wanted, "127.0.0.1", () => {
       const { port } = server.address();
       try {
         open(`http://127.0.0.1:${port}`, port);

@@ -70,7 +70,8 @@ export default {
   JSON-serialized strings because the API accepts scalar values. Set `channel: true`
   for rows belonging to a channel; MakeWork adds `channel_id` if it is not listed. `authored` names a column set to
   the inserting member and fixed after insertion. `owned: true` makes rows changeable only by their creator or a
-  member with Manage messages. Tables without `channel: true` are workspace-wide and only the workspace owner may
+  member with Manage messages. `final: true` makes rows that nobody can change, not even the workspace owner, only add
+  (as themselves, with `authored`) and delete. Tables without `channel: true` are workspace-wide and only the workspace owner may
   change them. `data.type` selects the channel type and API plugin name for these tables; by default it is the first
   contributed channel type.
 
@@ -715,7 +716,9 @@ A plugin can contribute `ClientPlugin.datasets`, keyed by channel type and then
 stable dataset key. Each provider has a label and a `read(LinkContext)` function
 returning an array of records with scalar fields. An optional second argument is a callback
 for reporting category names by field, including categories with no records. Clients use the optional
-`ChannelContext.datasets` interface to list, watch and read visible datasets.
+`ChannelContext.datasets` interface to list, watch and read visible datasets. A provider's `widgets` are the graphs
+that **Start from a channel** adds to a dashboard, together with the source, as one change (version control, socials).
+Its columns must be the same in every row, whatever the channel holds.
 
 ### Search (Sear)
 

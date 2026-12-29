@@ -16,6 +16,7 @@ import { paintPackage, paintPlugin } from "./paint";
 import { tasksPackage, tasksPlugin } from "./tasks";
 import { sheetsPackage, sheetsPlugin } from "./sheets";
 import { objectsPackage, objectsPlugin } from "./objects";
+import { socialsPackage, socialsPlugin } from "./socials";
 import { searPlugin } from "./sear";
 import { dashboardPackage, dashboardPlugin } from "./dashboard";
 import { soundPackage, soundPlugin } from "./sound";
@@ -33,6 +34,7 @@ export function registerBuiltInPlugins(): void {
   registerBuiltIn(tasksPlugin, { workspacePackage: tasksPackage });
   registerBuiltIn(sheetsPlugin, { workspacePackage: sheetsPackage });
   registerBuiltIn(objectsPlugin, { workspacePackage: objectsPackage });
+  registerBuiltIn(socialsPlugin, { workspacePackage: socialsPackage });
   registerBuiltIn(dashboardPlugin, { workspacePackage: dashboardPackage });
   registerBuiltIn(soundPlugin, { workspacePackage: soundPackage });
   registerBuiltIn(videoPlugin, { workspacePackage: videoPackage });

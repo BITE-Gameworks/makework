@@ -130,6 +130,7 @@
       "electron/shareAudio.js",
       "electron/sharedBrowser.js",
       "electron/webLookup.js",
+      "electron/services.js",
       "electron/publicProxy.js",
       "electron/aiNode.js",
       "electron/mcp.js",

@@ -85,3 +85,4 @@ import "./dm/dm.css";
 import "./shell/ResetPrompt.css";
 import "./shell/shell.css";
 import "./ui/Tooltip.css";
+import "./plugins/builtin/socials/socials.css";

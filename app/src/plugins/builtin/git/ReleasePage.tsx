@@ -210,6 +210,10 @@ export default function ReleasePage(props: {
 
       <Show when={result()}>
         <div class="git-release-actions">
+          <Show when={!(props.host.drafts && draft())}>
+            <button class="mw-button mw-box" type="button" title="Send it to a socials channel as a draft, or to a chat"
+              onClick={() => ctx.share({ kind: "text", title: title().trim() || tag().trim(), text: [title().trim() || tag().trim(), body().trim(), result()!.url].filter(Boolean).join("\n\n") })}><Icon name="share-to" size={16} />Announce it...</button>
+          </Show>
           <button class="mw-button mw-box" type="button" onClick={() => props.onBack()}>Back to the history</button>
         </div>
       </Show>

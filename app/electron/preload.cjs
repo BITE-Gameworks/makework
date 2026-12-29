@@ -286,6 +286,11 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     send: (id, address, init) => ipcRenderer.invoke("local-fetch:send", id, address, init),
     stop: (id) => ipcRenderer.invoke("local-fetch:stop", id),
   },
+  services: {
+    redirect: "http://127.0.0.1:47616/callback",
+    request: (address, init) => ipcRenderer.invoke("services:request", address, init),
+    signIn: (address, state) => ipcRenderer.invoke("services:sign-in", address, state),
+  },
   mcp: {
     start: (id, workspaceId, name, command, env) => ipcRenderer.invoke("mcp:start", id, workspaceId, name, command, env),
     write: (id, line) => ipcRenderer.send("mcp:write", id, line),

@@ -16,6 +16,7 @@ import { SourceEditor, WidgetEditor } from "./Editors";
 import {
   applyFilters, noFilters, movePosition, newSource, newWidget, readingsTable, sourceConfig, sourcesTable, widgetConfig, widgetsTable, type Source, type Widget,
 } from "./model";
+import { addStarter, removeStarter, startersOf, type Added, type Starter } from "./starters";
 import { createReading, reason, rememberConnected, wasConnected } from "./source";
 import css from "./dashboard.css?inline";
 import views from "../views.css?inline";
@@ -223,6 +224,23 @@ export default function Dashboard(props: { context: ChannelContext }) {
       navigate(item.kind === "source" ? "Sources" : "Metrics");
     });
   }
+  const starters = createMemo(() => (sources.loaded ? startersOf(ctx.datasets?.list() ?? [], sources.value.map((s) => s.source)) : []));
+  const start = (starter: Starter) => void run(async () => {
+    const after = widgets.value.at(-1)?.position ?? 0;
+    let added: Added = await addStarter(api, ctx.channel.id, starter, after);
+    record("Add graphs", () => removeStarter(api, added), async () => { added = await addStarter(api, ctx.channel.id, starter, after); });
+    await reload();
+    navigate("Metrics");
+  });
+  const Starters = () => <Show when={starters().length}>
+    <section class="db-starters">
+      <strong>Start from a channel</strong>
+      <small>Adds its data and a set of graphs that you can change.</small>
+      <div class="db-actions">
+        <For each={starters()}>{(s) => <button class="mw-button mw-box" disabled={busy()} onClick={() => start(s)}><Icon name="metrics" size={16} />{s.name}</button>}</For>
+      </div>
+    </section>
+  </Show>;
   const remove = (table: string, id: number) => void run(async () => {
     const values = table === sourcesTable
       ? (({ uid, source }) => ({ ...where, uid, config: JSON.stringify(source) }))(sources.value.find((s) => s.id === id)!)
@@ -333,6 +351,7 @@ export default function Dashboard(props: { context: ChannelContext }) {
                 <h2>Where is your data?</h2>
                 <p>Connect a channel, import a snapshot or follow a live feed. Then build widgets in Metrics.</p>
                 <button class="mw-button primary mw-box" onClick={addSource}><Icon name="add" />Add first source</button>
+                <Starters />
               </div>
             }>{(d) => {
               const connected = () => d.source.kind !== "Live JSON" || d.connected();
@@ -369,12 +388,14 @@ export default function Dashboard(props: { context: ChannelContext }) {
                   onCancel={() => setConfirm(undefined)} onConfirm={() => remove(sourcesTable, d.id)} />
               </section>;
             }}</For>
+            <Show when={datasets().length}><Starters /></Show>
           </div>
         </Match>
         <Match when={!widgets.value.length}>
           <div class="db-empty mw-fade-in"><Icon name="layout-grid" size={36} /><h2>Build your first view</h2>
             <p>Start with a number, chart, table or raw JSON. Arrange widgets on a shared 12-column grid.</p>
             <button class="mw-button primary mw-box" onClick={() => addWidget()}>{datasets().length ? "Add widget" : "Add source"}</button>
+            <Starters />
           </div>
         </Match>
         <Match when={true}>

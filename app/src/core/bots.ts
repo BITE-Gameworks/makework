@@ -7,7 +7,8 @@ import { permissionInfo, type Permission, type Row } from "../p2p/permissions";
 import { botTypeFor, onBotContributionsChange } from "../plugins/registry";
 import { workspaceLedger } from "./serverless";
 import { applyWorkspaceUndo, planWorkspaceUndo } from "./workspaceHistoryActions";
-import { credentialSecret, shareWithNewHolders } from "./credentials";
+import { adoptOwnCredentials, credentialSecret } from "./credentials";
+import { botServices } from "./services";
 import { botHostLink, mayRunHere, onBotHostLink } from "./botHosts";
 import { encodeEmoji } from "../markdown/emoji";
 import { prepareUpload } from "./files";
@@ -155,7 +156,7 @@ async function reconcile(workspaceId: string, workspace: Workspace) {
   workspace.me ??= Number((await api.plugin("members").call<{ user_id: number }>("whoami")).user_id);
   const rows = await api.plugin("bots").read("bots_bots");
   if (workspaces.get(workspaceId) !== workspace) return;
-  void shareWithNewHolders(workspaceId).catch((e) => console.warn("Credentials not shared:", e));
+  void adoptOwnCredentials(workspaceId).catch((e) => console.warn("Credentials not taken over:", e));
   const link = botHostLink(workspaceId);
   const claims = link?.claims() ?? new Map();
   const wanted = new Map<number, { row: Row; key: string }>();
@@ -514,6 +515,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       const id = Number(config[setting]);
       return id > 0 ? credentialSecret(workspaceId, id) : null;
     },
+    services: botServices(workspaceId, botUser, String(row.type), need),
     memory: botMemory,
     library,
     forMember,

@@ -503,20 +503,110 @@ describe("bot credentials", () => {
     JSON.stringify({ v: 1, id: "x", from: from.ledger.author, to: to.ledger.author, at: 1, iv: "aa", data: "bb" });
   const shares = (...list: [number, string][]) => JSON.stringify(list.map(([user_id, sealed]) => ({ user_id, sealed })));
 
-  it("lets only members with Store credentials save secrets, sealed to holders of that permission", async () => {
+  type Bots = { call<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> };
+  const botsOf = (m: Member) => m.api.plugin("bots") as unknown as Bots;
+  // `b` may store credentials and adds one that `a` (the workspace's owner) and `c` have nothing to do with.
+  async function withCredential() {
     const { a, b, c } = await server();
     const roles = a.api.plugin("roles");
     const { id: keeper } = await roles.call<{ id: number }>("create-role", { name: "keeper", permissions: "store_credentials" });
-    await roles.call("assign-role", { user_id: c.id, role_id: keeper });
+    await roles.call("assign-role", { user_id: b.id, role_id: keeper });
     await sync(a, b, c);
-    const create = (m: Member, ...list: [number, string][]) => m.api.plugin("bots").call<{ id: number }>("credential-create", { name: "key", shares: shares(...list) });
-    await expect(create(b, [b.id, envelope(b, b)])).rejects.toThrow(/Store credentials/);
-    await expect(create(c, [b.id, envelope(c, b)])).rejects.toThrow(/Only members who store/);
-    await expect(create(c, [c.id, envelope(b, c)])).rejects.toThrow(/sealed/);
-    const { id } = await create(c, [c.id, envelope(c, c)], [a.id, envelope(c, a)]);
+    const { id } = await botsOf(b).call<{ id: number }>("credential-create", { name: "key", shares: shares([b.id, envelope(b, b)]) });
+    await sync(a, b, c);
+    return { a, b, c, id, keeper };
+  }
+  const write = (m: Member, table: string, kind: "insert" | "update" | "delete", id: number, values: Record<string, string | number | null> = {}) =>
+    m.ledger.write({ ext: "bots", table, kind, id, values });
+
+  it("needs Store credentials to add one, sealed to its owner", async () => {
+    const { b, c } = await withCredential();
+    const create = (m: Member, name: string, ...list: [number, string][]) => botsOf(m).call("credential-create", { name, shares: shares(...list) });
+    await expect(create(c, "mine", [c.id, envelope(c, c)])).rejects.toThrow(/Store credentials/);
+    await expect(create(b, "other", [c.id, envelope(b, c)])).rejects.toThrow(/don't have access/);
+    await expect(create(b, "other", [b.id, envelope(c, b)])).rejects.toThrow(/sealed/);
+  });
+
+  it("gives it only to whom its owner chose, not to others who store credentials or to the workspace's owner", async () => {
+    const { a, b, c, id, keeper } = await withCredential();
+    await a.api.plugin("roles").call("assign-role", { user_id: c.id, role_id: keeper });
+    await sync(a, b, c);
+    const give = (m: Member, to: Member) => botsOf(m).call("credential-share", { id, user_id: to.id, sealed: envelope(m, to) });
+    await expect(give(b, c)).rejects.toThrow(/don't have access/);
+    for (const m of [a, c]) await expect(botsOf(m).call("credential-access", { id, subject: "member", subject_id: m.id, can: "view" })).rejects.toThrow(/can't choose/);
+
+    await botsOf(b).call("credential-access", { id, subject: "member", subject_id: c.id, can: "view" });
+    await give(b, c);
     await sync(a, b, c);
     expect(await a.api.plugin("bots").read("bots_credential_shares", { credential_id: id })).toHaveLength(2);
-    await expect(b.api.plugin("bots").call("credential-remove", { id })).rejects.toThrow(/Store credentials/);
+    await expect(give(c, a)).rejects.toThrow(/can't choose/);
+    await expect(give(b, c)).rejects.toThrow(/already have/);
+  });
+
+  it("lets a manager replace and share it, but not choose managers", async () => {
+    const { a, b, c, id } = await withCredential();
+    await botsOf(b).call("credential-access", { id, subject: "member", subject_id: c.id, can: "manage" });
+    await sync(a, b, c);
+    await botsOf(c).call("credential-replace", { id, shares: shares([c.id, envelope(c, c)], [b.id, envelope(c, b)]) });
+    await botsOf(c).call("credential-access", { id, subject: "member", subject_id: a.id, can: "view" });
+    await expect(botsOf(c).call("credential-access", { id, subject: "member", subject_id: a.id, can: "manage" })).rejects.toThrow(/owner chooses/);
+    await sync(a, b, c);
+    expect((await b.api.plugin("bots").read("bots_credentials", { id }))[0]).toMatchObject({ owner_id: b.id, version: 1 });
+    // The replaced secret is still there.
+    expect(await b.api.plugin("bots").read("bots_credential_shares", { credential_id: id, user_id: b.id })).toHaveLength(2);
+  });
+
+  it("is archived before it is erased, and only its owner or the workspace's owner erases it", async () => {
+    const { a, b, c, id } = await withCredential();
+    await botsOf(b).call("credential-access", { id, subject: "member", subject_id: c.id, can: "manage" });
+    await sync(a, b, c);
+    const [share] = await b.api.plugin("bots").read("bots_credential_shares", { credential_id: id });
+    for (const m of [a, b, c]) {
+      expect(() => write(m, "bots_credentials", "delete", id)).toThrow(/Archive/);
+      expect(() => write(m, "bots_credential_shares", "delete", share.id)).toThrow(/can't be deleted/);
+    }
+    await botsOf(c).call("credential-archive", { id });
+    await sync(a, b, c);
+    await expect(botsOf(c).call("credential-remove", { id })).rejects.toThrow();
+    await sync(a, b, c);
+    expect(await b.api.plugin("bots").read("bots_credentials", { id })).toHaveLength(1);
+    await botsOf(a).call("credential-restore", { id });
+    await botsOf(a).call("credential-archive", { id });
+    await botsOf(a).call("credential-remove", { id });
+    await sync(a, b, c);
+    for (const table of ["bots_credentials", "bots_credential_shares", "bots_credential_access", "bots_credential_events"])
+      expect(await b.api.plugin("bots").read(table)).toHaveLength(0);
+  });
+
+  it("keeps its history, noted by those who did it", async () => {
+    const { a, b, c, id } = await withCredential();
+    const at = new Date().toISOString();
+    expect(() => write(c, "bots_credential_events", "insert", 5, { credential_id: id, user_id: b.id, kind: "viewed", at })).toThrow(/yourself/);
+    const [event] = await b.api.plugin("bots").read("bots_credential_events", { credential_id: id });
+    expect(event).toMatchObject({ kind: "added", user_id: b.id });
+    for (const m of [a, b]) expect(() => write(m, "bots_credential_events", "delete", event.id)).toThrow(/history/);
+  });
+
+  it("keeps the old rules for credentials without an owner until whoever added one takes it", async () => {
+    const { a, b, c, keeper } = await withCredential();
+    await a.api.plugin("roles").call("assign-role", { user_id: c.id, role_id: keeper });
+    await sync(a, b, c);
+    const old = (id: number, m: Member) => {
+      write(m, "bots_credentials", "insert", id, { name: `old ${id}`, created_by: m.id });
+      write(m, "bots_credential_shares", "insert", id + 1, { credential_id: id, user_id: m.id, sealed: envelope(m, m) });
+      write(m, "bots_credential_shares", "insert", id + 2, { credential_id: id, user_id: a.id, sealed: envelope(m, a) });
+    };
+    old(1000, b);
+    old(2000, b);
+    await b.api.plugin("members").call("set-profile", { username: "b", display_name: "b", color: "#123456" });
+    await sync(a, b, c);
+    await botsOf(c).call("credential-remove", { id: 1000 });
+    for (const m of [a, c]) await expect(botsOf(m).call("credential-adopt", { id: 2000 })).rejects.toThrow(/become its owner/);
+    await a.ledger.flush(); await c.ledger.flush();
+    await botsOf(b).call("credential-adopt", { id: 2000 });
+    await sync(a, b, c);
+    expect(await b.api.plugin("bots").read("bots_credential_access", { credential_id: 2000 })).toMatchObject([{ subject: "member", subject_id: a.id, can: "view" }]);
+    await expect(botsOf(c).call("credential-remove", { id: 2000 })).rejects.toThrow(/Archive/);
   });
 });
 
@@ -605,6 +695,27 @@ describe("declared plugin data", () => {
     write(a, "example_notes_view_meta", "insert", 20, { channel_id: notes, locked: true });
     await sync(a, b, c);
     expect(await a.api.plugin("notes").read("example_notes_view_meta")).toMatchObject([{ locked: true }]);
+  });
+
+  it("lets nobody change a final row, not even with Manage messages", async () => {
+    const { a, b, c, categoryId } = await server();
+    await a.api.plugin("roles").call("ensure-everyone");
+    await sync(a, b, c);
+    await addPlugin(a, notesManifest(
+      { name: "example_notes_view_yes", parent: null, columns: { channel_id: "bigint", user_id: "bigint", what: "text" }, channel: true, authored: "user_id", owned: true, final: true },
+    ));
+    const { id: notes } = await addChannel(a, categoryId, "notes", "notes");
+    await sync(a, b, c);
+    loadDeclared(a.ledger, a.backend); loadDeclared(b.ledger, b.backend); loadDeclared(c.ledger, c.backend);
+    expect(() => write(c, "example_notes_view_yes", "insert", 10, { channel_id: notes, user_id: b.id, what: "forged" })).toThrow();
+    write(b, "example_notes_view_yes", "insert", 10, { channel_id: notes, user_id: b.id, what: "this" });
+    await sync(a, b, c);
+    expect(() => write(a, "example_notes_view_yes", "insert", 11, { channel_id: notes, user_id: b.id, what: "forged" })).toThrow(/as yourself/);
+    for (const who of [a, b, c]) expect(() => write(who, "example_notes_view_yes", "update", 10, { what: "that" })).toThrow(/can't be changed/);
+    expect(() => write(c, "example_notes_view_yes", "delete", 10)).toThrow(/Manage messages/);
+    write(b, "example_notes_view_yes", "delete", 10);
+    await sync(a, b, c);
+    expect(await a.api.plugin("notes").read("example_notes_view_yes", { channel_id: notes })).toEqual([]);
   });
 
   it("serves a packaged built-in's tables with the columns its registration adds", async () => {

@@ -71,7 +71,7 @@ function handOver(ledger: Ledger, fromId: number, toId: number): Op[] {
       if (key === "members/members_profiles" || key === "members/members_moves") continue;
       const kept = subjectColumns[key] ?? [];
       const columns = Object.keys(table.columns).filter((c) => personColumns.has(c) && !kept.includes(c));
-      const memberRules = key === "channels/channels_visibility";
+      const memberRules = key === "channels/channels_visibility" || key === "bots/bots_credential_access";
       if (columns.length === 0 && !memberRules) continue;
       const rows = ledger.select(manifest.name, table.name, {});
       const shape = (row: Record<string, ApiValue>) => JSON.stringify(Object.keys(table.columns).map((c) => row[c] ?? null));

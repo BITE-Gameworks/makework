@@ -27,8 +27,9 @@ import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
 import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
-import { connectPublic, createLookup } from "./webLookup.js";
+import { connectPublic, createLookup, publicUrl } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
+import { serviceRequest, serviceSignIn } from "./services.js";
 import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { createAiNodeHost, createNodeHost, nodeScript } from "./nodeHost.js";
 import { createSearchHost, outsideEnv, outsideQuestion } from "./searchHost.js";
@@ -1758,6 +1759,19 @@ ipcMain.handle("mcp:start", async (event, id, workspaceId, name, command, env) =
 ipcMain.on("mcp:write", (_event, id, line) => { try { mcpPrograms.write(String(id), String(line)); } catch { /* the exit event tells the page */ } });
 ipcMain.on("mcp:stop", (_event, id) => mcpPrograms.stop(String(id)));
 ipcMain.handle("mcp:fetch", (_event, id, address, init) => mcpFetch((url, options) => net.fetch(url, options), String(id), String(address), init));
+// Outside services for MakeWork's own plugins (electron/services.js).
+let serviceFlow = null;
+ipcMain.handle("services:request", (_event, address, init) => serviceRequest({ fetch, publicUrl }, String(address), init));
+ipcMain.handle("services:sign-in", async (_event, address, state) => {
+  serviceFlow?.cancel();
+  const flow = serviceSignIn({ loopbackOnce, openInBrowser }, String(address), String(state));
+  serviceFlow = flow;
+  try {
+    return (await flow.promise).href;
+  } finally {
+    if (serviceFlow === flow) serviceFlow = null;
+  }
+});
 ipcMain.handle("mcp:fetch-stop", (_event, id) => stopMcpFetch(String(id)));
 ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));

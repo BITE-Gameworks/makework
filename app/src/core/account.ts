@@ -764,6 +764,12 @@ async function currentPkcs8(password?: string): Promise<{ stored: StoredAccount;
   return { stored, pkcs8 };
 }
 
+// Whether this is the signed-in account's password, for confirming that it is them.
+export async function isOwnPassword(password: string): Promise<boolean> {
+  const { locked } = await currentStored();
+  return !!locked && (await unlockPkcs8(locked, password)) !== null;
+}
+
 export async function changePassword(next: string, current?: string): Promise<void> {
   if (next.length < minPasswordLength) throw new AuthError(passwordRule);
   const { stored, pkcs8 } = await currentPkcs8(current);

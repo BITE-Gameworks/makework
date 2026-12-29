@@ -231,6 +231,11 @@ export function botTypeFor(id: string): { type: import("./types").BotType; plugi
   return found && { type: found.type, plugin: found.plugin };
 }
 
+export function isOwnBotType(id: string): boolean {
+  const plugin = botTypeFor(id)?.plugin.id;
+  return records().some((record) => record.plugin.manifest.id === plugin && isByMakeWork(record));
+}
+
 setBotLookSource((id) => botTypeFor(id)?.type.look);
 
 export function setEnabled(id: string, on: boolean): void {

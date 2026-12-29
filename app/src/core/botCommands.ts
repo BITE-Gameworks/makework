@@ -8,6 +8,7 @@ import type { BotCommandCall } from "../plugins/types";
 export function botPermissionLabel(permission: string): string {
   if (permission === "memory") return "Keep its own data";
   if (permission === "presence") return "See who is online";
+  if (permission === "services") return "Work with accounts on outside services, using credentials it was given";
   if (permission === "web") return "Search the web and read public pages";
   if (permission === "voice") return "Join voice channels and play sound and pictures in calls";
   if (permission === "spawn") return "Create helper bots";

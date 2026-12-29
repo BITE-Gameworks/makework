@@ -6,6 +6,7 @@ import { showToast } from "../core/notices";
 import { resumeSync } from "../core/serverless";
 import { handleOf, hostOf, userServer } from "../core/userServer";
 import AccountSecurity from "./AccountSecurity";
+import { CredentialBackups } from "./Credentials";
 import RegisterForm, { type RegisterInput } from "./RegisterForm";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
@@ -27,7 +28,7 @@ export default function AccountSettings() {
           <h2>Account</h2>
           <AccountHeader me={me()} />
 
-          <Show when={!me().offline}><AccountSecurity me={me()} /></Show>
+          <Show when={!me().offline}><AccountSecurity me={me()} /><CredentialBackups /></Show>
           <Show when={me().offline} fallback={<UserServerStatus me={me()} />}>
             <OfflineAccount />
           </Show>

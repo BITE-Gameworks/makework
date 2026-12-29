@@ -63,7 +63,9 @@ export const genesisAction = "workspace.create";
 // 14 (2026-12-10): the workspace's own settings (workspace_settings, system/workspace.ts); older apps would refuse
 // the table. Also bots get the workspace permissions their bot permissions bring (botPermissionGrants in
 // p2p/permissions.ts); older apps would refuse those bots' changes.
-export const logVersion = 14;
+// 15 (2026-12-29): credentials have an owner, versions, an archive and access per member, role, bot and node
+// (p2p/credentialRules.ts); older apps would refuse those columns and tables.
+export const logVersion = 15;
 
 // Old signed commits keep their original names and hashes; map them only for replay.
 export function replayCommit(commit: Commit): Commit {

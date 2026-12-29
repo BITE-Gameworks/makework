@@ -1,7 +1,7 @@
 // What the built-in plugin and its workspace package (package.ts) share: links and overview.
 import { decodeEmoji } from "../../../markdown/emoji";
 import type { ClientPlugin, PluginManifest } from "../../types";
-import { getTask, severityLabel, statusLabel } from "./data";
+import { addIssue, addTask, columnsOf, editTask, getTask, severityLabel, statusLabel } from "./data";
 import packageManifest from "./manifest.json";
 import { tasksOverview } from "./overview";
 
@@ -72,6 +72,24 @@ export const tasksCore: ClientPlugin = {
             target: { kind: "task", id: t.id },
           };
         });
+      },
+    },
+  },
+  share: {
+    tasks: {
+      accepts: ["text", "link"],
+      label: "Make a task",
+      async receive(item, { api, channel }) {
+        const notes = item.kind === "text" ? item.text : item.url;
+        const title = ((item.title ?? "").trim() || notes.trim().split("\n")[0]).slice(0, 120);
+        const columns = await columnsOf(api, channel.id);
+        if (!columns.length) {
+          await addIssue(api, channel.id, { title, severity: "medium", steps: notes });
+          return `Added an issue to #${channel.name}.`;
+        }
+        const { id } = await addTask(api, channel.id, title, null);
+        await editTask(api, { id, title, notes });
+        return `Added a task to #${channel.name}.`;
       },
     },
   },

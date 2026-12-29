@@ -999,6 +999,51 @@
   min-width: 0;
 }
 
+.credential-item,
+.credential-details {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 3);
+  max-width: 40rem;
+}
+
+.credential-details {
+  padding: calc(var(--mw-margin) / 3) 0 calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.bot-credential > .credential-name {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.bot-credential > .credential-right {
+  flex: none;
+  min-width: 0;
+}
+
+.credential-history {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.credential-history > li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--mw-margin);
+}
+
+.credential-secret {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.credential-password {
+  max-width: 20rem;
+}
+
 .bot-add-open {
   justify-content: center;
 }

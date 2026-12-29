@@ -11,6 +11,9 @@ import { emojiNameProblem } from "../markdown/emoji";
 import { emojiRowProblem } from "../system/emoji";
 import { isSealed } from "../dm/crypto";
 import { userNumberOf } from "./log";
+import {
+  credentialEvents, credentialHolders, isCredentialAccess, isOwned, mayManageCredential, versionOf, type CredentialEvent,
+} from "./credentialRules";
 import { canEditIn, canSee, hidesByDefault } from "./visibility";
 import { extendsDeclaredSchema, parseDeclared, type DeclaredManifest } from "../system/declared";
 import { packagedBuiltIn, packagedRegistrationProblem } from "../system/packaged";
@@ -54,6 +57,12 @@ export const workspacePolicy: Policy = (c) => {
     const invalid = validateEmoji(c);
     if (invalid) return invalid;
   }
+  // Before the workspace owner's pass: they can't take over a member's credential either.
+  const credential = ownedCredential(c, me);
+  if (credential) return credential;
+  // Nor change what a member said yes to, or say it for them.
+  const final = finalRow(c);
+  if (final) return final;
   if (me.owner) return null;
   if (removed(c)) return "You were removed from this workspace. Join again with an invite.";
   const channel = channelOf(c);
@@ -156,6 +165,89 @@ function memberMove(c: PolicyContext): string | null {
   if (c.rows("members", "members_profiles", { user_id: to as number }).length === 0) return "The new account must join the workspace first.";
   if (c.rows("members", "members_moves", { from_id: from as number }).length > 0) return "That member was already moved.";
   return null;
+}
+
+const credentialTables = new Set(["bots_credentials", "bots_credential_shares", "bots_credential_access", "bots_credential_events"]);
+
+// Credentials with an owner (p2p/credentialRules.ts). Null leaves the change to the other rules, which allow it: older
+// credentials keep the rules in `rules`.
+function ownedCredential(c: PolicyContext, me: Standing): string | null {
+  if (c.op.ext !== "bots" || !credentialTables.has(c.op.table)) return null;
+  const rows = rowsOf(c);
+  const row = c.after ?? c.before!;
+  if (c.op.table === "bots_credentials") {
+    if (c.op.kind === "insert") return isOwned(row) && (row.owner_id !== c.author || versionOf(row) !== 0 || row.archived_at != null)
+      ? "You can only add credentials as yourself." : null;
+    const before = c.before as Row;
+    if (!isOwned(before)) {
+      if (!c.after || !isOwned(c.after)) return null;
+      const creatorGone = rows("members", "members_profiles", { user_id: before.created_by }).length === 0;
+      if (c.after.owner_id !== c.author || !(before.created_by === c.author || (me.owner && creatorGone)))
+        return "Only whoever added a credential can become its owner.";
+      return fixed(c, "name", "created_by", "archived_at", "archived_by");
+    }
+    if (c.op.kind === "delete") {
+      if (before.archived_at == null) return "Archive the credential first.";
+      return me.owner || before.owner_id === c.author ? null : "Only the credential's owner or the workspace's owner can erase it.";
+    }
+    const locked = fixed(c, "owner_id", "created_by");
+    if (locked) return locked;
+    if (c.after!.archived_at != null && c.before!.archived_at == null && c.after!.archived_by !== c.author) return "You can only archive as yourself.";
+    if (mayManageCredential(rows, before, c.author))
+      return [versionOf(before), versionOf(before) + 1].includes(versionOf(c.after!)) ? null : "Secrets are replaced one at a time.";
+    return me.owner ? fixed(c, "name", "version") : "You can't change this credential.";
+  }
+
+  const [credential] = rows("bots", "bots_credentials", { id: row.credential_id });
+  if (!credential) return c.op.table === "bots_credential_shares" ? null : "That credential doesn't exist.";
+  if (!isOwned(credential)) return c.op.table === "bots_credential_shares" ? null : "That credential has no owner yet.";
+  // Only erasing takes these away, so nobody who got into a manager's account can.
+  const mayErase = credential.archived_at != null && (me.owner || credential.owner_id === c.author);
+  if (c.op.table === "bots_credential_events") {
+    if (c.op.kind === "delete") return mayErase ? null : "A credential's history can't be changed.";
+    if (c.op.kind !== "insert") return "A credential's history can't be changed.";
+    return row.user_id === c.author && credentialEvents.includes(row.kind as CredentialEvent) ? null : "You can only note what you did yourself.";
+  }
+  if (c.op.table === "bots_credential_access") {
+    if (c.op.kind === "delete" && mayErase) return null;
+    if (!mayManageCredential(rows, credential, c.author)) return "You can't choose who gets this credential.";
+    if ((c.before?.can === "manage" || c.after?.can === "manage") && credential.owner_id !== c.author) return "Only the credential's owner chooses who manages it.";
+    if (c.op.kind === "delete") return null;
+    if (!isCredentialAccess(row.subject, row.can)) return "That access isn't possible.";
+    if (c.op.kind === "insert" && rows("bots", "bots_credential_access", { credential_id: credential.id, subject: row.subject, subject_id: row.subject_id }).length > 0)
+      return "They already have access.";
+    return fixed(c, "credential_id", "subject", "subject_id");
+  }
+  if (c.op.kind === "delete") return mayErase ? null : "A credential's secret can't be deleted; archive the credential.";
+  if (c.op.kind !== "insert") return "A credential share can't be changed; replace it.";
+  if (!mayManageCredential(rows, credential, c.author)) return "You can't choose who gets this credential.";
+  if (versionOf(row) !== versionOf(credential)) return "That secret was replaced.";
+  const user = Number(row.user_id);
+  if (!credentialHolders(rows, credential).has(user)) return "They don't have access to this credential.";
+  // A moved member's shares name their new account but are sealed to the old one.
+  if (rows("bots", "bots_credential_shares", { credential_id: credential.id, user_id: user })
+    .some((share) => versionOf(share) === versionOf(credential) && sealedTo(share.sealed) === user)) return "They already have this credential.";
+  return sealedProblem(c, row.sealed, user);
+}
+
+function sealedTo(text: unknown): number | null {
+  try {
+    const sealed: unknown = JSON.parse(String(text));
+    return isSealed(sealed) ? userNumberOf(sealed.to) : null;
+  } catch {
+    return null;
+  }
+}
+
+function sealedProblem(c: PolicyContext, text: unknown, user: number): string | null {
+  const problem = "The credential must be sealed to its holder.";
+  if (typeof text !== "string" || text.length > 4096) return problem;
+  try {
+    const sealed: unknown = JSON.parse(text);
+    return isSealed(sealed) && userNumberOf(sealed.from) === c.author && userNumberOf(sealed.to) === user ? null : problem;
+  } catch {
+    return problem;
+  }
 }
 
 // A kicked member (a kick row and no profile) may only add their own profile again, which is joining again.
@@ -355,9 +447,28 @@ function compareVersions(left: string, right: string): number {
   return 0;
 }
 
+// Rows of a declared table marked `final` never change, and each is added by who it names.
+function finalRow(c: PolicyContext): string | null {
+  if (c.op.kind === "delete" || rules[`${c.op.ext}/${c.op.table}`]) return null;
+  for (const row of c.rows("channels", "channels_plugins")) {
+    const text = String(row.manifest ?? "");
+    // This runs for every change: only a manifest that has such a table is read.
+    if (!text.includes('"final":true') || !text.includes(`"${c.op.table}"`)) continue;
+    let table;
+    try {
+      table = parseDeclared(text).tables.find((t) => t.name === c.op.table);
+    } catch {
+      continue;
+    }
+    if (!table?.final) continue;
+    return c.op.kind === "update" ? "That can't be changed once it is there." : table.authored ? authored(c, table.authored) : null;
+  }
+  return null;
+}
+
 // A declared table of an installed plugin: the workspace's channels_plugins row decides who may change it. Tables
 // of a channel need "Edit content" there and must live in a channel of the plugin's type; rows with an authored
-// column are added by their author; owned rows change only by their author or with "Manage messages". Channel-wide
+// column are added by their author; owned rows change only by their author or with "Manage messages"; final rows never change. Channel-wide
 // tables have no channel, so nothing but the owner can change them. Returns undefined when the table is not one of
 // a plugin's (the fallback "owner only" message is used then).
 function declared(c: PolicyContext, channel: Row | null, me: Standing): string | null | undefined {
@@ -600,15 +711,19 @@ const rules: Record<string, Rule> = {
     }
     return null;
   },
-  // Secrets for bots. Each is sealed to one recipient (a member who may store credentials, or an authorized node), by
+  // Credentials without an owner; `ownedCredential` judges the others. Each is sealed to one recipient (a member who may store credentials, or an authorized node), by
   // the member who writes the share, so the workspace log never holds one in the clear.
-  "bots/bots_credentials": (c, me) => first(
+  "bots/bots_credentials": (c, me) => c.before && isOwned(c.before) ? null : first(
     () => need(me, "store_credentials"),
     () => fixed(c, "created_by"),
     () => (c.op.kind === "insert" ? authored(c, "created_by") : null),
     () => (c.op.kind === "insert" && c.rows("bots", "bots_credentials", { name: c.after!.name as string }).length > 0 ? "A credential with that name exists." : null),
   ),
+  "bots/bots_credential_access": () => null,
+  "bots/bots_credential_events": () => null,
   "bots/bots_credential_shares": (c, me, roles) => {
+    const [credential] = c.rows("bots", "bots_credentials", { id: (c.after ?? c.before)!.credential_id as number });
+    if (credential && isOwned(credential)) return null;
     const denied = need(me, "store_credentials");
     if (denied) return denied;
     if (c.op.kind === "delete") return null;
@@ -620,15 +735,7 @@ const rules: Record<string, Rule> = {
     const user = Number(row.user_id);
     const node = c.rows("nodes", "nodes_nodes", { user_id: user }).some((item) => item.status === "authorized");
     if (!node && !standing(roles, user, c.owner).permissions.has("store_credentials")) return "Only members who store credentials, and nodes, can hold them.";
-    if (typeof row.sealed !== "string" || row.sealed.length > 4096) return "The credential must be sealed to its holder.";
-    try {
-      const sealed: unknown = JSON.parse(row.sealed);
-      if (!isSealed(sealed) || userNumberOf(sealed.from) !== c.author || userNumberOf(sealed.to) !== user)
-        return "The credential must be sealed to its holder.";
-    } catch {
-      return "The credential must be sealed to its holder.";
-    }
-    return null;
+    return sealedProblem(c, row.sealed, user);
   },
   "bots/bots_bots": (c, me) => {
     if (c.op.kind === "update" && c.before?.host === c.author) {

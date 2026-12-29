@@ -17,6 +17,7 @@ import {
   imageEffects, updatePlugin, viewToShow, type FoundView,
 } from "./registry";
 import { pluginSecret, pluginSetting } from "./settings";
+import { channelServices } from "../core/services";
 import { credentialNames, pluginCredential } from "../core/pluginCredentials";
 import { updateWorkspacePluginFromDevice, waitsForPlugin } from "./workspace";
 import { can } from "../core/roles";
@@ -266,11 +267,18 @@ export default function ChannelHost(props: { workspaceId: string; channel: Chann
         return pluginCredential(props.workspaceId, { id, name: pluginName, byMakeWork: isByMakeWork(record) }, name);
       },
     },
+    // Its bot type has the channel type's name.
+    services: isOwnPlugin() ? channelServices(props.workspaceId, props.channel.type) : undefined,
     ai: channelAi(props.workspaceId),
     search: channelSearch(props.workspaceId, pluginOfType(props.channel.type)?.plugin.manifest.id ?? ""),
     pictures: { on: pictureSearchOn, search: findPictures, fetch: fetchPicture },
     conversation: conversationMount(),
     };
+  };
+
+  const isOwnPlugin = () => {
+    const record = pluginOfType(props.channel.type);
+    return !!record && isByMakeWork(record);
   };
 
   // The conversation view gets this channel's context, talking to the API of the type that offers it.

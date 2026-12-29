@@ -18,6 +18,7 @@ export interface DeclaredTable {
   channel?: boolean;
   authored?: string;
   owned?: boolean;
+  final?: boolean;
 }
 
 export interface DeclaredManifest {
@@ -82,6 +83,8 @@ export function parseDeclared(json: string): DeclaredManifest {
       throw new InvalidRequest(`'${m.name}'.${t.name} channel must be true or false.`);
     if (t.owned !== undefined && typeof t.owned !== "boolean")
       throw new InvalidRequest(`'${m.name}'.${t.name} owned must be true or false.`);
+    if (t.final !== undefined && typeof t.final !== "boolean")
+      throw new InvalidRequest(`'${m.name}'.${t.name} final must be true or false.`);
     if (t.authored !== undefined && (typeof t.authored !== "string" || !Object.hasOwn(columns, t.authored)))
       throw new InvalidRequest(`'${m.name}'.${t.name} authored must name one of its columns.`);
     if (typeof t.authored === "string" && columns[t.authored] !== "bigint")
@@ -90,7 +93,7 @@ export function parseDeclared(json: string): DeclaredManifest {
       throw new InvalidRequest(`'${m.name}'.${t.name} channel tables need a bigint channel_id column.`);
     tables.push({
       name: t.name, parent: t.parent ?? null, columns,
-      channel: t.channel, authored: t.authored, owned: t.owned,
+      channel: t.channel, authored: t.authored, owned: t.owned, final: t.final,
     });
   }
   return { name: m.name, version: m.version, tables };
@@ -110,7 +113,7 @@ export function resolveDeclared(plugin: ClientPlugin, typeOverride?: string): De
     if (!table.startsWith(prefix)) throw new InvalidRequest(`Data table '${table}' must start with '${prefix}'.`);
     const columns = Object.fromEntries(Object.entries(info.columns).map(([c, t]) => [c, columnTypeOf(t)])) as Record<string, ColumnType>;
     if (info.channel && columns.channel_id === undefined) columns.channel_id = "bigint";
-    tables.push({ name: table, parent: null, columns, channel: info.channel, authored: info.authored, owned: info.owned });
+    tables.push({ name: table, parent: null, columns, channel: info.channel, authored: info.authored, owned: info.owned, final: info.final });
   }
   return { name, version: plugin.manifest.version, tables };
 }
@@ -123,6 +126,7 @@ export function extendsDeclaredSchema(previous: DeclaredManifest, next: Declared
     const later = next.tables.find((t) => t.name === table.name);
     return !!later && (later.parent ?? null) === (table.parent ?? null) && (later.channel ?? false) === (table.channel ?? false)
       && (later.authored ?? null) === (table.authored ?? null) && (later.owned ?? false) === (table.owned ?? false)
+      && (later.final ?? false) === (table.final ?? false)
       && Object.entries(table.columns).every(([column, type]) => later.columns[column] === type);
   });
 }

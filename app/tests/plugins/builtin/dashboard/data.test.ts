@@ -12,6 +12,8 @@ import {
   feedUrl, filtered, movePosition, newSource, newWidget, records, selectPath, snapshot, sourcesTable,
   summarize, widgetConfig, widgetsTable,
 } from "../../../../src/plugins/builtin/dashboard/model";
+import { socialsDatasets } from "../../../../src/plugins/builtin/socials/datasets";
+import { addStarter, removeStarter, startersOf } from "../../../../src/plugins/builtin/dashboard/starters";
 import { createReading } from "../../../../src/plugins/builtin/dashboard/source";
 
 describe("dashboard", () => {
@@ -93,5 +95,28 @@ describe("dashboard", () => {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
+  });
+
+  it("starts from a channel with its data and graphs as one change, and takes them back", async () => {
+    const declared = declaredManifestFromRow({ manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) });
+    const backend = new MockBackend();
+    backend.load(declaredPlugin(declared!));
+    const api = new ApiClient(new MockTransport(backend)).plugin("dashboard");
+    const listed = [
+      { channelId: 4, key: "days", label: "social · Accounts by day", widgets: socialsDatasets.days.widgets }, { channelId: 4, key: "posts", label: "social · Posts", widgets: socialsDatasets.posts.widgets },
+      { channelId: 5, key: "work", label: "tasks · Tasks" },
+    ];
+    const [starter, ...others] = startersOf(listed, []);
+    expect(others).toEqual([]);
+    expect(startersOf(listed, [{ channelId: 4, key: "days" }])).toEqual([]);
+    const added = await addStarter(api, 7, starter, 0);
+    const sources = await api.read(sourcesTable, { channel_id: 7 });
+    const widgets = await api.read(widgetsTable, { channel_id: 7 });
+    expect(sources.map((r) => r.id)).toEqual(added.sources);
+    expect(widgets).toHaveLength(starter.sets.flatMap((s) => s.widgets!).length);
+    for (const row of widgets) expect(sources.map((r) => r.uid)).toContain(widgetConfig(row.config).source);
+    await removeStarter(api, added);
+    expect(await api.read(widgetsTable)).toEqual([]);
+    expect(await api.read(sourcesTable)).toEqual([]);
   });
 });

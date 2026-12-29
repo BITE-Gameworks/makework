@@ -30,6 +30,11 @@ export const gitPlugin: ClientPlugin = {
     git: {
       commits: {
         label: "Commits",
+        widgets: [
+          { title: "Commits", view: "Number", width: 3, height: 2 },
+          { title: "Commits each day", view: "Line", group: "date", width: 9, height: 4 },
+          { title: "Commits by author", view: "Pie", group: "author", sort: "Highest first", width: 6, height: 4 },
+        ],
         async read({ api, channel }) {
           const repos = await api.read("git_repos", { channel_id: channel.id });
           const main = new Set(repos.filter((r) => !r.sub_path).map((r) => r.id));

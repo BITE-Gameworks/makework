@@ -18,7 +18,7 @@ import {
   Droplet, SquareRoundCorner, Crop, SquareDashed, Octagon, Sparkles, CircleHelp, VenetianMask, ImageUpscale,
   Palette, Blend, Unlink, Underline, Group, Ungroup, BookOpen, FileText, Columns2, MessagesSquare,
   Brush, Eraser, Pipette, Layers, Grid3x3, Paintbrush, Keyboard, PanelRightClose, PanelRightOpen, LassoSelect, Move, Droplets,
-  Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
+  Archive, ArchiveRestore, Bookmark, BookOpenText, ExternalLink, Boxes, Megaphone, RectangleHorizontal, Puzzle, Diamond, Cylinder, Cloud, StickyNote, Baseline, PaintBucket, AppWindow, Component, NotebookPen, Menu, Webhook, Server,
   CornerDownLeft, Bone, Clapperboard, Wand, Stamp, Bandage, Shell, Layers2, CornerLeftDown, SlidersHorizontal, Funnel,
   FolderGit2, Database, Calendar, Shapes, Newspaper, FlaskConical,
 } from "lucide-static";
@@ -59,6 +59,7 @@ export const lucide = {
   "channel-design": Shapes,
   "channel-diagram": diagramChannel,
   "channel-objects": Boxes,
+  "channel-socials": Megaphone,
   "channel-docs": BookOpen,
   "docs-page": FileText,
   "channel-code": Code,

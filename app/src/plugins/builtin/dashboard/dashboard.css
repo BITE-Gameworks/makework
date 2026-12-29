@@ -275,3 +275,6 @@
 .db-spider-web { fill: none; stroke: var(--mw-text-muted); stroke-width: .3; opacity: .35; }
 .db-spider-shape { fill-opacity: .18; stroke-width: .9; stroke-linejoin: round; }
 .db-graph:has(.db-spider) { height: 100%; }
+.db-starters { display: flex; flex-direction: column; gap: 4px; padding: calc(var(--mw-margin) / 2) 0; }
+.db-starters .db-actions { flex-wrap: wrap; }
+.db-empty .db-starters { align-items: center; }

@@ -4,5 +4,5 @@ export function loopbackOnce(options: {
   accept: (url: URL) => boolean;
   page: (url: URL) => { ok: boolean; title: string; message: string };
   open: (base: string, port: number) => void;
-  timeoutMs: number;
+  timeoutMs: number; port?: number;
 }): { promise: Promise<URL>; cancel: () => void };

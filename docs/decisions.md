@@ -1495,3 +1495,59 @@ Resting on an effect, preset, transition or filter shows it on the member's own 
 preview in this app only: nothing is saved or sent before a click. The dice work the same way, with mixes made by hand
 rather than random values, since most random values look or sound broken. Pictures of earlier states are kept in memory
 with the undo history and go with it.
+
+## 0128 A credential belongs to whoever added it, who chooses who gets it
+
+One permission (Store credentials) let a member read, replace and delete every workspace secret, and everyone given it got them
+all by themselves: one account taken over was enough to read and erase everything. Now a credential has an owner and access per
+member (use, view or manage), role (use or view), bot and node (use), checked by every member (`p2p/credentialRules.ts`), also for the workspace's
+owner, who may archive, restore and erase any credential but not read those not shared with them.
+
+- **Access that comes later waits for a manager.** Otherwise anyone who may hand out roles, move a bot or authorize a node could give
+  themselves a secret. Access given to someone directly brings the secret at once.
+- **Deleting is archiving, replacing keeps the old secret.** Erasing takes an archived credential and its owner or the workspace's.
+- **The adder keeps a copy in their account's vault** (`core/credentialBackup.ts`), out of reach of anyone in the workspace.
+- **Taking access away can't take back what was read**, so the screen says who may still know a secret until it is replaced.
+- **Older credentials keep their old rules until whoever added them opens the app**, which makes them the owner: judging old commits
+  by new rules would split members' histories.
+
+A bot's or node's secret is still opened on the computer that runs it, whose user could read it with a changed app; views are noted by the app
+that shows them, so a changed one can leave them out.
+Rejected: letting the workspace's owner read everything (one account then opens it all), a waiting time before erasing (a commit's time is
+its author's to choose), and hiding secrets for good as before (nobody could take one back out).
+
+## 0129 Social accounts: one bot posts, members approve, and by hand is free
+
+A socials channel (`plugins/builtin/socials/`) is synced rows: accounts, posts with a target per account, replies, messages and
+numbers. Members never talk to a platform. The channel's Socials-bot does, on the one device that runs it, so a post can't go
+out twice from two computers and nobody else gets the sign-in. The bot's `services` permission and `ChannelContext.services` (`core/services.ts`,
+`electron/services.js`) are the shared way to outside services, only for MakeWork's own plugins.
+
+- **An approval is a row of its own**, a `final` one: added as oneself and changed by nobody, the workspace's owner included. It holds a
+  hash of what goes out, so any later change needs a new one. The bot checks that whoever approved may use the account's credential ("Can use",
+  which gives the right to post and not the secret).
+- **What may be out is never sent again by itself.** A send that broke off after the last request is "unsure", for a person to look at. The
+  bot's device also remembers used approvals, so setting a row back doesn't repeat a post.
+- **By hand is an account like any other.** MakeWork opens the site with the text and the member presses Post. X starts this way, since its API costs
+  money; Instagram always posts this way, since it takes files only from public addresses. A workspace brings its own app keys for YouTube, X and TikTok.
+- **Tokens that replace each other** (X, TikTok) stay on the bot's device. Moving the bot to another one means connecting the account again.
+- **Agents write drafts and ask.** A member approves. Private messages are left out, since everyone in the channel would read them.
+
+Rejected: requests from each member's app (everyone would need the secrets), a server of MakeWork's own for sign-ins and scheduling (cost, and all
+accounts in one place), and driving the sites through a hidden browser (against their terms, and it breaks).
+
+## 0130 Numbers of social accounts: rows for dashboards, and only what platforms tell
+
+The bot reads each account's own numbers every 3 hours (X once a day, since it charges for each post read) and, for YouTube and Instagram,
+the platform's analytics twice a day. They are rows of the channel, so members see them without the sign-in and history outlives the
+platform's own (Instagram keeps 90 days).
+
+- **The Metrics page has tables, dashboards have the graphs.** `datasets.ts` gives five sets (accounts now, accounts by day, posts, audience,
+  inbox) with ready-made graphs (`DatasetProvider.widgets`). A second kind of graph inside Socials would do the same twice.
+- **Posts made elsewhere count too** (`seen` rows), so numbers are of the account and not of what went through MakeWork.
+- **A day's numbers are the platform's when it has them,** else the difference to the day before. A number no platform told is empty, never 0.
+- **Analytics can fail alone.** A missing right or an API that is off is shown on the Metrics page and the account goes on working.
+- **Alerts are chat messages by the bot,** so mentions, phones and unread marks work as they do for members. They name accounts and posts, never
+  what strangers wrote. Turning them on tells nothing about what was there before.
+- **A thread is one text with dashed lines.** Once its first post is out, a failure is "unsure" and is never started over.
+- **Release notes and inbox messages use "Send to..."** (`ShareTarget`): socials take text as a draft, task boards as a task.

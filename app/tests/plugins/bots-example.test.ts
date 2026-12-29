@@ -98,6 +98,10 @@ function createContext(
     aiVideo: async () => { throw new Error("No AI here."); },
     aiVideoModels: async () => [],
     aiSegmenter: async () => null,
+    services: {
+      available: () => false, request: async () => { throw new Error("No services here."); }, credential: async () => null, mayUse: () => false, file: async () => null,
+      session: { get: async () => null, set: async () => {} }, notes: { get: () => null, set: () => {} },
+    },
     bot: { id: 90, type: "reply", nickname: "Archibald", config },
     api: new ApiClient(new MockTransport(new MockBackend())).plugin("bots"),
     describe: async () => [],

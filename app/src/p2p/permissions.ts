@@ -11,7 +11,7 @@ export const permissionInfo = {
   manage_plugins: { label: "Manage plugins", description: "Add, update, disable or remove plugins in the workspace." },
   manage_emojis: { label: "Manage emoji", description: "Add and remove the workspace's custom emoji." },
   manage_bots: { label: "Manage bots", description: "Create, configure, run and remove bots in the workspace." },
-  store_credentials: { label: "Store credentials", description: "Save secrets such as a model server's key. Only members with this permission (and nodes) can read them." },
+  store_credentials: { label: "Store credentials", description: "Add secrets such as a model server's key. Whoever adds one chooses who gets it." },
   manage_roles: { label: "Manage roles", description: "Create, edit and hand out roles below their highest role." },
   manage_channels: { label: "Manage channels", description: "Add, rename and remove categories and channels." },
   kick_members: { label: "Kick members", description: "Remove members below their highest role; they can join again with an invite." },

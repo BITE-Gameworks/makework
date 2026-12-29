@@ -43,7 +43,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   `power.ts` (power saving), `bots.ts` (the bot runner), `llm.ts`, `desktop.ts` (the desktop bridge).
 - `plugins/` the client plugin system: `types.ts` (the contract, `ChannelContext`, export providers), `registry.ts`,
   `ChannelHost.tsx`, `PluginSettings.tsx`, `SandboxFrame.tsx`, `livePages.ts` (web pages in views: `desktopPages.ts`, or
-  `streamedPages.tsx` through an AI Node), and `builtin/<type>/` (chat, files, tasks, sheets, objects, design, diagram,
+  `streamedPages.tsx` through an AI Node), and `builtin/<type>/` (chat, files, tasks, sheets, objects, socials, design, diagram,
   paint, sound, video, docs, code, git, browser, sear, bots, agents). `builtin/generate/` holds what making pictures,
   videos and sounds with models shares, `builtin/media/` holds the timeline, audio engine, and the audio and image effects,
   `builtin/canvas/` holds the camera, geometry, snapping,

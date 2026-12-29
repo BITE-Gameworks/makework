@@ -356,6 +356,13 @@ export interface DesktopBridge {
       Promise<{ status: number; type: string; body: string }>;
     stop(id: string): Promise<void>;
   };
+  // Outside services for MakeWork's own plugins (electron/services.js, core/services.ts). `redirect`: where a service's
+  // sign-in page comes back to; signIn resolves with that address and what the service added to it.
+  services?: {
+    redirect: string;
+    request(address: string, init?: import("../plugins/types").ServiceInit): Promise<import("../plugins/types").ServiceReply>;
+    signIn(address: string, state: string): Promise<string>;
+  };
   // MCP servers for agents (electron/mcp.js): programs this computer runs after its user approved the command, and
   // requests to remote ones, which need no CORS headers from here.
   mcp?: {

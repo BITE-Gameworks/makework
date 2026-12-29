@@ -2,6 +2,7 @@
 // permissions agents asked for, and fixing either. Members who manage bots fix it themselves; others ask them in chat.
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
+import { addBot } from "../core/addBot";
 import { botConfig } from "../core/botConfig";
 import { isFree, moveBot } from "../core/botHosting";
 import { mayRunHere } from "../core/botHosts";
@@ -10,7 +11,6 @@ import { needsAnswer } from "../core/attention";
 import { member, memberList, myId } from "../core/members";
 import { can, standingOf } from "../core/roles";
 import { workspaceApi } from "../core/workspaces";
-import { botTypeFor } from "../plugins/registry";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -83,21 +83,7 @@ export async function hostCoderHere(workspaceId: string, row: Row) {
   await bots(workspaceId).call("set-status", { id: Number(row.id), status: "enabled" });
 }
 
-// A new Coding agent bot run here, with the permissions its type asks for that the member may give.
-export async function addCoder(workspaceId: string) {
-  const me = myId(workspaceId);
-  const type = botTypeFor("coder")?.type;
-  if (me === null || !type) throw new Error("Coding agent bots aren't available here.");
-  const taken = new Set((await bots(workspaceId).read("bots_bots")).map((row) => Number(row.user_id)));
-  let userId = Math.floor(Date.now() * 1000 + Math.random() * 1000);
-  while (taken.has(userId)) userId++;
-  const nickname = type.randomName?.(userId) ?? "Coder";
-  const permissions = (type.permissions ?? []).filter((p) => !p.endsWith(":*"));
-  const created = await bots(workspaceId).call<{ nickname: string; bot_number: number }>("create", {
-    user_id: userId, type: "coder", nickname, host: me, config: JSON.stringify({ ...type.defaultConfig?.(), _permissions: permissions }),
-  });
-  await workspaceApi(workspaceId).plugin("members").call("set-bot-profile", { user_id: userId, bot_type: "coder", nickname: created.nickname, bot_number: created.bot_number });
-}
+export const addCoder = (workspaceId: string) => addBot(workspaceId, "coder");
 
 export async function grantPermission(workspaceId: string, request: PermissionRequest) {
   const [row] = await bots(workspaceId).read("bots_bots", { user_id: request.botUserId });
