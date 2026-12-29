@@ -31,6 +31,11 @@ Other people and agents may be working in the same checkout at the same time. Ei
   report files in a follow-up commit (a report names the commit it measured, so it can't be in that commit) and push
   both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
   "Performance reports".
+- Skip the full suite and the performance report when they would tell nothing new; the tests covering the change are
+  enough. That is when they ran a short while ago and only something small changed since (a tooltip, a text, a style, a
+  small field), or when someone else will merge the push with their work before a release: whoever merges runs them once,
+  on the merged code. Say in your answer what was skipped. Changes to syncing, permissions, stored data beyond an added
+  column, or packaging still get the full suite.
 - Before pushing, check that every new feature is reachable by bots and coding agents through the plugin API and the
   workspace connector (MCP): a new plugin or channel type with data needs `read:`/`write:` entries in the agent's
   permissions (`plugins/builtin/agents/agent.ts`; `tests/plugins/builtin/agentPermissions.test.ts` checks built-ins),
