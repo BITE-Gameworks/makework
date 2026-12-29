@@ -1,0 +1,39 @@
+{
+  "name": "8173193",
+  "tag": null,
+  "version": "1.2.4+8173193",
+  "date": "2026-12-29T20:31:04.943Z",
+  "commit": "8173193",
+  "commitDate": "2026-12-29T21:28:58+01:00",
+  "drawn": true,
+  "machine": {
+    "platform": "linux 7.0.0-56-generic",
+    "cpu": "AMD Ryzen 5 1600 Six-Core Processor",
+    "cores": 12,
+    "memoryGB": 16,
+    "gpu": null,
+    "session": "wayland",
+    "window": {
+      "width": 1920,
+      "height": 1038,
+      "scale": 1
+    }
+  },
+  "metrics": {
+    "startupMs": 1312,
+    "ramStartMB": 366,
+    "channelSwitchMs": 103,
+    "heapMB": 24.2,
+    "heapGrowthKBPerRound": 1317,
+    "detachedViews": 0,
+    "ramWorkspaceMB": 634,
+    "mainMB": 167,
+    "rendererMB": 304,
+    "gpuProcessMB": 94,
+    "vramMB": null,
+    "cpuVisiblePct": 3,
+    "cpuHiddenPct": 0.4,
+    "ramHiddenMB": 577
+  },
+  "warnings": []
+}
