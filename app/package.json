@@ -137,6 +137,7 @@
       "electron/searchHost.js",
       "electron/nodeFolders.js",
       "electron/dataFolder.js",
+      "electron/nodeStatus.js",
       "dist-ainode/makework-ai.mjs",
       "dist-node-app/**",
       "electron/mdns.js",

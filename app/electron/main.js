@@ -33,6 +33,7 @@ import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { createAiNodeHost, createNodeHost, nodeScript } from "./nodeHost.js";
 import { createSearchHost, outsideEnv, outsideQuestion } from "./searchHost.js";
 import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
+import { nodeRuns } from "./nodeStatus.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
@@ -1643,17 +1644,15 @@ ipcMain.handle("search-server:remove", (event) => searchHost.remove(event));
 ipcMain.handle("search-server:drop", (event, plugin) => searchHost.drop(event, String(plugin)));
 // The workspace node the app runs itself (Workspace settings > Nodes > Run a node on this computer), from the app's
 // start while that is on (docs/nodes.md, From the desktop app).
-const nodeStatusWithinMs = 30_000;
 const callWorker = path.join(installed ? path.join(process.resourcesPath, "call-worker") : path.join(here, "..", "node_modules", "mediasoup", "worker", "out", "Release"),
   process.platform === "win32" ? "mediasoup-worker.exe" : "mediasoup-worker");
 const workspaceNode = createNodeHost({
   script: nodeScript(path.join(here, ".."), "dist-node-app", "makework-node.mjs"), ready: /Node code/,
   missing: "This build of the app has no node (run `npm run build:node-app`).",
   folder: nodeFolder("node"), env: async () => ({ MEDIASOUP_WORKER_BIN: callWorker }),
-  // A running node writes its status every 10 s.
   elsewhere: async () => {
     const status = await fs.readFile(path.join((await nodeFolders.get("node")).dir, "status.json"), "utf8").then((t) => JSON.parse(t), () => null);
-    return Date.now() - Number(status?.at ?? 0) < nodeStatusWithinMs && !!status.pid && processRuns(status.pid);
+    return nodeRuns(status);
   },
   // A few ports to open for calls instead of mediasoup's 50,000, unless it has its own.
   args: async (dir) => {
@@ -1662,14 +1661,6 @@ const workspaceNode = createNodeHost({
   },
   onChange: (status) => sendToAll("node:host-status", status),
 });
-function processRuns(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e?.code === "EPERM";
-  }
-}
 void app.whenReady().then(async () => {
   if (await nodeFolders.noted("runNode")) void workspaceNode.start();
 });

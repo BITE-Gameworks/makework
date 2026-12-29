@@ -219,7 +219,8 @@ or the start of one. Adding the node and `unhost` edit `node.json`; a running no
 - `geoip/dbip-country-lite.mmdb` DB-IP's free country database (CC BY 4.0), downloaded monthly (4 MB, 8 MB on disk
   and in memory, read only once a member shares their location); members are shown at a point for their country
   (`app/src/node/countryPlaces.ts`, made by `app/scripts/country-places.mjs`). `--geoip off` skips it.
-- `status.json` written every 10 s for `list`: per workspace the files kept here, still to fetch, cached, with fewer
+- `status.json` for `list`, there while the node runs and looked at every 10 s but only written when something in it
+  changed (or an hour passed), so a hard drive can rest (decision 0128): per workspace the files kept here, still to fetch, cached, with fewer
   copies than asked, the pieces held, and files kept in pieces that are here whole (should be 0); the catch-up queue
 
 ## Behind HTTPS

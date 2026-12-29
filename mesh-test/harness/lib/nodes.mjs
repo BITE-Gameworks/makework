@@ -43,7 +43,7 @@ export class NodeHandle {
     return out[out.length - 1].trim();
   }
 
-  // status.json as the running node last wrote it (every 10 s), or null.
+  // status.json as the running node last wrote it (looked at every 10 s, written when it changed), or null.
   async status() {
     const r = await this.podman.exec(this.container, ["cat", "/data/status.json"], 15_000);
     if (r.code !== 0) return null;
