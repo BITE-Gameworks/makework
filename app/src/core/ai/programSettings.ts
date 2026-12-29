@@ -8,8 +8,8 @@ export const agentContext = 16384;
 const answerTokens = (context: number) => Math.min(8192, Math.floor(context / 4));
 
 // OpenCode's opencode.json (https://opencode.ai/v1/docs/providers). It doesn't ask the server which models it has, so
-// they are listed, each with its context.
-export function openCodeSettings(node: { name: string; url: string; token: string }, models: { id: string; context: number }[]): string {
+// they are listed, each with its context (null when unknown: OpenCode then keeps no count).
+export function openCodeSettings(node: { name: string; url: string; token: string }, models: { id: string; name?: string; context: number | null }[]): string {
   return JSON.stringify({
     $schema: "https://opencode.ai/config.json",
     provider: {
@@ -17,7 +17,8 @@ export function openCodeSettings(node: { name: string; url: string; token: strin
         npm: "@ai-sdk/openai-compatible",
         name: node.name,
         options: { baseURL: node.url, apiKey: node.token },
-        models: Object.fromEntries(models.map(({ id, context }) => [id, { name: id, limit: { context, output: answerTokens(context) } }])),
+        models: Object.fromEntries(models.map(({ id, name = id, context }) =>
+          [id, { name, ...(context ? { limit: { context, output: answerTokens(context) } } : {}) }])),
       },
     },
   }, null, 2);

@@ -12,6 +12,7 @@ import { unzipSync } from "fflate";
 import { answerFrames, checkRequest, startAdblock } from "./adblock.js";
 import { publicProxy } from "./publicProxy.js";
 import { followPublic, isPublicSite } from "./webLookup.js";
+import { downloadCrx, readCrx } from "./webStore.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -324,7 +325,6 @@ ipcMain.on("private-pages:keys", (event, presses, talk) => {
 });
 
 const extensionIdPattern = /^[a-p]{32}$/;
-const maxCrxBytes = 100 * 1024 * 1024;
 const maxExtensionFiles = 20_000;
 const maxExtensionBytes = 256 * 1024 * 1024;
 const installLocks = new Map();
@@ -365,32 +365,6 @@ async function cachedExtension(id) {
   }
   found.sort((left, right) => left.version.localeCompare(right.version, undefined, { numeric: true }));
   return found.at(-1) ?? null;
-}
-
-function crxZipPayload(bytes) {
-  if (bytes.length < 16 || String.fromCodePoint(...bytes.subarray(0, 4)) !== "Cr24") {
-    throw new Error("Chrome Web Store returned an invalid CRX file.");
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const version = view.getUint32(4, true);
-  let offset;
-  if (version === 2) {
-    const publicKeyBytes = view.getUint32(8, true);
-    const signatureBytes = view.getUint32(12, true);
-    offset = 16 + publicKeyBytes + signatureBytes;
-    if (!publicKeyBytes || !signatureBytes) throw new Error("The CRX header is invalid.");
-  } else if (version === 3) {
-    const headerBytes = view.getUint32(8, true);
-    offset = 12 + headerBytes;
-    if (!headerBytes) throw new Error("The CRX header is invalid.");
-  } else {
-    throw new Error(`Unsupported CRX version ${version}.`);
-  }
-  if (!Number.isSafeInteger(offset) || offset > bytes.length - 4
-    || bytes[offset] !== 0x50 || bytes[offset + 1] !== 0x4b || bytes[offset + 2] !== 0x03 || bytes[offset + 3] !== 0x04) {
-    throw new Error("The CRX file has no valid ZIP payload.");
-  }
-  return bytes.subarray(offset);
 }
 
 function safeZipPath(name) {
@@ -437,38 +411,6 @@ function unpackExtension(zip, destination) {
   }));
 }
 
-async function downloadCrx(id) {
-  const url = new URL("https://clients2.google.com/service/update2/crx");
-  url.searchParams.set("response", "redirect");
-  url.searchParams.set("prodversion", process.versions.chrome);
-  url.searchParams.set("x", `id=${id}&installsource=ondemand&uc`);
-  const response = await net.fetch(url.toString());
-  if (!response.ok || new URL(response.url).protocol !== "https:") throw new Error(`Chrome Web Store download failed (${response.status}).`);
-  const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && (length < 0 || length > maxCrxBytes)) throw new Error("The Chrome Web Store download is too large.");
-  if (!response.body) throw new Error("Chrome Web Store returned an empty download.");
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxCrxBytes) {
-      await reader.cancel();
-      throw new Error("The Chrome Web Store download is too large.");
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
 async function loadVerifiedExtension(ses, directory, id) {
   let loaded;
   try {
@@ -490,19 +432,26 @@ function serialize(locks, key, work) {
   });
 }
 
+// Chromium gives an unpacked extension an id made from its folder, unless its manifest has the publisher's key.
+async function addKey(directory, key) {
+  const file = path.join(directory, "manifest.json");
+  const manifest = JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""));
+  await writeFile(file, JSON.stringify({ ...manifest, key: Buffer.from(key).toString("base64") }, null, 2));
+  return manifest;
+}
+
 async function installBrowserExtension(id) {
   assertExtensionId(id);
   return serialize(installLocks, id, async () => {
     const cached = await cachedExtension(id);
     if (cached) return { id, name: cached.name, version: cached.version };
-    const crx = await downloadCrx(id);
-    const zip = crxZipPayload(crx);
+    const { zip, key } = readCrx(await downloadCrx(net, id, process.versions.chrome), id);
     const staging = path.join(extensionRoot(id), `.install-${process.pid}-${Date.now()}`);
     await rm(staging, { recursive: true, force: true });
     try {
       await mkdir(staging, { recursive: true });
       await unpackExtension(zip, staging);
-      const manifest = extensionMetadata(JSON.parse(await readFile(path.join(staging, "manifest.json"), "utf8")));
+      const manifest = extensionMetadata(await addKey(staging, key));
       const verified = await loadVerifiedExtension(setUpBrowserSession(`${browserPartitionPrefix}installer`), staging, id);
       if (verified.version !== manifest.version) throw new Error("The loaded extension version does not match its manifest.");
       const destination = path.join(extensionRoot(id), manifest.version);

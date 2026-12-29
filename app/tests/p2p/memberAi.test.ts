@@ -81,6 +81,17 @@ describe("AI Nodes members share", () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it("carries another program's chat with its tools, and the model's calls back", async () => {
+    const { reader, run } = await pair();
+    const completion = { message: { role: "assistant", content: null, tool_calls: [{ id: "c1" }] }, finish_reason: "tool_calls", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+    run.mockResolvedValueOnce({ ok: true, completion } as never);
+    const tools = [{ type: "function", function: { name: "read" } }];
+    const request = { kind: "tools" as const, model: "qwen", chat: { messages: [{ role: "user", content: "x" }], tools } };
+    expect(await reader.aiRun("sharer", request)).toMatchObject({ ok: true, completion });
+    expect(run.mock.calls[0]).toContainEqual(expect.objectContaining(request));
+    expect(await reader.aiRun("sharer", { ...request, chat: { messages: [] } })).toMatchObject({ ok: false, error: expect.stringMatching(/no messages/) });
+  });
+
   it("refuses members without the permission", async () => {
     const { reader, run } = await pair();
     rows.roles_members = [];

@@ -17,6 +17,14 @@
         { "kind": "hover", "find": "add(1, 2)", "about": "installed package" },
         { "kind": "completion", "find": "counter.increment", "at": 8, "expect": ["increment", "value"], "about": "members" }
       ]
+    },
+    {
+      "path": "app/gaps.py",
+      "errors": [
+        { "find": "self.reset", "fix": true, "about": "missing method" },
+        { "find": "Icon()", "fix": true, "about": "interface not implemented" },
+        { "find": "missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }

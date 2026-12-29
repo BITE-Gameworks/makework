@@ -91,6 +91,8 @@ import i_assignee from "@material-symbols/svg-400/sharp/person.svg?raw";
 import i_tab_new from "@material-symbols/svg-400/sharp/add_box.svg?raw";
 import i_window_new from "@material-symbols/svg-400/sharp/new_window.svg?raw";
 import i_copy from "@material-symbols/svg-400/sharp/content_copy.svg?raw";
+import i_cut from "@material-symbols/svg-400/sharp/content_cut.svg?raw";
+import i_paste from "@material-symbols/svg-400/sharp/content_paste.svg?raw";
 import i_format_bold from "@material-symbols/svg-400/sharp/format_bold.svg?raw";
 import i_format_italic from "@material-symbols/svg-400/sharp/format_italic.svg?raw";
 import i_format_strike from "@material-symbols/svg-400/sharp/format_strikethrough.svg?raw";
@@ -175,6 +177,7 @@ import i_paint_sharpen from "@material-symbols/svg-400/sharp/change_history.svg?
 import i_paint_dodge from "@material-symbols/svg-400/sharp/light_mode.svg?raw";
 import i_paint_burn from "@material-symbols/svg-400/sharp/dark_mode.svg?raw";
 import i_paint_wand from "@material-symbols/svg-400/sharp/wand_stars.svg?raw";
+import i_quick_fix from "@material-symbols/svg-400/sharp/lightbulb.svg?raw";
 import i_paint_clone from "@material-symbols/svg-400/sharp/approval.svg?raw";
 import i_paint_heal from "@material-symbols/svg-400/sharp/healing.svg?raw";
 import i_paint_warp from "@material-symbols/svg-400/sharp/cyclone.svg?raw";
@@ -327,6 +330,8 @@ export const icons: Record<string, string> = {
   "tab-new": i_tab_new,
   "window-new": i_window_new,
   "copy": i_copy,
+  "cut": i_cut,
+  "paste": i_paste,
   "format-bold": i_format_bold,
   "format-italic": i_format_italic,
   "format-strike": i_format_strike,
@@ -418,6 +423,7 @@ export const icons: Record<string, string> = {
   "paint-dodge": i_paint_dodge,
   "paint-burn": i_paint_burn,
   "paint-wand": i_paint_wand,
+  "quick-fix": i_quick_fix,
   "paint-clone": i_paint_clone,
   "paint-heal": i_paint_heal,
   "paint-warp": i_paint_warp,

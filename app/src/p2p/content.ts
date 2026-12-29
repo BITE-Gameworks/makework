@@ -115,6 +115,8 @@ export class ContentLink implements ContentSync {
     // Which members to ask first for content (the closest node first, p2p/nodes.ts).
     // Who to ask first for a file: the nodes that keep it (NodeLink.orderFor).
     private readonly order: (peers: string[], hash: string) => string[] = (peers) => peers,
+    // The state of the snapshot the log starts from.
+    private readonly baseContent: () => string | undefined = () => undefined,
   ) {
     this.marks = readJson<SyncMark[]>(storageKey, []);
     this.freedKey = `${storageKey}.freed`;
@@ -542,9 +544,15 @@ export class ContentLink implements ContentSync {
       const hash = refHash(typeof url === "string" ? url : null);
       if (hash) hashes.add(hash);
     };
-    for (const snapshot of this.rows("members", "members_snapshots")) {
-      add(snapshot.content);
-      if (marked("archive", Number(snapshot.id))) add(snapshot.archive_content);
+    // The snapshot the log starts from and the newest one, which may be the next. The archive is all of its pieces and
+    // the states they start with.
+    const snapshots = this.rows("members", "members_snapshots");
+    const archive = snapshots.some((row) => marked("archive", Number(row.id)));
+    const newest = snapshots.reduce<number>((most, row) => Math.max(most, Number(row.cutoff_index)), 0);
+    add(this.baseContent());
+    for (const row of snapshots) {
+      if (archive || Number(row.cutoff_index) === newest) add(row.content);
+      if (archive) add(row.archive_content);
     }
 
     // Custom emoji are small and used anywhere: every image is kept, including removed ones (old messages and

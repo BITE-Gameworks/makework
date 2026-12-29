@@ -60,6 +60,15 @@
   margin-bottom: calc(var(--mw-margin) / 4);
 }
 
+/* As wide as the options, however long it is. */
+.mw-select-note {
+  box-sizing: border-box;
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: calc(var(--mw-margin) / 2);
+}
+
 .mw-select-list {
   display: flex;
   flex-direction: column;
@@ -87,6 +96,11 @@
 .mw-combobox .mw-input {
   width: 100%;
   min-width: 0;
+}
+
+.mw-combobox .empty-choice::placeholder {
+  color: var(--mw-text);
+  opacity: 1;
 }
 
 .mw-select-list .mw-menu-item.active {
@@ -180,4 +194,22 @@
   color: var(--mw-text-disabled);
   font-size: var(--mw-text-small);
   font-weight: 400;
+}
+
+.mw-model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 4);
+  min-width: 0;
+}
+
+.mw-model-picker > .hint {
+  font-size: var(--mw-text-small);
+  overflow-wrap: anywhere;
+}
+
+.mw-model-away {
+  color: var(--mw-danger);
+  font-size: var(--mw-text-small);
+  overflow-wrap: anywhere;
 }

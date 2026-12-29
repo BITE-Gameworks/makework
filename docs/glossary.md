@@ -633,6 +633,15 @@ stays in the main window. A conversation's view window sends and receives throug
 call and says nothing about calls to the other members, so a call in the main window goes on as before.
 _Avoid_: popout window, detached tab, popup, secondary window
 
+**open folder** (code channel):
+A folder of this computer that one person works on in place in a code channel (desktop only), instead of the channel's
+shared files. Nothing of it is uploaded and other members don't see it.
+_Avoid_: imported folder (importing copies files into the channel), workspace folder (that one is the workspace console's)
+
+**run folder**:
+The desktop app's own copy of a code channel's shared files, where language servers, runs and terminals work.
+_Avoid_: open folder, project folder
+
 **terminal window**:
 A window holding one terminal of a code channel (desktop only), popped out of the channel's terminal panel. It shows
 only that terminal and connects to no workspace. The terminal keeps running and keeps its output while it moves.

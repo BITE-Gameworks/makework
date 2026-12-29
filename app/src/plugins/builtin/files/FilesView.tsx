@@ -28,14 +28,14 @@ import {
 import { fromDrop, fromPicked, itemCount, type UploadTree } from "./folders";
 import { cancelSave, savesIn, startSave, type SaveJob, type SaveMode } from "./save";
 import { historyKeys } from "../../../core/history";
-import { renameKeymap } from "../../../core/keymap";
+import { deleteKeymap, renameKeymap } from "../../../core/keymap";
 import HistoryControls from "../../../ui/HistoryControls";
 import { DropHint, createFileDrop } from "../../../ui/FileDrop";
 import TextEditPanel, { isEditable } from "./TextEditPanel";
 import NewFileForm from "../NewFileForm";
 import { dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
 import { mimeOfName } from "../../../core/fileNames";
-import { createTreeStop, treeKeys, treeRow } from "../../../ui/treeKeys";
+import { createTreeStop, focusTree, rowAfterDelete, treeKeys, treeRow } from "../../../ui/treeKeys";
 import { ProgressBar, TransferProgress } from "../../../ui/UploadList";
 import type { HostingNode } from "../../../p2p/nodes";
 import StartPartyDialog from "../../../watch/StartPartyDialog";
@@ -194,6 +194,16 @@ export default function FilesView(props: { context: ChannelContext }) {
     await removeAll([entry.id]);
     record(`Delete ${quote(entry.name)}`, "delete", () => restoreAll([entry.id]), () => removeAll([entry.id]));
   });
+  // In the list the keyboard goes on from the entry after it.
+  const removeHere = (entry: Entry) => {
+    const all = isList() ? listed() : [];
+    const next = rowAfterDelete(all.map((e) => depths().get(e.id) ?? 0), all.findIndex((e) => e.id === entry.id));
+    if (next !== null) {
+      treeStop.focused(all[next].id);
+      focusTree(root.querySelector(".files-items"));
+    }
+    return remove(entry);
+  };
 
   let root!: HTMLDivElement;
   const undoKeys = historyKeys(ctx.history, (e) => setError(userMessage(e)));
@@ -446,7 +456,7 @@ export default function FilesView(props: { context: ChannelContext }) {
                       picked: picked() === entry.id, tabIndex: treeStop.tabIndex(entry.id), onPick: () => { treeStop.focused(entry.id); setPicked(entry.id); }, onToggle: () => toggleFolder(entry.id),
                     } : undefined}
                     onOpen={() => open(entry)} onRename={() => setRenaming(entry.id)} onRenamed={(name) => rename(entry, name)}
-                    onCancelRename={() => setRenaming(null)} onRemove={() => remove(entry)}
+                    onCancelRename={() => setRenaming(null)} onRemove={() => removeHere(entry)}
                     onSave={() => void save(entry, "copy")}
                     folder={folderOf(entry)} getsDrop={getsDrop(entry)}
                     drop={entry.kind === "folder" || isList() ? dropTarget(() => folderOf(entry)) : undefined} />
@@ -581,6 +591,20 @@ function EntryItem(props: {
   const tree = createMemo(() => props.tree);
   const e = () => props.entry;
   const [confirming, setConfirming] = createSignal(false);
+  // The row, when its Delete key asked: it gets the keyboard back if the answer is no.
+  const [askedFrom, setAskedFrom] = createSignal<HTMLElement>();
+  const ask = (on: boolean, row?: HTMLElement) => {
+    setAskedFrom(row);
+    setConfirming(on);
+  };
+  const keys = (ev: KeyboardEvent & { currentTarget: HTMLElement }) => {
+    if (!tree()) return;
+    if (ev.target !== ev.currentTarget || !deleteKeymap.is(ev, "delete"))
+      return treeKeys({ activate: () => openable() && props.onOpen(), toggle: tree()!.onToggle, rename: props.onRename })(ev);
+    ev.preventDefault();
+    ev.stopPropagation();
+    ask(true, ev.currentTarget);
+  };
   const isImage = () => e().mime.startsWith("image/");
   const workspaceId = props.context.workspace.id;
   // A ghost: the content isn't on this device, only its details (and a preview for images).
@@ -609,7 +633,7 @@ function EntryItem(props: {
       style={tree() ? { "--depth": tree()!.depth } : undefined}
       role={tree() ? "treeitem" : undefined} aria-level={tree() && tree()!.depth + 1} aria-expanded={tree()?.open}
       tabIndex={tree()?.tabIndex} onFocus={(ev) => ev.target === ev.currentTarget && tree()?.onPick()} onClick={() => tree()?.onPick()}
-      onKeyDown={(ev) => tree() && treeKeys({ activate: () => openable() && props.onOpen(), toggle: tree()!.onToggle, rename: props.onRename })(ev)}
+      onKeyDown={keys}
       onContextMenu={props.onMenu}
       ref={(el) => { if (tree()) treeRow(el); createEffect(() => props.focused && requestAnimationFrame(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }))); }}
       draggable={!props.renaming} onDragStart={(ev) => {
@@ -695,11 +719,11 @@ function EntryItem(props: {
         </Show>
         <button class="icon-button" title="Rename" aria-label="Rename" onClick={props.onRename}><Icon name="rename" /></button>
         <button class="icon-button" classList={{ confirming: confirming() }} title="Delete locally" aria-label="Delete locally"
-          aria-expanded={confirming()} onClick={() => setConfirming(!confirming())}>
+          aria-expanded={confirming()} onClick={() => ask(!confirming())}>
           <Icon name="delete" />
         </button>
       </div>
-      <ConfirmPrompt open={confirming()}
+      <ConfirmPrompt open={confirming()} anchor={askedFrom()}
         question={`Are you sure you want to delete ${e().kind === "folder" ? "the folder " : ""}"${e().name}" locally?`}
         confirmLabel="Delete locally" onConfirm={props.onRemove} onCancel={() => setConfirming(false)} />
     </li>

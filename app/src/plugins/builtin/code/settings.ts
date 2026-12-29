@@ -1,11 +1,13 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
-import { aiOn, aiModelOptions, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
+import { aiOn, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
 import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
+import CodeModel from "./CodeModel";
 import InstalledServers from "./InstalledServers";
 import type { PluginSetting } from "../../types";
 
 const pluginId = "makework.code";
 export const codeSetting = (key: string) => pluginSetting(pluginId, key);
+export const setCodeSetting = (key: string, value: string | undefined) => setPluginSetting(pluginId, key, value);
 export const codeSecret = (key: string) => pluginSecret(pluginId, key);
 
 // Language servers by id (electron/codeTools.js `languageServers`) with the Monaco languages they serve.
@@ -22,6 +24,16 @@ export const serverFor = (language: string) => Object.keys(serverLanguages).find
 
 const lspOn = (value: (key: string) => unknown) => value("lsp") !== false;
 const suggestsCode = (value: (key: string) => unknown) => aiOn("text") && value("ai") === true;
+
+export const suggestionsOn = () => suggestsCode(codeSetting);
+// Suggestions from a model (an empty one: the Code role's), or none with null, which keeps the model for later.
+export function pickSuggestionModel(pick: { model: string; place?: string } | null): void {
+  if (pick) {
+    setCodeSetting("ai.model", pick.model || undefined);
+    setCodeSetting("ai.place", pick.model ? pick.place : undefined);
+  }
+  setPluginSetting(pluginId, "ai", !!pick);
+}
 
 export const codeSettings: PluginSetting[] = [
   { type: "heading", key: "features.heading", label: "Language features" },
@@ -51,10 +63,7 @@ export const codeSettings: PluginSetting[] = [
     type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
     hint: "Tab takes a suggestion. The open file is sent to the model.",
   },
-  {
-    type: "suggest", key: "ai.model", label: "Model", when: suggestsCode, placeholder: "The Code role's model (Settings > AI)",
-    suggest: () => aiModelOptions(),
-  },
+  { type: "custom", key: "ai.model", label: "Model", when: suggestsCode, render: CodeModel },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },
 ];

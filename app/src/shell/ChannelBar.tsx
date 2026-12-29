@@ -11,6 +11,7 @@ import { userMenu } from "./userMenu";
 import { Transition } from "solid-transition-group";
 import { slideEnter, slideExit } from "../ui/transitions";
 import { importCategory } from "../core/categoryArchive";
+import { typeLoads } from "../core/lightMode";
 import { addCategory, addChannel, findCategory, findChannel, moveChannel, workspaces, type Category, type Channel, type WorkspaceData } from "../core/workspaces";
 import { categoryDrop, channelDrop, draggedCategory, draggedChannel, setCategoryDrop, setChannelDrop, setDraggedCategory, setDraggedChannel, type ChannelDrop } from "./channelDrag";
 import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder } from "../core/categoryOrder";
@@ -22,6 +23,7 @@ import {
 import OverlayButton from "../ui/OverlayButton";
 import { animateLayoutJumps } from "../ui/layoutJumps";
 import { newConsole } from "./consoles";
+import { SyncLine } from "./SyncStatus";
 import { loadingNote } from "./LoadingView";
 import { can } from "../core/roles";
 import { importChannel } from "../core/channelArchive";
@@ -124,13 +126,15 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
   const [query, setQuery] = createSignal("");
   const search = () => query().trim().toLowerCase();
   const matches = (channel: Channel) => !search() || channel.name.includes(search());
-  const channelsIn = (category: Category) =>
-    props.workspace.channels.filter((c) => c.categoryId === category.id && matches(c));
+  const channels = () => props.workspace.channels.filter((c) => typeLoads(c.type));
+  const channelsIn = (category: Category) => channels().filter((c) => c.categoryId === category.id && matches(c));
   const starred = () => starredIds(props.workspace.id)
-    .map((id) => props.workspace.channels.find((c) => c.id === id))
+    .map((id) => channels().find((c) => c.id === id))
     .filter((c): c is Channel => c !== undefined && matches(c));
   // The order is personal (core/categoryOrder.ts): the account's stored order, new categories after in the workspace's.
-  const categories = () => orderedCategories(props.workspace.categories, categoryOrder(props.workspace.id));
+  // One whose channels all stay out of lightweight mode goes with them.
+  const categories = () => orderedCategories(props.workspace.categories, categoryOrder(props.workspace.id)).filter((category) =>
+    channels().some((c) => c.categoryId === category.id) || !props.workspace.channels.some((c) => c.categoryId === category.id));
 
   return (
     <div class="workspace-channels">
@@ -160,6 +164,7 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
           </Show>
         </div>
       </header>
+      <SyncLine workspaceId={props.workspace.id} />
       <div class="channel-tools">
         <SearchBox class="channel-search" icon="filter" workspaceId={props.workspace.id} value={query()} onInput={setQuery}
           operators={[]} placeholder="Filter channels..." label="Filter channels">
@@ -202,7 +207,7 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
                 </Show>
               )}
             </For>
-            <Show when={search() && props.workspace.channels.every((c) => !matches(c))}>
+            <Show when={search() && channels().every((c) => !matches(c))}>
               <p class="channel-bar-note">No channels match.</p>
             </Show>
             <Show when={!search() && can(props.workspace.id, "manage_channels")}>
@@ -466,7 +471,7 @@ function ChannelRow(props: {
       "in-call": isInCall(props.workspaceId, props.channel.id),
       forgotten: forgotten(),
     }}>
-      <button class="channel-open" title={`${type().label}: ${props.channel.name}`}
+      <button class="channel-open" title={[`${type().label}: ${props.channel.name}`, props.channel.description].filter(Boolean).join("\n")}
         aria-current={active() ? "page" : undefined}
         onAuxClick={(e) => e.button === 1 && openInNewTab({ workspaceId: props.workspaceId, channelId: props.channel.id })}
         onMouseDown={(e) => e.button === 1 && e.preventDefault()}

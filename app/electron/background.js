@@ -256,18 +256,20 @@ export function setTrayIcon(image) {
   tray?.setImage(image.resize({ width: traySize(), height: traySize() }));
 }
 
-// The call and uploads as the main window's page last told them (src/core/trayStatus.ts).
-let trayStatus = { inCall: false, muted: false, microphoneOn: false, sharing: false, uploads: 0, uploadProgress: 0 };
+// The call, uploads and the update this copy can install as the main window's page last told them (src/core/trayStatus.ts).
+let trayStatus = { inCall: false, muted: false, microphoneOn: false, sharing: false, uploads: 0, uploadProgress: 0, update: null, updateProgress: null };
 let trayOpen = () => {};
 let trayWindow = () => null;
+let trayRestart = () => {};
 
-function updateTray(getWindow, showWindow, iconPath) {
+function updateTray({ getWindow, showWindow, iconPath, restart }) {
   if (!settings.closeToTray) {
     tray?.destroy();
     tray = null;
     return;
   }
   trayWindow = getWindow;
+  trayRestart = restart;
   trayOpen = () => {
     const win = getWindow();
     if (win) showWindow(win);
@@ -295,27 +297,41 @@ function showTrayStatus() {
     const win = trayWindow();
     if (win && !win.isDestroyed()) win.webContents.send("tray:action", action);
   };
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Open MakeWork", click: () => trayOpen() },
+  tray.setContextMenu(Menu.buildFromTemplate(trayMenu(trayStatus, lines, { open: () => trayOpen(), restart: () => trayRestart(), quit: () => app.quit(), act })));
+}
+
+function updateLabel({ update, updateProgress }) {
+  return updateProgress === null ? `Update to ${update} and restart` : `Updating to ${update} (${Math.floor(updateProgress * 100)}%)`;
+}
+
+// Restarting is the app's own work, so it is there also when the page is stuck.
+export function trayMenu(status, lines, { open, restart, quit, act }) {
+  return [
+    { label: "Open MakeWork", click: open },
     ...lines.map((label) => ({ label, enabled: false })),
-    ...(trayStatus.inCall ? [
+    ...(status.inCall ? [
       { type: "separator" },
-      { label: trayStatus.muted ? "Unmute" : "Mute", click: () => act("mute") },
+      { label: status.muted ? "Unmute" : "Mute", click: () => act("mute") },
       { label: "Leave call", click: () => act("leave") },
     ] : []),
     { type: "separator" },
-    { label: "Quit MakeWork", click: () => app.quit() },
-  ]));
+    ...(status.update ? [{ label: updateLabel(status), enabled: status.updateProgress === null, click: () => act("update") }] : []),
+    { label: "Restart MakeWork", click: restart },
+    { label: "Quit MakeWork", click: quit },
+  ];
 }
 
 function setTrayStatus(status) {
   const next = {
     inCall: status?.inCall === true, muted: status?.muted === true, microphoneOn: status?.microphoneOn === true,
     sharing: status?.sharing === true, uploads: Number(status?.uploads) || 0, uploadProgress: Number(status?.uploadProgress) || 0,
+    update: typeof status?.update === "string" ? status.update : null,
+    updateProgress: typeof status?.updateProgress === "number" ? status.updateProgress : null,
   };
-  const before = trayStatusLines().join("|") + trayStatus.inCall + trayStatus.muted;
+  const shown = () => [...trayStatusLines(), trayStatus.inCall, trayStatus.muted, updateLabel(trayStatus)].join("|");
+  const before = shown();
   trayStatus = next;
-  if (trayStatusLines().join("|") + next.inCall + next.muted !== before) showTrayStatus();
+  if (shown() !== before) showTrayStatus();
 }
 
 // The first time closing the window keeps the app in the tray, it says so once.
@@ -389,7 +405,7 @@ function quitNow() {
 }
 
 // `getWindow` returns the main window, `showWindow` brings it forward.
-export function setUpBackground({ getWindow, showWindow, iconPath }) {
+export function setUpBackground({ getWindow, showWindow, iconPath, restart }) {
   mainWindowGetter = getWindow;
   loadSettings();
   app.on("before-quit", (event) => {
@@ -411,7 +427,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
     quitNow();
   });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, quitNow);
-  updateTray(getWindow, showWindow, iconPath);
+  updateTray({ getWindow, showWindow, iconPath, restart });
 
   setUpPowerSource();
 
@@ -435,7 +451,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath }) {
       settings = before;
       throw new Error(`Desktop settings not saved: ${e?.message ?? e}`);
     }
-    updateTray(getWindow, showWindow, iconPath);
+    updateTray({ getWindow, showWindow, iconPath, restart });
     return current();
   });
   async function applyChanges(changes) {

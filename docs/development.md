@@ -33,11 +33,15 @@ adblock-rs's Cargo build folder (about 200 MB).
 
 Deprecated and vulnerable packages deep in the dependencies of electron-builder, mediasoup, the Capacitor CLI, Monaco
 and the Solid compiler are replaced through `overrides` in `app/package.json` (decision 0055). `npm audit` should report
-nothing; `npm audit --omit=dev` checks what ships and must stay at 0. Don't run `npm audit fix --force`: it "fixes"
+nothing. Don't run `npm audit fix --force`: it "fixes"
 packages by going back to old versions of electron-builder and Monaco. An override set for one package
 (`"@capacitor/cli": { ... }`) reaches everything below it, and in npm 10 it hides the top-level rules there, so a rule
 they need goes into the set too. The audit doesn't see the copy of dompurify inside Monaco: an alias in
 `app/vite.config.ts` gives builds the version from `app/package.json` instead.
+
+`dependencies` in `app/package.json` holds only what the desktop app loads from `node_modules` at run time; it is
+copied into the installers whole. Packages that Vite builds into the interface go in `devDependencies`, or they ship
+twice. `tests/electron/packageFiles.test.ts` checks that the packages `electron/` loads are shipped.
 
 ## Commands (in `app/`)
 

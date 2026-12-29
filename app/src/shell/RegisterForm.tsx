@@ -1,6 +1,6 @@
 // The "create an account" form: email and the code sent to it, then username, display name and password. Used by
 // Auth for a new account, and by Settings > Account to register an offline account (keeping its id and workspaces).
-// `agreement` shows the terms checkboxes here; Auth shows its own for every way in.
+// `action` goes beside the heading. `agreement` shows the terms checkboxes here; Auth shows its own for every way in.
 import CodeInput from "../ui/CodeInput";
 import { Show, createSignal, createUniqueId, type JSX } from "solid-js";
 import { AuthError, minPasswordLength, sendSignUpCode } from "../core/account";
@@ -17,7 +17,7 @@ export interface RegisterInput {
   password: string;
 }
 
-export default function RegisterForm(props: { onSubmit: (input: RegisterInput) => Promise<void>; busy?: boolean; agreement?: boolean }) {
+export default function RegisterForm(props: { onSubmit: (input: RegisterInput) => Promise<void>; busy?: boolean; agreement?: boolean; action?: JSX.Element }) {
   const [email, setEmail] = createSignal("");
   const [code, setCode] = createSignal("");
   const [displayName, setDisplayName] = createSignal("");
@@ -59,7 +59,7 @@ export default function RegisterForm(props: { onSubmit: (input: RegisterInput) =
         if (props.agreement) rememberAgreement();
       });
     }}>
-      <h2>Create an account</h2>
+      <div class="auth-heading"><h2>Create an account</h2>{props.action}</div>
       <Show when={confirming()}>
         <p class="hint">We sent a 6-digit code to <strong>{email()}</strong>. It works for 15 minutes; check your spam folder too.</p>
         <CodeInput value={code()} onInput={setCode} />

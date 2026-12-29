@@ -40,7 +40,17 @@ up to 12 members connect to each other; more than that form a grid of rooms (see
   the closest **checkpoint** at or before it. The tables are kept every 256 commits and thinned with age: the last few
   at 256, 1,024 and 4,096 apart, then every 16,384th. Rows are replaced on change, never edited in place, so a
   checkpoint is a copy of each table's map. Late commits arriving within 20 ms replay once, and only rows the
-  replayed commits touch are compared for change events.
+  replayed commits touch are compared for change events. The checkpoint stored for the next start stays at least 256
+  commits behind the newest one (a shorter history is stored whole), so the late commits of a catch-up land after it
+  (decision 0136).
+- **Catching up shows** (`WorkspaceSync.progress`, `core/syncStatus.ts`, `shell/SyncStatus.tsx`). Changes arrive oldest
+  first, so an unfinished copy looks like the workspace did a while ago. A line under the workspace's name says how many are
+  missing or that nobody was reached yet, and a first download hides the workspace until it is done or the member looks
+  around. Pings and refused-change notices wait for the end (`afterCatchUp`).
+- **Compaction** (`core/compaction.ts`, `core/workspaceSnapshots.ts`, decision 0138). Past twice the number of changes a
+  workspace keeps, a member's device signs a snapshot of the tables at an earlier cutoff, and every replay starts there
+  at the earliest (`Base` in `p2p/ledger.ts`). Changes from before the cutoff that the snapshot lacks wait for the next one.
+  The changes before it go to an archive in pieces, and devices delete theirs once a node holds it.
 - **Old history stays on disk.** With a store that keeps its own copies (IndexedDB, a folder, the node's files),
   commits before the newest checkpoint at least 4,096 commits back keep only their order, hash, signature, author
   and action in memory; their ops are dropped once every local commit is stored. A late commit landing there, a

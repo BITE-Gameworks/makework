@@ -696,7 +696,7 @@ export const paintAiSkills: AgentSkill[] = [{
       opened.doc.composite(now.getContext("2d")!, null, true);
       image = regionUrl(now, region, size, plan ? plan.color : "#ffffff");
     }
-    const urls = await showingProgress(context, channel, opened.file.id, (onProgress) => context.aiImage({ model: model?.id }, {
+    const urls = await showingProgress(context, channel, opened.file.id, (onProgress) => context.aiImage(String(args.model ?? "").trim() ? { model: model?.id } : {}, {
       prompt: plan?.prompt ?? prompt,
       negativePrompt: String(args.negative ?? "").trim() || undefined,
       width: size.width, height: size.height, count: Math.min(8, Math.max(1, Math.round(Number(args.count) || 1))),

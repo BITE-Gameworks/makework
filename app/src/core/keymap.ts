@@ -145,3 +145,8 @@ export const historyKeymap = createKeymap("history", "In every channel", [
 export const renameKeymap = createKeymap("rename", "Renaming", [
   { id: "rename", label: "Rename the selection", keys: ["F2"] },
 ]);
+
+// Deletes what is selected in a list that has the keyboard, once the person has confirmed it.
+export const deleteKeymap = createKeymap("delete", "Deleting", [
+  { id: "delete", label: "Delete the selection", keys: isMac ? ["Mod+Backspace", "Delete"] : ["Delete"] },
+]);

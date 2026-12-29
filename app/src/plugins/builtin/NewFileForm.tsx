@@ -1,4 +1,4 @@
-// Name and type of a new text or code file (files and code channels): the type picks the extension.
+// Name and type of a new text or code file (files channels): the type picks the extension.
 import { createSignal, onMount } from "solid-js";
 import Select from "../../ui/Select";
 import { extensionOf, fileTypes, withType } from "./fileTypes";

@@ -51,6 +51,15 @@ describe("room for an answer", () => {
     return { server: { baseUrl: `http://${name}`, model: "m" }, sent };
   }
 
+  it("says what cut a plain answer short", async () => {
+    const limit = serve("cut-limit", llamaCpp, [{ content: "", cut: true, written: 128 }]);
+    expect(await llmComplete(limit.server, ask, { maxTokens: 128 })).toMatchObject({ text: "", cut: "limit" });
+    const context = serve("cut-context", llamaCpp, [{ content: "a", cut: true, written: 40 }]);
+    expect(await llmComplete(context.server, ask, { maxTokens: 128 })).toMatchObject({ text: "a", cut: "context" });
+    const whole = serve("not-cut", llamaCpp, [{ content: "a" }]);
+    expect(await llmComplete(whole.server, ask, { maxTokens: 128 })).not.toHaveProperty("cut");
+  });
+
   it("limits thinking, and asks once more without it when the answer was cut", async () => {
     const { server, sent } = serve("thinks", llamaCpp, [{ content: "", cut: true, written: 1500 }, { content: '{"ok":true}', written: 20 }]);
     const reply = await llmComplete(server, ask, { schema, maxTokens: 1500 });

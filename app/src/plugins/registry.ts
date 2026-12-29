@@ -7,6 +7,7 @@
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import { dbAll, dbDelete, dbGet, dbPut } from "../core/db";
+import { lightMode, typeLoads } from "../core/lightMode";
 import { readJson, removeKey, writeJson } from "../core/storage";
 import { appVersion } from "../core/version";
 import { registerIconSet, type IconName } from "../theme/icons";
@@ -74,7 +75,8 @@ function enabled(): ClientPlugin[] {
 
 export function allChannelTypes(): ChannelTypeInfo[] {
   const byId = new Map<string, ChannelTypeInfo>();
-  for (const plugin of enabled()) for (const type of plugin.manifest.contributes?.channelTypes ?? []) byId.set(type.id, type);
+  for (const plugin of enabled()) 
+    for (const type of plugin.manifest.contributes?.channelTypes ?? []) if (typeLoads(type.id)) byId.set(type.id, type);
   return [...byId.values()];
 }
 
@@ -250,6 +252,8 @@ export function onBotContributionsChange(handler: () => void): () => void {
   return () => botContributionListeners.delete(handler);
 }
 
+export const isBuiltInRegistered = (id: string): boolean => builtInRecords.has(id);
+
 // `defaultOff` plugins start disabled on a device until the user turns them on (decided once per plugin).
 // `workspacePackage` gives a built-in with declared data its .mwp, shared with each workspace that uses it.
 export function registerBuiltIn(plugin: ClientPlugin, options: { defaultOff?: boolean; workspacePackage?: () => Promise<Uint8Array> } = {}): void {
@@ -296,6 +300,8 @@ export async function installPlugin(bytes: ArrayBuffer | Uint8Array): Promise<Pl
     throw new Error(`'${id}' is a built-in plugin.`);
   if (records().some((r) => r.origin === "installed" && r.plugin.manifest.id === id))
     throw new Error(`'${id}' is already installed. Use Update from file to replace it.`);
+  if (lightMode() && await dbGet("plugins", id))
+    throw new Error(`'${id}' is already installed, but lightweight mode doesn't load it. Turn that off to replace it.`);
   await savePluginPackage(plugin, packageBytes, sha256);
   return plugin.manifest;
 }
@@ -354,7 +360,11 @@ export async function loadInstalledPlugins(): Promise<void> {
       continue;
     }
     try {
-      add({ plugin: await loadPackage(stored), origin: "installed" });
+      // Plugins with data have a channel type of their own, so their code isn't even read.
+      if (lightMode() && manifestObject(readPackage(bytesOf(stored.bytes))).data !== undefined) continue;
+      const plugin = await loadPackage(stored);
+      if (plugin.manifest.contributes?.channelTypes?.some((type) => !typeLoads(type.id))) continue;
+      add({ plugin, origin: "installed" });
     } catch (e) {
       setLoadErrors((errors) => [...errors, `${stored.id}: ${(e as Error).message}`]);
     }

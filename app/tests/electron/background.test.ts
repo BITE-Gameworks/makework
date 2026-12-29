@@ -67,3 +67,31 @@ describe("the graphics card and AI on this computer", () => {
     expect((await start({ aiGraphics: "none", seeThrough: true })).seeThrough).toBe(false);
   });
 });
+
+describe("the tray menu", () => {
+  const status = { inCall: false, muted: false, update: null as string | null, updateProgress: null as number | null };
+
+  async function menu(changes: Partial<typeof status> = {}) {
+    const { trayMenu } = await import("../../electron/background.js");
+    const actions = { open: vi.fn(), restart: vi.fn(), quit: vi.fn(), act: vi.fn() };
+    const items = trayMenu({ ...status, ...changes }, [], actions);
+    const item = (label: string) => items.find((i) => i.label === label);
+    return { actions, item, labels: items.flatMap((i) => i.label ?? []) };
+  }
+
+  it("restarts from above Quit, and offers no update when there is none", async () => {
+    const { actions, item, labels } = await menu();
+    expect(labels).toEqual(["Open MakeWork", "Restart MakeWork", "Quit MakeWork"]);
+    item("Restart MakeWork")!.click!();
+    expect(actions.restart).toHaveBeenCalledOnce();
+    expect(actions.quit).not.toHaveBeenCalled();
+  });
+
+  it("updates and restarts when it can, and says how far it is instead of starting twice", async () => {
+    const { actions, item, labels } = await menu({ update: "9.1.0" });
+    expect(labels).toEqual(["Open MakeWork", "Update to 9.1.0 and restart", "Restart MakeWork", "Quit MakeWork"]);
+    item("Update to 9.1.0 and restart")!.click!();
+    expect(actions.act).toHaveBeenCalledWith("update");
+    expect((await menu({ update: "9.1.0", updateProgress: 0.42 })).item("Updating to 9.1.0 (42%)")!.enabled).toBe(false);
+  });
+});

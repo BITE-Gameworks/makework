@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { treeStep, type TreeRow } from "../../src/ui/treeKeys";
+import { rowAfterDelete, treeStep, typedRow, type TreeRow } from "../../src/ui/treeKeys";
 
 // src            (open folder)
 //   core         (closed folder)
@@ -51,5 +51,41 @@ describe("treeStep", () => {
     expect(treeStep(rows, 2, "a")).toBeNull();
     expect(treeStep(rows, -1, "ArrowDown")).toBeNull();
     expect(treeStep([], 0, "ArrowDown")).toBeNull();
+  });
+});
+
+describe("typedRow", () => {
+  const names = ["art", "assets", "Main.cs", "map.json", "README.md"];
+
+  it("goes to the next name with the letter, again and around the end", () => {
+    expect(typedRow(names, 0, "a")).toBe(1);
+    expect(typedRow(names, 1, "a")).toBe(0);
+    expect(typedRow(names, 1, "aa")).toBe(0);
+    expect(typedRow(names, 3, "r")).toBe(4);
+  });
+
+  it("stays on a name while more letters fit it, and ignores case", () => {
+    expect(typedRow(names, 0, "m")).toBe(2);
+    expect(typedRow(names, 2, "ma")).toBe(2);
+    expect(typedRow(names, 2, "map")).toBe(3);
+    expect(typedRow(names, 4, "MAIN")).toBe(2);
+  });
+
+  it("finds nothing when no name starts so", () => {
+    expect(typedRow(names, 0, "z")).toBeNull();
+    expect(typedRow([], 0, "a")).toBeNull();
+  });
+});
+
+describe("rowAfterDelete", () => {
+  // src, core, index.ts, README.md, docs
+  const levels = rows.map((row) => row.level);
+
+  it("is the next row that stays, else the one before", () => {
+    expect(rowAfterDelete(levels, 0)).toBe(3);
+    expect(rowAfterDelete(levels, 1)).toBe(2);
+    expect(rowAfterDelete(levels, 4)).toBe(3);
+    expect(rowAfterDelete([1], 0)).toBeNull();
+    expect(rowAfterDelete([1, 2, 2], 0)).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NodeAi, tokensPerImage } from "../../src/node/ai";
+import { tokensPerSound, tokensPerVideo } from "../../src/core/ai/serve";
 import { checkAiRequest } from "../../src/p2p/nodeAi";
 
 const chat = (model: string) => ({ kind: "chat" as const, model, messages: [{ role: "user" as const, content: "hi" }] });
@@ -26,7 +27,7 @@ describe("NodeAi", () => {
   it("lists its models and answers with them, counting each member's tokens", async () => {
     serve();
     const node = open();
-    expect((await node.models()).models).toEqual([{ id: "small", busy: 0, vision: false, context: 4096 }]);
+    expect((await node.models()).models).toEqual([{ id: "small", busy: 0, vision: false, context: 4096, tools: true }]);
     const reply = await node.run("w", 5, 0, chat("small"));
     expect(reply).toMatchObject({ ok: true, reply: { text: "hello" } });
     expect(node.used("w", 5)).toBe(50);
@@ -39,6 +40,34 @@ describe("NodeAi", () => {
     await node.run("w", 5, 40, chat("small"));
     expect(await node.run("w", 5, 40, chat("small"))).toMatchObject({ ok: false, error: expect.stringMatching(/today's 40 tokens/) });
     expect(await node.run("w", 5, 0, chat("big"))).toEqual({ ok: false, error: "This node doesn't offer big." });
+  });
+
+  it("passes on another program's chat with its tools and the model's calls, counting its tokens", async () => {
+    let sent: Record<string, unknown> = {};
+    const message = { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url.endsWith("/v1/models")) return Response.json({ data: [{ id: "small" }] });
+      if (url.includes("/props")) return Response.json({ total_slots: 1 });
+      sent = JSON.parse(init!.body!);
+      return Response.json({ choices: [{ message, finish_reason: "tool_calls" }], usage: { prompt_tokens: 30, completion_tokens: 20 } });
+    }));
+    const node = open();
+    const tools = [{ type: "function", function: { name: "read" } }];
+    const request = checkAiRequest({ kind: "tools", model: "small", chat: { messages: [{ role: "user", content: "hi" }], tools, stream: true, api_key: "x" } });
+    expect(await node.run("w", 5, 0, request as Exclude<typeof request, string>)).toEqual({
+      ok: true, completion: { message, finish_reason: "tool_calls", usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 } },
+    });
+    expect(sent).toEqual({ model: "small", messages: [{ role: "user", content: "hi" }], tools, stream: false });
+    expect(node.used("w", 5)).toBe(50);
+    expect(await node.run("w", 5, 40, request as Exclude<typeof request, string>)).toMatchObject({ ok: false, error: expect.stringMatching(/today's 40 tokens/) });
+  });
+
+  it("says which models can't be used with tools: Claude's", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: [{ id: "claude-x", display_name: "X" }], has_more: false })));
+    ai = new NodeAi(mkdtempSync(join(tmpdir(), "nodeai-")), async () => [{ name: "Claude", kind: "anthropic", url: "", key: "k" }]);
+    expect((await ai.models()).models).toMatchObject([{ id: "claude-x", tools: false }]);
+    expect(await ai.run("w", 5, 0, { kind: "tools", model: "claude-x", chat: { messages: [{ role: "user", content: "hi" }] } }))
+      .toEqual({ ok: false, error: "This node doesn't offer claude-x to other programs." });
   });
 
   it("keeps its sources' addresses out of errors", async () => {
@@ -112,6 +141,37 @@ describe("NodeAi", () => {
     expect(node.used("w", 5)).toBe(3 * tokensPerImage);
   });
 
+  it("offers video and audio models and sends back what they make, without voices of the owner", async () => {
+    const asked: { url: string; body: Record<string, unknown> }[] = [];
+    const audio = (extra: object) => ({ kind: "music", edits: [], seconds: 30, mostSeconds: 60, rate: 44100, ...extra });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.endsWith("/v1/videos/models")) return Response.json({ data: [{ id: "wan", video: { inputs: ["first"] } }] });
+      if (url.endsWith("/v1/audio/models")) return Response.json({ data: [{ id: "tunes", audio: audio({}) }, { id: "rvc", audio: audio({ savedVoice: "rvc" }) }] });
+      if (init?.method === "POST") {
+        asked.push({ url, body: JSON.parse(init.body!) });
+        return Response.json({ id: "j", status: "queued" });
+      }
+      if (url.endsWith("/j")) return Response.json({ id: "j", status: "completed" });
+      if (url.endsWith("/content")) return Response.json({ mime_type: "video/mp4", b64_json: "AQID" });
+      if (url.endsWith("/files")) return Response.json({ files: [{ name: "drums" }] });
+      if (url.endsWith("/files/0")) return Response.json({ mime_type: "audio/wav", b64_json: "BAUG" });
+      return Response.json({ data: [] });
+    }));
+    const node = open();
+    const offered = await node.models();
+    expect([offered.videos?.map((m) => m.id), offered.audio?.map((m) => m.id)]).toEqual([["wan"], ["tunes"]]);
+    const size = { width: 640, height: 352, seconds: 2 };
+    const [video, sound] = await Promise.all([
+      node.run("w", 5, 0, { kind: "video", request: { model: "wan", prompt: "a fox", ...size } }),
+      node.run("w", 5, 0, { kind: "audio", request: { model: "tunes", action: "make", prompt: "a song", audio: { mime_type: "audio/wav", b64_json: "BwgJ" } } }),
+    ]);
+    expect(video).toEqual({ ok: true, files: [{ name: "", mime_type: "video/mp4", b64_json: "AQID" }] });
+    expect(sound).toEqual({ ok: true, files: [{ name: "drums", mime_type: "audio/wav", b64_json: "BAUG" }] });
+    expect(asked.find((a) => a.url.includes("audio"))?.body.audio).toBe("BwgJ");
+    expect(node.used("w", 5)).toBe(tokensPerVideo + tokensPerSound);
+    expect(checkAiRequest({ kind: "audio", request: { model: "rvc", prompt: "", savedVoice: "x" } })).toMatch(/only be used by its owner/);
+  });
+
   it("passes on web pages, each window for whoever opened it, and counts no tokens for them", async () => {
     const size = { width: 800, height: 600, scale: 1, touch: false };
     const asked: { ask: { do: string }; others?: boolean }[] = [];
@@ -149,7 +209,7 @@ describe("NodeAi", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
       if (url.endsWith("/v1/models")) return { ok: true, json: async () => ({ data: [{ id: "small" }] }) };
       if (url.includes("/props")) return { ok: true, json: async () => ({ total_slots: 1 }) };
-      if (url.endsWith("/v1/images/models") || url.endsWith("/v1/search/status")) return { ok: false, status: 404 };
+      if (["images/models", "videos/models", "audio/models", "search/status"].some((path) => url.endsWith(`/v1/${path}`))) return { ok: false, status: 404, json: async () => ({}) };
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
     }));
     const node = ai = new NodeAi(mkdtempSync(join(tmpdir(), "nodeai-")), async () => [{ name: "Slow", kind: "openai", url: "http://slow:8080" }]);
@@ -169,6 +229,15 @@ describe("NodeAi", () => {
 });
 
 describe("checkAiRequest", () => {
+  it("takes other programs' chats that are well formed", () => {
+    const ask = (chat: unknown) => checkAiRequest({ kind: "tools", model: "m", chat });
+    expect(ask({ messages: [{ role: "tool", tool_call_id: "c1", content: "done" }] })).toMatchObject({ kind: "tools" });
+    expect(ask({ messages: [] })).toMatch(/no messages/);
+    expect(ask({ messages: [{ role: "root", content: "x" }] })).toMatch(/not valid/);
+    expect(ask({ messages: [{ role: "user", content: "x" }], tools: "all" })).toMatch(/tools are not valid/);
+    expect(ask(undefined)).toMatch(/no messages/);
+  });
+
   it("takes chats and embeddings and refuses the rest", () => {
     expect(checkAiRequest(chat("m"))).toEqual(chat("m"));
     expect(checkAiRequest({ kind: "embed", model: "e", texts: ["a"] })).toMatchObject({ kind: "embed" });

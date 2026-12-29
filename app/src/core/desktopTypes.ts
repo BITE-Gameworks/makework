@@ -1,5 +1,6 @@
 // The desktop bridge's types, apart from core/desktop.ts so builds that only use the bridge object (the node) don't
 // change when the bridge's shape does.
+import type { LlmCompletion } from "./llm";
 import type { StoredCheckpoint } from "../p2p/ledger";
 import type { Commit } from "../p2p/log";
 import type { DiskEntry } from "../plugins/types";
@@ -33,6 +34,43 @@ export interface TerminalState {
   project?: string | null;
 }
 
+// Where a file opened in a code channel is: path segments in the open folder, or the number of a file opened alone.
+export type DiskPlace = string[] | number;
+export interface OpenedPlace { path: string; name: string; shown: string; gone: boolean }
+export interface CodeDisk {
+  // `shown`: the path as people know it ("~/project"). `gone`: it was moved or deleted, or its drive isn't connected.
+  opened(workspaceId: string, channelId: number): Promise<{ folder: OpenedPlace | null; files: (OpenedPlace & { id: number })[] }>;
+  // Asks for a folder to open instead of the one open now; false when none was picked.
+  pickFolder(workspaceId: string, channelId: number): Promise<boolean>;
+  // Asks for a file to open, and says where it is; null when none was picked.
+  pickFile(workspaceId: string, channelId: number): Promise<DiskPlace | null>;
+  // Opens something dropped on the page; null for a folder.
+  openDropped(workspaceId: string, channelId: number, file: File): Promise<DiskPlace | null>;
+  // Closing drops the unsaved texts of what is closed.
+  closeFolder(workspaceId: string, channelId: number): Promise<void>;
+  closeFile(workspaceId: string, channelId: number, id: number): Promise<void>;
+  // The entries of folders in the order asked, null for one that isn't there.
+  list(workspaceId: string, channelId: number, folders: string[][]): Promise<({ name: string; dir: boolean }[] | null)[]>;
+  // Every file git doesn't ignore (outside a repository: all but node_modules).
+  files(workspaceId: string, channelId: number): Promise<string[][]>;
+  // null when it isn't text or is too big. `readOnly` says why it can't be saved.
+  readText(workspaceId: string, channelId: number, at: DiskPlace): Promise<{ text: string; version: string; readOnly: string | null } | null>;
+  readBytes(workspaceId: string, channelId: number, at: DiskPlace): Promise<Uint8Array<ArrayBuffer> | null>;
+  // Saves over `version`, the one the text was made from; `force` saves over whatever is there.
+  writeText(workspaceId: string, channelId: number, at: DiskPlace, text: string, options: { version: string | null; force?: boolean }): Promise<
+    { saved: true; version: string } | { saved: false; reason: "changed" | "gone" }>;
+  create(workspaceId: string, channelId: number, path: string[], folder: boolean): Promise<void>;
+  move(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
+  // A folder is copied with everything in it.
+  copy(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
+  // Moves it to the system's trash.
+  trash(workspaceId: string, channelId: number, path: string[]): Promise<void>;
+  // Unsaved texts, kept until they are saved or dropped.
+  drafts(workspaceId: string, channelId: number): Promise<{ at: DiskPlace; text: string; version: string | null }[]>;
+  saveDraft(workspaceId: string, channelId: number, at: DiskPlace, text: string, version: string | null): Promise<void>;
+  dropDraft(workspaceId: string, channelId: number, at: DiskPlace): Promise<void>;
+}
+
 export interface DesktopBridge {
   platform: string;
   // Not an installed app (core/devBuild.ts).
@@ -46,10 +84,10 @@ export interface DesktopBridge {
   canUpdate?(): Promise<boolean>;
   update?(version: string): Promise<void>;
   onUpdateProgress?(handler: (progress: UpdateProgress) => void): () => void;
-  // The tray's view of the call and uploads, and its menu's call actions (core/trayStatus.ts).
+  // The tray's view of the call and uploads, and its menu's actions (core/trayStatus.ts).
   tray?: {
     setStatus(status: TrayStatus): void;
-    onAction(handler: (action: "mute" | "leave") => void): () => void;
+    onAction(handler: (action: "mute" | "leave" | "update") => void): () => void;
   };
   // Quits and starts again, for settings that apply at start (graphics). Missing in older desktop builds.
   restart?(): Promise<void>;
@@ -477,11 +515,22 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
-    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string } | { ok: false; missing: string[]; install: string | null }>;
+    // The folder and files of this computer a channel has open in place, on this device only. While a folder is open,
+    // everything above works in it instead of the run folder, except `sync`, which refuses.
+    disk: CodeDisk;
+    // clangd's: `target`, the system it checks for when that isn't the computer's usual one, and `library`, what the app
+    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too).
+    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
+      | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
     installServer(serverId: string): Promise<void>;
-    // Servers the app can install here; `size` in bytes while installed, `found` a program on PATH used first.
-    installedServers(): Promise<{ id: string; label: string; from: string; installing: boolean; size: number | null; found: string | null }[]>;
+    // Asks for a file the person downloaded (`manual` says which) and installs the server from it; false when none was picked.
+    importServer(serverId: string): Promise<boolean>;
+    // Servers the app can install here (`from`, null: only from a file); `size` in bytes while installed, `found` a program
+    // on this computer used first.
+    installedServers(): Promise<{
+      id: string; label: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null; found: string | null;
+    }[]>;
     uninstallServer(serverId: string): Promise<void>;
     sendServer(id: number, text: string): void;
     stopServer(id: number): void;
@@ -538,6 +587,12 @@ export interface DesktopBridge {
     // `kind` "list" answers MCP tools/list, "call" tools/call (`payload` is its params).
     onRequest(handler: (workspaceId: string, kind: "list" | "call", payload: unknown) => Promise<unknown>): () => void;
   };
+  // An address on this computer where other programs use the models this app reaches (electron/programModels.js).
+  programs?: {
+    // This page answers their requests from now on. Both give how programs get in, null while they may not.
+    serve(answer: (request: ProgramRequest) => Promise<ProgramAnswer>): Promise<ProgramAccess | null>;
+    allow(on: boolean): Promise<ProgramAccess | null>;
+  };
   // The workspace's readable folder (p2p/diskView.ts) in ~/MakeWork/<server>/..., or in the workspace's own folder: kept
   // content by hash and generated text files. `key` is the workspace id.
   mirror?: {
@@ -553,9 +608,22 @@ export interface DesktopBridge {
   };
 }
 
+export interface ProgramAccess { url: string; token: string }
+export type ProgramRequest = { do: "models" } | { do: "chat"; id: string; model: string; body: unknown } | { do: "stop"; id: string };
+// `server`: where the chat goes on to as it is. `completion`: the answer itself.
+export interface ProgramAnswer {
+  models?: string[];
+  server?: { url: string; key: string | null; model: string };
+  completion?: LlmCompletion;
+  error?: { status: number; message: string };
+}
+
 // A file in a workspace's readable folder that differs from what the app wrote (electron/mirror.js scan). `path`
 // starts at the readable folder (["channels", ...]); `base` is what the app wrote there (a content hash, or
 // "text:<sha256>"); `hash`, `text` (small .md/.json/.svg/.txt files), size and time are the file now.
+// A language server's file to download by hand, and the page it is on.
+export interface ManualDownload { file: string; page: string }
+
 export interface FolderChange {
   kind: "added" | "changed" | "removed";
   path: string[];
@@ -884,4 +952,7 @@ export interface TrayStatus {
   sharing: boolean;
   uploads: number;
   uploadProgress: number;
+  // The version this copy can update itself to, and how far that is (0 to 1) while it runs.
+  update: string | null;
+  updateProgress: number | null;
 }

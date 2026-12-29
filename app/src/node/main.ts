@@ -2,9 +2,10 @@
 // invite pages. Built with `npm run build:node` into dist-node/; run `node dist-node/makework-node.mjs <command>`
 // (`npm run node -- <command>` during development). scripts/pack-node.mjs packs it for Linux with Node.js.
 import { watch } from "node:fs";
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { reachable, watchReachable } from "../../electron/dataFolder.js";
+import { nodeRuns } from "../../electron/nodeStatus.js";
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -24,6 +25,7 @@ import { HostedServer, fetchScheduler, type FileCounts, type NodeIdentity } from
 import { fileCommits, fileContent } from "./storage";
 import { watchEventLoop } from "./health";
 import { openMediasoupWorker, sharedWorker } from "./sfu";
+import { StatusFile, readStatus } from "./status";
 import { startWeb } from "./web";
 import { trimEnd } from "../core/text";
 import { NodeAi } from "./ai";
@@ -160,8 +162,8 @@ async function aiCommand(dir: string, args: string[], flags: Flags) {
 
 async function list(dir: string) {
   const config = await readConfig(dir);
-  const status = await readFile(join(dir, "status.json"), "utf8").then((t) => JSON.parse(t) as Status, () => null);
-  const running = status && Date.now() - status.at < 30_000;
+  const status = await readStatus<Status>(dir);
+  const running = status && nodeRuns(status);
   console.log(running ? `Running since ${new Date(status.started).toLocaleString()}, address ${status.address || "unknown"}.` : "Not running.");
   if (running && status.sync)
     console.log(`Catching members up: ${status.sync.active} sending, ${status.sync.queued} waiting, up to ${status.sync.limit} at once.`);
@@ -355,6 +357,7 @@ async function start(dir: string, flags: Flags) {
     };
   });
 
+  const statusFile = new StatusFile(dir);
   const writeStatus = async () => {
     const servers: Status["servers"] = {};
     for (const [id, s] of hosted)
@@ -363,7 +366,7 @@ async function start(dir: string, flags: Flags) {
         page: s.page(), calls: s.callsStatus(),
       };
     const status: Status = { pid: process.pid, at: Date.now(), started, address, place, sync: syncScheduler.stats(), uploads: fetches.stats(), servers };
-    await writeFile(join(dir, "status.json"), JSON.stringify(status, null, 2)).catch(() => {});
+    await statusFile.write(status);
   };
   setInterval(() => void writeStatus(), 10_000);
   void writeStatus();
@@ -378,6 +381,7 @@ async function start(dir: string, flags: Flags) {
     for (const server of hosted.values()) await server.close().catch(() => {});
     sfuWorker.close();
     await ai.close().catch(() => {});
+    await statusFile.close();
     process.exit(0);
   };
   process.on("SIGINT", () => void stop());

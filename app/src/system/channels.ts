@@ -22,7 +22,7 @@ export const channels: MockPlugin = {
       { name: "channels_categories", parent: null, columns: { name: "text", position: "int" } },
       {
         name: "channels_channels", parent: "channels_categories",
-        columns: { category_id: "bigint", name: "text", type: "text", position: "int", slow_mode: "int" },
+        columns: { category_id: "bigint", name: "text", type: "text", position: "int", slow_mode: "int", description: "text" },
       },
       {
         // Who sees a channel or category and who may change things in it (p2p/visibility.ts). target: "channel" |
@@ -143,6 +143,17 @@ export const channels: MockPlugin = {
         if (data.select("channels_channels", { category_id: channel.category_id }).some((c) => c.name === name && c.id !== channel.id))
           throw new InvalidRequest(`'${name}' already exists in this category.`);
         return { updated: data.update("channels_channels", { name }, { id: channel.id }) };
+      });
+
+    onApi("set-description", "Sets the description shown when hovering over a channel. Empty text clears it.",
+      [
+        { name: "channel_id", type: "bigint" },
+        { name: "description", type: "text", description: "Up to 240 characters." },
+      ],
+      (r) => {
+        const description = String(r.args.description).trim();
+        if (description.length > 240) throw new InvalidRequest("Channel descriptions can have up to 240 characters.");
+        return { updated: data.update("channels_channels", { description }, { id: r.args.channel_id }) };
       });
 
     onApi("set-slow-mode", "Sets the seconds a member without Manage messages must wait between messages (0 turns it off).",

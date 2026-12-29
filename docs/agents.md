@@ -29,7 +29,7 @@ A bot's host is picked on its card: a member, on any of their devices or only on
 who the bots are (`followBots`).
 
 Bot settings sync to every member, so they never hold secrets: use a `credential` setting (`core/credentials.ts`). The member who
-runs the bot gets the secret once the credential's owner gave the bot access (Workspace settings > Credentials, decision 0128).
+runs the bot gets the secret once the credential's owner gave the bot access (Workspace settings > Credentials, decision 0140).
 
 Built-in bots are in `plugins/builtin/bots/` (automoderator, help, tasks, git, time); `examples/plugins/bots/` shows a
 bot in an installable package.

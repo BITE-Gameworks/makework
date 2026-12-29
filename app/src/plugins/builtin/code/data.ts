@@ -1,5 +1,6 @@
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
+import { copyName } from "../../../core/fileNames";
 import { prepareUpload } from "../../../core/files";
 
 export interface CodeFile {
@@ -42,10 +43,27 @@ export async function findByName(api: PluginClient, channelId: number, text: str
   return rows.map(toCodeFile);
 }
 
-export const addFile = (api: PluginClient, channelId: number, parentId: number | null, name: string, hash?: string, size?: number) =>
-  api.call<{ id: number }>("add-file", { channel_id: channelId, parent_id: parentId, name, ...(hash ? { hash, size: size ?? 0 } : {}) });
+export const addFile = (api: PluginClient, channelId: number, parentId: number | null, name: string, hash?: string, size?: number, language?: string) =>
+  api.call<{ id: number }>("add-file", { channel_id: channelId, parent_id: parentId, name, ...(hash ? { hash, size: size ?? 0 } : {}), ...(language ? { language } : {}) });
 export const addFolder = (api: PluginClient, channelId: number, parentId: number | null, name: string) =>
   api.call<{ id: number }>("add-folder", { channel_id: channelId, parent_id: parentId, name });
+
+// `wanted`, or with the lowest number that makes it free ("New file 2"). Names in a folder differ by more than case.
+export function freeName(wanted: string, names: string[]): string {
+  const taken = new Set(names.map((name) => name.toLowerCase()));
+  const dot = wanted.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [wanted.slice(0, dot), wanted.slice(dot)] : [wanted, ""];
+  let name = wanted;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} ${n}${ext}`;
+  return name;
+}
+// The name a copy of `file` gets in a folder with these names.
+export function freeCopyName(file: Pick<CodeFile, "name" | "kind">, names: string[]): string {
+  const taken = new Set(names.map((name) => name.toLowerCase()));
+  let n = 0;
+  while (taken.has(copyName(file.name, n, file.kind === "folder").toLowerCase())) n++;
+  return copyName(file.name, n, file.kind === "folder");
+}
 
 export const removeFiles = (api: PluginClient, ids: number[]) => Promise.all(ids.map((id) => api.call("remove", { file_id: id })));
 export const restoreFiles = (api: PluginClient, ids: number[]) => Promise.all(ids.map((id) => api.call("restore", { file_id: id })));

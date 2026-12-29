@@ -36,6 +36,10 @@ function apiFor(uri) {
       const labels = (list?.items ?? []).map((item) => (typeof item.label === "string" ? item.label : item.label.label));
       return { labels: labels.slice(0, 400), count: labels.length };
     },
+    async fixes(position) {
+      const actions = (await run("vscode.executeCodeActionProvider", new vscode.Range(at(position), at(position)), "quickfix")) ?? [];
+      return actions.map((action) => action.title);
+    },
     // Typing at the end of the file (measuring VS Code's use); `truncate` takes it out again and saves the file as it was.
     async end() {
       const end = endOf(vscode.window.activeTextEditor.document);

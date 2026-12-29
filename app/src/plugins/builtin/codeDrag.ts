@@ -3,7 +3,7 @@
 import { userMessage } from "../../api/client";
 import { contentBlob, refHash } from "../../core/content";
 import { prepareUpload } from "../../core/files";
-import { mimeOfName, numberedName, suffixedName } from "../../core/fileNames";
+import { copyName, mimeOfName } from "../../core/fileNames";
 import { workspaceApi } from "../../core/workspaces";
 
 export const codeFileType = "application/x-makework-code-file";
@@ -49,9 +49,8 @@ export async function dropCodeFile(
   // A name taken in the folder gets "(copy)" and then a number.
   let id: number | null = null;
   for (let n = 0; id === null; n++) {
-    const name = n === 0 ? file.name : n === 1 ? suffixedName(file.name, "copy") : numberedName(suffixedName(file.name, "copy"), n);
     try {
-      id = (await to.call<{ id: number }>("add-file", { channel_id: target.channelId, parent_id: target.parentId, name, ...content })).id;
+      id = (await to.call<{ id: number }>("add-file", { channel_id: target.channelId, parent_id: target.parentId, name: copyName(file.name, n), ...content })).id;
     } catch (e) {
       if (n >= 20 || !/unique|already|taken|exists/i.test(userMessage(e))) throw e;
     }

@@ -39,6 +39,16 @@ export interface MessageChain {
   next?: MessageChain[];
 }
 
+// A quick fix as TypeScript made it: what it changes in each file, with the text it was made for.
+export interface Fix {
+  name: string;
+  title: string;
+  // Repairs every error of its kind in the file, when it can.
+  all?: { id: string; title: string };
+  files: FixedFile[];
+}
+export interface FixedFile { fileName: string; base: string; edits: (Omit<Place, "fileName"> & { newText: string })[] }
+
 // A node of the file's navigation tree (TypeScript's navtree), the outline VS Code builds from.
 export interface NavigationNode {
   text: string;

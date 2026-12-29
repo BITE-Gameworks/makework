@@ -1,4 +1,4 @@
-// The text and code file types the editor handles, for the new-file form (files and code channels).
+// The text and code file types the editor handles, for the new-file form (files channels).
 export const fileTypes = [
   { ext: "txt", label: "Plain text" }, { ext: "md", label: "Markdown" }, { ext: "json", label: "JSON" },
   { ext: "ts", label: "TypeScript" }, { ext: "tsx", label: "TypeScript JSX" }, { ext: "js", label: "JavaScript" }, { ext: "jsx", label: "JavaScript JSX" },

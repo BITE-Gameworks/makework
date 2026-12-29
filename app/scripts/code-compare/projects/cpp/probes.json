@@ -1,6 +1,6 @@
 {
   "name": "C++",
-  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "c++", "args": ["-std=c++17", "-I{root}/include"], "sources": ["src/main.cpp", "src/shapes.cpp", "src/broken.cpp"] }],
+  "setup": [{ "compileCommands": "build/compile_commands.json", "compiler": "c++", "args": ["-std=c++17", "-I{root}/include"], "sources": ["src/main.cpp", "src/shapes.cpp", "src/broken.cpp", "src/gaps.cpp"] }],
   "files": [
     {
       "path": "src/main.cpp",
@@ -16,6 +16,14 @@
     {
       "path": "src/broken.cpp",
       "errors": [{ "find": "not_here.hpp", "about": "missing include" }]
+    },
+    {
+      "path": "src/gaps.cpp",
+      "errors": [
+        { "find": "Icon icon", "fix": true, "about": "interface not implemented" },
+        { "find": "counter.reset", "fix": true, "about": "missing method" },
+        { "find": "missing(3", "fix": true, "about": "missing function" }
+      ]
     }
   ]
 }

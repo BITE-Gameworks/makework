@@ -31,6 +31,11 @@ Other people and agents may be working in the same checkout at the same time. Ei
   report files in a follow-up commit (a report names the commit it measured, so it can't be in that commit) and push
   both. A report written with uncommitted changes is `dev.json` and doesn't count. Details: `docs/testing.md`,
   "Performance reports".
+- Skip the full suite and the performance report when they would tell nothing new; the tests covering the change are
+  enough. That is when they ran a short while ago and only something small changed since (a tooltip, a text, a style, a
+  small field), or when someone else will merge the push with their work before a release: whoever merges runs them once,
+  on the merged code. Say in your answer what was skipped. Changes to syncing, permissions, stored data beyond an added
+  column, or packaging still get the full suite.
 - Before pushing, check that every new feature is reachable by bots and coding agents through the plugin API and the
   workspace connector (MCP): a new plugin or channel type with data needs `read:`/`write:` entries in the agent's
   permissions (`plugins/builtin/agents/agent.ts`; `tests/plugins/builtin/agentPermissions.test.ts` checks built-ins),
@@ -258,7 +263,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Searching across the app: `shell/QuickSwitcher`. New app-wide shortcuts go in `shell/shortcuts.ts`.
 - A view's shortcuts: a keymap (`core/keymap.ts` `createKeymap`) with the view's `plugins/ShortcutsButton`, so people
   can rebind them, also to pen and drawing pad buttons. The button sits in the bottom right of the view (across
-  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`. Never compare `e.key` for one.
+  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`; deleting it: `deleteKeymap`, which asks with
+  `ui/ConfirmPrompt` at the row first. Never compare `e.key` for one.
 - A caught failure that shouldn't happen: `reportCrash` (`core/crashReports.ts`); nothing is sent without the person
   pressing Send.
 - Feedback on what the user just did: `showToast` (`core/notices.ts`). `showNotice` is for things that need an answer.
@@ -292,6 +298,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
   What a package draws there itself is a `custom` setting with `mount`.
 - Yes or no choices: `ui/Checkbox` (every native checkbox is themed in `theme/base.css`). `ui/Switch` is only for
   something that starts and stops or is turned on as a whole: a node or AI Node run by this app, a plugin.
+- Picking an AI model in the user's settings: `ui/ModelPicker`. A picked model that isn't responding: `ui/modelAway`
+  (one red line with its host), never a row in the list.
 - Dropdowns: `ui/Select` (its list alone, for choices opened elsewhere: `SelectList`); text fields with suggestions:
   `ui/Combobox`. Never a native `<select>` or `<datalist>`.
 - Right-click choices from a list: one submenu entry (`{ label, icon, items }`, `ui/contextMenu.ts`).
@@ -328,7 +336,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Destructive confirms: `ui/ConfirmPrompt` (`ConfirmItem` in menus); inline rename in menus: `RenameItem`.
 - Trimming characters off text: `trimEnd`, `trimStart`, `trimChars` (`core/text.ts`), never a pattern like `/x+$/`.
   Sorting text: `compareText`, never a bare `.sort()` or `localeCompare` where members must agree on the order.
-- Tree rows: `ui/treeKeys.ts`; other single-tab-stop rows: `moveFocus` (`ui/rovingFocus.ts`).
+- Tree rows: `ui/treeKeys.ts` (`jumps` for long lists where letters aren't shortcuts, `rowAfterDelete` and `focusTree` for
+  what gets the keyboard next, `keepRowFocused` for rows drawn with `<Index>`); other single-tab-stop rows: `moveFocus` (`ui/rovingFocus.ts`).
 - Comparing against a value from outside (a sender, a hash): keep `!x || x.a !== b`; `x?.a !== b` passes when both
   sides are undefined.
 

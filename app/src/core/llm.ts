@@ -33,6 +33,8 @@ export interface LlmReply {
   completionTokens: number;
   tokensPerSecond: number | null;
   ms: number;
+  // What ended the answer early: the tokens asked for, or the model's context.
+  cut?: "limit" | "context";
 }
 
 // An answer that was cut off or isn't in the form asked for. `reply`: what came, for counting its tokens.
@@ -45,7 +47,8 @@ export class UnusableAnswer extends ShownError {
 // Where llama.cpp listens unless told otherwise.
 export const localServerUrl = "http://localhost:8080";
 
-const base = (server: LlmServer) =>
+// Without a slash or /v1 at its end.
+export const base = (server: LlmServer) =>
   `${trimEnd(server.baseUrl.trim() || localServerUrl, "/").replace(/\/v1$/, "")}`;
 const headers = (server: LlmServer) => ({
   "Content-Type": "application/json",
@@ -224,8 +227,24 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
       }
     }
     if (options.schema && !usable(answer)) throw new UnusableAnswer(answer.cut ? cutReasons[answer.cut] : notUsable, answer.reply);
-    return answer.reply;
+    return answer.cut ? { ...answer.reply, cut: answer.cut } : answer.reply;
   }, options.signal);
+}
+
+// A chat as other programs send it, tool calls included, in the OpenAI form both ways and answered whole. Nothing is asked
+// again or changed: the program knows what it wants.
+export interface LlmCompletion { message: Record<string, unknown>; finish_reason: string; usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } }
+
+export async function llmChat(server: LlmServer, body: Record<string, unknown>, signal?: AbortSignal): Promise<LlmCompletion> {
+  return slot(server, async () => {
+    const data = await request(server, forAsker("/v1/chat/completions", server.asker), {
+      method: "POST", signal, body: JSON.stringify({ ...body, ...(server.model?.trim() ? { model: server.model.trim() } : {}), stream: false }),
+    });
+    const choice = data?.choices?.[0];
+    if (!choice?.message || typeof choice.message !== "object") throw new Error("The language model server sent no answer.");
+    const [read, written] = [Number(data.usage?.prompt_tokens) || 0, Number(data.usage?.completion_tokens) || 0];
+    return { message: choice.message, finish_reason: String(choice.finish_reason ?? "stop"), usage: { prompt_tokens: read, completion_tokens: written, total_tokens: read + written } };
+  }, signal);
 }
 
 function isJson(text: string): boolean {

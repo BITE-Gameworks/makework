@@ -2,20 +2,28 @@ import { For, Show, createSignal, createUniqueId, type JSX } from "solid-js";
 import Popover from "./Popover";
 import "./Select.css";
 
-export type Suggestion = string | { value: string; detail?: string };
+// `key`: tells suggestions with the same value apart. `label`: shown instead of the value.
+export type Suggestion = string | { value: string; detail?: string; key?: string; label?: string };
 const valueOf = (s: Suggestion) => typeof s === "string" ? s : s.value;
 const detailOf = (s: Suggestion) => typeof s === "string" ? undefined : s.detail;
+const keyOf = (s: Suggestion) => typeof s === "string" ? undefined : s.key;
+const labelOf = (s: Suggestion) => (typeof s === "string" ? undefined : s.label) ?? valueOf(s);
 
 // A text field with suggestions drawn in the theme, in place of <datalist>. Typing filters the suggestions;
 // arrows and Enter pick one, Enter alone keeps what was typed. `onCommit` runs when the value is final.
 export default function Combobox(props: {
   value: string;
   suggestions: Suggestion[];
-  onCommit: (value: string) => void;
+  // The key of the suggestion that `value` came from. Typed text has none.
+  chosen?: string;
+  onCommit: (value: string, key?: string) => void;
+  onOpen?: () => void;
   onInput?: (value: string) => void;
   label: string;
   class?: string;
   placeholder?: string;
+  // What an empty value means, shown as a choice made rather than as a hint.
+  emptyLabel?: string;
   required?: boolean;
   itemStyle?: (suggestion: string) => JSX.CSSProperties;
 }) {
@@ -31,13 +39,14 @@ export default function Combobox(props: {
     const t = text();
     if (t === null || t === props.value) return props.suggestions;
     const query = t.toLowerCase();
-    return props.suggestions.filter((s) => valueOf(s).toLowerCase().includes(query) || detailOf(s)?.toLowerCase().includes(query));
+    return props.suggestions.filter((s) => labelOf(s).toLowerCase().includes(query) || detailOf(s)?.toLowerCase().includes(query));
   };
-  const commit = (value: string) => {
+  const selected = (s: Suggestion) => valueOf(s) === props.value && (props.chosen === undefined || keyOf(s) === undefined || keyOf(s) === props.chosen);
+  const commit = (value: string, key?: string) => {
     setText(null);
     setOpen(false);
     setActive(-1);
-    if (value !== props.value) props.onCommit(value);
+    if (value !== props.value || (key !== undefined && key !== props.chosen)) props.onCommit(value, key);
   };
   const move = (by: number) => {
     setOpen(true);
@@ -49,9 +58,12 @@ export default function Combobox(props: {
   };
   return (
     <div class={`mw-popover-anchor mw-combobox ${props.class ?? ""}`}>
-      <input ref={input} class="mw-input mw-box" value={shownText()} aria-label={props.label} placeholder={props.placeholder}
-        required={props.required} role="combobox" aria-expanded={open()} aria-controls={listId} aria-autocomplete="list" spellcheck={false}
-        onFocus={() => setOpen(true)}
+      <input ref={input} class="mw-input mw-box" value={shownText()} aria-label={props.label} placeholder={props.emptyLabel ?? props.placeholder}
+        classList={{ "empty-choice": props.emptyLabel !== undefined }} required={props.required} role="combobox" aria-expanded={open()} aria-controls={listId} aria-autocomplete="list" spellcheck={false}
+        onFocus={() => {
+          setOpen(true);
+          props.onOpen?.();
+        }}
         onInput={(e) => {
           setText(e.currentTarget.value);
           setActive(-1);
@@ -64,7 +76,8 @@ export default function Combobox(props: {
           else if (e.key === "ArrowUp") move(-1);
           else if (e.key === "Enter") {
             const picked = matches()[active()];
-            commit(picked === undefined ? shownText() : valueOf(picked));
+            if (picked === undefined) commit(shownText());
+            else commit(valueOf(picked), keyOf(picked));
             input.blur();
           } else if (e.key === "Escape" && open()) {
             setText(null);
@@ -78,11 +91,11 @@ export default function Combobox(props: {
           style={{ "min-width": `${Math.max(120, input?.offsetWidth ?? 0) - 14}px` }}>
           <For each={matches()}>
             {(s, i) => (
-              <button type="button" class="mw-menu-item" role="option" tabIndex={-1} aria-selected={valueOf(s) === props.value} title={detailOf(s)}
-                classList={{ selected: valueOf(s) === props.value, active: i() === active() }} style={props.itemStyle?.(valueOf(s))}
-                onPointerDown={(e) => e.preventDefault()} onClick={() => commit(valueOf(s))}>
-                <Show when={detailOf(s)} fallback={valueOf(s)}>
-                  <span class="mw-select-label">{valueOf(s)}</span>
+              <button type="button" class="mw-menu-item" role="option" tabIndex={-1} aria-selected={selected(s)} title={detailOf(s)}
+                classList={{ selected: selected(s), active: i() === active() }} style={props.itemStyle?.(valueOf(s))}
+                onPointerDown={(e) => e.preventDefault()} onClick={() => commit(valueOf(s), keyOf(s))}>
+                <Show when={detailOf(s)} fallback={labelOf(s)}>
+                  <span class="mw-select-label">{labelOf(s)}</span>
                   <span class="mw-select-detail">{detailOf(s)}</span>
                 </Show>
               </button>

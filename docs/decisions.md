@@ -966,7 +966,7 @@ it had no job control, Ctrl+C or `/dev/tty`; the host refuses to hand it over (`
 would make a terminal on the host side, isn't installed everywhere (Fedora Atomic). So the app opens a terminal of its
 own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
 Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
-Language servers and git still run in the sandbox.
+Git still runs in the sandbox; language servers run on the host since 0128.
 
 ## 0093 Agents in MakeWork terminals are known by their terminal; sub agents are temporary Coders
 
@@ -1367,7 +1367,7 @@ hand.
 - Importing is the only way to set it. Version control channels get no terminal, and the workspace console stays in the
   workspace's folder.
 - Runs stay in the run folder: they run the channel's files as they are now.
-- The two copies stay apart. Edits in the channel don't reach the project's folder, and changes made in its terminal don't
+- The two copies stay apart (to edit the project itself, open its folder in place: decision 0134). Edits in the channel don't reach the project's folder, and changes made in its terminal don't
   reach the channel until they are imported.
 
 Rejected: starting in whatever folder was imported (the page would hold paths from anywhere on the computer), and copying
@@ -1496,7 +1496,227 @@ preview in this app only: nothing is saved or sent before a click. The dice work
 rather than random values, since most random values look or sound broken. Pictures of earlier states are kept in memory
 with the undo history and go with it.
 
-## 0128 A credential belongs to whoever added it, who chooses who gets it
+## 0128 In Flatpak, language servers run on the computer itself, and any can come from a file
+
+Language servers ran in the Flatpak's sandbox, where Go, Shell and C# servers couldn't be installed (`go`, `npm` and
+`dotnet` are on the host), servers people had installed weren't found, and clangd saw none of the computer's headers.
+They now run on the host like terminals (0092), with the same permission. The app asks before it starts one for a
+channel, as before. Python's server stays in the sandbox: it runs on the app's own Node, which the host doesn't have.
+
+A server can also be installed from a file the person downloaded, for when a download fails. The file has to hold that
+server for this system before anything in the app's folder changes. Java's server comes only this way, and Go's and
+Shell's never do: their projects publish no ready-made file.
+
+Rejected: shipping Go, Node.js and .NET in the Flatpak (hundreds of megabytes, and still not the person's own SDKs), and
+running each server in a container (no access to the headers and packages it is meant to read).
+
+## 0129 A browser extension is what its publisher signed
+
+Chromium gives an extension loaded from a folder an id made from that folder, unless its manifest holds the publisher's
+key, which the Chrome Web Store leaves out. The app takes the key from the downloaded CRX file and writes it into the
+manifest. The key has to give the extension's id and to have signed the file, so the id check still says who made it.
+Only CRX version 3 is read, the one the store sends.
+
+## 0130 A role's model can be a workspace's, and is tied to where it was picked
+
+Settings > AI listed only this device's own models for its roles. An empty field meant the workspace's model, which nothing
+said, and with "The workspace's only" a pick there was ignored. Now every role lists the models of this device and of all
+workspaces, one entry for each source, and the first entry says that the workspace chooses. A pick counts in every workspace
+whose allowed sources offer it; elsewhere the workspace's own pick does. "In workspaces" decides only whose servers may be
+used, so nothing goes to a person's own server that didn't before.
+
+The source is kept beside the model's name, not in it, so picks made before this keep working. It is a preference: a model
+that moved to another node still answers.
+
+Rejected: roles for each workspace (seven fields times the number of workspaces, for a choice most people make once), and
+asking another workspace's servers when only they have the picked model (its members share them for that workspace's work).
+
+## 0131 Programs reach every model through the desktop app
+
+OpenCode could use one AI Node's models, not those shared in workspaces, since only the app is a member there. The app now
+offers all of them at one address on this computer, off until turned on, with a token that opens nothing else. Requests that
+nodes and members pass on can carry tools for this, in the form programs send them; plugins' requests stay as they were. An
+older node or member says nothing about tools, so its models are listed and marked instead of failing halfway.
+
+A server this computer reaches itself gets the program's request unchanged and streams its answer. Answers over a workspace
+come whole: streaming them needs messages in order over links that can change on the way, and an agent waits for the whole
+call anyway.
+
+Rejected: putting workspace servers' addresses in OpenCode's settings (nodes and members have none, and keys would leave the
+app), and opening the address to the network (whoever reached it would act as this member).
+
+## 0132 Quick fixes come from a list of sources, and missing code is written by rules
+
+The code view showed errors but no help with them. Language servers were never asked for fixes, clangd and Pyright have
+none for a missing function or an interface nobody implemented, and Monaco's TypeScript adapter wrote a fix for another
+file into the open one. The light bulb, Ctrl+. and the Problems panel now ask a list of sources (`fixes.ts`): the file's
+language server, TypeScript itself in place of that adapter (which decision 0096 still kept), and rules for C, C++ and
+Python (`stubs/`), which write the declaration and an empty body from clangd's syntax tree or the text of the call. AI
+suggestions can become one more source. The rules read just enough of the text to place code in the file's own style;
+what a name means stays the server's answer. New C++ bodies return `{}` so the project still compiles.
+
+A fix is made when it is picked. It is refused when a file isn't the text it was made for, and servers change files only
+while a picked fix's command runs, only files of the channel, and never create or delete one. Files that aren't open
+change through their live text, so people typing in them lose nothing, and go back with the channel's undo; the open file
+has its own undo. The run folder gets the new text at once and the servers hear that it was saved: clangd reads a changed
+header only then.
+
+Rejected: letting Monaco apply the edits (it changes only files that are open, and code channels open one), clangd's own
+stubs for pure virtual methods (their `static_assert` stops the build), and parsing C++ in the page (clangd has done it).
+
+## 0133 clangd gets a C++ standard library when the computer has none
+
+clangd brings only the compiler's own headers and reads the standard library of a compiler on the computer. Many computers
+have none (Linux without g++, Windows without Visual Studio, the Flatpak without access to the host), and there every
+`#include <iostream>` was an error. The app now downloads LLVM's C++ library (libc++, 1 MB, packed by conda-forge) with
+clangd, or by itself when a C++ file is opened and clangd was there before; a button is left only for when that failed. Where C's headers are missing too, they come from the
+Zig project's package, which has them for every system in one file (102 MB, of which 10 to 65 MB are kept). Both are checked
+against their published checksums.
+
+Before it starts, clangd itself is asked to check a file with one `#include` (`electron/cHeaders.js`, some 50 ms). A library
+on the computer always goes first, since that is what the program is built with: one installed later takes over at the next
+start. clangd gets the folders through `CPLUS_INCLUDE_PATH` and `C_INCLUDE_PATH`, which also reach projects with a
+`compile_commands.json`, and nothing is written into the project. On Windows it then checks for MinGW, whose headers these
+are. It takes clangd 16 or newer: older ones can't read the oldest libc++ conda-forge has.
+
+A C++ file whose project says nothing about compiling is checked as the version its `CMakeLists.txt` names, else C++20
+(`code/clangd.ts`), not clangd's C++17. A `compile_commands.json` or `compile_flags.txt` decides alone, and a `.clangd`
+file's flags win.
+
+Rejected: libstdc++ (GPL headers of 20 MB, tied to one GCC), shipping the headers in the app (every download would carry
+them), a `.clangd` file in the run folder (it would sit among the channel's files), and clangd's `fallbackFlags` for the C++
+version (C files get them too, where they are an error). Running a program still takes a compiler on the computer.
+
+## 0134 The code view opens folders and files of this computer in place
+
+Importing made a copy in the channel, and the run folder is a copy of that copy, so git never saw an edit made in the code
+view. The desktop app now opens a folder or a file as other editors do and works on the real files. That takes the place of
+the Import button; the browser version, which can't open folders, keeps importing.
+
+- What is open is the person's own: remembered per channel on this device, never uploaded, not seen by other members, who
+  can open their own copy of the project. Changes are shared through git. The channel's shared files stay as they are and show
+  again once everything opened in place is closed. The plugin API and the workspace connector work on shared files only;
+  a coding agent reaches an open folder through the channel's terminals.
+- Files change on disk when the person saves (Ctrl+S), so a dev server doesn't reload while they type. Unsaved texts are
+  kept in the app's data folder. Shared files still save themselves.
+- Nothing is written over a file that changed since it was read, unless the person chooses to. Line ends, the byte order mark,
+  permissions and links are kept, and a file that isn't UTF-8 opens read only, since saving would damage it.
+- The page never names a path of the computer: only the system's picker or a dropped file opens something, and everything after
+  that is a path inside the open folder. Links that leave the folder can be read, not written, and `.git` can't be reached.
+- Search, language servers, TypeScript, runs and terminals already worked on one folder per channel. The open folder takes
+  the run folder's place there, except for `sync`, which deletes and overwrites files and refuses to run while one is open.
+  Approvals for commands and language servers name the open folder and are asked for each one.
+- The view gets its files through `CodeSource` (`code/source.ts`), once for shared files and once for the disk.
+
+Rejected: writing the channel's files back to the project they were imported from (every member's edits would change one
+member's repository, and two sources of truth need merging), saving while typing, and uploading an opened folder.
+
+## 0135 The code view's keys are VS Code's, except where the app has the key
+## 0135 A node's status is written when it changes
+
+The explorer took F2, the arrows and Enter, but Delete did nothing, and most of what an editor's file list does was only in
+the right-click menu. The keys are now VS Code's defaults (`code/keys.ts`, rebound from the Shortcuts panel like any other).
+A node wrote `status.json` every 10 s, which kept a hard drive with its data busy and audible all day. Now it is written
+when something in it changed other than the transfers going on, or once an hour, and deleted when the node stops. Its
+age no longer says whether the node runs, so `list`, the desktop app and the installer check that its process is there
+and that the report is from after the computer started (`electron/nodeStatus.js`). The hourly report limits how long
+another program that got the pid of a crashed node can pass for it.
+
+- Keys that change files act on the row that has the keyboard, so the same key keeps its meaning in the text, a name field
+  and the terminal. A clicked row has the keyboard and shows it.
+- Ctrl+W stays the app's own tab, as in every channel. Ctrl+F4, VS Code's other key for it, closes the open file.
+- Delete is one shared shortcut (`deleteKeymap`) for the lists of code, files and docs. It asks first in each of them, also where
+  undo brings the thing back: a key is pressed by accident more easily than a menu entry is picked.
+- Copies are made of what is saved. Shared files save themselves, so theirs are saved first; a file of this computer is copied as
+  it is on disk, since a copy must not save someone's edits for them, and the view says when that leaves edits out.
+- A copied path is the full one for a file of this computer, and the path inside the channel for a shared file, whose place
+  on disk differs per member.
+Rejected: keeping the file in the system's temporary folder, which a service or container can have to itself, so
+`list` would not find it.
+
+Left for later: selecting several rows, since the menu, dragging and every action would have to work on many files at once.
+Rejected: using the system's clipboard for files. It would paste into other programs, but shared files have no path there.
+## 0136 The stored checkpoint stays behind the newest commits
+
+A workspace opens from its stored checkpoint, made at the newest commit when it closed. Members write at the same time,
+so about 3% of commits sort before some that were already there (1,090 of 34,883 in a real workspace), and the first of
+them after a start came before the only checkpoint. The whole history was replayed in one go, and the checkpoint was
+deleted, so the next start replayed it again. In that workspace on a desktop this took 3.1 s and 8.3 s, on a phone
+several times as long: chats were slow to open and slower to catch up.
+
+- The stored checkpoint is the newest one at least 256 commits back. The start replays up to 511 commits more, which takes well
+  under 0.1 s on a desktop. The same late commit now takes 0.1 s, and only 0.4% of commits land further back.
+- After a replay that dropped it, a new one is stored soon, not only when the workspace closes.
+- TURN credentials are kept on the device until they run out, asked for while the history loads, and waited for 1.2 s at most
+  (it was up to 5 s after loading).
+
+Rejected: storing several checkpoints, each a full copy of the tables.
+
+## 0137 Lightweight mode loads only chat, voice and tasks
+
+Phones read the code of every channel type at start and kept it in memory, though they are mostly used to talk. In
+lightweight mode (`core/lightMode.ts`, on by default on phones) the app registers only chat, voice, tasks, the file viewers and
+bots, whose looks and commands chat shows. The full list is a chunk of its own (`plugins/builtin/all.ts`), a third of the code
+read at start.
+
+- Channels of other types are left out of the channel list and search. A link to one says why it isn't shown and can turn the
+  mode off.
+- Their data syncs as before: tables belong to the workspace's data side (`p2p/plugins.ts`, declared plugins), not to
+  the views, so every device still checks every change the same way.
+- Making a workspace or importing a channel that needs the other plugins registers them for that run.
+- Installed plugins with a channel type of their own aren't loaded either; themes and other plugins are.
+
+Rejected: not syncing the other channels' data, since all of a workspace's changes are one signed history.
+
+## 0138 Old history is compacted by itself
+
+A full replay (an update that changes the tables, a lost checkpoint, a new member) takes as long as the workspace is old, and
+only grows. Snapshots could be made by hand, but nobody did, and a change that arrived after one from before its cutoff was
+refused for good.
+
+- **How much is kept** is a workspace setting (`history.keep`), 10,000 changes by default and at least. Busy workspaces set
+  more. Once there are twice as many since the last snapshot, a new one leaves the newest that many as they are, so a replay
+  covers about 20,000 changes at most by default.
+- **The snapshot is the log's base.** It holds the tables at its cutoff. A device that has the history before the cutoff
+  checks the state against it. One that doesn't trusts the signer's permission, by its own tables if it has any. The
+  snapshot with the latest cutoff wins, the same one on every device.
+- **Late changes wait.** One from before the cutoff that the snapshot doesn't have is kept and listed in the history, but not
+  applied, on every device. The next compaction, soon after, reads the archive back to before it, applies it in its place and
+  replays from there. This is slow, but only happens when someone was offline across a compaction.
+- **The archive is a chain of pieces**, one per snapshot, each with the state it starts from, so a compaction stores only
+  what is new. A late change replaces the pieces from its place on.
+- **Two snapshots made apart** may each lack something of the other. A device that starts from one gets what it lacks from
+  the other's archive, as late changes.
+- **Nothing is deleted without a copy.** A device deletes its old changes when the snapshot is a day old and a node holds
+  every piece and state. Workspaces without a node keep everything on their members' devices, but still start faster. Nodes
+  keep the whole history.
+- **A member's device makes the snapshot**, one with "Manage history" that is caught up, connected to others and not in
+  lightweight mode. Devices wait a random time first, so usually only one does.
+- Older apps would refuse the setting and end with other tables, so the log version is 15: they don't sync with newer ones
+  until they update.
+
+In a workspace of 34,916 changes on a desktop, applying them all took 8.8 s. Reading the state and applying the newest 10,000
+takes 1.5 s, with the same result. Making the snapshot takes 1.6 s, plus storing it.
+
+A table or column that is renamed later has to be renamed in snapshot states too, not only in old commits (`replayCommit`).
+
+Rejected: having nodes make the snapshots, since every member checks that its signer may. Keeping fewer than 10,000, since
+changes a few hours late would often need the archive. One archive rewritten whole each time, since it only grows.
+
+## 0139 Installers leave out what is already in the interface's build
+
+electron-builder copies every package under `dependencies` into the installers. The interface's packages were there, though
+Vite had already built them into `dist`, so Monaco, onnxruntime-web and others shipped twice. Now `dependencies` holds only
+what `electron/` loads at run time, the rest is under `devDependencies`, and the one rrweb file the shared browser reads is
+named in `build.files`. The AppImage uses electron-builder's newer tools (`toolsets.appimage`), still called beta there, for
+zstd compression and a runtime that doesn't need libfuse2. The AppImage went from 237 MB to 146 MB, and reading files from
+it takes less than half as long as with gzip.
+
+Rejected: zstd with 1 MB blocks, 14 MB smaller but twice as slow as gzip for reads all over a file. Patches between
+versions: the one from 1.2.2 to 1.2.3 would be 3 MB, but each installer needs its own way to apply it, with the full
+download to fall back on.
+
+## 0140 A credential belongs to whoever added it, who chooses who gets it
 
 One permission (Store credentials) let a member read, replace and delete every workspace secret, and everyone given it got them
 all by themselves: one account taken over was enough to read and erase everything. Now a credential has an owner and access per
@@ -1516,7 +1736,7 @@ that shows them, so a changed one can leave them out.
 Rejected: letting the workspace's owner read everything (one account then opens it all), a waiting time before erasing (a commit's time is
 its author's to choose), and hiding secrets for good as before (nobody could take one back out).
 
-## 0129 Social accounts: one bot posts, members approve, and by hand is free
+## 0141 Social accounts: one bot posts, members approve, and by hand is free
 
 A socials channel (`plugins/builtin/socials/`) is synced rows: accounts, posts with a target per account, replies, messages and
 numbers. Members never talk to a platform. The channel's Socials-bot does, on the one device that runs it, so a post can't go
@@ -1536,7 +1756,7 @@ out twice from two computers and nobody else gets the sign-in. The bot's `servic
 Rejected: requests from each member's app (everyone would need the secrets), a server of MakeWork's own for sign-ins and scheduling (cost, and all
 accounts in one place), and driving the sites through a hidden browser (against their terms, and it breaks).
 
-## 0130 Numbers of social accounts: rows for dashboards, and only what platforms tell
+## 0142 Numbers of social accounts: rows for dashboards, and only what platforms tell
 
 The bot reads each account's own numbers every 3 hours (X once a day, since it charges for each post read) and, for YouTube and Instagram,
 the platform's analytics twice a day. They are rows of the channel, so members see them without the sign-in and history outlives the

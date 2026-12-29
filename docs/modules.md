@@ -71,7 +71,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `app/electron/` the desktop main process: `main.js`, `preload.cjs`, `mirror.js` (readable folders), `gitOps.js`,
   `sharedBrowser.js`, `publicProxy.js` (lets web pages reach only the public web), `adblock.js`, `storage.js`, `files.js`, `codeTools.js` (code channels' run folders, language
   servers, terminals, find in files), `nodeHost.js` (the nodes and the AI Node the app runs itself), `searchHost.js` (web
-  search on this computer for search plugins), `folderWatch.js` (changes made to a run folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
+  search on this computer for search plugins), `folderWatch.js` (changes made to a run folder or an open folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
+  `codeFolders.js` (folders and files opened in place in code channels, `homeTrash.js` when the system's trash fails),
   `projectFolders.js` (projects in `~/MakeWork/Repositories` that code channels were imported from),
   `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).

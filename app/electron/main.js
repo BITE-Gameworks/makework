@@ -22,10 +22,11 @@ import { relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
+import { createProgramModels } from "./programModels.js";
 import { setLauncherCount, setLauncherIcon, setLauncherUrgent } from "./launcherIcon.js";
 import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, confirmQuit, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, blurBehind, confirmQuit, hiddenArg, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup, publicUrl } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -34,9 +35,12 @@ import { createMcpPrograms, mcpFetch, stopMcpFetch } from "./mcp.js";
 import { createAiNodeHost, createNodeHost, nodeScript } from "./nodeHost.js";
 import { createSearchHost, outsideEnv, outsideQuestion } from "./searchHost.js";
 import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
+import { nodeRuns } from "./nodeStatus.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
+import { createCodeFolders } from "./codeFolders.js";
+import { homeTrash } from "./homeTrash.js";
 import { createAgentUsage, usageAgents } from "./agentUsage.js";
 import { createHostTerminals } from "./hostTerminal.js";
 import { commandText, createCommandApproval, terminalApproval } from "./commandApproval.js";
@@ -789,11 +793,12 @@ ipcMain.handle("app:update", (event, version) => {
       onProgress: (value) => send({ ...value, stage: "downloading" }),
     });
     if (!(await confirmQuit())) return;
+    const args = argsAgain();
     send({ done: 1, total: 1, stage: "installing" });
     const next = await appUpdate.install(kind, file);
     send({ done: 1, total: 1, stage: "restarting" });
     if (next.onQuit) app.once("will-quit", next.onQuit);
-    if (next.relaunch) relaunch(app, process.argv.slice(1));
+    if (next.relaunch) relaunch(app, args);
     app.quit();
   })().finally(() => {
     if (!isQuitting()) updating = null;
@@ -802,7 +807,8 @@ ipcMain.handle("app:update", (event, version) => {
 });
 // Quits as usual and starts again, deciding afresh whether to run through XWayland. Under dev.js, which restarts it
 // on exit code 76.
-ipcMain.handle("app:restart", async () => {
+ipcMain.handle("app:restart", restartApp);
+async function restartApp() {
   if (!(await confirmQuit())) return;
   if (devUrl) {
     app.once("will-quit", (event) => {
@@ -810,11 +816,15 @@ ipcMain.handle("app:restart", async () => {
       app.exit(76);
     });
   } else {
-    const args = process.argv.slice(1).filter((arg) => arg !== "--ozone-platform=x11");
-    relaunch(app, args);
+    relaunch(app, argsAgain().filter((arg) => arg !== "--ozone-platform=x11"));
   }
   app.quit();
-});
+}
+// What to start again with: hidden in the tray only when it is now, however this run started.
+function argsAgain() {
+  const args = process.argv.slice(1).filter((arg) => arg !== hiddenArg);
+  return mainWindowOf()?.isVisible() === false ? [...args, hiddenArg] : args;
+}
 ipcMain.handle("app:take-last-crash", () => {
   try {
     const crash = JSON.parse(readFileSync(lastCrashFile, "utf8"));
@@ -1644,17 +1654,15 @@ ipcMain.handle("search-server:remove", (event) => searchHost.remove(event));
 ipcMain.handle("search-server:drop", (event, plugin) => searchHost.drop(event, String(plugin)));
 // The workspace node the app runs itself (Workspace settings > Nodes > Run a node on this computer), from the app's
 // start while that is on (docs/nodes.md, From the desktop app).
-const nodeStatusWithinMs = 30_000;
 const callWorker = path.join(installed ? path.join(process.resourcesPath, "call-worker") : path.join(here, "..", "node_modules", "mediasoup", "worker", "out", "Release"),
   process.platform === "win32" ? "mediasoup-worker.exe" : "mediasoup-worker");
 const workspaceNode = createNodeHost({
   script: nodeScript(path.join(here, ".."), "dist-node-app", "makework-node.mjs"), ready: /Node code/,
   missing: "This build of the app has no node (run `npm run build:node-app`).",
   folder: nodeFolder("node"), env: async () => ({ MEDIASOUP_WORKER_BIN: callWorker }),
-  // A running node writes its status every 10 s.
   elsewhere: async () => {
     const status = await fs.readFile(path.join((await nodeFolders.get("node")).dir, "status.json"), "utf8").then((t) => JSON.parse(t), () => null);
-    return Date.now() - Number(status?.at ?? 0) < nodeStatusWithinMs && !!status.pid && processRuns(status.pid);
+    return nodeRuns(status);
   },
   // A few ports to open for calls instead of mediasoup's 50,000, unless it has its own.
   args: async (dir) => {
@@ -1663,14 +1671,6 @@ const workspaceNode = createNodeHost({
   },
   onChange: (status) => sendToAll("node:host-status", status),
 });
-function processRuns(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e?.code === "EPERM";
-  }
-}
 void app.whenReady().then(async () => {
   if (await nodeFolders.noted("runNode")) void workspaceNode.start();
 });
@@ -1810,7 +1810,26 @@ async function askPerson({ event, message, detail, confirm, remember }) {
 }
 const commandApproval = createCommandApproval({ file: path.join(app.getPath("userData"), "approved-commands.json"), ask: askPerson });
 const approvalFor = (event) => ({ require: (what, question) => commandApproval.require(what, { ...question, event }) });
+// Folders and files of this computer opened in code channels. Git only lists files here, and no program the
+// repository's own settings name runs for that.
+const codeFolders = createCodeFolders({
+  file: path.join(app.getPath("userData"), "code-folders.json"), draftsDir: path.join(app.getPath("userData"), "code-drafts"),
+  git: (cwd, args) => runGit(cwd, ["-c", "core.fsmonitor=false", ...args]), shown: (at) => shownPath(at),
+  async trash(file) {
+    try {
+      await shell.trashItem(file);
+    } catch (e) {
+      if (process.platform !== "linux") throw e;
+      await homeTrash(file);
+    }
+  },
+  // The Flatpak sees folders outside the home folder only through the picker's portal, at a path of its own that
+  // terminals and language servers, which run on the computer itself, can't use.
+  refuse: (picked) => (process.env.FLATPAK_ID && /^\/run\/(user\/\d+|flatpak)\/doc\//.test(picked)
+    ? "The app can only open folders and files in your home folder: it runs in Flatpak, which keeps the rest of the computer from it." : null),
+});
 const codeTools = createCodeTools({
+  folders: codeFolders,
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
   host: process.env.FLATPAK_ID ? createHostTerminals() : null,
@@ -1823,22 +1842,62 @@ ipcMain.handle("code:search", (_event, workspaceId, channelId, query) => codeToo
 ipcMain.handle("code:load", (_event, workspaceId, channelId, request) => codeTools.load(workspaceId, channelId, request));
 ipcMain.handle("code:watch", (event, workspaceId, channelId) => codeTools.watchRun(event.sender, workspaceId, channelId));
 ipcMain.on("code:unwatch", (_event, id) => codeTools.unwatchRun(id));
+// MAKEWORK_TEST_CODE_FOLDER and MAKEWORK_TEST_CODE_FILE replace the dialog in automated checks.
+const pickToOpen = async (event, title, property, test) => {
+  const testPath = testEnv(test);
+  if (testPath) return testPath;
+  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title, properties: [property] });
+  return picked.canceled ? null : picked.filePaths[0] ?? null;
+};
+ipcMain.handle("code:opened", (_event, workspaceId, channelId) => codeFolders.opened(workspaceId, channelId));
+ipcMain.handle("code:pick-folder", async (event, workspaceId, channelId) => {
+  const picked = await pickToOpen(event, "Open a folder", "openDirectory", "MAKEWORK_TEST_CODE_FOLDER");
+  if (picked) await codeFolders.openFolder(workspaceId, channelId, picked);
+  return !!picked;
+});
+ipcMain.handle("code:pick-file", async (event, workspaceId, channelId) => {
+  const picked = await pickToOpen(event, "Open a file", "openFile", "MAKEWORK_TEST_CODE_FILE");
+  return picked ? codeFolders.openFile(workspaceId, channelId, picked) : null;
+});
+// `file`: the path of something dropped on the page, which the preload script reads from the drop itself.
+ipcMain.handle("code:open-dropped", async (_event, workspaceId, channelId, file) => {
+  if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("Only files and folders of this computer can be opened.");
+  if (!(await isFolder(file))) return codeFolders.openFile(workspaceId, channelId, file);
+  await codeFolders.openFolder(workspaceId, channelId, file);
+  return null;
+});
+for (const [name, call] of Object.entries({
+  "close-folder": codeFolders.closeFolder, "close-file": codeFolders.closeFile, list: codeFolders.list, files: codeFolders.files,
+  "read-text": codeFolders.readText, "read-bytes": codeFolders.readBytes, "write-text": codeFolders.writeText, create: codeFolders.create,
+  move: codeFolders.move, copy: codeFolders.copy, trash: codeFolders.trash, drafts: codeFolders.drafts, "save-draft": codeFolders.saveDraft, "drop-draft": codeFolders.dropDraft,
+})) ipcMain.handle(`code:disk-${name}`, (_event, ...args) => call(...args));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
   const folder = codeTools.folder(workspaceId, channelId);
-  await fs.mkdir(folder, { recursive: true });
+  if (!codeFolders.folder(workspaceId, channelId)) await fs.mkdir(folder, { recursive: true });
   return openPath(folder);
 });
 setExtensionConfirm((event, partition, extension) => approvalFor(event).require(["browser extension", partition, extension.id], {
   message: `Turn on the extension ${extension.name} in this browser channel?`, confirm: "Turn on",
   detail: "A member of this workspace chose it. Extensions can see and change every page opened in the channel, including where you are signed in.",
 }));
-ipcMain.handle("lsp:start", (event, serverId, workspaceId, channelId, override) =>
-  codeTools.startServer(event.sender, String(serverId), workspaceId, channelId, override, ({ label, program }) =>
-    approvalFor(event).require(["language server", workspaceId, channelId, String(serverId), program], {
-      message: `Start the ${label} language server for this channel?`, confirm: "Start",
-      detail: `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
-    })));
+ipcMain.handle("lsp:start", async (event, serverId, workspaceId, channelId, override) => {
+  const opened = codeFolders.folder(workspaceId, channelId);
+  const where = opened && await shownPath(opened);
+  return codeTools.startServer(event.sender, String(serverId), workspaceId, channelId, override, ({ label, program }) =>
+    approvalFor(event).require(["language server", workspaceId, channelId, String(serverId), program, ...(opened ? [opened] : [])], {
+      message: opened ? `Start the ${label} language server in this folder?` : `Start the ${label} language server for this channel?`, confirm: "Start",
+      detail: opened ? `${program}\n\nIn ${where}\n\nLanguage servers read the folder's files, and some run code from them (build scripts, project files). Start it only if you trust what is in this folder.`
+        : `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
+    }));
+});
 ipcMain.handle("lsp:install", (_event, serverId) => codeTools.installServer(String(serverId)));
+// The person picks the file, so the page never names one. Resolves with whether one was picked.
+ipcMain.handle("lsp:import", async (event, serverId) => {
+  const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title: "Choose the language server you downloaded", properties: ["openFile"] });
+  if (picked.canceled || !picked.filePaths[0]) return false;
+  await codeTools.importServer(String(serverId), picked.filePaths[0]);
+  return true;
+});
 ipcMain.handle("lsp:installed", () => codeTools.installedServers());
 ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
@@ -1848,13 +1907,16 @@ async function approveTerminal(event, options, inWorkspace) {
   return approvalFor(event).require(what, question);
 }
 
-// Where a terminal starts: a console in its workspace's folder, one of a channel whose files came from a project in
-// that project's folder, any other in the channel's run folder (also once the project is gone).
+// Where a terminal starts: a console in its workspace's folder, one of a channel with a folder open in that folder, one
+// of a channel whose files came from a project in that project's folder, any other in the channel's run folder (also once
+// the project is gone). Approval is kept per project (its name) and per open folder (its path).
 ipcMain.handle("term:start", async (event, options) => {
   const { workspaceId, workspaceName } = options;
   const inWorkspace = typeof workspaceName === "string";
-  let folder = inWorkspace ? null : await projectFolders.folderOf(options.project);
-  const start = { ...options, folder: folder ?? undefined, project: folder ? options.project : undefined };
+  const opened = inWorkspace ? null : codeFolders.folder(workspaceId, options.channelId);
+  if (opened && !(await isFolder(opened))) throw new Error(goneMessage(opened));
+  let folder = inWorkspace ? null : opened ?? await projectFolders.folderOf(options.project);
+  const start = { ...options, folder: folder ?? undefined, project: opened ?? (folder ? options.project : undefined) };
   await approveTerminal(event, start, inWorkspace);
   if (inWorkspace) {
     folder = await mirrorBase(workspaceId, workspaceName);
@@ -2118,6 +2180,43 @@ ipcMain.on("connector:answer", (event, id, result, error) => {
   const request = connectorRequests.get(id);
   if (!request || request.target !== event.sender) return;
   connectorRequests.delete(id);
+  if (error) request.reject(new Error(String(error)));
+  else request.resolve(result);
+});
+
+// Other programs using the models (electron/programModels.js): the main window's page answers.
+const programRequests = new Map();
+let programPage = null;
+let nextProgramRequest = 1;
+const programModels = createProgramModels({
+  file: path.join(app.getPath("userData"), "program-models.json"),
+  port: installed ? 47617 : 47618,
+  ask: (request) => new Promise((resolve, reject) => {
+    if (!programPage || programPage.isDestroyed()) return reject(new Error("MakeWork's window is closed."));
+    const id = nextProgramRequest++;
+    programRequests.set(id, { resolve, reject });
+    programPage.send("programs:request", id, request);
+  }),
+});
+ipcMain.handle("programs:serve", (event) => {
+  const page = event.sender;
+  // A page that closed or loaded again never answers what it was asked before.
+  const drop = () => {
+    for (const [id, { reject }] of programRequests) {
+      programRequests.delete(id);
+      reject(new Error("MakeWork's window closed."));
+    }
+  };
+  drop();
+  if (programPage !== page) page.once("destroyed", () => programPage === page && drop());
+  programPage = page;
+  return programModels.resume();
+});
+ipcMain.handle("programs:allow", (_event, on) => programModels.allow(on === true));
+ipcMain.on("programs:answer", (event, id, result, error) => {
+  const request = programRequests.get(id);
+  if (!request || event.sender !== programPage) return;
+  programRequests.delete(id);
   if (error) request.reject(new Error(String(error)));
   else request.resolve(result);
 });
@@ -2396,7 +2495,7 @@ app.whenReady().then(async () => {
   locations = Object.assign(Object.create(null), await readRegistry(registryFile()));
   await loadPlacements();
   setUpSession();
-  setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath });
+  setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath, restart: () => void restartApp() });
   createWindow();
   app.on("activate", () => {
     const win = mainWindowOf();

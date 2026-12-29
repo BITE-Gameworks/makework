@@ -1,0 +1,344 @@
+// Compacting a workspace's history: snapshots cut behind the newest commits, changes that arrive too late for them, and
+// the archive's pieces.
+import { describe, expect, it } from "vitest";
+import { ApiClient } from "../../src/api/client";
+import { MockTransport } from "../../src/mock/transport";
+import { createIdentity } from "../../src/core/identity";
+import { deleteCompacted } from "../../src/core/compaction";
+import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive, recoverOmitted, snapshotLoader, type SnapshotContent } from "../../src/core/workspaceSnapshots";
+import { memoryCommits } from "../../src/p2p/commits";
+import { Ledger, createLedgerBackend, type Signer, type StoredCheckpoint } from "../../src/p2p/ledger";
+import { compareCommits, signCommit, userNumberOf, type Commit } from "../../src/p2p/log";
+import { workspacePolicy } from "../../src/p2p/policy";
+import { channels } from "../../src/system/channels";
+import { chat } from "../../src/system/chat";
+import { roles } from "../../src/system/roles";
+import { members } from "../../src/system/members";
+
+async function signer(): Promise<Signer> {
+  const identity = await createIdentity(false);
+  return {
+    author: identity.id, key: { x: identity.publicKey.x!, y: identity.publicKey.y! }, privateKey: identity.privateKey,
+    replica: crypto.randomUUID(),
+  };
+}
+
+// The content every device can reach.
+function sharedContent() {
+  const all = new Map<string, string>();
+  const content: SnapshotContent = {
+    text: async (ref) => {
+      const text = all.get(ref.slice(4));
+      if (text === undefined) throw new Error("not here");
+      return text;
+    },
+    store: async (text) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const existed = all.has(hash);
+      all.set(hash, text);
+      return { hash, existed };
+    },
+  };
+  return { all, content };
+}
+
+function durable() {
+  let checkpoint: StoredCheckpoint | null = null;
+  const commits = memoryCommits();
+  return Object.assign(commits, {
+    copies: true,
+    load: async (id: string) => structuredClone(commits.all.get(id) ?? []).sort(compareCommits),
+    add: async (id: string, added: Commit[]) => void commits.all.set(id, [...(commits.all.get(id) ?? []), ...structuredClone(added)]),
+    loadCheckpoint: async () => structuredClone(checkpoint),
+    saveCheckpoint: async (_id: string, value: StoredCheckpoint) => { checkpoint = structuredClone(value); },
+    deleteCheckpoint: async () => { checkpoint = null; },
+  });
+}
+
+async function open(workspaceId: string, who: Signer, content: Map<string, string> | null, store = durable()) {
+  const loader = content ? snapshotLoader(() => ledger, async (hash) => content.get(hash) ?? null) : undefined;
+  // Old commits are dropped from memory early, so replays have to read them back.
+  const ledger: Ledger = new Ledger(workspaceId, who, workspacePolicy, store, loader, 300);
+  const backend = createLedgerBackend(ledger);
+  for (const plugin of [channels, members, roles, chat]) backend.load(plugin);
+  await ledger.load();
+  await ledger.settleSnapshots();
+  const chatApi = new ApiClient(new MockTransport(backend)).plugin("chat");
+  return {
+    ledger, who, store,
+    say: (body: string) => chatApi.call<{ id: number }>("post-message", { channel_id: 1, body }),
+    edit: (id: number, body: string) => chatApi.call("edit-message", { message_id: id, body }),
+    bodies: async () => (await chatApi.read("chat_messages")).map((m) => String(m.body)).sort(),
+  };
+}
+type Device = Awaited<ReturnType<typeof open>>;
+
+async function workspace() {
+  const owner = await signer();
+  const { workspaceId, genesis } = await Ledger.createGenesis(owner);
+  const { all, content } = sharedContent();
+  const a = await open(workspaceId, owner, all);
+  await a.ledger.adopt(genesis);
+  return { workspaceId, a, all, content };
+}
+
+async function send(from: Device, to: Device) {
+  await from.ledger.flush();
+  await to.ledger.accept(structuredClone(await from.ledger.missing(to.ledger.vector())));
+}
+
+async function sync(...devices: Device[]) {
+  for (let round = 0; round < 2; round++) for (const from of devices) for (const to of devices) if (from !== to) await send(from, to);
+}
+
+// The tables, apart from the snapshots' own records.
+async function tables(ledger: Ledger): Promise<string> {
+  const state = await ledger.snapshotState();
+  return JSON.stringify(state.tables.map(([key, rows]) => [key, rows.map(([id, row]) => [id, row.creator, Object.entries(row.values).sort()])]));
+}
+
+const lateReason = /The next compaction adds it/;
+
+describe("compacting a workspace's history", () => {
+  it("keeps the newest changes, and gives a new member the rest as a state", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    for (let i = 0; i < 30; i++) await a.say(`m${i}`);
+    const snapshot = await createWorkspaceSnapshot(a.ledger, 10, content);
+    expect(snapshot!.snapshot!.index).toBe(21);
+    expect(a.ledger.sinceCompaction).toBe(11);
+    expect(await createWorkspaceSnapshot(a.ledger, 20, content)).toBeNull();
+
+    const b = await open(workspaceId, await signer(), all);
+    const sent = await a.ledger.missing({});
+    expect(sent).toHaveLength(12);
+    await b.ledger.accept(sent);
+    expect(await tables(b.ledger)).toBe(await tables(a.ledger));
+    expect(await a.ledger.missing(b.ledger.vector())).toEqual([]);
+    expect(b.ledger.log().every(({ rejected }) => rejected === null)).toBe(true);
+  });
+
+  it("waits with a change from before the cutoff on every device, and adds it in its place with the next compaction", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const { id } = await a.say("first");
+    const away = await open(workspaceId, a.who = { ...a.who, replica: crypto.randomUUID() }, all);
+    await send(a, away);
+    await away.edit(id, "edited while away");
+    await away.say("late");
+    for (let i = 0; i < 20; i++) await a.say(`m${i}`);
+    const full = await open(workspaceId, await signer(), all);
+    await send(a, full);
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+    await a.ledger.compactSnapshot();
+    const joined = await open(workspaceId, await signer(), all);
+    await send(a, joined);
+    await sync(a, full, joined, away);
+
+    const devices = [a, full, joined, away];
+    for (const device of devices) {
+      expect(device.ledger.lateCommits()).toHaveLength(2);
+      expect(device.ledger.log().filter(({ rejected }) => rejected && lateReason.test(rejected))).toHaveLength(2);
+      expect(await device.bodies()).not.toContain("late");
+      expect(await tables(device.ledger)).toBe(await tables(a.ledger));
+    }
+
+    expect(await createWorkspaceSnapshot(a.ledger, 5, content)).not.toBeNull();
+    await sync(...devices);
+    for (const device of devices) {
+      expect(device.ledger.lateCommits()).toEqual([]);
+      expect(await device.bodies()).toEqual(expect.arrayContaining(["late", "edited while away"]));
+      expect(await tables(device.ledger)).toBe(await tables(a.ledger));
+    }
+    // The archive holds it too, and the device that deleted its history can read it all back.
+    const { ref } = a.ledger.snapshotForBootstrap()!;
+    const whole = await readWorkspaceArchive(await exportWorkspaceArchive(a.ledger, content.text), workspaceId, ref.hash, ref.index);
+    const plain = await open(workspaceId, await signer(), null);
+    await plain.ledger.accept([...whole, ...(await a.ledger.missing({})).filter((c) => !c.snapshot)]);
+    expect(await plain.bodies()).toEqual(await a.bodies());
+  });
+
+  it("only rewrites the archive's pieces from the late change on", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    for (let i = 0; i < 20; i++) await a.say(`old${i}`);
+    const first = (await createWorkspaceSnapshot(a.ledger, 0, content))!;
+    const away = await open(workspaceId, { ...a.who, replica: crypto.randomUUID() }, all);
+    await send(a, away);
+    await away.say("late");
+    for (let i = 0; i < 20; i++) await a.say(`new${i}`);
+    await createWorkspaceSnapshot(a.ledger, 0, content);
+    await a.ledger.compactSnapshot();
+    await send(away, a);
+    const fold = (await createWorkspaceSnapshot(a.ledger, 0, content))!;
+    const piece = JSON.parse(await content.text(fold.snapshot!.archiveContent!));
+    expect(piece.previous).toBe(first.snapshot!.archiveContent);
+    expect(piece.commits.length).toBeLessThan(30);
+    expect(await a.bodies()).toContain("late");
+  });
+
+  it("opens again from its checkpoint, from the state without one, and with changes waiting", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const away = await open(workspaceId, { ...a.who, replica: crypto.randomUUID() }, all);
+    await send(a, away);
+    await away.say("late");
+    for (let i = 0; i < 700; i++) await a.say(`m${i}`);
+    await createWorkspaceSnapshot(a.ledger, 600, content);
+    await send(away, a);
+    await a.ledger.compactSnapshot();
+    const expected = await tables(a.ledger);
+    const again = await open(workspaceId, a.who, all, a.store);
+    expect(again.ledger.lateCommits()).toHaveLength(1);
+    expect(await tables(again.ledger)).toBe(expected);
+    await a.store.deleteCheckpoint();
+    const bare = await open(workspaceId, a.who, all, a.store);
+    expect(await tables(bare.ledger)).toBe(expected);
+    // A change that sorts right after the cutoff replays from the state.
+    await bare.say("after opening");
+    expect(await bare.bodies()).toContain("after opening");
+  }, 30_000);
+
+  it("refuses a state that isn't what the history gives, and one from a member who may not make it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    const full = await open(workspaceId, await signer(), all);
+    await send(a, full);
+    const snapshot = (await createWorkspaceSnapshot(a.ledger, 3, content))!;
+    const hash = snapshot.snapshot!.content.slice(4);
+    const honest = all.get(hash)!;
+    all.set(hash, honest.replace("\"m2\"", "\"forged\""));
+    await send(a, full);
+    expect(full.ledger.refusal(snapshot)).toMatch(/don't match the signed history/);
+    expect(full.ledger.snapshotForBootstrap()).toBeNull();
+    expect(await full.bodies()).toContain("m2");
+  });
+
+  it("gives a device's next change a new place after its own old ones are deleted", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const b = await open(workspaceId, { ...a.who, replica: crypto.randomUUID() }, all);
+    await send(a, b);
+    for (let i = 0; i < 5; i++) await b.say(`b${i}`);
+    await send(b, a);
+    await a.say("newest");
+    await createWorkspaceSnapshot(a.ledger, 0, content);
+    await send(a, b);
+    await b.ledger.compactSnapshot();
+    const again = await open(workspaceId, b.who, all, b.store);
+    await again.say("after");
+    await send(again, a);
+    expect(await a.bodies()).toContain("after");
+  });
+
+  it("gets changes back from the archive when another snapshot wins without them", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const b = await open(workspaceId, { ...a.who, replica: crypto.randomUUID() }, all);
+    await send(a, b);
+    await a.say("only here");
+    await createWorkspaceSnapshot(a.ledger, 0, content);
+    await a.ledger.compactSnapshot();
+    for (let i = 0; i < 10; i++) await b.say(`b${i}`);
+    await createWorkspaceSnapshot(b.ledger, 0, content);
+    await sync(a, b);
+    expect(await a.bodies()).not.toContain("only here");
+    for (const device of [a, b]) await recoverOmitted(device.ledger, content);
+    // The other snapshot's own record waits with it.
+    expect(a.ledger.lateCommits()).toHaveLength(2);
+    await createWorkspaceSnapshot(a.ledger, 0, content);
+    await sync(a, b);
+    for (const device of [a, b]) expect(await device.bodies()).toContain("only here");
+  });
+
+  it("doesn't take a snapshot from someone its own history doesn't allow to make one", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await a.say("real");
+    const device = await open(workspaceId, await signer(), all);
+    await send(a, device);
+    const forger = await signer();
+    const ref = (await createWorkspaceSnapshot(a.ledger, 0, content))!.snapshot!;
+    const state = JSON.parse(await content.text(ref.content)) as StoredCheckpoint;
+    const vector = { ...ref.vector, missing: 3 };
+    const author = userNumberOf(forger.author);
+    const rows = (key: string) => (state.tables.find(([name]) => name === key) ?? state.tables[state.tables.push([key, []]) - 1])[1];
+    rows("roles/roles_roles").push([91, { creator: author, values: { name: "x", color: null, permissions: "administrator", position: 1, everyone: false, guest: false } }]);
+    rows("roles/roles_members").push([92, { creator: author, values: { role_id: 91, user_id: author } }]);
+    state.index += 4;
+    const forged = { ...ref, index: state.index, vector, content: `mwc:${(await content.store(JSON.stringify(state))).hash}` };
+    const commit = await signCommit({
+      server: workspaceId, author: forger.author, key: forger.key, replica: forger.replica, seq: 0, clock: 1000, time: Date.now(),
+      action: "workspace.snapshot", snapshot: forged, ops: [{
+        ext: "members", table: "members_snapshots", kind: "insert", id: 5, values: {
+          cutoff_index: forged.index, cutoff_hash: forged.hash, genesis_hash: forged.genesisHash, vector: JSON.stringify(vector),
+          content: forged.content, archive_content: forged.archiveContent ?? null, created_by: author, created_at: new Date().toISOString(),
+        },
+      }],
+    }, forger.privateKey);
+    await device.ledger.accept([commit]);
+    expect(device.ledger.snapshotForBootstrap()).toBeNull();
+    expect(await device.bodies()).toEqual(["real"]);
+  });
+
+  it("deletes its old changes only when a node holds the whole archive", async () => {
+    const { a, content } = await workspace();
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    const snapshot = (await createWorkspaceSnapshot(a.ledger, 3, content))!;
+    const now = Date.now;
+    const node = (held: string[]) => ({ askHoldings: async () => new Set(held) });
+    const [state, archive] = [snapshot.snapshot!.content.slice(4), snapshot.snapshot!.archiveContent!.slice(4)];
+    expect(await deleteCompacted(a.ledger, node([state, archive]))).toBe(0);
+    try {
+      Date.now = () => now() + 25 * 3_600_000;
+      expect(await deleteCompacted(a.ledger, node([]))).toBe(0);
+      expect(await deleteCompacted(a.ledger, node([state]))).toBe(0);
+      expect(await deleteCompacted(a.ledger, node([state, archive]))).toBeGreaterThan(0);
+    } finally {
+      Date.now = now;
+    }
+    expect((await a.bodies())).toHaveLength(10);
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])("ends the same on every device as replaying everything, whatever the order (%i)", async (seed) => {
+    let state = seed * 7919;
+    const random = (n: number) => Math.floor((state = (state * 48271) % 2147483647) / 2147483647 * n);
+    let snapshots = 0;
+    const { workspaceId, a, all, content } = await workspace();
+    const { id } = await a.say("shared");
+    const devices: Device[] = [a];
+    for (let i = 0; i < 3; i++) devices.push(await open(workspaceId, { ...a.who, replica: crypto.randomUUID() }, all));
+    await sync(...devices);
+    const everything = new Map<string, Commit>();
+    const collect = async () => {
+      for (const { ledger } of devices) {
+        await ledger.flush();
+        for (const commit of await ledger.missing({}, true)) everything.set(commit.hash, structuredClone(commit));
+      }
+    };
+    for (let step = 0; step < 120; step++) {
+      const at = random(devices.length);
+      const device = devices[at];
+      const what = random(20);
+      if (what < 9) await device.say(`s${step}`);
+      else if (what < 12) await device.edit(id, `edit ${step}`);
+      else if (what < 17) await send(device, devices[random(devices.length)]);
+      else if (what === 17) {
+        await collect();
+        devices[at] = await open(workspaceId, device.who, all, device.store);
+      } else if (what === 18) snapshots += (await createWorkspaceSnapshot(device.ledger, random(15), content)) ? 1 : 0;
+      else if (device.ledger.snapshotForBootstrap() && devices.every((d) => d.ledger.snapshotForBootstrap()?.commit.hash === device.ledger.snapshotForBootstrap()!.commit.hash)) {
+        await collect();
+        await device.ledger.compactSnapshot();
+      }
+    }
+    await sync(...devices);
+    for (let i = 0; i < 4 && devices.some((d) => d.ledger.lateCommits().length); i++) {
+      await createWorkspaceSnapshot(devices[0].ledger, 5, content);
+      await sync(...devices);
+    }
+    await collect();
+    expect(snapshots).toBeGreaterThan(0);
+    const plain = await open(workspaceId, await signer(), null);
+    await plain.ledger.accept([...everything.values()]);
+    const expected = await tables(plain.ledger);
+    for (const device of devices) {
+      expect(device.ledger.lateCommits()).toEqual([]);
+      expect(await tables(device.ledger)).toBe(expected);
+    }
+  }, 60_000);
+});

@@ -21,8 +21,10 @@ min_glibc=2.28
 default_rtc_ports=40000-40100
 # The call worker run bare exits with this code when it can run here (mediasoup's own check).
 worker_runs_exit_code=41
-# A node writes status.json every 10 s; one this recent is from a node that is running.
-running_within_s=30
+# A running node writes status.json at least once an hour (electron/nodeStatus.js).
+running_within_s=3660
+# Nodes whose status.json has no pid write it every 10 s.
+running_without_pid_within_s=30
 # How long a started service has to stay up before the install counts as done.
 settle_s=5
 start_timeout_s=20
@@ -220,12 +222,23 @@ earlier_data() {
   if [ "${#found[@]}" = 1 ]; then printf '%s' "${found[0]}"; fi
 }
 
+# Whether the node with its data in $1 runs. A status from before the computer started doesn't count.
+node_runs() {
+  local file="$1/status.json" age pid up
+  [ -f "$file" ] || return 1
+  age=$(( $(date +%s) - $(stat -c %Y "$file") ))
+  pid="$(sed -n 's/^  "pid": \([0-9]*\),\{0,1\}$/\1/p' "$file")"
+  if [ -z "$pid" ]; then [ "$age" -lt "$running_without_pid_within_s" ]; return; fi
+  read -r up _ < /proc/uptime
+  [ "$age" -lt "$running_within_s" ] && [ "$age" -lt "${up%.*}" ] && [ -d "/proc/$pid" ]
+}
+
 adopt_earlier_data() {
   [ -f "$data/key.json" ] && return
   local old
   old="$(earlier_data)"
   [ -n "$old" ] || return 0
-  if [ -f "$old/status.json" ] && [ $(( $(date +%s) - $(stat -c %Y "$old/status.json") )) -lt "$running_within_s" ]; then
+  if node_runs "$old"; then
     die "The node in $old is running. Stop it, then install again: the installed node takes over its data."
   fi
   local answer
