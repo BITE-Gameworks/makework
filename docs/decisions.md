@@ -1613,11 +1613,11 @@ member's repository, and two sources of truth need merging), saving while typing
 
 ## 0135 A node's status is written when it changes
 
-A node wrote `status.json` every 10 s, which kept a hard drive with its data busy and audible all day. Now it is
-written when something in it changed, or once an hour, and deleted when the node stops. Its age no longer says whether
-the node runs, so `list`, the desktop app and the installer check that its process is there and that the report is
-from after the computer started (`electron/nodeStatus.js`). The hourly report limits how long another program that got
-the pid of a crashed node can pass for it.
+A node wrote `status.json` every 10 s, which kept a hard drive with its data busy and audible all day. Now it is written
+when something in it changed other than the transfers going on, or once an hour, and deleted when the node stops. Its
+age no longer says whether the node runs, so `list`, the desktop app and the installer check that its process is there
+and that the report is from after the computer started (`electron/nodeStatus.js`). The hourly report limits how long
+another program that got the pid of a crashed node can pass for it.
 
 Rejected: keeping the file in the system's temporary folder, which a service or container can have to itself, so
 `list` would not find it.

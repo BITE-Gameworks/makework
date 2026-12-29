@@ -29,8 +29,9 @@ export class StatusFile {
     await rm(statusFile(this.dir), { force: true }).catch(() => {});
   }
 
+  // Transfers going on now change all the time, so they go along with the next write and don't cause one.
   private async writeChanged(status: { at: number }): Promise<void> {
-    const content = JSON.stringify({ ...status, at: 0 });
+    const content = JSON.stringify({ ...status, at: 0, sync: null, uploads: null });
     if (this.closed || (content === this.written && status.at - this.writtenAt < statusRewriteMs)) return;
     try {
       await writeFile(statusFile(this.dir), JSON.stringify(status, null, 2));

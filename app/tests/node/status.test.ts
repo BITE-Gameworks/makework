@@ -26,6 +26,14 @@ describe("a node's status file", () => {
     expect(await readStatus(dir)).toEqual({ at: 21_000 + statusRewriteMs, online: 2 });
   });
 
+  it("is not written for transfers that come and go", async () => {
+    const file = new StatusFile(dir);
+    const report = (at: number, active: number) => ({ at, online: 1, sync: { active }, uploads: { active } });
+    await file.write(report(1000, 0));
+    await file.write(report(11_000, 1));
+    expect(await readStatus(dir)).toEqual(report(1000, 0));
+  });
+
   it("goes when the node stops, and stays gone", async () => {
     const file = new StatusFile(dir);
     await file.write({ at: 1 });
