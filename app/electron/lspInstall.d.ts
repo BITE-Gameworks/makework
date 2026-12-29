@@ -3,7 +3,7 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Pick<Response, "ok
 export function csharpLsVersion(sdkList: string): string | null;
 export function createLspInstaller(deps: {
   baseDir: string;
-  findCommand: (name: string) => string | null;
+  findCommand: (name: string) => string | null | Promise<string | null>;
   run: (file: string, args: string[], env?: Record<string, string>) => Promise<string>;
   fetch?: FetchLike;
 }): {

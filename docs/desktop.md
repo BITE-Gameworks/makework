@@ -121,7 +121,9 @@ The first run after upgrading asks again because earlier prompts did not explain
   `--talk-name=org.freedesktop.Flatpak` permission) on a terminal the app opens for each, so the host makes it the
   shell's controlling terminal (`electron/hostTerminal.js`, decision 0092). The shell list and the default (the user's
   login shell) are asked of the host; folders under the home folder have the same path there. Without the permission
-  they stay in the sandbox and the console says so. Language servers and git still run in the sandbox. Building it on Ubuntu 24.04 needs
+  they stay in the sandbox and the console says so. Language servers, and the npm, go or dotnet that install them, run on
+  the host the same way (`programs` in `hostTerminal.js` finds them there), except Python's, which runs on the app's own
+  runtime. Git still runs in the sandbox. Building it on Ubuntu 24.04 needs
   `kernel.apparmor_restrict_unprivileged_userns=0` and the Flathub remote added `--user`.
 - Web search's container runs outside the Flatpak's sandbox through the same permission, but only once the person allowed
   it (`docs/ai.md`, Web search and On one computer). A socket that both sides use goes into

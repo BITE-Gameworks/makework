@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NodeAi, tokensPerImage } from "../../src/node/ai";
+import { tokensPerSound, tokensPerVideo } from "../../src/core/ai/serve";
 import { checkAiRequest } from "../../src/p2p/nodeAi";
 
 const chat = (model: string) => ({ kind: "chat" as const, model, messages: [{ role: "user" as const, content: "hi" }] });
@@ -112,6 +113,37 @@ describe("NodeAi", () => {
     expect(node.used("w", 5)).toBe(3 * tokensPerImage);
   });
 
+  it("offers video and audio models and sends back what they make, without voices of the owner", async () => {
+    const asked: { url: string; body: Record<string, unknown> }[] = [];
+    const audio = (extra: object) => ({ kind: "music", edits: [], seconds: 30, mostSeconds: 60, rate: 44100, ...extra });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.endsWith("/v1/videos/models")) return Response.json({ data: [{ id: "wan", video: { inputs: ["first"] } }] });
+      if (url.endsWith("/v1/audio/models")) return Response.json({ data: [{ id: "tunes", audio: audio({}) }, { id: "rvc", audio: audio({ savedVoice: "rvc" }) }] });
+      if (init?.method === "POST") {
+        asked.push({ url, body: JSON.parse(init.body!) });
+        return Response.json({ id: "j", status: "queued" });
+      }
+      if (url.endsWith("/j")) return Response.json({ id: "j", status: "completed" });
+      if (url.endsWith("/content")) return Response.json({ mime_type: "video/mp4", b64_json: "AQID" });
+      if (url.endsWith("/files")) return Response.json({ files: [{ name: "drums" }] });
+      if (url.endsWith("/files/0")) return Response.json({ mime_type: "audio/wav", b64_json: "BAUG" });
+      return Response.json({ data: [] });
+    }));
+    const node = open();
+    const offered = await node.models();
+    expect([offered.videos?.map((m) => m.id), offered.audio?.map((m) => m.id)]).toEqual([["wan"], ["tunes"]]);
+    const size = { width: 640, height: 352, seconds: 2 };
+    const [video, sound] = await Promise.all([
+      node.run("w", 5, 0, { kind: "video", request: { model: "wan", prompt: "a fox", ...size } }),
+      node.run("w", 5, 0, { kind: "audio", request: { model: "tunes", action: "make", prompt: "a song", audio: { mime_type: "audio/wav", b64_json: "BwgJ" } } }),
+    ]);
+    expect(video).toEqual({ ok: true, files: [{ name: "", mime_type: "video/mp4", b64_json: "AQID" }] });
+    expect(sound).toEqual({ ok: true, files: [{ name: "drums", mime_type: "audio/wav", b64_json: "BAUG" }] });
+    expect(asked.find((a) => a.url.includes("audio"))?.body.audio).toBe("BwgJ");
+    expect(node.used("w", 5)).toBe(tokensPerVideo + tokensPerSound);
+    expect(checkAiRequest({ kind: "audio", request: { model: "rvc", prompt: "", savedVoice: "x" } })).toMatch(/only be used by its owner/);
+  });
+
   it("passes on web pages, each window for whoever opened it, and counts no tokens for them", async () => {
     const size = { width: 800, height: 600, scale: 1, touch: false };
     const asked: { ask: { do: string }; others?: boolean }[] = [];
@@ -149,7 +181,7 @@ describe("NodeAi", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
       if (url.endsWith("/v1/models")) return { ok: true, json: async () => ({ data: [{ id: "small" }] }) };
       if (url.includes("/props")) return { ok: true, json: async () => ({ total_slots: 1 }) };
-      if (url.endsWith("/v1/images/models") || url.endsWith("/v1/search/status")) return { ok: false, status: 404 };
+      if (["images/models", "videos/models", "audio/models", "search/status"].some((path) => url.endsWith(`/v1/${path}`))) return { ok: false, status: 404, json: async () => ({}) };
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
     }));
     const node = ai = new NodeAi(mkdtempSync(join(tmpdir(), "nodeai-")), async () => [{ name: "Slow", kind: "openai", url: "http://slow:8080" }]);

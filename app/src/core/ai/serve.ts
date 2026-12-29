@@ -5,17 +5,24 @@ import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
 import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
 import { llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
 import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
+import { audioGenerate, audioModels, type AudioModelInfo } from "../audioGen";
+import { base64Of, blobOf } from "../mediaJob";
+import { videoGenerate, videoModels, type VideoModelInfo } from "../videoGen";
 import { trimEnd } from "../text";
-import type { AiModelsReply, AiRunReply, AiRunRequest } from "../../p2p/nodeAi";
+import type { AiModelsReply, AiRunReply, AiRunRequest, SentFile } from "../../p2p/nodeAi";
 import type { PageAsk } from "../pageStream";
 
 export interface ServedSource { name: string; kind: "openai" | "anthropic"; url: string; key?: string }
 
 const sourcesTtlMs = 10_000;
 const modelsTtlMs = 60_000;
+const mediaListWaitMs = 2000;
 const charsPerToken = 4;
 // Images count against the same daily limit as text.
 export const tokensPerImage = 1000;
+// Videos and sounds count by what comes back: a video, or one sound or stem.
+export const tokensPerVideo = 20_000;
+export const tokensPerSound = 2000;
 // A window of an AI Node's browser closes by itself before this.
 const windowKeptMs = 15 * 60_000;
 
@@ -25,6 +32,7 @@ export class AiServer {
   private sources: { at: number; list: Promise<ServedSource[]> } | null = null;
   private readonly lists = new Map<string, { at: number; models: Promise<string[]> }>();
   private readonly imageLists = new Map<string, { at: number; models: Promise<ImageModelInfo[]> }>();
+  private readonly mediaLists = new Map<string, { at: number; models: Promise<{ videos: VideoModelInfo[]; audio: AudioModelInfo[] }> }>();
   private readonly offering = new Map<string, { at: number; offers: Promise<WebOffers> }>();
   // Which source opened a web page's window, and who asked for it: nobody else may use it.
   private readonly windows = new Map<string, { source: ServedSource; asker: string; usedAt: number }>();
@@ -77,6 +85,24 @@ export class AiServer {
     models.catch(() => this.imageLists.delete(key));
     this.imageLists.set(key, { at: Date.now(), models });
     return models;
+  }
+
+  // A source's video and audio models.
+  private async mediaOf(source: ServedSource): Promise<{ videos: VideoModelInfo[]; audio: AudioModelInfo[] }> {
+    if (source.kind === "anthropic") return { videos: [], audio: [] };
+    const key = `${source.url}|${source.key ?? ""}`;
+    let known = this.mediaLists.get(key);
+    if (!known || Date.now() - known.at > modelsTtlMs) {
+      known = {
+        at: Date.now(),
+        // Models that speak in a kept voice need one, and voices stay with the AI Node's owner.
+        models: Promise.all([videoModels(at(source)).catch(() => []), audioModels(at(source)).then((list) => list.filter((m) => !m.audio.savedVoice), () => [])])
+          .then(([videos, audio]) => ({ videos, audio })),
+      };
+      this.mediaLists.set(key, known);
+    }
+    // A server that never answers for these must not hold up the list of its other models.
+    return Promise.race([known.models, new Promise<{ videos: VideoModelInfo[]; audio: AudioModelInfo[] }>((resolve) => setTimeout(() => resolve({ videos: [], audio: [] }), mediaListWaitMs))]);
   }
 
   // The first source that does what is asked of the web, if any.
@@ -135,9 +161,19 @@ export class AiServer {
       for (const m of await this.imageModelsOf(source).catch((): ImageModelInfo[] => []))
         if (m.kind !== "segmenter" && (!images.has(m.id) || busy < images.get(m.id)!.busy)) images.set(m.id, { ...m, busy });
     }
+    const videos = new Map<string, VideoModelInfo & { busy: number }>();
+    const audio = new Map<string, AudioModelInfo & { busy: number }>();
+    for (const source of await this.listSources()) {
+      const busy = this.imagesAt.get(source.url) ?? 0;
+      const media = await this.mediaOf(source);
+      for (const m of media.videos) if (busy < (videos.get(m.id)?.busy ?? Infinity)) videos.set(m.id, { ...m, busy });
+      for (const m of media.audio) if (busy < (audio.get(m.id)?.busy ?? Infinity)) audio.set(m.id, { ...m, busy });
+    }
     return {
       models: await Promise.all([...offered].map(async ([id, { busy, source }]) => ({ id, busy, ...await this.info(source, id) }))),
       ...(images.size ? { images: [...images.values()] } : {}),
+      ...(videos.size ? { videos: [...videos.values()] } : {}),
+      ...(audio.size ? { audio: [...audio.values()] } : {}),
       ...(await search ? { search: true } : {}),
       ...(await pages ? { pages: true } : {}),
     };
@@ -168,6 +204,16 @@ export class AiServer {
     if (request.kind === "upscale") {
       const r = request.request;
       return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale({ ...s, asker }, r, signal, onProgress)], signal);
+    }
+    if (request.kind === "video") {
+      const { video, ...rest } = request.request;
+      return this.atMediaSource(workspaceId, user, "videos", rest.model, async (s) =>
+        [{ name: "", blob: await videoGenerate({ ...s, asker }, { ...rest, ...(video ? { video: blobOf(video) } : {}) }, signal, onProgress) }], tokensPerVideo, signal);
+    }
+    if (request.kind === "audio") {
+      const { audio, ...rest } = request.request;
+      return this.atMediaSource(workspaceId, user, "audio", rest.model,
+        (s) => audioGenerate({ ...s, asker }, { ...rest, ...(audio ? { audio: blobOf(audio) } : {}) }, signal, onProgress), tokensPerSound, signal);
     }
     if (request.kind === "search" || request.kind === "read") return this.lookUp(workspaceId, user, request, signal);
     const candidates: ServedSource[] = [];
@@ -237,14 +283,33 @@ export class AiServer {
       const ids = new Set((await this.imageModelsOf(source).catch((): ImageModelInfo[] => [])).map((m) => m.id));
       if (wanted.every((id) => ids.has(id))) candidates.push(source);
     }
-    if (!candidates.length) return { ok: false, error: `This node doesn't offer ${wanted[0]}.` };
+    return this.atLeastBusy(candidates, wanted[0], async (s) => {
+      const images = await call(s);
+      this.count(workspaceId, user, images.length * tokensPerImage);
+      return { ok: true, images };
+    }, signal);
+  }
+
+  private async atMediaSource(workspaceId: string, user: number, kind: "videos" | "audio", model: string,
+    make: (server: ImageServer) => Promise<{ name: string; blob: Blob }[]>, tokensEach: number, signal?: AbortSignal): Promise<AiRunReply> {
+    const candidates: ServedSource[] = [];
+    for (const source of await this.listSources()) if ((await this.mediaOf(source))[kind].some((m) => m.id === model)) candidates.push(source);
+    return this.atLeastBusy(candidates, model, async (s) => {
+      const made = await make(s);
+      this.count(workspaceId, user, made.length * tokensEach);
+      const files: SentFile[] = [];
+      for (const { name, blob } of made) files.push({ name, mime_type: blob.type, b64_json: await base64Of(blob) });
+      return { ok: true, files };
+    }, signal);
+  }
+
+  private async atLeastBusy(candidates: ServedSource[], model: string, call: (server: ImageServer) => Promise<AiRunReply>, signal?: AbortSignal): Promise<AiRunReply> {
+    if (!candidates.length) return { ok: false, error: `This node doesn't offer ${model}.` };
     const waiting = (s: ServedSource) => this.imagesAt.get(s.url) ?? 0;
     const source = candidates.reduce((a, b) => (waiting(b) < waiting(a) ? b : a));
     this.imagesAt.set(source.url, waiting(source) + 1);
     try {
-      const images = await call({ baseUrl: source.url, apiKey: source.key });
-      this.count(workspaceId, user, images.length * tokensPerImage);
-      return { ok: true, images };
+      return await call(at(source));
     } catch (e) {
       return failure(source, e, signal);
     } finally {

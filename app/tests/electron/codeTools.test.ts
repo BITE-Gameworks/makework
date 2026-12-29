@@ -4,6 +4,7 @@
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
 import { cmdArg, createCodeTools } from "../../electron/codeTools.js";
 
@@ -104,6 +105,38 @@ describe("terminals inside Flatpak", () => {
     expect(onHost).toHaveLength(0);
     expect(pty.spawned).toHaveLength(1);
     expect(await code.terminalsSandboxed()).toBe(true);
+  });
+});
+
+describe("language servers inside Flatpak", () => {
+  const page = { id: 1, send: () => {}, isDestroyed: () => false, once: () => {} };
+  function onHost(found: Record<string, string> | null) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mw-lsp-host-"));
+    dirs.push(dir);
+    const started: string[][] = [];
+    const spawn = (file: string, args: string[]) => {
+      started.push([file, ...args]);
+      const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: new EventEmitter() });
+      setTimeout(() => child.emit("exit", 0));
+      return child;
+    };
+    const host = { shells: async () => null, terminal: () => null, programs: async () => (found ? { path: "/usr/bin:/home/me/go/bin", found } : null) };
+    return { started, code: createCodeTools({ baseDir: dir, serversDir: dir, findContent: () => null, spawn, loadPty: async () => null, host }) };
+  }
+
+  it("install with the host's tools", async () => {
+    const { code, started } = onHost({ npm: "/usr/bin/npm" });
+    await code.installServer("shell");
+    expect(started[0].slice(0, 2)).toEqual(["flatpak-spawn", "--host"]);
+    expect(started[0]).toContain("--env=PATH=/usr/bin:/home/me/go/bin");
+    expect(started[0]).toEqual(expect.arrayContaining(["/usr/bin/npm", "install", "bash-language-server"]));
+  });
+
+  it("start on the host when it has them", async () => {
+    const { code, started } = onHost({ clangd: "/usr/bin/clangd" });
+    expect(await code.startServer(page, "c", "w1", 5, undefined, async () => {})).toMatchObject({ ok: true, command: "/usr/bin/clangd" });
+    expect(started[0][0]).toBe("flatpak-spawn");
+    expect(started[0].at(-1)).toBe("/usr/bin/clangd");
   });
 });
 

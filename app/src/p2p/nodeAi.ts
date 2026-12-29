@@ -1,6 +1,8 @@
 // AI that a workspace's nodes offer its members (docs/ai.md): the node holds the keys and servers, members ask it for a
 // model's answer over the mesh. The node's side is node/ai.ts; a member's is core/ai.
 import type { ImageGenRequest, ImageModelInfo, ImageProgress, ImageUpscaleRequest } from "../core/imageGen";
+import type { AudioGenRequest, AudioModelInfo } from "../core/audioGen";
+import type { VideoGenRequest, VideoModelInfo } from "../core/videoGen";
 import type { LlmMessage, LlmReply } from "../core/llm";
 import { checkPageAsk, type PageAnswer, type PageAsk } from "../core/pageStream";
 import { checkSearchQuery, webAddress, type SearchQuery, type SearchReply, type WebPageText } from "../core/searchResults";
@@ -10,16 +12,21 @@ export const aiChannels = { models: "ai-models", run: "ai-run", stop: "ai-stop",
 // `busy`: requests the node has running or waiting for that model, for spreading the work. `vision` and `context`:
 // whether it takes pictures and its context size, when the node knows.
 // `images`: image models and LoRAs, from nodes that offer them. `search`: it searches the web and reads pages. `pages`: it
-// opens web pages for the asker.
+// opens web pages for the asker. `videos` and `audio`: models that make videos and sounds.
 export type AiModelsReply = {
   models: { id: string; busy: number; vision?: boolean; context?: number | null }[]; images?: (ImageModelInfo & { busy: number })[]; search?: true; pages?: true;
+  videos?: (VideoModelInfo & { busy: number })[]; audio?: (AudioModelInfo & { busy: number })[];
 };
+// A video or sound on its way between peers, whose messages are JSON.
+export type SentFile = { name?: string; mime_type: string; b64_json: string };
 // `id`: the asker's name for the request, for stopping it (`ai-stop`).
 export type AiRunRequest = { id?: string } & (
   | { kind: "chat"; model: string; messages: LlmMessage[]; schema?: Record<string, unknown>; maxTokens?: number; temperature?: number; think?: boolean }
   | { kind: "embed"; model: string; texts: string[] }
   | { kind: "image"; request: ImageGenRequest }
   | { kind: "upscale"; request: ImageUpscaleRequest }
+  | { kind: "video"; request: Omit<VideoGenRequest, "video"> & { video?: SentFile } }
+  | { kind: "audio"; request: Omit<AudioGenRequest, "audio"> & { audio?: SentFile } }
   | { kind: "search"; query: SearchQuery }
   | { kind: "read"; url: string }
   | { kind: "page"; ask: PageAsk });
@@ -27,18 +34,22 @@ export type AiStopRequest = { id: string };
 // How far the image request `id` is; null when the node doesn't know.
 export type AiProgressRequest = { id: string };
 export type AiProgressReply = ImageProgress | null;
-export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[]; found?: SearchReply; page?: WebPageText; shown?: PageAnswer } | { ok: false; error: string };
+export type AiRunReply = { ok: true; reply?: LlmReply; vectors?: number[][]; images?: string[]; files?: SentFile[]; found?: SearchReply; page?: WebPageText; shown?: PageAnswer } | { ok: false; error: string };
 
 // A models answer as it arrives from a peer, with only what is well formed.
 export function readModelsReply(reply: unknown): AiModelsReply {
   const r = reply as Partial<AiModelsReply> | null;
   const list = <T extends { id: string }>(value: T[] | undefined) => (Array.isArray(value) ? value.filter((m) => typeof m?.id === "string") : []);
   const images = list(r?.images).filter((m) => typeof m.kind === "string").map((m) => ({ ...m, busy: Number(m.busy) || 0 }));
+  const videos = list(r?.videos).filter((m) => Array.isArray(m.video?.inputs)).map((m) => ({ ...m, busy: Number(m.busy) || 0 }));
+  const audio = list(r?.audio).filter((m) => Array.isArray(m.audio?.edits)).map((m) => ({ ...m, busy: Number(m.busy) || 0 }));
   return {
     models: list(r?.models).map((m) => ({
       id: m.id, busy: Number(m.busy) || 0, vision: m.vision === true, context: Number(m.context) > 0 ? Number(m.context) : null,
     })),
     ...(images.length ? { images } : {}),
+    ...(videos.length ? { videos } : {}),
+    ...(audio.length ? { audio } : {}),
     ...(r?.search === true ? { search: true } : {}),
     ...(r?.pages === true ? { pages: true } : {}),
   };
@@ -47,8 +58,14 @@ export function readModelsReply(reply: unknown): AiModelsReply {
 export const aiModelsTimeoutMs = 5_000;
 export const aiStopTimeoutMs = 5_000;
 // A long answer from a slow model can take minutes.
-export const aiRunTimeoutMs = 10 * 60_000;
+const answerTimeoutMs = 10 * 60_000;
+// Videos and long sounds take longer, and wait for others' before them.
+const mediaTimeoutMs = 2 * 60 * 60_000;
+const makesMedia = (request: { kind?: unknown }) => request.kind === "video" || request.kind === "audio";
+export const aiRunTimeoutMs = (request: AiRunRequest) => (makesMedia(request) ? mediaTimeoutMs : answerTimeoutMs);
 export const aiRequestMaxChars = 8 * 1024 * 1024;
+// A video or sound to change comes with its request.
+const mediaRequestMaxChars = 64 * 1024 * 1024;
 const maxMessages = 400;
 const maxTexts = 256;
 const maxImages = 8;
@@ -58,7 +75,7 @@ const maxImageSide = 4096;
 export function checkAiRequest(request: unknown): AiRunRequest | string {
   const r = request as (Partial<AiRunRequest> & { model?: unknown }) | null;
   if (!r) return "Name a model.";
-  if (JSON.stringify(r).length > aiRequestMaxChars) return "The request is too large.";
+  if (JSON.stringify(r).length > (makesMedia(r) ? mediaRequestMaxChars : aiRequestMaxChars)) return "The request is too large.";
   if (r.id !== undefined && (typeof r.id !== "string" || r.id.length > 64)) return "The request's id is not valid.";
   if (r.kind === "image") return checkImageRequest((r as { request?: unknown }).request) ?? (r as AiRunRequest);
   if (r.kind === "upscale") {
@@ -67,6 +84,7 @@ export function checkAiRequest(request: unknown): AiRunRequest | string {
     if (typeof u.image !== "string" || !u.image.startsWith("data:image/")) return "Give the picture to upscale.";
     return r as AiRunRequest;
   }
+  if (r.kind === "video" || r.kind === "audio") return checkMediaRequest(r.kind, (r as { request?: unknown }).request) ?? (r as AiRunRequest);
   if (r.kind === "search") {
     const query = checkSearchQuery((r as { query?: unknown }).query);
     return typeof query === "string" ? query : { id: r.id, kind: "search", query };
@@ -97,6 +115,21 @@ export function checkAiRequest(request: unknown): AiRunRequest | string {
 
 const side = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 64 && value <= maxImageSide;
 const optional = (value: unknown, type: "number" | "string") => value === undefined || value === null || typeof value === type;
+
+const sentFile = (value: unknown) => {
+  const file = value as Partial<SentFile> | null | undefined;
+  return file === undefined || (!!file && typeof file.mime_type === "string" && typeof file.b64_json === "string");
+};
+
+// The AI Node checks the values themselves.
+function checkMediaRequest(kind: "video" | "audio", request: unknown): string | null {
+  const r = request as (Partial<VideoGenRequest & AudioGenRequest>) | null;
+  if (!r || typeof r.model !== "string" || !r.model.trim()) return "Name a model.";
+  if (typeof r.prompt !== "string") return "The prompt is not text.";
+  if (r.savedVoice !== undefined) return "Voices kept on a shared AI Node can only be used by its owner.";
+  if (!sentFile(kind === "video" ? r.video : r.audio)) return "The file to change is not valid.";
+  return null;
+}
 
 function checkImageRequest(request: unknown): string | null {
   const r = request as Partial<ImageGenRequest> | null;

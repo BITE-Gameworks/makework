@@ -238,7 +238,9 @@
   min-width: 0;
 }
 
+/* Shown in Workspace settings and in the narrow profile panel, so it lays out by its own width. */
 .bot-card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: calc(var(--mw-margin) / 2);
@@ -259,7 +261,8 @@
 .bot-card-title {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  gap: calc(var(--mw-margin) / 4);
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
@@ -270,6 +273,7 @@
 .bot-card-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: stretch;
   gap: calc(var(--mw-margin) / 3);
 }
 
@@ -331,7 +335,7 @@
   background: var(--mw-darker);
 }
 
-@media (max-width: 560px) {
+@container (max-width: 520px) {
   .bot-config {
     grid-template-columns: minmax(0, 1fr);
   }

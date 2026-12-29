@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
+import { hostCommand } from "./hostTerminal.js";
 import { createLspInstaller } from "./lspInstall.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
@@ -48,14 +49,16 @@ export async function tempSize(folder) {
 export const clearTemp = (folder) => fs.rm(path.join(folder, tempFolder), { recursive: true, force: true });
 
 // Apps started from a launcher get a short PATH (macOS especially): add where language tools usually live.
-function searchPath() {
+const extraFolders = () => {
   const home = os.homedir();
-  const extra = windows ? [] : [
+  return windows ? [] : [
     path.join(home, ".cargo", "bin"), path.join(home, "go", "bin"), path.join(home, ".local", "bin"),
     path.join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin",
   ];
+};
+function searchPath() {
   const parts = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  return [...parts, ...extra.filter((dir) => !parts.includes(dir))].join(path.delimiter);
+  return [...parts, ...extraFolders().filter((dir) => !parts.includes(dir))].join(path.delimiter);
 }
 
 function findCommand(name) {
@@ -93,15 +96,10 @@ function hasProject(dir, depth = 3) {
 }
 
 // csharp-ls stops at once in a folder without a project or solution. For loose .cs files the app writes a solution
-// and project next to the run folder (never into it) that compile every .cs file there.
-function looseCSharpSolution(root) {
+// and project next to the run folder (never into it) that compile every .cs file there. `sdk`: `dotnet --version`.
+function looseCSharpSolution(root, sdk) {
   const dir = `${root}.csharp`;
-  let major = 8;
-  try {
-    major = Number(/^(\d+)/.exec(execFileSync(findCommand("dotnet") ?? "dotnet", ["--version"], { env: cleanEnv(), encoding: "utf8", windowsHide: true }))?.[1]) || 8;
-  } catch {
-    // No SDK found; the server reports that itself.
-  }
+  const major = Number(/^(\d+)/.exec(sdk)?.[1]) || 8;
   const include = path.join(root, "**", "*.cs").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("%", "%25").replaceAll(";", "%3B");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "Channel.csproj"), `<Project Sdk="Microsoft.NET.Sdk">
@@ -165,13 +163,30 @@ function usableCommand(name, file) {
   return rustupChecked.get(file) ? file : null;
 }
 
-// `host`: inside Flatpak, the host's shells and terminals (hostTerminal.js); terminals fall back to the sandbox's
-// own shells when the app may not run programs on the host.
+// `host`: inside Flatpak, the host's shells, programs and terminals (hostTerminal.js). Terminals, language servers and the
+// tools that install them fall back to the sandbox's own when the app may not run programs on the host.
 // `terminalEnv(workspaceId)`: more variables for the workspace's terminals (the connector's address and token).
 export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, terminalEnv: moreEnv = async () => ({}) }) {
+  // Where the host has these programs, as { path, found }; null outside Flatpak or without the permission.
+  const hostPrograms = async (names) => (host?.programs ? host.programs(names, extraFolders().join(":")) : null);
+  const locate = async (name) => {
+    const there = await hostPrograms([name]);
+    return there ? there.found[name] ?? null : findCommand(name);
+  };
+  // Starts a program on the host inside Flatpak. The app's own runtime exists only in the sandbox.
+  async function startProgram(file, args, { cwd = os.homedir(), env = {}, stdio }) {
+    const there = file === process.execPath ? null : await hostPrograms([]);
+    return there
+      ? spawn("flatpak-spawn", hostCommand(file, args, cwd, { PATH: there.path, ...env }), { stdio })
+      : start(spawn, file, args, { cwd, env: { ...cleanEnv(), ...env }, stdio });
+  }
+
   // Runs an installer's tool (go, npm, dotnet) to its end; resolves with what it printed.
-  const run = (file, args, env = {}) => new Promise((resolve, reject) => {
-    const child = start(spawn, file, args, { env: { ...cleanEnv(), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const run = async (file, args, env = {}) => {
+    const child = await startProgram(file, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    return finished(child, file);
+  };
+  const finished = (child, file) => new Promise((resolve, reject) => {
     let output = "";
     let errors = "";
     child.stdout.on("data", (chunk) => (output = (output + chunk.toString()).slice(-20_000)));
@@ -180,7 +195,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     child.on("exit", (code) => (code === 0 ? resolve(output)
       : reject(new Error(toolFailure(errors) || toolFailure(output) || `${path.basename(file)} failed.`))));
   });
-  const installer = createLspInstaller({ baseDir: serversDir, findCommand, run, ...(fetch ? { fetch } : {}) });
+  const installer = createLspInstaller({ baseDir: serversDir, findCommand: locate, run, ...(fetch ? { fetch } : {}) });
 
   const rootOf = (workspaceId, channelId) => {
     const channel = Number(channelId);
@@ -351,30 +366,42 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   const servers = new Map();
   let nextId = 1;
 
-  function serverCommand(serverId, override) {
+  // The first of these programs this computer has, as [name, file].
+  async function firstProgram(names) {
+    const there = await hostPrograms(names);
+    for (const name of names) {
+      const file = there ? there.found[name] : usableCommand(name, findCommand(name));
+      if (file) return [name, file];
+    }
+    return null;
+  }
+
+  async function serverCommand(serverId, override) {
     const known = languageServers[serverId];
     if (!known) throw new Error("Unknown language server.");
     if (typeof override === "string" && override.trim()) {
       const file = override.trim();
-      if (!path.isAbsolute(file) || !existsSync(file)) throw new Error(`${file} isn't a program on this computer.`);
+      if (!path.isAbsolute(file) || !(existsSync(file) || (await hostPrograms([file]))?.found[file])) throw new Error(`${file} isn't a program on this computer.`);
       const base = path.basename(file).replace(/\.(exe|cmd|bat)$/i, "");
       return [file, (known.commands.find(([name]) => name === base) ?? known.commands[0])[1], {}];
     }
-    for (const [name, args] of known.commands) {
-      const file = usableCommand(name, findCommand(name));
-      if (file) return [file, args, {}];
-    }
+    const found = await firstProgram(known.commands.map(([name]) => name));
+    if (found) return [found[1], known.commands.find(([name]) => name === found[0])[1], {}];
     return installer.installed(serverId);
   }
 
   // `confirm` rejects unless the user agrees: the run folder holds files other members wrote.
   async function startServer(sender, serverId, workspaceId, channelId, override, confirm) {
-    const command = serverCommand(serverId, override);
+    const command = await serverCommand(serverId, override);
     if (!command) return { ok: false, missing: languageServers[serverId].commands.map(([name]) => name), install: installer.source(serverId) };
     await confirm({ label: languageServers[serverId].label, program: command[0] });
     const root = rootOf(workspaceId, channelId);
-    if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root)];
-    const child = start(spawn, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env: { ...cleanEnv(), ...command[2] }, stdio: ["pipe", "pipe", "pipe"] });
+    if (serverId === "csharp" && !hasProject(root)) {
+      // Without an SDK the server says so itself.
+      const sdk = await run(await locate("dotnet") ?? "dotnet", ["--version"]).catch(() => "");
+      command[1] = [...command[1], "--solution", looseCSharpSolution(root, sdk)];
+    }
+    const child = await startProgram(command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env: command[2], stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
     let buffer = Buffer.alloc(0);
     let errors = "";
@@ -630,10 +657,10 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     installServer: (serverId) => installer.install(serverId),
     // Installed servers, and which program on this computer is used before the installed one.
     async installedServers() {
-      return (await installer.list()).map((server) => ({
+      return Promise.all((await installer.list()).map(async (server) => ({
         ...server, label: languageServers[server.id].label,
-        found: languageServers[server.id].commands.map(([name]) => usableCommand(name, findCommand(name))).find(Boolean) ?? null,
-      }));
+        found: (await firstProgram(languageServers[server.id].commands.map(([name]) => name)))?.[1] ?? null,
+      })));
     },
     async uninstallServer(serverId) {
       for (const server of servers.values()) if (server.serverId === serverId) server.child.kill();

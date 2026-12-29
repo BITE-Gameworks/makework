@@ -105,8 +105,8 @@ export function createLspInstaller({ baseDir, findCommand, run, fetch = globalTh
     return response;
   };
   const download = async (url) => new Uint8Array(await (await get(url)).arrayBuffer());
-  const needs = (tool) => {
-    const file = findCommand(tool);
+  const needs = async (tool) => {
+    const file = await findCommand(tool);
     if (!file) throw new Error(`Installing this server needs ${tool}, which isn't on this computer.`);
     return file;
   };
@@ -147,21 +147,21 @@ export function createLspInstaller({ baseDir, findCommand, run, fetch = globalTh
     go: {
       from: "gopls with go install",
       async install(dir) {
-        await run(needs("go"), ["install", "golang.org/x/tools/gopls@latest"], { GOBIN: dir });
+        await run(await needs("go"), ["install", "golang.org/x/tools/gopls@latest"], { GOBIN: dir });
         return { file: exe("gopls"), args: [] };
       },
     },
     shell: {
       from: "bash-language-server with npm",
       async install(dir) {
-        await run(needs("npm"), ["install", "--prefix", dir, "--no-save", "--no-audit", "--no-fund", "bash-language-server"]);
+        await run(await needs("npm"), ["install", "--prefix", dir, "--no-save", "--no-audit", "--no-fund", "bash-language-server"]);
         return { file: path.join("node_modules", ".bin", windows ? "bash-language-server.cmd" : "bash-language-server"), args: ["start"] };
       },
     },
     csharp: {
       from: "csharp-ls with dotnet",
       async install(dir) {
-        const dotnet = needs("dotnet");
+        const dotnet = await needs("dotnet");
         const version = csharpLsVersion(await run(dotnet, ["--list-sdks"]).catch(() => ""));
         await run(dotnet, ["tool", "install", "csharp-ls", "--tool-path", dir, ...(version ? ["--version", version] : [])]);
         return { file: exe("csharp-ls"), args: [] };

@@ -358,7 +358,7 @@ function BotProfile(props: { workspaceId: string; userId: number }) {
             </button>
           </InfoActions>
           <Show when={can(props.workspaceId, "manage_bots")}>
-            <BotRow workspaceId={props.workspaceId} row={bot()} reload={async () => void (await refetch())} run={run} />
+            <BotRow inProfile workspaceId={props.workspaceId} row={bot()} reload={async () => void (await refetch())} run={run} />
           </Show>
         </>
       )}

@@ -9,7 +9,7 @@ import { Command } from "./NodesSettings";
 import "./WorkspaceSettings.css";
 import { For, Show, createResource, createSignal } from "solid-js";
 import {
-  aiChoice, aiImageModels, aiModelOptions, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
+  aiChoice, aiImageModels, aiModelOptions, aiModelOptionsAnywhere, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
   setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, usualChatModel, workspaceAi,
   type AiChoice, type AiRole, type AiSource, type AiSourceKind, type WorkspaceAi,
 } from "../core/ai";
@@ -462,7 +462,7 @@ function ModelsOnDevice() {
 }
 
 export default function AiSettings() {
-  const [models, { refetch }] = createResource(() => aiModelOptions().catch(() => []));
+  const [models, { refetch }] = createResource(() => aiModelOptionsAnywhere().catch(() => []));
   const [images] = createResource(() => checkpointNames());
   const add = (kind: AiSourceKind, url = "") => saveOwnSource({ id: newSourceId(), label: "", kind, url });
   const choices: { value: AiChoice; label: string }[] = [

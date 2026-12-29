@@ -121,7 +121,7 @@ export class MemberAiLink {
   }
 
   async aiRun(peer: string, request: AiRunRequest): Promise<AiRunReply> {
-    return await this.ask(peer, "run", request, aiRunTimeoutMs) as AiRunReply;
+    return await this.ask(peer, "run", request, aiRunTimeoutMs(request)) as AiRunReply;
   }
 
   async aiStop(peer: string, id: string): Promise<boolean> {

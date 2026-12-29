@@ -4,6 +4,9 @@ import type { execFile, spawn } from "node:child_process";
 export function hostCommand(program: string, args: string[], cwd: string, env?: Record<string, string>): string[];
 export function parseHostShells(output: string): { login: string | null; shells: string[] };
 
+export interface HostPrograms { path: string; found: Record<string, string> }
+export function parseHostPrograms(output: string): HostPrograms;
+
 export interface HostTerminalOptions {
   program: string;
   args: string[];
@@ -24,6 +27,7 @@ export interface HostTerminal {
 
 export interface HostTerminals {
   shells(names: string[]): Promise<{ login: string | null; shells: string[] } | null>;
+  programs(names: string[], extraPath?: string): Promise<HostPrograms | null>;
   terminal(options: HostTerminalOptions): HostTerminal;
 }
 

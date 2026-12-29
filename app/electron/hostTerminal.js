@@ -31,6 +31,22 @@ export function parseHostShells(output) {
 const shellsScript = (names) =>
   `printf 'login:%s\\n' "$(getent passwd "$(id -un)" | cut -d: -f7)"; for s in ${names.join(" ")}; do command -v "$s" >/dev/null 2>&1 && echo "shell:$s"; done; exit 0`;
 
+// Where the host has each program in `names` (or path), looked up on `path` after its own PATH, and that whole PATH.
+// rustup's stand-ins for tools it hasn't installed don't count.
+const findScript = `PATH="$PATH:$1"; shift; echo "path:$PATH"
+for s in "$@"; do
+  f=$(command -v -- "$s") || continue
+  r="$(dirname -- "$f")/rustup"
+  if [ -x "$r" ] && [ "$f" != "$r" ] && ! "$r" which "$(basename -- "$f")" >/dev/null 2>&1; then continue; fi
+  printf 'found:%s\\t%s\\n' "$s" "$f"
+done; exit 0`;
+
+export function parseHostPrograms(output) {
+  const lines = String(output).split("\n");
+  const found = lines.filter((line) => line.startsWith("found:")).map((line) => line.slice("found:".length).split("\t"));
+  return { path: lines.find((line) => line.startsWith("path:"))?.slice("path:".length) ?? "", found: Object.fromEntries(found) };
+}
+
 export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode, loadNative } = {}) {
   // node-pty's own binding: `open` gives a terminal without starting a program on it.
   const native = () => (loadNative ?? (() => require(`@lydell/node-pty-${process.platform}-${process.arch}/pty.node`)))();
@@ -42,6 +58,14 @@ export function createHostTerminals({ spawn = spawnNode, execFile = execFileNode
       return new Promise((resolve) => {
         execFile("flatpak-spawn", hostCommand("sh", ["-c", shellsScript(names)], os.homedir()), { timeout: 10_000 },
           (error, stdout) => resolve(error ? null : parseHostShells(stdout)));
+      });
+    },
+
+    // Null when the app may not run programs on the host.
+    programs(names, extraPath = "") {
+      return new Promise((resolve) => {
+        execFile("flatpak-spawn", hostCommand("sh", ["-c", findScript, "sh", extraPath, ...names], os.homedir()), { timeout: 20_000 },
+          (error, stdout) => resolve(error ? null : parseHostPrograms(stdout)));
       });
     },
 

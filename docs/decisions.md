@@ -962,7 +962,8 @@ it had no job control, Ctrl+C or `/dev/tty`; the host refuses to hand it over (`
 would make a terminal on the host side, isn't installed everywhere (Fedora Atomic). So the app opens a terminal of its
 own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
 Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
-Language servers and git still run in the sandbox.
+Git still runs in the sandbox. Language servers first did too, but npm, go and dotnet, which install some of them and
+which some need to work, are only on the host, so they run there as well.
 
 ## 0093 Agents in MakeWork terminals are known by their terminal; sub agents are temporary Coders
 

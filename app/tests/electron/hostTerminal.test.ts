@@ -1,6 +1,10 @@
 // Terminals on the host from inside Flatpak (electron/hostTerminal.js): flatpak-spawn's arguments, the host's shells,
 // and a program on a terminal of its own, run here in place of the host.
 import { spawn as spawnNode } from "node:child_process";
+import { execFile } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHostTerminals, hostCommand, parseHostShells } from "../../electron/hostTerminal.js";
 
@@ -28,6 +32,26 @@ describe("host terminals", () => {
     expect(asked[0].slice(0, 2)).toEqual(["flatpak-spawn", "--host"]);
     expect(asked[0].at(-1)).toContain("for s in bash zsh;");
     expect(await answering(new Error("Portal call failed"), "").shells(["bash"])).toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32")("finds the host's programs, also in extra folders, without rustup's stand-ins", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mw-host-"));
+    const program = (name: string, script: string) => {
+      writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`);
+      chmodSync(path.join(dir, name), 0o755);
+      return path.join(dir, name);
+    };
+    program("rustup", '[ "$2" = mw-cargo ]');
+    const cargo = program("mw-cargo", "");
+    program("mw-analyzer", "");
+    // What flatpak-spawn would run on the host runs here.
+    const hosts = createHostTerminals({
+      execFile: ((_file: string, args: string[], options: object, done: never) => execFile("sh", args.slice(args.indexOf("sh") + 1), options, done)) as never,
+    });
+    const there = await hosts.programs(["mw-cargo", "mw-analyzer", "mw-missing", cargo], dir);
+    rmSync(dir, { recursive: true });
+    expect(there?.found).toEqual({ "mw-cargo": cargo, [cargo]: cargo });
+    expect(there?.path.endsWith(`:${dir}`)).toBe(true);
   });
 
   it("gives the program a terminal of its own, sized and resizable, and reports its output and end", async () => {

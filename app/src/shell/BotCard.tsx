@@ -75,7 +75,8 @@ function SuggestField(props: { label: string; placeholder?: string; value: strin
   );
 }
 
-export function BotRow(props: { workspaceId: string; row: Row; reload: () => Promise<void>; run: (action: () => Promise<unknown>) => Promise<void> }) {
+// `inProfile`: under the bot's own profile, which already says who it is and what it does.
+export function BotRow(props: { workspaceId: string; row: Row; inProfile?: boolean; reload: () => Promise<void>; run: (action: () => Promise<unknown>) => Promise<void> }) {
   const initialConfig = botConfig(props.row);
   const [config, setConfig] = createSignal<Record<string, unknown>>(initialConfig);
   const definition = () => botTypes().find((b) => b.id === String(props.row.type));
@@ -139,12 +140,12 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
   return (
     <article class="bot-card mw-box">
       <header class="bot-card-header">
-        <Avatar user={member(props.workspaceId, Number(props.row.user_id))} size={48} />
+        <Show when={!props.inProfile}><Avatar user={member(props.workspaceId, Number(props.row.user_id))} size={48} /></Show>
         <div class="bot-card-title">
           <input class="mw-input mw-box bot-name" aria-label="Bot name" maxLength={48} value={String(props.row.nickname)}
             disabled={!can(props.workspaceId, "manage_bots")}
             onChange={(e) => void rename(e.currentTarget.value)} />
-          <span class="hint">@{cleanBotUsername(String(props.row.username ?? botUsername(String(props.row.type))))}#{String(props.row.bot_number ?? 1)} · {definition()?.type.label ?? String(props.row.type)}</span>
+          <Show when={!props.inProfile}><span class="hint">@{cleanBotUsername(String(props.row.username ?? botUsername(String(props.row.type))))}#{String(props.row.bot_number ?? 1)} · {definition()?.type.label ?? String(props.row.type)}</span></Show>
         </div>
         <div class="bot-card-actions">
           <Show when={definition()?.type.look?.presets && can(props.workspaceId, "manage_bots")}>
@@ -160,7 +161,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
           <button class="mw-button mw-box" disabled={!can(props.workspaceId, "manage_bots")} onClick={() => setRemoving(true)}>Remove</button>
         </div>
       </header>
-      <Show when={definition()?.type.description}><p class="hint">{definition()!.type.description}</p></Show>
+      <Show when={!props.inProfile && definition()?.type.description}><p class="hint">{definition()!.type.description}</p></Show>
       <div class="bot-config">
         <For each={Object.entries(definition()?.type.settings ?? {})}>{([key, field]) =>
           <>
@@ -169,7 +170,7 @@ export function BotRow(props: { workspaceId: string; row: Row; reload: () => Pro
               <Checkbox label={field.label} checked={config()[key] === true} onChange={(on) => set(key, on)} />
             </div>
           </Show>
-          <Show when={key !== "channel" && field.type !== "bool"}><Dynamic component={field.type === "number" ? "div" : "label"} class="account-field">
+          <Show when={key !== "channel" && field.type !== "bool"}><Dynamic component={["number", "channels", "categories"].includes(field.type) ? "div" : "label"} class="account-field">
             <span>{field.label}</span>
             <Show when={field.type === "channel"}>
               <Select label={field.label} options={[{ value: "", label: "Not set" }, ...channelOptions(field.channelType)]} value={String(config()[key] ?? "")}
