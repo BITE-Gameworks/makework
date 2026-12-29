@@ -3,13 +3,15 @@ import { relativeTime } from "../../../core/time";
 import { Icon } from "../../../theme/icons";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import type { ChannelContext } from "../../types";
+import { commitName } from "./commitName";
 import type { FieldValue } from "./data";
 import { backlinks, fieldsOf, type Catalog, type DataObject, type Field } from "./model";
 import ValueInput from "./ValueInput";
 
 export interface ObjectActions {
-  rename(object: DataObject, name: string): void;
-  rekey(object: DataObject, key: string): void;
+  // Whether it was saved.
+  rename(object: DataObject, name: string): Promise<boolean>;
+  rekey(object: DataObject, key: string): Promise<boolean>;
   value(object: DataObject, field: Field, value: FieldValue): void;
   links(object: DataObject, field: Field, targets: number[]): void;
   open(objectId: number): void;
@@ -27,11 +29,11 @@ export default function ObjectEditor(props: {
     <div class="objects-editor mw-fade-in">
       <div class="objects-editor-head">
         <input class="mw-input mw-box objects-editor-name" aria-label="Name" value={props.object.name} disabled={props.disabled}
-          onChange={(e) => e.currentTarget.value.trim() && props.actions.rename(props.object, e.currentTarget.value.trim())}
+          onChange={(e) => void commitName(e.currentTarget, () => props.object.name, (name) => props.actions.rename(props.object, name))}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         <label class="objects-editor-key">Key
           <input class="mw-input mw-box" aria-label="Key" value={props.object.key} disabled={props.disabled} spellcheck={false}
-            onChange={(e) => e.currentTarget.value.trim() && props.actions.rekey(props.object, e.currentTarget.value.trim())}
+            onChange={(e) => void commitName(e.currentTarget, () => props.object.key, (key) => props.actions.rekey(props.object, key))}
             onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         </label>
       </div>

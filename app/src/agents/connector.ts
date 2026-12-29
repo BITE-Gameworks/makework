@@ -14,6 +14,7 @@ import { allSkills, skillsFor, type AgentSkill, type SkillResult } from "./skill
 import { requestPermission, setServedCoders, takeGrantNews } from "./coderAccess";
 import { botTypeFor } from "../plugins/registry";
 import { declares } from "../core/botCommands";
+import { botCategories } from "../core/botConfig";
 import { sessionTerminal, sessionTools, setCoderCheck, setCoderContext, waitingNews, type SessionTool } from "./sessionTools";
 import { kindOf, listTools, looksOnly, treeTools, unwrapped, type ToolCall } from "./toolTree";
 import { inboxTools, mentionNews, usedTerminal } from "./inbox";
@@ -341,7 +342,7 @@ export function serveConnector(context: BotContext): () => void {
     if (!serving) return void connector.stop(workspaceId, name).catch(() => {});
     const guides = await guidesOf(workspaceId);
     const guide = guides[serving.bot.id];
-    const coders = list.map(({ bot }) => ({ id: bot.id, name: bot.nickname, temporary: !!bot.config._temporary, instructions: guides[bot.id] })).sort((a, b) => a.id - b.id);
+    const coders = list.map(({ bot }) => ({ id: bot.id, name: bot.nickname, temporary: !!bot.config._temporary, instructions: guides[bot.id], categories: botCategories(bot.config) })).sort((a, b) => a.id - b.id);
     if (running.get(workspaceId) !== list) return;
     await connector.serve(workspaceId, name, guide, coders)
       .catch((e) => console.warn(`Connector of '${workspaceId}' not started:`, e));

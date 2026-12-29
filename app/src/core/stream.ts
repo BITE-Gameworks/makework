@@ -12,6 +12,8 @@ import { dbDeleteRange, dbGet, dbGetRange, dbPut, prefixRange } from "./db";
 import { desktop, type DesktopBridge } from "./desktop";
 
 export const chunkSize = 4 * 1024 * 1024;
+// Hashing runs on the page's own thread in the browser: this much at a time, so a phone still scrolls and types.
+const hashSlice = 256 * 1024;
 
 // `existed`: the store already had this content (another file with the same bytes), so a cancelled upload
 // must leave it there. `pieces`: the hash of the file's piece list, when one was made (`StoreOptions.pieceListFrom`).
@@ -150,7 +152,10 @@ async function openBrowserWriter(resumeHash?: string): Promise<ContentWriter> {
     },
     async append(bytes) {
       await dbPut("content-parts", new Blob([bytes]), `${key}:${String(index).padStart(8, "0")}`);
-      hasher.update(bytes);
+      for (let at = 0; at < bytes.byteLength; at += hashSlice) {
+        if (at > 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        hasher.update(bytes.subarray(at, at + hashSlice));
+      }
       size += bytes.byteLength;
       index++;
     },

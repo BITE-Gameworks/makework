@@ -1,11 +1,9 @@
 // Types for electron/hostTerminal.js, which the main process runs as plain JavaScript (only what tests use).
-import type { execFile, spawn } from "node:child_process";
+import type { ChildProcess, StdioOptions, execFile, spawn } from "node:child_process";
 
 export function hostCommand(program: string, args: string[], cwd: string, env?: Record<string, string>): string[];
 export function parseHostShells(output: string): { login: string | null; shells: string[] };
-
-export interface HostPrograms { path: string; found: Record<string, string> }
-export function parseHostPrograms(output: string): HostPrograms;
+export function parseHostPrograms(output: string, names: string[]): Record<string, string>;
 
 export interface HostTerminalOptions {
   program: string;
@@ -27,7 +25,8 @@ export interface HostTerminal {
 
 export interface HostTerminals {
   shells(names: string[]): Promise<{ login: string | null; shells: string[] } | null>;
-  programs(names: string[], extraPath?: string): Promise<HostPrograms | null>;
+  programs(names: string[], folders?: string[]): Promise<Record<string, string> | null>;
+  start(options: { program: string; args: string[]; cwd: string; env?: Record<string, string>; folders?: string[]; stdio?: StdioOptions }): ChildProcess;
   terminal(options: HostTerminalOptions): HostTerminal;
 }
 

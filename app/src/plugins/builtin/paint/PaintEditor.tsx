@@ -4,6 +4,7 @@ import { removeLayers, setImage, setMask } from "./data";
 import { For, Index, Show, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
 import { ShownError, detailedMessage, userMessage } from "../../../api/client";
 import HistoryControls from "../../../ui/HistoryControls";
+import { keepFocus } from "../../../core/history";
 import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { wheelPixels, wheelZoom } from "../../../ui/wheel";
@@ -43,6 +44,7 @@ import { readPicture } from "../canvas/loadImage";
 import { followSources, sourceDrag, type FileLink, type Sources } from "../media/sources";
 import { draggedSource } from "../media/SourceTree";
 import { PaintDoc, clampRegion, decode, drawShape, floodMask, hardenAlpha, makeCanvas, newLayer, uploadPng, type Preview, type Region, type ShapeKind } from "./raster";
+import { markSaving } from "./saving";
 import { RetouchStroke, type CloneSource } from "./retouch";
 import {
   changedRegion, corners, crop, drawFloating, fillSelection, grown, inverted, joined, keepInside, lift, loopsPath, placed, rectPoints, selectionCanvas,
@@ -65,6 +67,8 @@ type Segmenter = NonNullable<Awaited<ReturnType<NonNullable<ChannelContext["ai"]
 export interface EditorControls {
   doc: PaintDoc;
   fit(): void;
+  // Saves what was painted, without waiting for painting to stop.
+  saveNow(): Promise<void>;
   // Adds the image as a new layer, in the middle and no larger than the picture, with the Move tool to place it.
   pasteAlpha(image: HTMLCanvasElement): Promise<void>;
   pasteLayer(image: CanvasImageSource & { width: number; height: number }): Promise<void>;
@@ -130,6 +134,7 @@ export default function PaintEditor(props: {
     setVersion((n) => n + 1);
     redraw();
   });
+  doc.onFail = (e) => fail(e);
   const project = createLive(api, { layers: [], stored: [], strokes: [] } as Awaited<ReturnType<typeof loadProject>>, () => props.file.id, () => loadProject(api, props.file.id));
   createEffect(() => {
     const value = project.value;
@@ -258,19 +263,25 @@ export default function PaintEditor(props: {
   };
   createEffect(on([view, () => props.rotation, () => toolSettings.tiled], drawTiles));
 
+  // The view as it was last fitted: until it is moved, it follows the size of its pane.
+  let fitted: ReturnType<typeof view> | undefined;
   const fit = () => {
     const box = stage?.getBoundingClientRect();
     if (!box || box.width === 0) return;
     const rotated = rotatedSize(props.file.width, props.file.height, props.rotation);
     const zoom = clampZoom(Math.min((box.width - 48) / rotated.width, (box.height - 48) / rotated.height));
     setView({ zoom, x: (box.width - props.file.width * zoom) / 2, y: (box.height - props.file.height * zoom) / 2 });
+    fitted = view();
   };
   onMount(() => {
     requestAnimationFrame(fit);
-    const resized = new ResizeObserver(drawTiles);
+    const resized = new ResizeObserver(() => {
+      if (view() === fitted) fit();
+      drawTiles();
+    });
     resized.observe(stage);
     onCleanup(() => resized.disconnect());
-    props.controls?.({ doc, fit, pasteAlpha: (image) => colorAdjust.filter({
+    props.controls?.({ doc, fit, saveNow: () => saveNow(), pasteAlpha: (image) => colorAdjust.filter({
       label: "Paste as alpha",
       apply(data) {
         const mask = makeCanvas(data.width, data.height).getContext("2d")!;
@@ -814,6 +825,10 @@ export default function PaintEditor(props: {
       props.onError(`${l.name} is still ${kindOf(l.object)}: rasterize it to change its pixels.`);
       return false;
     }
+    if (doc.isPartial(l.id)) {
+      props.onError(`${l.name} hasn't arrived on this device yet. It shows as soon as it does.`);
+      return false;
+    }
     const held = ownerOf(layers(), l) ?? l;
     if (held.locked || !held.visible) {
       props.onError(held.locked ? `${held.name} is locked.` : `${held.name} is hidden.`);
@@ -905,6 +920,8 @@ export default function PaintEditor(props: {
     finishLiquid();
   };
   onMount(() => {
+    // The graphics card's memory can be taken from a canvas; it comes back empty.
+    display.addEventListener("contextrestored", redraw);
     const editor = stage.closest(".paint-editor")!;
     editor.addEventListener("pointerdown", beforeInput, true);
     onCleanup(() => {
@@ -916,18 +933,46 @@ export default function PaintEditor(props: {
 
   // The picture flattened, saved a little after painting here stops, and when it closes.
   let imageTimer: ReturnType<typeof setTimeout> | undefined;
+  let storing = 0;
+  const showSaving = () => markSaving(doc.file.id, storing > 0 || imageTimer !== undefined || pendingCount() + doc.unsaved > 0);
+  createEffect(() => { version(); showSaving(); });
   const saveImage = async () => {
     if (imageTimer === undefined) return;
     clearTimeout(imageTimer);
     imageTimer = undefined;
-    const file = props.file;
-    await setImage(api, file.id, await doc.content.store(await doc.png(true), `${file.name}.png`));
+    storing++;
+    try {
+      // A picture with a layer missing would replace the good one.
+      if (doc.complete) await setImage(api, doc.file.id, await doc.content.store(await doc.png(true), `${doc.file.name}.png`));
+    } finally {
+      storing--;
+      showSaving();
+    }
   };
   doc.onEdit = () => {
     clearTimeout(imageTimer);
     imageTimer = setTimeout(() => void saveImage().catch(fail), imageDelay);
+    showSaving();
   };
-  onCleanup(() => void saveImage().catch(() => {}));
+  // Everything painted until now, at once instead of when painting stops.
+  const saveNow = async () => {
+    finishLiquid();
+    // What was moved is put down.
+    await commitFloating();
+    // Text and shapes still being edited: saved and left open, or painted when they aren't kept editable.
+    const editing = session();
+    if (editing && keptEditable(editing)) saveObject();
+    else finishObject();
+    await saving;
+    await pendingStroke;
+    await doc.settled();
+    await saveImage();
+  };
+  onCleanup(() => {
+    const { id } = doc.file;
+    // What was moved is put down, and text and shapes finish saving first (`finishObject` ran just before).
+    void commitFloating().then(() => saving).then(() => doc.settled()).then(saveImage).catch(() => {}).finally(() => { doc.close(); markSaving(id, false); });
+  });
   const ops = layerOps(ctx, doc, () => props.file.id, layers, () => project.value.stored, layer, pickLayer, fail);
 
   const pick = (e: PointerEvent | MouseEvent) => {
@@ -1385,8 +1430,10 @@ export default function PaintEditor(props: {
     const region = moved ? changedRegion(f, doc.w, doc.h) : null;
     if (region) record("Move", "paint-move", await doc.replace(f.layerId, crop(out, region), region));
   };
+  const refocus = keepFocus(ctx.history, () => stage.closest<HTMLElement>(".paint-editor"));
   const cancelFloating = () => {
     if (!floating()) return;
+    refocus();
     setFloating(null);
     preview = null;
     setSelection(liftedSelection);
@@ -2152,7 +2199,7 @@ export default function PaintEditor(props: {
         <ToolPalette view="paint" at="bar" groups={toolList()} openMenu={ctx.openContextMenu} />
         <div class="view-tools view-history mw-box">
           <Show when={selectionSize()}>{(rect) => <small>{rect().w} × {rect().h} px at {rect().x}, {rect().y} · Shift adds, Alt subtracts</small>}</Show>
-          <Show when={simulating() || pendingCount()}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
+          <Show when={simulating() || (version(), pendingCount() + doc.unsaved)}><small role="status">{simulating() ? "Wet paint" : "Saving stroke…"}</small></Show>
           <HistoryControls history={history} onError={(e) => props.onError(userMessage(e))} />
         </div>
         <div class="view-tools view-panes mw-box">

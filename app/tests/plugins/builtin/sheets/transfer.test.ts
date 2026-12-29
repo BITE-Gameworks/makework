@@ -28,6 +28,23 @@ describe("workbook files", () => {
     expect(await exportWorkbook([sheet(1, "Sum", cells)], "csv", 1).text()).toBe("2,6");
   });
 
+  it("keeps formulas on the sheets they came with, and text as text", async () => {
+    const budget = [{ row: 0, col: 0, value: "300" }];
+    const cells = [{ row: 0, col: 0, value: "=Budget!A1*2" }, { row: 1, col: 0, value: "'00123" }, { row: 2, col: 0, value: "'=no" },
+      { row: 3, col: 0, value: "2026-01-02" }, { row: 4, col: 0, value: "TRUE" }, { row: 5, col: 0, value: "'12345678901234567890" }];
+    for (const format of ["xlsx", "ods"] as const) {
+      const file = await bytes(exportWorkbook([sheet(1, "Budget", budget), sheet(2, "Sum", cells)], format, 1));
+      const [first, second] = importWorkbook(file, `a.${format}`, ["Budget"]);
+      expect(first.cells, format).toEqual(budget);
+      expect(second.cells, format).toEqual([{ row: 0, col: 0, value: "='Budget (2)'!A1*2" }, ...cells.slice(1)]);
+    }
+  });
+
+  it("keeps every digit of long numbers", async () => {
+    const file = await bytes(exportWorkbook([sheet(1, "Ids", [{ row: 0, col: 0, value: "12345678901234567890" }])], "xlsx", 1));
+    expect(importWorkbook(file, "a.xlsx", [])[0].cells[0].value).toBe("'12345678901234567890");
+  });
+
   it("refuses more filled cells than the limit", async () => {
     const cells = Array.from({ length: 50_001 }, (_, row) => ({ row, col: 0, value: "x" }));
     const file = await bytes(exportWorkbook([sheet(1, "Big", cells)], "csv", 1));

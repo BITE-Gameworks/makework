@@ -21,7 +21,7 @@ export function isInside(dir, file, paths = path) {
   return !!relative && relative !== ".." && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
 }
 
-function numbered(name, n) {
+export function numbered(name, n) {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
 }

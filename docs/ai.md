@@ -71,12 +71,19 @@ waiting. Without a picked model it takes the Images role's, else the first check
 **Models** come from every source the member can use (their own and the workspace's), each with what it can do:
 kind, sees pictures, edits pictures, context size, which sources offer it and whether one has it loaded. A plugin
 lets people pick: an agentic bot chooses its model, the paint app's image edit has its own model picker, and so on.
-The plugin keeps that choice in its own settings, by model name only, never a source or address.
+The plugin keeps that choice in its own settings, by model name, never an address.
 Text model suggestions show the names of all sources offering that id. Image models expose the same names in
-`sources`. Picking a model still lets the provider choose the least busy eligible source.
+`sources`. Picking a model by name still lets the provider choose the least busy eligible source.
+
+The user's own pickers (Settings > AI and the code plugin's **Model**, `ui/ModelPicker.tsx`) list the models of this device
+and of every workspace, once for each source that offers them (`aiEveryModel`, decision 0130). Such a pick keeps its
+**place** beside the model's name: `own:<source>`, or `<workspace>/server:<id>`, `/node:<user>` or `/member:<user>`. That
+source answers while it offers the model, else another one with the same model.
 
 **Roles** (`fast`, `smart`, `code`, `embed`, `vision` for language models, `image` for image generation) are defaults for when nobody picked: AI settings map
-each role to a model once, and a plugin that asks without a model gives a role. A role with no model of its own falls back: `small` to
+each role to a model once, and a plugin that asks without a model gives a role. The user's own pick comes first, wherever
+one of the sources that workspace's work may use offers it; then the workspace's pick. A model picked at a source the work
+may not use (another workspace's server) is passed over, and isn't an error. A role with no model of its own falls back: `small` to
 `fast`, then `smart`; the other language roles to `smart`. Some roles come with a model this app can set up on this
 device's AI Node (`core/ai/roleSetup.ts`, `ChannelAi.roleSetup` and `setUpRole`): `small` gets Qwen2.5 1.5B Instruct
 Q4_K_M at a 2048 context, picked by trying the bookmark tagging prompts on small models (smaller ones tagged nearly
@@ -110,6 +117,27 @@ either while it thinks sends an empty answer, or half of one. So the OpenAI-comp
 
 This happens where the source is asked: on the member's device, or on the node that passes the request on.
 
+### Code suggestions
+
+The code editor (`plugins/builtin/code/ai.ts`) asks for text at the caret when typing rests, once **Suggest code while
+typing** is on in Settings > Plugins > Code. It asks the model picked there, else the Code role's:
+
+- The status bar switches the model too (`ModelSwitch.tsx`), while language models are on: the same choice as in the
+  settings, used from the next suggestion on. It lists only what the workspace's work may use (`aiEveryModel` with a
+  workspace), and asks the sources when it opens. **Off** stops suggestions and keeps the model for later.
+- Monaco hides a suggestion that doesn't match the entry chosen in its completion list. When the list closes, `editor.ts`
+  asks again. **Suggest code now** (Alt+\, or **Try now** in the status bar) closes the list and asks at once.
+- What the model repeats of the line, word or operator before the caret, or of the lines after it, is left out, and a
+  space it forgets after a word such as `return` is added.
+- The status bar shows how it goes (`AiStatus.tsx`): asking, the model starting (only this device's own AI Nodes say
+  so), ready, nothing to add, or why there is no answer. A model that uses all its room before it writes any code counts
+  as no answer.
+- A picked model that isn't responding leaves the lists, and one red line says so and where it is hosted
+  (`ui/modelAway.ts`): under the setting, and in the status bar, where the model's name turns red. There it is about the
+  workspace, which may not use a source that does respond (`aiChoice`). Until it responds again, the same model at another
+  source or the Code role's model answers. The view looks for it when it is shown and after each suggestion, and every 15
+  seconds only while it is away (`suggestionModels.ts`).
+
 ## Settings
 
 **Settings > AI** (the user's own):
@@ -119,9 +147,15 @@ This happens where the source is asked: on the member's device, or on the node t
 - **Check** lists what a source offers, grouped (language models, and for an AI Node its image models, LoRAs and
   upscalers), and the card keeps the result while the app runs. AI Nodes and servers that need no key are checked
   once by themselves when the page opens.
-- Roles: which model each role uses when a plugin has no model picked. Without a Smart model agents and bots can't
-  work, so the field says so and offers the same usual chat model.
-- Per workspace: **My own**, **The workspace's**, or **The workspace's, then my own**.
+- Roles: which model each role uses when a plugin has no model picked. Every role lists all language models of this device
+  and its workspaces with where each one is (Images lists image models). Sources that answer late are added as they do, and
+  the lists are asked again while the page is open. **The workspace's choice** comes first and is picked at the start: it
+  names each workspace's model. The lists have only models that respond now; a picked one that doesn't stays picked, with
+  a red line that names its host. Where neither the user nor the workspace has a Smart model, agents and bots can't work,
+  so the field says so and offers the usual chat model.
+- Per workspace: **My own**, **The workspace's**, or **The workspace's, then my own**. This decides whose servers may be
+  used, not which model: with **The workspace's** nothing is sent to the user's own servers, whatever is picked.
+- **Other programs** (desktop app): the same models for programs on this computer (Every model for other programs, below).
 
 **Workspace settings > AI**:
 
@@ -350,6 +384,23 @@ models and their contexts (`core/ai/programSettings.ts`): OpenCode doesn't ask t
 - **One at a time:** a model answers one request at a time, bots' and programs' alike; the others wait. The first request
   to a stopped model waits until it's loaded.
 - **Other computers** reach it only with `--lan`, over plain HTTP.
+
+### Every model for other programs
+
+Those tokens open one AI Node. **Settings > AI > Other programs** in the desktop app gives programs on this computer every
+language model the app reaches: its own OpenAI-compatible sources and AI Nodes, and each workspace's servers, nodes and
+members' AI Nodes. `electron/programModels.js` listens on `127.0.0.1:47617` (another port when that one is taken) with a
+token of its own, answers `/v1/models` and `/v1/chat/completions`, and refuses web pages. It is off until turned on, goes on
+at the next start, and turning it off makes the token useless. MakeWork has to be running.
+
+- **A model's name** is its own, or `<model>@<place>` when several sources offer it. When its place is away, another source
+  with the same model answers.
+- **Where a request goes:** to a server this computer reaches, as the program sent it, and the answer comes back word by
+  word. Over a workspace it goes as a request of kind `tools` (`p2p/nodeAi.ts`), which carries the tools and the model's
+  calls. The answer then comes all at once, and the workspace's permission and daily limit count as for any request.
+- **Copy for OpenCode** lists them all, with where each is. The page marks those with a context too small for coding agents,
+  and those of a node or member whose MakeWork is too old to pass tools on.
+- **Left out:** Claude's models, which take tools in another form (programs can use Claude themselves), and embedding models.
 
 ### Docker
 
@@ -701,7 +752,7 @@ Models are listed under Video models in Get models, kept in `images` with the ot
 A video takes minutes, longer than a request may stay open, so it is a job in the shape of OpenAI's videos API
 (`ainode/mediaJobs.ts`): `POST /v1/videos` answers an `id`; `GET /v1/videos/<id>` its `status` and `progress`;
 `GET /v1/videos/<id>/content` the video in base64 (`b64_json`, `mime_type`), as the desktop app's relay for servers on the local network
-carries only text; `DELETE` stops or forgets it. A job nobody asks after for three minutes is stopped, and a finished one is kept for ten.
+carries only text; `DELETE` stops or forgets it. A job nobody asks after for a minute and a half is stopped, and a finished one is kept for ten.
 The request takes `model`, `prompt`, `negative_prompt`, `size`, `seconds`, `seed`, `steps`, `cfg_scale`, `loras`, and one of: `first`
 and `last` (pictures), `references` (pictures), or `video` (one to carry on, `seconds` being what is added).
 
@@ -740,6 +791,12 @@ other models run in containers. Its models are a fixed list (`ainode/audioModels
 
 One model is loaded at a time, in an `audiocpp_server` of its own, on the card with the most free memory that holds it whole. When
 none does, sd-server and language models nobody used for two minutes are stopped first; then it runs on the processor.
+MOSS-SoundEffect always works on 30 seconds, however short the effect is, so on the processor one takes many minutes. The AI Node
+prints which card each sound ran on, with which build and for how long.
+
+A stopped sound ends at once for whoever asked. Its `audiocpp_server` is stopped too and the next sound starts a new one: some models
+only notice at their end that nobody waits. A program that doesn't end within five seconds of being asked is ended by force
+(`ainode/runtime.ts`), and nothing new starts before it is gone.
 
 Making a sound is a job like a video (`ainode/mediaJobs.ts`; the app's side is `core/mediaJob.ts`): `POST /v1/audio/jobs` answers an
 `id`, `GET /v1/audio/jobs/<id>` its `status` and `progress` (stages only: audio.cpp doesn't tell how far it is), `GET …/files` what

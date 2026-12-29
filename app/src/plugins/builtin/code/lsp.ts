@@ -1,11 +1,29 @@
 // A small Language Server Protocol client: the server runs in the desktop process (electron/codeTools.js) in the
-// channel's run folder; this side keeps documents in step and asks for completion, hover and definitions.
+// channel's run folder; this side keeps documents in step and asks for completion, hover, definitions and fixes.
 import { desktop } from "../../../core/desktop";
+import type { ManualDownload } from "../../../core/desktopTypes";
+import type { CompileCommand } from "./clangd";
 import { globMatcher } from "./glob";
 
 export interface LspPosition { line: number; character: number }
 export interface LspRange { start: LspPosition; end: LspPosition }
-export interface LspDiagnostic { range: LspRange; severity?: number; message: string; source?: string; code?: string | number }
+export interface LspLocation { uri: string; range: LspRange }
+// Sent back as it came when its fixes are asked for: servers find their own (`data`).
+export interface LspDiagnostic {
+  range: LspRange;
+  severity?: number;
+  message: string;
+  source?: string;
+  code?: string | number;
+  relatedInformation?: { location: LspLocation; message: string }[];
+  data?: unknown;
+}
+export interface LspTextEdit { range: LspRange; newText: string }
+export interface LspWorkspaceEdit {
+  changes?: Record<string, LspTextEdit[]>;
+  documentChanges?: { textDocument: { uri: string; version?: number | null }; edits: LspTextEdit[] }[];
+}
+export interface LspCommand { title?: string; command: string; arguments?: unknown[] }
 
 export interface SemanticLegend { tokenTypes: string[]; tokenModifiers: string[] }
 
@@ -58,6 +76,19 @@ export interface LspSession {
   filesChanged(changes: FileChange[]): void;
   // Its settings changed: it asks for them again (workspace/configuration).
   settingsChanged(): void;
+  // It offers fixes (textDocument/codeAction).
+  fixes: boolean;
+  // Runs a command of the server's and gives the edits it asked for meanwhile. Edits it asks for at any other time are
+  // refused: a server changes files only for a fix someone picked.
+  command(command: LspCommand): Promise<LspWorkspaceEdit[]>;
+  // A file was written to the run folder. Servers check again what they only read from disk (clangd its headers,
+  // rust-analyzer what cargo says).
+  saved(uri: string): void;
+  // clangd's: the system it checks for when that isn't the computer's usual one, what the app can download when the
+  // standard library is missing (desktopTypes.ts), and how to compile a file, which it follows at once.
+  target?: string;
+  library: { from: string; c: boolean } | null;
+  compileWith(command: CompileCommand): void;
   stop(): void;
 }
 
@@ -92,10 +123,10 @@ export async function startLsp(options: {
   // What it is busy with, null once it isn't; and what it last told the user (window/showMessage).
   onProgress?(progress: LspProgress | null): void;
   onMessage?(message: string): void;
-}): Promise<LspSession | { missing: string[]; install: string | null }> {
+}): Promise<LspSession | { missing: string[]; install: string | null; manual: ManualDownload | null }> {
   const bridge = desktop!.code!;
   const started = await bridge.startServer(options.serverId, options.workspaceId, options.channelId, options.override);
-  if (!started.ok) return { missing: started.missing, install: started.install };
+  if (!started.ok) return { missing: started.missing, install: started.install, manual: started.manual };
   const id = started.id;
   let next = 1;
   let stopped = false;
@@ -105,6 +136,9 @@ export async function startLsp(options: {
   const versions = new Map<string, number>();
   const watchers = new Map<string, Watcher[]>();
   const progress = new Map<string | number, LspProgress>();
+  // The edits of the command that runs, null while none does.
+  let asked: LspWorkspaceEdit[] | null = null;
+  let commands: Promise<unknown> = Promise.resolve();
   const showProgress = () => options.onProgress?.([...progress.values()].at(-1) ?? null);
   const send = (message: object) => !stopped && bridge.sendServer(id, JSON.stringify({ jsonrpc: "2.0", ...message }));
   const reply = (requestId: unknown, result: unknown) => send({ id: requestId, result });
@@ -141,6 +175,9 @@ export async function startLsp(options: {
       } else if (message.method === "client/unregisterCapability") {
         for (const registration of message.params?.unregisterations ?? message.params?.unregistrations ?? []) watchers.delete(String(registration?.id));
         reply(message.id, null);
+      } else if (message.method === "workspace/applyEdit") {
+        if (message.params?.edit) asked?.push(message.params.edit);
+        reply(message.id, asked ? { applied: true } : { applied: false, failureReason: "Files change only for a fix picked in the editor." });
       } else reply(message.id, null);
     } else if (message.method === "$/progress") {
       const token = message.params?.token;
@@ -170,23 +207,32 @@ export async function startLsp(options: {
   const notify = (method: string, params: unknown) => send({ method, params });
 
   const root = fileUri(options.folder);
-  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] }; semanticTokensProvider?: unknown } }>("initialize", {
+  const init = await request<{ capabilities?: { completionProvider?: { triggerCharacters?: string[] }; semanticTokensProvider?: unknown; codeActionProvider?: unknown } }>("initialize", {
     processId: null, rootUri: root, rootPath: options.folder, workspaceFolders: [{ uri: root, name: "project" }],
     clientInfo: { name: "MakeWork" },
+    ...(started.target ? { initializationOptions: { fallbackFlags: [`--target=${started.target}`] } } : {}),
     capabilities: {
       textDocument: {
-        synchronization: { dynamicRegistration: false, didSave: false },
+        synchronization: { dynamicRegistration: false, didSave: true },
         completion: { completionItem: { snippetSupport: true, documentationFormat: ["markdown", "plaintext"] }, contextSupport: true },
         hover: { contentFormat: ["markdown", "plaintext"] },
         definition: {},
         documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-        publishDiagnostics: { relatedInformation: false },
+        publishDiagnostics: { relatedInformation: true, dataSupport: true },
+        codeAction: {
+          codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source"] } },
+          isPreferredSupport: true, disabledSupport: true, dataSupport: true, resolveSupport: { properties: ["edit"] },
+        },
         semanticTokens: {
           requests: { full: true }, tokenTypes: semanticTokenTypes, tokenModifiers: semanticTokenModifiers, formats: ["relative"],
           overlappingTokenSupport: false, multilineTokenSupport: false,
         },
       },
-      workspace: { configuration: true, workspaceFolders: true, didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true } },
+      workspace: {
+        configuration: true, workspaceFolders: true, didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true },
+        // No resource operations: a fix changes files that are there.
+        applyEdit: true, workspaceEdit: { documentChanges: true, resourceOperations: [] },
+      },
       window: { workDoneProgress: true, showMessage: {} },
     },
   });
@@ -221,6 +267,25 @@ export async function startLsp(options: {
       if (heard.length) notify("workspace/didChangeWatchedFiles", { changes: heard.map((change) => ({ uri: fileUri(`${base}/${change.path.join("/")}`), type: changeTypes[change.type] })) });
     },
     settingsChanged: () => notify("workspace/didChangeConfiguration", { settings: null }),
+    fixes: !!init?.capabilities?.codeActionProvider,
+    command(command) {
+      const run = commands.catch(() => {}).then(async () => {
+        const edits: LspWorkspaceEdit[] = [];
+        asked = edits;
+        try {
+          await request("workspace/executeCommand", { command: command.command, arguments: command.arguments ?? [] });
+        } finally {
+          asked = null;
+        }
+        return edits;
+      });
+      commands = run;
+      return run;
+    },
+    saved: (uri) => notify("textDocument/didSave", { textDocument: { uri } }),
+    target: started.target,
+    library: started.library ?? null,
+    compileWith: ({ file, ...command }) => notify("workspace/didChangeConfiguration", { settings: { compilationDatabaseChanges: { [file]: command } } }),
     stop() {
       if (stopped || stopping) return;
       stopping = true;
@@ -232,6 +297,9 @@ export async function startLsp(options: {
     },
   };
 }
+
+// The same file seen from the editor and from a language server: their file:// addresses can differ in encoding and case.
+export const uriKey = (uri: string) => decodeURIComponent(uri.replace(/^file:\/+/, "")).replaceAll("\\", "/").toLowerCase();
 
 // file:// address of a local path, the way language servers write them (percent-encoded, forward slashes).
 export function fileUri(path: string): string {

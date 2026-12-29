@@ -172,6 +172,7 @@ import i_paint_sharpen from "@phosphor-icons/core/assets/light/triangle-light.sv
 import i_paint_dodge from "@phosphor-icons/core/assets/light/sun-light.svg?raw";
 import i_paint_burn from "@phosphor-icons/core/assets/light/moon-light.svg?raw";
 import i_paint_wand from "@phosphor-icons/core/assets/light/magic-wand-light.svg?raw";
+import i_quick_fix from "@phosphor-icons/core/assets/light/lightbulb-light.svg?raw";
 import i_paint_clone from "@phosphor-icons/core/assets/light/stamp-light.svg?raw";
 import i_paint_heal from "@phosphor-icons/core/assets/light/bandaids-light.svg?raw";
 import i_paint_warp from "@phosphor-icons/core/assets/light/spiral-light.svg?raw";
@@ -413,6 +414,7 @@ const loaded: Record<string, string> = {
   "paint-dodge": i_paint_dodge,
   "paint-burn": i_paint_burn,
   "paint-wand": i_paint_wand,
+  "quick-fix": i_quick_fix,
   "paint-clone": i_paint_clone,
   "paint-heal": i_paint_heal,
   "paint-warp": i_paint_warp,

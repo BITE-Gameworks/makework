@@ -1,5 +1,6 @@
 // Code channels on desktop: a run folder per channel (a one-way copy of its files, so build output never flows back
-// into the channel), language servers from a fixed list, and terminals (node-pty) that run in that folder.
+// into the channel), language servers from a fixed list, and terminals (node-pty) that run in that folder. A folder the
+// person opened in the channel (codeFolders.js) takes the run folder's place in everything but the copying.
 // The page names a workspace and channel, never a path; commands come from the user's own Run click.
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -7,10 +8,10 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createCHeaders, headersId } from "./cHeaders.js";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
-import { hostCommand } from "./hostTerminal.js";
-import { createLspInstaller } from "./lspInstall.js";
+import { createDownloads, createLspInstaller } from "./lspInstall.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
@@ -48,17 +49,18 @@ export async function tempSize(folder) {
 }
 export const clearTemp = (folder) => fs.rm(path.join(folder, tempFolder), { recursive: true, force: true });
 
-// Apps started from a launcher get a short PATH (macOS especially): add where language tools usually live.
-const extraFolders = () => {
+// Apps started from a launcher get a short PATH (macOS especially): where language tools usually live besides.
+function toolFolders() {
   const home = os.homedir();
   return windows ? [] : [
     path.join(home, ".cargo", "bin"), path.join(home, "go", "bin"), path.join(home, ".local", "bin"),
     path.join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin",
   ];
-};
+}
+
 function searchPath() {
   const parts = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  return [...parts, ...extraFolders().filter((dir) => !parts.includes(dir))].join(path.delimiter);
+  return [...parts, ...toolFolders().filter((dir) => !parts.includes(dir))].join(path.delimiter);
 }
 
 function findCommand(name) {
@@ -96,10 +98,8 @@ function hasProject(dir, depth = 3) {
 }
 
 // csharp-ls stops at once in a folder without a project or solution. For loose .cs files the app writes a solution
-// and project next to the run folder (never into it) that compile every .cs file there. `sdk`: `dotnet --version`.
-function looseCSharpSolution(root, sdk) {
-  const dir = `${root}.csharp`;
-  const major = Number(/^(\d+)/.exec(sdk)?.[1]) || 8;
+// and project into `dir` (never into the folder itself) that compile every .cs file there, for .NET `major`.
+function looseCSharpSolution(root, dir, major) {
   const include = path.join(root, "**", "*.cs").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("%", "%25").replaceAll(";", "%3B");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "Channel.csproj"), `<Project Sdk="Microsoft.NET.Sdk">
@@ -163,45 +163,66 @@ function usableCommand(name, file) {
   return rustupChecked.get(file) ? file : null;
 }
 
-// `host`: inside Flatpak, the host's shells, programs and terminals (hostTerminal.js). Terminals, language servers and the
-// tools that install them fall back to the sandbox's own when the app may not run programs on the host.
+// `host`: inside Flatpak, the host's shells, terminals and programs (hostTerminal.js); terminals and language servers
+// fall back to the sandbox's own when the app may not run programs on the host.
 // `terminalEnv(workspaceId)`: more variables for the workspace's terminals (the connector's address and token).
-export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, terminalEnv: moreEnv = async () => ({}) }) {
-  // Where the host has these programs, as { path, found }; null outside Flatpak or without the permission.
-  const hostPrograms = async (names) => (host?.programs ? host.programs(names, extraFolders().join(":")) : null);
-  const locate = async (name) => {
-    const there = await hostPrograms([name]);
-    return there ? there.found[name] ?? null : findCommand(name);
-  };
-  // Starts a program on the host inside Flatpak. The app's own runtime exists only in the sandbox.
-  async function startProgram(file, args, { cwd = os.homedir(), env = {}, stdio }) {
-    const there = file === process.execPath ? null : await hostPrograms([]);
-    return there
-      ? spawn("flatpak-spawn", hostCommand(file, args, cwd, { PATH: there.path, ...env }), { stdio })
-      : start(spawn, file, args, { cwd, env: { ...cleanEnv(), ...env }, stdio });
+// `folders`: the folders opened in channels (codeFolders.js).
+export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, folders = null, terminalEnv: moreEnv = async () => ({}) }) {
+  // Whether language servers and the tools that install them run on the host, which has the person's compilers, headers
+  // and SDKs; the sandbox has none.
+  const usesHost = async () => !!host && !!(await onHost());
+  const sandboxed = async () => !!host && !(await onHost());
+
+  // The programs of `names` that work, by name.
+  async function findPrograms(names) {
+    if (await usesHost()) return (await host.programs(names, toolFolders())) ?? {};
+    return Object.fromEntries(names.map((name) => [name, usableCommand(name, findCommand(name))]).filter(([, file]) => file));
+  }
+  const findTool = async (name) => ((await usesHost()) ? (await host.programs([name], toolFolders()))?.[name] ?? null : findCommand(name));
+
+  // Starts a language server or an installer's tool, on the host when `there`. The app's own runtime, which servers
+  // written for Node use, is only in the sandbox. Not async: a program that can't start says so in an "error" event
+  // right after, so the caller has to be listening by then.
+  function launch(there, file, args, { cwd, env = {}, stdio }) {
+    if (there && file !== process.execPath) return host.start({ program: file, args, cwd: cwd ?? os.homedir(), env, folders: toolFolders(), stdio });
+    return start(spawn, file, args, { ...(cwd ? { cwd } : {}), env: { ...cleanEnv(), ...env }, stdio });
   }
 
   // Runs an installer's tool (go, npm, dotnet) to its end; resolves with what it printed.
-  const run = async (file, args, env = {}) => {
-    const child = await startProgram(file, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-    return finished(child, file);
-  };
-  const finished = (child, file) => new Promise((resolve, reject) => {
-    let output = "";
-    let errors = "";
-    child.stdout.on("data", (chunk) => (output = (output + chunk.toString()).slice(-20_000)));
-    child.stderr.on("data", (chunk) => (errors = (errors + chunk.toString()).slice(-4000)));
-    child.on("error", reject);
-    child.on("exit", (code) => (code === 0 ? resolve(output)
-      : reject(new Error(toolFailure(errors) || toolFailure(output) || `${path.basename(file)} failed.`))));
+  async function run(file, args, env = {}) {
+    const there = await usesHost();
+    return new Promise((resolve, reject) => {
+      const child = launch(there, file, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      let errors = "";
+      child.stdout.on("data", (chunk) => (output = (output + chunk.toString()).slice(-20_000)));
+      child.stderr.on("data", (chunk) => (errors = (errors + chunk.toString()).slice(-4000)));
+      child.on("error", reject);
+      child.on("exit", (code) => (code === 0 ? resolve(output)
+        : reject(new Error(toolFailure(errors) || toolFailure(output) || `${path.basename(file)} failed.`))));
+    });
+  }
+  const installer = createLspInstaller({ baseDir: serversDir, findTool, sandboxed, run, fetch });
+  const headers = createCHeaders({
+    baseDir: serversDir, ...createDownloads(fetch),
+    start: ({ there, file, env }, args, options) => launch(there, file, args, { ...options, env }),
   });
-  const installer = createLspInstaller({ baseDir: serversDir, findCommand: locate, run, ...(fetch ? { fetch } : {}) });
 
-  const rootOf = (workspaceId, channelId) => {
+  // The .NET a project without one of its own is for: the newest SDK's, else 8 (the server reports a missing SDK itself).
+  async function dotnetMajor() {
+    const dotnet = await findTool("dotnet");
+    const version = dotnet ? await run(dotnet, ["--version"]).catch(() => "") : "";
+    return Number(/^(\d+)/.exec(version)?.[1]) || 8;
+  }
+
+  const runFolderOf = (workspaceId, channelId) => {
     const channel = Number(channelId);
     if (!Number.isSafeInteger(channel)) throw new Error("Not a channel.");
     return path.join(baseDir, safeSegment(String(workspaceId)), String(channel));
   };
+  // Where a channel's tools work. Only `sync` always means the run folder: it overwrites and deletes what is there.
+  const openFolderOf = (workspaceId, channelId) => folders?.folder(workspaceId, channelId) ?? null;
+  const rootOf = (workspaceId, channelId) => openFolderOf(workspaceId, channelId) ?? runFolderOf(workspaceId, channelId);
   const manifestOf = (root) => `${root}.json`;
   const inside = (root, segments) => {
     const file = path.join(root, ...segments.map(safeSegment));
@@ -213,7 +234,8 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   // Writes the channel's files into its run folder: changed ones again, removed ones away. Files the app didn't
   // write (build output, installed packages) are left alone. Returns the folder and how many weren't on this device.
   async function sync(workspaceId, channelId, entries) {
-    const root = rootOf(workspaceId, channelId);
+    if (openFolderOf(workspaceId, channelId)) throw new Error("A folder of this computer is open here, so the channel's files aren't written.");
+    const root = runFolderOf(workspaceId, channelId);
     const previous = syncing.get(root) ?? Promise.resolve();
     const task = previous.catch(() => {}).then(() => write(root, Array.isArray(entries) ? entries : []));
     syncing.set(root, task);
@@ -270,7 +292,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   // Find in files over the run folder: only the files the app wrote there (its manifest), never build output or
-  // installed packages. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
+  // installed packages; in an open folder, the files git doesn't ignore. A newer search of the same folder ends an older one, which resolves to null. Hit paths are
   // relative to the folder, in segments.
   const searches = new Map();
   async function search(workspaceId, channelId, query) {
@@ -278,23 +300,26 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const mine = {};
     searches.set(root, mine);
     const needle = String(query ?? "").toLowerCase();
-    let manifest = {};
-    try {
-      manifest = JSON.parse(await fs.readFile(manifestOf(root), "utf8"));
-    } catch {
-      // Not synced yet: nothing to search.
+    const opened = !!openFolderOf(workspaceId, channelId);
+    let names = [];
+    if (opened) names = needle ? (await folders.files(workspaceId, channelId)).map((segments) => segments.join(path.sep)) : [];
+    else {
+      const manifest = await fs.readFile(manifestOf(root), "utf8").then(JSON.parse).catch(() => ({})); // Not synced yet: nothing to search.
+      names = Object.keys(manifest).filter((relative) => manifest[relative]?.size <= searchLimit);
     }
     const hits = [];
-    for (const [relative, entry] of Object.entries(manifest)) {
+    for (const relative of names) {
       if (searches.get(root) !== mine) return null;
       if (!needle || hits.length >= maxHits) break;
-      if (!(entry?.size <= searchLimit)) continue;
       const file = path.join(root, relative);
       if (!isInside(root, file)) continue;
+      if (opened && !((await fs.stat(file).catch(() => null))?.size <= searchLimit)) continue;
       const bytes = await fs.readFile(file).catch(() => null);
       if (!bytes || bytes.subarray(0, 8192).includes(0)) continue;
       // Text read in the page loses its byte order mark, and offsets count from after it.
-      const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      const read = bytes.toString("utf8").replace(/^\uFEFF/, "");
+      // The editor has an open folder's files with \n alone (codeFolders.js), which offsets have to match.
+      const text = opened ? read.replaceAll("\r\n", "\n") : read;
       for (const hit of findIn(text, needle, maxHits - hits.length)) hits.push({ path: relative.split(path.sep), ...hit });
     }
     if (searches.get(root) === mine) searches.delete(root);
@@ -362,46 +387,65 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     watches.delete(id);
   }
 
+  // Failures go to the app's log as well as to the person.
+  async function noted(what, work) {
+    try {
+      return await work();
+    } catch (e) {
+      console.warn(`${what} failed: ${e instanceof Error ? e.message : String(e)}`);
+      throw e;
+    }
+  }
+
   // Language servers: one process per start, messages framed as LSP over stdio and passed through as JSON text.
   const servers = new Map();
   let nextId = 1;
-
-  // The first of these programs this computer has, as [name, file].
-  async function firstProgram(names) {
-    const there = await hostPrograms(names);
-    for (const name of names) {
-      const file = there ? there.found[name] : usableCommand(name, findCommand(name));
-      if (file) return [name, file];
-    }
-    return null;
-  }
 
   async function serverCommand(serverId, override) {
     const known = languageServers[serverId];
     if (!known) throw new Error("Unknown language server.");
     if (typeof override === "string" && override.trim()) {
       const file = override.trim();
-      if (!path.isAbsolute(file) || !(existsSync(file) || (await hostPrograms([file]))?.found[file])) throw new Error(`${file} isn't a program on this computer.`);
+      const exists = async () => ((await usesHost()) ? !!(await host.programs([file]))?.[file] : existsSync(file));
+      if (!path.isAbsolute(file) || !(await exists())) throw new Error(`${file} isn't a program on this computer.`);
       const base = path.basename(file).replace(/\.(exe|cmd|bat)$/i, "");
       return [file, (known.commands.find(([name]) => name === base) ?? known.commands[0])[1], {}];
     }
-    const found = await firstProgram(known.commands.map(([name]) => name));
-    if (found) return [found[1], known.commands.find(([name]) => name === found[0])[1], {}];
-    return installer.installed(serverId);
+    const found = await findPrograms(known.commands.map(([name]) => name));
+    const command = known.commands.find(([name]) => found[name]);
+    return command ? [found[command[0]], command[1], {}] : installer.installed(serverId);
+  }
+
+  // The clangd that code channels use: this computer's, the app's own, or the last one a path in the settings named.
+  let usedClangd = null;
+  async function clangd() {
+    const command = await serverCommand("c");
+    return command ? { there: await usesHost(), file: command[0], env: command[2] } : usedClangd;
+  }
+
+  async function installHeaders() {
+    const program = await clangd();
+    if (!program) throw new Error("Install the C and C++ language server first.");
+    await headers.install(program);
   }
 
   // `confirm` rejects unless the user agrees: the run folder holds files other members wrote.
   async function startServer(sender, serverId, workspaceId, channelId, override, confirm) {
     const command = await serverCommand(serverId, override);
-    if (!command) return { ok: false, missing: languageServers[serverId].commands.map(([name]) => name), install: installer.source(serverId) };
+    if (!command) {
+      return { ok: false, missing: languageServers[serverId].commands.map(([name]) => name), install: installer.source(serverId), manual: installer.manual(serverId) };
+    }
     await confirm({ label: languageServers[serverId].label, program: command[0] });
     const root = rootOf(workspaceId, channelId);
-    if (serverId === "csharp" && !hasProject(root)) {
-      // Without an SDK the server says so itself.
-      const sdk = await run(await locate("dotnet") ?? "dotnet", ["--version"]).catch(() => "");
-      command[1] = [...command[1], "--solution", looseCSharpSolution(root, sdk)];
+    if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, await dotnetMajor())];
+    const there = await usesHost();
+    let library = null;
+    if (serverId === "c") {
+      usedClangd = { there, file: command[0], env: command[2] };
+      library = await headers.setup(usedClangd, !there).catch(() => null);
     }
-    const child = await startProgram(command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env: command[2], stdio: ["pipe", "pipe", "pipe"] });
+    const env = { ...command[2], ...library?.env };
+    const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
     let buffer = Buffer.alloc(0);
     let errors = "";
@@ -436,7 +480,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     });
     servers.set(id, { child, owner: sender.id, serverId });
     sender.once("destroyed", () => stopServer(id));
-    return { ok: true, id, command: command[0] };
+    return { ok: true, id, command: command[0], ...(library && { target: library.target, library: library.offer }) };
   }
 
   function sendServer(id, text) {
@@ -654,17 +698,38 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     sync, search, load, watchRun, unwatchRun,
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
-    installServer: (serverId) => installer.install(serverId),
+    installServer: (serverId) => (serverId === headersId
+      ? noted("Installing the C++ standard library", installHeaders)
+      : noted(`Installing the ${serverId} language server`, async () => {
+        await installer.install(serverId);
+        // clangd works without the library too: when that fails, it is offered again where C++ is open.
+        if (serverId === "c") await noted("Installing the C++ standard library", installHeaders).catch(() => {});
+      })),
+    // Installs a server from a file the person downloaded.
+    importServer: (serverId, file) => noted(`Importing the ${serverId} language server`, () => installer.importFile(serverId, file)),
     // Installed servers, and which program on this computer is used before the installed one.
     async installedServers() {
-      return Promise.all((await installer.list()).map(async (server) => ({
-        ...server, label: languageServers[server.id].label,
-        found: (await firstProgram(languageServers[server.id].commands.map(([name]) => name)))?.[1] ?? null,
-      })));
+      const names = (id) => languageServers[id].commands.map(([name]) => name);
+      const list = await installer.list();
+      const found = await findPrograms(list.flatMap(({ id }) => names(id)));
+      const all = list.map((server) => ({
+        ...server, label: languageServers[server.id].label, found: names(server.id).map((name) => found[name]).find(Boolean) ?? null,
+      }));
+      // The C++ library, once the app has it or a clangd here lacks it.
+      const program = await clangd().catch(() => null);
+      const [size, from] = await Promise.all([headers.size(), program ? headers.source(program).catch(() => null) : null]);
+      if (size === null && !from) return all;
+      const library = {
+        id: headersId, label: "C++ standard library", from, manual: null, installing: headers.installing(), size,
+        found: size !== null && program && !from ? "The compiler's library" : null,
+      };
+      return all.flatMap((server) => (server.id === "c" ? [server, library] : [server]));
     },
     async uninstallServer(serverId) {
-      for (const server of servers.values()) if (server.serverId === serverId) server.child.kill();
-      await installer.uninstall(serverId);
+      const used = serverId === headersId ? "c" : serverId;
+      for (const server of servers.values()) if (server.serverId === used) server.child.kill();
+      if (serverId !== headersId) await installer.uninstall(serverId);
+      if (used === "c") await headers.uninstall();
     },
     async terminalShells() {
       const hostShell = await askHost();
@@ -672,9 +737,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     },
     // Whether terminals run inside the Flatpak sandbox, with only its own shells, because the app may not run programs
     // on the host.
-    async terminalsSandboxed() {
-      return !!host && !(await onHost());
-    },
+    terminalsSandboxed: sandboxed,
     startTerminal, adoptTerminal, restartTerminal, killTerminal, closeTerminal,
     // The page that shows the terminal now (a terminal window's, or its origin's).
     terminalOwner: (id) => terminals.get(id)?.owner ?? null,

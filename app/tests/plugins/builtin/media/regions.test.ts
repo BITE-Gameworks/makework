@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { closeGaps, cutTime, dragRegion, openGap, splitRegion, type Drag, type Region } from "../../../../src/plugins/builtin/media/regions";
+import { closeGaps, cutTime, dragRegion, moveTogether, openGap, placeCopies, splitRegion, type Drag, type Region } from "../../../../src/plugins/builtin/media/regions";
 
 const region = (id: number, start: number, length: number, more: Partial<Region> = {}): Region =>
   ({ id, trackId: 1, clipId: 1, start, length, offset: 0, gain: 1, fadeIn: 0, fadeOut: 0, rate: 1, ...more });
@@ -23,6 +23,21 @@ it("slips within the clip, and moves the cut between two regions", () => {
   const roll = drag("roll", 1, [1, 2]);
   expect(dragRegion(region(1, 0, 2), roll, [1], 9)).toMatchObject({ start: 0, length: 3 });
   expect(dragRegion(region(2, 2, 2), roll, [1], 9)).toMatchObject({ start: 3, offset: 1, length: 1 });
+});
+
+it("moves several regions as far as all of them can go", () => {
+  const regions = [region(1, 1, 1), region(2, 3, 1, { trackId: 2 }), region(3, 0, 1)];
+  const all = moveTogether(regions, { ...drag("move", -4, [1, 2]), tracks: 1 }, [1, 2]);
+  expect([all.dt, all.tracks]).toEqual([-1, 0]);
+  expect(moveTogether(regions, { ...drag("move", 2, [1]), tracks: 5 }, [1, 2])).toMatchObject({ dt: 2, tracks: 1 });
+});
+
+it("puts copies down at the cursor with their distances and tracks", () => {
+  const copied = [region(1, 4, 1), region(2, 6, 1, { trackId: 2 })].map(({ id: _, ...r }, row) => ({ row, region: r }));
+  const places = (at: number, row: number, order: number[]) => placeCopies(copied, at, row, order).map((r) => [r.start, r.trackId]);
+  expect(places(10, 1, [7, 8, 9])).toEqual([[10, 8], [12, 9]]);
+  expect(places(0, 2, [7, 8, 9])).toEqual([[0, 8], [2, 9]]);
+  expect(places(0, 0, [7])).toEqual([[0, 7], [2, 7]]);
 });
 
 it("lets a still picture start earlier than it was placed", () => {

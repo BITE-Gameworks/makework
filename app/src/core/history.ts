@@ -1,6 +1,6 @@
 // Undo/redo per channel: views record what this user did as entries that can be done and undone again.
 // Kept for the session per channel, so switching tabs or channels keeps it. Steps run one at a time.
-import { createRoot, createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, on, onCleanup } from "solid-js";
 import { historyKeymap } from "./keymap";
 
 export interface HistoryEntry {
@@ -128,6 +128,21 @@ function createHistory(): History {
       while (position() < target && position() < entries().length) await step(1);
     },
   };
+}
+
+// A button that went with its own change (Apply, Detach) leaves the focus nowhere: `target` takes it, so an editor's
+// shortcuts go on. For use in a component; the function it gives does the same for changes that are no step (Cancel).
+export function keepFocus(history: History, target: () => HTMLElement | null | undefined): () => void {
+  let frame = 0;
+  const check = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) target()?.focus({ preventScroll: true });
+    });
+  };
+  createEffect(on([history.position, history.entries], check, { defer: true }));
+  onCleanup(() => cancelAnimationFrame(frame));
+  return check;
 }
 
 // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, except while typing, where text fields keep their own undo.

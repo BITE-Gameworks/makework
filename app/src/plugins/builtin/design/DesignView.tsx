@@ -11,7 +11,7 @@ import { fetchIcon } from "../../../ui/iconify";
 import { isKiwiCopy, pastedLayers } from "./kiwiPaste";
 import { ShownError, userMessage } from "../../../api/client";
 import LinkPicker, { type Pick } from "../../../editor/LinkPicker";
-import { historyKeys } from "../../../core/history";
+import { historyKeys, keepFocus } from "../../../core/history";
 import { historyKeymap, renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { Icon } from "../../../theme/icons";
@@ -72,6 +72,7 @@ export default function DesignView(props: { context: ChannelContext }) {
 
   const fail = (e: unknown) => ed.setError(e instanceof Error && !("code" in e) ? e.message : userMessage(e));
   const undoKeys = historyKeys(ctx.history, fail);
+  keepFocus(ctx.history, () => root.querySelector<HTMLElement>(".design-board"));
 
   // `source` links an image to the export it was imported from (`refreshSource`); `density` is its pixels per unit;
   // `fit` places an image in the frame it lands in, instead of at its own size; `credits` are a found photo's.

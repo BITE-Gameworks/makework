@@ -7,9 +7,9 @@ import Collapse from "../ui/Collapse";
 import Disclosure from "../ui/Disclosure";
 import { Command } from "./NodesSettings";
 import "./WorkspaceSettings.css";
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createResource, createSignal, type JSX } from "solid-js";
 import {
-  aiChoice, aiImageModels, aiModelOptions, aiModelOptionsAnywhere, aiNodeOffers, aiOn, aiRoles, newSourceId, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
+  aiChoice, aiImageModels, aiModelOptions, aiNodeOffers, aiOn, aiRoles, aiWorkspaceRoles, newSourceId, ownRolePlace, ownRoles, ownSources, removeOwnSource, saveOwnSource, setAiChoice,
   setOwnRole, setSourceKey, setWorkspaceAi, sourceKey, usualChatModel, workspaceAi,
   type AiChoice, type AiRole, type AiSource, type AiSourceKind, type WorkspaceAi,
 } from "../core/ai";
@@ -34,6 +34,8 @@ import { workspaceApi, workspaceList } from "../core/workspaces";
 import { dailyTokensKey } from "../system/workspace";
 import { userMessage } from "../api/client";
 import Combobox, { type Suggestion } from "../ui/Combobox";
+import ModelPicker, { createEveryModel, type EveryModel } from "../ui/ModelPicker";
+import ProgramModels from "./ProgramModels";
 import Select from "../ui/Select";
 import { RestartToApply } from "./RestartToApply";
 
@@ -341,7 +343,11 @@ function AiNodeSetup() {
 const checkpointNames = (workspaceId?: string) =>
   aiImageModels(workspaceId).then((list) => list.filter((m) => m.kind === "checkpoint").map((m) => ({ value: m.id, detail: m.sources?.join(", ") })), () => []);
 
-function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: Awaited<ReturnType<typeof aiModelOptions>>; imageModels: Suggestion[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
+type Role = (typeof aiRoles)[number];
+const emptyRole = (role: Role) => (role.id === "smart" || role.id === "embed" ? "None picked" : role.kind === "image" ? "The first one offered" : "Same as Smart");
+
+// `smartMissing`: said at the Smart role while it has no model.
+function RoleRows(props: { smartMissing: string; field: (role: Role) => JSX.Element }) {
   return (
     <div class="ai-roles">
       <For each={aiRoles.filter((role) => aiOn(role.kind))}>
@@ -350,23 +356,65 @@ function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: Awa
             <span class="ai-role-label">
               {role.label}
               <span class="hint">{role.hint}</span>
-              <Show when={role.id === "smart" && !props.roles.smart && !props.disabled}>
-                <span class="warning ai-role-missing">Agents and bots need one to work.</span>
+              <Show when={role.id === "smart" && props.smartMissing}>
+                <span class="warning ai-role-missing">{props.smartMissing}</span>
               </Show>
             </span>
-            <Show when={!props.disabled} fallback={<input class="mw-input mw-box" type="text" value={props.roles[role.id] ?? ""} aria-label={`${role.label} model`} disabled />}>
-              <span class="ai-role-field">
-                <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={role.kind === "image" ? props.imageModels : props.models}
-                  placeholder={role.id === "smart" || role.id === "embed" ? "None picked" : role.kind === "image" ? "The first one offered" : "Same as Smart"} onCommit={(model) => props.onChange(role.id, model)} />
-                <Show when={role.id === "smart" && !props.roles.smart && !props.disabled && usualChatModel(props.models.map((m) => m.value))}>
-                  {(first) => <button class="mw-button mw-box" onClick={() => props.onChange("smart", first())}>Use {first()}</button>}
-                </Show>
-              </span>
-            </Show>
+            {props.field(role)}
           </>
         )}
       </For>
     </div>
+  );
+}
+
+const agentsNeedOne = "Agents and bots need one to work.";
+
+// The workspace's roles.
+function RoleFields(props: { roles: Partial<Record<AiRole, string>>; models: Awaited<ReturnType<typeof aiModelOptions>>; imageModels: Suggestion[]; onChange: (role: AiRole, model: string) => void; disabled?: boolean }) {
+  return (
+    <RoleRows smartMissing={props.roles.smart || props.disabled ? "" : agentsNeedOne} field={(role) => (
+      <Show when={!props.disabled} fallback={<input class="mw-input mw-box" type="text" value={props.roles[role.id] ?? ""} aria-label={`${role.label} model`} disabled />}>
+        <span class="ai-role-field">
+          <Combobox label={`${role.label} model`} value={props.roles[role.id] ?? ""} suggestions={role.kind === "image" ? props.imageModels : props.models}
+            placeholder={emptyRole(role)} onCommit={(model) => props.onChange(role.id, model)} />
+          <Show when={role.id === "smart" && !props.roles.smart && usualChatModel(props.models.map((m) => m.value))}>
+            {(first) => <button class="mw-button mw-box" onClick={() => props.onChange("smart", first())}>Use {first()}</button>}
+          </Show>
+        </span>
+      </Show>
+    )} />
+  );
+}
+
+// This device's roles: any model of its own sources and of every workspace's, or each workspace's own choice.
+function OwnRoleFields(props: { models: EveryModel; images: EveryModel }) {
+  const [workspaces] = createResource(() => workspaceList().map((w) => [w.id, aiChoice(w.id)]).join(), () => aiWorkspaceRoles().catch(() => []));
+  const theirs = (role: AiRole) => (workspaces() ?? []).map((w) => `${w.name}: ${w.model(role) || "none picked"}`).join(", ");
+  const smartMissing = () => {
+    if (ownRoles().smart || !workspaces()) return "";
+    const without = workspaces()!.filter((w) => !w.model("smart")).map((w) => w.name);
+    if (!workspaces()!.length || without.length === workspaces()!.length) return agentsNeedOne;
+    return without.length ? `Agents and bots in ${without.join(", ")} need one to work.` : "";
+  };
+  const first = () => {
+    const model = usualChatModel(props.models.entries().map((m) => m.model));
+    return props.models.entries().find((m) => m.model === model);
+  };
+  const pick = (role: AiRole, model: string, place?: string) => {
+    setOwnRole(role, model, place);
+    showToast("Saved");
+  };
+  return (
+    <RoleRows smartMissing={smartMissing()} field={(role) => (
+      <span class="ai-role-field">
+        <ModelPicker label={`${role.label} model`} list={role.kind === "image" ? props.images : props.models} model={ownRoles()[role.id] ?? ""} place={ownRolePlace(role.id)}
+          empty={workspaceList().length ? "The workspace's choice" : emptyRole(role)} emptyDetail={theirs(role.id)} onPick={(model, place) => pick(role.id, model, place)} />
+        <Show when={role.id === "smart" && smartMissing() ? first() : undefined}>
+          {(entry) => <button class="mw-button mw-box" title={entry().from} onClick={() => pick("smart", entry().model, entry().place)}>Use {entry().model}</button>}
+        </Show>
+      </span>
+    )} />
   );
 }
 
@@ -462,8 +510,7 @@ function ModelsOnDevice() {
 }
 
 export default function AiSettings() {
-  const [models, { refetch }] = createResource(() => aiModelOptionsAnywhere().catch(() => []));
-  const [images] = createResource(() => checkpointNames());
+  const models = createEveryModel("text"), images = createEveryModel("image");
   const add = (kind: AiSourceKind, url = "") => saveOwnSource({ id: newSourceId(), label: "", kind, url });
   const choices: { value: AiChoice; label: string }[] = [
     { value: "both", label: "The workspace's, then my own" },
@@ -471,8 +518,7 @@ export default function AiSettings() {
     { value: "own", label: "My own only" },
   ];
   const sourceCard = (source: AiSource) => (
-    <SourceCard source={source} withKey onChange={(next) => { saveOwnSource(next); void refetch(); }}
-      onRemove={() => void removeOwnSource(source.id).then(() => refetch())} />
+    <SourceCard source={source} withKey onChange={saveOwnSource} onRemove={() => void removeOwnSource(source.id)} />
   );
   return (
     <div class="settings-section account-settings ai-settings">
@@ -483,7 +529,7 @@ export default function AiSettings() {
           <p class="hint">The MakeWork AI Node downloads and runs models on a computer with a graphics card.</p>
           <Show when={desktop?.aiNode?.host}><HostAiNode /></Show>
           <For each={ownSources().filter((s) => s.aiNode)}>{sourceCard}</For>
-          <AddAiNode onAdded={() => void refetch()} />
+          <AddAiNode onAdded={models.refresh} />
           <AiNodeSetup />
         </section>
         <div class="ai-panel ai-column">
@@ -503,13 +549,19 @@ export default function AiSettings() {
         <div class="ai-panel ai-column">
           <section>
             <h3>Models for each role</h3>
-            <p class="hint">The model each kind of work uses when a plugin or bot has none of its own picked.</p>
-            <RoleFields roles={ownRoles()} models={models() ?? []} imageModels={images() ?? []} onChange={(role, model) => { setOwnRole(role, model); showToast("Saved"); }} />
+            <p class="hint">
+              The model each kind of work uses when a plugin or bot has none of its own picked. A workspace's model does that
+              workspace's work only; the others keep their own choice.
+            </p>
+            <OwnRoleFields models={models} images={images} />
           </section>
           <Show when={workspaceList().length}>
             <section>
               <h3>In workspaces</h3>
-              <p class="hint">Which AI this device uses in each workspace, also for bots it runs there.</p>
+              <p class="hint">
+                Whose servers this device may use in each workspace, also for bots it runs there. A model picked above is used
+                where one of those servers has it.
+              </p>
               <div class="ai-roles">
                 <For each={workspaceList()}>
                   {(w) => (
@@ -522,6 +574,7 @@ export default function AiSettings() {
               </div>
             </section>
           </Show>
+          <Show when={desktop?.programs && aiOn("text")}><ProgramModels /></Show>
         </div>
       </div>
     </div>

@@ -5,7 +5,7 @@ import { MockTransport } from "../../../../src/mock/transport";
 import { MockBackend } from "../../../../src/system/backend";
 import { sheets } from "../../../../src/system/sheets";
 import {
-  addSheet, deleteCols, deleteRows, deleteSheet, insertCols, insertRows, setCells, setRule, setSheet, type CellStyle,
+  addSheet, deleteCols, deleteRows, deleteSheet, deleteWithUndo, insertCols, insertRows, renameSheet, setCells, setRule, setSheet, type CellStyle,
 } from "../../../../src/plugins/builtin/sheets/data";
 
 function setup() {
@@ -27,6 +27,44 @@ describe("sheets data", () => {
     await deleteRows(api, id, 1, 2);
     await deleteCols(api, id, 1, 1);
     expect(await cellsOf(api)).toEqual([[0, 0, "top"], [2, 2, "bottom"]]);
+  });
+
+  it("lets formulas follow a renamed sheet", async () => {
+    const api = setup();
+    const { id } = await addSheet(api, 1, "Budget");
+    const { id: other } = await addSheet(api, 1, "Other");
+    await setCells(api, other, [{ row: 0, col: 0, value: "=budget!A1+MyBudget!A1" }, { row: 1, col: 0, value: '="Budget!A1"&\'Budget\'!B2' }]);
+    await renameSheet(api, id, "Bob's plan");
+    expect(await cellsOf(api)).toEqual([[0, 0, "='Bob''s plan'!A1+MyBudget!A1"], [1, 0, "=\"Budget!A1\"&'Bob''s plan'!B2"]]);
+    await renameSheet(api, id, "Plan");
+    await expect(renameSheet(api, other, "PLAN")).rejects.toThrow("already exists");
+    expect((await cellsOf(api))[0]).toEqual([0, 0, "=Plan!A1+MyBudget!A1"]);
+    await setSheet(api, other, { locked: true });
+    await expect(renameSheet(api, id, "Budget")).rejects.toThrow("Other is locked");
+  });
+
+  it("moves field types with their cells, and puts a deleted row back with all that used it", async () => {
+    const api = setup();
+    const { id } = await addSheet(api, 1, "Sheet 1");
+    const { id: other } = await addSheet(api, 1, "Other");
+    await setCells(api, id, [{ row: 1, col: 0, value: "2" }, { row: 2, col: 0, value: "3" }, { row: 5, col: 0, value: "=SUM(A2:A3)+A2" }]);
+    await setCells(api, other, [{ row: 0, col: 0, value: "='Sheet 1'!A2" }]);
+    await setRule(api, id, "A2:A3", "number", {});
+    await setRule(api, id, "B2:B2", "checkbox", {});
+    await insertRows(api, id, 0);
+    const ranges = async () => (await api.read("sheets_rules")).map((rule) => rule.range).sort();
+    expect(await ranges()).toEqual(["A3:A4", "B3:B3"]);
+    await setCells(api, other, [{ row: 0, col: 2, value: "='Sheet 1'!A3" }, { row: 0, col: 3, value: "='Sheet 1'!A3" }]);
+    const putBackKeepingChanges = await deleteWithUndo(api, id, "row", 2);
+    await setCells(api, other, [{ row: 0, col: 2, value: "='Sheet 1'!A1" }, { row: 0, col: 3, value: null }]);
+    await putBackKeepingChanges();
+    expect((await cellsOf(api)).filter(([row, col]) => row === 0 && Number(col) >= 2)).toEqual([[0, 2, "='Sheet 1'!A1"]]);
+    const before = await cellsOf(api);
+    const putBack = await deleteWithUndo(api, id, "row", 2);
+    expect(await ranges()).toEqual(["A3:A3"]);
+    await putBack();
+    expect((await cellsOf(api)).sort()).toEqual(before.sort());
+    expect(await ranges()).toEqual(["A3:A4", "B3:B3"]);
   });
 
   it("validates ranges, limits, and batch addresses", async () => {

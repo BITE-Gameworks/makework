@@ -2,7 +2,7 @@
 // strokes arrive (anyone's, in painting order), and the strokes this member paints, sent as patches.
 import type { PixelRect } from "../canvas/geometry";
 import { makeCanvas } from "../canvas/makeCanvas";
-import type { PluginClient } from "../../../api/client";
+import { ShownError, type PluginClient } from "../../../api/client";
 import { lineCells } from "./brushes";
 import type { PaintContent } from "./content";
 import { addStroke, bakeLayer, type LayerValues } from "./data";
@@ -14,6 +14,8 @@ import { parseObject, refitted } from "./objects";
 const inlineLimit = 200_000;
 // A layer with more strokes than this is baked into a new base image by the next member who paints on it.
 const bakeAfter = 48;
+// How long until images that couldn't be read are tried again.
+const retryMs = 5000;
 
 export { makeCanvas };
 const context = (c: HTMLCanvasElement) => c.getContext("2d", { willReadFrequently: true })!;
@@ -52,9 +54,30 @@ interface LayerState {
   canvas: HTMLCanvasElement;
   base: string;
   applied: Stroke[];
+  // Its base image or a stroke couldn't be read (yet), so the canvas isn't what the layer holds: it is read again, and
+  // must not be painted on or saved until then.
+  partial: boolean;
+}
+
+// A patch painted here that the rows don't have yet, as far as this document has seen. A layer drawn anew from its rows
+// gets these on top, and its row isn't painted a second time when it comes.
+interface OwnPatch {
+  layerId: number;
+  patch: HTMLCanvasElement;
+  r: Region;
+  mode: StrokeMode;
+  data?: string;
+  // The row's id, once posted.
+  id?: number;
 }
 
 export type Region = PixelRect;
+
+// A patch, with what it is saved as once that was made (sent again by redo).
+interface Encoded {
+  patch: HTMLCanvasElement;
+  data?: string;
+}
 
 // A preview's layer when it will get one of its own: it shows over the whole picture.
 export const newLayer = -1;
@@ -88,11 +111,18 @@ export const compositeOp = (blend: string): GlobalCompositeOperation => (blend =
 
 export class PaintDoc {
   private states = new Map<number, LayerState>();
-  private pending = new Set<string>();
+  private own: OwnPatch[] = [];
+  private baking = new Set<number>();
   private writes: Promise<unknown> = Promise.resolve();
   private queue: Promise<unknown> = Promise.resolve();
+  private latest: { file: PaintFile; layers: Layer[]; strokes: Stroke[]; stored: Layer[] } | null = null;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
   // Called after this device changed a layer's pixels.
   onEdit: (() => void) | null = null;
+  // Set by a view that stays open: painting, undo and redo are then done once they show, and a failure to save them
+  // comes here; images that couldn't be read are tried again. Without it they are done once saved.
+  onFail: ((e: unknown) => void) | null = null;
   private scratch = makeCanvas(1, 1);
   private inner = makeCanvas(1, 1);
   private temps: HTMLCanvasElement[] = [];
@@ -109,7 +139,46 @@ export class PaintDoc {
 
   // The strokes painted on a layer since its base image.
   strokeIds(layerId: number): number[] {
-    return this.states.get(layerId)?.applied.map((s) => s.id) ?? [];
+    const own = this.own.flatMap((o) => (o.layerId === layerId && o.id !== undefined ? [o.id] : []));
+    return [...(this.states.get(layerId)?.applied.map((s) => s.id) ?? []), ...own];
+  }
+
+  // Whether a layer couldn't be read whole yet.
+  isPartial(layerId: number): boolean {
+    return this.states.get(layerId)?.partial ?? false;
+  }
+
+  // Whether every layer is here as it is stored, so the picture may be saved.
+  get complete(): boolean {
+    return !this.closed && [...this.layers, ...this.stored].every((l) => l.kind === "group" || this.states.get(l.id)?.partial === false);
+  }
+
+  // Patches painted here that aren't saved yet.
+  get unsaved(): number {
+    return this.own.filter((o) => o.id === undefined).length;
+  }
+
+  // Resolves once everything painted here until now is saved (or failed to).
+  async settled(): Promise<void> {
+    await Promise.resolve();
+    await this.writes;
+  }
+
+  // Lets go of the pixels. Undo steps keep the document, and still work: they send their patches.
+  close() {
+    this.closed = true;
+    clearTimeout(this.retry);
+    this.states.clear();
+    this.own = [];
+    this.temps = [];
+    this.scratch = makeCanvas(1, 1);
+    this.inner = makeCanvas(1, 1);
+  }
+
+  private whole(layerId: number): LayerState | undefined {
+    const state = this.states.get(layerId);
+    if (state?.partial) throw new ShownError("This layer's image hasn't arrived on this device yet. Try again in a moment.");
+    return state;
   }
 
   pixels(layerId: number): HTMLCanvasElement | null {
@@ -124,42 +193,82 @@ export class PaintDoc {
   }
 
   private async apply(file: PaintFile, layers: Layer[], strokes: Stroke[], stored: Layer[]) {
+    if (this.closed) return;
     const size = pixelSize(file);
     const resized = size.w !== this.w || size.h !== this.h;
     this.file = file;
     this.w = size.w;
     this.h = size.h;
-    if (resized) this.states.clear();
+    if (resized) {
+      this.states.clear();
+      this.own = [];
+    }
     this.layers = layers;
     this.stored = stored;
+    this.latest = { file, layers, strokes, stored };
     const all = [...layers, ...stored];
     for (const id of [...this.states.keys()]) if (!all.some((l) => l.id === id)) this.states.delete(id);
     for (const layer of all) {
       if (layer.kind === "group") continue;
       const mine = strokes.filter((s) => s.layerId === layer.id);
-      let state = this.states.get(layer.id);
+      const state = this.states.get(layer.id);
       const appliedIds = new Set(state?.applied.map((s) => s.id));
       const gone = state?.applied.some((s) => !mine.some((m) => m.id === s.id));
       const fresh = mine.filter((s) => !appliedIds.has(s.id));
       const last = state?.applied[state.applied.length - 1];
       const inOrder = !last || fresh.every((s) => strokeOrder(last, s) < 0);
-      if (!state || state.base !== layer.hash || gone || !inOrder) {
-        const canvas = makeCanvas(this.w, this.h);
-        const base = await decode(layer.hash, this.content);
-        if (base) context(canvas).drawImage(base, 0, 0);
-        state = { canvas, base: layer.hash, applied: [] };
-        for (const s of mine) await this.paintStroke(state, s, false);
-        this.states.set(layer.id, state);
-      } else for (const s of fresh) await this.paintStroke(state, s, true);
+      if (!state || state.partial || state.base !== layer.hash || gone || !inOrder) await this.rebuild(layer, mine);
+      else for (const s of fresh) {
+        const image = this.claim(s) ? null : await this.image(s.data);
+        state.applied.push(s);
+        if (image) drawPatch(context(state.canvas), image, s.x, s.y, s.w, s.h, s.mode);
+        else if (image === undefined) state.partial = true;
+      }
     }
+    if (this.closed) return void this.states.clear();
     this.changed();
+    clearTimeout(this.retry);
+    if (this.onFail && [...this.states.values()].some((s) => s.partial))
+      this.retry = setTimeout(() => { if (this.latest) void this.sync(this.latest.file, this.latest.layers, this.latest.strokes, this.latest.stored); }, retryMs);
   }
 
-  private async paintStroke(state: LayerState, s: Stroke, skipPending: boolean) {
-    state.applied.push(s);
-    if (skipPending && this.pending.delete(s.data)) return;
-    const image = await decode(s.data, this.content);
-    if (image) drawPatch(context(state.canvas), image, s.x, s.y, s.w, s.h, s.mode);
+  // Draws a layer anew from its rows, with what was painted here meanwhile on top.
+  private async rebuild(layer: Layer, strokes: Stroke[]) {
+    const canvas = makeCanvas(this.w, this.h);
+    const base = layer.hash ? await this.image(layer.hash) : null;
+    const old = this.states.get(layer.id);
+    // What showed before is closer to the layer than an empty one.
+    if (base === undefined && old) return void (old.partial = true);
+    let partial = base === undefined;
+    if (base) context(canvas).drawImage(base, 0, 0);
+    for (const s of strokes) {
+      const image = await this.image(s.data);
+      if (image) drawPatch(context(canvas), image, s.x, s.y, s.w, s.h, s.mode);
+      else if (image === undefined) partial = true;
+    }
+    // No waiting from here on, so nothing painted meanwhile is missed.
+    for (const s of strokes) this.claim(s);
+    for (const o of this.own) if (o.layerId === layer.id) drawPatch(context(canvas), o.patch, o.r.x, o.r.y, o.r.w, o.r.h, o.mode);
+    this.states.set(layer.id, { canvas, base: layer.hash, applied: [...strokes], partial });
+  }
+
+  // Whether a row is a patch painted here, which is on the layer already; it counts as seen from then on.
+  private claim(s: Stroke): boolean {
+    const i = this.own.findIndex((o) => o.layerId === s.layerId && (o.id === s.id || (o.id === undefined && o.data === s.data)));
+    if (i < 0) return false;
+    this.own.splice(i, 1);
+    return true;
+  }
+
+  // A stored image: null when there is none, undefined when it can't be read now.
+  private async image(data: string): Promise<ImageBitmap | null | undefined> {
+    if (!data) return null;
+    try {
+      return await decode(data, this.content) ?? undefined;
+    } catch (e) {
+      console.warn("An image of the picture couldn't be read:", e);
+      return undefined;
+    }
   }
 
   // Draws the visible layers (and `preview`, the stroke being painted) into `ctx`, sized w x h. `shows` picks the
@@ -329,7 +438,7 @@ export class PaintDoc {
 
   // Puts the stroke in `buffer` (its `dirty` part) on the layer and sends it. Returns undo and redo for it.
   async commit(layerId: number, buffer: HTMLCanvasElement, dirty: Region, mode: "over" | "erase", opacity: number, alphaLock: boolean) {
-    const state = this.states.get(layerId);
+    const state = this.whole(layerId);
     const r = clampRegion(dirty, this.w, this.h);
     if (!state || !r) return null;
     const layerCtx = context(state.canvas);
@@ -344,92 +453,103 @@ export class PaintDoc {
     }
     pctx.globalAlpha = opacity;
     pctx.drawImage(buffer, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-    const data = await this.send(layerId, patch, r, patchMode);
+    const sent: Encoded = { patch };
+    await this.send(layerId, sent, r, patchMode);
     const undoPatch = makeCanvas(r.w, r.h);
     context(undoPatch).putImageData(before, 0, 0);
+    const back: Encoded = { patch: undoPatch };
     return {
-      undo: () => this.send(layerId, undoPatch, r, "copy"),
-      redo: () => this.resend(layerId, data, patch, r, patchMode),
+      undo: () => this.send(layerId, back, r, "copy"),
+      redo: () => this.send(layerId, sent, r, patchMode),
     };
   }
 
   // Replaces a region of a layer with `pixels` (a pasted image, a filter); returns undo and redo.
   async replace(layerId: number, pixels: HTMLCanvasElement, at: { x: number; y: number }) {
-    const state = this.states.get(layerId);
+    const state = this.whole(layerId);
     const r = clampRegion({ x: at.x, y: at.y, w: pixels.width, h: pixels.height }, this.w, this.h);
     if (!state || !r) return null;
     const before = makeCanvas(r.w, r.h);
     context(before).drawImage(state.canvas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
     const patch = makeCanvas(r.w, r.h);
     context(patch).drawImage(pixels, at.x - r.x, at.y - r.y);
-    const data = await this.send(layerId, patch, r, "copy");
-    return { undo: () => this.send(layerId, before, r, "copy"), redo: () => this.resend(layerId, data, patch, r, "copy") };
+    const sent: Encoded = { patch };
+    const back: Encoded = { patch: before };
+    await this.send(layerId, sent, r, "copy");
+    return { undo: () => this.send(layerId, back, r, "copy"), redo: () => this.send(layerId, sent, r, "copy") };
   }
 
-  private async send(layerId: number, patch: HTMLCanvasElement, r: Region, mode: StrokeMode): Promise<string> {
+  // Shows a patch at once and saves it after the ones before it.
+  private async send(layerId: number, image: Encoded, r: Region, mode: StrokeMode): Promise<void> {
+    const { patch } = image;
+    const own: OwnPatch = { layerId, patch, r, mode };
+    if (!this.closed) this.own.push(own);
     const state = this.states.get(layerId);
     if (state) drawPatch(context(state.canvas), patch, r.x, r.y, r.w, r.h, mode);
     this.changed();
     const write = this.writes.then(async () => {
-      const blob = await pngBlob(patch);
-      const data = blob.size > inlineLimit
-        ? await this.content.store(blob, "stroke.png")
-        : await blobBase64(blob);
-      await this.post(layerId, r, mode, data);
-      return data;
+      try {
+        own.data = image.data ??= await this.encode(patch);
+        own.id = await addStroke(this.api, { channelId: this.file.channelId, fileId: this.file.id, layerId }, r, mode, own.data);
+      } catch (e) {
+        this.own = this.own.filter((o) => o !== own);
+        throw e;
+      } finally {
+        this.changed();
+      }
+      this.onEdit?.();
+      if ((this.states.get(layerId)?.applied.length ?? 0) >= bakeAfter) void this.bake(layerId).catch((e) => console.warn("Layer not baked:", e));
     });
     this.writes = write.catch(() => undefined);
-    return write;
+    if (this.onFail) write.catch(this.onFail);
+    else await write;
   }
 
-  private async resend(layerId: number, data: string, patch: HTMLCanvasElement, r: Region, mode: StrokeMode) {
-    const state = this.states.get(layerId);
-    if (state) drawPatch(context(state.canvas), patch, r.x, r.y, r.w, r.h, mode);
-    this.changed();
-    const write = this.writes.then(() => this.post(layerId, r, mode, data));
-    this.writes = write.catch(() => undefined);
-    await write;
+  private async encode(patch: HTMLCanvasElement): Promise<string> {
+    const blob = await pngBlob(patch);
+    return blob.size > inlineLimit ? this.content.store(blob, "stroke.png") : blobBase64(blob);
   }
 
-  private async post(layerId: number, r: Region, mode: StrokeMode, data: string) {
-    this.pending.add(data);
-    try {
-      await addStroke(this.api, { channelId: this.file.channelId, fileId: this.file.id, layerId }, r, mode, data);
-    } catch (e) {
-      this.pending.delete(data);
-      throw e;
-    }
-    this.onEdit?.();
-    const state = this.states.get(layerId);
-    if (state && state.applied.length >= bakeAfter) void this.bake(layerId);
-  }
-
-  // Saves the layer as a new base image without its strokes.
+  // Saves the layer as a new base image without its strokes. Only while every patch on it is saved: one that isn't would
+  // be in the image and be painted over it again by its row.
   async bake(layerId: number) {
     await this.queue;
     const state = this.states.get(layerId);
-    if (!state || state.applied.length === 0) return;
-    const ids = state.applied.map((s) => s.id);
-    const hash = await uploadPng(state.canvas, "layer.png", this.content);
-    state.base = hash;
-    state.applied = [];
-    await bakeLayer(this.api, layerId, hash, ids);
+    const own = this.own.filter((o) => o.layerId === layerId);
+    if (!state || state.partial || !state.applied.length || own.some((o) => o.id === undefined) || this.baking.has(layerId)) return;
+    this.baking.add(layerId);
+    try {
+      const ids = this.strokeIds(layerId);
+      const { canvas } = state;
+      const hash = await uploadPng(canvas, "layer.png", this.content);
+      // Drawn anew or given other pixels meanwhile: the image may be of strokes that are gone.
+      if (this.states.get(layerId) !== state || state.canvas !== canvas) return;
+      const baked = new Set(ids);
+      state.base = hash;
+      state.applied = state.applied.filter((s) => !baked.has(s.id));
+      this.own = this.own.filter((o) => !own.includes(o));
+      await bakeLayer(this.api, layerId, hash, ids);
+    } finally {
+      this.baking.delete(layerId);
+    }
   }
 
   // The content a layer's pixels are saved as, saving them first when something was painted since.
   async savedPixels(layerId: number): Promise<string> {
-    const state = this.states.get(layerId);
+    const state = this.whole(layerId);
     if (!state) return "";
-    return state.applied.length ? this.upload(state.canvas) : state.base;
+    return this.strokeIds(layerId).length || this.unsaved ? this.upload(state.canvas) : state.base;
   }
 
   // Gives a layer all new pixels, shown at once, with what else changes about it. Returns what they are saved as.
   async setPixels(layerId: number, pixels: HTMLCanvasElement, values: LayerValues = {}): Promise<string> {
-    const state = this.states.get(layerId);
+    const state = this.whole(layerId);
     if (state) state.canvas = pixels;
     this.changed();
     const hash = await this.upload(pixels);
+    await this.writes;
     const strokes = this.strokeIds(layerId);
+    this.own = this.own.filter((o) => o.layerId !== layerId);
     if (state) Object.assign(state, { base: hash, applied: [] });
     await bakeLayer(this.api, layerId, hash, strokes, values);
     this.onEdit?.();
@@ -447,7 +567,7 @@ export class PaintDoc {
     await this.queue;
     const scale = how === "resample" ? { x: target.w / this.w, y: target.h / this.h } : { x: 1, y: 1 };
     return Promise.all([...this.layers, ...this.stored].filter((l) => l.kind !== "group").map(async (layer) => {
-      const state = this.states.get(layer.id);
+      const state = this.whole(layer.id);
       const c = makeCanvas(target.w, target.h);
       const ctx = context(c);
       if (state) {

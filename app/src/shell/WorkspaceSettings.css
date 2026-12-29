@@ -258,12 +258,13 @@
   gap: calc(var(--mw-margin) / 2);
 }
 
+/* The buttons go below the name before it gets too narrow to read. */
 .bot-card-title {
   display: flex;
   flex-direction: column;
   gap: calc(var(--mw-margin) / 4);
-  flex: 1 1 12rem;
-  min-width: 0;
+  flex: 1 1 14em;
+  min-width: min(14em, 100% - 48px - var(--mw-margin) / 2);
 }
 
 .bot-name {

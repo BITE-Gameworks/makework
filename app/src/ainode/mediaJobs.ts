@@ -11,7 +11,7 @@ interface MediaJob { view: MediaJobView; stop: AbortController; asked: number; f
 
 const forgetMs = 10 * 60_000;
 // Whoever asked for it is gone when nothing asks after it for this long.
-const abandonedMs = 3 * 60_000;
+const abandonedMs = 90_000;
 const mostJobs = 8;
 
 export class MediaJobs {

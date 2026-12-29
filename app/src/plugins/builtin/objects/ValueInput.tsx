@@ -1,10 +1,12 @@
 import { For, Match, Show, Switch, createMemo } from "solid-js";
 import { Checkbox } from "../../../ui/Checkbox";
 import { Icon } from "../../../theme/icons";
+import { typedNumber } from "../../../core/typedNumber";
 import { autoGrow } from "../../../ui/autoGrow";
 import Combobox from "../../../ui/Combobox";
 import Select from "../../../ui/Select";
 import type { ChannelFiles } from "../../types";
+import { withinLimits } from "./commitName";
 import type { FieldValue } from "./data";
 import FileValue from "./FileValue";
 import { isFileRef, valueOf, type Catalog, type DataObject, type Field } from "./model";
@@ -32,19 +34,37 @@ export default function ValueInput(props: {
     if (text === String(shown())) return;
     props.onValue(text === "" && props.field.config.default === undefined ? null : text);
   };
-  const commitNumber = (text: string) => {
-    if (text.trim() === "") return own() !== undefined && props.onValue(null);
-    const n = Number(text);
-    if (Number.isFinite(n) && n !== own()) props.onValue(n);
+  const commitNumber = (input: HTMLInputElement) => {
+    const text = input.value.trim();
+    if (text === String(shown())) return;
+    if (text === "") {
+      if (own() !== undefined) props.onValue(null);
+      input.value = String(props.field.config.default ?? 0);
+      return;
+    }
+    const typed = typedNumber(text);
+    const n = typed === null ? null : withinLimits(typed, props.field.config);
+    if (n !== null && n !== own()) props.onValue(n);
+    input.value = String(n ?? shown());
+  };
+  const stepNumber = (input: HTMLInputElement, steps: number) => {
+    const next = (typedNumber(input.value) ?? Number(shown())) + steps * (props.field.config.step ?? 1);
+    input.value = String(withinLimits(Number(next.toPrecision(12)), props.field.config));
   };
   return (
     <Switch>
       <Match when={props.field.kind === "number"}>
-        <input class="mw-input mw-box objects-number" type="number" aria-label={label()} disabled={props.disabled}
+        <input class="mw-input mw-box objects-number" inputmode="decimal" aria-label={label()} disabled={props.disabled}
           classList={{ inherited: own() === undefined }}
-          value={String(shown())} min={props.field.config.min} max={props.field.config.max} step={props.field.config.step ?? "any"}
-          onChange={(e) => commitNumber(e.currentTarget.value)}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+          value={String(shown())}
+          onBlur={(e) => commitNumber(e.currentTarget)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              stepNumber(e.currentTarget, e.key === "ArrowUp" ? 1 : -1);
+            }
+          }} />
       </Match>
       <Match when={props.field.kind === "bool"}>
         <Checkbox class="objects-check" aria-label={label()} disabled={props.disabled} checked={shown() === true}

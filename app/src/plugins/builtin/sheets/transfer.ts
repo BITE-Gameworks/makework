@@ -1,7 +1,8 @@
 import * as XLSX from "@e965/xlsx";
 import type { PluginClient } from "../../../api/client";
 import { addSheet, setCells, setSheet, tables, type WorkbookSheet } from "./data";
-import { FormulaBook, FormulaError, type CellValue } from "./formula";
+import { FormulaBook, FormulaError, parseCellValue, type CellValue } from "./formula";
+import { renameReferences } from "./shift";
 
 export interface ImportedSheet {
   name: string;
@@ -36,8 +37,12 @@ export function importWorkbook(bytes: Uint8Array, fileName: string, existingName
   const book = XLSX.read(bytes, { type: "array", cellDates: true });
   if (!book.SheetNames.length) throw new Error("The selected file contains no worksheets.");
   const names = new Set(existingNames.map((name) => name.toLocaleLowerCase()));
+  const csv = /\.csv$/i.test(fileName);
+  // Every name first, so formulas go on referring to the sheets they came with.
+  const newNames = book.SheetNames.map((name) => uniqueSheetName(csv ? fileName.slice(0, -4) : name, names));
+  const renamed = new Map(book.SheetNames.map((name, i) => [name.toLowerCase(), newNames[i]!]));
   let totalCells = 0;
-  return book.SheetNames.map((sourceName) => {
+  return book.SheetNames.map((sourceName, index) => {
     const worksheet = book.Sheets[sourceName];
     const ref = worksheet["!ref"];
     const range = ref ? XLSX.utils.decode_range(ref) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
@@ -50,7 +55,7 @@ export function importWorkbook(bytes: Uint8Array, fileName: string, existingName
     totalCells += filled.length;
     if (totalCells > maxImportCells)
       throw new Error(`The workbook exceeds the import limit of ${maxImportCells.toLocaleString()} cells.`);
-    const name = uniqueSheetName(/\.csv$/i.test(fileName) ? fileName.slice(0, -4) : sourceName, names);
+    const name = newNames[index]!;
     const cells: ImportedSheet["cells"] = [];
     for (const address of filled) {
       const cell = worksheet[address];
@@ -58,30 +63,33 @@ export function importWorkbook(bytes: Uint8Array, fileName: string, existingName
       if (typeof cell.f !== "string" && (cell.v === undefined || cell.v === null)) continue;
       const { r: row, c: col } = XLSX.utils.decode_cell(address);
       const value = typeof cell.f === "string"
-        ? `=${cell.f}`
+        ? renameReferences(`=${cell.f}`, renamed)
         : cell.v instanceof Date
           ? cell.v.toISOString().slice(0, 10)
-          : String(cell.v);
+          : cell.t === "s" ? asText(String(cell.v)) : String(cell.v);
       if (value !== "") cells.push({ row, col, value });
     }
     return { name, rows, cols, cells };
   });
 }
 
+// Text that would be read as a number or formula is marked as text.
+const asText = (text: string) => (/^[=']/.test(text) || typeof parseCellValue(text) === "number" ? `'${text}` : text);
+
 export type SheetFileFormat = "xlsx" | "xls" | "ods" | "csv";
 
 export function exportWorkbook(sheets: WorkbookSheet[], format: SheetFileFormat, currentId: number): Blob {
   const selected = sheets.find((sheet) => sheet.id === currentId) ?? sheets[0];
   if (!selected) throw new Error("There is no sheet to export.");
-  const exported = format === "csv" ? [selected] : sheets;
+  const included = format === "csv" ? [selected] : sheets;
   const formulas = new FormulaBook(sheets.map(({ id, name }) => ({ id, name })), sheets.flatMap((sheet) =>
     sheet.cells.map(({ row, col, value }) => ({ sheetId: sheet.id, row, col, value }))));
   const book = XLSX.utils.book_new();
-  for (const sheet of exported) {
+  for (const sheet of included) {
     const cellRows = sheet.cells.reduce((max, cell) => Math.max(max, cell.row + 1), 1);
     const cellCols = sheet.cells.reduce((max, cell) => Math.max(max, cell.col + 1), 1);
-    const rows: (string | null)[][] = Array.from({ length: cellRows }, () => new Array<string | null>(cellCols).fill(null));
-    for (const cell of sheet.cells) rows[cell.row][cell.col] = cell.value;
+    const rows: (string | number | null)[][] = Array.from({ length: cellRows }, () => new Array<string | number | null>(cellCols).fill(null));
+    for (const cell of sheet.cells) rows[cell.row][cell.col] = exported(cell.value);
     const worksheet = XLSX.utils.aoa_to_sheet(rows);
     for (const cell of sheet.cells) {
       if (!cell.value.startsWith("=")) continue;
@@ -94,6 +102,13 @@ export function exportWorkbook(sheets: WorkbookSheet[], format: SheetFileFormat,
     return new Blob([XLSX.utils.sheet_to_csv(book.Sheets[book.SheetNames[0]])], { type: "text/csv;charset=utf-8" });
   const data = XLSX.write(book, { bookType: format, type: "array" });
   return new Blob([data], { type: mimeType(format) });
+}
+
+// Numbers as numbers, everything else as its text, also numbers with more digits than a number keeps.
+function exported(value: string): string | number {
+  if (value.startsWith("'")) return value.slice(1);
+  const parsed = parseCellValue(value);
+  return typeof parsed === "number" && value.replace(/\D/g, "").length <= 15 ? parsed : value;
 }
 
 // A formula with its result: some formats keep only the result, and programs show it until they calculate.

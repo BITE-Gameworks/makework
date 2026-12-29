@@ -59,14 +59,19 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
 
   async function importFiles(list: File[]) {
     const audio = list.filter((file) => isAudioFile({ name: file.name, mime: file.type }) || /\.webm$/i.test(file.name));
+    const silent: string[] = [];
     for (const file of audio) {
       let duration = 0;
-      try { duration = (await decode(file)).duration; } catch { /* stored anyway; decoding is tried again on use */ }
+      try { duration = (await decode(file)).duration; } catch { silent.push(file.name); }
       await sound.addClip(file, [], duration);
     }
     const skipped = list.length - audio.length;
     const added = audio.length === 1 ? `Added ${audio[0]!.name}` : audio.length ? `Added ${audio.length} sounds` : "No sounds added";
-    setNotice(skipped ? `${added}. Skipped ${skipped} ${skipped === 1 ? "file that isn't" : "files that aren't"} audio.` : added);
+    const notes = [
+      skipped ? `Skipped ${skipped} ${skipped === 1 ? "file that isn't" : "files that aren't"} audio.` : "",
+      silent.length ? `Can't be played here, damaged or in an unknown format: ${silent.join(", ")}.` : "",
+    ].filter(Boolean);
+    setNotice(notes.length ? `${added}. ${notes.join(" ")}` : added);
   }
 
   async function addFound(r: SoundResult) {

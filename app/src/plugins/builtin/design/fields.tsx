@@ -1,3 +1,4 @@
+import { typedNumber } from "../../../core/typedNumber";
 import { Show, createEffect, createSignal, type JSX } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import ColorPicker from "../../../ui/ColorPicker";
@@ -33,13 +34,15 @@ export function NumberField(props: {
   createEffect(() => setText(shown()));
   let input!: HTMLInputElement;
 
+  // As the field shows it, or as its title names it: "Start (s)".
+  const unit = () => props.suffix?.trim() || /\((s|seconds|ms|px|°|%|dB)\)/.exec(props.title)?.[1] || (props.label === "%" ? "%" : "");
   const commitText = () => {
-    const parsed = Number(text().replace(/[^0-9.+\-eE]/g, ""));
+    const parsed = typedNumber(text(), unit());
     if (text().trim() === "" && props.onClear) {
       if (props.value !== null) props.onClear();
       return setText(shown());
     }
-    if (text().trim() === "" || !Number.isFinite(parsed)) return setText(shown());
+    if (parsed === null) return setText(shown());
     const v = clamp(parsed / scale());
     if (v !== props.value) props.onCommit(v);
     else setText(shown());

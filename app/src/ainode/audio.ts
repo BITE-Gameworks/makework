@@ -53,6 +53,8 @@ export class AiNodeAudio {
   private installing: Job | null = null;
   private waiting = 0;
   private last: Promise<unknown> = Promise.resolve();
+  // The one before is gone once this resolves, and its memory free.
+  private stopping: Promise<unknown> = Promise.resolve();
 
   readonly voices: AiNodeVoices;
 
@@ -179,7 +181,7 @@ export class AiNodeAudio {
     await rm(this.path(entry), { force: true, maxRetries: 5, retryDelay: 200 });
   }
 
-  // Runs a request when those before it are done.
+  // Runs a request when those before it are done. A stopped one ends at once, wherever it is.
   async make(id: string, request: AudioRequest, signal: AbortSignal, onProgress: (progress: JobProgress) => void): Promise<MadeFile[]> {
     const entry = this.installed().find((m) => m.id === id);
     if (!entry) throw new Error(`There is no audio model ${id} on this AI Node.`);
@@ -193,13 +195,26 @@ export class AiNodeAudio {
       const run = await this.ensure(entry);
       if (signal.aborted) throw new Error("Stopped.");
       onProgress({ stage: "making", share: null, card: run.card?.gpu.name });
-      return run.make(request, signal, voice);
+      const began = Date.now();
+      try {
+        return await run.make(request, signal, voice);
+      } finally {
+        const { build, backend } = this.parts.settings().audiocpp ?? {};
+        console.log(`Sound with ${id} on ${run.card ? `${run.card.gpu.name} (${backend})` : "the processor"}, audio.cpp ${build}: ${signal.aborted ? "stopped" : "ended"} after ${Math.round((Date.now() - began) / 1000)} s.`);
+        // Some models only notice a hang-up when they are done, and would keep the next request waiting.
+        if (signal.aborted && this.run === run) await this.stop();
+      }
     }).finally(() => {
       this.waiting--;
       this.used = Date.now();
     });
     this.last = turn.catch(() => {});
-    return turn;
+    return new Promise((resolve, reject) => {
+      const stopped = () => reject(new Error("Stopped."));
+      if (signal.aborted) stopped();
+      signal.addEventListener("abort", stopped, { once: true });
+      void turn.then(resolve, reject).finally(() => signal.removeEventListener("abort", stopped));
+    });
   }
 
   private async ensure(entry: AudioModelEntry): Promise<AudioRun> {
@@ -233,7 +248,8 @@ export class AiNodeAudio {
   async stop(): Promise<void> {
     const { run } = this;
     this.run = null;
-    await run?.stop();
+    if (run) this.stopping = Promise.all([this.stopping, run.stop()]);
+    await this.stopping;
   }
 
   async close(): Promise<void> {

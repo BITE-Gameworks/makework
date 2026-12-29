@@ -1,3 +1,4 @@
+import { isFree } from "../core/botHosting";
 import { copyText } from "../core/clipboard";
 import { For, Show, createMemo, createResource, onCleanup } from "solid-js";
 import { currentId, member, myId } from "../core/members";
@@ -349,7 +350,7 @@ function BotProfile(props: { workspaceId: string; userId: number }) {
           <InfoSection title={definition()?.type.label ?? String(bot().type)}>
             <Show when={definition()?.type.description}><p>{definition()!.type.description}</p></Show>
             <InfoRow icon="info">
-              {bot().status === "enabled" ? "Enabled" : "Disabled"} · runs on {Number(bot().host) === myId(props.workspaceId) ? "your devices" : `${member(props.workspaceId, Number(bot().host)).displayName}'s devices`}
+              {bot().status === "enabled" ? "Enabled" : "Disabled"} · {isFree(bot()) ? "free: runs for the first member whose coding agent needs it" : "runs on "}{isFree(bot()) ? "" : Number(bot().host) === myId(props.workspaceId) ? "your devices" : `${member(props.workspaceId, Number(bot().host)).displayName}'s devices`}
             </InfoRow>
           </InfoSection>
           <InfoActions>

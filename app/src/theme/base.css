@@ -178,7 +178,9 @@ button, input, select, textarea {
 }
 
 /* Every scrolling area gets class="mw-scroll-fade": its top edge fades in over the first 28px scrolled and its
-   bottom edge fades out over the last 28px, driven by its own scroll position (no script). */
+   bottom edge fades out over the last 28px, driven by its own scroll position (no script). The top fade's range goes
+   far past its 28px (0.0028% of it): an animation that finished keeps its last value in Chromium when the area grows
+   until nothing scrolls, one that still runs lets go of it. */
 @property --mw-fade-top {
   syntax: "<length>";
   inherits: false;
@@ -195,12 +197,12 @@ button, input, select, textarea {
   mask-image: linear-gradient(to bottom, transparent, #000 var(--mw-fade-top), #000 calc(100% - var(--mw-fade-bottom)), transparent);
   animation: mw-fade-top linear both, mw-fade-bottom linear both;
   animation-timeline: scroll(self), scroll(self);
-  animation-range: 0 28px, calc(100% - 28px) 100%;
+  animation-range: 0 1000000px, calc(100% - 28px) 100%;
 }
 
 @keyframes mw-fade-top {
   from { --mw-fade-top: 0px; }
-  to { --mw-fade-top: 28px; }
+  0.0028%, to { --mw-fade-top: 28px; }
 }
 
 @keyframes mw-fade-bottom {
@@ -225,12 +227,12 @@ button, input, select, textarea {
   mask-image: linear-gradient(to right, transparent, #000 var(--mw-fade-left), #000 calc(100% - var(--mw-fade-right)), transparent);
   animation: mw-fade-left linear both, mw-fade-right linear both;
   animation-timeline: scroll(self inline), scroll(self inline);
-  animation-range: 0 28px, calc(100% - 28px) 100%;
+  animation-range: 0 1000000px, calc(100% - 28px) 100%;
 }
 
 @keyframes mw-fade-left {
   from { --mw-fade-left: 0px; }
-  to { --mw-fade-left: 28px; }
+  0.0028%, to { --mw-fade-left: 28px; }
 }
 
 @keyframes mw-fade-right {

@@ -2,8 +2,8 @@
 // this finds the sources that offer it (this device's own, the workspace's shared servers and the nodes that offer
 // AI) and sends the request to the one that has it with the least waiting. Plugins never name a server.
 import {
-  jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, withText,
-  type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
+  base, jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, withText,
+  type LlmCompletion, type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
 import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
@@ -13,24 +13,27 @@ import { videoGenerate, videoModels, type VideoGenRequest, type VideoModelInfo }
 import { base64Of, blobOf } from "../mediaJob";
 import { memberAiLinkOf } from "../../p2p/memberAi";
 import { nodeLinkOf, type NodeLink } from "../../p2p/nodes";
-import type { AiModelsReply, AiRunReply, AiRunRequest, SentFile } from "../../p2p/nodeAi";
+import { toolChat, type AiModelsReply, type AiRunReply, type AiRunRequest, type SentFile } from "../../p2p/nodeAi";
 import { pageWaitMs, readPageAnswer, type PageAnswer, type PageAsk } from "../pageStream";
 import { serverPage, serverRead, serverSearch, webOffers } from "../searchServer";
 import { readSearchReply, readWebPage, type SearchQuery, type SearchReply, type WebPageText } from "../searchResults";
-import { isConnected, workspaceList } from "../workspaces";
-import { localAiNode, sameServer } from "./aiNode";
+import { aiNodeApi, localAiNode, sameServer } from "./aiNode";
 import { claudeBusy, claudeComplete, claudeModels, defaultClaudeModel } from "./anthropic";
-import { aiChoice, aiEnabled, aiOn, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
+import { member, memberLoaded } from "../members";
+import { workspaceList } from "../workspaces";
+import { aiChoice, aiEnabled, aiOn, ownRolePlace, ownRoles, ownSources, sourceKey, workspaceAi, isEmbeddingModel, usualChatModel, type AiKind, type AiRole, type AiSource } from "./settings";
 
 export * from "./settings";
 
 // What a request is for: a picked model, else the role's model. Without a workspace only this device's own AI is used.
-export interface AiTarget { workspaceId?: string; model?: string; role?: AiRole }
+// `place`: the source the model was picked at (AiModelEntry), which answers while it offers it.
+export interface AiTarget { workspaceId?: string; model?: string; place?: string; role?: AiRole }
 
 // What answers over the mesh: a workspace's node, or a member's device sharing its AI Node.
 type AiLink = Pick<NodeLink, "aiModels" | "aiRun" | "aiStop" | "aiProgress" | "nodeName">;
 type NodeRef = { link: AiLink; peer: string; user: number };
-interface Endpoint { source: AiSource; scope: "own" | "workspace"; apiKey: string | null; node?: NodeRef }
+// `place` names the source for good, also for picks kept in settings: "own:<source>", or "<workspace>/<what>:<id>".
+interface Endpoint { source: AiSource; scope: "own" | "workspace"; apiKey: string | null; place: string; node?: NodeRef }
 
 export class AiUnavailable extends Error {}
 
@@ -40,7 +43,7 @@ function nodeEndpoints(workspaceId: string): Endpoint[] {
   if (!link) return [];
   return [...link.onlineNodes()].map(([user, peer]) => ({
     source: { id: `node:${user}`, label: link.nodeName(user), kind: "openai", url: "" },
-    scope: "workspace", apiKey: null, node: { link, peer, user },
+    scope: "workspace", apiKey: null, place: `${workspaceId}/node:${user}`, node: { link, peer, user },
   }));
 }
 
@@ -49,7 +52,7 @@ function sharedEndpoints(workspaceId: string): Endpoint[] {
   const link = memberAiLinkOf(workspaceId);
   return (link?.usable() ?? []).map(({ peer, user, names }) => ({
     source: { id: `member:${peer}`, label: names.join(", "), kind: "openai", url: "" },
-    scope: "workspace", apiKey: null, node: { link: link!, peer, user },
+    scope: "workspace", apiKey: null, place: `${workspaceId}/member:${user}`, node: { link: link!, peer, user },
   }));
 }
 
@@ -65,16 +68,30 @@ async function endpoints(workspaceId?: string, kind: AiKind = "text"): Promise<E
   return allEndpoints(workspaceId);
 }
 
-async function allEndpoints(workspaceId?: string): Promise<Endpoint[]> {
-  const own = async () => Promise.all(ownSources().map(async (source) => ({ source, scope: "own" as const, apiKey: await sourceKey(source.id) })));
-  if (!workspaceId) return own();
-  const choice = aiChoice(workspaceId);
-  const shared: Endpoint[] = choice === "own" ? [] : [
-    ...(await workspaceAi(workspaceId)).sources.filter((s) => s.url).map((source) => ({ source, scope: "workspace" as const, apiKey: null })),
+const ownEndpoints = () => Promise.all(ownSources().map(async (source): Promise<Endpoint> =>
+  ({ source, scope: "own", apiKey: await sourceKey(source.id), place: `own:${source.id}` })));
+
+async function workspaceEndpoints(workspaceId: string): Promise<Endpoint[]> {
+  const servers = (await workspaceAi(workspaceId)).sources.filter((s) => s.url);
+  return [
+    ...servers.map((source): Endpoint => ({ source, scope: "workspace", apiKey: null, place: `${workspaceId}/server:${source.id}` })),
     ...nodeEndpoints(workspaceId),
     ...sharedEndpoints(workspaceId),
   ];
-  return choice === "workspace" ? shared : [...shared, ...await own()];
+}
+
+async function allEndpoints(workspaceId?: string): Promise<Endpoint[]> {
+  if (!workspaceId) return ownEndpoints();
+  const choice = aiChoice(workspaceId);
+  const shared = choice === "own" ? [] : await workspaceEndpoints(workspaceId);
+  return choice === "workspace" ? shared : [...shared, ...await ownEndpoints()];
+}
+
+// Every source this device reaches: its own, then each workspace's, whatever that workspace's work may use.
+async function everyEndpoint(): Promise<{ endpoint: Endpoint; workspace?: { id: string; name: string } }[]> {
+  const shared = await Promise.all(workspaceList().map(async ({ id, info }) =>
+    (await workspaceEndpoints(id)).map((endpoint) => ({ endpoint, workspace: { id, name: info.name } }))));
+  return [...(await ownEndpoints()).map((endpoint) => ({ endpoint })), ...shared.flat()];
 }
 
 // The roles a role's work goes to when it has no model of its own.
@@ -83,28 +100,57 @@ function fallbackRoles(role: AiRole): AiRole[] {
   return role === "small" ? ["fast", "smart"] : ["smart"];
 }
 
+// A model wanted for a request, and the source it was picked at. `expected`: that source is one the request may use, so
+// it is an error when nothing offers the model. One picked elsewhere (at another workspace's server, say) is passed over.
+interface Wanted { model: string; place?: string; expected: boolean }
+
+function placeUsedIn(place: string | undefined, workspaceId?: string): boolean {
+  const choice = workspaceId ? aiChoice(workspaceId) : "own";
+  if (!place || place.startsWith("own:")) return choice !== "workspace";
+  return choice !== "own" && place.startsWith(`${workspaceId}/`);
+}
+
+// What this device picked for each role, then what the workspace did.
+async function wantedFor(roles: AiRole[], workspaceId?: string): Promise<Wanted[]> {
+  const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
+  return roles.flatMap((role) => {
+    const own = ownRoles()[role]?.trim(), theirs = shared[role]?.trim(), place = ownRolePlace(role);
+    return [
+      ...(own ? [{ model: own, place, expected: placeUsedIn(place, workspaceId) }] : []),
+      ...(theirs ? [{ model: theirs, expected: true }] : []),
+    ];
+  });
+}
+
+const rolesTried = (role: AiRole | undefined): AiRole[] => (role ? [role, ...fallbackRoles(role)] : ["smart"]);
+
+// The sources that offer a model: only the one it was picked at, while that one does.
+function offering(all: Endpoint[], lists: string[][], { model, place }: Pick<Wanted, "model" | "place">): Endpoint[] {
+  const found = all.filter((_, i) => lists[i].includes(model));
+  const there = found.filter((e) => e.place === place);
+  return there.length ? there : found;
+}
+
+const imageModelsOf = async (e: Endpoint) => (await imageListOf(e).catch(() => [])).filter((m) => m.kind === "checkpoint").map((m) => m.id);
+
+// The model that roles' work goes to: the first one offered, else the first that should be.
+async function firstWanted(roles: AiRole[], workspaceId?: string): Promise<Wanted | undefined> {
+  const wanted = await wantedFor(roles, workspaceId);
+  if (!wanted.length) return undefined;
+  const all = await allEndpoints(workspaceId);
+  const lists = await Promise.all(all.map(roles[0] === "image" ? imageModelsOf : modelsOf));
+  return wanted.find((w) => offering(all, lists, w).length) ?? wanted.find((w) => w.expected);
+}
+
 // Whether a role has a model of its own, not one it falls back to.
-export async function aiRoleSet(role: AiRole, workspaceId?: string): Promise<boolean> {
-  const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
-  const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};
-  return !!(own[role]?.trim() || shared[role]?.trim());
-}
+export const aiRoleSet = async (role: AiRole, workspaceId?: string): Promise<boolean> => !!await firstWanted([role], workspaceId);
 
-// The models that stand for a role, the first choice first: each role's own before the ones it falls back to.
-async function roleModels(role: AiRole | undefined, workspaceId?: string): Promise<string[]> {
-  const wanted = role ? [role, ...fallbackRoles(role)] : ["smart" as const];
-  const shared = workspaceId && aiChoice(workspaceId) !== "own" ? (await workspaceAi(workspaceId)).roles : {};
-  const own = !workspaceId || aiChoice(workspaceId) !== "workspace" ? ownRoles() : {};
-  return [...new Set(wanted.flatMap((r) => [own[r]?.trim(), shared[r]?.trim()]))].filter((model): model is string => !!model);
-}
-
-export async function roleModel(role: AiRole | undefined, workspaceId?: string): Promise<string> {
-  return (await roleModels(role, workspaceId))[0] ?? "";
-}
+export const roleModel = async (role: AiRole | undefined, workspaceId?: string): Promise<string> =>
+  (await firstWanted(rolesTried(role), workspaceId))?.model ?? "";
 
 const server = (e: Endpoint, model?: string): LlmServer => ({ baseUrl: e.source.url, apiKey: e.apiKey ?? undefined, model });
 
-type Listed = { id: string; busy: number; vision?: boolean; context?: number | null }[];
+type Listed = AiModelsReply["models"];
 const listCache = new Map<string, { at: number; models: Promise<Listed> }>();
 const listTtlMs = 60_000;
 // Nodes say how busy they are when asked, so their lists are asked again sooner.
@@ -145,22 +191,22 @@ async function leastBusy(candidates: Endpoint[], model: string): Promise<Endpoin
 async function resolve(target: AiTarget): Promise<Resolved> {
   const all = await endpoints(target.workspaceId);
   if (!all.length) throw new AiUnavailable("No AI is set up for this. Add a model server in Settings > AI.");
-  const offering = async (model: string) => {
-    const found = await Promise.all(all.map(async (e) => ((await modelsOf(e)).includes(model) ? e : null)));
-    return found.filter((e): e is Endpoint => !!e);
-  };
+  const { workspaceId, place } = target;
   const picked = target.model?.trim();
-  const fallbacks = await roleModels(target.role, target.workspaceId);
-  const fallback = fallbacks[0];
-  // A role's model may be shared in another workspace only, so the next choice is tried too.
-  for (const model of [picked, ...fallbacks].filter((m): m is string => !!m)) {
-    const candidates = await offering(model);
-    if (candidates.length) return { endpoint: await leastBusy(candidates, model), model };
+  const wanted: Wanted[] = [
+    ...(picked ? [{ model: picked, place, expected: !place || placeUsedIn(place, workspaceId) }] : []),
+    ...await wantedFor(rolesTried(target.role), workspaceId),
+  ];
+  const lists = wanted.length ? await Promise.all(all.map(modelsOf)) : [];
+  for (const each of wanted) {
+    const candidates = offering(all, lists, each);
+    if (candidates.length) return { endpoint: await leastBusy(candidates, each.model), model: each.model };
   }
-  if (picked || fallback) {
+  const missing = wanted.find((w) => w.expected)?.model;
+  if (missing) {
     const answers = await Promise.all(all.map((e) => listOf(e).then(() => true, () => false)));
-    if (answers.includes(false)) throw new AiUnavailable(`${picked || fallback} isn't available yet: an AI source isn't answering. It may still be starting.`);
-    throw new AiUnavailable(`No AI source offers ${picked || fallback}.`);
+    if (answers.includes(false)) throw new AiUnavailable(`${missing} isn't available yet: an AI source isn't answering. It may still be starting.`);
+    throw new AiUnavailable(`No AI source offers ${missing}.`);
   }
   // Nothing picked: the first source that answers, with a chat model of it (usualChatModel; a single llama.cpp
   // server serves just one, so its own; an AI Node or a node serves several). Sources that don't answer are passed
@@ -213,7 +259,7 @@ async function askNode(node: NodeRef, request: AiRunRequest, signal?: AbortSigna
   }
 }
 
-function sourceName({ source }: Endpoint) {
+function sourceName({ source }: Pick<Endpoint, "source">) {
   if (source.label.trim()) return source.label.trim();
   if (source.kind === "anthropic") return "Claude";
   try {
@@ -241,16 +287,98 @@ export async function aiModelOptions(workspaceId?: string) {
   return [...names].map(([value, labels]) => ({ value, detail: [...labels].join(", ") }));
 }
 
-// For settings that hold in every workspace: this device's own models and those offered in the workspaces open now.
-export async function aiModelOptionsAnywhere() {
-  const lists = await Promise.all([undefined, ...workspaceList().filter((w) => isConnected(w.id)).map((w) => w.id)].map((id) => aiModelOptions(id).catch(() => [])));
-  const sources = new Map<string, Set<string>>();
-  for (const { value, detail } of lists.flat()) {
-    const known = sources.get(value) ?? new Set<string>();
-    sources.set(value, known);
-    detail.split(", ").forEach((name) => known.add(name));
+// A model at one of the sources that offer it, for a picker: `from` says which source that is. The same model at two
+// sources is two entries, told apart by `place`.
+export interface AiModelEntry { model: string; place: string; from: string }
+
+// The source a pick was made at (AiModelEntry `place`), named as in the lists, also while it is away. null: it was removed.
+export async function aiPlaceName(place: string): Promise<string | null> {
+  if (place.startsWith("own:")) {
+    const source = ownSources().find((s) => place === `own:${s.id}`);
+    return source ? sourceName({ source }) : null;
   }
-  return [...sources].map(([value, names]) => ({ value, detail: [...names].join(", ") }));
+  const workspace = workspaceList().find(({ id }) => place.startsWith(`${id}/`));
+  if (!workspace) return null;
+  const [, kind, id] = /^(server|node|member):(.*)$/.exec(place.slice(workspace.id.length + 1)) ?? [];
+  const user = Number(id);
+  const name = kind === "node" ? nodeLinkOf(workspace.id)?.nodeName(user) ?? "a node"
+    : kind === "member" ? (memberLoaded(workspace.id, user) ? `${member(workspace.id, user).displayName}'s AI Node` : "a member's AI Node")
+      : await workspaceAi(workspace.id).then(({ sources }) => sources.find((s) => s.id === id)).then((source) => source && sourceName({ source }));
+  return name ? `${name}, in ${workspace.info.name}` : null;
+}
+
+// Pickers show what responds now, so they don't take a source's word from longer ago than this.
+const pickerListMs = 10_000;
+function forgetOldLists(e: Endpoint): void {
+  for (const lists of [listCache, imageLists]) if (Date.now() - (lists.get(endpointKey(e))?.at ?? 0) > pickerListMs) lists.delete(endpointKey(e));
+}
+
+// Every model of this device and its workspaces, or with `workspaceId` those that workspace's work may use, given to `add`
+// as each source answers. A source that doesn't is left out.
+export async function aiEveryModel(kind: "text" | "image", add: (entries: AiModelEntry[]) => void, workspaceId?: string): Promise<void> {
+  if (!aiOn(kind)) return;
+  const sources: Awaited<ReturnType<typeof everyEndpoint>> = workspaceId ? (await allEndpoints(workspaceId)).map((endpoint) => ({ endpoint })) : await everyEndpoint();
+  await Promise.all(sources.map(async ({ endpoint, workspace }) => {
+    forgetOldLists(endpoint);
+    const models = await (kind === "image" ? imageModelsOf : modelsOf)(endpoint);
+    const unused = workspace && aiChoice(workspace.id) === "own" ? " (set to My own only)" : "";
+    const from = `${sourceName(endpoint)}${workspace ? `, in ${workspace.name}${unused}` : ""}`;
+    if (models.length) add(models.map((model) => ({ model, place: endpoint.place, from })));
+  }));
+}
+
+// A model as other programs on this computer ask for it (core/ai/programs.ts). `id`: the model's name, with its place when
+// several sources offer it. `context`: null when its source doesn't say. `old`: whoever shares it needs a newer MakeWork.
+export interface ProgramModel extends AiModelEntry { id: string; context: number | null; old: boolean }
+
+// Claude's own servers take tools in another form, so their models are left out.
+async function programModels(): Promise<{ endpoint: Endpoint; from: string; listed: Listed[number] }[]> {
+  if (!aiOn("text")) throw new AiUnavailable(kindOff.text);
+  const lists = await Promise.all((await everyEndpoint()).filter(({ endpoint }) => endpoint.node || endpoint.source.kind !== "anthropic")
+    .map(async ({ endpoint, workspace }) => (await listOf(endpoint).catch((): Listed => []))
+      .filter((m) => !isEmbeddingModel(m.id) && m.tools !== false)
+      .map((m) => ({ endpoint, from: `${sourceName(endpoint)}${workspace ? `, in ${workspace.name}` : ""}`, listed: m }))));
+  return lists.flat();
+}
+
+export async function aiProgramModels(): Promise<ProgramModel[]> {
+  const all = await programModels();
+  // A member's two devices share under one place.
+  const found = all.filter((a, i) => all.findIndex((b) => b.listed.id === a.listed.id && b.endpoint.place === a.endpoint.place) === i);
+  return Promise.all(found.map(async ({ endpoint, from, listed }) => ({
+    id: found.filter((other) => other.listed.id === listed.id).length > 1 ? `${listed.id}@${endpoint.place}` : listed.id,
+    model: listed.id, place: endpoint.place, from,
+    context: endpoint.node ? listed.context ?? null : await llmContextSize(server(endpoint, listed.id)),
+    old: !!endpoint.node && listed.tools === undefined,
+  })));
+}
+
+// Another program's chat with a model by its `id`: `server` is where the program's request can go on to as it is; else
+// `completion` is the answer, asked for over the workspace.
+export async function aiProgramChat(id: string, body: unknown, signal: AbortSignal): Promise<{ server: { url: string; key: string | null; model: string } } | { completion: LlmCompletion }> {
+  const all = await programModels();
+  const exact = all.filter(({ endpoint, listed }) => id === listed.id || id === `${listed.id}@${endpoint.place}`);
+  // Its place is away: another source with the same model.
+  const found = exact.length ? exact : all.filter(({ listed }) => id.startsWith(`${listed.id}@`));
+  if (!found.length) throw new AiUnavailable(`No AI source offers ${id} now.`);
+  const able = found.filter(({ endpoint, listed }) => !endpoint.node || listed.tools);
+  if (!able.length) throw new ShownError(`${found[0].from}, needs a newer MakeWork before other programs can use its models.`);
+  const model = able[0].listed.id;
+  const endpoint = await leastBusy(able.map((each) => each.endpoint), model);
+  if (!endpoint.node) return { server: { url: base(server(endpoint)), key: endpoint.apiKey, model } };
+  const chat = toolChat(body);
+  if (typeof chat === "string") throw new ShownError(chat);
+  const { completion } = await askNode(endpoint.node, { kind: "tools", model, chat }, signal);
+  if (!completion) throw new Error("The node sent no answer.");
+  return { completion };
+}
+
+// What each workspace picked for its roles, with the role a missing one falls back to counted as picked.
+export async function aiWorkspaceRoles(): Promise<{ name: string; model: (role: AiRole) => string }[]> {
+  return Promise.all(workspaceList().map(async ({ id, info }) => {
+    const roles = aiChoice(id) === "own" ? {} : (await workspaceAi(id)).roles;
+    return { name: info.name, model: (role: AiRole) => rolesTried(role).map((r) => roles[r]?.trim()).find(Boolean) ?? "" };
+  }));
 }
 
 export async function aiModelNames(workspaceId?: string): Promise<string[]> {
@@ -327,6 +455,20 @@ export async function aiDescribe(target: AiTarget): Promise<string> {
   return `${model ? `\`${model}\`` : "the server's own model"} on ${where}${endpoint.scope === "workspace" ? " (the workspace's)" : ""}`;
 }
 
+// The same in parts, for a view that shows them. `shared`: the source is the workspace's.
+export async function aiAnswerer(target: AiTarget): Promise<{ model: string; source: string; shared: boolean }> {
+  const { endpoint, model } = await resolve(target);
+  return { model, source: sourceName(endpoint), shared: endpoint.scope === "workspace" };
+}
+
+// Whether the model a target goes to is being loaded now; null when its source doesn't say (only this device's AI Nodes do).
+export async function aiLoading(target: AiTarget): Promise<boolean | null> {
+  const { endpoint, model } = await resolve(target);
+  if (endpoint.node || !endpoint.source.aiNode) return null;
+  const found = (await aiNodeApi(endpoint.source).status()).models.find((m) => m.id === model);
+  return found ? found.state === "loading" : null;
+}
+
 // Image models (docs/ai.md, Image models): AI Nodes and nodes offer them; other servers list none.
 const imageLists = new Map<string, { at: number; models: Promise<(ImageModelInfo & { busy?: number })[]> }>();
 // Images this device has waiting at each source.
@@ -369,10 +511,12 @@ export async function aiSetImagePicture(workspaceId: string | undefined, model: 
 
 // The source that offers every model in `wanted`, with the fewest images waiting; `run` asks it.
 async function atImageSource<T>(workspaceId: string | undefined, wanted: (list: ImageModelInfo[]) => boolean, model: string,
-  run: (endpoint: Endpoint) => Promise<T>, missing: string): Promise<T> {
+  run: (endpoint: Endpoint) => Promise<T>, missing: string, place?: string): Promise<T> {
   const all = await endpoints(workspaceId, "image");
   const lists = await Promise.all(all.map((e) => imageListOf(e).catch(() => [])));
-  const candidates = all.map((_, i) => (wanted(lists[i]) ? i : -1)).filter((i) => i >= 0);
+  const found = all.map((_, i) => (wanted(lists[i]) ? i : -1)).filter((i) => i >= 0);
+  const there = found.filter((i) => all[i].place === place);
+  const candidates = there.length ? there : found;
   if (!candidates.length) throw new AiUnavailable(missing);
   const load = (i: number) => (lists[i].find((m) => m.id === model)?.busy ?? 0) + (sentImages.get(endpointKey(all[i])) ?? 0);
   const endpoint = all[candidates.reduce((a, b) => (load(b) < load(a) ? b : a))];
@@ -389,15 +533,16 @@ async function atImageSource<T>(workspaceId: string | undefined, wanted: (list: 
 // has it and every LoRA asked for, with the fewest images waiting. Gives PNG data URLs.
 export async function aiImage(target: AiTarget, request: Omit<ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
   const loras = (request.loras ?? []).map((l) => l.model);
-  const picked = target.model?.trim() || await roleModel(target.role ?? "image", target.workspaceId)
-    || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "checkpoint")?.id;
+  const given = target.model?.trim();
+  const wanted = given ? { model: given, place: target.place } : await firstWanted(rolesTried(target.role ?? "image"), target.workspaceId);
+  const picked = wanted?.model || (await aiImageModels(target.workspaceId)).find((m) => m.kind === "checkpoint")?.id;
   if (!picked) throw new AiUnavailable("No image model is offered. Download one on an AI Node (Settings > AI).");
   const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "checkpoint")
     && loras.every((l) => list.some((m) => m.id === l && m.kind === "lora"));
   return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
     if (endpoint.node) return (await askNode(endpoint.node, { kind: "image", request: { ...request, model: picked } }, signal, onProgress)).images ?? [];
     return imageGenerate({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal, onProgress);
-  }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`);
+  }, loras.length ? `No AI source offers ${picked} with those LoRAs.` : `No AI source offers ${picked}.`, wanted?.place);
 }
 
 // Video and audio models (docs/ai.md), wherever they are offered. Lists are asked for each time, as a picker opens.

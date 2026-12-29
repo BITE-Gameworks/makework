@@ -1013,3 +1013,18 @@
   padding: calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2) 0;
   overflow-wrap: anywhere;
 }
+
+/* Images on their way in, above the list of pictures. */
+.paint-importing {
+  position: relative;
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+  overflow-wrap: anywhere;
+}
+
+/* Beside the name of a picture with changes on their way to storage. */
+.paint-saving {
+  margin-left: 0.25em;
+  color: var(--mw-accent);
+}

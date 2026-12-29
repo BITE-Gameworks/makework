@@ -20,7 +20,7 @@ const stopped: number[] = [];
 vi.mock("../../../../src/core/desktop", () => ({
   desktop: {
     code: {
-      startServer: async () => ({ ok: true, id: 7, command: "/usr/bin/fake-server" }),
+      startServer: async (serverId: string) => ({ ok: true, id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }) }),
       sendServer: (_id: number, text: string) => {
         const message = JSON.parse(text);
         sent.push(message);
@@ -49,6 +49,18 @@ async function start(extra: Partial<Parameters<typeof import("../../../../src/pl
 }
 
 describe("the language server client", () => {
+  it("tells clangd which system to check for, and how to compile a file", async () => {
+    const session = await start({ serverId: "c" });
+    expect(sent[0].params.initializationOptions).toEqual({ fallbackFlags: ["--target=x86_64-w64-windows-gnu"] });
+    session.compileWith({ file: "/runs/w/1/main.cpp", workingDirectory: "/runs/w/1", compilationCommand: ["clang++", "-std=gnu++20", "main.cpp"] });
+    expect(sent.at(-1)).toEqual({
+      jsonrpc: "2.0", method: "workspace/didChangeConfiguration",
+      params: { settings: { compilationDatabaseChanges: { "/runs/w/1/main.cpp": { workingDirectory: "/runs/w/1", compilationCommand: ["clang++", "-std=gnu++20", "main.cpp"] } } } },
+    });
+    await start();
+    expect(sent[0].params).not.toHaveProperty("initializationOptions");
+  });
+
   it("answers workspace/configuration with the settings it was given, null for the rest", async () => {
     await start({ settings: (section) => (section === "python" ? { pythonPath: "/runs/w/1/.venv/bin/python" } : null) });
     say({ id: 40, method: "workspace/configuration", params: { items: [{ section: "python" }, { section: "python.analysis" }] } });
@@ -93,6 +105,35 @@ describe("the language server client", () => {
     expect(shown).toEqual([
       { title: "Indexing", message: undefined, percentage: 0 }, { title: "Indexing", message: "3/10 crates", percentage: 30 }, null,
     ]);
+  });
+
+  it("takes edits a server asks for only while a command of a picked fix runs", async () => {
+    const session = await start();
+    const edit = { changes: { "file:///runs/w/1/main.py": [] } };
+    const answerTo = (id: number) => sent.find((message) => message.id === id && "result" in message)?.result;
+    say({ id: 50, method: "workspace/applyEdit", params: { edit } });
+    await settle();
+    expect(answerTo(50)).toMatchObject({ applied: false });
+    const edits = session.command({ title: "Fix", command: "server.fix", arguments: [1] });
+    await settle();
+    const asked = sent.find((message) => message.method === "workspace/executeCommand");
+    expect(asked.params).toEqual({ command: "server.fix", arguments: [1] });
+    say({ id: 51, method: "workspace/applyEdit", params: { edit } });
+    say({ id: asked.id, result: null });
+    expect(await edits).toEqual([edit]);
+    expect(answerTo(51)).toEqual({ applied: true });
+    say({ id: 52, method: "workspace/applyEdit", params: { edit } });
+    await settle();
+    expect(answerTo(52)).toMatchObject({ applied: false });
+  });
+
+  it("tells the server of a saved file and never lets it create or delete files", async () => {
+    const session = await start();
+    const { textDocument, workspace } = sent[0].params.capabilities;
+    expect(textDocument.synchronization.didSave).toBe(true);
+    expect(workspace.workspaceEdit.resourceOperations).toEqual([]);
+    session.saved("file:///runs/w/1/shape.h");
+    expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "file:///runs/w/1/shape.h" } } });
   });
 
   it("says a server stopped only when nobody stopped it", async () => {

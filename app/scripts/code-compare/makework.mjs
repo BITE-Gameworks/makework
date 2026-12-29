@@ -220,6 +220,7 @@ export async function probeInMakework({ page, pid, web, project, channel, env, o
     definition: (position) => call("definition", position),
     hover: (position) => call("hover", position),
     completion: (position, trigger) => call("completion", position, trigger),
+    fixes: async (position) => (await call("fixes", position)).map((fix) => fix.title),
     symbols: () => call("symbols"),
     tokens: async () => {
       const raw = await call("tokens");

@@ -5,6 +5,7 @@ import { replyTo } from "../../../messaging/replying";
 import { userMessage } from "../../../api/client";
 import { accountAgreementKey, missingKeyAdvice } from "../../../core/account";
 import { fileFromUrl } from "../../../core/files";
+import { imageSpace } from "../../../core/imageSize";
 import { viewersFor } from "../../registry";
 import { formatBytes, relativeTime } from "../../../core/time";
 import {
@@ -304,7 +305,7 @@ function AttachmentView(props: { context: ChannelContext; attachment: Attachment
       <Show when={isImage() && (src() || a().thumb)} fallback={<FileCard workspaceId={workspaceId} attachment={a()} onGet={get} onOpen={open} />}>
         <button class="chat-image mw-box mw-fade-in" classList={{ ghost: !src() }}
           title={src() ? `Open ${a().name}` : `${a().name} (${formatBytes(a().size)}): click to download`} onClick={open}>
-          <img src={src() ?? a().thumb!} alt={a().name} loading="lazy" width={a().width ?? undefined} height={a().height ?? undefined} />
+          <img src={src() ?? a().thumb!} alt={a().name} loading="lazy" decoding="async" style={imageSpace(a().width, a().height, "900px")} />
           <Show when={!src() || status(workspaceId, a())}>
             <span class="chat-image-badge mw-box">
               <Icon name={transferBar(workspaceId, a().url)?.done ? "check" : "download"} /> {status(workspaceId, a()) ?? formatBytes(a().size)}

@@ -76,6 +76,12 @@
   color: var(--mw-text-disabled);
 }
 
+.design-section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .design-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

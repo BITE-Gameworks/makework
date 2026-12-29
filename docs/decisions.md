@@ -516,6 +516,10 @@ layers and drops their strokes. Rejected: one PNG per layer rewritten on each st
 overwrite each other's strokes); storing brush input to replay (every device would have to paint the same pixels from
 it, brushes and pressure included).
 
+A stroke shows, and can be undone, before it is saved; until its row comes back it is drawn on top of whatever the rows give.
+A layer is baked only when all its strokes are saved, and a layer whose image can't be read yet isn't painted on, baked or
+saved: it is read again until it is there. Importing images is one undo step and leaves the open picture open.
+
 The picture is also kept flattened (`paint_files.image`): the painting member saves one PNG a few seconds after
 painting stops, for the readable folder and agents, which then need neither the layers nor the strokes. `$` embeds draw
 from the layers instead, so they follow painting at once.
@@ -962,8 +966,7 @@ it had no job control, Ctrl+C or `/dev/tty`; the host refuses to hand it over (`
 would make a terminal on the host side, isn't installed everywhere (Fedora Atomic). So the app opens a terminal of its
 own for each and starts flatpak-spawn on it in a new session, and the host makes it the shell's controlling terminal.
 Without the permission (taken away with `flatpak override`) terminals stay in the sandbox and the console says so.
-Git still runs in the sandbox. Language servers first did too, but npm, go and dotnet, which install some of them and
-which some need to work, are only on the host, so they run there as well.
+Git still runs in the sandbox; language servers run on the host since 0128.
 
 ## 0093 Agents in MakeWork terminals are known by their terminal; sub agents are temporary Coders
 
@@ -1364,7 +1367,7 @@ hand.
 - Importing is the only way to set it. Version control channels get no terminal, and the workspace console stays in the
   workspace's folder.
 - Runs stay in the run folder: they run the channel's files as they are now.
-- The two copies stay apart. Edits in the channel don't reach the project's folder, and changes made in its terminal don't
+- The two copies stay apart (to edit the project itself, open its folder in place: decision 0134). Edits in the channel don't reach the project's folder, and changes made in its terminal don't
   reach the channel until they are imported.
 
 Rejected: starting in whatever folder was imported (the page would hold paths from anywhere on the computer), and copying
@@ -1493,7 +1496,122 @@ preview in this app only: nothing is saved or sent before a click. The dice work
 rather than random values, since most random values look or sound broken. Pictures of earlier states are kept in memory
 with the undo history and go with it.
 
-## 0128 A node's status is written when it changes
+## 0128 In Flatpak, language servers run on the computer itself, and any can come from a file
+
+Language servers ran in the Flatpak's sandbox, where Go, Shell and C# servers couldn't be installed (`go`, `npm` and
+`dotnet` are on the host), servers people had installed weren't found, and clangd saw none of the computer's headers.
+They now run on the host like terminals (0092), with the same permission. The app asks before it starts one for a
+channel, as before. Python's server stays in the sandbox: it runs on the app's own Node, which the host doesn't have.
+
+A server can also be installed from a file the person downloaded, for when a download fails. The file has to hold that
+server for this system before anything in the app's folder changes. Java's server comes only this way, and Go's and
+Shell's never do: their projects publish no ready-made file.
+
+Rejected: shipping Go, Node.js and .NET in the Flatpak (hundreds of megabytes, and still not the person's own SDKs), and
+running each server in a container (no access to the headers and packages it is meant to read).
+
+## 0129 A browser extension is what its publisher signed
+
+Chromium gives an extension loaded from a folder an id made from that folder, unless its manifest holds the publisher's
+key, which the Chrome Web Store leaves out. The app takes the key from the downloaded CRX file and writes it into the
+manifest. The key has to give the extension's id and to have signed the file, so the id check still says who made it.
+Only CRX version 3 is read, the one the store sends.
+
+## 0130 A role's model can be a workspace's, and is tied to where it was picked
+
+Settings > AI listed only this device's own models for its roles. An empty field meant the workspace's model, which nothing
+said, and with "The workspace's only" a pick there was ignored. Now every role lists the models of this device and of all
+workspaces, one entry for each source, and the first entry says that the workspace chooses. A pick counts in every workspace
+whose allowed sources offer it; elsewhere the workspace's own pick does. "In workspaces" decides only whose servers may be
+used, so nothing goes to a person's own server that didn't before.
+
+The source is kept beside the model's name, not in it, so picks made before this keep working. It is a preference: a model
+that moved to another node still answers.
+
+Rejected: roles for each workspace (seven fields times the number of workspaces, for a choice most people make once), and
+asking another workspace's servers when only they have the picked model (its members share them for that workspace's work).
+
+## 0131 Programs reach every model through the desktop app
+
+OpenCode could use one AI Node's models, not those shared in workspaces, since only the app is a member there. The app now
+offers all of them at one address on this computer, off until turned on, with a token that opens nothing else. Requests that
+nodes and members pass on can carry tools for this, in the form programs send them; plugins' requests stay as they were. An
+older node or member says nothing about tools, so its models are listed and marked instead of failing halfway.
+
+A server this computer reaches itself gets the program's request unchanged and streams its answer. Answers over a workspace
+come whole: streaming them needs messages in order over links that can change on the way, and an agent waits for the whole
+call anyway.
+
+Rejected: putting workspace servers' addresses in OpenCode's settings (nodes and members have none, and keys would leave the
+app), and opening the address to the network (whoever reached it would act as this member).
+
+## 0132 Quick fixes come from a list of sources, and missing code is written by rules
+
+The code view showed errors but no help with them. Language servers were never asked for fixes, clangd and Pyright have
+none for a missing function or an interface nobody implemented, and Monaco's TypeScript adapter wrote a fix for another
+file into the open one. The light bulb, Ctrl+. and the Problems panel now ask a list of sources (`fixes.ts`): the file's
+language server, TypeScript itself in place of that adapter (which decision 0096 still kept), and rules for C, C++ and
+Python (`stubs/`), which write the declaration and an empty body from clangd's syntax tree or the text of the call. AI
+suggestions can become one more source. The rules read just enough of the text to place code in the file's own style;
+what a name means stays the server's answer. New C++ bodies return `{}` so the project still compiles.
+
+A fix is made when it is picked. It is refused when a file isn't the text it was made for, and servers change files only
+while a picked fix's command runs, only files of the channel, and never create or delete one. Files that aren't open
+change through their live text, so people typing in them lose nothing, and go back with the channel's undo; the open file
+has its own undo. The run folder gets the new text at once and the servers hear that it was saved: clangd reads a changed
+header only then.
+
+Rejected: letting Monaco apply the edits (it changes only files that are open, and code channels open one), clangd's own
+stubs for pure virtual methods (their `static_assert` stops the build), and parsing C++ in the page (clangd has done it).
+
+## 0133 clangd gets a C++ standard library when the computer has none
+
+clangd brings only the compiler's own headers and reads the standard library of a compiler on the computer. Many computers
+have none (Linux without g++, Windows without Visual Studio, the Flatpak without access to the host), and there every
+`#include <iostream>` was an error. The app now downloads LLVM's C++ library (libc++, 1 MB, packed by conda-forge) with
+clangd, or by itself when a C++ file is opened and clangd was there before; a button is left only for when that failed. Where C's headers are missing too, they come from the
+Zig project's package, which has them for every system in one file (102 MB, of which 10 to 65 MB are kept). Both are checked
+against their published checksums.
+
+Before it starts, clangd itself is asked to check a file with one `#include` (`electron/cHeaders.js`, some 50 ms). A library
+on the computer always goes first, since that is what the program is built with: one installed later takes over at the next
+start. clangd gets the folders through `CPLUS_INCLUDE_PATH` and `C_INCLUDE_PATH`, which also reach projects with a
+`compile_commands.json`, and nothing is written into the project. On Windows it then checks for MinGW, whose headers these
+are. It takes clangd 16 or newer: older ones can't read the oldest libc++ conda-forge has.
+
+A C++ file whose project says nothing about compiling is checked as the version its `CMakeLists.txt` names, else C++20
+(`code/clangd.ts`), not clangd's C++17. A `compile_commands.json` or `compile_flags.txt` decides alone, and a `.clangd`
+file's flags win.
+
+Rejected: libstdc++ (GPL headers of 20 MB, tied to one GCC), shipping the headers in the app (every download would carry
+them), a `.clangd` file in the run folder (it would sit among the channel's files), and clangd's `fallbackFlags` for the C++
+version (C files get them too, where they are an error). Running a program still takes a compiler on the computer.
+
+## 0134 The code view opens folders and files of this computer in place
+
+Importing made a copy in the channel, and the run folder is a copy of that copy, so git never saw an edit made in the code
+view. The desktop app now opens a folder or a file as other editors do and works on the real files. That takes the place of
+the Import button; the browser version, which can't open folders, keeps importing.
+
+- What is open is the person's own: remembered per channel on this device, never uploaded, not seen by other members, who
+  can open their own copy of the project. Changes are shared through git. The channel's shared files stay as they are and show
+  again once everything opened in place is closed. The plugin API and the workspace connector work on shared files only;
+  a coding agent reaches an open folder through the channel's terminals.
+- Files change on disk when the person saves (Ctrl+S), so a dev server doesn't reload while they type. Unsaved texts are
+  kept in the app's data folder. Shared files still save themselves.
+- Nothing is written over a file that changed since it was read, unless the person chooses to. Line ends, the byte order mark,
+  permissions and links are kept, and a file that isn't UTF-8 opens read only, since saving would damage it.
+- The page never names a path of the computer: only the system's picker or a dropped file opens something, and everything after
+  that is a path inside the open folder. Links that leave the folder can be read, not written, and `.git` can't be reached.
+- Search, language servers, TypeScript, runs and terminals already worked on one folder per channel. The open folder takes
+  the run folder's place there, except for `sync`, which deletes and overwrites files and refuses to run while one is open.
+  Approvals for commands and language servers name the open folder and are asked for each one.
+- The view gets its files through `CodeSource` (`code/source.ts`), once for shared files and once for the disk.
+
+Rejected: writing the channel's files back to the project they were imported from (every member's edits would change one
+member's repository, and two sources of truth need merging), saving while typing, and uploading an opened folder.
+
+## 0135 A node's status is written when it changes
 
 A node wrote `status.json` every 10 s, which kept a hard drive with its data busy and audible all day. Now it is
 written when something in it changed, or once an hour, and deleted when the node stops. Its age no longer says whether

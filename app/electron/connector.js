@@ -21,6 +21,9 @@ const identityTools = [
     inputSchema: { type: "object", properties: { coder: { type: "string" } }, required: ["coder"] } },
 ];
 
+// Whether a Coder limited to `categories` reaches nothing outside `limit`; none (or an empty list) is no limit.
+const withinLimit = (categories, limit) => !limit?.length || (!!categories?.length && categories.every((c) => limit.includes(c)));
+
 function chooseCoder(all, client, inUse) {
   const coders = all.filter((c) => !c.temporary);
   const words = (name) => String(name ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((s) => s && !["code", "cli", "mcp", "client"].includes(s));
@@ -167,6 +170,8 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
     const current = () => session?.coderId === undefined ? coders.find((c) => !c.temporary) : coders.find((c) => c.id === session.coderId);
     const roster = () => coders.filter((c) => !c.temporary || current() === c)
       .map((c) => `${c.name} (${c.id})${current() === c ? " [current]" : ""}`).join("\n");
+    // Kept on the session, so a limited Coder that stopped doesn't leave its agent free to pick any other.
+    if (session && current()) session.limit = current().categories;
     const ok = (result) => ({ jsonrpc: "2.0", id, result });
     if (method === "ping") return ok({});
     if (method === "initialize") {
@@ -191,6 +196,8 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       const byId = coders.find((c) => String(c.id) === wanted);
       const found = byId ? [byId] : coders.filter((c) => c.name.toLowerCase() === wanted);
       if (found.length !== 1) return reply("Choose a unique Coder id from coders_list.", true);
+      if (!withinLimit(found[0].categories, session.limit))
+        return reply(`${found[0].name} reaches categories this session's Coder is limited from. The member can switch it on the terminal in MakeWork.`, true);
       session.coderId = found[0].id;
       return reply(`Using ${found[0].name} (${found[0].id}) for this session. Refresh tools/list for its permissions.`);
     }
