@@ -4,9 +4,9 @@ import { hostName } from "../../../core/text";
 import { narrow } from "../../../core/ui";
 import { Icon } from "../../../theme/icons";
 import { createCopied } from "../../../ui/clipboard";
+import { PageAddress, PageButtons } from "../../../ui/PageBar";
 import Skeleton from "../../../ui/Skeleton";
 import type { ChannelContext, PageState, ShownPage } from "../../types";
-import { addressParts } from "./addresses";
 import { readText, type PageLink, type PageText } from "./reading";
 
 // The page a result leads to, with its bar: the live page where this device can show one, else its text. `onClose` goes
@@ -74,7 +74,6 @@ export default function PageView(props: { context: ChannelContext; link: PageLin
   };
   const back = () => (page() && state().canGoBack ? go("back") : props.onClose());
   const reload = () => (page() ? go("reload") : void open());
-  const address = () => addressParts(state().url);
   // The app's own Back and Forward go through the pages first.
   const onKey = (e: KeyboardEvent) => {
     if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
@@ -86,15 +85,9 @@ export default function PageView(props: { context: ChannelContext; link: PageLin
   return (
     <section class="view web-search-layer mw-fade-in" classList={{ "mw-frame": !narrow() }} aria-label={state().title || link.title} tabIndex={-1} ref={section} on:keydown={onKey}>
       <header class="view-header">
-        <div class="view-tools mw-box">
-          <button class="icon-button" title={state().canGoBack ? "Back" : "Back to the results"} aria-label="Back" onClick={back}><Icon name="back" /></button>
-          <button class="icon-button" title="Forward" aria-label="Forward" disabled={!state().canGoForward} onClick={() => go("forward")}><Icon name="forward" /></button>
-          <button class="icon-button" title="Reload" aria-label="Reload" disabled={opening()} onClick={reload}><Icon name="refresh" /></button>
-        </div>
-        <div class="view-tools mw-box web-search-address" title={state().url}>
-          <Show when={state().loading} fallback={<Icon name="globe" size={16} />}><span class="mw-spinner" role="status" aria-label="Loading" /></Show>
-          <span class="web-search-url"><b>{address().site}</b>{address().rest}</span>
-        </div>
+        <PageButtons backLabel={state().canGoBack ? "Back" : "Back to the results"} canGoForward={state().canGoForward} reloading={opening()}
+          onBack={back} onForward={() => go("forward")} onReload={reload} />
+        <PageAddress url={state().url} loading={state().loading} />
         <Show when={state().from}>
           <span class="hint web-search-from" title="This AI Node opened the page. Whoever runs it could see what you open and type here.">from {state().from}</span>
         </Show>

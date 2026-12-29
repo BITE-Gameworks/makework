@@ -71,6 +71,16 @@ describe("lookup", () => {
     await expect(lookup.read("https://example.com/redirect")).rejects.toThrow(/not a public website/);
     expect(calls).not.toContain("http://intranet.test/secret");
   });
+  it("reads a web font by what the file is, whatever type the server names", async () => {
+    const send = (start: string, type: string) => async () => new Response(Buffer.from(`${start}....`, "latin1"), { status: 200, headers: { "content-type": type } });
+    const font = (fetch: () => Promise<Response>, address = "https://a.dev/f.woff2", at = "93.184.216.34") =>
+      createLookup({ fetch, resolve: async () => [{ address: at, family: 4 }] }).font(address);
+    expect(Buffer.from((await font(send("wOF2", "font/woff2"))).bytes).toString("latin1")).toBe("wOF2....");
+    expect((await font(send("\0\x01\0\0", "application/octet-stream"))).bytes).toHaveLength(8);
+    await expect(font(send("<htm", "application/octet-stream"))).rejects.toThrow("not a font");
+    await expect(font(send("wOF2", "text/html"))).rejects.toThrow("not a font");
+    await expect(font(send("wOF2", "font/woff2"), "https://intranet.dev/f.woff2", "10.0.0.5")).rejects.toThrow(/public/);
+  });
   it("refuses binary content", async () => {
     const lookup = createLookup({ fetch: async () => page("x", 200, { "content-type": "application/zip" }), resolve });
     await expect(lookup.read("https://example.com/a.zip")).rejects.toThrow(/not a text page/);

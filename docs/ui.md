@@ -109,6 +109,8 @@ touch screens, endless animations and more) and says what to use. This page has 
 - **Showing a file:** `viewers/` with a `FileContext`, `mediaType` (`viewers/fileTypes`) for which one. Markdown:
   `markdown/Markdown`, with `files` and `markdown/paths` when its links point at other files. Video: `ui/VideoPlayer`; sound:
   `<audio controls>`.
+- **Copying a web page to keep it:** `plugins/pageCopy` (making its HTML safe, its readable article, CSS without the web). A
+  page's bar: `ui/PageBar` (Back, Forward, Reload, the address). Addresses for people: `core/addresses`.
 - **Stored content inside something:** `shownContent` with `waitingText` (`core/content.ts`), which ask the workspace for it.
   `contentUrl` alone only looks on this device.
 - **A linked thing inside text:** `LinkProvider.embed`, drawn by `ui/LinkEmbed` for `![label](link)`.

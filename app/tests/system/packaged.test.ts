@@ -11,7 +11,7 @@ import tasks from "../../src/plugins/builtin/tasks/manifest.json";
 
 const manifests = { docs, design, diagram, sheets, tasks } as Record<string, unknown>;
 
-const addedTables: Record<string, string[]> = { tasks: ["tasks_connections"], design: ["design_renders"] };
+const addedTables: Record<string, string[]> = { docs: ["docs_sites"], tasks: ["tasks_connections"], design: ["design_renders"] };
 
 describe("packaged built-ins", () => {
   for (const [name, manifest] of Object.entries(manifests))

@@ -1,5 +1,5 @@
-// Web lookups for agents and bookmarks: a search, a page reader that gives back plain text, and a page's HTML or an
-// image as they are. Only public http(s) hosts are fetched
+// Web lookups for agents, bookmarks and saved sites: a search, a page reader that gives back plain text, and a page's
+// HTML, an image or a font as they are. Only public http(s) hosts are fetched
 // (never the user's own network), redirects are followed by hand and checked each time, and the answer is cut small.
 import { lookup as dnsLookupCallback } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -10,7 +10,10 @@ import { Readable } from "node:stream";
 
 const maxBytes = 1_500_000;
 const maxImageBytes = 8_000_000;
+const maxFontBytes = 3_000_000;
 const textAccept = "text/html,text/plain;q=0.9,*/*;q=0.1";
+// Many servers send fonts as plain bytes, so what the file starts with decides (`isFont`).
+const fontType = /^(font\/|application\/(x-)?font|application\/(octet-stream|vnd\.ms-fontobject|x-woff))|^binary\//i;
 const textType = /^(text\/|application\/(xhtml|json|xml))/i;
 const maxChars = 6000;
 const maxRedirects = 4;
@@ -116,6 +119,9 @@ export function publicLookup(host, options, callback) {
     else callback(null, addresses[0].address, addresses[0].family);
   });
 }
+
+// WOFF2, WOFF, OpenType and TrueType files by their first bytes.
+export const isFont = (bytes) => ["wOF2", "wOFF", "OTTO", "true", "\0\x01\0\0"].includes(Buffer.from(bytes.subarray(0, 4)).toString("latin1"));
 
 const noBody = new Set([101, 204, 205, 304]);
 
@@ -247,6 +253,12 @@ export function createLookup({ fetch, searchFetch = fetch, resolve = (host) => d
     async image(address) {
       const image = await get(address, fetch, { accept: "image/*", allowed: /^image\//i, limit: maxImageBytes, what: "an image" });
       return { url: image.url, type: image.type.split(";")[0], bytes: new Uint8Array(image.bytes) };
+    },
+    // A web font, for saved copies of pages.
+    async font(address) {
+      const font = await get(address, fetch, { accept: "font/*,*/*;q=0.1", allowed: fontType, limit: maxFontBytes, what: "a font" });
+      if (!isFont(font.bytes)) throw new Error("That is not a font.");
+      return { url: font.url, bytes: new Uint8Array(font.bytes) };
     },
     async search(query) {
       const text = String(query).trim().slice(0, 200);

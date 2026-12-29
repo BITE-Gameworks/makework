@@ -197,6 +197,9 @@ The first run after upgrading asks again because earlier prompts did not explain
   the clipboard, nothing else. A file is saved only when someone clicked it, where they say. The app's shortcuts work in
   them (`shell/pageKeys.ts`). A hidden page is muted and its media paused; after 10 minutes it is let go, and loads anew
   when shown.
+- Pages read for plugins (`ChannelContext.webPages`, `electron/webLookup.js`) come from public addresses only, checked at every
+  redirect. A font is recognized by its first bytes, since servers name its type in many ways. A page read with its scripts
+  (`electron/pageReader.js`) is done once its text stays the same and none of its scripts or data are on their way.
 - WebKit (Safari, Epiphany) delivers microphone audio about 20 dB quieter and can't switch outputs; voice levels are
   relative (`voice/state.ts`). Create and resume an AudioContext synchronously in the click handler, and connect
   analysers through to the destination.

@@ -413,7 +413,7 @@ export interface DesktopBridge {
       Promise<{ status: number; type: string; session: string; body: string }>;
     stopFetch(id: string): Promise<void>;
   };
-  // Web lookups for agents and bookmarks: public sites only (electron/webLookup.js).
+  // Web lookups for agents, bookmarks and saved sites: public sites only (electron/webLookup.js).
   web?: {
     read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
     search(query: string): Promise<{ title: string; url: string; snippet: string }[]>;
@@ -427,6 +427,8 @@ export interface DesktopBridge {
     takePage(token: string): Promise<{ url: string; type: string; html: string }>;
     closePage(token: string): Promise<void>;
     image(address: string): Promise<{ url: string; type: string; bytes: Uint8Array }>;
+    // A web font (at most 3 MB); older apps have none.
+    font?(address: string): Promise<{ url: string; bytes: Uint8Array }>;
   };
   // Live web pages in a channel's view (plugins/desktopPages.ts, electron/sharedBrowser.js).
   privatePages?: {

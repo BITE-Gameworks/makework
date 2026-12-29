@@ -6,6 +6,8 @@ import { diskChannels, livingRows, sha256Text } from "../../src/p2p/diskView";
 import { codeDisk } from "../../src/plugins/builtin/code/disk";
 import { docsDisk } from "../../src/plugins/builtin/docs/disk";
 import { addPage, updatePage } from "../../src/plugins/builtin/docs/data";
+import docsManifest from "../../src/plugins/builtin/docs/manifest.json";
+import { addSite, removeSite } from "../../src/plugins/builtin/docs/sites";
 import { filesDisk } from "../../src/plugins/builtin/files/disk";
 import type { DiskApplyContext, DiskChange, DiskLayout, DiskRemoval } from "../../src/plugins/types";
 import { MockBackend } from "../../src/system/backend";
@@ -38,17 +40,28 @@ vi.mock("../../src/core/files", async (original) => ({
 
 const h = (n: number) => n.toString(16).padStart(64, "0");
 
-function setup(type: string, layout: DiskLayout, exportFile?: (url: string, format: string) => Promise<{ name: string; blob: Blob } | null>) {
+const declaredFrom = (manifest: unknown, pluginId?: string) =>
+  declaredPlugin(declaredManifestFromRow({ ...(pluginId && { plugin_id: pluginId }), manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) })!);
+
+function setup(type: string, layout: DiskLayout, exportFile?: (url: string, format: string) => Promise<{ name: string; blob: Blob } | null>, docsTables = docs) {
   const backend = new MockBackend();
   backend.load(files);
-  backend.load(docs);
+  backend.load(docsTables);
   backend.load(code);
   backend.load(sheets);
   backend.load(diagram);
   backend.load(design);
   for (const manifest of [objectsManifest, paintManifest])
-    backend.load(declaredPlugin(declaredManifestFromRow({ manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) })!));
+    backend.load(declaredFrom(manifest));
   const client = new ApiClient(new MockTransport(backend, 0));
+  // As in the app (p2p/content.ts), a table the workspace doesn't have yet has no rows.
+  const stored = (plugin: string, table: string) => {
+    try {
+      return backend.data(plugin).select(table);
+    } catch {
+      return [];
+    }
+  };
   const adopted: { path: string; moveTo?: string; text?: boolean }[] = [];
   const problems: string[] = [];
   const removals: DiskRemoval[] = [];
@@ -57,7 +70,7 @@ function setup(type: string, layout: DiskLayout, exportFile?: (url: string, form
   const view = async () => {
     const [found] = diskChannels({
       categories: [], channels: [{ id: 1, name: "chan", type, categoryId: 0, position: 0 }], layoutFor: () => layout,
-      rows: (plugin, table) => backend.data(plugin).select(table), kept: () => true, fileExtension: () => (type === "paint" ? ".png" : ""),
+      rows: stored, kept: () => true, fileExtension: () => (type === "paint" ? ".png" : ""),
       exportFile,
     });
     await found.layout.entries(found.context);
@@ -158,6 +171,20 @@ describe("files changed on disk", () => {
 });
 
 describe("docs changed on disk", () => {
+  it("has saved sites as zips, and takes no changes to them", async () => {
+    const t = setup("docs", docsDisk, undefined, declaredFrom(docsManifest, "docs"));
+    const api = t.client.plugin("docs");
+    await addPage(api, null, 1, null, "Guide", "Hello");
+    const site = { url: "https://vite.dev/guide/", title: "Vite", scope: "section" as const, pages: 24 };
+    await addSite(api, 1, site, { url: `mwc:${h(7)}`, size: 10 });
+    await removeSite(api, await addSite(api, 1, { ...site, title: "Gone" }, { url: `mwc:${h(8)}`, size: 10 }));
+    const { layout, context } = await t.view();
+    expect((await layout.entries(context)).map((e) => [e.path.join("/"), "hash" in e ? e.hash : ""])).toEqual([["Guide.md", ""], ["_sites/Vite.zip", h(7)]]);
+
+    await t.apply([{ kind: "added", path: ["_sites", "Vite", "pages", "index.md"], text: "# Vite", size: 1, mtimeMs: 1 }]);
+    expect(t.rows("docs", "docs_pages")).toHaveLength(1);
+  });
+
   it("merges an edited page, adds new pages under their folder's page, and renames moved ones", async () => {
     const t = setup("docs", docsDisk);
     const api = t.client.plugin("docs");

@@ -2,10 +2,12 @@
 // article (Mozilla's Readability), and a saved copy kept as the channel's content: the article when the page is one,
 // else the page as it looked (its HTML without scripts, its styles copied in). Pictures are kept with either. Pages
 // come from the desktop app (ChannelContext.webPages); their HTML is other people's and is always sanitized.
-import { Readability, isProbablyReaderable } from "@mozilla/readability";
-import DOMPurify from "dompurify";
 import { ShownError } from "../../../api/client";
 import { hostName } from "../../../core/text";
+import {
+  absolute, articleOf, escapeHtml, letGoCss, offlineCss, parsePage, readArticle, sanitizeArticle, sanitizePage, squash, unreadable, withoutTags,
+  type ReadablePage,
+} from "../../pageCopy";
 import type { ChannelContext } from "../../types";
 import type { Preview } from "./data";
 
@@ -19,14 +21,6 @@ const maxPagePictures = 60;
 const maxSheets = 20;
 const maxCss = 2_000_000;
 
-function parse(html: string, url: string): Document {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const base = doc.createElement("base");
-  base.href = url;
-  doc.head.prepend(base);
-  return doc;
-}
-
 const meta = (doc: Document, ...names: string[]) => {
   for (const name of names) {
     const value = doc.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.getAttribute("content")?.trim();
@@ -35,30 +29,10 @@ const meta = (doc: Document, ...names: string[]) => {
   return "";
 };
 
-const absolute = (href: string, base: string) => {
-  try {
-    const url = new URL(href, base);
-    if (url.protocol === "data:") return href.startsWith("data:image/") ? href : "";
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : "";
-  } catch {
-    return "";
-  }
-};
-
-const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-
-function article(doc: Document) {
-  try {
-    return new Readability(doc.cloneNode(true) as Document, { charThreshold: 200 }).parse();
-  } catch {
-    return null;
-  }
-}
-
 // What a page says about itself, with the addresses of its picture and icon still on the web.
 export function pageInfo(html: string, url: string): { title: string; description: string; excerpt: string; site: string; image: string; icon: string } {
-  const doc = parse(html, url);
-  const read = article(doc);
+  const doc = parsePage(html, url);
+  const read = readArticle(doc);
   const iconHref = [...doc.querySelectorAll<HTMLLinkElement>("link[rel~='icon'], link[rel='apple-touch-icon']")]
     .map((l) => l.getAttribute("href") ?? "").find(Boolean) ?? "/favicon.ico";
   return {
@@ -116,52 +90,12 @@ export async function previewOf(ctx: Pick<ChannelContext, "webPages" | "files">,
   return { ...info, image, icon };
 }
 
-const sanitize = (html: string) => DOMPurify.sanitize(html, {
-  FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "object", "embed", "video", "audio", "source"],
-  FORBID_ATTR: ["style", "class", "id"],
-});
-
-export interface ReadablePage {
-  title: string; byline: string; site: string; url: string; html: string;
-  // "page": a copy of a whole page, shown in a sandboxed frame (pageFrame), with the classes its html and body had.
-  kind?: "article" | "page";
-  htmlClass?: string;
-  bodyClass?: string;
-}
-
-// Why a page couldn't be read, said for people: sites that refuse apps keep refusing.
-function unreadable(e: unknown): ShownError {
-  const message = e instanceof Error ? e.message : String(e);
-  if (/answered (401|403|429|451|503)/.test(message)) return new ShownError("This site doesn't let apps read its pages.");
-  return new ShownError(`The page couldn't be read: ${message}`);
-}
-
 // A page's article, sanitized, with its pictures still on the web.
 export async function readPage(web: WebPages, url: string): Promise<ReadablePage | null> {
   const page = await web.html(url, { rendered: true }).catch((e: unknown) => {
     throw unreadable(e);
   });
   return articleOf(page);
-}
-
-// Null when the page isn't an article (an app, a map, a video): Firefox's test for showing its reader view.
-export function articleOf(page: { url: string; html: string }): ReadablePage | null {
-  const doc = parse(page.html, page.url);
-  if (!isProbablyReaderable(doc)) return null;
-  const read = article(doc);
-  if (!read?.content) return null;
-  const content = parse(`<article>${read.content}</article>`, page.url);
-  for (const img of content.querySelectorAll("img")) {
-    const src = absolute(img.getAttribute("src") ?? img.getAttribute("data-src") ?? "", page.url);
-    img.removeAttribute("srcset");
-    if (src) img.setAttribute("src", src);
-    else img.remove();
-  }
-  for (const a of content.querySelectorAll("a[href]")) a.setAttribute("href", absolute(a.getAttribute("href")!, page.url));
-  return {
-    title: read.title || doc.title, byline: read.byline ?? "", site: read.siteName ?? hostName(page.url), url: page.url,
-    html: sanitize(content.querySelector("article")!.innerHTML),
-  };
 }
 
 // Keeps a page in the channel's content, readable when the link is gone or can't be reached: its article when it has
@@ -180,28 +114,11 @@ export function saveCopy(ctx: Pick<ChannelContext, "webPages" | "files">, page: 
   return read ? saveArticle(ctx, read) : savePageCopy(ctx, page);
 }
 
-// What a page copy may hold: no scripts, frames, plugins or forms that go anywhere, and its own looks kept (classes,
-// ids and inline styles, which articles drop).
-const sanitizePage = (html: string) => DOMPurify.sanitize(html, {
-  ADD_TAGS: ["style"],
-  FORBID_TAGS: ["script", "noscript", "iframe", "frame", "object", "embed", "base", "meta", "link", "video", "audio", "source", "portal"],
-  FORCE_BODY: true,
-});
-
-// Stylesheets may only point at data: urls; anything else would be fetched from the web when the copy is shown.
-const offline = (css: string) => css.replace(/@import[^;]*;/gi, "").replace(/url\(\s*(['"]?)(?!data:)[^)'"]*\1\s*\)/gi, "none");
-
-// DOMPurify drops a whole stylesheet with anything like a tag in it: a picture written into it ("<svg ...>"), a comment.
-// CSS reads the escape as the same character, except in a condition (width<600px), where a space does.
-export const withoutTags = (css: string) => css
-  .replace(/@(media|container)[^{;]*/gi, (rule) => rule.replace(/<(?=[\w/!])/g, "< "))
-  .replace(/<(?=[\w/!])/g, "\\3c ");
-
 async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, page: { url: string; html: string }): Promise<string> {
   const web = ctx.webPages;
   const files = ctx.files;
   if (!files) throw new ShownError("Pages can't be saved here.");
-  const doc = parse(page.html, page.url);
+  const doc = parsePage(page.html, page.url);
   const title = squash(doc.title) || hostName(page.url);
   const sheets: string[] = [];
   let cssSize = 0;
@@ -213,9 +130,9 @@ async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, pag
     }
     if (cssSize + css.length > maxCss) continue;
     cssSize += css.length;
-    sheets.push(withoutTags(offline(css)));
+    sheets.push(withoutTags(offlineCss(css)));
   }
-  for (const element of doc.querySelectorAll<HTMLElement>("[style]")) element.setAttribute("style", offline(element.getAttribute("style")!));
+  for (const element of doc.querySelectorAll<HTMLElement>("[style]")) element.setAttribute("style", offlineCss(element.getAttribute("style")!));
   for (const a of doc.querySelectorAll("a[href]")) a.setAttribute("href", absolute(a.getAttribute("href")!, page.url));
   for (const source of doc.querySelectorAll("picture source")) source.remove();
   const images = [...doc.querySelectorAll("img")];
@@ -234,7 +151,7 @@ async function savePageCopy(ctx: Pick<ChannelContext, "webPages" | "files">, pag
     htmlClass: doc.documentElement.className, bodyClass: doc.body.className };
   for (const [key, value] of Object.entries(info)) header.dataset[key] = value;
   const styles = sheets.map((css) => `<style>${css}</style>`).join("");
-  const copy = `<!DOCTYPE html><meta charset="utf-8"><title>${escape(title)}</title>${header.outerHTML}<div data-mw-page>${styles}${body}</div>`;
+  const copy = `<!DOCTYPE html><meta charset="utf-8"><title>${escapeHtml(title)}</title>${header.outerHTML}<div data-mw-page>${styles}${body}</div>`;
   return (await files.store(new File([copy], "page.html", { type: "text/html" }))).url;
 }
 
@@ -250,12 +167,6 @@ export function savedAddress(html: string): string {
   return "";
 }
 
-// Pages hold still behind a dialog of theirs (cookies, sign up) until its scripts let go, which never happens in a copy.
-// Written to win over the page's own rules.
-const letGo = `:root:root:root, :root:root:root body { overflow: auto !important; }
-:root:root:root body { position: relative !important; }
-:root:root:root [aria-modal="true"] { display: none !important; }`;
-
 // A page copy as a document for a sandboxed frame: no scripts, nothing fetched (its pictures given as data urls), and
 // links opening outside it.
 export function pageFrame(page: ReadablePage, pictures: Map<string, string>): string {
@@ -265,9 +176,9 @@ export function pageFrame(page: ReadablePage, pictures: Map<string, string>): st
     if (src) img.setAttribute("src", src);
   }
   const policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
-  return `<!DOCTYPE html><html class="${escape(page.htmlClass ?? "")}"><head><meta charset="utf-8">`
-    + `<meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><style>${letGo}</style></head>`
-    + `<body class="${escape(page.bodyClass ?? "")}">${doc.body.firstElementChild!.innerHTML}</body></html>`;
+  return `<!DOCTYPE html><html class="${escapeHtml(page.htmlClass ?? "")}"><head><meta charset="utf-8">`
+    + `<meta http-equiv="Content-Security-Policy" content="${policy}"><base target="_blank"><style>${letGoCss}</style></head>`
+    + `<body class="${escapeHtml(page.bodyClass ?? "")}">${doc.body.firstElementChild!.innerHTML}</body></html>`;
 }
 
 // Keeps an article already read, with its pictures, in the channel's content; its content url.
@@ -286,11 +197,9 @@ export async function saveArticle(ctx: Pick<ChannelContext, "webPages" | "files"
   const header = doc.createElement("header");
   for (const [key, value] of Object.entries({ title: read.title, byline: read.byline, site: read.site, url: read.url })) header.dataset[key] = value;
   doc.body.prepend(header);
-  const copy = `<!DOCTYPE html><meta charset="utf-8"><title>${escape(read.title)}</title>${doc.body.innerHTML}`;
+  const copy = `<!DOCTYPE html><meta charset="utf-8"><title>${escapeHtml(read.title)}</title>${doc.body.innerHTML}`;
   return (await files.store(new File([copy], "page.html", { type: "text/html" }))).url;
 }
-
-const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]!);
 
 // A saved copy as savePage wrote it, sanitized again (anyone in the channel could have stored it). Its pictures keep
 // their content urls in data-mw-src.
@@ -306,6 +215,6 @@ export function openSaved(copy: string): ReadablePage {
   }
   return {
     title: header.title ?? doc.title, byline: header.byline ?? "", site: header.site ?? "", url: header.url ?? "",
-    html: sanitize(doc.querySelector("article")?.innerHTML ?? ""),
+    html: sanitizeArticle(doc.querySelector("article")?.innerHTML ?? ""),
   };
 }

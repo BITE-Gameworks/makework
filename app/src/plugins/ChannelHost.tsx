@@ -228,7 +228,7 @@ function LoadedChannel(props: HostProps) {
     }, options),
     markdown: (element, options) => {
       const [source, setSource] = createSignal("");
-      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} workspaceId={props.workspaceId} mentions={mentionLookup(context())} />, element);
+      const dispose = render(() => <Markdown source={source()} breaks={options?.breaks} files={options?.files} workspaceId={props.workspaceId} mentions={mentionLookup(context())} />, element);
       return { set: setSource, dispose };
     },
     editor: (element, options) => mountEditor(element, props.workspaceId, options),

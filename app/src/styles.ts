@@ -86,3 +86,5 @@ import "./shell/ResetPrompt.css";
 import "./shell/shell.css";
 import "./ui/Tooltip.css";
 import "./plugins/builtin/socials/socials.css";
+import "./ui/PageBar.css";
+import "./plugins/builtin/docs/sites.css";

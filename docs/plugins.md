@@ -149,7 +149,7 @@ export default {
   | `openLink(url)` | Follows a `makework://` link. |
   | `openContextMenu(event, entries)` | A right-click menu: entries `{ label, icon?, action, disabled?, danger? }` or `"separator"`. |
 | `openUserMenu(event, userId)` | The app's right-click menu for a member (profile, copy name, ...). |
-| `markdown`, `editor`, `reactions`, `web` | Parts the app draws into an element of your view, so they look and behave as everywhere else: `markdown(element, { breaks? })` shows markdown (`set(source)`), `editor(element, options)` is the rich text editor writing markdown (`value`, `placeholder`, `minRows`, `onSubmit`, `onBlur`, `onKeyDown`, `onPasteFiles`, `actions`; returns `focus`, `clear`, `markdown`, `setMarkdown`, `insertText`), `reactions(element, { placement?, onToggle })` is a reactions bar with its emoji picker (`set(reactions)`), and `web(element, options)` is the overview's web. Each returns `dispose()`. |
+| `markdown`, `editor`, `reactions`, `web` | Parts the app draws into an element of your view, so they look and behave as everywhere else: `markdown(element, { breaks?, files? })` shows markdown (`set(source)`; `files` has `image(path)` and `open(path)` for a document's relative pictures and links), `editor(element, options)` is the rich text editor writing markdown (`value`, `placeholder`, `minRows`, `onSubmit`, `onBlur`, `onKeyDown`, `onPasteFiles`, `actions`; returns `focus`, `clear`, `markdown`, `setMarkdown`, `insertText`), `reactions(element, { placement?, onToggle })` is a reactions bar with its emoji picker (`set(reactions)`), and `web(element, options)` is the overview's web. Each returns `dispose()`. |
 | `toggleSidePanel(key, title, mount)` | For buttons that open a side panel: opens it, or closes it when the panel named `key` is already open. `openSidePanel(title, mount, key?)` only opens; `isSidePanelOpen(key)` is reactive, for showing the button as active. A channel's panels close when the user leaves it. |
 | `active()` | Whether the view is shown (reactive). False while a channel type with `keepAlive` keeps it open, hidden, after the user left; presence and cursor are held back meanwhile. |
 | `presence` | Live state shared with the other members who have the channel open, never stored: `set(object or null)` sends yours (rate-limited), `others()` gives `{ userId, state }[]` (reactive). The key `cursor` is reserved. |
@@ -392,6 +392,11 @@ export default {
   Pages get no camera, microphone, location or notifications, reach only public addresses, and open new windows in
   place. While the view is hidden its page rests. The app's own keys (Ctrl+K, Alt+Left) reach `element` as if pressed
   there. For a page members look at together there is the browser channel.
+
+- **Reading web pages:** `context.webPages` reads public pages and their parts, in the desktop app only, so check for it.
+  `html(url)` gives the page as it was sent, with the address it ended at and its content type; with `{ rendered: true }`
+  as it is after its scripts ran, one page at a time. `image(url)` and `font(url)` give Blobs (older apps have no `font`).
+  Addresses on this computer or its network are refused.
 
 ### Ping-pong example
 
@@ -659,6 +664,22 @@ on the device. They start beside the
 editor with names. Narrow screens always have them in the bar. Pointing at a tool says what it does. Audio and Video
 have tools that try something with one click (fades, faster, backwards, echo, slow zoom); clicking most of them again
 takes it back.
+
+### Saved sites (Write)
+
+**Clone documentation** in a docs channel's header copies a documentation site for everyone in the channel to read without
+a connection (decision 0143). It takes a link and copies that page, its section (the usual choice) or the whole site: 500
+pages unless set otherwise, 2,000 at most, and 100 MB. It goes on while other channels are open, and says at the end what
+was left out. It needs the desktop app; reading works everywhere.
+
+Sites are listed below the channel's pages, in the order of the site's own menu. A page shows as **Saved** (as it looked,
+without scripts), **Text** (markdown) or **Live** (`context.showPage`), and the search field looks through the titles and
+text of the open site. Its menu has Update, which replaces the copy, Copy link, Open original and Delete, which undo brings
+back. A page's Copy makes it a normal page of the channel. In the workspace's folder a site is `_sites/<title>.zip`.
+
+The cloner is in `plugins/builtin/docs/clone/`: `crawl` and `scope` find the pages, `outline` puts them in order, `copyPage`
+and `toMarkdown` write them, `archive` packs them, and `frame` makes the document that shows one. Agents have
+`docs_site_clone` (which also needs web access), `docs_site_search` and `docs_site_read`.
 
 ### Dashboard
 

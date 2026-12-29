@@ -181,8 +181,10 @@ export interface ChannelContext {
   // Channels and objects on this workspace whose names match, for a link picker (exports only, if asked).
   searchLinks(query: string, exportsOnly?: boolean): Promise<SearchHit[]>;
   // Shows markdown in `element` the way the app does (links, embeds, custom emoji); set() changes the text. `breaks`
-  // keeps single line breaks.
-  markdown(element: HTMLElement, options?: { breaks?: boolean }): { set(source: string): void; dispose(): void };
+  // keeps single line breaks. `files` is where a document's relative pictures and links lead; older apps show those as text.
+  markdown(element: HTMLElement, options?: {
+    breaks?: boolean; files?: { image(path: string): Promise<string | null>; open(path: string): void };
+  }): { set(source: string): void; dispose(): void };
   // Channels this one can be connected to, and what is newest in one (MentionSource). Optional: older apps have none,
   // so packages check for it. list() is reactive.
   connectable?: {
@@ -215,8 +217,10 @@ export interface ChannelContext {
   // Public web pages and images, fetched by the desktop app (missing elsewhere: a browser can't read other sites).
   webPages?: {
     // `rendered`: as a browser shows it, after the page's scripts ran (slower; for reading, not previews).
-    html(url: string, options?: { rendered?: boolean }): Promise<{ url: string; html: string }>;
+    html(url: string, options?: { rendered?: boolean }): Promise<{ url: string; html: string; type?: string }>;
     image(url: string): Promise<Blob>;
+    // A web font (WOFF2, WOFF, OpenType or TrueType). Older apps have none, so packages check for it.
+    font?(url: string): Promise<Blob>;
     // Opens the page in a window of its own, for the user to get past a site's check (a click, a captcha); take()
     // reads the page as it is then and closes the window.
     open(url: string): Promise<{ isOpen(): Promise<boolean>; take(): Promise<{ url: string; html: string }>; close(): void }>;

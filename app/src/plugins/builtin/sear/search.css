@@ -25,36 +25,6 @@
   color: var(--mw-text-disabled);
 }
 
-.web-search-address {
-  flex: 1 1 8em;
-  flex-wrap: nowrap;
-  min-width: 0;
-  height: 32px;
-  padding-inline: calc(var(--mw-margin) * 0.75);
-  color: var(--mw-text-muted);
-}
-
-.web-search-address > .mw-spinner {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-.web-search-url {
-  flex: 1;
-  min-width: 0;
-  padding-inline-start: calc(var(--mw-margin) / 2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 400;
-}
-
-.web-search-url > b {
-  color: var(--mw-text);
-  font-weight: 500;
-}
-
 .web-search-from {
   max-width: 16em;
   overflow: hidden;

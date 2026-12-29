@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressParts, letterOf, placeOf } from "../../../../src/plugins/builtin/sear/addresses";
+import { addressParts } from "../../../../src/core/addresses";
+import { letterOf, placeOf } from "../../../../src/plugins/builtin/sear/addresses";
 import { cutAt, wordsOf } from "../../../../src/plugins/builtin/sear/hits";
 
 describe("an address in Sear", () => {

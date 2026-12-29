@@ -13,9 +13,15 @@ const loadTimeoutMs = 20_000;
 // After loading, the page's text is read again until it stops growing (scripts filling it in), up to this long.
 const settleMs = 8000;
 const pollMs = 500;
+// Text that stayed the same this many times is finished, even while the page still asks for something (a page that
+// never stops asking).
+const enoughSame = 4;
 const maxChars = 3_000_000;
 
 let readerSession = null;
+// Requests on their way that may still bring text, by the page that asked.
+const textRequests = new Set(["script", "xhr"]);
+const pending = new Map();
 
 function sessionForReading() {
   if (readerSession) return readerSession;
@@ -26,8 +32,12 @@ function sessionForReading() {
   ses.webRequest.onBeforeRequest((details, callback) => {
     if (/^(data|blob):/i.test(details.url)) return callback({});
     if (!/^https?:/i.test(details.url)) return callback({ cancel: true });
+    if (textRequests.has(details.resourceType)) pending.set(details.id, details.webContentsId);
     void isPublicSite(details.url).then((ok) => callback(ok ? {} : { cancel: true }));
   });
+  const answered = (details) => void pending.delete(details.id);
+  ses.webRequest.onCompleted(answered);
+  ses.webRequest.onErrorOccurred(answered);
   readerSession = ses;
   return ses;
 }
@@ -74,15 +84,19 @@ async function render(address) {
     else if (loaded instanceof Error && !contents.getURL().startsWith("http")) throw new Error("The page didn't load.");
     if (status >= 400) throw new Error(`The site answered ${status}.`);
     let length = -1;
+    let same = 0;
     for (let waited = 0; waited < settleMs; waited += pollMs) {
       await wait(pollMs);
       const now = await contents.executeJavaScript("document.body ? document.body.innerText.length : 0", true);
-      if (now === length && now > 0) break;
+      same = now === length ? same + 1 : 0;
       length = now;
+      const asking = [...pending.values()].includes(contents.id);
+      if (now > 0 && same >= (asking ? enoughSame : 1)) break;
     }
     const html = await contents.executeJavaScript(finishedHtml, true);
     return { url: contents.getURL(), type: "text/html", html: String(html).slice(0, maxChars) };
   } finally {
+    for (const [request, from] of pending) if (from === contents.id) pending.delete(request);
     win.destroy();
   }
 }

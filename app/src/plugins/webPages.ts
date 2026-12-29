@@ -11,6 +11,7 @@ export const webPages: ChannelContext["webPages"] = web && {
     const { type, bytes } = await bridged(web.image(url));
     return new Blob([bytes as BlobPart], { type });
   },
+  font: web.font && (async (url) => new Blob([(await bridged(web.font!(url))).bytes as BlobPart])),
   open: async (url) => {
     const token = await bridged(web.openPage(url));
     return {

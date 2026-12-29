@@ -1,9 +1,10 @@
 import { Match, Show, Switch, createEffect, createResource, createSignal, on, onCleanup } from "solid-js";
 import { Icon } from "../../../theme/icons";
+import { articleOf, type ReadablePage } from "../../pageCopy";
 import type { ChannelContext } from "../../types";
 import { pictureOf } from "./BookmarkCard";
 import { displayTitle, type Bookmark } from "./model";
-import { articleOf, openSaved, pageFrame, readPage, type ReadablePage } from "./page";
+import { openSaved, pageFrame, readPage } from "./page";
 
 type OpenedPage = Awaited<ReturnType<NonNullable<ChannelContext["webPages"]>["open"]>>;
 

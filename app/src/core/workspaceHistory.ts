@@ -395,6 +395,10 @@ function describe(workspaceId: string, commit: Commit, index: RowIndex): Describ
     case "docs.move-page": return same(`moved the page ${row(op("docs_pages")).title}`, (n) => `moved pages ${n} times`);
     case "docs.remove-pages": return same(`deleted the page ${row(op("docs_pages")).title}`, (n) => `deleted pages ${n} times`);
     case "docs.restore-pages": return same(`restored the page ${row(op("docs_pages")).title}`, (n) => `restored pages ${n} times`);
+    case "docs.add-site": return { kind, one: `cloned ${row(op("docs_sites")).title} into ${channel(row(op("docs_sites")).channel_id)}` };
+    case "docs.update-site": return same(`updated the saved site ${row(op("docs_sites")).title}`, (n) => `updated saved sites ${n} times`);
+    case "docs.remove-site": return same(`deleted the saved site ${row(op("docs_sites")).title}`, (n) => `deleted saved sites ${n} times`);
+    case "docs.restore-site": return same(`restored the saved site ${row(op("docs_sites")).title}`, (n) => `restored saved sites ${n} times`);
     case "design.add-nodes": {
       const added = ops.filter((o) => o.table === "design_nodes" && o.kind === "insert");
       const first = row(added[0]);
@@ -434,6 +438,8 @@ function permissionChange(before: ApiValue | undefined, after: ApiValue): string
 // Docs pages change through plain writes (decision 0058): the action they amount to, named as before.
 function docsAction(commit: Commit): string | null {
   if (!["docs.insert", "docs.update", "docs.batch"].includes(commit.action)) return null;
+  const site = commit.ops.find((o) => o.table === "docs_sites");
+  if (site) return site.kind === "insert" ? "docs.add-site" : site.values?.deleted === true ? "docs.remove-site" : site.values?.deleted === false ? "docs.restore-site" : "docs.update-site";
   const pages = commit.ops.filter((o) => o.table === "docs_pages");
   if (commit.ops.some((o) => o.table === "docs_updates" && o.kind === "insert")) return "docs.add-update";
   if (pages.some((o) => o.kind === "insert")) return "docs.add-page";

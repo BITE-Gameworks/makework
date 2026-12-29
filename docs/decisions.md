@@ -1774,3 +1774,27 @@ platform's own (Instagram keeps 90 days).
 - **Release notes and inbox messages use "Send to..."** (`ShareTarget`): socials take text as a draft, task boards as a task.
   Video, Image and Design send finished files the same way (`ShareItem` "files"), made when sent. The draft keeps that version and
   where it is from (`MadeFrom`), and takes the newest when asked (`FileSource.remake`), never by itself: what was approved is what goes out. The sender doesn't know Socials, so any channel type can take files by accepting them.
+
+## 0143 Cloned documentation is one archive per site, without scripts
+
+Most documentation exists only as web pages. A docs channel can clone it, so everyone there reads it without a connection.
+
+- **One site is one row** (`docs_sites`) and one zip in the channel's content: `site.json` with the page tree, each page as
+  HTML and as markdown, and the pictures, fonts and stylesheets once each. A site of 500 pages adds one change to the
+  history, syncs as one file, and an update replaces the file.
+- **It is read-only.** An update would overwrite edits. A page can be copied into the channel as a normal page.
+- **Saved pages run no scripts.** The frame has no `allow-scripts`, its policy allows no scripts and no network, and the
+  HTML is made safe when it is cloned and again when it is opened, since any member could have stored the archive. The frame
+  keeps the app's origin, so the app can follow clicks on links and remember where a page was scrolled. That is safe only
+  while scripts stay off: never add `allow-scripts` to it. Tabs, demos and a site's own search don't work in the copy; the
+  Live view shows the real page.
+- **Every page also gets markdown.** Search, agents and copying use it, and it is what shows where there is no HTML.
+- **Cloning is polite.** At most four pages at a time, slower when a site asks for it, and `robots.txt` holds for every page
+  but the one the person gave.
+- **The desktop app clones**, since browsers can't read other sites. All apps read the copies.
+- The log version stays: a new table of a declared plugin needs none (decision 0049). Workspaces whose copy of the plugin
+  is older get the table with its update.
+
+Rejected: a page row per cloned page, since hundreds of pages would fill the history and mix with the channel's own. Only
+the live page, since it needs a connection. Keeping scripts in a frame of another origin, since they would run a stranger's
+code in the app, and most need their server anyway.

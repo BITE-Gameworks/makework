@@ -318,6 +318,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     takePage: (token) => ipcRenderer.invoke("web:take-page", token),
     closePage: (token) => ipcRenderer.invoke("web:close-page", token),
     image: (address) => ipcRenderer.invoke("web:image", address),
+    font: (address) => ipcRenderer.invoke("web:font", address),
   },
   privatePages: {
     open: () => ipcRenderer.invoke("private-pages:open"),

@@ -14,6 +14,7 @@ import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import ResizeHandle from "../../../ui/ResizeHandle";
 import { solidMount } from "../../solid";
+import { plural } from "../../../core/plural";
 import type { ChannelContext, MenuEntry } from "../../types";
 import { fromDrop, fromPicked, type UploadTree } from "../files/folders";
 import ExportPanel from "./ExportPanel";
@@ -24,6 +25,16 @@ import {
 import { openPageText, type PageText } from "./collab";
 import LiveEditor from "./LiveEditor";
 import PagesOverview from "./PagesOverview";
+import CloneDialog from "./CloneDialog";
+import { lookAt, mostPages, usualPages, type Look } from "./clone/clone";
+import type { SitePage } from "./clone/archive";
+import { forgetJob, jobsIn, startClone } from "./clone/jobs";
+import type { CloneScope } from "./clone/scope";
+import { copySitePage } from "./copySitePage";
+import { createSiteBrowser } from "./siteBrowser";
+import SiteList from "./SiteList";
+import SiteView from "./SiteView";
+import { needsUpdate, removeSite, restoreSite, targetSite, type SavedSite } from "./sites";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { editorWidth, lastOpen, mode, rememberOpen, saveEditorWidth, saveTreeWidth, setEditorWidth, setMode, setTreeWidth, treeWidth, type DocsMode } from "./panels";
 import { createTreeStop, focusTree, keepRowFocused, rowAfterDelete, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
@@ -143,16 +154,68 @@ export default function DocsView(props: { context: ChannelContext }) {
   };
   const openPage = (id: number) => {
     leaveOverview();
+    sites.close();
     panes.close();
     select(id);
+  };
+
+  // Saved sites (siteBrowser.ts), shown in place of a page while one is open.
+  const sites = createSiteBrowser(ctx);
+  const inSite = () => !overview() && !!sites.site();
+  const hasSites = () => sites.sites.value.sites.length > 0 || jobsIn(place).length > 0;
+  const [cloning, setCloning] = createSignal(false);
+  const openSite = (id: number, key?: string) => {
+    leaveOverview();
+    sites.open(id, key);
+    if (key !== undefined) panes.close();
+  };
+  const clone = async (look: Look | (() => Promise<Look>), title: string, options: { scope: CloneScope; limit: number; replaces?: number }) => {
+    const job = await startClone({ ...ctx, webPages: ctx.webPages! }, look, { ...options, title });
+    if (job.state !== "done" || job.siteId === undefined) return;
+    const id = job.siteId;
+    if (options.replaces === undefined)
+      ctx.history.push({ label: "Clone site", icon: "globe", undo: () => removeSite(api, id), redo: () => restoreSite(api, id) });
+    // What was left out stays until it is read.
+    if (job.message) return;
+    forgetJob(job.id);
+    const pages = job.taken === 1 ? "1 page" : `${job.taken.toLocaleString()} pages`;
+    setNotice(options.replaces === undefined ? `Cloned ${job.title}, ${pages}. It is under Saved sites.` : `Updated ${job.title}, ${pages}.`);
+  };
+  const updateSite = (site: SavedSite) => {
+    const { id, url, scope } = site;
+    if (jobsIn(place).some((job) => job.replaces === id && job.state === "running")) return;
+    void clone(() => lookAt(ctx.webPages!, url), site.title, { scope, limit: site.pages >= usualPages ? mostPages : usualPages, replaces: id });
+  };
+  const deleteSite = ({ id }: SavedSite) => {
+    if (sites.siteId() === id) sites.close();
+    void run(() => removeSite(api, id));
+    ctx.history.push({ label: "Delete site", icon: "delete", undo: () => restoreSite(api, id), redo: () => removeSite(api, id) });
+  };
+  const copyPage = (page: SitePage) => run(async () => {
+    const id = await copySitePage(ctx, me(), sites.opened()!.archive, page);
+    made.add(id);
+    ctx.history.push({ label: "Copy page from a site", icon: "copy", undo: () => removePages(api, [id]), redo: () => restorePages(api, [id]) });
+    openPage(id);
+  });
+  const askToClone = () => {
+    if (!ctx.webPages) setNotice("Cloning documentation needs the desktop app. What is cloned there can be read here.");
+    else if (!sites.sites.value.supported) setError(needsUpdate);
+    else setCloning(true);
   };
 
   // A followed link opens its page.
   let handled: unknown = null;
   createEffect(() => {
     const target = ctx.target();
-    if (target?.kind !== "page" || target === handled || !pages.loaded) return;
+    if (!target || target === handled || !pages.loaded || !sites.sites.loaded) return;
+    const linked = targetSite(target);
+    if (!linked && target.kind !== "page") return;
     handled = target;
+    if (linked) {
+      if (sites.sites.value.sites.some((s) => s.id === linked.id)) openSite(linked.id, linked.key ?? undefined);
+      else setError("That site is no longer here.");
+      return;
+    }
     if (byId().has(Number(target.id))) openPage(Number(target.id));
     else setError("That page is no longer here.");
   });
@@ -333,7 +396,15 @@ export default function DocsView(props: { context: ChannelContext }) {
           <Show when={overview()}>
             <h2 class="view-title"><Icon name="overview" /> Overview</h2>
           </Show>
-          <Show when={!overview() && open()}>
+          <Show when={inSite() && sites.site()}>
+            {(site) => (
+              <>
+                <h2 class="view-title"><Icon name="globe" /> {site().title}</h2>
+                <span class="docs-meta">Saved {relativeTime(site().updatedAt)}, {plural(site().pages, "page")}</span>
+              </>
+            )}
+          </Show>
+          <Show when={!overview() && !inSite() && open()}>
             {(p) => (
               <>
                 <input class="docs-title" value={p().title} aria-label="Page title" disabled={!canEdit()}
@@ -347,7 +418,7 @@ export default function DocsView(props: { context: ChannelContext }) {
           </Show>
         </div>
         <div class="view-tools mw-box" role="group" aria-label="Mode">
-          <For each={modes}>
+          <For each={inSite() ? [] : modes}>
             {(m) => (
               <button class="mw-button" classList={{ on: !overview() && mode() === m.id }} title={m.label} aria-label={m.label}
                 aria-pressed={!overview() && mode() === m.id} disabled={m.id !== "preview" && !canEdit()} onClick={() => { leaveOverview(); setMode(m.id); }}>
@@ -371,6 +442,10 @@ export default function DocsView(props: { context: ChannelContext }) {
             onClick={(e) => ctx.openContextMenu(e, importItems(null))}>
             <Icon name="upload" />
           </button>
+          <button class="icon-button" classList={{ on: cloning() }} title="Clone documentation from a website" aria-label="Clone documentation" aria-haspopup="dialog"
+            disabled={!canEdit()} onClick={askToClone}>
+            <Icon name="globe" />
+          </button>
           <button class="icon-button" classList={{ on: ctx.isSidePanelOpen(exportPanel) }} title="Export pages" aria-label="Export pages"
             aria-pressed={ctx.isSidePanelOpen(exportPanel)} disabled={pages.value.length === 0} onClick={toggleExport}>
             <Icon name="download" />
@@ -386,6 +461,13 @@ export default function DocsView(props: { context: ChannelContext }) {
         }} />
       </header>
       <Notice message={error()} onDismiss={() => setError("")} />
+      <Show when={ctx.webPages}>
+        {(webPages) => <CloneDialog open={cloning()} webPages={webPages()} sites={sites.sites.value.sites} onClose={() => setCloning(false)}
+          onClone={(look, options) => {
+            setCloning(false);
+            void clone(look, options.scope === "page" ? look.title : look.siteTitle, options);
+          }} />}
+      </Show>
       <ConfirmPrompt open={!!toDelete()} anchor={deleting()?.row} confirmLabel="Delete" question={toDelete() ? deleteQuestion(toDelete()!) : ""}
         onConfirm={() => {
           const page = toDelete();
@@ -406,7 +488,7 @@ export default function DocsView(props: { context: ChannelContext }) {
                 const has = () => kids(p().id).length > 0;
                 return (
                   <div class="docs-row" classList={{
-                    open: openId() === p().id,
+                    open: openId() === p().id && !sites.site(),
                     "drop-above": drop()?.id === p().id && drop()?.where === "above",
                     "drop-below": drop()?.id === p().id && drop()?.where === "below",
                     "drop-inside": drop()?.id === p().id && drop()?.where === "inside",
@@ -472,6 +554,10 @@ export default function DocsView(props: { context: ChannelContext }) {
               }}
             </Index>
           </div>
+          <Show when={hasSites()}>
+            <SiteList context={ctx} browser={sites}
+              actions={{ canEdit, update: ctx.webPages && updateSite, remove: deleteSite, copyPage: (page) => void copyPage(page), open: openSite }} />
+          </Show>
           <ResizeHandle edge="right" label="Resize pages" setWidth={setTreeWidth} save={saveTreeWidth} />
         </div>
 
@@ -482,7 +568,10 @@ export default function DocsView(props: { context: ChannelContext }) {
               if (p) pageMenu(e, p);
             }} />
           </Show>
-          <Show when={!overview()}>
+          <Show when={inSite()}>
+            <SiteView context={ctx} browser={sites} canEdit={canEdit()} onCopyPage={(page) => void copyPage(page)} />
+          </Show>
+          <Show when={!overview() && !inSite()}>
           <Show when={open()} fallback={
             <div class="docs-empty mw-fade-in">
               <p>{pages.loaded && pages.value.length === 0 ? "No pages yet." : "Pick a page."}</p>

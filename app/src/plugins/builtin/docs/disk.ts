@@ -1,6 +1,7 @@
 // A docs channel on disk: each page as Title.md, its sub-pages in a Title/ folder next to it, and the images
-// pages show in _assets/ (links rewritten to point there). Pages edited on disk are merged into the page's live
-// text like typing; new .md files become pages, moved or renamed ones move or rename their page.
+// pages show in _assets/ (links rewritten to point there). Saved sites are zips in _sites/. Pages edited on disk are
+// merged into the page's live text like typing; new .md files become pages, moved or renamed ones move or rename their
+// page.
 import { decodeEmoji } from "../../../markdown/emoji";
 import { suffixedName, withExtension } from "../../../core/fileNames";
 import { parseLink } from "../../../core/linkText";
@@ -11,6 +12,7 @@ import { openPageText } from "./collab";
 import { addPage, movePage, removePages, updatePage } from "./data";
 
 const assets = "_assets";
+const sites = "_sites";
 const imageRef = /(!\[([^\]]*)\]\()?mwc:([a-f0-9]{64})/g;
 const key = (path: string[]) => path.join("/").toLowerCase();
 const byZ = (a: JsonRow, b: JsonRow) => Number(a.z) - Number(b.z) || a.id - b.id;
@@ -19,6 +21,7 @@ const byZ = (a: JsonRow, b: JsonRow) => Number(a.z) - Number(b.z) || a.id - b.id
 async function layout(context: DiskContext) {
   const { rows, kept, fileExtension, name, exportFile } = context;
   const assetFolder = name([], "assets", assets);
+  const siteFolder = name([], "sites", sites);
   const pages = livingRows(rows("docs", "docs_pages")).sort(byZ);
   const paths = treePaths(pages, name, (p) => String(p.title || "Untitled"));
   const fileOf = (page: JsonRow) => {
@@ -62,23 +65,29 @@ async function layout(context: DiskContext) {
     const hash = assetHashes.get(decoded);
     return hash ? `mwc:${hash}` : exportRefs.get(decoded) ?? match;
   });
-  return { assetFolder, pages, paths, fileOf, texts, keptAssets, exportAssets, fromDisk };
+  const siteFiles: { path: string[]; hash: string }[] = [];
+  for (const site of livingRows(rows("docs", "docs_sites")).sort(byZ)) {
+    const hash = kept(site.archive);
+    if (hash) siteFiles.push({ hash, path: [siteFolder, name([siteFolder], `site:${site.id}`, withExtension(decodeEmoji(String(site.title || "Site")), ".zip"))] });
+  }
+  return { assetFolder, siteFolder, siteFiles, pages, paths, fileOf, texts, keptAssets, exportAssets, fromDisk };
 }
 
 export const docsDisk: DiskLayout = {
-  about: "Each page is `Title.md`, its sub-pages in a `Title/` folder next to it, the images pages show in `_assets/`. Pages edited here are merged into the page's live text; new `.md` files become pages, and moving or renaming a file moves or renames its page.",
+  about: "Each page is `Title.md`, its sub-pages in a `Title/` folder next to it, the images pages show in `_assets/`. Documentation sites saved to read offline are zips in `_sites/`, their pages as markdown and HTML; changes to them are not taken over. Pages edited here are merged into the page's live text; new `.md` files become pages, and moving or renaming a file moves or renames its page.",
   async entries(context) {
-    const { assetFolder, pages, fileOf, texts, keptAssets, exportAssets } = await layout(context);
+    const { assetFolder, siteFiles, pages, fileOf, texts, keptAssets, exportAssets } = await layout(context);
     const result: DiskEntry[] = pages.map((page) => ({ path: fileOf(page), text: texts.get(page.id)! }));
     for (const [hash, file] of keptAssets) result.push({ path: [assetFolder, file], hash });
     for (const { file, text } of exportAssets.values()) result.push({ path: [assetFolder, file], text });
-    return result;
+    return [...result, ...siteFiles];
   },
 
   async apply(changes, context) {
     const api = context.api("docs");
     const channelId = context.channel.id;
-    const { assetFolder, pages, paths, fileOf, texts, fromDisk } = await layout(context);
+    const { assetFolder, siteFolder, pages, paths, fileOf, texts, fromDisk } = await layout(context);
+    const ownFolders = [assetFolder, siteFolder].map((folder) => folder.toLowerCase());
     const byFile = new Map(pages.map((p) => [key(fileOf(p)), p]));
     const byFolder = new Map(pages.map((p) => [key(paths.get(p.id)!), p]));
     const titleOf = (path: string[]) => path.at(-1)!.replace(/\.md$/i, "");
@@ -107,7 +116,7 @@ export const docsDisk: DiskLayout = {
     };
 
     for (const change of changes) {
-      if (change.path[0]?.toLowerCase() === assetFolder.toLowerCase() || !/\.md$/i.test(change.path.at(-1)!)) continue;
+      if (ownFolders.includes(change.path[0]?.toLowerCase()) || !/\.md$/i.test(change.path.at(-1)!)) continue;
       try {
         if (change.text === undefined) throw new Error("Too big to read as a page.");
         const next = fromDisk(change.text);

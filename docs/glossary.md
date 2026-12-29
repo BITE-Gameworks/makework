@@ -568,6 +568,13 @@ untagged in the header tags every bookmark without tags, one after another. Tagg
 for each existing tag, then new ones in a second ask) and offers to set up its model when it has none; summaries use
 the Fast role's model.
 
+### Write
+
+**saved site**:
+A documentation site cloned into a docs channel, kept as the channel's content for reading without a connection. It is
+read-only and has its own page list; updating it replaces the copy.
+_Avoid_: mirror, archive (the file it is kept in), saved copy (a bookmark's)
+
 ### Diagrams
 
 **connector**:
