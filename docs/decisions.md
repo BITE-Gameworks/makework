@@ -1798,3 +1798,27 @@ Most documentation exists only as web pages. A docs channel can clone it, so eve
 Rejected: a page row per cloned page, since hundreds of pages would fill the history and mix with the channel's own. Only
 the live page, since it needs a connection. Keeping scripts in a frame of another origin, since they would run a stranger's
 code in the app, and most need their server anyway.
+
+## 0144 Documentation for the code view's AI: picked by hand, read where it is, kept on the device
+
+Small local models know few frameworks, and have little room to be told about one. The code view's Docs panel links Write channels, and
+a member ticks the pages and sections that suggestions and coding agents get.
+
+- **Read where it is, never copied.** A tick names a channel, an item and a heading. The text is read when it is needed, so edits count
+  at once, and what is deleted is no longer sent.
+- **A contract of its own** (`ReferenceSource`), as `FileSource` hands over stored files, not live pages, and `MentionSource` only the
+  newest items. Only Write offers it and only the code view uses it so far. Neither knows the other.
+- **Sections go by their headings,** not by their place, so editing one part of a page leaves the other ticks valid. Renaming a heading
+  loses its tick: the panel marks it instead of guessing which section was meant.
+- **The choice stays on the device,** per code channel, like open files. What helps depends on the member's own model, and a table would
+  put each tick into everyone's history. So agents see only what is ticked on the computer they run on.
+- **The member sets the limit,** in tokens, without a maximum: only they know their model. Until they do, suggestions use the room the
+  model's server reports. A passage that doesn't fit is left out whole and marked, as half an explanation misleads.
+- **It goes by the AI switch.** With language models off, the button, the panel and the agents' tool are gone, though coding agents
+  bring their own model: nothing is handed to an AI that the member can't see and change.
+- **Agents fetch, suggestions are given.** A suggestion is one short request, so the passages go in front of the code, where llama.cpp
+  can keep what it read. An agent works in a long session: it gets a tool with the list (`code_docs`) and reads what its task needs.
+  Unticking can't take back what a session has already read.
+
+Rejected: sending whole pages or channels (the room is gone before the code comes), the model choosing passages by itself (a small one
+chooses badly and each choice costs a request; it can come later on top of this), and copying passages into the code channel (they go stale).

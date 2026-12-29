@@ -33,6 +33,7 @@ import { channelSearch } from "../core/webSearch";
 import Markdown from "../markdown/Markdown";
 import { mountEditor } from "./mountEditor";
 import { convert } from "./convert";
+import { channelReferences } from "./references";
 import { channelSources } from "./sources";
 import { listCredits } from "../core/creditList";
 import { webPages } from "./webPages";
@@ -235,6 +236,7 @@ function LoadedChannel(props: HostProps) {
     webPages, showPage,
     convert,
     sources: channelSources(props.workspaceId, props.channel.id),
+    references: channelReferences(props.workspaceId),
     credits: (itemId) => listCredits(props.workspaceId, [{ channelId: props.channel.id, itemId }]),
     share: (item) => share(props.workspaceId, item),
     reactions: (element, options) => {

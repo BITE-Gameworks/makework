@@ -2,26 +2,17 @@ import { describe, expect, it } from "vitest";
 import { ApiClient } from "../../../../src/api/client";
 import { MockTransport } from "../../../../src/mock/transport";
 import { MockBackend } from "../../../../src/system/backend";
-import { declaredManifestFromRow, declaredPlugin, resolveDeclared } from "../../../../src/system/declared";
 import { docs } from "../../../../src/system/docs";
-import type { ClientPlugin } from "../../../../src/plugins/types";
-import manifest from "../../../../src/plugins/builtin/docs/manifest.json";
 import { addPage, listPages } from "../../../../src/plugins/builtin/docs/data";
 import { addSite, listSites, removeSite, replaceSite, restoreSite, siteTarget, targetSite } from "../../../../src/plugins/builtin/docs/sites";
+import { docsApi } from "./docsApi";
 
 const ref = (letter: string) => `mwc:${letter.repeat(64)}`;
 const react = { url: "https://react.dev/learn", title: "React", scope: "section" as const, pages: 90 };
 
-function setup() {
-  const declared = declaredManifestFromRow({ plugin_id: "docs", manifest: JSON.stringify(resolveDeclared({ manifest } as unknown as ClientPlugin)) });
-  const backend = new MockBackend();
-  backend.load(declaredPlugin(declared!));
-  return new ApiClient(new MockTransport(backend, 0)).plugin("docs");
-}
-
 describe("saved sites", () => {
   it("keeps one row for a site beside the channel's pages", async () => {
-    const api = setup();
+    const api = docsApi();
     await addPage(api, 1, 1, null, "Guide");
     const id = await addSite(api, 1, react, { url: ref("a"), size: 5_000_000 });
     await addSite(api, 1, { ...react, url: "https://vite.dev/guide/", title: "Vite" }, { url: ref("b"), size: 10 });
@@ -35,7 +26,7 @@ describe("saved sites", () => {
   });
 
   it("keeps a deleted site's content for a month, and brings it back whole", async () => {
-    const api = setup();
+    const api = docsApi();
     const id = await addSite(api, 1, react, { url: ref("a"), size: 1 });
     await removeSite(api, id);
     expect(await listSites(api, 1)).toEqual([]);
@@ -63,7 +54,7 @@ describe("saved sites", () => {
   });
 
   it("gives no address that isn't on the web", async () => {
-    const api = setup();
+    const api = docsApi();
     await addSite(api, 1, react, { url: ref("a"), size: 1 });
     const [site] = (await listSites(api, 1))!;
     await api.update("docs_sites", { url: "javascript:alert(1)" }, { id: site.id });

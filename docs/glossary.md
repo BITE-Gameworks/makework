@@ -649,6 +649,15 @@ _Avoid_: imported folder (importing copies files into the channel), workspace fo
 The desktop app's own copy of a code channel's shared files, where language servers, runs and terminals work.
 _Avoid_: open folder, project folder
 
+**Docs panel** (code channel):
+Where a member links Write channels to a code channel and ticks what its AI may read of them. The choice is this device's
+own: other members don't see it. To disconnect a channel is to stop using it here, and nothing in it changes.
+_Avoid_: docs bar, context panel
+
+**passage**:
+A ticked page, or one section of it, as the AI gets it: its text as it is now, with the name of where it is from.
+_Avoid_: snippet, chunk, excerpt
+
 **terminal window**:
 A window holding one terminal of a code channel (desktop only), popped out of the channel's terminal panel. It shows
 only that terminal and connects to no workspace. The terminal keeps running and keeps its output while it moves.

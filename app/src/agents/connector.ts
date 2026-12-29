@@ -18,6 +18,7 @@ import { botCategories } from "../core/botConfig";
 import { sessionTerminal, sessionTools, setCoderCheck, setCoderContext, waitingNews, type SessionTool } from "./sessionTools";
 import { kindOf, listTools, looksOnly, treeTools, unwrapped, type ToolCall } from "./toolTree";
 import { inboxTools, mentionNews, usedTerminal } from "./inbox";
+import { docsNews, docsTools, heardDocs } from "../plugins/builtin/code/agentDocs";
 import { processOfTerminal, setCoder, terminalItem } from "../plugins/builtin/code/terminals";
 
 // Coding agents see pictures well at this size; the bots' own default is kept small for local models.
@@ -123,12 +124,13 @@ function contentOf(result: SkillResult) {
   return [{ type: "text", text }, ...images];
 }
 
-// Tools of the terminal the session runs in: a sub agent reports, the others show files and start sub agents.
+// Tools of the terminal the session runs in: a sub agent reports, the others show files and start sub agents. In a code
+// channel both read the documentation ticked there.
 type Terminal = NonNullable<ReturnType<typeof sessionTerminal>>;
 function terminalTools(terminal: Terminal | null): SessionTool[] {
   if (!terminal) return [];
   const sub = terminalItem(terminal.place, terminal.key)?.parent !== undefined;
-  return sessionTools.filter((tool) => (tool.name === "agent_report") === sub || tool.name === "terminal_show");
+  return [...sessionTools.filter((tool) => (tool.name === "agent_report") === sub || tool.name === "terminal_show"), ...docsTools(terminal)];
 }
 
 const sessionSchemaOf = (tool: SessionTool) => ({
@@ -166,8 +168,8 @@ const stillRunning = (name: string) => ({ content: [{ type: "text", text:
 const failure = (e: unknown) => ({ content: [{ type: "text", text: (e as Error)?.message ?? String(e) }], isError: true });
 
 // Each call is a task of its own: what it claimed goes when it ends, and the bot leaves channel views after a while.
-// Each answer to an agent carries news of permissions given to it, its sub agents that wait for input and messages to it in chat: the only way
-// to reach it unasked, besides typing into its terminal.
+// Each answer to an agent carries news of permissions given to it, its sub agents that wait for input, documentation
+// picked for it and messages to it in chat: the only way to reach it unasked, besides typing into its terminal.
 async function callTool(context: BotContext, payload: unknown, terminal: Terminal | null) {
   let answer: Awaited<ReturnType<typeof answerTool>>;
   let heardAlready = false;
@@ -179,7 +181,10 @@ async function callTool(context: BotContext, payload: unknown, terminal: Termina
   } catch (e) {
     answer = failure(e);
   }
-  const news = [takeGrantNews(context.bot.id), terminal ? switchNews(context, terminal) : "", terminal ? waitingNews(terminal) : "", heardAlready ? "" : mentionNews(context, terminal)].filter(Boolean).join("\n");
+  const news = [
+    takeGrantNews(context.bot.id), ...(terminal ? [switchNews(context, terminal), waitingNews(terminal), docsNews(terminal)] : []),
+    heardAlready ? "" : mentionNews(context, terminal),
+  ].filter(Boolean).join("\n");
   return news ? { ...answer, content: [...answer.content, { type: "text", text: news }] } : answer;
 }
 
@@ -322,6 +327,7 @@ function listen() {
     if (terminal) setCoder(terminal.place, terminal.key, context.bot.id);
     if (kind === "list") {
       const available = await tools(context);
+      if (terminal) heardDocs(terminal);
       return { tools: [...available.filter((skill) => kindOf(skill) === null).map(schemaOf), ...treeTools(available), ...[...inboxTools, ...terminalTools(terminal)].map(sessionSchemaOf), ...connectorApiTools.map(apiSchemaOf)] };
     }
     return callTool(context, params ?? payload, terminal);

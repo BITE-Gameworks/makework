@@ -62,7 +62,7 @@ function SavedPage(props: { browser: SiteBrowser; page: SitePage; html: string }
     if (now && now !== visit && now.key === visit.key) showPart(now.part);
   }, { defer: true }));
   return (
-    <iframe ref={frame} class="docs-site-frame" classList={{ ready: ready() }} title={props.page.title} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+    <iframe /* lint-allow: a saved page, drawn from its archive without scripts */ ref={frame} class="docs-site-frame" classList={{ ready: ready() }} title={props.page.title} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       srcdoc={props.html} onLoad={loaded} />
   );
 }

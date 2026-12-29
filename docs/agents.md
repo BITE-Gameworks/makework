@@ -165,6 +165,11 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   the caller's permissions. Pick its row in the terminal sidebar to see its terminal in the main area. `agent_send`
   types an answer and presses Enter. `agent_stop` closes the terminal and removes the helper. A sub agent gets
   `agent_report` instead, shown under its role.
+- In a code channel's terminals, sub agents' too, `code_docs` (`plugins/builtin/code/agentDocs.ts`) lists the documentation
+  the member ticked in the channel's Docs panel and reads it, by number, by a part of its name or all of it. The tool's description names what is
+  ticked when a session starts, and a later change is told once, with the next answer of any tool. It reads as the bot: a Write channel
+  the bot can't see, or without `read:docs`, gives nothing. The member's token limit and pause hold here too, and the tool is
+  gone while the member has language models off.
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
   (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.

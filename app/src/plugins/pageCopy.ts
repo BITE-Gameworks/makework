@@ -6,8 +6,16 @@ import DOMPurify from "dompurify";
 import { ShownError } from "../api/client";
 import { hostName } from "../core/text";
 
+// Cloudflare hides what looks like an email address, also `tool@latest` in a command, until its script shows it: hex
+// bytes, each mixed with the first.
+export function hiddenAddress(code: string): string {
+  const [key, ...bytes] = (code.match(/../g) ?? []).map((pair) => Number.parseInt(pair, 16));
+  return new TextDecoder().decode(Uint8Array.from(bytes, (byte) => byte ^ key));
+}
+
 export function parsePage(html: string, url: string): Document {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const hidden of doc.querySelectorAll("[data-cfemail]")) hidden.replaceWith(hiddenAddress(hidden.getAttribute("data-cfemail")!));
   const base = doc.createElement("base");
   base.href = url;
   doc.head.prepend(base);

@@ -1,0 +1,75 @@
+/* The Docs panel below a code channel's files. Its head and rows are the file list's (code.css). */
+.code-docs {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 50%;
+  min-height: 200px;
+  max-height: 80%;
+  border-top: var(--mw-border-width) solid var(--mw-darker);
+}
+
+.code-docs-search {
+  flex: none;
+  margin: 0 calc(var(--mw-margin) / 2);
+}
+
+.code-docs-warning {
+  display: flex;
+  flex: none;
+}
+
+.code-docs-row > input {
+  margin-right: 2px;
+}
+
+.code-docs-row.heading,
+.code-docs-remark {
+  color: var(--mw-text-disabled);
+}
+
+.code-docs-row small {
+  margin-left: 6px;
+  color: var(--mw-text-disabled);
+  font-size: var(--mw-text-small);
+}
+
+.code-docs-size {
+  flex: none;
+  color: var(--mw-text-disabled);
+  font-size: var(--mw-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.code-docs-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  padding: calc(var(--mw-margin) / 2) var(--mw-margin);
+  border-top: var(--mw-border-width) solid var(--mw-darker);
+  color: var(--mw-text-muted);
+}
+
+.code-docs-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.code-docs-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.code-docs-total.over,
+.code-docs-warning {
+  color: var(--mw-warning);
+}
+
+.code-docs-note {
+  margin: 0;
+  color: var(--mw-text-disabled);
+  font-size: var(--mw-text-small);
+}

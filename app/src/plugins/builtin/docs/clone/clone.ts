@@ -9,7 +9,7 @@ import { ArchiveWriter, type SitePage } from "./archive";
 import { SiteAssets, copyPage, isPlainText, readDocument, replaced } from "./copyPage";
 import { crawl, type Crawled, type FetchedPage } from "./crawl";
 import { Outline } from "./outline";
-import { plain } from "./plain";
+import { plain } from "../../../../markdown/plain";
 import { linksOf, menuOf, pageTitle, siteTitle, wordsIn } from "./readPage";
 import { areaName, inArea, noRobots, pageFile, pageKey, readRobots, readSitemap, sectionOf, siteOf, type Area, type CloneScope, type Robots } from "./scope";
 

@@ -138,6 +138,19 @@ typing** is on in Settings > Plugins > Code. It asks the model picked there, els
   source or the Code role's model answers. The view looks for it when it is shown and after each suggestion, and every 15
   seconds only while it is away (`suggestionModels.ts`).
 
+**Documentation for it** (decision 0144): the Docs panel under the file list (`DocsPanel.tsx`) links Write channels and ticks
+their pages, saved pages and sections, on this device only (`docsChoice.ts`). With language models off there is no button, no
+panel and nothing is read; the choice is kept for when they are on again.
+
+- `linkedDocs.ts` reads what is ticked through `context.references` while the panel or suggestions need it, and again when
+  its channel changes. A hidden view reads nothing.
+- `docsPassages.ts` makes passages of it. A suggestion gets them before the file, in the order they were ticked, so the
+  request's beginning stays the same and llama.cpp reads it once.
+- Tokens are estimates (4 bytes each). The member's limit holds for suggestions and agents. Without one, suggestions fill
+  what the model's context leaves beside the code and the answer (`docsRoom`), all of it when the server doesn't say its size.
+  Passages that don't fit are left out whole and marked. A limit above the model's room is used, with a warning.
+- Coding agents in the channel's terminals read the same passages with `code_docs` (`agents.md`, "Coding agents").
+
 ## Settings
 
 **Settings > AI** (the user's own):

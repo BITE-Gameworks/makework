@@ -5,13 +5,14 @@ import { decodeEmoji, encodeEmoji } from "../../../markdown/emoji";
 import { claimOrBusy } from "../../../agents/locks";
 import { clip, findChannel, rowsOfChannels } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
-import { ensureContent, refHash, storedBlob } from "../../../core/content";
+import { fetchedBlob } from "../../../core/content";
 import { prepareUpload } from "../../../core/files";
 import { plural } from "../../../core/plural";
 import { webWarning } from "../../../core/searchResults";
 import { webPages } from "../../webPages";
 import type { SiteArchive } from "./clone/archive";
 import { addPage, addUpdate, updatePage } from "./data";
+import { openSite } from "./openSites";
 import { listSites, type SavedSite } from "./sites";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
@@ -36,16 +37,11 @@ function findSite(all: SavedSite[], name: string): SavedSite {
   return found;
 }
 
-// The last one read stays open: an agent searches a site and then reads several of its pages.
-let lastOpened: { ref: string; site: SiteArchive } | null = null;
-async function openSite(context: BotContext, saved: SavedSite): Promise<SiteArchive> {
-  if (lastOpened?.ref === saved.archive) return lastOpened.site;
-  const hash = refHash(saved.archive);
-  const blob = hash && await ensureContent(context.workspaceId, hash) ? await storedBlob(hash) : null;
-  if (!blob) throw new Error(`The saved pages of '${saved.title}' aren't on this device yet, and no member who has them is online.`);
-  const { SiteArchive } = await import("./clone/archive");
-  lastOpened = { ref: saved.archive, site: await SiteArchive.open(blob) };
-  return lastOpened.site;
+async function siteNamed(context: BotContext, channelId: number, name: string): Promise<SiteArchive> {
+  const saved = findSite(await sitesOf(context, channelId), name);
+  const site = await openSite(saved.archive, (ref) => fetchedBlob(context.workspaceId, ref));
+  if (!site) throw new Error(`The saved pages of '${saved.title}' aren't on this device yet, and no member who has them is online.`);
+  return site;
 }
 
 export const docsSiteSkills: AgentSkill[] = [{
@@ -73,7 +69,7 @@ export const docsSiteSkills: AgentSkill[] = [{
   permissions: ["read:docs"], channelType: "docs", lookup: true,
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "docs");
-    const site = await openSite(context, findSite(await sitesOf(context, channel.id), String(args.site)));
+    const site = await siteNamed(context, channel.id, String(args.site));
     const { searchPages } = await import("./clone/search");
     const hits = searchPages(site.info.pages, site.texts(), String(args.query), 12);
     if (!hits.length) return `No page has '${args.query}'.`;
@@ -86,7 +82,7 @@ export const docsSiteSkills: AgentSkill[] = [{
   permissions: ["read:docs"], channelType: "docs", lookup: true,
   async run(context, args) {
     const channel = await findChannel(context, String(args.channel), "docs");
-    const site = await openSite(context, findSite(await sitesOf(context, channel.id), String(args.site)));
+    const site = await siteNamed(context, channel.id, String(args.site));
     const { pageKey } = await import("./clone/scope");
     const wanted = lower(args.page);
     const all = site.info.pages.filter((p) => p.file);

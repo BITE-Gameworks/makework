@@ -1,9 +1,11 @@
-// What the built-in plugin and its workspace package (package.ts) share: links, overview and folder layout.
+// What the built-in plugin and its workspace package (package.ts) share: links, overview, folder layout and what other
+// channels read.
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { listPages } from "./data";
 import { docsDisk } from "./disk";
 import packageManifest from "./manifest.json";
 import { docsOverview } from "./overview";
+import { docsReferences } from "./references";
 import { listSites, siteTarget, targetSite } from "./sites";
 
 export const docsCore: ClientPlugin = {
@@ -18,6 +20,7 @@ export const docsCore: ClientPlugin = {
   },
   overview: { docs: docsOverview },
   disk: { docs: docsDisk },
+  references: { docs: docsReferences },
   links: {
     docs: {
       async resolve(target, ctx) {

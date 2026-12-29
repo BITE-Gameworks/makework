@@ -31,6 +31,17 @@ const [agentsOpen, setAgentsOpenSignal] = createSignal<boolean>(readJson(agentsO
 export { agentsOpen };
 export const setAgentsOpen = (open: boolean) => { setAgentsOpenSignal(open); writeJson(agentsOpenKey, open); };
 
+// The Docs panel: for each channel whether it shows and what is folded out in it, and one height.
+interface DocsPanelState { open: boolean; unfolded: string[] }
+const docsKey = (place: string) => `code.docsPanel.${place}`;
+export const rememberedDocs = (place: string): DocsPanelState => ({ open: false, unfolded: [], ...readJson<Partial<DocsPanelState>>(docsKey(place), {}) });
+export const rememberDocs = (place: string, panel: DocsPanelState) => writeJson(docsKey(place), panel);
+const docsHeightKey = "code.docsHeight";
+const [docsHeight, setDocsHeightSignal] = createSignal<number | null>(readJson(docsHeightKey, null));
+export { docsHeight };
+export const setDocsHeight = (value: number | null) => setDocsHeightSignal(value === null ? null : Math.max(200, Math.min(900, Math.round(value))));
+export const saveDocsHeight = () => writeJson(docsHeightKey, docsHeight());
+
 // The search panel's mode: find in files, or files by name.
 export type FindMode = "contents" | "names";
 const findModeKey = "code.findMode";

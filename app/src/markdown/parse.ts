@@ -56,7 +56,8 @@ export function splitRow(line: string): string[] {
   return cells;
 }
 
-export function parseBlocks(source: string): Block[] {
+// `onHeading` hears each heading that isn't inside a quote or a list, with the line it is on (from 0).
+export function parseBlocks(source: string, onHeading?: (line: number, heading: { level: number; text: string }) => void): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const blocks: Block[] = [];
   let i = 0;
@@ -85,6 +86,7 @@ export function parseBlocks(source: string): Block[] {
     const h = headingOf(line);
     if (h) {
       blocks.push({ type: "heading", level: h.level, text: h.text });
+      onHeading?.(i, h);
       i++;
       continue;
     }

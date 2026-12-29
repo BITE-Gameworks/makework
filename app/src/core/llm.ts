@@ -10,6 +10,12 @@ export interface LlmServer { baseUrl: string; apiKey?: string; model?: string; a
 export type LlmPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 export interface LlmMessage { role: "system" | "user" | "assistant"; content: string | LlmPart[] }
 
+// Close enough in every language: tokenizers work on bytes.
+export const bytesPerToken = 4;
+const encoder = new TextEncoder();
+// About how many tokens a model reads it as.
+export const textTokens = (text: string): number => encoder.encode(text).length / bytesPerToken;
+
 // The message with `change` done to its text; pictures stay as they are.
 export const withText = (message: LlmMessage, change: (text: string) => string): LlmMessage => ({
   ...message,
@@ -134,6 +140,10 @@ async function request(server: LlmServer, path: string, init: RequestInit = {}, 
 
 const moreContext = "Raise the model's context on its server (on an AI Node: Models and hardware, Context), or pick a model with more.";
 
+const tooLong = "is longer than the model's context";
+// Goes by the text, as the refusal can come from another member's node.
+export const isTooLong = (error: unknown): boolean => error instanceof Error && error.message.includes(tooLong);
+
 // What a refusal means for the person: llama.cpp names a request longer than the model's context.
 function failure(status: number, body: string): string {
   let error: { type?: string; n_prompt_tokens?: number; n_ctx?: number } | undefined;
@@ -143,7 +153,7 @@ function failure(status: number, body: string): string {
     // Not JSON: shown as it came.
   }
   if (error?.type === "exceed_context_size_error" && error.n_ctx)
-    return `The request (${error.n_prompt_tokens ?? "more"} tokens) is longer than the model's context (${error.n_ctx} tokens). ${moreContext}`;
+    return `The request (${error.n_prompt_tokens ?? "more"} tokens) ${tooLong} (${error.n_ctx} tokens). ${moreContext}`;
   return `The language model server answered ${status}: ${body.slice(0, 200)}`;
 }
 

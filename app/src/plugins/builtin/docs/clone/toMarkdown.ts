@@ -1,5 +1,6 @@
 // A web page's text as markdown the app shows (markdown/parse.ts): headings, lists, tables, code with its language,
 // links and pictures. What only works with scripts or belongs to the site around the text is left out.
+import { trimEnd } from "../../../../core/text";
 import { absolute, squash } from "../../../pageCopy";
 
 export interface MarkdownOptions {
@@ -155,7 +156,7 @@ export function toMarkdown(root: Element, options: MarkdownOptions): string {
   const block = (element: Element): string => {
     const tag = tagOf(element);
     if (/^H[1-6]$/.test(tag)) {
-      const text = oneLine(element).replace(/[¶#\u200b]+$/, "").trim();
+      const text = trimEnd(oneLine(element), "¶#\u200b").trim();
       return text ? `${"#".repeat(Number(tag[1]))} ${text}` : "";
     }
     switch (tag) {

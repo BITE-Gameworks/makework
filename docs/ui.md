@@ -117,6 +117,9 @@ touch screens, endless animations and more) and says what to use. This page has 
 - **Dragging:** files with `createFileDrop` and `DropHint` (`ui/FileDrop.tsx`), a finger with `holdToDrag` (`ui/touchDrag.ts`).
 - **Files from other channels:** a `FileSource` offers them (`ClientPlugin.sources`), `ChannelContext.sources` reads them,
   `media/sources` with `SourceTree` lists, links and follows new versions.
+- **Pages of other channels for a language model:** a `ReferenceSource` offers them (`ClientPlugin.references`),
+  `ChannelContext.references` reads them. `markdown/sections.ts` cuts a page at its headings. The code view's `DocsPanel`
+  shows them as a tree with ticks.
 - **Folders on disk:** `plugins/diskKit.ts` (`outputHash` for pictures and exports kept without channel sync, decision 0119).
 - **Credits:** `Credit` in `core/credits`, `CreditSource` (`ClientPlugin.credits`), `core/creditList`, on screen `ui/Credits`
   and `media/TimelineCredits`, `core/photoCredit` for found photos. Work made of other work keeps the credits of all of it.

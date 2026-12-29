@@ -62,7 +62,7 @@ describe("an agent's task", () => {
     saveOwnSource({ id: "a", label: "A", kind: "openai", url: "http://llama" });
     useAgentSource({
       skills: () => [skill("read_page", true, { url: "string" }, page), skill("make_note", false, { text: "string" }, "Made a note.")],
-      indexer: () => undefined, mentions: () => undefined,
+      indexer: () => undefined, mentions: () => undefined, references: () => undefined,
     });
     used.length = 0;
   });

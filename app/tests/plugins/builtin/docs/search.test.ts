@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SitePage } from "../../../../src/plugins/builtin/docs/clone/archive";
-import { plain } from "../../../../src/plugins/builtin/docs/clone/plain";
+import { plain } from "../../../../src/markdown/plain";
 import { searchPages } from "../../../../src/plugins/builtin/docs/clone/search";
 
 const page = (title: string): SitePage => ({ title, parent: null, key: `a.dev/${title}`, url: `https://a.dev/${title}`, file: `pages/${title}` });

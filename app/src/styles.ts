@@ -88,3 +88,4 @@ import "./ui/Tooltip.css";
 import "./plugins/builtin/socials/socials.css";
 import "./ui/PageBar.css";
 import "./plugins/builtin/docs/sites.css";
+import "./plugins/builtin/code/DocsPanel.css";

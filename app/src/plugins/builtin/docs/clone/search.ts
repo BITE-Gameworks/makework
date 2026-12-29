@@ -1,6 +1,6 @@
 // Searching a cloned site: its own search needs its server, so the app looks through the titles and the markdown.
 import type { SitePage } from "./archive";
-import { plain } from "./plain";
+import { plain } from "../../../../markdown/plain";
 
 export interface SiteHit {
   page: SitePage;

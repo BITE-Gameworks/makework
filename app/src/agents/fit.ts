@@ -1,6 +1,6 @@
 // Fits a task's messages into the model's context, so there is always room left for its answer.
 import { clip } from "./skillKit";
-import { withText, type LlmMessage } from "../core/llm";
+import { textTokens, withText, type LlmMessage } from "../core/llm";
 
 export interface TaskMessages {
   system: LlmMessage;
@@ -11,8 +11,6 @@ export interface TaskMessages {
   work: LlmMessage[];
 }
 
-// Close enough in every language: tokenizers work on bytes.
-const bytesPerToken = 4;
 const pictureTokens = 400;
 // The chat keeps at least this part of the room, however long the results are.
 const historyShare = 1 / 4;
@@ -20,8 +18,6 @@ const historyShare = 1 / 4;
 const leastRoom = 256;
 
 const sum = (numbers: number[]): number => numbers.reduce((total, n) => total + n, 0);
-const encoder = new TextEncoder();
-const textTokens = (text: string): number => encoder.encode(text).length / bytesPerToken;
 const sizeOf = ({ content }: LlmMessage): number =>
   (typeof content === "string" ? textTokens(content) : sum(content.map((part) => (part.type === "text" ? textTokens(part.text) : pictureTokens))));
 

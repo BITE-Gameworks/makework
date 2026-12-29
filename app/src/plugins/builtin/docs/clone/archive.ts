@@ -103,6 +103,9 @@ function readSite(text: string): SiteInfo {
   };
 }
 
+const isPageText = (name: string) => name.startsWith("pages/") && name.endsWith(".md");
+const pageFile = (name: string) => name.slice(0, -".md".length);
+
 export class SiteArchive {
   private constructor(readonly info: SiteInfo, private readonly bytes: Uint8Array) {}
 
@@ -135,8 +138,14 @@ export class SiteArchive {
 
   // The markdown of every page, by its file.
   texts(): Map<string, string> {
-    return new Map(Object.entries(unpack(this.bytes, (name) => name.startsWith("pages/") && name.endsWith(".md")))
-      .map(([name, content]) => [name.slice(0, -3), strFromU8(content)]));
+    return new Map(Object.entries(unpack(this.bytes, isPageText)).map(([name, content]) => [pageFile(name), strFromU8(content)]));
+  }
+
+  // The bytes of every page's markdown, by its file, without unpacking any.
+  sizes(): Map<string, number> {
+    const sizes = new Map<string, number>();
+    unzipSync(this.bytes, { filter: ({ name, originalSize }) => (isPageText(name) && sizes.set(pageFile(name), originalSize), false) });
+    return sizes;
   }
 
   // The page an address leads to, by its key.

@@ -37,6 +37,9 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import { fromDrop, fromPicked } from "../files/folders";
 import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
 import { createSuggestions, suggestionTarget } from "./ai";
+import DocsPanel from "./DocsPanel";
+import { docsChoice } from "./docsChoice";
+import { createLinkedDocs } from "./linkedDocs";
 import AiStatus from "./AiStatus";
 import ModelSwitch from "./ModelSwitch";
 import { createSuggestionModels } from "./suggestionModels";
@@ -1185,7 +1188,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the status bar or the plugin's settings.
-  const suggestions = createSuggestions(ctx.workspace.id);
+  const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused);
+  const suggestions = createSuggestions(ctx.workspace.id, docs.given);
   setInlineSource(async (model, before, after, signal) =>
     (suggestionsOn() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
   createEffect(() => editorReady() && editor?.setInline(suggestionsOn()));
@@ -1633,6 +1637,9 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         }>
           <button class="icon-button" title="Open a folder or file of this computer" aria-label="Open" onClick={openMenu}><Icon name="folder" /></button>
         </Show>
+        <Show when={aiOn("text")}>
+          <button class="icon-button" classList={{ on: docs.open() }} title="Docs for the AI" aria-label="Docs for the AI" aria-pressed={docs.open()} onClick={docs.toggle}><Icon name="channel-docs" /></button>
+        </Show>
         <Show when={!source.local || openFolder}>
           <button class="icon-button" classList={{ on: findOpen() }} aria-label="Search"
             title={`Search: in files (${chordLabel(codeKeymap.keysOf("find")[0] ?? "")}), by name (${chordLabel(codeKeymap.keysOf("find-file")[0] ?? "")})`}
@@ -1675,6 +1682,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         </Show>
       </div>
       <Show when={importing() ?? notice()}>{(text) => <p class="code-note mw-fade-in">{text()}</p>}</Show>
+      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} /></Show>
       <ResizeHandle edge="right" label="Resize explorer" setWidth={setTreeWidth} save={saveTreeWidth} />
     </aside>
     <main class="code-main">

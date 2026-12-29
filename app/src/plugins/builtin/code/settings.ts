@@ -61,7 +61,7 @@ export const codeSettings: PluginSetting[] = [
   { type: "heading", key: "ai.heading", label: "AI suggestions", when: () => aiOn("text") },
   {
     type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
-    hint: "Tab takes a suggestion. The open file is sent to the model.",
+    hint: "Tab takes a suggestion. The open file is sent to the model, with what is ticked in the channel's Docs panel.",
   },
   { type: "custom", key: "ai.model", label: "Model", when: suggestsCode, render: CodeModel },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },

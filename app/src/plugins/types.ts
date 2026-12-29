@@ -209,6 +209,16 @@ export interface ChannelContext {
     // Goes to the file in its channel.
     open(channelId: number, itemId: number): void;
   };
+  // Pages in other channels to hand to a language model (ReferenceSource), as they are now. Older apps have none, so
+  // packages check for it. channels() is reactive.
+  references?: {
+    channels(): ReferenceChannel[];
+    list(channelId: number, inside?: string): Promise<ReferenceItem[]>;
+    read(channelId: number, id: string): Promise<ReferenceText | null>;
+    watch(channelId: number, refresh: () => void): () => void;
+    // Goes to the item in its channel.
+    open(channelId: number, id: string): void;
+  };
   // The credits of what something here is made with (an id as in the type's CreditSource), with those of the files it
   // takes from other channels. Missing in older apps.
   credits?(itemId: number): Promise<import("../core/creditList").CreditList>;
@@ -680,6 +690,43 @@ export interface CreditSource {
 }
 export interface SourceChannel { id: number; name: string; category: string; icon: string; canAdd: boolean }
 
+// A channel type with pages that other channels hand to a language model: the code view gives the ones picked to its
+// suggestions and to coding agents. They are read when they are needed and never copied, so changes to them count.
+export interface ReferenceSource {
+  // The channel's items in their order, each after the one it is in. What an item with `more` holds is only listed
+  // when asked for by its id (`inside`).
+  list(from: ReferenceFrom, inside?: string): Promise<ReferenceItem[]>;
+  // Null when there is no such item (any more). Throws when its text can't be had now.
+  read(from: ReferenceFrom, id: string): Promise<ReferenceText | null>;
+  // The item as a link that the channel's view opens.
+  link(id: string): LinkTarget;
+}
+// Where from and on whose behalf: a member's view or a bot, each with what it may see.
+export interface ReferenceFrom {
+  channelId: number;
+  read: MentionRead;
+  // What a file ref (mwc:) points at, fetched when it isn't on this device; null when it can't be had now.
+  content(ref: string): Promise<Blob | null>;
+}
+export interface ReferenceItem {
+  // Unique in the channel. It stays the same when the item is changed, renamed or moved.
+  id: string;
+  // Null at the top of its list.
+  parentId: string | null;
+  title: string;
+  icon: string;
+  // It has a text to read; without one it only holds others.
+  text: boolean;
+  // It holds more items than are listed with it.
+  more?: boolean;
+  // Bytes of its text, when they are known without reading it.
+  size?: number;
+}
+// Its text is markdown. `title` also says what it is part of ("React: useState"). `web`: the address of a text saved
+// from the web, which nobody in the workspace wrote.
+export interface ReferenceText { title: string; text: string; web?: string }
+export type ReferenceChannel = Omit<SourceChannel, "canAdd">;
+
 export interface ExportInfo {
   id: number | string;
   name: string;
@@ -942,6 +989,7 @@ export interface ClientPlugin {
   share?: Record<string, ShareTarget>;          // by channel type id
   mentions?: Record<string, MentionSource>;     // by channel type id
   sources?: Record<string, FileSource>;          // by channel type id
+  references?: Record<string, ReferenceSource>;  // by channel type id
   credits?: Record<string, CreditSource>;        // by channel type id
   datasets?: Record<string, Record<string, DatasetProvider>>;
   homeCard?: Record<string, {

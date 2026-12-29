@@ -20,7 +20,7 @@ it("refreshes a running Coder's tools and instructions after a channel is added 
   const client = api.plugin("channels");
   const { id: category_id } = await client.call<{ id: number }>("add-category", { name: "Text" });
   vi.spyOn(workspaces, "workspaceApi").mockReturnValue(api);
-  useAgentSource({ skills: () => bookmarksSkills, indexer: () => undefined, mentions: () => undefined });
+  useAgentSource({ skills: () => bookmarksSkills, indexer: () => undefined, mentions: () => undefined, references: () => undefined });
   const context = {
     workspaceId: "w", bot: { id: 7, config: {}, nickname: "Coder" }, api: api.plugin("bots"),
     leave: () => {}, userId: 7, member: () => ({ displayName: "Sam", username: "sam" }), channels: () => client.read("channels_channels"),

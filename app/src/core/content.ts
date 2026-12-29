@@ -367,6 +367,12 @@ export async function ensureContent(workspaceId: string, hash: string): Promise<
   return contentSync(workspaceId)?.ensureContent?.(hash) ?? false;
 }
 
+// What a file ref (mwc:) points at, asked of the workspace when it isn't on this device; null when it can't be had now.
+export async function fetchedBlob(workspaceId: string, url: string | null | undefined): Promise<Blob | null> {
+  const hash = refHash(url);
+  return hash && (await ensureContent(workspaceId, hash)) ? storedBlob(hash) : null;
+}
+
 const asking = new Map<string, Promise<boolean>>();
 
 // Asks the workspace for content that isn't on this device: the nodes that keep it first, then members. One request at a
