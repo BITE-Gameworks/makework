@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import type { CodeDisk, DiskPlace, OpenedPlace } from "../../../core/desktopTypes";
 import { liveTextRemote } from "../../../core/liveText";
 import { readJson, writeJson } from "../../../core/storage";
-import { textChange, type CodeFile } from "./data";
+import { freeCopyName, textChange, type CodeFile } from "./data";
 import { applyChanges, changedMeanwhile, exchangeIn } from "./fixFiles";
 import { changesOf } from "./fixes";
 import { createFolderTree } from "./folderTree";
@@ -163,16 +163,18 @@ export function createFolderSource(options: {
   };
   const inside = (parent: number | null, name: string) => [...(parent === null ? [] : placeOf(parent) as string[]), name];
   const parentId = (path: string[]) => (path.length > 1 ? tree.idAt(path.slice(0, -1)) : null);
-  const add = async (path: string[], folder: boolean) => {
+  // `make` puts it on disk.
+  const add = async (path: string[], make: () => Promise<void>) => {
     const change = async (act: () => Promise<void>) => {
       await here();
       await act();
       await tree.refresh([parentId(path)]);
     };
-    const create = () => change(() => disk.create(workspaceId, channelId, path, folder));
+    const create = () => change(make);
     await create();
     return { id: tree.idAt(path), redo: create, undo: () => change(() => disk.trash(workspaceId, channelId, path)) };
   };
+  const create = (path: string[], folder: boolean) => add(path, () => disk.create(workspaceId, channelId, path, folder));
   // Undo steps outlive the view: they do nothing to another folder opened since.
   const here = async () => {
     if ((await disk.opened(workspaceId, channelId)).folder?.path !== root) throw new Error("That folder isn't open here any more.");
@@ -206,8 +208,8 @@ export function createFolderSource(options: {
     diskName: (file) => file.name,
     alone: (file) => tree.alone(file.id) ?? null,
 
-    addFile: (parent, name) => add(inside(parent, name), false),
-    addFolder: (parent, name) => add(inside(parent, name), true),
+    addFile: (parent, name) => create(inside(parent, name), false),
+    addFolder: (parent, name) => create(inside(parent, name), true),
     rename: (file, name) => {
       const from = pathOf(file);
       return relocate(from, [...from.slice(0, -1), name]);
@@ -215,6 +217,12 @@ export function createFolderSource(options: {
     move: (file, parent) => {
       const from = pathOf(file);
       return relocate(from, inside(parent, from.at(-1)!));
+    },
+    async copy(file, parent) {
+      const from = pathOf(file);
+      await tree.ensure(parent);
+      const to = inside(parent, freeCopyName(file, tree.children(parent).map((each) => each.name)));
+      return add(to, () => disk.copy(workspaceId, channelId, from, to));
     },
     async remove(file) {
       const path = pathOf(file);

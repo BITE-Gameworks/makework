@@ -1,7 +1,7 @@
 // Folders and files of this computer opened in place in code channels (electron/codeFolders.js), on temporary folders
 // and a real git.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -141,6 +141,48 @@ it("makes and moves files without ever taking a name that is there", async () =>
   await folders.move("w", 1, ["src", "main.ts"], ["lib", "main.ts"]);
   expect(readFileSync(at("lib/main.ts"), "utf8")).toBe("let a = 1;\n");
   await expect(folders.move("w", 1, ["lib"], ["lib", "lib"])).rejects.toThrow("into itself");
+});
+
+describe("copying", () => {
+  it("copies a file, and a folder with everything in it", async () => {
+    put("src/lib/deep.ts", "deep");
+    await folders.copy("w", 1, ["src", "main.ts"], ["src", "main (copy).ts"]);
+    await folders.copy("w", 1, ["src"], ["src (copy)"]);
+    expect(readFileSync(at("src/main (copy).ts"), "utf8")).toBe("let a = 1;\n");
+    expect(readFileSync(at("src (copy)/lib/deep.ts"), "utf8")).toBe("deep");
+    expect(readFileSync(at("src (copy)/main (copy).ts"), "utf8")).toBe("let a = 1;\n");
+    expect(existsSync(at("src/main.ts"))).toBe(true);
+  });
+
+  it("never takes a name that is there, and never copies a folder into itself", async () => {
+    put("b.ts", "b");
+    put("lib/own.ts", "own");
+    await expect(folders.copy("w", 1, ["src", "main.ts"], ["b.ts"])).rejects.toThrow("already there");
+    await expect(folders.copy("w", 1, ["src"], ["lib"])).rejects.toThrow("already there");
+    expect([readFileSync(at("b.ts"), "utf8"), existsSync(at("lib/main.ts")), existsSync(at("lib/own.ts"))]).toEqual(["b", false, true]);
+    await expect(folders.copy("w", 1, ["src"], ["src", "src"])).rejects.toThrow("into itself");
+    expect(existsSync(at("src/src"))).toBe(false);
+    await expect(folders.copy("w", 1, ["gone.ts"], ["new.ts"])).rejects.toThrow("isn't there any more");
+  });
+
+  it("stays in the open folder", async () => {
+    writeFileSync(path.join(dir, "secret.txt"), "secret");
+    await expect(folders.copy("w", 1, ["..", "secret.txt"], ["secret.txt"])).rejects.toThrow();
+    await expect(folders.copy("w", 1, ["src"], ["..", "src"])).rejects.toThrow();
+    put(".git/config", "[core]");
+    await expect(folders.copy("w", 1, [".git"], ["git"])).rejects.toThrow("Git's own files");
+  });
+
+  it.skipIf(windows)("copies links as links, so nothing from outside the folder comes in", async () => {
+    mkdirSync(path.join(dir, "other"));
+    writeFileSync(path.join(dir, "other", "lib.ts"), "outside");
+    symlinkSync(path.join(dir, "other"), at("src/linked"));
+    symlinkSync("main.ts", at("src/short.ts"));
+    await folders.copy("w", 1, ["src"], ["copy"]);
+    await folders.copy("w", 1, ["src", "short.ts"], ["src", "short (copy).ts"]);
+    expect(lstatSync(at("copy/linked")).isSymbolicLink()).toBe(true);
+    expect([readlinkSync(at("copy/short.ts")), readlinkSync(at("src/short (copy).ts"))]).toEqual(["main.ts", "main.ts"]);
+  });
 });
 
 describe("the files a search looks at", () => {

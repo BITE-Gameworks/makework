@@ -1610,3 +1610,21 @@ the Import button; the browser version, which can't open folders, keeps importin
 
 Rejected: writing the channel's files back to the project they were imported from (every member's edits would change one
 member's repository, and two sources of truth need merging), saving while typing, and uploading an opened folder.
+
+## 0135 The code view's keys are VS Code's, except where the app has the key
+
+The explorer took F2, the arrows and Enter, but Delete did nothing, and most of what an editor's file list does was only in
+the right-click menu. The keys are now VS Code's defaults (`code/keys.ts`, rebound from the Shortcuts panel like any other).
+
+- Keys that change files act on the row that has the keyboard, so the same key keeps its meaning in the text, a name field
+  and the terminal. A clicked row has the keyboard and shows it.
+- Ctrl+W stays the app's own tab, as in every channel. Ctrl+F4, VS Code's other key for it, closes the open file.
+- Delete is one shared shortcut (`deleteKeymap`) for the lists of code, files and docs. It asks first in each of them, also where
+  undo brings the thing back: a key is pressed by accident more easily than a menu entry is picked.
+- Copies are made of what is saved. Shared files save themselves, so theirs are saved first; a file of this computer is copied as
+  it is on disk, since a copy must not save someone's edits for them, and the view says when that leaves edits out.
+- A copied path is the full one for a file of this computer, and the path inside the channel for a shared file, whose place
+  on disk differs per member.
+
+Left for later: selecting several rows, since the menu, dragging and every action would have to work on many files at once.
+Rejected: using the system's clipboard for files. It would paste into other programs, but shared files have no path there.

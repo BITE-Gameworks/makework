@@ -258,7 +258,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Searching across the app: `shell/QuickSwitcher`. New app-wide shortcuts go in `shell/shortcuts.ts`.
 - A view's shortcuts: a keymap (`core/keymap.ts` `createKeymap`) with the view's `plugins/ShortcutsButton`, so people
   can rebind them, also to pen and drawing pad buttons. The button sits in the bottom right of the view (across
-  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`. Never compare `e.key` for one.
+  from a canvas's zoom bar, or at the end of a bottom bar: `inBar`). Undo and redo: `historyKeymap`; renaming the selection: `renameKeymap`; deleting it: `deleteKeymap`, which asks with
+  `ui/ConfirmPrompt` at the row first. Never compare `e.key` for one.
 - A caught failure that shouldn't happen: `reportCrash` (`core/crashReports.ts`); nothing is sent without the person
   pressing Send.
 - Feedback on what the user just did: `showToast` (`core/notices.ts`). `showNotice` is for things that need an answer.
@@ -330,7 +331,8 @@ Every similar thing behaves the same and its code exists once. Before adding UI,
 - Destructive confirms: `ui/ConfirmPrompt` (`ConfirmItem` in menus); inline rename in menus: `RenameItem`.
 - Trimming characters off text: `trimEnd`, `trimStart`, `trimChars` (`core/text.ts`), never a pattern like `/x+$/`.
   Sorting text: `compareText`, never a bare `.sort()` or `localeCompare` where members must agree on the order.
-- Tree rows: `ui/treeKeys.ts`; other single-tab-stop rows: `moveFocus` (`ui/rovingFocus.ts`).
+- Tree rows: `ui/treeKeys.ts` (`jumps` for long lists where letters aren't shortcuts, `rowAfterDelete` and `focusTree` for
+  what gets the keyboard next, `keepRowFocused` for rows drawn with `<Index>`); other single-tab-stop rows: `moveFocus` (`ui/rovingFocus.ts`).
 - Comparing against a value from outside (a sender, a hash): keep `!x || x.a !== b`; `x?.a !== b` passes when both
   sides are undefined.
 

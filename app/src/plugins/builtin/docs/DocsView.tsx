@@ -2,12 +2,13 @@ import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup
 import { userMessage } from "../../../api/client";
 import Notice from "../../../ui/Notice";
 import { historyKeys } from "../../../core/history";
-import { renameKeymap } from "../../../core/keymap";
+import { deleteKeymap, renameKeymap } from "../../../core/keymap";
 import { copyLink } from "../../../core/linkText";
 import { relativeTime } from "../../../core/time";
 import HostMarkdown from "../../HostMarkdown";
 import { Icon } from "../../../theme/icons";
 import Collapse from "../../../ui/Collapse";
+import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import { DropHint, createFileDrop } from "../../../ui/FileDrop";
 import HistoryControls from "../../../ui/HistoryControls";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
@@ -25,7 +26,7 @@ import LiveEditor from "./LiveEditor";
 import PagesOverview from "./PagesOverview";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { editorWidth, lastOpen, mode, rememberOpen, saveEditorWidth, saveTreeWidth, setEditorWidth, setMode, setTreeWidth, treeWidth, type DocsMode } from "./panels";
-import { createTreeStop, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
+import { createTreeStop, focusTree, keepRowFocused, rowAfterDelete, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
 import "../views.css";
 import "./docs.css";
 
@@ -94,6 +95,8 @@ export default function DocsView(props: { context: ChannelContext }) {
     setCollapsed(next);
   };
   const treeStop = createTreeStop(() => rows().map((row) => row.page.id), openId);
+  let treeBox: HTMLDivElement | undefined;
+  keepRowFocused(rows, () => treeBox);
 
   // Opens the first page when nothing (or a deleted page) was open. A page made here counts as there until the
   // list catches up with it.
@@ -178,6 +181,32 @@ export default function DocsView(props: { context: ChannelContext }) {
     void run(() => removePages(api, all));
     ctx.history.push({ label: all.length > 1 ? `Delete ${all.length} pages` : "Delete page", icon: "delete",
       undo: () => restorePages(api, all), redo: () => removePages(api, all) });
+  };
+
+  // The Delete key asks first, at the row of the page.
+  const [deleting, setDeleting] = createSignal<{ id: number; row: HTMLElement } | null>(null);
+  const toDelete = () => (deleting() ? byId().get(deleting()!.id) : undefined);
+  const deleteQuestion = (page: DocPage) => {
+    const inside = descendants(page.id).length;
+    const what = inside ? `"${page.title}" and ${inside === 1 ? "its sub-page" : `the ${inside} pages under it`}` : `"${page.title}"`;
+    return `Delete ${what}? Undo brings ${inside ? "them" : "it"} back.`;
+  };
+  const deleteKey = (e: KeyboardEvent & { currentTarget: HTMLElement }, id: number) => {
+    if (e.target !== e.currentTarget || !canEdit() || !deleteKeymap.is(e, "delete")) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    setDeleting({ id, row: e.currentTarget });
+    return true;
+  };
+  // The keyboard goes on from the page after it.
+  const removeHere = (id: number) => {
+    const all = rows();
+    const next = rowAfterDelete(all.map((row) => row.depth), all.findIndex((row) => row.page.id === id));
+    if (next !== null) {
+      treeStop.focused(all[next].page.id);
+      focusTree(treeBox);
+    }
+    remove(id);
   };
 
   const move = (d: Drop, id: number) => {
@@ -357,11 +386,18 @@ export default function DocsView(props: { context: ChannelContext }) {
         }} />
       </header>
       <Notice message={error()} onDismiss={() => setError("")} />
+      <ConfirmPrompt open={!!toDelete()} anchor={deleting()?.row} confirmLabel="Delete" question={toDelete() ? deleteQuestion(toDelete()!) : ""}
+        onConfirm={() => {
+          const page = toDelete();
+          setDeleting(null);
+          if (page) removeHere(page.id);
+        }}
+        onCancel={() => setDeleting(null)} />
       <Collapse open={!!(importing() ?? notice())}><p class="view-note">{importing() ?? notice()}</p></Collapse>
       <div class="docs-body" {...fileDrop.on}>
         <DropHint show={fileDrop.over() && canEdit()} label="Drop .md files, folders or a .zip to import them" />
         <div class="docs-side" classList={panes.classes("pages", "left")} style={{ width: treeWidth() ? `${treeWidth()}px` : undefined }}>
-          <div class="docs-tree mw-scroll-fade" role="tree" aria-label="Pages">
+          <div ref={treeBox} class="docs-tree mw-scroll-fade" role="tree" aria-label="Pages">
             {/* By place, not by row object: the rows are built anew on every change, and a row drawn again would
                 lose the keyboard's focus. */}
             <Index each={rows()} fallback={<p class="docs-hint">{pages.loaded ? "No pages yet." : ""}</p>}>
@@ -378,10 +414,10 @@ export default function DocsView(props: { context: ChannelContext }) {
                     role="treeitem" aria-level={row().depth + 1} aria-selected={openId() === p().id}
                     aria-expanded={has() ? !collapsed().has(p().id) : undefined}
                     tabIndex={treeStop.tabIndex(p().id)} ref={treeRow} onFocus={() => treeStop.focused(p().id)}
-                    onKeyDown={treeKeys({
+                    onKeyDown={(e) => deleteKey(e, p().id) || treeKeys({
                       activate: () => openPage(p().id), toggle: () => toggleCollapsed(p().id),
                       rename: () => canEdit() && setRenaming(p().id),
-                    })}
+                    })(e)}
                     style={{ "--depth": row().depth }} draggable={canEdit() && renaming() !== p().id}
                     onClick={() => openPage(p().id)} onDblClick={() => canEdit() && setRenaming(p().id)}
                     onContextMenu={(e) => pageMenu(e, p())}

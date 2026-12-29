@@ -19,6 +19,15 @@ export function suffixedName(name: string, suffix: string): string {
 // "photo.png", 2 -> "photo (2).png"
 export const numberedName = (name: string, n: number): string => suffixedName(name, String(n));
 
+// The names to try for a copy, in order: its own (0), "photo (copy).png", "photo (copy) (2).png". A folder's name has
+// no extension.
+export function copyName(name: string, n: number, folder = false): string {
+  if (n === 0) return name;
+  if (folder) return n === 1 ? `${name} (copy)` : `${name} (copy) (${n})`;
+  const copy = suffixedName(name, "copy");
+  return n === 1 ? copy : numberedName(copy, n);
+}
+
 const mimeExtensions: Record<string, string> = {
   "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg",
   "image/avif": ".avif", "image/bmp": ".bmp", "application/pdf": ".pdf", "video/mp4": ".mp4", "video/webm": ".webm",

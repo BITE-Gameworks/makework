@@ -5,6 +5,7 @@ import { contentBlob, hasContent, refHash, whenKept } from "../../../core/conten
 import { safeName } from "../../../core/fileNames";
 import { openLiveText } from "../../../core/liveText";
 import type { ChannelContext } from "../../types";
+import { copyEntry } from "./copying";
 import { addFile, addFolder, isTextBlob, moveFile, removeFiles, renameFile, restoreFiles, saveTextCopy, setLanguage } from "./data";
 import { exchangeText, prepareFix } from "./fixFiles";
 import { rememberedExpanded, rememberedOpen, rememberExpanded, rememberOpen } from "./panels";
@@ -62,6 +63,11 @@ export function createChannelSource(ctx: ChannelContext, place: string, onError:
       await moveFile(api, id, parent);
       return { undo: () => moveFile(api, id, old), redo: () => moveFile(api, id, parent) };
     },
+    copy: async (file, parent) => added(await copyEntry(api, channelId, file, parent, async (ids) => {
+      const unsaved = ids.filter((id) => edited.has(id));
+      await Promise.all(unsaved.map(save));
+      if (unsaved.some((id) => dirty[id])) throw new Error("Its newest text couldn't be saved, so it wasn't copied.");
+    })),
     async remove({ id }) {
       await removeFiles(api, [id]);
       return { undo: () => restoreFiles(api, [id]), redo: () => removeFiles(api, [id]) };

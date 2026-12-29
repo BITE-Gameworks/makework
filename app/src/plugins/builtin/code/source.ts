@@ -45,6 +45,9 @@ export interface CodeSource {
   addFolder(parent: number | null, name: string): Promise<Step & { id: number }>;
   rename(file: CodeFile, name: string): Promise<Step>;
   move(file: CodeFile, parent: number | null): Promise<Step>;
+  // Copies a file, or a folder with everything in it, under a name that is free there (freeCopyName). Unsaved edits to
+  // files of this computer aren't in the copy.
+  copy(file: CodeFile, parent: number | null): Promise<Step & { id: number }>;
   // null: it can't be undone here (it is in the system's trash).
   remove(file: CodeFile): Promise<Step | null>;
   setLanguage(file: CodeFile, language: string): Promise<unknown>;

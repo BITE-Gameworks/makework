@@ -1858,7 +1858,7 @@ ipcMain.handle("code:open-dropped", async (_event, workspaceId, channelId, file)
 for (const [name, call] of Object.entries({
   "close-folder": codeFolders.closeFolder, "close-file": codeFolders.closeFile, list: codeFolders.list, files: codeFolders.files,
   "read-text": codeFolders.readText, "read-bytes": codeFolders.readBytes, "write-text": codeFolders.writeText, create: codeFolders.create,
-  move: codeFolders.move, trash: codeFolders.trash, drafts: codeFolders.drafts, "save-draft": codeFolders.saveDraft, "drop-draft": codeFolders.dropDraft,
+  move: codeFolders.move, copy: codeFolders.copy, trash: codeFolders.trash, drafts: codeFolders.drafts, "save-draft": codeFolders.saveDraft, "drop-draft": codeFolders.dropDraft,
 })) ipcMain.handle(`code:disk-${name}`, (_event, ...args) => call(...args));
 ipcMain.handle("code:open-folder", async (_event, workspaceId, channelId) => {
   const folder = codeTools.folder(workspaceId, channelId);

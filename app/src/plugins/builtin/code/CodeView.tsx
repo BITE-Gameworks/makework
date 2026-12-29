@@ -1,8 +1,9 @@
-import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSelector, createSignal, on, onCleanup, onMount, untrack, type Accessor } from "solid-js";
 import Notice from "../../../ui/Notice";
-import { chordLabel, historyKeymap, renameKeymap } from "../../../core/keymap";
+import { copyText } from "../../../core/clipboard";
+import { chordLabel, deleteKeymap, historyKeymap, renameKeymap } from "../../../core/keymap";
 import ShortcutsButton from "../../ShortcutsButton";
-import { codeKeymap } from "./keys";
+import { codeKeymap, filesKeymap } from "./keys";
 import { createStore, reconcile } from "solid-js/store";
 import * as Y from "yjs";
 import { userMessage } from "../../../api/client";
@@ -33,10 +34,8 @@ import { resolvePath } from "../../../markdown/paths";
 import { mediaType, type Media } from "../../../viewers/fileTypes";
 import { entriesOf, expandZips } from "../docs/transfer";
 import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
-import NewFileForm from "../NewFileForm";
-import Collapse from "../../../ui/Collapse";
 import { fromDrop, fromPicked } from "../files/folders";
-import { removeFiles, restoreFiles, type CodeFile } from "./data";
+import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
 import { createSuggestions, suggestionTarget } from "./ai";
 import AiStatus from "./AiStatus";
 import ModelSwitch from "./ModelSwitch";
@@ -71,7 +70,7 @@ import TerminalPanel from "./TerminalPanel";
 import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
 import { findMode, saveTreeWidth, setFindMode, setTreeWidth, treeWidth, type FindMode } from "./panels";
 import { importFiles } from "./transfer";
-import { createTreeStop, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
+import { createTreeStop, focusTree, keepRowFocused, rowAfterDelete, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
 import TabClose from "./TabClose";
 import "../views.css";
 import "./code.css";
@@ -79,6 +78,10 @@ import "./code.css";
 type Drop = { id: number | null; inside: boolean };
 // A folder's own row, or (`loading`) the placeholder under an opened folder whose entries are on their way.
 type TreeRow = { id: number; depth: number; loading?: boolean };
+const hints: [string, string][] = [
+  ["Enter in the list", "Open the file and go to its text"], ["Space in the list", "Open the file, stay in the list"],
+  ["Letters in the list", "Jump to a name"], ["F2 in the editor", "Rename a symbol"],
+];
 const lspLanguage = (language: string) => (language === "shell" ? "shellscript" : language);
 
 // What opens and closes folders and files of this computer (desktop only), for the view inside.
@@ -178,8 +181,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const [drop, setDrop] = createSignal<Drop | null>(null);
   const [importing, setImporting] = createSignal<string | null>(null);
   const [tick, setTick] = createSignal(0);
-  // Where the new-file form is shown: a folder id, null for the root, undefined while closed.
-  const [newFileIn, setNewFileIn] = createSignal<number | null | undefined>(undefined);
+  // The file just added, which opens once it is named: its extension says what type it is.
+  let created: number | null = null;
   // Files of this computer are the person's own, whatever their role in the workspace.
   const canEdit = () => source.local || ctx.can("edit_content");
   // Why the open file can't be saved, for a file of this computer.
@@ -272,19 +275,19 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     return result;
   }, [], { equals: (a, b) => a.length === b.length && a.every((row, i) => row.id === b[i].id && row.depth === b[i].depth && row.loading === b[i].loading) });
   const shownRows = createProgressive(rows, { from: "start", first: 200 });
+  let viewBox!: HTMLDivElement;
   let treeBox: HTMLDivElement | undefined;
   // Opened folders load when they come into view (remembered ones too, once the folders above them have loaded).
   createEffect(() => {
     for (const row of rows()) if (row.loading && !tree.status(row.id)) void tree.ensure(row.id).catch(fail);
   });
   const selected = () => (active() === null ? undefined : fileOf(active()!));
-  const uniqueName = (parentId: number | null, wanted: string) => {
-    const taken = new Set(tree.children(parentId).map((file) => file.name.toLowerCase()));
-    if (!taken.has(wanted.toLowerCase())) return wanted;
-    const dot = wanted.lastIndexOf(".");
-    const [stem, ext] = dot > 0 ? [wanted.slice(0, dot), wanted.slice(dot)] : [wanted, ""];
-    for (let n = 2; ; n++) if (!taken.has(`${stem} ${n}${ext}`.toLowerCase())) return `${stem} ${n}${ext}`;
-  };
+  // The row being named is drawn, however long the list is.
+  createEffect(() => {
+    const id = renaming();
+    const row = id === null ? undefined : rows().find((each) => each.id === id && !each.loading);
+    if (row) shownRows.reveal(row);
+  });
 
   const setTabs = (ids: number[]) => {
     setOpen(ids);
@@ -326,13 +329,6 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       closeTab(id);
     }));
   };
-  const [createdId, setCreatedId] = createSignal<number>();
-  createEffect(() => {
-    const id = createdId();
-    if (id === undefined || !fileOf(id)) return;
-    setCreatedId(undefined);
-    select(id);
-  });
   // Remembered tabs are loaded with the folders above them; files deleted since, or by someone else later, leave the tabs.
   const [revealed, setRevealed] = createSignal(false);
   onMount(() => void (async () => {
@@ -374,24 +370,15 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const expand = (id: number | null) => id !== null && !expanded[id] && setFolderOpen(id, true);
 
   const record = (label: string, icon: string, step: Step | null) => void (step && ctx.history.push({ label, icon, undo: step.undo, redo: step.redo }));
-  const add = (kind: "file" | "folder", parentId: number | null) => {
-    if (kind === "file") return setNewFileIn(parentId);
-    return run(async () => {
-      await tree.ensure(parentId);
-      const { id, ...step } = await source.addFolder(parentId, uniqueName(parentId, "New folder"));
-      record("Add folder", "add", step);
-      expand(parentId);
-      setRenaming(id);
-    });
-  };
-  const createFile = (name: string) => run(async () => {
-    const parentId = newFileIn() ?? null;
+  // Adds an empty file or a folder, and has it named in its row.
+  const add = (kind: "file" | "folder", parentId: number | null) => run(async () => {
     await tree.ensure(parentId);
-    const { id, ...step } = await source.addFile(parentId, uniqueName(parentId, name));
-    record("Add file", "add", step);
-    setNewFileIn(undefined);
+    const name = freeName(kind === "file" ? "New file" : "New folder", tree.children(parentId).map((file) => file.name));
+    const { id, ...step } = await (kind === "file" ? source.addFile(parentId, name) : source.addFolder(parentId, name));
+    record(kind === "file" ? "Add file" : "Add folder", "add", step);
     expand(parentId);
-    setCreatedId(id);
+    if (kind === "file") created = id;
+    setRenaming(id);
   });
   // A file dragged in from another code channel (or this one in another workspace) is copied here, Shift moves it.
   const takeFrom = (event: DragEvent, parentId: number | null) => {
@@ -409,14 +396,93 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     record("Rename", "rename", await source.rename({ ...file }, name));
     reopenMoved(file.id);
   };
-  const remove = async (file: CodeFile) => record(file.kind === "folder" ? "Delete folder" : "Delete file", "delete", await source.remove(file));
+  // What was typed in a row's name field, empty to keep the name. `toEditor`: a new file takes the keyboard once it is open.
+  const nameEntry = (id: number, name: string, toEditor: boolean) => run(async () => {
+    const isNew = created === id;
+    if (isNew) created = null;
+    try {
+      const file = fileOf(id);
+      if (file) await rename(file, name);
+    } finally {
+      if (isNew && fileOf(id)) {
+        if (toEditor) reveal = { id, offset: 0, length: 0 };
+        select(id);
+      }
+    }
+  });
+  // Whether an entry is this one, or in this folder.
+  const isIn = (id: number, folder: number) => id === folder || ancestors(id).includes(folder);
+  // Files with unsaved edits: this one, or those in this folder.
+  const unsavedIn = (file: CodeFile) => disk?.dirtyIds().filter((id) => isIn(id, file.id)) ?? [];
+  const deleteQuestion = (file: CodeFile) => {
+    const what = file.kind === "folder" ? `the folder "${file.name}" and everything in it` : `"${file.name}"`;
+    if (!source.local) return `Delete ${what}? Undo brings it back.`;
+    const unsaved = unsavedIn(file).length;
+    const lost = !unsaved ? "" : file.kind === "file" ? " Its unsaved changes are lost." : ` ${unsaved === 1 ? "One file in it has" : `${unsaved} files in it have`} unsaved changes, which are lost.`;
+    return `Move ${what} to the trash? You can restore it from there.${lost}`;
+  };
+  // The keyboard goes on from the row after it.
+  const remove = async (file: CodeFile) => {
+    const all = rows();
+    const next = rowAfterDelete(all.map((row) => row.depth), all.findIndex((row) => row.id === file.id));
+    if (next === null || !focusRow(all[next].id)) treeBox?.focus();
+    record(file.kind === "folder" ? "Delete folder" : "Delete file", "delete", await source.remove(file));
+  };
+  const moveTo = async (file: CodeFile, parentId: number | null) => {
+    if (file.parentId === parentId) return;
+    record("Move", "forward", await source.move({ ...file }, parentId));
+    reopenMoved(file.id);
+    expand(parentId);
+  };
   const move = (id: number, parentId: number | null) => run(async () => {
     const file = fileOf(id);
-    if (!file || file.parentId === parentId || id === parentId || (parentId !== null && ancestors(parentId).includes(id))) return;
-    record("Move", "forward", await source.move({ ...file }, parentId));
-    reopenMoved(id);
-    expand(parentId);
+    if (file && (parentId === null || !isIn(parentId, id))) await moveTo(file, parentId);
   });
+
+  // What Cut or Copy took in the list, to be pasted.
+  const [held, setHeld] = createSignal<{ id: number; name: string; cut: boolean } | null>(null);
+  const isCut = createSelector(() => (held()?.cut ? held()!.id : null));
+  const hold = (file: CodeFile, cut: boolean) => setHeld({ id: file.id, name: file.name, cut });
+  // Pastes into a folder, beside a file, or (null) at the top.
+  const pasteAt = async (at: CodeFile | null) => {
+    const taken = held();
+    if (!taken) return;
+    const file = fileOf(taken.id);
+    if (!file) {
+      setHeld(null);
+      throw new Error(`"${taken.name}" isn't there any more.`);
+    }
+    // On the very folder that was taken, it goes beside it.
+    const parentId = at?.kind === "folder" && at.id !== file.id ? at.id : at?.parentId ?? null;
+    if (parentId !== null && isIn(parentId, file.id)) throw new Error(`The folder "${file.name}" can't be pasted into itself.`);
+    if (taken.cut) {
+      await moveTo(file, parentId);
+      setHeld(null);
+      return setArriving({ id: file.id, parentId });
+    }
+    const unsaved = unsavedIn(file).length;
+    const { id, ...step } = await source.copy({ ...file }, parentId);
+    record(file.kind === "folder" ? "Copy folder" : "Copy file", "copy", step);
+    expand(parentId);
+    setArriving({ id, parentId });
+    if (unsaved) showToast(`The copy has the saved ${file.kind === "file" ? "text" : "files"}, without your unsaved changes.`);
+  };
+  // One after another, so each copy sees the names of those before it.
+  let pasting: Promise<unknown> = Promise.resolve();
+  const paste = (at: CodeFile | null) => (pasting = pasting.then(() => run(() => pasteAt(at))));
+  // Something just pasted, whose row gets the keyboard once it shows there, if the list still has it.
+  const [arriving, setArriving] = createSignal<{ id: number; parentId: number | null } | null>(null);
+  createEffect(() => {
+    const at = arriving();
+    if (!at || fileOf(at.id)?.parentId !== at.parentId || !rows().some((row) => row.id === at.id)) return;
+    setArriving(null);
+    const active = document.activeElement;
+    // Once this update is over: the row becomes the tab stop only then.
+    if (!active || active === document.body || treeBox?.contains(active)) queueMicrotask(() => focusRow(at.id));
+  });
+  // Where a file is on this computer; a shared one, in the channel.
+  const copyPath = (file: CodeFile) => copyText(source.alone(file)?.path
+    ?? (openFolder ? [openFolder.path, ...segmentsOf(file)].join(desktop!.platform === "win32" ? "\\" : "/") : pathOf(file)), "Path copied");
 
   let filePicker!: HTMLInputElement;
   let folderPicker!: HTMLInputElement;
@@ -460,21 +526,31 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   });
   createEffect(() => { if (notice()) { const timer = setTimeout(() => setNotice(""), 6000); onCleanup(() => clearTimeout(timer)); } });
 
+  // Files opened alone have no folder to add to.
+  const canHold = !source.local || !!openFolder;
+  const addEntries = (parentId: number | null): MenuEntry[] => [
+    { label: "New file", icon: "add", disabled: !canEdit(), action: () => void add("file", parentId) },
+    { label: "New folder", icon: "folder-add", disabled: !canEdit(), action: () => void add("folder", parentId) },
+  ];
+  const pasteEntry = (at: CodeFile | null): MenuEntry => ({ label: "Paste", icon: "paste", disabled: !canEdit() || !held(), action: () => void paste(at) });
   const menu = (event: MouseEvent, file: CodeFile) => ctx.openContextMenu(event, source.alone(file) ? [
+    { label: "Copy path", icon: "copy", action: () => void copyPath(file) },
     { label: "Close file", icon: "close", action: () => close(file.id) },
   ] : [
-    ...(file.kind === "folder" ? [
-      { label: "New file", icon: "add", disabled: !canEdit(), action: () => void add("file", file.id) },
-      { label: "New folder", icon: "folder-add", disabled: !canEdit(), action: () => void add("folder", file.id) },
-      ...(source.local ? [] : [{ label: opening ? "Copy into this folder" : "Import into this folder", icon: "upload", disabled: !canEdit(), items: [
-        { label: opening ? "Copy files..." : "Import files...", icon: "upload", action: () => pickImport(file.id, false) },
-        { label: opening ? "Copy a folder..." : "Import a folder...", icon: "folder-upload", action: () => pickImport(file.id, true) },
-      ] }]),
-      "separator",
-    ] : []),
+    ...addEntries(file.kind === "folder" ? file.id : file.parentId),
+    ...(file.kind === "folder" && !source.local ? [{ label: opening ? "Copy into this folder" : "Import into this folder", icon: "upload", disabled: !canEdit(), items: [
+      { label: opening ? "Copy files..." : "Import files...", icon: "upload", action: () => pickImport(file.id, false) },
+      { label: opening ? "Copy a folder..." : "Import a folder...", icon: "folder-upload", action: () => pickImport(file.id, true) },
+    ] }] : []),
+    "separator",
+    { label: "Cut", icon: "cut", disabled: !canEdit(), action: () => hold(file, true) },
+    { label: "Copy", icon: "copy", disabled: !canEdit(), action: () => hold(file, false) },
+    pasteEntry(file),
+    "separator",
+    { label: "Copy path", icon: "copy", action: () => void copyPath(file) },
     ...(canEdit() ? [{ render: () => <RenameItem label="Rename" value={file.name} clean={(name) => name.trim()} onSave={(name) => rename(file, name)} /> }] : []),
     ...(file.kind === "file" && !source.local ? [{ label: "Copy link", icon: "link", action: () => copyLink(ctx.linkTo({ kind: "file", id: file.id })) }] : []),
-    ...(canEdit() ? ["separator" as const, { render: () => <ConfirmItem label={file.kind === "folder" ? "Delete with contents" : "Delete"} question={source.local ? `Move ${file.name} to the trash?` : `Delete ${file.name}?`} onConfirm={() => remove(file)} /> }] : []),
+    ...(canEdit() ? ["separator" as const, { render: () => <ConfirmItem label={file.kind === "folder" ? "Delete with contents" : "Delete"} question={deleteQuestion(file)} onConfirm={() => remove(file)} /> }] : []),
   ] as MenuEntry[]);
 
   // Opens and closes what the view shows. A folder that takes the place of another asks about unsaved files first.
@@ -640,7 +716,28 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       if (revealLine?.id === file.id) { editor?.revealLine(revealLine.line, revealLine.column); revealLine = null; }
       if (fixing === file.id) void connected.then(() => mine === seq && editor?.quickFix());
       fixing = null;
-    } catch (e) { fail(e); } finally { if (mine === seq) setLoading(false); }
+    } catch (e) { fail(e); } finally {
+      if (mine === seq) {
+        setLoading(false);
+        if (document.activeElement === viewBox) focusText();
+      }
+    }
+  };
+  // The keyboard goes to the open text. While there is none to type in, the view has it, so its shortcuts go on working.
+  const focusText = () => (current && !blank() ? editor?.focus() : viewBox.focus({ preventScroll: true }));
+  const goTo = (id: number) => {
+    viewBox.focus({ preventScroll: true });
+    if (active() !== id) select(id);
+    else if (!loading()) focusText();
+  };
+  const stepFile = (by: 1 | -1) => {
+    const ids = open();
+    if (ids.length) goTo(ids[(ids.indexOf(active()!) + by + ids.length) % ids.length]);
+  };
+  const closeShown = () => {
+    if (active() === null) return;
+    viewBox.focus({ preventScroll: true });
+    close(active()!);
   };
 
   // The run folder: a copy of the channel's files on this computer (the open file with its newest text), written
@@ -1142,7 +1239,12 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     else runFile();
   };
   const newTerminal = () => void startRun("Terminal", null, projectOf(place));
-  const toggleTerminal = () => ((terminals[place]?.length ?? 0) ? showPanel(place, !panelShown(place)) : newTerminal());
+  const toggleTerminal = () => {
+    if (!terminals[place]?.length) return newTerminal();
+    const typing = !!document.activeElement?.closest(".code-terminal");
+    showPanel(place, !panelShown(place));
+    if (typing) focusText();
+  };
   const runsOpen = () => ctx.isSidePanelOpen("runs");
   const toggleRuns = () => ctx.toggleSidePanel("runs", "Run configurations", solidMount(() => (
     <RunPanel runs={() => runs.value} canEdit={() => ctx.can("edit_content")} who={(id) => ctx.users.get(id).displayName}
@@ -1239,6 +1341,13 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     if (file?.kind === "file") void openText(file);
     else void closeText();
   }, { defer: true }));
+  // A file's name says its type and its address, so an open shared file opens again when anyone renames it.
+  createEffect(on(() => ({ id: active(), name: selected()?.name }), ({ id, name }, before) => {
+    if (source.local || !editor || id === null || openingId !== id || before?.id !== id || !name || !before.name || before.name === name) return;
+    const at = host.contains(document.activeElement) ? editor.selection() : null;
+    if (at) reveal = { id, offset: Math.min(at.anchor, at.head), length: Math.abs(at.head - at.anchor) };
+    void openText(selected()!);
+  }));
   // The remembered tab's file is loaded after the editor on a first open.
   createEffect(on(() => selected()?.kind === "file", (isFile) => {
     const file = selected();
@@ -1338,17 +1447,28 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     return true;
   };
   const undoKeys = historyKeys(ctx.history, fail);
+  const showList = () => {
+    panes.reveal("explorer");
+    if (active() !== null && focusRow(active()!)) return;
+    if (rows().length) focusTree(treeBox);
+    else treeBox?.focus();
+  };
+  const actions: Record<string, () => void> = {
+    save: () => { if (current) void saveFile(current.file.id); },
+    files: showList,
+    "next-file": () => stepFile(1),
+    "previous-file": () => stepFile(-1),
+    "close-file": closeShown,
+    problems: toggleProblems,
+    ...(tools ? { terminal: toggleTerminal } : {}),
+  };
   const keys = (event: KeyboardEvent) => {
     if (findKeys(event)) return;
-    if (codeKeymap.is(event, "save")) {
+    const action = codeKeymap.find(event);
+    const act = action === "suggest" && canSuggest() ? () => editor?.suggestNow() : actions[action ?? ""];
+    if (act) {
       event.preventDefault();
-      if (current) void saveFile(current.file.id);
-      return;
-    }
-    if (codeKeymap.is(event, "suggest") && canSuggest()) {
-      event.preventDefault();
-      editor?.suggestNow();
-      return;
+      return act();
     }
     if (renameKeymap.is(event, "rename")) {
       const target = event.target as HTMLElement;
@@ -1378,7 +1498,80 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const press = (file: CodeFile) => (file.kind === "file" ? select(file.id) : toggleFolder(file.id));
   const canRename = (id: number) => canEdit() && !source.alone(fileOf(id)!);
   const treeStop = createTreeStop(() => rows().filter((row) => !row.loading).map((row) => row.id), active);
+  keepRowFocused(rows, () => treeBox);
+  // Gives the keyboard to an entry's row; false when it isn't shown.
+  const focusRow = (id: number) => {
+    const row = rows().find((each) => each.id === id && !each.loading);
+    if (!row) return false;
+    shownRows.reveal(row);
+    treeStop.focused(id);
+    focusTree(treeBox);
+    return true;
+  };
+  const closeFolders = (from: number | null) => {
+    const top = from === null ? null : ancestors(from).at(-1) ?? from;
+    setExpanded(reconcile({}));
+    rememberFolders();
+    if (top !== null) focusRow(top);
+  };
+  // The row whose entry is about to be deleted.
+  const [deleting, setDeleting] = createSignal<{ id: number; row: HTMLElement } | null>(null);
+  const toDelete = () => (deleting() ? fileOf(deleting()!.id) : undefined);
+  // The list's own keys, on an entry's row or on the list itself (null). True for a key that did something.
+  const listKeys = (event: KeyboardEvent & { currentTarget: HTMLElement }, file: CodeFile | null): boolean => {
+    if (event.target !== event.currentTarget) return false;
+    const editable = canEdit() && canHold && !(file && source.alone(file));
+    const row = event.currentTarget;
+    const doing: Record<string, (() => unknown) | false | null> = {
+      delete: file && editable && (() => setDeleting({ id: file.id, row })),
+      cut: file && editable && (() => hold(file, true)),
+      copy: file && editable && (() => hold(file, false)),
+      paste: editable && !!held() && (() => paste(file)),
+      "cancel-cut": !!held()?.cut && (() => setHeld(null)),
+      "copy-path": file && (() => copyPath(file)),
+      collapse: () => closeFolders(file?.id ?? null),
+    };
+    const act = doing[deleteKeymap.is(event, "delete") ? "delete" : filesKeymap.find(event) ?? ""];
+    if (!act) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    act();
+    return true;
+  };
 
+  const RenameField = (props: { id: number }) => {
+    // A row shows another file once the list changes; the field stays with the one it was opened for.
+    const id = props.id;
+    const before = fileOf(id)?.name ?? "";
+    let done = false;
+    // A name left as it was renames nothing, also when someone else gave it another one meanwhile.
+    const finish = (name: string, toEditor = false) => {
+      if (done) return;
+      done = true;
+      if (renaming() === id) setRenaming(null);
+      void nameEntry(id, name === before ? "" : name.trim(), toEditor);
+    };
+    return <input class="code-rename" aria-label="Name" value={before} ref={(el) => queueMicrotask(() => { el.focus(); el.select(); })}
+      onClick={(event) => event.stopPropagation()}
+      onDblClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onBlur={(event) => finish(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        // Back to the row once the field is gone, so the keys go on in the tree.
+        const treeItem = treeRowOf(event.currentTarget);
+        if (event.key === "Enter") finish(event.currentTarget.value, true);
+        else finish(before);
+        treeItem?.focus();
+      }} />;
+  };
+
+  // Enter goes on to the file's text, Space only shows it.
+  const rowKeys = ({ id }: TreeRow, file: CodeFile) => treeKeys({
+    activate: (event) => (event.key === "Enter" && file.kind === "file" ? goTo(id) : press(file)),
+    toggle: () => toggleFolder(id), rename: () => canRename(id) && setRenaming(id), jumps: true,
+  });
   const Row = (row: TreeRow) => {
     const file = () => fileOf(row.id)!;
     return (
@@ -1388,11 +1581,11 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         </div>
       }>
       <Show when={fileOf(row.id)}>
-        <div classList={{ "code-tree-item": true, selected: active() === row.id, "drop-inside": drop()?.inside === true && drop()?.id === row.id, "drop-sibling": drop()?.inside === false && drop()?.id === file().parentId && file().kind === "file" }}
+        <div classList={{ "code-tree-item": true, selected: active() === row.id, cut: isCut(row.id), "drop-inside": drop()?.inside === true && drop()?.id === row.id, "drop-sibling": drop()?.inside === false && drop()?.id === file().parentId && file().kind === "file" }}
           role="treeitem" aria-level={row.depth + 1} aria-selected={active() === row.id} title={source.alone(file())?.shown}
           aria-expanded={file().kind === "folder" ? !!expanded[row.id] : undefined}
           tabIndex={treeStop.tabIndex(row.id)} ref={treeRow} onFocus={() => treeStop.focused(row.id)}
-          onKeyDown={treeKeys({ activate: () => press(file()), toggle: () => toggleFolder(row.id), rename: () => canRename(row.id) && setRenaming(row.id) })}
+          onKeyDown={(event) => listKeys(event, file()) || rowKeys(row, file())(event)}
           style={{ "--depth": row.depth }} draggable={canEdit() && !source.alone(file()) && renaming() !== row.id}
           onClick={() => press(file())}
           onDblClick={() => canRename(row.id) && setRenaming(row.id)}
@@ -1415,18 +1608,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
           </Show>
           <Icon name={file().kind === "folder" ? "code-folder" : "code-file"} size={14} />
           <Show when={renaming() === row.id} fallback={<span class="code-tree-name">{file().name}</span>}>
-            <input class="code-rename" value={file().name} ref={(el) => queueMicrotask(() => { el.focus(); el.select(); })}
-              onClick={(event) => event.stopPropagation()}
-              onBlur={(event) => { const name = event.currentTarget.value.trim(); setRenaming(null); void run(() => rename(file(), name)); }}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key !== "Enter" && event.key !== "Escape") return;
-                // Back to the row once the field is gone, so the keys go on in the tree.
-                const treeItem = treeRowOf(event.currentTarget);
-                if (event.key === "Escape") event.currentTarget.value = file().name;
-                event.currentTarget.blur();
-                treeItem?.focus();
-              }} />
+            <RenameField id={row.id} />
           </Show>
           <span class="code-viewers"><For each={(viewers().get(row.id) ?? []).slice(0, 3)}>{(id) => <Avatar user={ctx.users.get(id)} size={16} />}</For></span>
         </div>
@@ -1435,11 +1617,11 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     );
   };
 
-  return <div class="code-view" role="presentation" tabIndex={-1} onKeyDown={keys} {...fileDrop.on}>
+  return <div ref={viewBox} class="code-view" role="presentation" tabIndex={-1} onKeyDown={keys} {...fileDrop.on}>
     <aside class="code-explorer" classList={panes.classes("explorer", "left")} style={{ width: treeWidth() === null ? undefined : `${treeWidth()}px` }}>
       <div class="code-explorer-head">
         <span title={openFolder ? `${openFolder.shown}, open on this computer only` : undefined}>{openFolder?.name ?? (source.local ? "Open files" : "Explorer")}</span>
-        <Show when={!source.local || openFolder}>
+        <Show when={canHold}>
           <button class="icon-button" title="New file" aria-label="New file" disabled={!canEdit()} onClick={() => void add("file", null)}><Icon name="add" /></button>
           <button class="icon-button" title="New folder" aria-label="New folder" disabled={!canEdit()} onClick={() => void add("folder", null)}><Icon name="folder-add" /></button>
         </Show>
@@ -1459,11 +1641,9 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       </div>
       <input ref={filePicker} type="file" multiple hidden onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
       <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: "" }} onChange={(event) => { const picked = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (picked.length) void runImport(fromPicked(picked), importParent); }} />
-      <Collapse open={newFileIn() !== undefined}>
-        <Show when={newFileIn() !== undefined}><NewFileForm class="code-new-file" onSave={createFile} onCancel={() => setNewFileIn(undefined)} /></Show>
-      </Collapse>
       <div ref={treeBox} classList={{ "code-tree": true, "mw-scroll-fade": true, "drop-root": drop()?.id === null && drop() !== null }}
-        role="tree" aria-label="Files" tabIndex={-1}
+        role="tree" aria-label="Files" tabIndex={-1} onKeyDown={(event) => listKeys(event, null)}
+        onContextMenu={(event) => canHold && ctx.openContextMenu(event, [...addEntries(null), "separator", pasteEntry(null)])}
         onDragOver={(event) => dropAt(event, null)}
         onDrop={(event) => {
           const at = drop();
@@ -1523,9 +1703,17 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
             aria-label="Preview" onClick={() => setPreviewing(!previewing())}><Icon name="docs-preview" /></button>
         </Show>
         <HistoryControls history={ctx.history} onError={fail} />
-        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, historyKeymap, renameKeymap]} hints={[["F2 in the editor", "Rename a symbol"]]} />
+        <ShortcutsButton ctx={ctx} keymaps={[codeKeymap, filesKeymap, renameKeymap, deleteKeymap, historyKeymap]} hints={hints} />
       </div>
       </div>
+      <ConfirmPrompt open={!!toDelete()} anchor={deleting()?.row} confirmLabel={source.local ? "Move to trash" : "Delete"}
+        question={toDelete() ? deleteQuestion(toDelete()!) : ""}
+        onConfirm={() => {
+          const file = toDelete();
+          setDeleting(null);
+          if (file) void run(() => remove(file));
+        }}
+        onCancel={() => setDeleting(null)} />
       <ConfirmPrompt open={confirming() !== null} confirmLabel="Run"
         question={confirming() ? `${ctx.users.get(confirming()!.updatedBy).displayName} set "${confirming()!.name}" to run: ${confirming()!.command}  Run it on this computer?` : ""}
         onConfirm={() => {

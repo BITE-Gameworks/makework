@@ -61,6 +61,8 @@ export interface CodeDisk {
     { saved: true; version: string } | { saved: false; reason: "changed" | "gone" }>;
   create(workspaceId: string, channelId: number, path: string[], folder: boolean): Promise<void>;
   move(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
+  // A folder is copied with everything in it.
+  copy(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
   // Moves it to the system's trash.
   trash(workspaceId: string, channelId: number, path: string[]): Promise<void>;
   // Unsaved texts, kept until they are saved or dropped.

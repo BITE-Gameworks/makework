@@ -52,6 +52,8 @@ import i_info from "@phosphor-icons/core/assets/light/info-light.svg?raw";
 import i_window_minimize from "@phosphor-icons/core/assets/light/minus-light.svg?raw";
 import i_window_maximize from "@phosphor-icons/core/assets/light/square-light.svg?raw";
 import i_window_restore from "@phosphor-icons/core/assets/light/copy-light.svg?raw";
+import i_cut from "@phosphor-icons/core/assets/light/scissors-light.svg?raw";
+import i_paste from "@phosphor-icons/core/assets/light/clipboard-text-light.svg?raw";
 import i_camera_off from "@phosphor-icons/core/assets/light/video-camera-slash-light.svg?raw";
 import i_screen_share_stop from "@phosphor-icons/core/assets/light/monitor-light.svg?raw";
 import i_fullscreen from "@phosphor-icons/core/assets/light/arrows-out-light.svg?raw";
@@ -323,6 +325,8 @@ const loaded: Record<string, string> = {
   "tab-new": i_tab_new,
   "window-new": i_window_new,
   "copy": i_window_restore,
+  "cut": i_cut,
+  "paste": i_paste,
   "format-bold": i_format_bold,
   "format-italic": i_format_italic,
   "format-strike": i_format_strike,

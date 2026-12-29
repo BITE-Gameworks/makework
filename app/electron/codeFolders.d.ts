@@ -16,6 +16,7 @@ export interface CodeFolders {
   writeText(workspaceId: string, channelId: number, at: At, text: string, options?: { version?: string | null; force?: boolean }): Promise<{ saved: true; version: string } | { saved: false; reason: "changed" | "gone" }>;
   create(workspaceId: string, channelId: number, segments: string[], dir: boolean): Promise<void>;
   move(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
+  copy(workspaceId: string, channelId: number, from: string[], to: string[]): Promise<void>;
   trash(workspaceId: string, channelId: number, segments: string[]): Promise<void>;
   drafts(workspaceId: string, channelId: number): Promise<{ at: At; text: string; version: string | null }[]>;
   saveDraft(workspaceId: string, channelId: number, at: At, text: string, version: string | null): Promise<void>;

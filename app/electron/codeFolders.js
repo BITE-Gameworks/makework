@@ -3,7 +3,7 @@
 // dropped file adds one, and after that the page gives path segments inside the open folder, or an open file's number.
 // Every write checks first that the file is still what the page read. No Electron imports, so tests can load this.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { constants, mkdirSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isInside } from "./files.js";
@@ -308,6 +308,26 @@ export function createCodeFolders({ file: stateFile, draftsDir, trash, git, refu
         if (!isOrIn(before, draft.path)) continue;
         await writeDraft(key, path.join(after, path.relative(before, draft.path)), draft.text, draft.version);
         await dropDraft(key, draft.path);
+      }
+    },
+    // A file or folder as it is on disk, links as links.
+    async copy(workspaceId, channelId, from, to) {
+      const key = keyOf(workspaceId, channelId);
+      const [source, target] = [await entryPath(key, from), await entryPath(key, to)];
+      const own = await fs.lstat(source).catch((e) => { throw missing(e) ? new Error(`${quoted(source)} isn't there any more.`) : e; });
+      if (own.isDirectory() && isOrIn(source, target)) throw new Error("A folder can't be copied into itself.");
+      const taken = (e) => { throw e?.code === "EEXIST" ? new Error(`${quoted(target)} is already there.`) : e; };
+      if (!own.isDirectory()) {
+        await (own.isSymbolicLink() ? fs.readlink(source).then((link) => fs.symlink(link, target)) : fs.copyFile(source, target, constants.COPYFILE_EXCL)).catch(taken);
+        return;
+      }
+      await fs.mkdir(target, { mode: own.mode | 0o700 }).catch(taken);
+      try {
+        await fs.cp(source, target, { recursive: true, force: false, verbatimSymlinks: true });
+      } catch (e) {
+        // Half a folder would look like a whole one.
+        await fs.rm(target, { recursive: true, force: true });
+        throw e;
       }
     },
     async trash(workspaceId, channelId, segments) {

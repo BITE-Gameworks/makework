@@ -412,6 +412,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       writeText: (workspaceId, channelId, at, text, options) => ipcRenderer.invoke("code:disk-write-text", workspaceId, channelId, at, text, options),
       create: (workspaceId, channelId, path, folder) => ipcRenderer.invoke("code:disk-create", workspaceId, channelId, path, folder),
       move: (workspaceId, channelId, from, to) => ipcRenderer.invoke("code:disk-move", workspaceId, channelId, from, to),
+      copy: (workspaceId, channelId, from, to) => ipcRenderer.invoke("code:disk-copy", workspaceId, channelId, from, to),
       trash: (workspaceId, channelId, path) => ipcRenderer.invoke("code:disk-trash", workspaceId, channelId, path),
       drafts: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-drafts", workspaceId, channelId),
       saveDraft: (workspaceId, channelId, at, text, version) => ipcRenderer.invoke("code:disk-save-draft", workspaceId, channelId, at, text, version),

@@ -5,13 +5,16 @@
 .code-explorer-head .icon-button.on { color: var(--mw-accent); }
 .code-tree { flex: 1; min-height: 0; overflow: auto; padding: calc(var(--mw-margin) / 2) 0; }
 .code-tree.drop-root { box-shadow: inset 0 0 0 var(--mw-border-width) var(--mw-accent); }
-.code-tree-item { position: relative; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 calc(var(--mw-margin) / 2) 0 calc(var(--depth) * 14px + calc(var(--mw-margin) / 2)); color: var(--mw-text-muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.code-tree-item { position: relative; display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 calc(var(--mw-margin) / 2) 0 calc(var(--depth) * 14px + calc(var(--mw-margin) / 2)); color: var(--mw-text-muted); cursor: pointer; user-select: none; white-space: nowrap; transition: opacity var(--mw-quick) var(--mw-ease); }
 .code-tab {
   transition: color var(--mw-quick) var(--mw-ease), background-color var(--mw-quick) var(--mw-ease),
     box-shadow var(--mw-quick) var(--mw-ease);
 }
 .code-tree-item:hover { color: var(--mw-text); }
 .code-tree-item.selected { background: color-mix(in srgb, var(--mw-accent) 22%, transparent); color: var(--mw-text); }
+/* The row the list's keys work on, also after a click. */
+.code-tree-item:focus { background: color-mix(in srgb, var(--mw-accent) 35%, transparent); color: var(--mw-text); }
+.code-tree-item.cut { opacity: .5; }
 .code-tree-item.drop-inside { background: color-mix(in srgb, var(--mw-accent) 35%, transparent); }
 .code-tree-item.drop-sibling { box-shadow: inset 0 calc(var(--mw-border-width) * -1) 0 var(--mw-accent); }
 .code-tree-spacer, .code-chevron { display: grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--mw-text-disabled); }

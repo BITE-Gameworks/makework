@@ -91,6 +91,8 @@ import i_assignee from "@material-symbols/svg-400/sharp/person.svg?raw";
 import i_tab_new from "@material-symbols/svg-400/sharp/add_box.svg?raw";
 import i_window_new from "@material-symbols/svg-400/sharp/new_window.svg?raw";
 import i_copy from "@material-symbols/svg-400/sharp/content_copy.svg?raw";
+import i_cut from "@material-symbols/svg-400/sharp/content_cut.svg?raw";
+import i_paste from "@material-symbols/svg-400/sharp/content_paste.svg?raw";
 import i_format_bold from "@material-symbols/svg-400/sharp/format_bold.svg?raw";
 import i_format_italic from "@material-symbols/svg-400/sharp/format_italic.svg?raw";
 import i_format_strike from "@material-symbols/svg-400/sharp/format_strikethrough.svg?raw";
@@ -327,6 +329,8 @@ export const icons: Record<string, string> = {
   "tab-new": i_tab_new,
   "window-new": i_window_new,
   "copy": i_copy,
+  "cut": i_cut,
+  "paste": i_paste,
   "format-bold": i_format_bold,
   "format-italic": i_format_italic,
   "format-strike": i_format_strike,

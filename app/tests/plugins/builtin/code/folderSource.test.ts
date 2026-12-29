@@ -158,6 +158,24 @@ describe("files and folders", () => {
     expect(await folders.drafts("w", 1)).toEqual([]);
   });
 
+  it("are copied as they are on disk, under a free name, and undone", async () => {
+    const { source } = await view();
+    const { id, text } = await show(source, "b.ts");
+    type(text, "mine\n");
+    const step = await source.copy(source.tree.file(id)!, null);
+    expect([onDisk("b (copy).ts"), source.tree.file(step.id)?.name, source.dirty(step.id)]).toEqual(["b\n", "b (copy).ts", false]);
+    // Into a folder that isn't loaded yet, where the name is free.
+    const src = source.idAt(["src"]);
+    const inside = await source.copy(source.tree.file(id)!, src);
+    expect([onDisk("src/b.ts"), source.tree.file(inside.id)?.parentId]).toEqual(["b\n", src]);
+    await source.copy(source.tree.file(src)!, null);
+    expect([onDisk("src (copy)/a.ts"), onDisk("src (copy)/b.ts")]).toEqual(["one\r\n", "b\n"]);
+    await step.undo();
+    expect([existsSync(at("b (copy).ts")), source.tree.file(step.id), source.dirty(id)]).toEqual([false, undefined, true]);
+    await step.redo();
+    expect(onDisk("b (copy).ts")).toBe("b\n");
+  });
+
   it("aren't touched by an undo step once another folder is open", async () => {
     const { source } = await view();
     const step = await source.rename(source.tree.file((await show(source, "b.ts")).id)!, "c.ts");
