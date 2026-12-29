@@ -21,6 +21,7 @@ export function channelAi(workspaceId: string): ChannelAi {
     imageModels: async () => (await import(".")).aiImageModels(workspaceId),
     image: async (target, request, signal, onProgress) => (await import(".")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     upscale: async (request, signal, onProgress) => (await import(".")).aiUpscale({ workspaceId }, request, signal, onProgress),
+    layers: async (request, signal, onProgress) => (await import(".")).aiLayers({ workspaceId }, request, signal, onProgress),
     video: {
       models: async () => (await import(".")).aiVideoModels(workspaceId),
       make: async (request, signal, onProgress) => (await import(".")).aiVideo({ workspaceId }, request, signal, onProgress),

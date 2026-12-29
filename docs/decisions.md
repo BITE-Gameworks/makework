@@ -1822,3 +1822,15 @@ a member ticks the pages and sections that suggestions and coding agents get.
 
 Rejected: sending whole pages or channels (the room is gone before the code comes), the model choosing passages by itself (a small one
 chooses badly and each choice costs a request; it can come later on top of this), and copying passages into the code channel (they go stale).
+
+## 0145 Characters taken apart with See-through: a Python of its own, installed on request
+
+Rigs need a drawing in layers, with what each part hides painted in. No model for stable-diffusion.cpp does that.
+
+- **Off until installed.** It is a 16 GB download that few members need.
+- **uv and a private Python** in the AI Node's folder, not a container: it works without Docker and NVIDIA's container toolkit, as
+  the other programs do, and removing it is deleting two folders. The price is that its code runs with the user's rights, so its
+  commit, packages and models are fixed, and the models are safetensors, which run no code.
+- **A process per picture,** not a server: loading takes seconds of a job of minutes, and the card is free again after it.
+
+Rejected: ComfyUI's version (all of ComfyUI for one job), and passing its PSD file on (the app has no reader for it).

@@ -57,6 +57,16 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     return id;
   };
 
+  // Pictures as layers in a new group, the first at the bottom, as one step to undo.
+  const addGroup = async (name: string, inside: { name: string; hash: string }[], credits: Credit[]) => {
+    const { id } = await addLayer(api, fileId(), name, topOf(null), undefined, { kind: "group" });
+    const ids = [id];
+    for (const [i, l] of inside.entries()) ids.push((await addLayer(api, fileId(), l.name, i + 1, l.hash, { parent_id: id, ...creditValues(credits) })).id);
+    onActiveLayer(id);
+    edited();
+    record(name, () => removeLayers(api, ids), () => removeLayers(api, ids, false));
+  };
+
   // A copy of a layer, with its mask and what is in it; the copies' ids, the layer's own first.
   const copyOf = async (l: Layer, name: string, z: number, parentId: number | null): Promise<number[]> => {
     const pixels = doc.pixels(l.id);
@@ -315,5 +325,5 @@ export function layerOps(ctx: ChannelContext, doc: PaintDoc, fileId: () => numbe
     const next = list[list.indexOf(owner()!) + direction];
     if (next) onActiveLayer(next.id);
   };
-  return { change, add, duplicate, remove, moveNextTo, move, below, mergeDown, group, ungroup, addMask, applyMask, clear, select, addObject, setObject, describeObject, canRasterize, canRevert, rasterize, revert };
+  return { change, add, addGroup, duplicate, remove, moveNextTo, move, below, mergeDown, group, ungroup, addMask, applyMask, clear, select, addObject, setObject, describeObject, canRasterize, canRevert, rasterize, revert };
 }

@@ -7,7 +7,7 @@ import Disclosure from "../ui/Disclosure";
 import { ProgressBar } from "../ui/UploadList";
 
 const kinds: Record<AiNodeActivity["kind"], string> = {
-  text: "Writing", embeddings: "Reading for search", image: "Making pictures", upscale: "Upscaling a picture", video: "Making a video", audio: "Making sound",
+  text: "Writing", embeddings: "Reading for search", image: "Making pictures", upscale: "Upscaling a picture", layers: "Taking a picture apart", video: "Making a video", audio: "Making sound",
 };
 const ends: Partial<Record<AiNodeActivity["state"], string>> = { failed: "failed", stopped: "stopped" };
 const stages: Record<string, string> = { loading: "loading the model", vae_decode: "finishing", tiling: "finishing" };

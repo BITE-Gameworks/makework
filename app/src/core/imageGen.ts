@@ -10,7 +10,7 @@ export const forAsker = (path: string, asker?: string) => (asker ? `${path}?for=
 export interface ImageModelInfo {
   sources?: string[];
   id: string;
-  kind: "checkpoint" | "lora" | "upscaler" | "segmenter";
+  kind: "checkpoint" | "lora" | "upscaler" | "segmenter" | "layers";
   // An upscaler's description and how many times larger it makes pictures.
   name?: string;
   scale?: number;
@@ -63,7 +63,7 @@ const headers = (server: ImageServer): Record<string, string> => ({
 });
 
 export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]> {
-  const response = await localFetch(`${base(server)}/v1/images/models`, { headers: headers(server), signal: AbortSignal.timeout(8000) });
+  const response = await localFetch(`${base(server)}/v1/images/models?layers=1`, { headers: headers(server), signal: AbortSignal.timeout(8000) });
   if (response.status === 404) return [];
   if (!response.ok) throw new Error(`The image server answered ${response.status}.`);
   const data = await response.json() as {
@@ -71,8 +71,9 @@ export async function imageModels(server: ImageServer): Promise<ImageModelInfo[]
   };
   return (Array.isArray(data.data) ? data.data : []).map((m) => ({
     id: String(m.id),
-    kind: m.kind === "lora" || m.kind === "upscaler" || m.kind === "segmenter" ? m.kind : "checkpoint" as const,
+    kind: m.kind === "lora" || m.kind === "upscaler" || m.kind === "segmenter" || m.kind === "layers" ? m.kind : "checkpoint" as const,
     ...(m.kind === "upscaler" ? { name: String(m.name ?? m.id), scale: typeof m.scale === "number" ? m.scale : 4 } : {}),
+    ...(m.kind === "layers" ? { name: String(m.name ?? m.id) } : {}),
     baseModel: String(m.base_model ?? ""),
     family: typeof m.family === "string" ? m.family : null,
     ...(m.edit === true ? { edit: true } : {}),
@@ -100,7 +101,7 @@ async function followProgress(server: ImageServer, id: string, onProgress: OnIma
   }
 }
 
-async function post(server: ImageServer, path: string, request: object, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
+async function ask<T>(server: ImageServer, path: string, request: object, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<T | null> {
   let response: Response;
   const id = crypto.randomUUID();
   const body = onProgress ? { ...request, progress_id: id } : request;
@@ -114,8 +115,13 @@ async function post(server: ImageServer, path: string, request: object, signal?:
   } finally {
     done.abort();
   }
-  const data = await response.json().catch(() => null) as { data?: { b64_json?: string }[]; error?: { message?: string } } | null;
+  const data = await response.json().catch(() => null) as (T & { error?: { message?: string } }) | null;
   if (!response.ok) throw new Error(data?.error?.message ?? `The image server answered ${response.status}.`);
+  return data;
+}
+
+async function post(server: ImageServer, path: string, request: object, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<string[]> {
+  const data = await ask<{ data?: { b64_json?: string }[] }>(server, path, request, signal, onProgress);
   return (data?.data ?? []).filter((d) => d.b64_json).map((d) => `data:image/png;base64,${d.b64_json}`);
 }
 
@@ -124,6 +130,18 @@ export async function imageUpscale(server: ImageServer, request: ImageUpscaleReq
   const [image] = await post(server, "/v1/images/upscale", request, signal, onProgress);
   if (!image) throw new Error("The upscaler gave no picture.");
   return image;
+}
+
+// A drawn character taken apart: its layers back to front, each a PNG data URL with its place in the picture's pixels. A
+// layer's own pixels can be fewer than its place takes.
+export interface PictureLayer { name: string; x: number; y: number; width: number; height: number; image: string }
+export interface PictureLayers { width: number; height: number; layers: PictureLayer[] }
+export interface ImageLayersRequest { model: string; image: string; seed?: number }
+
+export async function imageLayers(server: ImageServer, request: ImageLayersRequest, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<PictureLayers> {
+  const made = await ask<PictureLayers>(server, "/v1/images/layers", request, signal, onProgress);
+  if (!made?.layers?.length) throw new Error("The picture gave no layers.");
+  return made;
 }
 
 // The images as PNG data URLs.

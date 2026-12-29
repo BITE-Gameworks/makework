@@ -750,6 +750,26 @@ Without it, clicks and boxes still work (`regionSegmenter`, `canvas/regions.ts`)
 reaches most cheaply, where crossing a change of color costs far more than distance, so the mask follows the object's
 colors up to its edge. It suits flat art; photos want Segment Anything.
 
+### Layers
+
+See-through (`ainode/layers.ts`, decision 0145) takes a drawing of one character apart into up to 23 layers (hair, face,
+irises, eyelashes, mouth, clothes), paints what each part hid, and orders them by depth. The owner installs it on the
+AI Node's page. It needs Linux or Windows on x64 and an NVIDIA card with 10 GB; under 15 GB free it keeps parts of its
+models in the computer's memory, which is slower.
+
+**Install** downloads its two models (13 GB) into `<data>/models/layers`, then uv, See-through's code at one commit, and a
+Python with PyTorch and its packages into `<data>/see-through`. Versions are fixed in `ainode/layersFiles.ts`; the models and
+uv are checked against SHA-256s. It runs as a program, also when models run in Docker. A stopped download goes on where it was.
+
+`POST /v1/images/layers` (`image` as a data URL, `seed`, `progress_id`) answers `width`, `height` and `layers`, back to
+front: `name`, `image`, and `x`, `y`, `width`, `height` in the picture's pixels. It works on the picture at 1280 by 1280
+(the head once more on its own), so a layer's image can have fewer pixels than its place. Each picture is a run of its own, one
+at a time, after other models let go of the card. `GET /v1/images/models?layers=1` lists it as `kind: "layers"`; apps from before
+it don't ask, and would take it for a model that makes pictures.
+
+The app reaches it with `aiLayers`, through nodes too, where a picture counts as one image. In Paint, **Split into layers** (Image
+tab) puts the layers in a new group as one step to undo; agents have `paint_split_layers`, which makes a new picture of them.
+
 ### Video models
 
 `sd-server` makes videos too. A video model is a family like the image ones (`ainode/imageFamilies.ts`) with a `video`

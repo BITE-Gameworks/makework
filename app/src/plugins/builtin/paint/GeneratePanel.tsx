@@ -30,7 +30,7 @@ import { photoCredit } from "../../../core/photoCredit";
 import type { FoundPicture } from "../../../core/userServer";
 
 // Tells the others which picture is being generated or upscaled in, and how far it is, so their canvas shows it.
-function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null, share: () => number | null) {
+export function shareBusy(ctx: { presence: { set(state: Record<string, number> | null): void } }, file: () => number | null, share: () => number | null) {
   let was = false;
   createEffect(() => {
     const id = file();
@@ -47,6 +47,8 @@ export interface GenerationHooks {
   // The picture as it shows, background included.
   picture(): HTMLCanvasElement;
   place(pixels: HTMLCanvasElement, name: string, credits: Credit[]): Promise<void>;
+  // Several pictures as layers in a new group on top, the first at the bottom.
+  placeGroup(name: string, layers: { name: string; pixels: HTMLCanvasElement }[], credits: Credit[]): Promise<void>;
   // What the picture, or the layer in use, is made with.
   credits(of: "picture" | "layer"): Credit[];
   clearMask(): void;

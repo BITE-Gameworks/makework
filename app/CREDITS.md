@@ -16,6 +16,11 @@ MakeWork is built with the work of many people. Thank you all.
 - Icons found with the icon search in design channels come from Iconify (https://iconify.design); each set keeps
   its own license, shown under the search results.
 
+## AI Node programs
+
+- **See-through** takes drawn characters apart into layers, downloaded when it is installed: Apache License 2.0, Jian Lin,
+  Chengze Li and others; its models CreativeML Open RAIL++-M. https://github.com/shitagaki-lab/see-through
+
 ## Web search
 
 - **SearXNG** runs the AI Node's web search, in its own unmodified image, downloaded when search is turned on: GNU

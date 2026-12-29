@@ -6,7 +6,7 @@ import {
   type LlmCompletion, type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
-import { imageGenerate, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
+import { imageGenerate, imageLayers, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress, type PictureLayers } from "../imageGen";
 import { addAudioVoice, audioGenerate, audioModels, audioVoices, removeAudioVoice, type AudioGenRequest, type AudioModelInfo, type MadeAudio } from "../audioGen";
 import type { NewVoice, SavedVoice } from "../savedVoice";
 import { videoGenerate, videoModels, type VideoGenRequest, type VideoModelInfo } from "../videoGen";
@@ -639,6 +639,19 @@ export async function aiUpscale(target: AiTarget, request: { image: string; mode
       return image;
     }
     return imageUpscale({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { image: request.image, model: picked }, signal, onProgress);
+  }, `No AI source offers ${picked}.`);
+}
+
+// Takes a drawn character (a data URL) apart into layers with See-through (docs/ai.md, Layers).
+export async function aiLayers(target: AiTarget, request: { image: string; seed?: number }, signal?: AbortSignal, onProgress?: OnImageProgress): Promise<PictureLayers> {
+  const picked = (await aiImageModels(target.workspaceId)).find((m) => m.kind === "layers")?.id;
+  if (!picked) throw new AiUnavailable("Nothing here takes pictures apart. Install See-through on an AI Node (Settings > AI).");
+  const offers = (list: ImageModelInfo[]) => list.some((m) => m.id === picked && m.kind === "layers");
+  return atImageSource(target.workspaceId, offers, picked, async (endpoint) => {
+    if (!endpoint.node) return imageLayers({ baseUrl: endpoint.source.url, apiKey: endpoint.apiKey ?? undefined }, { ...request, model: picked }, signal, onProgress);
+    const { layers } = await askNode(endpoint.node, { kind: "layers", request: { ...request, model: picked } }, signal, onProgress);
+    if (!layers?.layers?.length) throw new Error("The picture gave no layers.");
+    return layers;
   }, `No AI source offers ${picked}.`);
 }
 

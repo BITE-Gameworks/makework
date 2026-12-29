@@ -91,6 +91,7 @@ function createContext(
     workspaceId: "w",
     aiJson: async () => { throw new Error("No AI here."); },
     aiImage: async () => { throw new Error("No AI here."); },
+    aiLayers: async () => { throw new Error("No AI here."); },
     aiUpscale: async () => { throw new Error("No AI here."); },
     aiImageModels: async () => [],
     aiAudio: async () => { throw new Error("No AI here."); },

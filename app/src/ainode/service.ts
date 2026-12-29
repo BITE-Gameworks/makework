@@ -33,6 +33,7 @@ import { agentContext } from "../core/ai/programSettings";
 import { videoFrames, type VideoSpec } from "../core/videoSpec";
 import { AiNodeAudio, type AudioStatus } from "./audio";
 import { AiNodeSegmenter } from "./segment";
+import { AiNodeLayers, type LayersStatus } from "./layers";
 import { Pages, type PagesStatus } from "./pages";
 import { Sear, type SearStatus } from "./sear";
 
@@ -112,6 +113,7 @@ export interface Status {
   search: SearStatus;
   pages: PagesStatus;
   audio: AudioStatus;
+  layers: LayersStatus;
   // The programs that have a token of their own.
   programs: { name: string; only: TokenUse; created: string }[];
 }
@@ -290,6 +292,7 @@ export class AiNodeService {
   private readonly upscalerDownloads = new Map<string, Promise<void>>();
   readonly segmenter: AiNodeSegmenter;
   readonly audio: AiNodeAudio;
+  readonly layers: AiNodeLayers;
   // Web search, in a container whether or not models run in them.
   readonly engines = new Engines();
   readonly sear: Sear;
@@ -347,6 +350,17 @@ export class AiNodeService {
       untrack: (id) => this.downloads.delete(id),
       tracked: (id) => this.downloads.has(id) && !this.downloads.get(id)!.error,
     });
+    this.layers = new AiNodeLayers({
+      dir, models: this.folders.layers,
+      hardware: async () => (this.hardware = await this.detect()),
+      known: () => this.hardware,
+      makeRoom: async () => {
+        await this.makeRoom();
+        if (!this.audio.busy) await this.audio.stop();
+      },
+      busy: () => this.sd.busy,
+      token: () => this.config.hfToken,
+    });
   }
 
   async open(): Promise<void> {
@@ -359,6 +373,7 @@ export class AiNodeService {
       if (found) installed.server = found;
     }
     await this.audio.open();
+    await this.layers.open();
     await writeAiConfig(this.dir, this.config);
     // `forget` and `code --new` change the file while the AI Node runs.
     watchFile(join(this.dir, "ai-node.json"), { interval: 2000 }, () => {
@@ -468,6 +483,8 @@ export class AiNodeService {
     servers.push(...this.sd.servers());
     const audio = this.audio.server();
     if (audio) servers.push(audio);
+    const layers = this.layers.server();
+    if (layers) servers.push(layers);
     return servers;
   }
 
@@ -623,6 +640,7 @@ export class AiNodeService {
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
     void this.audio.close();
+    void this.layers.stop();
     void this.stopAll();
   }
 
@@ -633,7 +651,7 @@ export class AiNodeService {
     for (const d of this.downloads.values()) d.stop.abort();
     this.install?.stop.abort();
     this.sdInstall?.stop.abort();
-    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd.stop(), this.audio.close(), this.sear.stop(), this.pages.stop()])
+    const stopping = Promise.all([...[...this.runs.values()].map((run) => run.stop()), this.sd.stop(), this.audio.close(), this.layers.stop(), this.sear.stop(), this.pages.stop()])
       .then(() => this.engines.close());
     await Promise.race([stopping, new Promise((done) => setTimeout(done, 10_000))]);
   }
@@ -702,6 +720,7 @@ export class AiNodeService {
       search: this.sear.status(),
       pages: this.pages.status(),
       audio: this.audio.status(this.planned()),
+      layers: this.layers.status(),
       programs: this.config.devices.flatMap(({ name, only, created }) => (only ? [{ name, only, created }] : [])),
     };
   }

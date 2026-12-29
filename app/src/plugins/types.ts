@@ -489,6 +489,8 @@ export interface ChannelAi {
   image(target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string[]>;
   // A picture (data URL) made larger; `model` is an upscaler from imageModels, else the first offered.
   upscale(request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<string>;
+  // A drawn character (data URL) taken apart into layers, by what imageModels lists as "layers". Optional: older apps have none.
+  layers?(request: { image: string; seed?: number }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress): Promise<import("../core/imageGen").PictureLayers>;
   // Videos with sound, by the video models offered (docs/ai.md, Video models). Optional: older apps have none.
   video?: {
     models(): Promise<import("../core/videoGen").VideoModelInfo[]>;
@@ -1130,6 +1132,7 @@ export interface BotContext {
   readonly aiImage: (target: { model?: string }, request: Omit<import("../core/imageGen").ImageGenRequest, "model">, signal?: AbortSignal,
     onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string[]>;
   readonly aiUpscale: (request: { image: string; model?: string }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<string>;
+  readonly aiLayers: (request: { image: string; seed?: number }, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<import("../core/imageGen").PictureLayers>;
   readonly aiImageModels: () => Promise<import("../core/imageGen").ImageModelInfo[]>;
   readonly aiVideo: (request: import("../core/videoGen").VideoGenRequest, signal?: AbortSignal, onProgress?: import("../core/imageGen").OnImageProgress) => Promise<Blob>;
   readonly aiVideoModels: () => Promise<import("../core/videoGen").VideoModelInfo[]>;

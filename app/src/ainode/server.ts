@@ -20,6 +20,7 @@ import { Activity, stoppedMessage } from "./activity";
 import { cardModes } from "./imagePlacement";
 import { MediaJobs } from "./mediaJobs";
 import { upscalers } from "./upscalers";
+import { layersId } from "./layers";
 import { recipeDefaultsOf, severalFilesByRecipe, severalFilesOf, speedUpOf } from "./imageFamilies";
 import { samMaskSide, samSide, type SamPrompt } from "../core/segment";
 import { awayMessage, maxPicture, type AiNodeService, type ImageSite } from "./service";
@@ -468,6 +469,8 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
           };
         }),
         ...(sdcpp ? upscalers.map((u) => ({ id: u.id, object: "model", kind: "upscaler", name: u.label, scale: u.scale })) : []),
+        // Apps from before it would take it for a model that makes pictures, so it is listed when asked for.
+        ...(service.layers.installed && url.searchParams.has("layers") ? [{ id: layersId, object: "model", kind: "layers", name: "See-through (drawn characters)" }] : []),
         { id: "segment-anything", object: "model", kind: "segmenter", name: "Segment Anything 2.1 (tiny)" },
       ] });
     }
@@ -512,6 +515,18 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
         throw new HttpError(/no upscaler/.test(e.message) ? 404 : 503, e.message);
       }).finally(() => imageProgress.delete(String(body.progress_id)));
       return send(response, 200, { created: Math.floor(Date.now() / 1000), output_format: "png", data: [{ b64_json: out }] });
+    }
+    // A drawn character taken apart: its layers back to front, each with its place in the picture.
+    if (path === "/v1/images/layers" && method === "POST") {
+      const body = await jsonBody(request);
+      const image = /^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(typeof body.image === "string" ? body.image : "")?.[1];
+      if (!image) throw new HttpError(400, "Give the picture to take apart as image, a PNG, JPEG or WebP data URL.");
+      if (!service.layers.installed) throw new HttpError(404, "See-through isn't installed on this AI Node.");
+      const seed = Math.abs(Math.round(optionalNumber(body.seed) ?? 42)) % 2 ** 31;
+      const made = await activity.run("layers", layersId, who, goneSignal(response), (signal, onProgress) => service.layers.split(Buffer.from(image, "base64"), seed, signal, onProgress), progressFor(body)).catch((e: Error) => {
+        throw new HttpError(503, e.message);
+      }).finally(() => imageProgress.delete(String(body.progress_id)));
+      return send(response, 200, made);
     }
     if (path === "/v1/images/generations" && method === "POST") {
       const body = await jsonBody(request);
@@ -624,6 +639,18 @@ export function startAiServer(service: AiNodeService, onPaired: (name: string) =
     }
     if (path === "/api/audiocpp/remove" && method === "POST") {
       await service.audio.remove();
+      return send(response, 200, {});
+    }
+    if (path === "/api/layers/install" && method === "POST") {
+      service.layers.startInstall();
+      return send(response, 200, {});
+    }
+    if (path === "/api/layers/stop" && method === "POST") {
+      await service.layers.stop();
+      return send(response, 200, {});
+    }
+    if (path === "/api/layers/remove" && method === "POST") {
+      await service.layers.remove();
       return send(response, 200, {});
     }
     if (path === "/api/audio" && method === "POST") {

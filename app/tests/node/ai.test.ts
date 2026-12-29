@@ -121,7 +121,7 @@ describe("NodeAi", () => {
 
   it("offers image models and makes images, counting each against the limit", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.endsWith("/v1/images/models")) return { ok: true, status: 200, json: async () => ({ data: [
+      if (url.endsWith("/v1/images/models?layers=1")) return { ok: true, status: 200, json: async () => ({ data: [
         { id: "sd15", kind: "checkpoint", base_model: "SD 1.5", family: "sd1" },
         { id: "detail", kind: "lora", base_model: "SD 1.5", family: "sd1" },
         { id: "upscale-photo", kind: "upscaler", name: "Photos", scale: 4 },
@@ -209,7 +209,7 @@ describe("NodeAi", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { signal?: AbortSignal }) => {
       if (url.endsWith("/v1/models")) return { ok: true, json: async () => ({ data: [{ id: "small" }] }) };
       if (url.includes("/props")) return { ok: true, json: async () => ({ total_slots: 1 }) };
-      if (["images/models", "videos/models", "audio/models", "search/status"].some((path) => url.endsWith(`/v1/${path}`))) return { ok: false, status: 404, json: async () => ({}) };
+      if (["images/models?layers=1", "videos/models", "audio/models", "search/status"].some((path) => url.endsWith(`/v1/${path}`))) return { ok: false, status: 404, json: async () => ({}) };
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
     }));
     const node = ai = new NodeAi(mkdtempSync(join(tmpdir(), "nodeai-")), async () => [{ name: "Slow", kind: "openai", url: "http://slow:8080" }]);

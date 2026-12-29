@@ -533,6 +533,12 @@ export default function PaintEditor(props: {
       if (!canEdit()) return;
       await ops.add(await doc.upload(pixels), name, credits);
     },
+    placeGroup: async (name, inside, credits) => {
+      if (!canEdit()) return;
+      const uploaded: { name: string; hash: string }[] = [];
+      for (const l of inside) uploaded.push({ name: l.name, hash: await doc.upload(l.pixels) });
+      await ops.addGroup(name, uploaded, credits);
+    },
     credits: (of) => (of === "layer" ? layerCredits(layer()!) : creditsOf([...layers(), ...project.value.stored])),
     clearMask,
     name: () => props.file.name,

@@ -1,6 +1,6 @@
 // AI that a workspace's nodes offer its members (docs/ai.md): the node holds the keys and servers, members ask it for a
 // model's answer over the mesh. The node's side is node/ai.ts; a member's is core/ai.
-import type { ImageGenRequest, ImageModelInfo, ImageProgress, ImageUpscaleRequest } from "../core/imageGen";
+import type { ImageGenRequest, ImageModelInfo, ImageLayersRequest, ImageProgress, ImageUpscaleRequest, PictureLayers } from "../core/imageGen";
 import type { AudioGenRequest, AudioModelInfo } from "../core/audioGen";
 import type { VideoGenRequest, VideoModelInfo } from "../core/videoGen";
 import type { LlmCompletion, LlmMessage, LlmReply } from "../core/llm";
@@ -32,6 +32,7 @@ export type AiRunRequest = { id?: string } & (
   | { kind: "embed"; model: string; texts: string[] }
   | { kind: "image"; request: ImageGenRequest }
   | { kind: "upscale"; request: ImageUpscaleRequest }
+  | { kind: "layers"; request: ImageLayersRequest }
   | { kind: "video"; request: Omit<VideoGenRequest, "video"> & { video?: SentFile } }
   | { kind: "audio"; request: Omit<AudioGenRequest, "audio"> & { audio?: SentFile } }
   | { kind: "search"; query: SearchQuery }
@@ -41,7 +42,7 @@ export type AiStopRequest = { id: string };
 // How far the image request `id` is; null when the node doesn't know.
 export type AiProgressRequest = { id: string };
 export type AiProgressReply = ImageProgress | null;
-export type AiRunReply = { ok: true; reply?: LlmReply; completion?: LlmCompletion; vectors?: number[][]; images?: string[]; files?: SentFile[]; found?: SearchReply; page?: WebPageText; shown?: PageAnswer } | { ok: false; error: string };
+export type AiRunReply = { ok: true; reply?: LlmReply; completion?: LlmCompletion; vectors?: number[][]; images?: string[]; layers?: PictureLayers; files?: SentFile[]; found?: SearchReply; page?: WebPageText; shown?: PageAnswer } | { ok: false; error: string };
 
 // A models answer as it arrives from a peer, with only what is well formed.
 export function readModelsReply(reply: unknown): AiModelsReply {
@@ -104,6 +105,13 @@ export function checkAiRequest(request: unknown): AiRunRequest | string {
     const u = (r as { request?: Partial<ImageUpscaleRequest> }).request;
     if (!u || typeof u.model !== "string" || !u.model.trim()) return "Name an upscaler.";
     if (typeof u.image !== "string" || !u.image.startsWith("data:image/")) return "Give the picture to upscale.";
+    return r as AiRunRequest;
+  }
+  if (r.kind === "layers") {
+    const l = (r as { request?: Partial<ImageLayersRequest> }).request;
+    if (!l || typeof l.model !== "string" || !l.model.trim()) return "Name what takes the picture apart.";
+    if (typeof l.image !== "string" || !l.image.startsWith("data:image/")) return "Give the picture to take apart.";
+    if (l.seed !== undefined && !Number.isFinite(l.seed)) return "The seed is not valid.";
     return r as AiRunRequest;
   }
   if (r.kind === "video" || r.kind === "audio") return checkMediaRequest(r.kind, (r as { request?: unknown }).request) ?? (r as AiRunRequest);

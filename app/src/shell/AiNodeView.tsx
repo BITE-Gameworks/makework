@@ -825,6 +825,7 @@ export default function AiNodeView(props: { source: AiSource }) {
   const [removingLlama, setRemovingLlama] = createSignal(false);
   const [removingSd, setRemovingSd] = createSignal(false);
   const [removingAudio, setRemovingAudio] = createSignal(false);
+  const [removingLayers, setRemovingLayers] = createSignal(false);
   const [connecting, setConnecting] = createSignal(false);
   const audioHere = () => (state.status?.audio?.models ?? []).filter((m) => m.installed);
   const docker = () => state.status?.runtime?.kind === "docker";
@@ -988,6 +989,31 @@ export default function AiNodeView(props: { source: AiSource }) {
                   <ConfirmPrompt open={removingAudio()} confirmLabel="Remove" onCancel={() => setRemovingAudio(false)}
                     question="Remove audio.cpp from this AI Node? The audio models stay."
                     onConfirm={() => { setRemovingAudio(false); void act(api.removeAudio); }} />
+                </section>
+              )}</Show>
+              <Show when={s().layers}>{(layers) => (
+                <section class="ai-node-card mw-box">
+                  <h3>See-through</h3>
+                  <p>{layers().installed ? "Installed. Image channels have Split into layers." : "Not installed. It takes drawn characters apart into layers (hair, face, eyes, clothes), for rigs and animation."}</p>
+                  <Show when={!layers().installed}>
+                    <p class="hint">
+                      Downloads about {Math.round(layers().size / 1e9)} GB, with a Python of its own. Its models are under the CreativeML Open RAIL++-M
+                      license, which allows commercial use and forbids some harmful ones. <a href="https://github.com/shitagaki-lab/see-through" target="_blank" rel="noreferrer">About See-through</a>
+                    </p>
+                  </Show>
+                  <Show when={layers().problem}><p class="warning">{layers().problem}</p></Show>
+                  <Show when={layers().install}>{(job) => <Progress {...job()} onStop={() => void act(api.stopLayersInstall)} />}</Show>
+                  <div class="ai-node-row">
+                    <Show when={!layers().installed && (!layers().install || layers().install!.error)}>
+                      <button class="mw-button mw-box" disabled={!!layers().problem} onClick={() => void act(api.installLayers)}>Install</button>
+                    </Show>
+                    <Show when={layers().installed}>
+                      <button class="mw-button mw-box" onClick={() => setRemovingLayers(true)}>Remove</button>
+                    </Show>
+                  </div>
+                  <ConfirmPrompt open={removingLayers()} confirmLabel="Remove" onCancel={() => setRemovingLayers(false)}
+                    question="Remove See-through and its models from this AI Node?"
+                    onConfirm={() => { setRemovingLayers(false); void act(api.removeLayers); }} />
                 </section>
               )}</Show>
               <For each={s().others ?? []}>{(other) => (

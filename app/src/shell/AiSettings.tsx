@@ -59,6 +59,7 @@ async function checkSource(source: AiSource, key: string | null): Promise<CheckR
       { label: "Image models", models: ofKind("checkpoint") },
       { label: "LoRAs", models: ofKind("lora") },
       { label: "Upscalers", models: ofKind("upscaler") },
+      { label: "Layer splitters", models: ofKind("layers") },
     ].filter((g) => g.models.length),
   };
 }

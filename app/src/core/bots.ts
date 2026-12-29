@@ -392,6 +392,7 @@ async function run(workspaceId: string, workspace: Workspace, id: number, row: R
       (await (await import("./ai")).aiJson<never>({ ...target, workspaceId }, messages, schema, options)).value,
     aiImage: async (target, request, signal, onProgress) => (await import("./ai")).aiImage({ ...target, workspaceId }, request, signal, onProgress),
     aiUpscale: async (request, signal, onProgress) => (await import("./ai")).aiUpscale({ workspaceId }, request, signal, onProgress),
+    aiLayers: async (request, signal, onProgress) => (await import("./ai")).aiLayers({ workspaceId }, request, signal, onProgress),
     aiImageModels: async () => (await import("./ai")).aiImageModels(workspaceId),
     aiVideo: async (request, signal, onProgress) => (await import("./ai")).aiVideo({ workspaceId }, request, signal, onProgress),
     aiVideoModels: async () => (await import("./ai")).aiVideoModels(workspaceId),

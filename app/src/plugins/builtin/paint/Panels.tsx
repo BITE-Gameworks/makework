@@ -18,6 +18,7 @@ import { AdjustSection, EffectsSection, type AdjustHooks } from "./AdjustPanel";
 import { modifiers, type ModifierParameters } from "./modifiers";
 import SliderField from "./SliderField";
 import BrushBrowser from "./BrushBrowser";
+import { SplitLayersSection } from "./SplitLayers";
 import { FindPictureSection, GenerateSection, UpscaleSection, type GenerationHooks } from "./GeneratePanel";
 import { BrushPreview } from "./BrushPreview";
 import { isPixelTip, type Brush, type BrushSettings } from "./brushes";
@@ -109,6 +110,7 @@ export function PaintPanels(props: {
         <AdjustSection adjust={props.adjust} canEdit={props.canEdit} shown={tab() === "image"} fail={fail}
           canAdjust={props.layers.some((l) => l.id === props.activeLayer && l.kind === "layer" && !isObject(l))} />
         <UpscaleSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
+        <SplitLayersSection ctx={props.ctx} doc={props.doc} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
         <RemoveBackgroundSection ctx={props.ctx} pixelArt={props.doc.file.pixelArt} generation={props.generation} canEdit={props.canEdit} fail={failGenerating} />
       </div>
       <div class="paint-panel-tab mw-scroll-fade" hidden={tab() !== "effects"}>

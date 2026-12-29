@@ -2,7 +2,7 @@
 // Nodes a member shares with a workspace (sharing.ts). Each member's tokens per day are counted against the
 // workspace's limit.
 import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
-import { imageGenerate, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress } from "../imageGen";
+import { imageGenerate, imageLayers, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress, type PictureLayers } from "../imageGen";
 import { llmBusy, llmChat, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
 import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
 import { audioGenerate, audioModels, type AudioModelInfo } from "../audioGen";
@@ -206,6 +206,15 @@ export class AiServer {
     if (request.kind === "upscale") {
       const r = request.request;
       return this.atImageSource(workspaceId, user, [r.model], async (s) => [await imageUpscale({ ...s, asker }, r, signal, onProgress)], signal);
+    }
+    if (request.kind === "layers") {
+      const r = request.request;
+      let layers: PictureLayers | undefined;
+      const reply = await this.atImageSource(workspaceId, user, [r.model], async (s) => {
+        layers = await imageLayers({ ...s, asker }, r, signal, onProgress);
+        return [""];
+      }, signal);
+      return reply.ok ? { ok: true, layers } : reply;
     }
     if (request.kind === "video") {
       const { video, ...rest } = request.request;

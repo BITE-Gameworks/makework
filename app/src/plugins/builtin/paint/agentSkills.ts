@@ -25,6 +25,7 @@ import { generatingKey, maskUrl, placedResult, regionUrl, sharedStep, shareKey, 
 import { apart, inOrder, siblingsIn } from "./layerTree";
 import { loadImage } from "../canvas/loadImage";
 import { resample, resamplers } from "./resample";
+import { layerCanvases, splitCredits } from "./layerSplit";
 import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent";
 import { kindOf } from "./objects";
 import { PaintDoc, clampRegion, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
@@ -510,6 +511,34 @@ export const paintSkills: AgentSkill[] = [{
     return `Made "${name}" (${w * scale}x${h * scale}) in #${channel.name} with ${plain ? plain.label : wanted}.`;
   },
 }, {
+  name: "paint_split_layers",
+  description: "Takes a picture of one drawn character apart into layers (hair, face, eyes, mouth, clothes and so on), with what each part hid painted in, for "
+    + "rigs and animation. Needs an AI Node with See-through (paint_models lists it) and takes a few minutes. Makes a new picture with the layers; name is its name.",
+  args: { channel: "string", picture: "string", name: "string", seed: "number" },
+  permissions: ["read:paint", "write:paint"], channelType: "paint", ai: "image",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const opened = await open(context, channel, args.picture);
+    const { w, h } = opened.doc;
+    const { file } = opened;
+    const source = makeCanvas(w, h);
+    opened.doc.composite(source.getContext("2d")!, null, true);
+    const split = await showingProgress(context, channel, file.id, (onProgress) =>
+      context.aiLayers({ image: source.toDataURL("image/png"), ...(args.seed === undefined || args.seed === "" ? {} : { seed: Number(args.seed) }) }, undefined, onProgress));
+    const parts = await layerCanvases(split, w, h);
+    const name = String(args.name ?? "").trim() || `${file.name} layers`;
+    const credits = creditValues(mergeCredits(creditsOf(opened.layers), splitCredits));
+    const upload = (part: (typeof parts)[number]) => uploadPng(part.pixels, `${part.name}.png`, opened.doc.content);
+    const [first, ...others] = parts;
+    const added = await addProject(opened.api, channel.id, {
+      parentId: file.parentId, name, width: file.width, height: file.height, scale: file.scale, pixelArt: file.pixelArt, background: "", hash: await upload(first!), ...credits,
+    });
+    await setLayer(opened.api, added.layer_id, { name: first!.name });
+    for (const [i, part] of others.entries()) await addLayer(opened.api, added.id, part.name, i + 2, await upload(part), credits);
+    await saveImage(await open(context, channel, String(added.id)));
+    return `Made "${name}" in #${channel.name} with ${parts.length} layers, bottom to top: ${parts.map((p) => p.name).join(", ")}.`;
+  },
+}, {
   name: "paint_look",
   description: "Shows you a picture of an Image channel (type paint) as it looks now, to check what was painted.",
   args: { channel: "string", picture: "string" },
@@ -651,6 +680,7 @@ export const paintAiSkills: AgentSkill[] = [{
     const upscalers = of("upscaler").map((m) => `- ${m.id}${m.name ? ` (${m.name})` : ""}`);
     if (!checkpoints.length) return "No image model is offered: one has to be downloaded on an AI Node (Settings > AI).";
     return [`Image models:\n${checkpoints.join("\n")}`, loras.length ? `LoRAs (same family only, weight -2 to 2, default 1):\n${loras.join("\n")}` : "",
+      of("layers").length ? `Take a character apart into layers (paint_split_layers): ${of("layers").map((m) => m.name ?? m.id).join(", ")}` : "",
       upscalers.length ? `Upscalers:\n${upscalers.join("\n")}` : ""].filter(Boolean).join("\n\n");
   },
 }, {

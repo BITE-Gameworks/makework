@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { JobProgress } from "./sdcpp";
 
-export type ActivityKind = "text" | "embeddings" | "image" | "upscale" | "video" | "audio";
+export type ActivityKind = "text" | "embeddings" | "image" | "upscale" | "layers" | "video" | "audio";
 // `who`: the member it is for where the asking device says so, else that device's name. `seconds`: how long it has
 // worked, or waited before it could; for finished work, how long it took.
 export interface ActivityView {

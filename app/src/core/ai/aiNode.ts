@@ -113,7 +113,7 @@ export interface AiNodeAudio {
 }
 // What an AI Node works on, or did last (src/ainode/activity.ts).
 export interface AiNodeActivity {
-  id: string; kind: "text" | "embeddings" | "image" | "upscale" | "video" | "audio"; model: string; who: string;
+  id: string; kind: "text" | "embeddings" | "image" | "upscale" | "layers" | "video" | "audio"; model: string; who: string;
   state: "waiting" | "working" | "done" | "failed" | "stopped"; stage: string; share: number | null; card: string | null; seconds: number;
 }
 // How several cards make pictures and videos (src/ainode/imagePlacement.ts).
@@ -144,6 +144,7 @@ export interface AiNodeStatus {
   runtime?: AiNodeRuntime;
   search?: AiNodeSearch;
   pages?: AiNodePages;
+  layers?: AiNodeLayers;
   programs?: AiNodeProgram[];
 }
 // Another program with a token of its own, which searches the web or uses the text models and nothing else.
@@ -176,6 +177,8 @@ export interface AiNodePages {
   version: string | null;
   progress: AiNodeProgress | null;
 }
+// See-through, which takes a drawn character apart into layers (docs/ai.md, Layers). `size`: what installing it downloads.
+export interface AiNodeLayers { installed: boolean; problem: string | null; size: number; install: AiNodeProgress | null }
 export interface HfModel { id: string; downloads: number; likes: number; gated: boolean; pipeline: string | null; license: string | null }
 // A model in a list, with the quantization that suits this AI Node's computer (an estimate until opened).
 export interface ModelSummary extends HfModel { best: { quant: string; size: number; fit: Fit } | null; embeddings: boolean }
@@ -221,6 +224,9 @@ export function aiNodeApi(source: AiSource) {
     recommendedImages: (adult: boolean, sites: ImageSite[]) => go<ImageModelSummary[]>(`/api/images/recommended?sites=${sites.join(",")}${adult ? "&adult=1" : ""}`),
     removeImageModel: (id: string) => go(`/api/images/${encodeURIComponent(id)}`, { method: "DELETE" }),
     installAudio: () => go("/api/audiocpp/install", { method: "POST" }),
+    installLayers: () => go("/api/layers/install", { method: "POST" }),
+    stopLayersInstall: () => go("/api/layers/stop", { method: "POST" }),
+    removeLayers: () => go("/api/layers/remove", { method: "POST" }),
     removeAudio: () => go("/api/audiocpp/remove", { method: "POST" }),
     downloadAudioModel: (id: string) => go("/api/audio", { method: "POST", body: { id } }),
     removeAudioModel: (id: string) => go(`/api/audio/${encodeURIComponent(id)}`, { method: "DELETE" }),
