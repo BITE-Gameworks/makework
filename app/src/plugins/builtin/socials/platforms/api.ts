@@ -27,7 +27,7 @@ export interface Insights {
   audience: { kind: string; parts: Record<string, number> }[];
   posts: { remoteId: string; url: string; counts?: Partial<Record<Counted, number>>; numbers: Numbers }[];
 }
-export interface Profile { remoteId: string; handle: string; name: string; url: string; followers: number | null; maxText?: number; privacy?: string[] }
+export interface Profile { remoteId: string; handle: string; name: string; url: string; followers: number | null; maxText?: number; privacy?: string[]; videos?: boolean }
 
 export interface Adapter {
   profile(api: Api): Promise<Profile>;

@@ -1,6 +1,8 @@
 // Requests to outside services for MakeWork's own plugins (core/services.ts): a page can't send them, since the services
 // allow no other origins. Only public https addresses, and redirects are never followed, so a token goes nowhere else.
 const requestTimeoutMs = 120_000;
+// Large files get longer: at least this many bytes go up in a millisecond.
+const slowestUpload = 128;
 const maxAnswerBytes = 32 * 1024 * 1024;
 const headersKept = ["content-type", "location", "range", "retry-after"];
 
@@ -9,7 +11,7 @@ export async function serviceRequest({ fetch, publicUrl }, address, init = {}) {
   if (url.protocol !== "https:" || url.username || url.password || !(await publicUrl(url.href))) throw new Error("Services are reached at public https addresses.");
   const response = await fetch(url.href, {
     method: init.method ?? "GET", headers: init.headers ?? {}, body: init.body ?? undefined, redirect: "manual", credentials: "omit",
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal: AbortSignal.timeout(requestTimeoutMs + Math.ceil((init.body?.length ?? 0) / slowestUpload)),
   });
   if (Number(response.headers.get("content-length")) > maxAnswerBytes) {
     await response.body?.cancel();

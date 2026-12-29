@@ -3,13 +3,13 @@ import { Icon } from "../../../theme/icons";
 import Popover from "../../../ui/Popover";
 import SearchField from "../../../ui/SearchField";
 import Select from "../../../ui/Select";
-import type { ChannelContext, SourceItem } from "../../types";
+import type { ChannelContext, MadeFrom, SourceItem } from "../../types";
 
 const mostShown = 60;
 const usable = (item: SourceItem) => item.kind === "file" && /^(image|video)\//.test(item.mime);
 
 // Takes pictures and videos from the workspace's other channels (Image, Design, Files): the version there is now.
-export default function SourcePicker(props: { context: ChannelContext; disabled: boolean; onPick: (file: File) => Promise<void>; onError: (e: unknown) => void }) {
+export default function SourcePicker(props: { context: ChannelContext; disabled: boolean; onPick: (file: File, from: MadeFrom) => Promise<void>; onError: (e: unknown) => void }) {
   const [open, setOpen] = createSignal(false);
   const [chosen, setChosen] = createSignal<number | null>(null);
   const [query, setQuery] = createSignal("");
@@ -28,7 +28,7 @@ export default function SourcePicker(props: { context: ChannelContext; disabled:
       const blob = await props.context.files?.blob(ready.url);
       if (!blob) throw new Error(`${item.name} isn't on this device yet. Try again in a moment.`);
       setOpen(false);
-      await props.onPick(new File([blob], ready.name, { type: ready.mime }));
+      await props.onPick(new File([blob], ready.name, { type: ready.mime }), { channelId: from, itemId: item.id, how: "" });
     } catch (e) {
       props.onError(e);
     } finally {

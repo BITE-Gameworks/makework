@@ -199,6 +199,8 @@ export interface ChannelContext {
     list(channelId: number): Promise<SourceItem[]>;
     // The item with a file to use, made now if there is none. Refuses what is itself made from this channel.
     ready(channelId: number, itemId: number): Promise<SourceItem>;
+    // The item as it is now, made anew the way `how` says ("" is the plugin's usual way), as a file of its own.
+    remake?(channelId: number, itemId: number, how: string): Promise<File>;
     // Null when the user cancelled.
     add(channelId: number, file: File): Promise<SourceItem | null>;
     watch(channelId: number, refresh: () => void): () => void;
@@ -596,7 +598,12 @@ export type ShareItem =
   | { kind: "link"; url: string; title?: string }
   | { kind: "page"; url: string; title?: string; html: string }
   | { kind: "text"; text: string; title?: string }
-  | { kind: "files"; files: File[]; title?: string };
+  | { kind: "files"; files: MadeFile[]; title?: string };
+
+// Where a file sent on comes from, for making it again once that changed: an item of a FileSource, and `how` it was made
+// in that plugin's own words.
+export interface MadeFrom { channelId: number; itemId: number; how: string }
+export interface MadeFile { file: File; from?: MadeFrom }
 
 export type ShareContext = LinkContext & Pick<ChannelContext, "webPages">;
 
@@ -653,6 +660,8 @@ export interface FileSource {
   list(context: LinkContext): Promise<SourceItem[]>;
   // Makes the file of an item without a url and gives its url. A source whose items are live work has it.
   make?(context: LinkContext & Pick<ChannelContext, "convert" | "imageEffects">, itemId: number): Promise<string>;
+  // Makes an item's file as it is now the way `how` says (MadeFrom), without keeping it here.
+  remake?(context: LinkContext & Pick<ChannelContext, "convert" | "imageEffects">, itemId: number, how: string): Promise<File>;
   // Adds a file and gives its id, null when the user cancelled.
   add?(context: LinkContext, file: File): Promise<number | null>;
   // The kind of a link to one of the files (LinkTarget).

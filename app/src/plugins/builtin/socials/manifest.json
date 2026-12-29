@@ -1,7 +1,7 @@
 {
   "id": "makework.socials",
   "name": "Socials",
-  "version": "1",
+  "version": "2",
   "description": "Social media accounts: one post to several, one inbox for replies, and how posts do.",
   "author": "MakeWork",
   "data": {
@@ -22,7 +22,7 @@
       "makework_socials_media": {
         "columns": {
           "post_id": "integer", "url": "text", "name": "text", "mime": "text", "size": "integer", "thumb": "text",
-          "width": "integer", "height": "integer", "alt": "text", "z": "real"
+          "width": "integer", "height": "integer", "seconds": "real", "source": "json", "alt": "text", "z": "real"
         },
         "channel": true
       },

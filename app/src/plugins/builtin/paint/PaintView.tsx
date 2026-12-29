@@ -331,7 +331,7 @@ export default function PaintView(props: { context: ChannelContext }) {
     flourish(ctx.playSound);
   };
   const sendOn = async (f: PaintFile) =>
-    ctx.share({ kind: "files", files: [new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" })], title: f.name });
+    ctx.share({ kind: "files", files: [{ file: new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" }), from: { channelId: ctx.channel.id, itemId: f.id, how: "" } }], title: f.name });
   const saveTo = async (f: PaintFile, channelId: number) => {
     await ctx.sources!.add(channelId, new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" }));
   };

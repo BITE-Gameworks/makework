@@ -4,6 +4,7 @@ import { linkContext, linkUrl, openLink } from "../core/links";
 import { canInChannel, findCategory, findChannel, workspaceApi, workspaces } from "../core/workspaces";
 import { convert } from "./convert";
 import { fileSourceFor, imageEffects } from "./registry";
+import { ensureContent, refHash, storedBlob } from "../core/content";
 import { ShownError } from "../api/client";
 import type { ChannelContext, SourceItem } from "./types";
 
@@ -48,6 +49,14 @@ export function channelSources(workspaceId: string, ownId: number): NonNullable<
       const { channel, source } = found(channelId);
       if (!source.make) throw new ShownError("That file isn't there yet.");
       return { ...item, url: await source.make({ ...linkContext(workspaceId, channel), convert, imageEffects }, itemId) };
+    },
+    async remake(channelId, itemId, how) {
+      const { channel, source } = found(channelId);
+      if (source.remake) return source.remake({ ...linkContext(workspaceId, channel), convert, imageEffects }, itemId, how);
+      const item = await this.ready(channelId, itemId);
+      const hash = refHash(item.url);
+      if (!hash || !(await ensureContent(workspaceId, hash))) throw new ShownError(`${item.name} isn't on this device yet. Try again in a moment.`);
+      return new File([await storedBlob(hash) as Blob], item.name, { type: item.mime });
     },
     async add(channelId, file) {
       const { channel, source } = found(channelId);

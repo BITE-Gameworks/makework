@@ -4,8 +4,13 @@ import type { PluginClient } from "../../../api/client";
 import type { ChannelContext, CreditSource, FileSource, ImageEffect } from "../../types";
 import { timelineEnd } from "../media/regions";
 import { keepRender, rendersIn, type Work } from "../media/renders";
+import type { VideoContainer } from "../media/video/write";
 import { clipsIn, type Project } from "./compositor";
+import type { Fit, Shape } from "./exporting";
 import { creditsWithLinks, tables, toClip, toRegion, toTimeline, toTrack, type Clip, type Timeline } from "./model";
+
+// How a video sent to another channel was made (MadeFrom.how).
+export interface VideoHow { container: VideoContainer; shape: Shape; fit: Fit; scale: number; range: { from: number; to: number } | null }
 
 type Reads = Pick<ChannelContext, "files" | "convert"> & { imageEffects?(): ImageEffect[] };
 
@@ -56,6 +61,18 @@ export const videoSource: FileSource = {
       id: t.id, parentId: null, kind: "file", name: `${t.name}.mp4`, mime: "video/mp4", size: 0, url: renders.get(t.id)?.url ?? "",
       uses: clipsIn(project, t.id).flatMap((c) => (c.link ? [c.link] : [])),
     }));
+  },
+  async remake({ api, channel, files, convert, imageEffects }, itemId, how) {
+    const { container, shape, fit, scale, range }: VideoHow = { container: "mp4", shape: "timeline", fit: "blur", scale: 1, range: null, ...JSON.parse(how || "{}") as Partial<VideoHow> };
+    const project = await readProject(api, channel.id);
+    const timeline = project.timeline(itemId);
+    const end = timelineEnd(project.regionsOf(itemId));
+    if (!timeline || !end) throw new Error("That timeline is gone or empty.");
+    const { renderVideo, shapedSize } = await import("./exporting");
+    const { from, to } = range && range.from < end ? { from: range.from, to: Math.min(range.to, end) } : { from: 0, to: end };
+    const blob = await renderVideo({ ctx: { files, convert }, project, effects: () => imageEffects?.() ?? [], timelineId: itemId, from, to, signal: new AbortController().signal },
+      { container, ...shapedSize(timeline, shape, scale), fps: timeline.fps, fit: shape === "timeline" ? undefined : fit, onProgress() {} });
+    return new File([blob!], `${timeline.name}.${container}`, { type: `video/${container}` });
   },
   async make({ api, channel, files, convert, imageEffects }, itemId) {
     const work = await timelineWork(api, { files, convert, imageEffects }, channel.id, itemId);

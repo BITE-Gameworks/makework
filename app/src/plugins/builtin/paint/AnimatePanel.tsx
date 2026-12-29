@@ -276,7 +276,7 @@ export function AnimateSection(props: {
           </button>
           <Show when={!exporting() && (isVideo(settings.format) || isImage())}>
             <button class="mw-button mw-box paint-generate-run" disabled={!frames().length} title="Make it and send it to another channel, such as a post in Socials"
-              onClick={() => void exportIt((blob, name) => props.ctx.share({ kind: "files", files: [new File([blob], name, { type: blob.type })], title: props.doc.file.name }))}>
+              onClick={() => void exportIt((blob, name) => props.ctx.share({ kind: "files", files: [{ file: new File([blob], name, { type: blob.type }) }], title: props.doc.file.name }))}>
               <Icon name="share-to" size={15} />Send to...
             </button>
           </Show>

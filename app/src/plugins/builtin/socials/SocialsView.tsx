@@ -226,7 +226,7 @@ export default function SocialsView(props: { context: ChannelContext }) {
             <section class="socials-account-head mw-fade-in">
               <AccountMark platform={a.platform} />
               <div><strong>{a.name}</strong>
-                <span class="socials-hint">{a.credentialId === null ? "Posted to by hand" : byHand(a) ? "Posted to by hand, inbox and numbers connected" : "Connected"}
+                <span class="socials-hint">{a.credentialId === null ? "Posted to by hand" : a.config.videos ? "Videos post by themselves, pictures by hand" : byHand(a) ? "Posted to by hand, inbox and numbers connected" : "Connected"}
                   {a.botId !== null ? ` through ${ctx.users.get(a.botId).displayName}` : ""}</span>
                 <Show when={a.error}><span class="socials-problem"><Icon name="warning" size={14} />{a.error}</span></Show>
               </div>

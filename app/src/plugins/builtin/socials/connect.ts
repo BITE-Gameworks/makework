@@ -4,7 +4,7 @@ import { ShownError } from "../../../api/client";
 import type { ChannelServices } from "../../types";
 import type { NewAccount } from "./data";
 import { adapters } from "./platforms";
-import { check, expiry, formInit, jsonInit, query, type Api, type Tokens } from "./platforms/api";
+import { bearer, check, expiry, formInit, jsonInit, query, type Api, type Json, type Tokens } from "./platforms/api";
 import { hookOf } from "./platforms/discord";
 import { platformOf, type PlatformId } from "./platforms/list";
 import { mastodonScopes } from "./platforms/mastodon";
@@ -40,6 +40,20 @@ export function serverOf(text: string): string {
 }
 
 const appKeys: Field[] = [{ key: "clientId", label: "Client ID" }, { key: "clientSecret", label: "Client secret", secret: true }];
+
+// Instagram through its Facebook page: a token that lasts, for the page the account is linked to.
+async function pageTokens(connect: Connect, v: Record<string, string>): Promise<Tokens> {
+  if (!v.clientId || !v.clientSecret) throw new ShownError("Posting videos needs both the app's ID and its secret.");
+  const graph = "https://graph.facebook.com/v27.0/";
+  const long = check(await connect.request(`${graph}oauth/access_token?${query({ grant_type: "fb_exchange_token", client_id: v.clientId, client_secret: v.clientSecret, fb_exchange_token: v.token })}`));
+  const { data } = check(await connect.request(`${graph}me/accounts?${query({ fields: "access_token,instagram_business_account{id,username}", limit: 100 })}`, { headers: bearer(long.access_token) }));
+  const linked = ((data ?? []) as Json[]).filter((page) => page.instagram_business_account);
+  const wanted = (v.handle ?? "").replace(/^@/, "").toLowerCase();
+  const found = wanted ? linked.filter((page) => String(page.instagram_business_account.username).toLowerCase() === wanted) : linked;
+  if (!found.length) throw new ShownError(wanted ? `@${wanted} isn't linked to a Facebook page this token can use.` : "No Instagram account is linked to a Facebook page this token can use.");
+  if (found.length > 1) throw new ShownError(`Write which account: ${found.map((page) => `@${page.instagram_business_account.username}`).join(", ")}.`);
+  return { access: found[0].access_token, page: String(found[0].instagram_business_account.id) };
+}
 
 export const ways: Partial<Record<PlatformId, Way>> = {
   bluesky: {
@@ -91,14 +105,19 @@ export const ways: Partial<Record<PlatformId, Way>> = {
     },
   },
   instagram: {
-    fields: [{ key: "token", label: "Access token", secret: true }],
+    fields: [
+      { key: "token", label: "Access token", secret: true },
+      { ...appKeys[0], label: "App ID, to post videos", optional: true }, { ...appKeys[1], label: "App secret, to post videos", optional: true },
+      { key: "handle", label: "Instagram handle, with several accounts", optional: true },
+    ],
     steps: [
       "The account has to be a professional one (Business or Creator, free to switch).",
-      "Make a Business app on Meta for Developers, open Instagram > API setup with Instagram login, add the account with the rights for comments and insights, and press Generate token.",
-      "Comments and numbers then come in here. Instagram takes files only from public web addresses, so you still post by hand.",
+      "Only comments and numbers: make a Business app on Meta for Developers, open Instagram > API setup with Instagram login, add the account with the rights for comments and insights, and press Generate token.",
+      "Posting videos too: link the account to a Facebook page and make the token in Meta's Graph API Explorer with your app, with instagram_basic, instagram_content_publish, instagram_manage_comments, instagram_manage_insights, pages_show_list and pages_read_engagement. Give the app's ID and secret as well.",
+      "Pictures are always posted by hand: Instagram takes them only from public web addresses.",
     ],
     page: { label: "Meta for Developers", url: "https://developers.facebook.com/apps" },
-    signIn: async (_connect, v) => ({ access: v.token, made: String(Date.now()), expires: expiry(86400 * 2) }),
+    signIn: async (connect, v) => v.clientId || v.clientSecret ? pageTokens(connect, v) : ({ access: v.token, made: String(Date.now()), expires: expiry(86400 * 2) }),
   },
   x: {
     fields: [appKeys[0], { ...appKeys[1], optional: true }],
@@ -154,6 +173,6 @@ export async function connectAccount(connect: Connect, platform: PlatformId, val
   const credentialId = await connect.keep(`${platformOf(platform)!.label} ${profile.handle}`, JSON.stringify(api.tokens), botId);
   return {
     platform, handle: profile.handle, name: profile.name, url: profile.url, remoteId: profile.remoteId, credentialId, botId, followers: profile.followers,
-    config: { ...(api.tokens.server && { server: api.tokens.server }), ...(profile.maxText && { maxText: profile.maxText }), ...(profile.privacy && { privacy: profile.privacy }) },
+    config: { ...(profile.videos && { videos: true }), ...(api.tokens.server && { server: api.tokens.server }), ...(profile.maxText && { maxText: profile.maxText }), ...(profile.privacy && { privacy: profile.privacy }) },
   };
 }

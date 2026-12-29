@@ -7,15 +7,16 @@ import Collapse from "../../../ui/Collapse";
 import { DropHint, createFileDrop } from "../../../ui/FileDrop";
 import Select from "../../../ui/Select";
 import Combobox from "../../../ui/Combobox";
-import type { ChannelContext } from "../../types";
+import type { ChannelContext, MadeFrom } from "../../types";
 import AccountMark from "./AccountMark";
 import { adapt, describePicture } from "./ai";
 import { MediaThumb } from "./MediaThumb";
 import { nextIn, slotName, type TimeSlot } from "./metrics";
 import Preview from "./Preview";
 import SourcePicker from "./SourcePicker";
-import { mediaOf, type Draft, type DraftTarget } from "./data";
-import { longestOf, maxTextOf, outgoingTexts, problemsFor, type Account } from "./model";
+import type { Draft, DraftMedia, DraftTarget } from "./data";
+import { keepMedia } from "./keepMedia";
+import { adviceFor, longestOf, maxTextOf, outgoingTexts, problemsFor, type Account } from "./model";
 import { byHand, platformOf } from "./platforms/list";
 
 const privacyNames: Record<string, string> = {
@@ -64,18 +65,39 @@ export default function Composer(props: {
   const problems = (account: Account) => problemsFor(props.draft, targetOf(account.id)!, account);
   const titled = () => chosen().some((a) => platformOf(a.platform)!.title);
   const ready = () => chosen().length > 0 && !chosen().some((a) => problems(a).length) && !(props.draft.scheduledAt && Date.parse(props.draft.scheduledAt) < Date.now());
-  const asks = () => chosen().some((a) => !byHand(a) && !props.mayUse(a));
+  const asks = () => chosen().some((a) => !byHand(a, props.draft.media) && !props.mayUse(a));
 
-  const add = async (added: File[]) => {
+  const add = async (added: File[], from: MadeFrom | null = null) => {
     const kept = files();
     if (!kept || !added.length) return;
     setUploading(true);
     try {
-      for (const file of added) await kept.upload(file, async (stored) => change({ media: [...props.draft.media, mediaOf(stored)] }));
+      for (const file of added) {
+        const media = await keepMedia(kept, file, from);
+        if (media) change({ media: [...props.draft.media, media] });
+      }
     } catch (e) {
       props.onError(e);
     } finally {
       setUploading(false);
+    }
+  };
+  // Where a file came from, while its channel is there to make it again.
+  const [renewing, setRenewing] = createSignal<string | null>(null);
+  const sourceOf = (m: DraftMedia) => {
+    const sources = props.context.sources;
+    return m.source && sources?.remake ? sources.channels().find((c) => c.id === m.source!.channelId) : undefined;
+  };
+  const renew = async (m: DraftMedia) => {
+    setRenewing(m.url);
+    try {
+      const { channelId, itemId, how } = m.source!;
+      const fresh = await keepMedia(files()!, await props.context.sources!.remake!(channelId, itemId, how), m.source);
+      if (fresh) change({ media: props.draft.media.map((other) => (other.url === m.url ? { ...fresh, alt: other.alt } : other)) });
+    } catch (e) {
+      props.onError(e);
+    } finally {
+      setRenewing(null);
     }
   };
   const drop = createFileDrop((data) => void add([...data.files]));
@@ -98,7 +120,7 @@ export default function Composer(props: {
           <For each={props.accounts}>{(a) =>
             <button type="button" class="mw-choice mw-box socials-chip" aria-pressed={!!targetOf(a.id)} classList={{ selected: !!targetOf(a.id) }} title={a.name} onClick={() => toggle(a.id)}>
               <AccountMark platform={a.platform} small /><span>{a.handle}</span>
-              <Show when={byHand(a)}><Icon name="assignee" size={12} /></Show>
+              <Show when={byHand(a, props.draft.media)}><Icon name="assignee" size={12} /></Show>
             </button>
           }</For>
         </div>
@@ -132,6 +154,11 @@ export default function Composer(props: {
                     <Show when={thinking() === m.url} fallback={<Icon name="ai-generate" />}><span class="mw-spinner" /></Show>
                   </button>
                 </Show>
+                <Show when={files() && sourceOf(m)}>{(from) =>
+                  <button type="button" class="icon-button" title={`Take the newest version from #${from().name}`} aria-label={`Take the newest version of ${m.name}`} disabled={renewing() !== null} onClick={() => void renew(m)}>
+                    <Show when={renewing() === m.url} fallback={<Icon name="refresh" />}><span class="mw-spinner" /></Show>
+                  </button>
+                }</Show>
                 <button type="button" class="icon-button" title="Earlier" aria-label="Move earlier" disabled={i() === 0} onClick={() => move(i(), -1)}><Icon name="menu-up" /></button>
                 <button type="button" class="icon-button" title="Remove" aria-label={`Remove ${m.name}`} onClick={() => change({ media: props.draft.media.filter((_, at) => at !== i()) })}><Icon name="close" /></button>
               </li>
@@ -141,7 +168,7 @@ export default function Composer(props: {
         <Show when={files()}>
           <div class="socials-chips"><button type="button" class="mw-button mw-box" disabled={uploading()} onClick={() => picker.click()}>
             <Show when={uploading()} fallback={<Icon name="attach" size={16} />}><span class="mw-spinner" /></Show>Add pictures or a video
-          </button><SourcePicker context={props.context} disabled={uploading()} onPick={(file) => add([file])} onError={props.onError} /></div>
+          </button><SourcePicker context={props.context} disabled={uploading()} onPick={(file, from) => add([file], from)} onError={props.onError} /></div>
           <input ref={picker} type="file" hidden multiple accept="image/*,video/*" onChange={(e) => { void add([...e.currentTarget.files!]); e.currentTarget.value = ""; }} />
         </Show>
 
@@ -167,11 +194,12 @@ export default function Composer(props: {
               </Show>
               <Show when={target() && (props.draft.text || props.draft.media.length || target()!.text)}>
                 <For each={target() ? problems(a) : []}>{(problem) => <p class="socials-problem"><Icon name="warning" size={14} />{problem}</p>}</For>
+                <For each={adviceFor(props.draft.media, a)}>{(advice) => <p class="socials-hint">{advice}</p>}</For>
               </Show>
               <button type="button" class="socials-link" aria-expanded={previewing().includes(a.id)}
                 onClick={() => setPreviewing(previewing().includes(a.id) ? previewing().filter((id) => id !== a.id) : [...previewing(), a.id])}>{previewing().includes(a.id) ? "Hide the preview" : "Preview"}</button>
               <Collapse open={previewing().includes(a.id)}><Preview account={a} title={props.draft.title} text={text()} media={props.draft.media} files={files()} /></Collapse>
-              <Show when={byHand(a)}><p class="socials-hint">By hand: MakeWork opens the site for you when it is time.</p></Show>
+              <Show when={byHand(a, props.draft.media)}><p class="socials-hint">By hand: MakeWork opens the site for you when it is time.</p></Show>
             </section>
           );
         }}</For>
@@ -197,7 +225,7 @@ export default function Composer(props: {
       </div>
       <footer class="socials-buttons">
         <button type="button" class="mw-button mw-box" disabled={props.busy || uploading()} onClick={props.onSave}>Save draft</button>
-        <button type="button" class="mw-button mw-box primary" disabled={props.busy || uploading() || !ready()} onClick={props.onPost}
+        <button type="button" class="mw-button mw-box primary" disabled={props.busy || uploading() || renewing() !== null || !ready()} onClick={props.onPost}
           title={asks() ? "Someone who may use the account has to approve it" : undefined}>
           {asks() ? "Ask to post" : props.draft.scheduledAt ? "Schedule" : "Post"}
         </button>

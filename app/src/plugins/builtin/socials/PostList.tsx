@@ -73,7 +73,7 @@ export default function PostList(props: {
         const waiting = () => post.targets.filter((t) => t.status === "waiting");
         const mine = () => waiting().filter((t) => {
           const account = accountOf(t.accountId);
-          return account && !byHand(account) && !t.approval && props.mayUse(account);
+          return account && !byHand(account, post.media) && !t.approval && props.mayUse(account);
         });
         const author = () => props.context.users.get(post.authorId).displayName;
         return (
@@ -104,7 +104,7 @@ export default function PostList(props: {
                   <li>
                     <AccountName account={account()} />
                     <Show when={target.text !== null}><span class="socials-hint" title={target.text!}>own text</span></Show>
-                    <Switch fallback={<span class="socials-hint">{target.status === "draft" ? "Draft" : target.approval || (account() && byHand(account()!)) ? "Ready" : "Waits for approval"}</span>}>
+                    <Switch fallback={<span class="socials-hint">{target.status === "draft" ? "Draft" : target.approval || (account() && byHand(account()!, post.media)) ? "Ready" : "Waits for approval"}</span>}>
                       <Match when={target.status === "sent"}>
                         <Show when={target.url} fallback={<span>Posted</span>}><a class="socials-link" href={target.url} target="_blank" rel="noreferrer">Posted<Icon name="open-external" size={12} /></a></Show>
                         <Numbers target={target} />
@@ -123,7 +123,7 @@ export default function PostList(props: {
                         </Show>
                       </Match>
                     </Switch>
-                    <Show when={props.canEdit && target.status === "waiting" && account() && byHand(account()!) && isDue(post, now())}>
+                    <Show when={props.canEdit && target.status === "waiting" && account() && byHand(account()!, post.media) && isDue(post, now())}>
                       <ByHand post={post} target={target} account={account()!} context={props.context} actions={props.actions} />
                     </Show>
                   </li>

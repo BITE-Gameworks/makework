@@ -1749,7 +1749,8 @@ out twice from two computers and nobody else gets the sign-in. The bot's `servic
 - **What may be out is never sent again by itself.** A send that broke off after the last request is "unsure", for a person to look at. The
   bot's device also remembers used approvals, so setting a row back doesn't repeat a post.
 - **By hand is an account like any other.** MakeWork opens the site with the text and the member presses Post. X starts this way, since its API costs
-  money; Instagram always posts this way, since it takes files only from public addresses. A workspace brings its own app keys for YouTube, X and TikTok.
+  money; Instagram takes pictures only from public addresses, so those stay by hand. A single video goes out by itself when the account is
+  connected through its Facebook page, the one sign-in Instagram takes uploads from a computer with. A workspace brings its own app keys for YouTube, X and TikTok.
 - **Tokens that replace each other** (X, TikTok) stay on the bot's device. Moving the bot to another one means connecting the account again.
 - **Agents write drafts and ask.** A member approves. Private messages are left out, since everyone in the channel would read them.
 
@@ -1771,5 +1772,5 @@ platform's own (Instagram keeps 90 days).
   what strangers wrote. Turning them on tells nothing about what was there before.
 - **A thread is one text with dashed lines.** Once its first post is out, a failure is "unsure" and is never started over.
 - **Release notes and inbox messages use "Send to..."** (`ShareTarget`): socials take text as a draft, task boards as a task.
-  Video, Image and Design send finished files the same way (`ShareItem` "files"), made when sent: the draft keeps that version, and a later
-  edit is sent again. The sender doesn't know Socials, so any channel type can take files by accepting them.
+  Video, Image and Design send finished files the same way (`ShareItem` "files"), made when sent. The draft keeps that version and
+  where it is from (`MadeFrom`), and takes the newest when asked (`FileSource.remake`), never by itself: what was approved is what goes out. The sender doesn't know Socials, so any channel type can take files by accepting them.

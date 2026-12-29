@@ -1,13 +1,18 @@
-// Instagram API with Instagram Login, for professional accounts. It takes files only from public web addresses, so posts
-// are made by hand; comments and numbers come by themselves. Posts are matched by their link.
-import { access, bearer, check, expiry, jsonInit, query, ServiceError, type Adapter, type Api, type Json, type Tokens } from "./api";
+// Instagram for professional accounts. Signed in with Instagram it takes files only from public web addresses, so posts are
+// made by hand; signed in through the account's Facebook page (tokens.page) it takes videos from here too, but no pictures.
+// Comments and numbers come by themselves either way. Posts made by hand are matched by their link.
+import { access, bearer, bytesOf, check, expiry, formInit, jsonInit, query, ServiceError, type Adapter, type Api, type Json, type Tokens } from "./api";
 
-const root = "https://graph.instagram.com/v27.0/";
+const version = "v27.0";
+const rootOf = (api: Api) => `https://graph.${api.tokens.page ? "facebook" : "instagram"}.com/${version}/`;
+const pollMs = 15_000;
+const polls = 40;
 const postsRead = 25;
 // Comments are asked for post by post.
 const postsWithComments = 10;
 
-const token = (api: Api) => access(api, async (t): Promise<Tokens> => {
+// A page's token doesn't run out.
+const token = async (api: Api) => api.tokens.page ? api.tokens.access : access(api, async (t): Promise<Tokens> => {
   const reply = await api.request(`https://graph.instagram.com/refresh_access_token?${query({ grant_type: "ig_refresh_token", access_token: t.access })}`);
   // A token made less than a day ago can't be refreshed yet, but works.
   if (reply.status === 400 && t.made && Date.now() - Number(t.made) < 25 * 3600_000) return { expires: expiry(3600) };
@@ -15,7 +20,7 @@ const token = (api: Api) => access(api, async (t): Promise<Tokens> => {
   // Long before it runs out after 60 days, in case this computer is off for a while.
   return { access: fresh.access_token, expires: expiry(Math.min(Number(fresh.expires_in) || 0, 7 * 86400)) };
 });
-const get = async (api: Api, path: string, params: Record<string, string | number>) => check(await api.request(`${root}${path}?${query(params)}`, { headers: bearer(await token(api)) }));
+const get = async (api: Api, path: string, params: Record<string, string | number>) => check(await api.request(`${rootOf(api)}${path}?${query(params)}`, { headers: bearer(await token(api)) }));
 const mediaOf = async (api: Api, id: string): Promise<Json[]> =>
   (await get(api, `${id}/media`, { fields: "id,caption,media_product_type,permalink,timestamp,like_count,comments_count", limit: postsRead })).data ?? [];
 
@@ -35,8 +40,31 @@ const pathOf = (url: string) => /\/(?:p|reel|reels|tv)\/([\w-]+)/.exec(url)?.[1]
 
 export const instagram: Adapter = {
   async profile(api) {
+    if (api.tokens.page) {
+      const own = await get(api, api.tokens.page, { fields: "id,username,name,followers_count" });
+      return { remoteId: String(own.id), handle: own.username, name: own.name || own.username, url: `https://www.instagram.com/${own.username}/`, followers: own.followers_count ?? null, videos: true };
+    }
     const me = await get(api, "me", { fields: "user_id,username,name,followers_count" });
     return { remoteId: String(me.user_id), handle: me.username, name: me.name || me.username, url: `https://www.instagram.com/${me.username}/`, followers: me.followers_count ?? null };
+  },
+  async publish(api, p) {
+    const { blob } = p.media[0];
+    const key = await token(api);
+    const made = check(await api.request(`${rootOf(api)}${api.tokens.page}/media`, formInit({ media_type: "REELS", upload_type: "resumable", caption: p.text }, bearer(key))));
+    const uploadTo = `https://rupload.facebook.com/ig-api-upload/${version}/${encodeURIComponent(made.id)}`;
+    check(await api.request(uploadTo, { method: "POST", headers: { Authorization: `OAuth ${key}`, offset: "0", file_size: String(blob.size), "Content-Type": "application/octet-stream" }, body: await bytesOf(blob) }));
+    for (let i = 0; ; i++) {
+      const state = await get(api, made.id, { fields: "status_code,status" });
+      if (state.status_code === "FINISHED") break;
+      if (state.status_code === "ERROR" || state.status_code === "EXPIRED") throw new ServiceError(`Instagram refused the video. ${state.status ?? ""}`.trim(), 0, true);
+      if (i === polls) throw new ServiceError("Instagram took too long with the video. Nothing was posted.", 0, true);
+      await api.sleep(pollMs);
+    }
+    // Until here nobody can see it.
+    await api.posting();
+    const { id } = check(await api.request(`${rootOf(api)}${api.tokens.page}/media_publish`, formInit({ creation_id: String(made.id) }, bearer(key))));
+    const url = await get(api, id, { fields: "permalink" }).then((m) => m.permalink ?? "", () => "");
+    return { remoteId: String(id), url };
   },
   async inbox(api, self) {
     const found = [];
@@ -55,7 +83,7 @@ export const instagram: Adapter = {
   async reply(api, message, text) {
     await token(api);
     await api.posting();
-    const { id } = check(await api.request(`${root}${encodeURIComponent(message.remoteId)}/replies`, jsonInit("POST", bearer(await token(api)), { message: text })));
+    const { id } = check(await api.request(`${rootOf(api)}${encodeURIComponent(message.remoteId)}/replies`, jsonInit("POST", bearer(await token(api)), { message: text })));
     return { remoteId: String(id), url: "" };
   },
   async measure(api, self, posts) {

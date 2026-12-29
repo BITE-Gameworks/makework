@@ -15,7 +15,9 @@ import type { VideoContainer } from "../media/video/write";
 import { encodeWav } from "../media/wav";
 import type { VideoData } from "./data";
 import { clipsIn, type Project } from "./compositor";
+import { shapedSize, type Fit, type Shape } from "./exporting";
 import { creditsWithLinks, type Timeline } from "./model";
+import type { VideoHow } from "./source";
 
 export interface ExportProps {
   ctx: ChannelContext; shown: boolean; video: VideoData; timeline: Timeline; effects: ImageEffect[]; canEdit: boolean;
@@ -28,12 +30,18 @@ export interface ExportProps {
 
 const formats: { value: VideoContainer; label: string }[] = [{ value: "mp4", label: "MP4 (H.264)" }, { value: "webm", label: "WebM (VP9)" }];
 const sizes = [{ value: 1, label: "Full size" }, { value: 2 / 3, label: "Two thirds" }, { value: 0.5, label: "Half size" }, { value: 2, label: "Twice as large" }];
+const shapes: { value: Shape; label: string }[] = [
+  { value: "timeline", label: "As the timeline" }, { value: "tall", label: "Tall (Shorts, TikTok, Reels)" }, { value: "square", label: "Square" }, { value: "wide", label: "Wide" },
+];
+const fits: { value: Fit; label: string }[] = [{ value: "blur", label: "All of it, blurred around" }, { value: "fill", label: "Filled, sides cut off" }];
 type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle>;
 const picker = () => (globalThis as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
 
 export default function ExportPanel(props: ExportProps) {
   const [format, setFormat] = createSignal<VideoContainer>("mp4");
   const [size, setSize] = createSignal(1);
+  const [shape, setShape] = createSignal<Shape>("timeline");
+  const [fit, setFit] = createSignal<Fit>("blur");
   const [part, setPart] = createSignal(false);
   const [busy, setBusy] = createSignal<{ share: number; stop: AbortController } | null>(null);
   onCleanup(() => busy()?.stop.abort());
@@ -41,7 +49,6 @@ export default function ExportPanel(props: ExportProps) {
   let root!: HTMLDivElement;
   const base = () => props.timeline.name.replace(/[\\/:*?"<>|]+/g, "-");
   const span = () => (part() && props.range ? props.range : { from: 0, to: props.end });
-  const even = (v: number) => Math.max(2, Math.round((v * size()) / 2) * 2);
   const project: Project = {
     clip: (id) => props.video.clips().get(id), timeline: (id) => props.video.state.timelines.find((t) => t.id === id), tracksOf: props.video.tracksOf, regionsOf: props.video.regionsOf,
   };
@@ -64,7 +71,7 @@ export default function ExportPanel(props: ExportProps) {
   };
   const job = (signal: AbortSignal) => ({ ctx: props.ctx, project: props.video.copy(), effects: () => props.effects, timelineId: props.timeline.id, ...span(), signal });
   const options = (file?: FileSystemWritableFileStream) => ({
-    container: format(), width: even(props.timeline.width), height: even(props.timeline.height), fps: props.timeline.fps, file,
+    container: format(), ...shapedSize(props.timeline, shape(), size()), fit: shape() === "timeline" ? undefined : fit(), fps: props.timeline.fps, file,
     onProgress: (share: number) => setBusy((b) => b && { ...b, share }),
   });
   const makeFile = async () => {
@@ -122,10 +129,11 @@ export default function ExportPanel(props: ExportProps) {
   };
   // To a channel the user picks, such as a post in Socials.
   const share = async () => {
+    const how: VideoHow = { container: format(), shape: shape(), fit: fit(), scale: size(), range: part() ? props.range : null };
     const file = await makeFile();
     if (!file) return;
     finished();
-    props.ctx.share({ kind: "files", files: [file], title: props.timeline.name });
+    props.ctx.share({ kind: "files", files: [{ file, from: { channelId: props.ctx.channel.id, itemId: props.timeline.id, how: JSON.stringify(how) } }], title: props.timeline.name });
   };
   const sound = async () => {
     const { renderSound } = await import("./exporting");
@@ -146,7 +154,9 @@ export default function ExportPanel(props: ExportProps) {
     <Section title="Video">
       <Show when={typeof VideoEncoder === "undefined"}><p class="media-warning">This browser can't make videos. Use the desktop app.</p></Show>
       <Select label="Format" value={format()} options={formats} onChange={setFormat} disabled={off()} />
-      <Select label="Size" value={size()} options={sizes.map((s) => ({ ...s, detail: `${Math.round((props.timeline.width * s.value) / 2) * 2}x${Math.round((props.timeline.height * s.value) / 2) * 2}` }))} onChange={setSize} disabled={off()} />
+      <Select label="Shape" value={shape()} options={shapes} onChange={setShape} disabled={off()} />
+      <Show when={shape() !== "timeline"}><Select label="What doesn't fit" value={fit()} options={fits} onChange={setFit} disabled={off()} /></Show>
+      <Select label="Size" value={size()} options={sizes.map((s) => ({ ...s, detail: Object.values(shapedSize(props.timeline, shape(), s.value)).join("x") }))} onChange={setSize} disabled={off()} />
       <Checkbox class="media-check" label="Only the selected time" checked={part() && !!props.range} disabled={off() || !props.range} onChange={setPart} />
       <div ref={root} />
       <Show when={busy()} fallback={<button class="mw-button primary mw-box media-wide" onClick={run(save)}><Icon name="download" size={14} />Save video</button>}>{(b) => <>

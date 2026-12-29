@@ -4,7 +4,7 @@ import type { ChannelFiles, FileSource } from "../../types";
 import { svgFile } from "../canvas/export";
 import { keepRender, rendersIn, type Work } from "../media/renders";
 import { listNodes, tables } from "./data";
-import { exportSvg } from "./export";
+import { exportSvg, pictureFile } from "./export";
 import { imageOf, snapshotOf } from "./exportProvider";
 import type { DesignNode } from "./model";
 
@@ -31,6 +31,11 @@ export const designSource: FileSource = {
     return nodes.filter(usable).map((n) => ({
       id: n.id, parentId: null, kind: "file", name: `${n.name.trim() || "Frame"}.png`, mime: "image/png", size: 0, url: renders.get(n.id)?.url ?? "",
     }));
+  },
+  async remake({ api, channel, files }, itemId, how) {
+    const { source } = await snapshotOf(api, channel.id, imageOf(files!));
+    if (!source.node(itemId)) throw new Error("That layer is no longer in its channel.");
+    return pictureFile(source, itemId, how);
   },
   async make({ api, channel, files }, itemId) {
     const work = await frameWork(api, files!, channel.id, itemId);

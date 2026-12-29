@@ -2,6 +2,7 @@
 import type { ApiValue } from "../../../api/types";
 import type { PluginClient } from "../../../api/client";
 import { decodeEmoji } from "../../../markdown/emoji";
+import type { MadeFrom } from "../../types";
 import { cleanNumbers, type Numbers } from "./numbers";
 import { byHand, platformOf, type PlatformId } from "./platforms/list";
 
@@ -33,9 +34,9 @@ export interface Account {
   error: string;
 }
 // `analytics`: why the platform's own analytics couldn't be read.
-export interface AccountConfig { server?: string; maxText?: number; privacy?: string[]; analytics?: string }
+export interface AccountConfig { server?: string; maxText?: number; privacy?: string[]; videos?: boolean; analytics?: string }
 
-export interface Media { id: number; postId: number; url: string; name: string; mime: string; size: number; thumb: string; width: number; height: number; alt: string }
+export interface Media { id: number; postId: number; url: string; name: string; mime: string; size: number; thumb: string; width: number; height: number; alt: string; seconds: number; source: MadeFrom | null }
 export interface Counts { likes: number | null; replies: number | null; shares: number | null; views: number | null }
 
 // "draft": not asked for yet. "waiting": sent once it is approved and due. "unsure": the app stopped while sending, so it may be out already.
@@ -137,7 +138,7 @@ export async function loadSocials(read: Read, channelId: number, mayUse: (creden
   ]);
   const mediaOf = grouped(media.toSorted((a, b) => Number(a.z) - Number(b.z)).map((m): Media => ({
     id: Number(m.id), postId: Number(m.post_id), url: plain(m.url), name: plain(m.name), mime: plain(m.mime), size: Number(m.size), thumb: plain(m.thumb),
-    width: Number(m.width), height: Number(m.height), alt: text(m.alt),
+    width: Number(m.width), height: Number(m.height), seconds: Number(m.seconds) || 0, source: sourceOf(json(m.source)), alt: text(m.alt),
   })), (m) => m.postId);
   const targetsOf = grouped(targets.map((r): Target => ({
     id: Number(r.id), postId: Number(r.post_id), accountId: Number(r.account_id), text: r.text === null ? null : text(r.text), options: json(r.options),
@@ -243,8 +244,25 @@ export function lengthFor(platform: PlatformId, value: string): number {
 }
 export const maxTextOf = (account: Account) => account.config.maxText ?? platformOf(account.platform)!.maxText;
 
+const megabyte = 1024 * 1024;
+const sourceOf = (value: Partial<MadeFrom>): MadeFrom | null =>
+  (Number(value.channelId) && Number(value.itemId) ? { channelId: Number(value.channelId), itemId: Number(value.itemId), how: String(value.how ?? "") } : null);
+type MediaFacts = Pick<Media, "mime"> & Partial<Pick<Media, "seconds" | "size" | "width" | "height">>;
+
+// What may go differently than hoped with a post's video. It can still be sent: limits differ by account.
+export function adviceFor(media: MediaFacts[], account: Account): string[] {
+  const video = media.find((m) => m.mime.startsWith("video/"));
+  const spec = platformOf(account.platform)?.video;
+  if (!video || !spec) return [];
+  const { seconds = 0, width = 0, height = 0 } = video;
+  const advice: string[] = [];
+  if (spec.longest && seconds > spec.longest) advice.push(spec.longer!);
+  if (spec.tall && width > height) advice.push(spec.tall);
+  return advice;
+}
+
 // Why a post can't go to an account as it is; empty when it can.
-export function problemsFor(post: Pick<Post, "text" | "title"> & { media: Pick<Media, "mime">[] }, target: Pick<Target, "text" | "options">, account: Account): string[] {
+export function problemsFor(post: Pick<Post, "text" | "title"> & { media: MediaFacts[] }, target: Pick<Target, "text" | "options">, account: Account): string[] {
   const platform = platformOf(account.platform)!;
   const value = target.text ?? post.text;
   const problems: string[] = [];
@@ -264,6 +282,12 @@ export function problemsFor(post: Pick<Post, "text" | "title"> & { media: Pick<M
     else if (post.title.length > platform.title) problems.push(`Titles have at most ${platform.title} characters.`);
     if (platform.id === "youtube" && /[<>]/.test(post.title + value)) problems.push("Can't have < or >.");
   }
+  const [video] = post.media;
+  if (platform.id === "instagram" && !byHand(account, post.media)) {
+    if (!/mp4|quicktime/.test(video.mime)) problems.push("Instagram takes MP4 or MOV videos.");
+    if ((video.size ?? 0) > 300 * megabyte) problems.push("Instagram takes at most 300 MB.");
+    if (video.seconds && (video.seconds < 3 || video.seconds > 900)) problems.push("Instagram takes videos of 3 seconds to 15 minutes.");
+  }
   if (platform.id === "tiktok" && account.credentialId !== null && !target.options.privacy) problems.push("Choose who can see it.");
   return problems;
 }
@@ -277,7 +301,7 @@ export function stateOf(post: Post, accounts: Account[], now: number): PostState
     if (target.status === "sent") return "posted";
     if (target.status === "draft") return "draft";
     const account = accounts.find((a) => a.id === target.accountId);
-    if (account && byHand(account)) return isDue(post, now) ? "hand" : "scheduled";
+    if (account && byHand(account, post.media)) return isDue(post, now) ? "hand" : "scheduled";
     if (!target.approval) return "approval";
     return isDue(post, now) ? "sending" : "scheduled";
   });

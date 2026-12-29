@@ -1,5 +1,6 @@
 // Exporting layers as files. Every format starts from an SVG written from the layer data (not the screen), so
 // exports look the same at any zoom; PNG, JPG and WEBP draw that SVG onto a canvas, PDF holds a JPG of it.
+import type { MadeFile } from "../../types";
 import { drawSvg, encodeAnimation, extensionOf, isAnimated, saveExports, svgFile, type AnimatedFormat } from "../canvas/export";
 import { animationFrames, atlasData, atlasLayout, exportBox, playOrder, spriteShift } from "./atlas";
 import type { Editor } from "./editor";
@@ -350,14 +351,21 @@ export function atlasFiles(ed: SvgSource, id: number, images: { name: string; se
   }));
 }
 
+// A layer as a picture; `how` is the export setting as JSON, "" for a PNG.
+export async function pictureFile(ed: SvgSource, id: number, how: string): Promise<File> {
+  const { name, blob } = await exportFile(ed, id, { format: "png", scale: 1, suffix: "", ...JSON.parse(how || "{}") as Partial<ExportSetting> });
+  return new File([blob], name, { type: blob.type });
+}
+
 // Pictures of the layers to send to another channel: each with its export settings that make a picture, else as a PNG.
-export async function pictureFiles(ed: SvgSource, ids: number[]): Promise<File[]> {
-  const files: File[] = [];
+export async function pictureFiles(ed: SvgSource, ids: number[], channelId: number): Promise<MadeFile[]> {
+  const files: MadeFile[] = [];
   for (const id of ids) {
     const settings = (ed.node(id)?.props.exports ?? []).filter((s) => s.format !== "svg" && s.format !== "pdf");
     for (const setting of settings.length ? settings : [{ format: "png" as const, scale: 1, suffix: "" }]) {
-      const { name, blob } = await exportFile(ed, id, setting);
-      files.push(new File([blob], name, { type: blob.type }));
+      const { format, scale, suffix, animation } = setting as ExportSetting;
+      const how = JSON.stringify({ format, scale, suffix, animation });
+      files.push({ file: await pictureFile(ed, id, how), from: { channelId, itemId: id, how } });
     }
   }
   return files;

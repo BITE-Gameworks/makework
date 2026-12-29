@@ -21,18 +21,18 @@ export type MayUse = (credentialId: number, userId: number) => boolean;
 export const createSocials = (api: PluginClient, channelId: number, mayUse: MayUse) =>
   createLive<Socials>(api, emptySocials(), () => channelId, () => loadSocials(readWith(api), channelId, mayUse));
 
-export type DraftMedia = Pick<Media, "url" | "name" | "mime" | "size" | "thumb" | "width" | "height" | "alt">;
+export type DraftMedia = Pick<Media, "url" | "name" | "mime" | "size" | "thumb" | "width" | "height" | "seconds" | "source" | "alt">;
 export interface DraftTarget { accountId: number; text: string | null; options: TargetOptions }
 export interface Draft { id: number | null; text: string; title: string; campaign?: string; scheduledAt: string; media: DraftMedia[]; targets: DraftTarget[] }
 export const emptyDraft = (targets: DraftTarget[] = []): Draft => ({ id: null, text: "", title: "", scheduledAt: "", media: [], targets });
 
 export const draftOf = (post: Post, copy = false): Draft => ({
   id: copy ? null : post.id, text: post.text, title: post.title, campaign: post.campaign, scheduledAt: copy ? "" : post.scheduledAt,
-  media: post.media.map(({ url, name, mime, size, thumb, width, height, alt }) => ({ url, name, mime, size, thumb, width, height, alt })),
+  media: post.media.map(({ url, name, mime, size, thumb, width, height, seconds, source, alt }) => ({ url, name, mime, size, thumb, width, height, seconds, source, alt })),
   targets: post.targets.map((t) => ({ accountId: t.accountId, text: t.text, options: { ...t.options } })),
 });
 export const mediaOf = (file: StoredFile): DraftMedia => ({
-  url: file.url, name: file.name, mime: file.mime, size: file.size, thumb: (file.thumb ?? "").slice(0, maxThumb), width: file.width ?? 0, height: file.height ?? 0, alt: "",
+  url: file.url, name: file.name, mime: file.mime, size: file.size, thumb: (file.thumb ?? "").slice(0, maxThumb), width: file.width ?? 0, height: file.height ?? 0, seconds: 0, source: null, alt: "",
 });
 
 const sameMedia = (a: DraftMedia[], b: DraftMedia[]) => JSON.stringify(a.map((m) => [m.url, m.alt])) === JSON.stringify(b.map((m) => [m.url, m.alt]));
@@ -52,7 +52,7 @@ export async function savePost(api: PluginClient, channelId: number, me: number,
   if (!before || !sameMedia(before.media, draft.media)) {
     if (before?.media.length) changes.delete(tables.media, { post_id: before.id });
     draft.media.forEach((m, z) => changes.insert(tables.media, {
-      channel_id: channelId, post_id: post, url: m.url, name: m.name, mime: m.mime, size: m.size, thumb: m.thumb, width: m.width, height: m.height, alt: encodeEmoji(m.alt), z,
+      channel_id: channelId, post_id: post, url: m.url, name: m.name, mime: m.mime, size: m.size, thumb: m.thumb, width: m.width, height: m.height, seconds: m.seconds, source: JSON.stringify(m.source ?? {}), alt: encodeEmoji(m.alt), z,
     }));
   }
   for (const target of before?.targets ?? [])
@@ -74,7 +74,7 @@ export async function requestPost(api: PluginClient, channelId: number, me: numb
     const account = accounts.find((a) => a.id === target.accountId);
     if (!account) continue;
     changes.update(tables.targets, { status: "waiting", error: "" }, { id: target.id });
-    if (account.credentialId !== null && !byHand(account) && mayUse(account.credentialId, me))
+    if (account.credentialId !== null && !byHand(account, post.media) && mayUse(account.credentialId, me))
       changes.insert(tables.approvals, { channel_id: channelId, target_id: target.id, user_id: me, digest: await digestOf(post, target, account), at: now() });
   }
   await changes.send(api);

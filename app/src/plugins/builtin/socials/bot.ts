@@ -127,7 +127,7 @@ class AccountWork {
         continue;
       }
       const { approval } = target;
-      if (target.status !== "waiting" || !approval || byHand(this.account) || !isDue(post, Date.now()) || this.notes.used.includes(approval.id)) continue;
+      if (target.status !== "waiting" || !approval || byHand(this.account, post.media) || !isDue(post, Date.now()) || this.notes.used.includes(approval.id)) continue;
       const problem = Date.now() - Math.max(Date.parse(post.scheduledAt || approval.at) || 0, Date.parse(approval.at) || 0) > lateMs
         ? "Its time passed while no device was running the bot. Send it now, or choose a new time."
         : problemsFor(post, target, this.account).join(" ");
@@ -199,10 +199,10 @@ class AccountWork {
     const byRef = new Map(found.map((m) => [m.remoteId, m]));
 
     const changes = new Changes();
-    const { handle, name, url, maxText, privacy } = profile;
+    const { handle, name, url, maxText, privacy, videos } = profile;
     changes.update(tables.accounts, {
       handle, name: encodeEmoji(name), url: url || this.account.url, followers: profile.followers, checked_at: at, error: "",
-      config: JSON.stringify({ ...this.account.config, ...(maxText && { maxText }), ...(privacy && { privacy }) }),
+      config: JSON.stringify({ ...this.account.config, ...(maxText && { maxText }), ...(privacy && { privacy }), ...(videos && { videos }) }),
     }, { id: this.account.id });
     // Posts made elsewhere, matched by id or link.
     const known = new Set(mine.flatMap((t) => [t.remoteId, linkKey(t.url)]).filter(Boolean));

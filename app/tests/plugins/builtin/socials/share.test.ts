@@ -19,7 +19,7 @@ const context = () => ({
   },
 }) as unknown as ShareContext;
 const posts = async () => (await loadSocials(readWith(api), channel, () => false)).posts;
-const file = (name: string, type: string) => new File(["x"], name, { type });
+const file = (name: string, type: string) => ({ file: new File(["x"], name, { type }) });
 
 describe("Send to socials", () => {
   beforeEach(() => {

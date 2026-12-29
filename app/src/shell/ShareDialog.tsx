@@ -57,7 +57,7 @@ function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<ty
   };
   const title = () => {
     const item = props.item;
-    return item.title || (item.kind === "text" ? item.text.slice(0, 80) : item.kind === "files" ? item.files.map((f) => f.name).join(", ") : item.url);
+    return item.title || (item.kind === "text" ? item.text.slice(0, 80) : item.kind === "files" ? item.files.map((f) => f.file.name).join(", ") : item.url);
   };
 
   return (

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ServiceInit, ServiceReply } from "../../../../src/plugins/types";
 import { challengeOf, serverOf } from "../../../../src/plugins/builtin/socials/connect";
-import { lengthFor, outgoingTexts, problemsFor, type Account } from "../../../../src/plugins/builtin/socials/model";
+import { adviceFor, lengthFor, outgoingTexts, problemsFor, type Account } from "../../../../src/plugins/builtin/socials/model";
 import { adapters } from "../../../../src/plugins/builtin/socials/platforms";
 import type { Api, Outgoing } from "../../../../src/plugins/builtin/socials/platforms/api";
 import { facetsOf } from "../../../../src/plugins/builtin/socials/platforms/bluesky";
 import { hookOf } from "../../../../src/plugins/builtin/socials/platforms/discord";
-import type { PlatformId } from "../../../../src/plugins/builtin/socials/platforms/list";
+import { byHand, type PlatformId } from "../../../../src/plugins/builtin/socials/platforms/list";
 
 const json = (body: unknown, status = 200, headers = {}): ServiceReply => ({ status, headers, body: JSON.stringify(body) });
 const later = String(Date.now() + 3600_000);
@@ -107,7 +107,44 @@ describe("Instagram", () => {
   });
 });
 
+describe("Instagram through a Facebook page", () => {
+  const page = { access: "p", page: "9" };
+  const media = [upload(50, "video/mp4")];
+  const graph = "https://graph.facebook.com/v27.0/";
+  it("uploads a video from here and publishes it once it is ready", async () => {
+    const { api, calls } = fake([
+      [`POST ${graph}9/media_publish`, json({ id: "m1" })],
+      [`POST ${graph}9/media`, json({ id: "c1" })],
+      ["POST https://rupload.facebook.com/ig-api-upload/v27.0/c1", json({ success: true })],
+      [`GET ${graph}c1`, json({ status_code: "FINISHED" })],
+      [`GET ${graph}m1`, json({ permalink: "https://www.instagram.com/reel/A/" })],
+    ], page);
+    expect(await adapters.instagram!.publish!(api, { text: "Hi", title: "", media, key: "k" })).toEqual({ remoteId: "m1", url: "https://www.instagram.com/reel/A/" });
+    expect(calls.find((c) => c.url.includes("rupload"))!.init!.headers).toMatchObject({ Authorization: "OAuth p", offset: "0", file_size: "50" });
+  });
+  it("posts nothing when Instagram refuses the video", async () => {
+    const { api, calls } = fake([
+      [`POST ${graph}9/media`, json({ id: "c1" })], ["POST https://rupload.facebook.com/", json({ success: true })], [`GET ${graph}c1`, json({ status_code: "ERROR", status: "Bad codec" })],
+    ], page);
+    await expect(adapters.instagram!.publish!(api, { text: "Hi", title: "", media, key: "k" })).rejects.toMatchObject({ definite: true });
+    expect(calls.some((c) => c.url.includes("media_publish"))).toBe(false);
+  });
+  it("leaves pictures to be posted by hand", () => {
+    const own = account("instagram", { config: { videos: true } });
+    expect(byHand(own, [{ mime: "video/mp4" }])).toBe(false);
+    expect(byHand(own, [{ mime: "image/png" }])).toBe(true);
+    expect(byHand(own, [{ mime: "video/mp4" }, { mime: "image/png" }])).toBe(true);
+    expect(byHand(account("instagram"), [{ mime: "video/mp4" }])).toBe(true);
+  });
+});
+
 describe("what an account takes", () => {
+  it("advises on a video's shape and length", () => {
+    const wide = [{ mime: "video/mp4", seconds: 200, width: 1920, height: 1080 }];
+    expect(adviceFor(wide, account("youtube"))).toHaveLength(2);
+    expect(adviceFor([{ ...wide[0], seconds: 30, width: 1080, height: 1920 }], account("youtube"))).toEqual([]);
+    expect(adviceFor(wide, account("mastodon"))).toEqual([]);
+  });
   const target = { text: null, options: {} };
   it("says why a post can't go there", () => {
     expect(problemsFor({ text: "x".repeat(301), title: "", media: [] }, target, account("bluesky"))).toEqual(["1 character too long."]);

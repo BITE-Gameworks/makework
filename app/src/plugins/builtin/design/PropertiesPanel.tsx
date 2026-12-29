@@ -14,6 +14,7 @@ import {
   cssGradient, effect, effectLabels, gradientOf, solid, stroke, type GradientKind, type Change, type DesignNode, type Effect, type EffectKind, type Paint, type Props, type Stroke,
   type ExportSetting, type StrokeAlign, type TextStyle, type HConstraint, type VConstraint,
 } from "./model";
+import type { MadeFile } from "../../types";
 import { exportLayers, pictureFiles } from "./export";
 import FontField from "../canvas/FontField";
 import { ExportButton, ExportRows, nextExport } from "../canvas/ExportSettings";
@@ -38,7 +39,7 @@ const alignButtons: [Align, string][] = [
   ["top", "Align top"], ["v-center", "Align vertical centers"], ["bottom", "Align bottom"],
 ];
 
-export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView; onExported(): void; onSend(files: File[], title: string): void }) {
+export default function PropertiesPanel(props: { editor: Editor; place: Place; rigView: RigView; onExported(): void; channelId: number; onSend(files: MadeFile[], title: string): void }) {
   const ed = props.editor;
   const nodes = () => ed.topSelected().map((id) => ed.node(id)!).filter(Boolean);
   const first = () => nodes()[0];
@@ -496,7 +497,7 @@ export default function PropertiesPanel(props: { editor: Editor; place: Place; r
             onExport={() => ed.run(async () => {
               const ids = nodes().map((n) => n.id);
               const title = first()!.name;
-              props.onSend(await pictureFiles(ed, ids), title);
+              props.onSend(await pictureFiles(ed, ids, props.channelId), title);
             })} />
         </Section>
       </Show>
