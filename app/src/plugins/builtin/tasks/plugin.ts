@@ -80,6 +80,7 @@ export const tasksCore: ClientPlugin = {
       accepts: ["text", "link"],
       label: "Make a task",
       async receive(item, { api, channel }) {
+        if (item.kind === "files") throw new Error("Task boards don't take files this way.");
         const notes = item.kind === "text" ? item.text : item.url;
         const title = ((item.title ?? "").trim() || notes.trim().split("\n")[0]).slice(0, 120);
         const columns = await columnsOf(api, channel.id);

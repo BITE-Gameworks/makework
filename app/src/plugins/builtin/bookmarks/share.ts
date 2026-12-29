@@ -9,6 +9,7 @@ export const bookmarksShare: ShareTarget = {
   accepts: ["link", "page", "text"],
   label: "Save to bookmarks",
   async receive(item, context) {
+    if (item.kind === "files") throw new Error("Bookmarks don't take files this way.");
     const { api, channel } = context;
     const where = `#${channel.name}`;
     const link = item.kind === "text" ? linkFrom(item.text) : linkFrom(item.url);

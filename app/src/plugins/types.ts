@@ -589,12 +589,14 @@ export interface SearchHit extends LinkResult {
 // What a link provider gets: the channel the object lives in.
 export type LinkContext = Pick<ChannelContext, "workspace" | "server" | "channel" | "user" | "users" | "api" | "files">;
 
-// Something one channel hands to another ("Send to..."): a link, a page as it is shown (its HTML), or text. The
+// Something one channel hands to another ("Send to..."): a link, a page as it is shown (its HTML), text, or files
+// made for it (an exported video or picture). The
 // sender doesn't know who takes it; channel types say what they take (ShareTarget).
 export type ShareItem =
   | { kind: "link"; url: string; title?: string }
   | { kind: "page"; url: string; title?: string; html: string }
-  | { kind: "text"; text: string; title?: string };
+  | { kind: "text"; text: string; title?: string }
+  | { kind: "files"; files: File[]; title?: string };
 
 export type ShareContext = LinkContext & Pick<ChannelContext, "webPages">;
 

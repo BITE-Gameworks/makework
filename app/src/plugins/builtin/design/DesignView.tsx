@@ -658,7 +658,8 @@ export default function DesignView(props: { context: ChannelContext }) {
               </For>
               <TabUnderline active={ed.panelTab()} />
             </nav>
-            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} onExported={() => flourish(ctx.playSound)} />}>
+            <Show when={ed.panelTab() === "prototype"} fallback={<PropertiesPanel editor={ed} place={place} rigView={rigView} onExported={() => flourish(ctx.playSound)}
+              onSend={(files, title) => ctx.share({ kind: "files", files, title })} />}>
               <p class="design-hint"><strong>Prototype mode</strong> · Select a layer to connect it to a destination frame. Use Play to test interactions.</p>
               <PrototypePanel editor={ed} onPlay={(frame) => play(frame)} />
             </Show>

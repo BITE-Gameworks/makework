@@ -1551,3 +1551,5 @@ platform's own (Instagram keeps 90 days).
   what strangers wrote. Turning them on tells nothing about what was there before.
 - **A thread is one text with dashed lines.** Once its first post is out, a failure is "unsure" and is never started over.
 - **Release notes and inbox messages use "Send to..."** (`ShareTarget`): socials take text as a draft, task boards as a task.
+  Video, Image and Design send finished files the same way (`ShareItem` "files"), made when sent: the draft keeps that version, and a later
+  edit is sent again. The sender doesn't know Socials, so any channel type can take files by accepting them.

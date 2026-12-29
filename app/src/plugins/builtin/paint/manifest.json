@@ -1,7 +1,7 @@
 {
   "id": "makework.paint",
   "name": "Image",
-  "version": "5",
+  "version": "6",
   "description": "Painting, photo editing, image generation and animation: layers, brushes with pressure, effects and pixel art.",
   "author": "MakeWork",
   "minApp": "1.0.0",

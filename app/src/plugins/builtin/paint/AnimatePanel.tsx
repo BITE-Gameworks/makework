@@ -97,7 +97,8 @@ export function AnimateSection(props: {
   const [exporting, setExporting] = createSignal<{ stop: AbortController; share: number } | null>(null);
   onCleanup(() => exporting()?.stop.abort());
 
-  const exportIt = async () => {
+  // `give` gets the finished file: saved, or sent to another channel.
+  const exportIt = async (give: (blob: Blob, name: string) => void) => {
     const current = exporting();
     if (current) return current.stop.abort();
     const stop = new AbortController();
@@ -125,7 +126,7 @@ export function AnimateSection(props: {
         const blob = await exportVideo(format, canvas, { fps: settings.fps, count: list.length * settings.times, signal: stop.signal, onProgress: progress },
           (i) => draw(canvas, list[i % list.length]!, background));
         stop.signal.throwIfAborted();
-        saveBlob(blob, `${name}.${format}`);
+        give(blob, `${name}.${format}`);
       } else if (format === "sheet") {
         // Each frame once: what plays the sheet goes back by itself.
         const sheet = makeCanvas(fullW, fullH);
@@ -135,7 +136,7 @@ export function AnimateSection(props: {
           progress((i + 1) / frames().length);
           await pause();
         }
-        saveBlob(await pngBlob(sheet), `${name} ${columns}x${rows}.png`);
+        give(await pngBlob(sheet), `${name} ${columns}x${rows}.png`);
       } else if (format === "frames") {
         const files: Record<string, Uint8Array> = {};
         const digits = String(list.length).length;
@@ -145,7 +146,7 @@ export function AnimateSection(props: {
           progress((i + 1) / list.length);
           await pause();
         }
-        saveBlob(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: "application/zip" }), `${name} frames.zip`);
+        give(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: "application/zip" }), `${name} frames.zip`);
       } else {
         if (w * h * 4 * list.length > mostBytes) throw new Error("That is too large for an animated picture: pick a smaller size, or export a video.");
         const made: AnimationFrames = { width: w, height: h, frames: [], delay: 1000 / settings.fps, loop: settings.loop };
@@ -157,7 +158,7 @@ export function AnimateSection(props: {
         }
         const blob = format === "awebp" ? await encodeWebp(made) : format === "gif" ? encodeGif(made) : encodeApng(made);
         stop.signal.throwIfAborted();
-        saveBlob(blob, `${name}.${format === "awebp" ? "webp" : format === "gif" ? "gif" : "png"}`);
+        give(blob, `${name}.${format === "awebp" ? "webp" : format === "gif" ? "gif" : "png"}`);
       }
       flourish(props.ctx.playSound, null);
     } catch (e) {
@@ -269,10 +270,16 @@ export function AnimateSection(props: {
             <p class="paint-hint">MP4 and WebM files get a white background here. Every other format stays transparent.</p>
           </Show>
           <Show when={isImage() && !settings.loop}><p class="paint-hint">Plays once: Loop is off.</p></Show>
-          <button class="mw-button primary mw-box paint-generate-run" disabled={!frames().length} onClick={() => void exportIt()}>
+          <button class="mw-button primary mw-box paint-generate-run" disabled={!frames().length} onClick={() => void exportIt(saveBlob)}>
             <Show when={exporting()} fallback={<Icon name="download" size={15} />}><span class="mw-spinner" /></Show>
             {exporting() ? "Stop" : "Export"}
           </button>
+          <Show when={!exporting() && (isVideo(settings.format) || isImage())}>
+            <button class="mw-button mw-box paint-generate-run" disabled={!frames().length} title="Make it and send it to another channel, such as a post in Socials"
+              onClick={() => void exportIt((blob, name) => props.ctx.share({ kind: "files", files: [new File([blob], name, { type: blob.type })], title: props.doc.file.name }))}>
+              <Icon name="share-to" size={15} />Send to...
+            </button>
+          </Show>
           <Show when={exporting()}>{(e) => <ProgressBar value={e().share} label="Exporting the animation" />}</Show>
         </div>
       </Section>

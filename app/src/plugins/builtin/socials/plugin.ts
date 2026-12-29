@@ -1,11 +1,11 @@
 // What the built-in plugin and its workspace package (package.ts) share.
 import type { ClientPlugin, PluginManifest } from "../../types";
 import { socialsBot } from "./bot";
-import { emptyDraft, savePost } from "./data";
 import { socialsDatasets } from "./datasets";
 import packageManifest from "./manifest.json";
 import { loadSocials, readWith } from "./model";
 import { socialsOverview } from "./overview";
+import { socialsShare } from "./share";
 
 const nobody = () => false;
 
@@ -23,20 +23,7 @@ export const socialsCore: ClientPlugin = {
   bots: { socials: socialsBot },
   overview: { socials: socialsOverview },
   datasets: { socials: socialsDatasets },
-  // Text from elsewhere (release notes, a page) starts a draft.
-  share: {
-    socials: {
-      accepts: ["text", "link"],
-      label: "Write a post from it",
-      async receive(item, { api, channel, users }) {
-        const me = users.me();
-        if (me === null) throw new Error("Sign in first.");
-        const text = item.kind === "text" ? item.text : [item.title, item.url].filter(Boolean).join("\n");
-        await savePost(api, channel.id, me, { ...emptyDraft(), text, title: item.kind === "text" ? item.title ?? "" : "" });
-        return `Saved a draft in #${channel.name}. Choose its accounts there.`;
-      },
-    },
-  },
+  share: { socials: socialsShare },
   links: {
     socials: {
       async resolve(target, { api, channel }) {

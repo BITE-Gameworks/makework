@@ -330,6 +330,8 @@ export default function PaintView(props: { context: ChannelContext }) {
     saveBlob(await pngOf(f, withBackground), `${f.name}.png`);
     flourish(ctx.playSound);
   };
+  const sendOn = async (f: PaintFile) =>
+    ctx.share({ kind: "files", files: [new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" })], title: f.name });
   const saveTo = async (f: PaintFile, channelId: number) => {
     await ctx.sources!.add(channelId, new File([await pngOf(f, true)], `${f.name}.png`, { type: "image/png" }));
   };
@@ -362,6 +364,7 @@ export default function PaintView(props: { context: ChannelContext }) {
         { label: "Open", icon: "channel-paint", action: () => openFile(f.id) },
         { label: "Download PNG", icon: "download", action: () => void download(f, true).catch(fail) },
         { label: "Download PNG without background", icon: "download", action: () => void download(f, false).catch(fail) },
+        { label: "Send to...", icon: "share-to", action: () => void sendOn(f).catch(fail) },
         ...(sources.target() ? [{ label: `Save PNG to ${sources.target()!.name}`, icon: "upload", action: () => void saveTo(f, sources.target()!.id).catch(fail) }] : []),
         "separator" as const,
       ] : []),
@@ -417,6 +420,7 @@ export default function PaintView(props: { context: ChannelContext }) {
               aria-label="Rotate canvas" aria-expanded={rotating()} onClick={() => setRotating(!rotating())}><Icon name="rotate" /></button>
             <button class="icon-button" title="Size and resolution" aria-label="Size and resolution" disabled={!canEdit()} onClick={() => setResizing(f())}><Icon name="normalize-size" /></button>
             <button class="icon-button" title="Download PNG" aria-label="Download PNG" onClick={() => void download(f(), true).catch(fail)}><Icon name="download" /></button>
+            <button class="icon-button" title="Send to a channel, such as a post in Socials" aria-label="Send to a channel" onClick={() => void sendOn(f()).catch(fail)}><Icon name="share-to" /></button>
           </div>
         )}
       </Show>

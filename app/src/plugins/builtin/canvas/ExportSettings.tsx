@@ -86,11 +86,11 @@ function SaveButton(props: { saved: boolean; disabled?: boolean; onSave: () => P
   );
 }
 
-export function ExportButton(props: { label: string; show: boolean; onExport: () => Promise<unknown> }) {
+export function ExportButton(props: { label: string; show: boolean; icon?: string; title?: string; onExport: () => Promise<unknown> }) {
   const [exporting, setExporting] = createSignal(false);
   return (
     <Show when={props.show}>
-      <button class="mw-button mw-box canvas-export-button" disabled={exporting()}
+      <button class="mw-button mw-box canvas-export-button" title={props.title} disabled={exporting()}
         onClick={async () => {
           setExporting(true);
           try {
@@ -99,7 +99,7 @@ export function ExportButton(props: { label: string; show: boolean; onExport: ()
             setExporting(false);
           }
         }}>
-        <Icon name="download" /> {exporting() ? "Exporting..." : props.label}
+        <Icon name={props.icon ?? "download"} /> {exporting() ? "Exporting..." : props.label}
       </button>
     </Show>
   );

@@ -1,4 +1,4 @@
-// "Send to...": one channel hands a link, page or text to another channel that takes it (ShareTarget), picked by the
+// "Send to...": one channel hands a link, page, text or files to another channel that takes it (ShareTarget), picked by the
 // user in shell/ShareDialog.tsx. The sender never knows which plugins take what.
 import { createSignal } from "solid-js";
 import { shareTargetFor } from "../plugins/registry";

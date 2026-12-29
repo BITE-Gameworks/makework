@@ -13,7 +13,7 @@ import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
 import "./QuickSwitcher.css";
 
-const what = { link: "link", page: "page", text: "text" } as const;
+const what = { link: "link", page: "page", text: "text", files: "file" } as const;
 
 function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<typeof shareRequest>>["item"] }) {
   const [query, setQuery] = createSignal("");
@@ -57,12 +57,12 @@ function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<ty
   };
   const title = () => {
     const item = props.item;
-    return item.title || (item.kind === "text" ? item.text.slice(0, 80) : item.url);
+    return item.title || (item.kind === "text" ? item.text.slice(0, 80) : item.kind === "files" ? item.files.map((f) => f.name).join(", ") : item.url);
   };
 
   return (
     <div class="quick-switcher-list" role="presentation" onKeyDown={onKeyDown}>
-      <p class="quick-switcher-hint muted hint">Sending the {what[props.item.kind]} "{title()}"</p>
+      <p class="quick-switcher-hint muted hint">Sending {props.item.kind === "files" && props.item.files.length > 1 ? `${props.item.files.length} files of` : `the ${what[props.item.kind]}`} "{title()}"</p>
       <SearchBox workspaceId={props.workspaceId} operators={[]} value={query()} onInput={setQuery} focusOnShow={!narrow()} placeholder="Find a channel..." label="Find a channel" />
       <div ref={list} class="quick-switcher-rows mw-scroll-fade" role="listbox" aria-label="Channels">
         <For each={channels()}>
@@ -76,7 +76,7 @@ function ShareList(props: { workspaceId: string; item: NonNullable<ReturnType<ty
           )}
         </For>
         <Show when={channels().length === 0}>
-          <p class="view-note">{query().trim() ? "No channel matches." : "No channel here takes this. Make one that does, like a bookmarks channel."}</p>
+          <p class="view-note">{query().trim() ? "No channel matches." : `No channel here takes this. Make one that does, like a ${props.item.kind === "files" ? "socials" : "bookmarks"} channel.`}</p>
         </Show>
       </div>
       <Notice message={error()} onDismiss={() => setError("")} />

@@ -120,6 +120,13 @@ export default function ExportPanel(props: ExportProps) {
       props.onNotice(`Saved ${file.name} to ${to.name}`);
     }
   };
+  // To a channel the user picks, such as a post in Socials.
+  const share = async () => {
+    const file = await makeFile();
+    if (!file) return;
+    finished();
+    props.ctx.share({ kind: "files", files: [file], title: props.timeline.name });
+  };
   const sound = async () => {
     const { renderSound } = await import("./exporting");
     const made = await work(async (signal) => (await renderSound(job(signal))) ?? props.onNotice("The timeline has no sound."));
@@ -149,6 +156,7 @@ export default function ExportPanel(props: ExportProps) {
       <div class="media-buttons">
         <button class="mw-button mw-box" disabled={off() || !props.canEdit} title="Make it and add it to this channel's clips" onClick={run(keep)}>Add to clips</button>
         <Show when={props.sourceTarget()}>{(to) => <button class="mw-button mw-box" disabled={off()} onClick={run(() => send(to()))}>Save to {to().name}</button>}</Show>
+        <button class="mw-button mw-box" disabled={off()} title="Make it and send it to another channel, such as a post in Socials" onClick={run(share)}><Icon name="share-to" size={14} />Send to...</button>
       </div>
       <p class="media-hint">Made from the original files, which are fetched first when they aren't on this device.</p>
     </Section>

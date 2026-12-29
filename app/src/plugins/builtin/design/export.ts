@@ -350,6 +350,19 @@ export function atlasFiles(ed: SvgSource, id: number, images: { name: string; se
   }));
 }
 
+// Pictures of the layers to send to another channel: each with its export settings that make a picture, else as a PNG.
+export async function pictureFiles(ed: SvgSource, ids: number[]): Promise<File[]> {
+  const files: File[] = [];
+  for (const id of ids) {
+    const settings = (ed.node(id)?.props.exports ?? []).filter((s) => s.format !== "svg" && s.format !== "pdf");
+    for (const setting of settings.length ? settings : [{ format: "png" as const, scale: 1, suffix: "" }]) {
+      const { name, blob } = await exportFile(ed, id, setting);
+      files.push(new File([blob], name, { type: blob.type }));
+    }
+  }
+  return files;
+}
+
 // Exports each layer with each of its settings: one file is saved as it is, several go into one .zip.
 export async function exportLayers(ed: Editor, ids: number[]): Promise<void> {
   const files: { name: string; blob: Blob }[] = [];
