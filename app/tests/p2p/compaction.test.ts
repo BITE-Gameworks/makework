@@ -1,10 +1,10 @@
 // Compacting a workspace's history: snapshots cut behind the newest commits, changes that arrive too late for them, and
 // the archive's pieces.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
 import { createIdentity } from "../../src/core/identity";
-import { deleteCompacted } from "../../src/core/compaction";
+import { deleteCompacted, keepCompacted } from "../../src/core/compaction";
 import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive, recoverOmitted, snapshotLoader, type SnapshotContent } from "../../src/core/workspaceSnapshots";
 import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, type Signer, type StoredCheckpoint } from "../../src/p2p/ledger";
@@ -245,6 +245,52 @@ describe("compacting a workspace's history", () => {
     await sync(a, b);
     for (const device of [a, b]) expect(await device.bodies()).toContain("only here");
   });
+
+  it("goes through the whole history once per snapshot, not once per change, when it looks for changes it lacks", async () => {
+    const { a, content } = await workspace();
+    for (let i = 0; i < 40; i++) await a.say(`m${i}`);
+    const vector = vi.spyOn(a.ledger, "vector");
+    await recoverOmitted(a.ledger, content);
+    expect(vector).not.toHaveBeenCalled();
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+    vector.mockClear();
+    await recoverOmitted(a.ledger, content);
+    expect(vector).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the app responsive with a history of tens of thousands of changes", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await a.say("first");
+    await a.ledger.flush();
+    const store = durable();
+    const [genesis, ...stored] = await a.store.load(workspaceId);
+    const message = stored.at(-1)!;
+    // Stored changes aren't verified again when they load, so copies without a signature of their own do.
+    const copies = Array.from({ length: 25_000 }, (_, i): Commit => ({
+      ...message, seq: message.seq + 1 + i, clock: message.clock + 1 + i, hash: `copy${i}`, sig: `copy${i}`,
+      ops: message.ops.map((op) => ({ ...op, id: op.id + 1 + i })),
+    }));
+    await store.add(workspaceId, [genesis, ...stored, ...copies]);
+    const big = await open(workspaceId, a.who, all, store);
+    expect(big.ledger.sinceCompaction).toBeGreaterThan(25_000);
+    await createWorkspaceSnapshot(big.ledger, 5000, content);
+    expect(big.ledger.snapshotForBootstrap()).not.toBeNull();
+
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const asked = vi.fn(() => 1);
+      const stop = keepCompacted(big.ledger, { isCaughtUp: () => true, peersWithData: asked }, { askHoldings: async () => new Set() });
+      const started = performance.now();
+      vi.advanceTimersByTime(5 * 60_000);
+      await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+      await big.ledger.settleSnapshots();
+      await recoverOmitted(big.ledger, content);
+      expect(performance.now() - started).toBeLessThan(2000);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
 
   it("doesn't take a snapshot from someone its own history doesn't allow to make one", async () => {
     const { workspaceId, a, all, content } = await workspace();

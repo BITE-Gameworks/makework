@@ -131,9 +131,11 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
 // apart may each lack what the other has, and only one of them is what the log starts from.
 export async function recoverOmitted(ledger: Ledger, content = sharedContent(ledger.workspaceId)): Promise<void> {
   for (const { commit: { snapshot } } of ledger.log()) {
+    if (!snapshot?.archiveContent) continue;
+    // Goes through the whole history, so only for snapshots, never for each commit.
     const vector = ledger.vector();
     const lacks = (commit: Pick<Commit, "replica" | "seq">) => commit.seq > (vector[commit.replica] ?? -1);
-    if (!snapshot?.archiveContent || !Object.entries(snapshot.vector).some(([replica, seq]) => lacks({ replica, seq }))) continue;
+    if (!Object.entries(snapshot.vector).some(([replica, seq]) => lacks({ replica, seq }))) continue;
     const pieces = await readPieces(ledger, snapshot.archiveContent, content.text, () => false);
     await ledger.accept(pieces.reverse().flatMap((piece) => piece.commits).filter(lacks));
   }
