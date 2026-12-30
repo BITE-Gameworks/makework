@@ -19,7 +19,7 @@ export default async function s18(ctx) {
     return {};
   }
   const [owner, member, newcomer] = clients;
-  const shared = await s12({ ...ctx, clients: [owner, member], args: { ...args, history: "full" } });
+  const shared = await s12({ ...ctx, clients: [owner, member], args: { ...args, history: "full", "within-s": 120 } });
   run.clients = clients;
   const id = shared.serverId;
   if (!id) return shared;
