@@ -10,7 +10,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { selfId } from "trystero";
 import { sign } from "../core/identity";
 import type { Ledger } from "./ledger";
-import { userNumberOf } from "./log";
+import { publicKeysOf } from "./memberKeys";
 import { fresh, verifySigned } from "./nodes";
 import { roleTablesFrom, standing } from "./permissions";
 import type { WorkspaceSync } from "./sync";
@@ -49,7 +49,6 @@ const links = new Map<string, MapLink>();
 const [answers, setAnswers] = createStore<Record<string, Record<string, Located & { at: number }>>>({});
 
 export class MapLink {
-  private readonly keys = new Map<number, { x: string; y: string }>();
   private readonly sendAsk: ((data: Ask, peer?: string) => void) | null = null;
   private readonly sendAnswer: ((data: Answer, peer?: string) => void) | null = null;
   private readonly directPeers: () => string[];
@@ -148,12 +147,8 @@ export class MapLink {
     });
   }
 
-  // A member's key, from their signed commits.
   private keyOf(user: number): { x: string; y: string } | null {
-    const known = this.keys.get(user);
-    if (known) return known;
-    for (const { commit } of this.ledger.log()) if (userNumberOf(commit.author) === user) this.keys.set(user, commit.key);
-    return this.keys.get(user) ?? null;
+    return publicKeysOf(this.ledger).get(user)?.publicKey ?? null;
   }
 }
 

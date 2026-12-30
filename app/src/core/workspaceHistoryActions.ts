@@ -128,7 +128,7 @@ export async function applyWorkspaceUndo(ledger: Ledger, plan: UndoPlan, overwri
   if (!overwrite && plan.conflicts.length)
     throw new Error("Later changes overlap this history entry.");
   await ledger.flush();
-  if (ledger.log().at(-1)?.commit.hash !== plan.latestHash)
+  if (ledger.latestHash !== plan.latestHash)
     throw new Error("The workspace changed while undo was being reviewed. Review the undo again.");
   if (plan.operations.length === 0) throw new Error("There is nothing left to undo.");
   ledger.transact("history.undo", () => {
@@ -226,7 +226,7 @@ export async function applyWorkspaceRevert(ledger: Ledger, plan: RevertPlan): Pr
   if (plan.channelId === null && ledger.me !== ledger.owner)
     throw new Error("Only the workspace owner can revert the whole workspace.");
   await ledger.flush();
-  if (ledger.log().at(-1)?.commit.hash !== plan.latestHash)
+  if (ledger.latestHash !== plan.latestHash)
     throw new Error("The workspace changed while the revert was being reviewed. Review it again.");
   if (!plan.operations.length) throw new Error("This history entry already matches the current data.");
   const releaseContent = retainContent(ledger.workspaceId, plan.contentHashes);
@@ -234,7 +234,7 @@ export async function applyWorkspaceRevert(ledger: Ledger, plan: RevertPlan): Pr
   let latestHash = plan.latestHash;
   try {
     for (let offset = 0; offset < plan.operations.length; offset += 100) {
-      if (ledger.log().at(-1)?.commit.hash !== latestHash)
+      if (ledger.latestHash !== latestHash)
         throw new Error("New changes arrived while reverting.");
       const batch = plan.operations.slice(offset, offset + 100);
       ledger.transact("history.revert", () => {
@@ -242,7 +242,7 @@ export async function applyWorkspaceRevert(ledger: Ledger, plan: RevertPlan): Pr
       });
       await ledger.flush();
       completed += batch.length;
-      latestHash = ledger.log().at(-1)?.commit.hash ?? latestHash;
+      latestHash = ledger.latestHash ?? latestHash;
     }
   } catch (error) {
     throw new Error(`Revert stopped after ${completed} of ${plan.operations.length} changes: ${(error as Error).message}`, { cause: error });

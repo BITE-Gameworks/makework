@@ -441,6 +441,10 @@ export class Ledger {
     return this.commits.length;
   }
 
+  get latestHash(): string | undefined {
+    return this.commits.findLast((commit) => commit.hash)?.hash;
+  }
+
   // Every commit in order with whether it was accepted, for the history.
   log(): { commit: Commit; rejected: string | null }[] {
     return this.commits.filter((c) => c.hash).map((commit) => ({ commit, rejected: this.refusal(commit) }));
@@ -632,7 +636,7 @@ export class Ledger {
       this.unavailableSnapshots.add(commit.hash);
       return "";
     }
-    const tables = this.snapshotTables((await this.inFull([commit]))[0], state);
+    const tables = await this.snapshotTables((await this.inFull([commit]))[0], state);
     if (typeof tables === "string") return tables;
     if (whole && !this.ownSnapshots.has(commit.hash) && !(await sameTables(tables, (await this.replayBefore(ref)).tables)))
       return "Snapshot tables don't match the signed history at its cutoff.";
@@ -643,7 +647,7 @@ export class Ledger {
   }
 
   // The state's rows, or why the snapshot can't be used.
-  private snapshotTables(commit: Commit, state: StoredCheckpoint): Tables | string {
+  private async snapshotTables(commit: Commit, state: StoredCheckpoint): Promise<Tables | string> {
     const ref = commit.snapshot!;
     if (!recordsSnapshot(replayCommit(commit))) return "Snapshot metadata doesn't match its signed payload.";
     const anchor = this.commits.find((c) => c.hash === ref.hash);
@@ -652,7 +656,7 @@ export class Ledger {
       || state.genesisHash !== ref.genesisHash || !Array.isArray(state.rejected)
       || state.rejected.some((entry) => !Array.isArray(entry) || entry.length !== 2 || entry.some((text) => typeof text !== "string")))
       return "Snapshot data or its signed cutoff is invalid.";
-    const tables = this.decodeTables(state.tables);
+    const tables = await this.decodeTables(state.tables);
     if (!tables) return unreadableTables;
     const current = this.tables;
     const { genesis } = this;
@@ -684,7 +688,7 @@ export class Ledger {
     const { base } = this;
     if (!base || (base.loaded && !again)) return;
     const state = this.snapshotStates.get(base.commit.hash) ?? await this.readSnapshot(base.ref);
-    const tables = state ? this.snapshotTables((await this.inFull([base.commit]))[0], state) : "It isn't on this device.";
+    const tables = state ? await this.snapshotTables((await this.inFull([base.commit]))[0], state) : "It isn't on this device.";
     if (!state || typeof tables === "string") throw new Error(`The workspace snapshot the history starts from can't be used. ${tables}`);
     base.loaded = { tables, rejected: state.rejected };
   }
@@ -789,7 +793,7 @@ export class Ledger {
       const added = await this.inFull([...late, ...fresh]);
       const history = late.length ? await archive(late[0], base!.ref) : null;
       const commits = history ? [...history.commits, ...added].sort(compareCommits) : added;
-      const start = history ? history.start && this.decodeTables(history.start.tables) : base?.loaded!.tables ?? null;
+      const start = history ? history.start && await this.decodeTables(history.start.tables) : base?.loaded!.tables ?? null;
       if (history?.start && !start) throw new Error("The archive's data can't be read here.");
       const aside = await this.applyAside(start, commits);
       const rejected = new Map(history ? history.start?.rejected : base?.loaded!.rejected);
@@ -1534,10 +1538,11 @@ export class Ledger {
   }
 
   // A state may be from before an app update: tables and columns added since are empty, as replaying its commits gives.
-  private decodeTables(entries: StoredCheckpoint["tables"]): Tables | null {
+  private async decodeTables(entries: StoredCheckpoint["tables"]): Promise<Tables | null> {
     if (!Array.isArray(entries)) return null;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
     const seen = new Set<string>();
+    const slices = createSlices();
     try {
       for (const entry of entries) {
         if (!Array.isArray(entry) || entry.length !== 2) return null;
@@ -1560,6 +1565,7 @@ export class Ledger {
           const known = Object.entries(state.values as Values).filter(([column, value]) => value !== null || Object.hasOwn(manifest.columns, column));
           const values = convertValues(tableName, manifest.columns, Object.fromEntries(known));
           tableRows.set(id, { values: Object.fromEntries(columns.map((column) => [column, toJson(values[column] ?? null)])), creator: state.creator });
+          if (slices.due()) await slices.rest();
         }
       }
       return tables;

@@ -26,6 +26,7 @@ export const historyKinds: { id: HistoryKind; label: string }[] = [
 
 export interface HistoryLine {
   id: string;
+  action: string;
   time: number;
   until: number;
   // Who made it: a bot when the commit was made for one; `host` is then the member whose device ran it.
@@ -96,7 +97,7 @@ export function workspaceHistory(workspaceId: string, log: { commit: Commit; rej
       continue;
     }
     lines.push({
-      id: commit.hash, time: commit.time, until: commit.time, userId, ...(commit.as ? { host } : {}), kind: described.kind, text: described.one, count: 1,
+      id: commit.hash, action: commit.action, time: commit.time, until: commit.time, userId, ...(commit.as ? { host } : {}), kind: described.kind, text: described.one, count: 1,
       rejected, group: described.group, many: described.many,
     });
   }

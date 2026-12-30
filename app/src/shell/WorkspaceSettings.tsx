@@ -1417,7 +1417,6 @@ function History(props: { workspaceId: string }) {
             <For each={filtered().slice(0, shown())} fallback={<li class="hint">Nothing here.</li>}>
               {(line) => {
                 const who = () => member(props.workspaceId, line.userId);
-                const commit = () => ledger?.log().find((entry) => entry.commit.hash === line.id)?.commit;
                 return (
                   <li class="history-line" classList={{ refused: !!line.rejected }}>
                     <Avatar user={who()} size={24} />
@@ -1426,7 +1425,7 @@ function History(props: { workspaceId: string }) {
                       <Show when={line.rejected}><span class="warning history-refused">Refused: {line.rejected}</span></Show>
                     </div>
                     <time class="hint" title={new Date(line.time).toLocaleString()}>{relativeTime(new Date(line.until).toISOString())}</time>
-                    <Show when={!line.rejected && commit()?.action !== "workspace.snapshot"}>
+                    <Show when={!line.rejected && line.action !== "workspace.snapshot"}>
                       <button class="mw-button mw-box" disabled={undoPreparing()} onClick={() => void prepareUndo(line.id)}
                         title="Undo this change">Undo</button>
                       <button class="icon-button" title="More" aria-label="More" disabled={revertPreparing()} onClick={(e) => openContextMenu(e, revertEntries(line.id))}>

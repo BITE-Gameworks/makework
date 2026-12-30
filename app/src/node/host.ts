@@ -27,6 +27,7 @@ import { MockTransport } from "../mock/transport";
 import { plugins, localPlugins } from "../p2p/plugins";
 import { Ledger, createLedgerBackend } from "../p2p/ledger";
 import { userNumberOf } from "../p2p/log";
+import { publicKeysOf } from "../p2p/memberKeys";
 import { appVersion } from "../core/version";
 import { NodeLink, authorizedNodes, fresh, groupsFor, helloText, jwk, nodeRows, storageOf, verifySigned, type HoldsReply, type Place } from "../p2p/nodes";
 import { inviteCode, inviteOpen } from "../p2p/invite";
@@ -1005,10 +1006,10 @@ export class HostedServer {
         const value: unknown = JSON.parse(String(row.sealed));
         if (!isSealed(value) || value.to !== this.context.identity.id)
           throw new Error("A workspace secret envelope is malformed.");
-        const sender = this.ledger.log().find(({ commit }) => commit.author === value.from)?.commit;
-        if (!sender) throw new Error("The sender of a workspace secret isn't in the signed history.");
+        const sender = publicKeysOf(this.ledger).get(userNumberOf(value.from));
+        if (sender?.id !== value.from) throw new Error("The sender of a workspace secret isn't in the signed history.");
         const keys = await pairKeys(agreementKey, this.context.identity.id, {
-          id: value.from, publicKey: sender.key,
+          id: value.from, publicKey: sender.publicKey,
         });
         const payload = await unseal(keys, value);
         if (!payload?.text) throw new Error("A workspace secret could not be opened with the node key.");

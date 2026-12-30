@@ -6,6 +6,7 @@ import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import type { HistoryNotice, Ledger } from "../p2p/ledger";
 import type { SyncProgress } from "../p2p/sync";
 import { userNumberOf } from "../p2p/log";
+import { publicKeysOf } from "../p2p/memberKeys";
 import {
   adoptNewerSecret, createWorkspace, importWorkspace, joinWorkspace, joinWorkspaceEntry, joinedWorkspaces, leaveWorkspace, moveWorkspace, openWorkspace, postMemberNote, type ExistingFolder,
   type Folder, type OpenWorkspace, type Removal, type WorkspaceEntry,
@@ -763,11 +764,10 @@ export function peersWithData(id: string): number {
   return open.get(id)?.sync.peersWithData() ?? 0;
 }
 
-// A member's account id: the author of their signed changes (their user id is the account id's first 6 bytes).
-// Null if they never changed anything here, which joining always does (their profile).
+// A member's account id (their user id is its first 6 bytes), or null when nothing here holds their key.
 export function accountIdOf(id: string, userId: number): string | null {
-  const log = open.get(id)?.ledger.log() ?? [];
-  return log.find(({ commit }) => userNumberOf(commit.author) === userId)?.commit.author ?? null;
+  const ledger = open.get(id)?.ledger;
+  return (ledger && publicKeysOf(ledger).get(userId)?.id) ?? null;
 }
 
 // The workspace's signed log, for features that work on its tables directly (channel export and import).

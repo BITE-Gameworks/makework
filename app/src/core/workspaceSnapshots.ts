@@ -164,7 +164,7 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
   setSynced(ledger.workspaceId, { kind: "archive", id }, true);
   await ledger.flush();
   await ledger.settleSnapshots();
-  const commit = ledger.log().findLast((entry) => entry.commit.snapshot?.content === ref.content)?.commit;
+  const commit = ledger.log().findLast((entry) => entry.commit.snapshot?.content === ref.content)?.commit; // lint-allow: once per snapshot
   if (!commit) throw new Error("The signed workspace snapshot wasn't saved.");
   return commit;
 }
