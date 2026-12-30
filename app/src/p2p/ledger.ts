@@ -1545,7 +1545,9 @@ export class Ledger {
           if (!Number.isSafeInteger(id) || id <= 0 || tableRows.has(id) || !state || typeof state !== "object"
             || !Number.isSafeInteger(state.creator) || !state.values || typeof state.values !== "object"
             || Array.isArray(state.values)) return null;
-          const values = convertValues(tableName, manifest.columns, state.values as Values);
+          // A state cut before a plugin update but made after it has the update's columns, empty.
+          const known = Object.entries(state.values as Values).filter(([column, value]) => value !== null || Object.hasOwn(manifest.columns, column));
+          const values = convertValues(tableName, manifest.columns, Object.fromEntries(known));
           tableRows.set(id, { values: Object.fromEntries(columns.map((column) => [column, toJson(values[column] ?? null)])), creator: state.creator });
         }
       }

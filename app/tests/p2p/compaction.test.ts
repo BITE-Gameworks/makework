@@ -14,6 +14,10 @@ import { channels } from "../../src/system/channels";
 import { chat } from "../../src/system/chat";
 import { roles } from "../../src/system/roles";
 import { members } from "../../src/system/members";
+import { tasks } from "../../src/system/tasks";
+import { loadDeclared, resolveDeclared, type DeclaredManifest } from "../../src/system/declared";
+import type { ClientPlugin, PluginManifest } from "../../src/plugins/types";
+import tasksManifest from "../../src/plugins/builtin/tasks/manifest.json";
 
 async function signer(): Promise<Signer> {
   const identity = await createIdentity(false);
@@ -61,12 +65,14 @@ async function open(workspaceId: string, who: Signer, content: Map<string, strin
   // Old commits are dropped from memory early, so replays have to read them back.
   const ledger: Ledger = new Ledger(workspaceId, who, workspacePolicy, store, loader, 300);
   const backend = createLedgerBackend(ledger);
-  for (const plugin of [channels, members, roles, chat]) backend.load(plugin);
+  for (const plugin of [channels, members, roles, chat, tasks]) backend.load(plugin);
   await ledger.load();
+  loadDeclared(ledger, backend);
   await ledger.settleSnapshots();
-  const chatApi = new ApiClient(new MockTransport(backend)).plugin("chat");
+  const api = new ApiClient(new MockTransport(backend));
+  const chatApi = api.plugin("chat");
   return {
-    ledger, who, store,
+    ledger, who, store, api,
     say: (body: string) => chatApi.call<{ id: number }>("post-message", { channel_id: 1, body }),
     edit: (id: number, body: string) => chatApi.call("edit-message", { message_id: id, body }),
     bodies: async () => (await chatApi.read("chat_messages")).map((m) => String(m.body)).sort(),
@@ -387,4 +393,54 @@ describe("compacting a workspace's history", () => {
       expect(await tables(device.ledger)).toBe(expected);
     }
   }, 60_000);
+});
+
+describe("compacting around an update of a packaged plugin", () => {
+  const current = resolveDeclared({ manifest: tasksManifest as PluginManifest } as ClientPlugin);
+  const older: DeclaredManifest = {
+    ...current, version: "1",
+    tables: current.tables.map((table) => ({
+      ...table, columns: Object.fromEntries(Object.entries(table.columns).filter(([column]) => column !== "content_until")) as typeof table.columns,
+    })),
+  };
+  const register = (on: Device, action: "add-plugin" | "update-plugin", manifest: DeclaredManifest) =>
+    on.api.plugin("channels").call(action, {
+      plugin_id: "tasks", version: manifest.version, manifest: JSON.stringify(manifest), package: `mwc:${"0".repeat(64)}`,
+    });
+  const addTask = (on: Device, title: string) => on.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title, deleted: false });
+  const titles = async (on: Device) => (await on.api.plugin("tasks").read("tasks_tasks")).map((task) => task.title).sort();
+
+  it("keeps the update's columns when it reads a state from before it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await register(a, "add-plugin", older);
+    await addTask(a, "before");
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await createWorkspaceSnapshot(a.ledger, 2, content);
+    await register(a, "update-plugin", current);
+    await a.ledger.reregister();
+    await addTask(a, "after");
+    expect(await titles(a)).toEqual(["after", "before"]);
+
+    await a.ledger.flush();
+    const again = await open(workspaceId, a.who, all, a.store);
+    await again.ledger.reregister();
+    await addTask(again, "reopened");
+    expect(await titles(again)).toEqual(["after", "before", "reopened"]);
+  });
+
+  it("gives a new member a state from before the update that was made after it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await register(a, "add-plugin", older);
+    await addTask(a, "before");
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await register(a, "update-plugin", current);
+    await a.ledger.reregister();
+    await addTask(a, "after");
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+
+    const b = await open(workspaceId, await signer(), all);
+    await b.ledger.accept(await a.ledger.missing({}));
+    await b.ledger.reregister();
+    expect(await titles(b)).toEqual(["after", "before"]);
+  });
 });
