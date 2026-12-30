@@ -15,7 +15,7 @@ import { chat } from "../../src/system/chat";
 import { roles } from "../../src/system/roles";
 import { members } from "../../src/system/members";
 import { tasks } from "../../src/system/tasks";
-import { loadDeclared, resolveDeclared, type DeclaredManifest } from "../../src/system/declared";
+import { loadDeclared, registerDeclared, resolveDeclared, type DeclaredManifest } from "../../src/system/declared";
 import type { ClientPlugin, PluginManifest } from "../../src/plugins/types";
 import tasksManifest from "../../src/plugins/builtin/tasks/manifest.json";
 
@@ -66,7 +66,7 @@ async function open(workspaceId: string, who: Signer, content: Map<string, strin
   const ledger: Ledger = new Ledger(workspaceId, who, workspacePolicy, store, loader, 300);
   const backend = createLedgerBackend(ledger);
   for (const plugin of [channels, members, roles, chat, tasks]) backend.load(plugin);
-  await ledger.load();
+  await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
   loadDeclared(ledger, backend);
   await ledger.settleSnapshots();
   const api = new ApiClient(new MockTransport(backend));
@@ -442,5 +442,77 @@ describe("compacting around an update of a packaged plugin", () => {
     await b.ledger.accept(await a.ledger.missing({}));
     await b.ledger.reregister();
     expect(await titles(b)).toEqual(["after", "before"]);
+  });
+
+  const notes: DeclaredManifest = {
+    name: "notes", version: "1", tables: [{ name: "notes_items", parent: null, columns: { channel_id: "bigint", body: "text" }, channel: true }],
+  };
+  const addNotes = (on: Device) => on.api.plugin("channels").call("add-plugin", {
+    plugin_id: "notes", version: "1", manifest: JSON.stringify(notes), package: `mwc:${"0".repeat(64)}`,
+  });
+
+  it("gives a new member a state from before another member added a plugin that was made after it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const editor = await open(workspaceId, await signer(), all);
+    const { id: editors } = await a.api.plugin("roles").call<{ id: number }>("create-role", { name: "editors", permissions: "manage_plugins" });
+    await a.api.plugin("roles").call("assign-role", { user_id: userNumberOf(editor.who.author), role_id: editors });
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await send(a, editor);
+    await addNotes(editor);
+    await send(editor, a);
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+
+    const b = await open(workspaceId, await signer(), all);
+    await b.ledger.accept(await a.ledger.missing({}));
+    await b.ledger.settleSnapshots();
+    expect(await b.bodies()).toEqual(await a.bodies());
+    expect(b.ledger.has("channels", "channels_plugins", Number((await a.api.plugin("channels").read("channels_plugins"))[0].id))).toBe(true);
+  });
+
+  it("opens from a checkpoint saved before a plugin was added", async () => {
+    const { workspaceId, a, all } = await workspace();
+    for (let i = 0; i < 600; i++) await a.say(`m${i}`);
+    await addNotes(a);
+    await a.ledger.flushCheckpoint();
+    const saved = (await a.store.loadCheckpoint())!;
+    expect(saved.index).toBeLessThan(a.ledger.commitCount);
+    expect(saved.tables.map(([key]) => key)).toContain("notes/notes_items");
+    const warned = vi.spyOn(console, "warn");
+    const again = await open(workspaceId, a.who, all, a.store);
+    expect(await again.bodies()).toHaveLength(600);
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
+  it.each(["added", "updated"])("opens without replaying the whole history after a plugin was %s", async (what) => {
+    const { workspaceId, a } = await workspace();
+    if (what === "updated") await register(a, "add-plugin", older);
+    for (let i = 0; i < 600; i++) await a.say(`m${i}`);
+    await (what === "updated" ? register(a, "update-plugin", current) : addNotes(a));
+    await a.ledger.reregister();
+    await a.ledger.flushCheckpoint();
+    const replays = vi.spyOn(Ledger.prototype, "reregister");
+    const again = await open(workspaceId, a.who, null, a.store);
+    expect(replays).not.toHaveBeenCalled();
+    if (what === "updated") await addTask(again, "reopened");
+    expect(await again.bodies()).toHaveLength(600);
+    replays.mockRestore();
+  });
+
+  it("takes a snapshot up again that an earlier version couldn't read", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    const { hash } = (await createWorkspaceSnapshot(a.ledger, 5, content))!;
+    const store = durable();
+    const who = await signer();
+    const b = await open(workspaceId, who, null, store);
+    await b.ledger.accept(await a.ledger.missing({}));
+    expect(await b.bodies()).not.toEqual(await a.bodies());
+    await b.ledger.flushCheckpoint();
+    await store.saveCheckpoint(workspaceId, {
+      ...(await store.loadCheckpoint())!, refused: [[hash, "Snapshot tables don't match this workspace's registered data."]],
+    });
+    const again = await open(workspaceId, who, all, store);
+    expect(await again.bodies()).toEqual(await a.bodies());
   });
 });

@@ -147,9 +147,16 @@ export interface StoredCheckpoint {
   // Only in a device's own checkpoint: the base it was made on, and the snapshots refused so far.
   base?: string;
   refused?: [string, string][];
+  // Also only there: the workspace's plugins when it was saved, which may be newer than its tables.
+  plugins?: RowState[];
 }
 
 const checkpointEvery = 256;
+// Not final, unlike other reasons to refuse a snapshot: a newer app may know the tables.
+const unreadableTables = "Snapshot tables don't match this workspace's registered data.";
+// A saved state has a table of every plugin its device knew, also of those added after the state's place in the log.
+const isUnknownEmpty = (known: Map<string, unknown>, [key, rows]: StoredCheckpoint["tables"][number]) =>
+  !known.has(key) && Array.isArray(rows) && rows.length === 0;
 const persistCheckpointEvery = 2048;
 // The stored checkpoint stays this far behind the newest commit. Members write at the same time, so their commits often
 // sort just before the newest ones here, and one landing before the only checkpoint replays the whole history.
@@ -312,7 +319,7 @@ export class Ledger {
       this.store.load(this.workspaceId), this.store.loadCheckpoint?.(this.workspaceId) ?? Promise.resolve(null),
     ]);
     this.add(stored);
-    for (const [hash, reason] of checkpoint?.refused ?? []) this.refusedSnapshots.set(hash, reason);
+    for (const [hash, reason] of checkpoint?.refused ?? []) if (reason !== unreadableTables) this.refusedSnapshots.set(hash, reason);
     this.seq = Math.max(-1, ...this.commits.filter((c) => c.replica === this.signer.replica).map((c) => c.seq)) + 1;
     if (checkpoint) beforeCheckpoint?.(checkpoint);
     this.base = this.storedBase(checkpoint);
@@ -646,7 +653,7 @@ export class Ledger {
       || state.rejected.some((entry) => !Array.isArray(entry) || entry.length !== 2 || entry.some((text) => typeof text !== "string")))
       return "Snapshot data or its signed cutoff is invalid.";
     const tables = this.decodeTables(state.tables);
-    if (!tables) return "Snapshot tables don't match this workspace's registered data.";
+    if (!tables) return unreadableTables;
     const current = this.tables;
     const { genesis } = this;
     this.tables = new Map([...tables].map(([key, rows]) => [key, new Map(rows)]));
@@ -1381,6 +1388,7 @@ export class Ledger {
       for (const entry of checkpoint.tables) {
         if (!Array.isArray(entry) || entry.length !== 2) return false;
         const [key, rows] = entry;
+        if (isUnknownEmpty(tables, entry)) continue;
         const tableRows = tables.get(key);
         if (!tableRows || seenTables.has(key) || !Array.isArray(rows)) return false;
         seenTables.add(key);
@@ -1472,6 +1480,7 @@ export class Ledger {
         tables: [...checkpoint.tables].map(([key, rows]) => [key, [...rows].map(([id, row]) => [id, row])]),
         rejected: this.commits.slice(0, checkpoint.index)
           .flatMap((commit) => this.rejected.has(commit) ? [[commit.hash, this.rejected.get(commit)!] as [string, string]] : []),
+        plugins: [...this.tables.get(tableKey("channels", "channels_plugins"))?.values() ?? []],
         ...(this.base ? { base: this.base.commit.hash } : {}),
         ...(this.refusedSnapshots.size ? { refused: [...this.refusedSnapshots] } : {}),
       };
@@ -1532,6 +1541,7 @@ export class Ledger {
       for (const entry of entries) {
         if (!Array.isArray(entry) || entry.length !== 2) return null;
         const [key, rows] = entry;
+        if (isUnknownEmpty(tables, entry)) continue;
         const tableRows = tables.get(key);
         if (!tableRows || seen.has(key) || !Array.isArray(rows)) return null;
         seen.add(key);
