@@ -171,7 +171,7 @@ describe("an image on screen that isn't on this device", () => {
   it("is asked for once, however many times it shows", async () => {
     const sync = online(true);
     cleanups.push(show(3));
-    await vi.waitFor(() => expect(sync.ensureContent).toHaveBeenCalledWith(image));
+    await vi.waitFor(() => expect(sync.ensureContent).toHaveBeenCalledWith(image, 0));
     await Promise.resolve();
     expect(sync.ensureContent).toHaveBeenCalledTimes(1);
     expect(sync.retain).not.toHaveBeenCalled();

@@ -1707,6 +1707,9 @@ States and plugins change apart from each other, so a state is read by these rul
 - A checkpoint lists the workspace's plugins (`plugins`), so their tables exist before its rows are read.
 - What an account's keys are comes from the members' tables (`publicKeysOf`), never from the log: once old changes are
   deleted, most authors are no longer in it. Lint refuses searches through the whole log (`whole-log`).
+- A member sends a state to one joiner at a time. The others wait up to a minute for their turn before they ask for the full
+  history, which takes far longer.
+- Many signatures are checked with `verifyCommits`, which gives way: in Chromium a long row of checks is one long turn.
 - Making, reading and storing a state works in slices (`createSlices`), so the window doesn't freeze. What is stored is a
   copy, since the log drops the contents of its old changes meanwhile.
 
