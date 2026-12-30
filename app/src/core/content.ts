@@ -138,7 +138,7 @@ export interface ContentSync {
   restoreChannel(channelId: number): void;
   // "fetching" while it is being downloaded, "unavailable" when no member online has it.
   status(hash: string): "fetching" | "unavailable" | undefined;
-  ensureContent?(hash: string): Promise<boolean>;
+  ensureContent?(hash: string, busyMs?: number): Promise<boolean>;
   retain?(hashes: Iterable<string>): () => void;
   // How much of a download has arrived, 0 to 1, while it is running.
   progress(hash: string): number | undefined;
@@ -361,10 +361,10 @@ export function canUploadToNode(workspaceId: string, url: string | null | undefi
   return !!hash && isLocal(url) && !!contentSync(workspaceId)?.canUploadToNode?.(hash, size);
 }
 
-export async function ensureContent(workspaceId: string, hash: string): Promise<boolean> {
+export async function ensureContent(workspaceId: string, hash: string, busyMs = 0): Promise<boolean> {
   contentSync(workspaceId)?.keep?.(hash);
   if (await hasContent(hash)) return true;
-  return contentSync(workspaceId)?.ensureContent?.(hash) ?? false;
+  return contentSync(workspaceId)?.ensureContent?.(hash, busyMs) ?? false;
 }
 
 // What a file ref (mwc:) points at, asked of the workspace when it isn't on this device; null when it can't be had now.

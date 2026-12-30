@@ -610,3 +610,29 @@ describe("a big download", () => {
     link.close();
   });
 });
+
+describe("content whose only holder is busy with someone else", () => {
+  async function ask(answers: string[], busyMs: number) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
+    const { link } = setup();
+    const download = vi.fn(async () => answers.shift() ?? "missing");
+    Object.assign(link, { room: { getPeers: () => ({ owner: {} }) }, streams: { download, close: () => {} } });
+    try {
+      const got = link.ensureContent(h(1), busyMs);
+      await vi.advanceTimersByTimeAsync(10_000);
+      return { got: await got, asked: download.mock.calls.length };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("comes once they are free, for who waits for it", async () => {
+    expect(await ask(["busy", "busy", "done"], 60_000)).toEqual({ got: true, asked: 3 });
+  });
+
+  it("is given up when they turn out not to have it, or after the wait", async () => {
+    expect(await ask(["busy", "missing"], 60_000)).toEqual({ got: false, asked: 2 });
+    expect(await ask(Array(20).fill("busy"), 3_000)).toMatchObject({ got: false });
+    expect(await ask(["busy", "done"], 0)).toEqual({ got: false, asked: 1 });
+  });
+});
