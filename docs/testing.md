@@ -26,7 +26,9 @@ every migration on `node:sqlite`), with mail and GitHub caught by a stubbed `fet
   everyMs)` sends one message every `everyMs`, in the order `send` was called (a congested data channel: what waits in
   Mesh's outbox comes after what is in flight). Requests honor `timeoutMs` and reject with `kind: "timeout"`, like
   Trystero.
-- Node health and partial outage: `tests/node/host.test.ts` ("node health and partial outage") covers uploads while
+- Hosting tests share `tests/node/hosting.ts`. Run the groups together with
+  `npx vitest run --maxWorkers=3 tests/node/host` so their real timers can overlap.
+- Node health and partial outage: `tests/node/hostHealth.test.ts` ("node health and partial outage") covers uploads while
   members join, an uploader that drops and comes back, a node that answers late, and the node's event-loop delay while
   a folder is posted (it logs `[health]`). `tests/vendor/trysteroCore.test.ts` ("a node's link under load") does an
   upload, a relayed burst and joins over real WebRTC and logs `[load]`: no peer may leave or be kicked.
