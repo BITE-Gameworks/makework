@@ -1,4 +1,4 @@
-import { onCleanup, onMount, type JSX } from "solid-js";
+import { createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
 import { solidMount } from "./solid";
 import type { ChannelContext, EditorHandle, EditorOptions } from "./types";
 
@@ -20,6 +20,10 @@ export default function HostEditor(props: Omit<EditorOptions, "actions"> & {
       onPasteFiles: props.onPasteFiles && ((files) => props.onPasteFiles?.(files)),
       actions: props.actions && solidMount(props.actions),
     });
+    // Follow undo and redo without replacing a draft the user is still editing.
+    createEffect(on(() => props.value, (next, previous) => {
+      if (next !== undefined && editor.markdown() === previous) editor.setMarkdown(next);
+    }, { defer: true }));
     props.ref?.(editor);
     onCleanup(editor.dispose);
   });
