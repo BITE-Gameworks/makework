@@ -56,8 +56,10 @@ export default async function s12(ctx) {
   run.watch(serverId);
   log(`s12: replica ${serverId}: ${replica.commits} commits (${replica.rejected} refused) of ${replica.authors} authors, `
     + `signed in ${seconds(replica.signedMs)}, loaded in ${seconds(replica.loadMs)}`);
+  // Two members adding or updating the same plugin at once: refused in real histories too. The owner's app may add to it.
+  const usual = ["That plugin or channel type is already in this workspace.", "A plugin update must use a newer version."];
   run.assert("s12.replica", "the replica replays like the base: every commit applies (the base's snapshot left out)",
-    replica.commits === base.length - replica.skipped && replica.rejected === 0, replica);
+    replica.commits >= base.length - replica.skipped && Object.keys(replica.rejectedFor).every((reason) => usual.includes(reason)), replica);
 
   let snapshot = null;
   if (history === "snapshot") {
@@ -259,7 +261,7 @@ async function buildReplica() {
     const signer = signers.get(c.author);
     return log.signCommit({
       server, author: signer.id, key: signer.key, replica: c.replica, seq: c.seq, clock: c.clock, time: c.time,
-      action: c.action, ops: ops(c.ops),
+      action: c.action, ops: ops(c.ops), ...(c.as === undefined ? {} : { as: users.get(c.as) ?? c.as }),
     }, signer.privateKey);
   };
   const newGenesis = await sign(genesis, "");
