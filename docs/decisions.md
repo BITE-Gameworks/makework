@@ -1700,6 +1700,16 @@ takes 1.5 s, with the same result. Making the snapshot takes 1.6 s, plus storing
 
 A table or column that is renamed later has to be renamed in snapshot states too, not only in old commits (`replayCommit`).
 
+States and plugins change apart from each other, so a state is read by these rules:
+
+- An empty table that this device doesn't have is skipped: a plugin added after the cutoff puts one in the state. Rows of an
+  unknown table still make the snapshot unusable here, and the device asks for the full history.
+- A checkpoint lists the workspace's plugins (`plugins`), so their tables exist before its rows are read.
+- What an account's keys are comes from the members' tables (`publicKeysOf`), never from the log: once old changes are
+  deleted, most authors are no longer in it. Lint refuses searches through the whole log (`whole-log`).
+- Making, reading and storing a state works in slices (`createSlices`), so the window doesn't freeze. What is stored is a
+  copy, since the log drops the contents of its old changes meanwhile.
+
 Rejected: having nodes make the snapshots, since every member checks that its signer may. Keeping fewer than 10,000, since
 changes a few hours late would often need the archive. One archive rewritten whole each time, since it only grows.
 
