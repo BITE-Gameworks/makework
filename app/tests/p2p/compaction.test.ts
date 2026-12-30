@@ -366,6 +366,15 @@ describe("compacting a workspace's history", () => {
     }
   }, 60_000);
 
+  it("keeps the changes to archive whole while new ones arrive", async () => {
+    const { a } = await workspace();
+    for (let i = 0; i < 700; i++) await a.say(`m${i}`);
+    const cut = (await a.ledger.cut(100, async () => { throw new Error("nothing came late"); }))!;
+    for (let i = 0; i < 900; i++) await a.say(`meanwhile ${i}`);
+    await a.ledger.flush();
+    expect(cut.commits.filter((commit) => commit.server && commit.ops.length === 0)).toHaveLength(0);
+  }, 30_000);
+
   it("doesn't take a snapshot from someone its own history doesn't allow to make one", async () => {
     const { workspaceId, a, all, content } = await workspace();
     await a.say("real");

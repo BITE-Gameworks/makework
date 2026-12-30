@@ -798,7 +798,8 @@ export class Ledger {
         state: {
           version: 1, index, hash, genesisHash: this.genesisCommit()!.hash, tables: this.serializeTables(aside.tables), rejected: [...rejected],
         },
-        base: base?.ref ?? null, order, vector: cutVector, commits, history,
+        // Copies, since the log drops the ops of its old commits (`slimOld`) while these are still being stored.
+        base: base?.ref ?? null, order, vector: cutVector, commits: commits.map((commit) => ({ ...commit })), history,
       };
     } finally {
       this.holds--;
