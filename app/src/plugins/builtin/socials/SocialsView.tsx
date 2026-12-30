@@ -20,7 +20,7 @@ import {
   addSnippet, createSocials, deletePost, draftOf, emptyDraft, markPosted, removeAccount, removeSnippet, requestPost, savePost, sendReply, setMessage, setStatus, stopPost, type Draft,
 } from "./data";
 import Inbox, { type InboxActions } from "./Inbox";
-import Metrics from "./Metrics";
+import MetricsView from "./MetricsView";
 import { bestTimes, outPosts } from "./metrics";
 import { loadSocials, readWith, stateOf, type Account, type PostState } from "./model";
 import { byHand, type PlatformId } from "./platforms/list";
@@ -263,7 +263,7 @@ export default function SocialsView(props: { context: ChannelContext }) {
                     <Inbox messages={messages()} snippets={data().snippets} openId={openMessage()} accounts={data().accounts} context={ctx} canEdit={canEdit()} mayUse={mayUse} actions={inboxActions} />
                   </Show>
                 </Match>
-                <Match when={mode() === "metrics"}><Metrics socials={data()} accounts={account() ? [account()!] : data().accounts} days={days()} now={now()} /></Match>
+                <Match when={mode() === "metrics"}><MetricsView socials={data()} accounts={account() ? [account()!] : data().accounts} days={days()} now={now()} /></Match>
               </Switch>
             </Show>
           </Show>

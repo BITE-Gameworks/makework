@@ -14,7 +14,7 @@ const labelOf = (key: NumberKey) => (key in numberNames ? numberNames[key as key
 const mostParts = 8;
 
 // How the accounts and their posts did in the last days. Dashboards draw the same numbers as graphs (datasets.ts).
-export default function Metrics(props: { socials: Socials; accounts: Account[]; days: number; now: number }) {
+export default function MetricsView(props: { socials: Socials; accounts: Account[]; days: number; now: number }) {
   const rows = createMemo(() => props.accounts.map((account) => ({ account, ...summaryOf(props.socials, account, props.days, props.now) })));
   const posts = createMemo(() => postsIn(outPosts(props.socials, props.accounts), props.days, props.now).slice(0, 100));
   // Only the columns some row has something in.
