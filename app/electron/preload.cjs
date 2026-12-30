@@ -309,7 +309,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     stopFetch: (id) => ipcRenderer.invoke("mcp:fetch-stop", id),
   },
   web: {
-    read: (address) => ipcRenderer.invoke("web:read", address),
+    read: (address, long) => ipcRenderer.invoke("web:read", address, long),
     search: (query) => ipcRenderer.invoke("web:search", query),
     page: (address) => ipcRenderer.invoke("web:page", address),
     render: (address) => ipcRenderer.invoke("web:render", address),

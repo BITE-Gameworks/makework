@@ -223,7 +223,7 @@ describe("documentation in a suggestion's request", () => {
     vi.resetAllMocks();
   });
   const passage = (from: string, tokens: number): Passage =>
-    ({ from, tokens, text: `About ${from}.`, tick: { channel: 1, item: from, section: null, title: from } });
+    ({ key: from, from, tokens, text: `About ${from}.`, tick: { channel: 1, item: from, section: null, title: from } });
   const passages = [passage("useState", 900), passage("useEffect", 5000), passage("useRef", 50)];
   const place = { file: "main.tsx", language: "typescript", before: "const [a] = ", after: ";" };
   // Each workspace is another model to ask for its room, which is remembered for a while.
@@ -274,6 +274,18 @@ describe("documentation in a suggestion's request", () => {
     ai.readAhead.mockClear();
     expect(await suggesting({ passages: [], limit: null }).readAhead(place, options)).toBeNull();
     expect(ai.readAhead).not.toHaveBeenCalled();
+  });
+
+  it("goes to the line it was found for, and is read ahead only there", async () => {
+    const given = { passages: [passages[0]], limit: null, found: true };
+    const asked = await ask(given);
+    expect(asked).toEqual(suggestionRequest('<documentation>\n<passage from="useState">\nAbout useState.\n</passage>\n</documentation>', place, true));
+    ai.readAhead.mockClear().mockResolvedValue(null);
+    const options = { signal: new AbortController().signal };
+    expect(await suggesting(given).readAhead(null, options)).toBeNull();
+    expect(ai.readAhead).not.toHaveBeenCalled();
+    await suggesting(given).readAhead(place, options);
+    expect(ai.readAhead.mock.lastCall![1]).toEqual(asked);
   });
 
   it("is read by one request at a time, which others wait for", async () => {
@@ -346,6 +358,7 @@ describe("documentation in a suggestion's request", () => {
     expect(sameDocs(first, written)).toBe(false);
     expect(written.picked).toBe(first.picked);
     expect(key({ passages, limit: 10 })!.picked).not.toBe(first.picked);
+    expect(key({ passages, limit: null, found: true })!.picked).not.toBe(first.picked);
     expect(key({ passages: passages.slice(1), limit: null })!.picked).not.toBe(first.picked);
     ai.choice = "another";
     expect(key({ passages, limit: null })!.picked).not.toBe(first.picked);

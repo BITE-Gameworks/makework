@@ -13,7 +13,8 @@ interface Way {
   name: string;
   // `from`: what answered, when the name doesn't say it all.
   search(query: SearchQuery, signal?: AbortSignal): Promise<SearchReply & { from?: string }>;
-  read?(url: string, signal?: AbortSignal): Promise<WebPageText>;
+  // `long`: as much of the page as there is, up to 60,000 characters. Only plugins and the desktop app have more to give.
+  read?(url: string, signal?: AbortSignal, long?: boolean): Promise<WebPageText>;
 }
 
 const searches = "search the web";
@@ -68,7 +69,7 @@ async function pluginWays(only?: string): Promise<Way[]> {
         const found = await provider.search(query, context, signal);
         return { ...readSearchReply(found), ...(typeof found.from === "string" ? { from: found.from } : {}) };
       },
-      ...(provider.read ? { read: async (url: string, signal?: AbortSignal) => readWebPage(await provider.read!(url, context, signal)) } : {}),
+      ...(provider.read ? { read: async (url: string, signal?: AbortSignal, long?: boolean) => readWebPage(await provider.read!(url, context, signal), long) } : {}),
     }];
   }));
   return ways.flat();
@@ -81,11 +82,13 @@ function desktopWays(): Way[] {
   return [{
     name: "this app",
     search: async (query) => readSearchReply({ results: query.page ? [] : await bridged(web.search(query.query)) }),
-    read: async (url) => readWebPage(await bridged(web.read(url))),
+    read: async (url, _signal, long) => readWebPage(await bridged(web.read(url, long)), long),
   }];
 }
 
 interface Asker {
+  // AI Nodes cut a page short, so for a long one the desktop app comes before them.
+  long?: boolean;
   workspaceId?: string;
   // The search plugin whose own view asks.
   plugin?: { id: string; name: string };
@@ -99,8 +102,10 @@ function howToSet(what: string, plugin: Asker["plugin"]): string {
 }
 
 // The ways to search, group by group: a later one is only looked for when it's needed.
-const waysFor = ({ workspaceId, plugin }: Asker): (() => Promise<Way[]>)[] =>
-  [() => pluginWays(plugin?.id), async () => (await import("./ai")).aiSearchSources(workspaceId), async () => (plugin ? [] : desktopWays())];
+function waysFor({ workspaceId, plugin, long }: Asker): (() => Promise<Way[]>)[] {
+  const nodes = async () => (await import("./ai")).aiSearchSources(workspaceId), here = async () => (plugin ? [] : desktopWays());
+  return [() => pluginWays(plugin?.id), ...(long ? [here, nodes] : [nodes, here])];
+}
 
 async function firstThatWorks<T>(what: string, asker: Asker, ask: (way: Way, signal: AbortSignal) => Promise<T> | undefined): Promise<{ answer: T; from: string }> {
   const { plugin, signal } = asker;
@@ -130,8 +135,9 @@ async function search(query: SearchQuery, asker: Asker): Promise<SearchReply & {
 
 export const webSearch = (query: SearchQuery, workspaceId?: string, signal?: AbortSignal) => search(query, { workspaceId, signal });
 
-export async function webRead(url: string, workspaceId?: string, signal?: AbortSignal): Promise<WebPageText> {
-  return (await firstThatWorks("read web pages", { workspaceId, signal }, (way, stop) => way.read?.(url, stop))).answer;
+// `long`: for what looks for a part of the page itself, more than fits into an answer to a model.
+export async function webRead(url: string, workspaceId?: string, signal?: AbortSignal, long = false): Promise<WebPageText> {
+  return (await firstThatWorks("read web pages", { workspaceId, signal, long }, (way, stop) => way.read?.(url, stop, long))).answer;
 }
 
 export function channelSearch(workspaceId: string, pluginId: string): ChannelSearch {

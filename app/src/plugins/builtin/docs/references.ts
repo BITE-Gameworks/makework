@@ -1,10 +1,12 @@
 // A Write channel's pages and saved sites, read as markdown by other channels (ReferenceSource). An item goes by the
 // link that opens it: "page:12", "site:7" and, for a page of a site, "site:7:react.dev/learn".
 import { ShownError } from "../../../api/client";
+import { createSlices } from "../../../core/breathe";
+import { bestFirst, countWords, rankWords, type WordCounts } from "../../../core/textRank";
 import { decodeEmoji } from "../../../markdown/emoji";
 import type { JsonRow } from "../../../system/data";
 import { livingRows } from "../../diskKit";
-import type { LinkTarget, ReferenceFrom, ReferenceItem, ReferenceSource } from "../../types";
+import type { LinkTarget, ReferenceFrom, ReferenceHit, ReferenceItem, ReferenceSource } from "../../types";
 import { tables } from "./data";
 import { openSite } from "./openSites";
 import { listSites, siteTarget, targetSite, type SavedSite } from "./sites";
@@ -56,6 +58,38 @@ async function sitePages(from: ReferenceFrom, site: SavedSite): Promise<Referenc
   });
 }
 
+const mostHits = 8;
+// Pages of a site unpacked together: each time costs a look through the archive's list of files.
+const unpackedAtOnce = 10;
+
+// The pages and saved pages that fit the words best. A site that isn't on this device now is left out.
+async function search(from: ReferenceFrom, words: readonly string[]): Promise<ReferenceHit[]> {
+  const wanted = rankWords(words);
+  if (!wanted.length) return [];
+  const found: ReferenceHit[] = [];
+  const counts: WordCounts[] = [];
+  const slices = createSlices();
+  const look = async (id: string, title: string, text: string) => {
+    found.push({ id, title });
+    counts.push(countWords(wanted, title, text));
+    if (slices.due()) await slices.rest();
+  };
+  for (const row of livingRows(await from.read(tables.pages, { channel_id: from.channelId }) as JsonRow[]))
+    await look(pageId(row.id), named(row.title), String(row.body ?? ""));
+  for (const site of await sites(from)) {
+    const archive = await opened(from, site).catch(() => null);
+    const pages = new Map((archive?.info.pages ?? []).flatMap((page) => (page.file && page.key ? [[page.key, page] as const] : [])));
+    const listed = [...pages.values()];
+    for (let i = 0; i < listed.length; i += unpackedAtOnce) {
+      const some = listed.slice(i, i + unpackedAtOnce);
+      const texts = archive!.pageTexts(some.map((page) => page.file!));
+      for (const page of some) await look(itemId(siteTarget(site.id, page.key)), `${site.title}: ${page.title || page.key}`, texts.get(page.file!) ?? "");
+      await slices.rest();
+    }
+  }
+  return bestFirst(found, counts, mostHits);
+}
+
 export const docsReferences: ReferenceSource = {
   async list(from, inside) {
     const saved = await sites(from);
@@ -81,5 +115,6 @@ export const docsReferences: ReferenceSource = {
     if (!page?.file) return null;
     return { title: `${site.title}: ${page.title || page.key}`, text: archive.text(`${page.file}.md`) ?? "", web: page.url };
   },
+  search,
   link: targetOf,
 };

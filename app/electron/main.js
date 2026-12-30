@@ -1773,7 +1773,7 @@ ipcMain.handle("services:sign-in", async (_event, address, state) => {
   }
 });
 ipcMain.handle("mcp:fetch-stop", (_event, id) => stopMcpFetch(String(id)));
-ipcMain.handle("web:read", (_event, address) => webLookup.read(String(address)));
+ipcMain.handle("web:read", (_event, address, long) => webLookup.read(String(address), { long: long === true }));
 ipcMain.handle("web:search", (_event, query) => webLookup.search(String(query)));
 ipcMain.handle("web:page", (_event, address) => webLookup.page(String(address)));
 ipcMain.handle("web:render", (_event, address) => renderPage(String(address)));

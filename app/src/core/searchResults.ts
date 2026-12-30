@@ -43,6 +43,7 @@ const maxTitle = 300;
 const maxSnippet = 600;
 const maxUrl = 2000;
 const maxPageText = 20_000;
+const maxLongPageText = 60_000;
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const texts = (value: unknown, count: number, max: number) =>
@@ -107,10 +108,11 @@ export function readSearchReply(reply: unknown): SearchReply {
   return { results, answers: texts(r.answers, 3, maxSnippet), suggestions: texts(r.suggestions, 8, maxQuery) };
 }
 
-export function readWebPage(page: unknown): WebPageText {
+export function readWebPage(page: unknown, long = false): WebPageText {
   const p = (page ?? {}) as Partial<WebPageText>;
   const body = typeof p.text === "string" ? p.text : "";
-  return { url: webAddress(p.url), text: body.slice(0, maxPageText), truncated: p.truncated === true || body.length > maxPageText };
+  const most = long ? maxLongPageText : maxPageText;
+  return { url: webAddress(p.url), text: body.slice(0, most), truncated: p.truncated === true || body.length > most };
 }
 
 // What models are told about anything from the web, before it.

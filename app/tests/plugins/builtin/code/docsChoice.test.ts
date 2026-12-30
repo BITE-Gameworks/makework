@@ -1,7 +1,7 @@
 // Ticking documentation for a code channel's models (code/docsChoice.ts), and what of it they get (code/docsPassages.ts).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sectionsOf } from "../../../../src/markdown/sections";
-import { changeDocs, docsChoice, linkChannel, markOf, pressed, type Tick } from "../../../../src/plugins/builtin/code/docsChoice";
+import { changeDocs, docsChoice, leaveOut, linkChannel, markOf, pressed, type Tick } from "../../../../src/plugins/builtin/code/docsChoice";
 import { documentation, fitting, passagesOf, readItem, totalTokens, type Found } from "../../../../src/plugins/builtin/code/docsPassages";
 
 const page = "# useState\n\nA hook.\n\n## Reference\n\nCall it.\n\n### Parameters\n\nOne.\n\n### Returns\n\nTwo.\n\n## Usage\n\nCount.\n";
@@ -60,7 +60,7 @@ describe("ticking a page and its sections", () => {
 
 describe("a channel's choice", () => {
   it("is empty at first and kept for each channel by itself", () => {
-    expect(docsChoice("w:1")).toEqual({ channels: [], ticks: [], limit: null, paused: false });
+    expect(docsChoice("w:1")).toEqual({ channels: [], ticks: [], limit: null, paused: false, mode: "manual", web: false, leftOut: [] });
     linkChannel("w:1", 5, true);
     linkChannel("w:1", 6, true);
     changeDocs("w:1", { ticks: [tick(null), tick("Usage", "page:1", 6)], limit: 900 });
@@ -71,6 +71,25 @@ describe("a channel's choice", () => {
   it("loses the ticks of a channel that is no longer linked", () => {
     linkChannel("w:1", 5, false);
     expect(docsChoice("w:1")).toMatchObject({ channels: [6], ticks: [tick("Usage", "page:1", 6)], limit: 900 });
+  });
+
+  it("is manual, and never of the web, where it was kept before these could be chosen", () => {
+    const old = { channels: [5], ticks: [tick(null)], limit: 900, paused: false };
+    const stored: Record<string, object> = { "code.docs.w:old": old, "code.docs.w:auto": { ...old, mode: "auto", leftOut: ["a"] } };
+    vi.stubGlobal("localStorage", { getItem: (key: string) => (stored[key] ? JSON.stringify(stored[key]) : null) });
+    expect(docsChoice("w:old")).toEqual({ ...old, mode: "manual", web: false, leftOut: [] });
+    expect(docsChoice("w:auto")).toEqual({ ...old, mode: "auto", web: false, leftOut: ["a"] });
+    vi.unstubAllGlobals();
+  });
+
+  it("holds each passage left out once, and forgets the oldest of very many", () => {
+    for (const key of ["a", "b", "a"]) leaveOut("w:3", key, true);
+    expect(docsChoice("w:3").leftOut).toEqual(["b", "a"]);
+    leaveOut("w:3", "b", false);
+    expect(docsChoice("w:3").leftOut).toEqual(["a"]);
+    for (let i = 0; i < 250; i++) leaveOut("w:3", `web ${i}`, true);
+    expect(docsChoice("w:3").leftOut).toHaveLength(200);
+    expect(docsChoice("w:3").leftOut.at(-1)).toBe("web 249");
   });
 });
 

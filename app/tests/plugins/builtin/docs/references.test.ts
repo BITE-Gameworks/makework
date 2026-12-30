@@ -118,3 +118,41 @@ describe("a saved site for other channels", () => {
     ]);
   });
 });
+
+describe("searching a Write channel for other channels", () => {
+  const found = async (words: string[]) => (await docsReferences.search!(from(), words)).map(({ title }) => title);
+
+  it("goes through pages and saved sites, the best first", async () => {
+    await addPage(api, 1, 1, null, "Resources", "How createResource loads data, and refetch loads it again.");
+    await addPage(api, 1, 1, null, "Notes", "createResource was discussed.");
+    await addPage(api, 1, 1, null, "Weather", "Rain.");
+    await addPage(api, 1, 2, null, "Elsewhere", "createResource refetch");
+    const deleted = await addPage(api, 1, 1, null, "Old", "createResource refetch");
+    await removePages(api, [deleted]);
+    await addSite(api, 1, react, store(archive([page("react.dev/a", "useState"), { title: "Hooks", parent: null }], { "react.dev/a": "# useState\n\nrefetch" })));
+    expect(await found(["createResource", "refetch"])).toEqual(["Resources", expect.any(String), expect.any(String)]);
+    expect((await found(["createResource", "refetch"])).slice(1).toSorted()).toEqual(["Notes", "React: useState"]);
+    const [hit] = await docsReferences.search!(from(), ["useState"]);
+    expect((await docsReferences.read(from(), hit.id))!.web).toBe("https://react.dev/a");
+    expect(await found(["nothing"])).toEqual([]);
+    expect(await found([])).toEqual([]);
+  });
+
+  it("goes on without a site that isn't on this device", async () => {
+    await addPage(api, 1, 1, null, "Resources", "createResource");
+    await addSite(api, 1, react, { url: `mwc:${"0".repeat(64)}`, size: 1 });
+    expect(await found(["createResource"])).toEqual(["Resources"]);
+  });
+
+  it("gives way while it goes through a big site", async () => {
+    const pages = Array.from({ length: 500 }, (_, i) => page(`big.dev/${i}`, `Page ${i}`));
+    const text = "Some words about signals and effects, with code.\n".repeat(600);
+    const site = store(archive(pages, Object.fromEntries(pages.map(({ key }, i) => [key!, i === 321 ? `${text} createResource` : text]))));
+    await addSite(api, 1, react, site);
+    let turns = 0;
+    const other = setInterval(() => turns++, 1);
+    expect(await found(["createResource"])).toEqual(["React: Page 321"]);
+    clearInterval(other);
+    expect(turns).toBeGreaterThan(20);
+  });
+});

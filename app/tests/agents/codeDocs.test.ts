@@ -1,6 +1,7 @@
 // Documentation ticked in a code channel for the coding agents in its terminals (plugins/builtin/code/agentDocs.ts),
 // through the connector they are served by.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearBuffer } from "../../src/plugins/builtin/code/docsBuffer";
 import { serveConnector } from "../../src/agents/connector";
 import type { ApiClient } from "../../src/api/client";
 import { setAiEnabled } from "../../src/core/ai";
@@ -11,6 +12,8 @@ import { docsApi } from "../plugins/builtin/docs/docsApi";
 import { installAgentSource } from "./source";
 
 const { onRequest, closed } = vi.hoisted(() => ({ onRequest: vi.fn(), closed: [] as ((place: string, item: { key: number }) => void)[] }));
+const web = vi.hoisted(() => ({ search: vi.fn(), read: vi.fn() }));
+vi.mock("../../src/core/webSearch", () => ({ webSearch: web.search, webRead: web.read }));
 vi.mock("../../src/core/desktop", () => ({ desktop: { connector: { onRequest, stop: async () => {} } } }));
 vi.mock("../../src/agents/skills", () => ({ skillsFor: async () => [], allSkills: () => [] }));
 // Terminals by their process: two of code channel 4, a sub agent there, and one of the console.
@@ -53,7 +56,7 @@ beforeEach(async () => {
   granted = ["read:docs"];
   seen = [{ id: 5, name: "handbook", type: "docs" }];
   guide = await addPage(api, 1, 5, null, "Guide", "# Guide\n\n## Setup\n\nRun it.\n\n## Usage\n\nCall it.");
-  changeDocs("w:4", { channels: [5], ticks: [tick(`page:${guide}`, "Guide", "Setup")], limit: null, paused: false });
+  changeDocs("w:4", { channels: [5], ticks: [tick(`page:${guide}`, "Guide", "Setup")], limit: null, paused: false, mode: "manual", web: false, leftOut: [] });
   stop = serveConnector(context);
 });
 afterEach(() => {
@@ -146,5 +149,74 @@ describe("documentation for a coding agent", () => {
     // Reading the list counts as hearing of it.
     await read("", 1);
     expect(await news(1)).toBe("");
+  });
+});
+
+describe("documentation a coding agent finds by itself", () => {
+  const search = (words: string, terminal = 1) => call(terminal, "code_docs", { search: words });
+  beforeEach(async () => {
+    await clearBuffer();
+    web.search.mockReset().mockResolvedValue({ results: [{ title: "Solid", url: "https://solid.dev/x", snippet: "" }], answers: [], suggestions: [] });
+    web.read.mockReset().mockResolvedValue({ url: "", text: "createResource loads.", truncated: false });
+    granted = ["read:docs", "web"];
+    changeDocs("w:4", { ticks: [], mode: "auto", web: true });
+  });
+
+  it("comes from the linked channels, and from the web when they say too little", async () => {
+    const own = await search("Setup run");
+    expect(own).toMatchObject({ isError: false, text: expect.stringContaining("Run it.") });
+    expect(web.search).not.toHaveBeenCalled();
+    const { text } = await search("solid createResource");
+    expect(text).toMatch(/^\(Text from the web[^\n]+\n<documentation>\n<passage from="Solid">\ncreateResource loads\.\n<\/passage>\n<\/documentation>\nSolid: https:\/\/solid\.dev\/x$/);
+  });
+
+  it("is never of the web unless the member lets it search there, whatever the bot may do", async () => {
+    await search("solid createResource");
+    expect(web.search).toHaveBeenCalledTimes(1);
+    changeDocs("w:4", { web: false });
+    expect((await search("solid createResource")).text).toBe('Found nothing for "solid createResource".');
+    expect((await search("solid createStore")).text).toBe('Found nothing for "solid createStore".');
+    expect([web.search, web.read].map((asked) => asked.mock.calls.length)).toEqual([1, 1]);
+    expect((await call(1, "workspace_info")).news).toBe("");
+    expect((await search("Setup run")).text).toContain("Run it.");
+  });
+
+  it("holds only what the bot may read", async () => {
+    granted = ["read:docs"];
+    expect((await search("solid createResource")).text).toMatch(/^Found nothing for "solid createResource"\.\nYou lack web to search the web too/);
+    granted = ["web"];
+    const { text } = await search("Setup run");
+    expect(text).toContain("You lack read:docs to search some of it");
+    expect(text).not.toContain("Run it.");
+    granted = ["read:docs"];
+    seen = [];
+    expect((await search("Setup run")).text).not.toContain("Run it.");
+    expect(web.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves out what the member took out, and stays within their limit", async () => {
+    changeDocs("w:4", { leftOut: ["web https://solid.dev/x"] });
+    expect((await search("solid createResource")).text).toBe('Found nothing for "solid createResource".');
+    changeDocs("w:4", { leftOut: [], limit: 2 });
+    expect((await search("solid createResource")).text).toMatch(/^Found nothing/);
+  });
+
+  it("is only there while the member lets the AI search, and the agent is told", async () => {
+    const offered = async () => (await toolsOf(1)).find((t) => t.name === "code_docs")!.description;
+    expect(await offered()).toContain("find more by yourself");
+    expect((await call(1, "code_docs")).text).toBe("The member has picked no documentation here. Find some with search.");
+    changeDocs("w:4", { mode: "manual" });
+    expect((await call(1, "workspace_info")).news).toMatch(/no longer lets you search/);
+    expect(await offered()).not.toContain("find more by yourself");
+    expect(await search("solid createResource")).toMatchObject({ isError: true, text: expect.stringMatching(/by hand/) });
+    changeDocs("w:4", { mode: "auto", web: false });
+    expect((await call(1, "workspace_info")).news).toMatch(/find documentation by yourself now: call code_docs with search\.$/);
+    changeDocs("w:4", { web: true });
+    expect((await call(1, "workspace_info")).news).toBe("Its search covers the web too now.");
+    changeDocs("w:4", { web: false });
+    expect((await call(1, "workspace_info")).news).toBe("Its search no longer covers the web.");
+    changeDocs("w:4", { paused: true });
+    expect((await search("solid createResource")).text).toMatch(/paused/);
+    expect(web.search).not.toHaveBeenCalled();
   });
 });

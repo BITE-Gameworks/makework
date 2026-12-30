@@ -1,8 +1,8 @@
-// The documentation a code channel gives to its models: the linked channels, what is ticked in them and how much may be
-// sent. Kept on this device like the open files. It says what was picked, never what is in it.
-import { createSignal, untrack, type Signal } from "solid-js";
-import { readJson, writeJson } from "../../../core/storage";
+// The documentation a code channel gives to its models: the linked channels, what is ticked in them, whether the AI may find
+// more by itself and how much may be sent. Kept on this device like the open files. It says what was picked, never what is in it.
+import { untrack } from "solid-js";
 import { findSection, holds, type Section } from "../../../markdown/sections";
+import { createPlaceStore } from "./placeStore";
 
 // A ticked item of a linked channel (ReferenceItem): all of it, or one section (markdown/sections.ts).
 export interface Tick {
@@ -20,38 +20,30 @@ export interface DocsChoice {
   // Tokens to send at most, null for as many as the model has room for.
   limit: number | null;
   paused: boolean;
+  // "auto": the AI also finds its own (autoDocs.ts).
+  mode: "manual" | "auto";
+  // Whether it may look on the web for that. Off until the member turns it on.
+  web: boolean;
+  // Passages it found that aren't to be sent, by their keys, the last one at the end.
+  leftOut: string[];
 }
 
-const nothing: DocsChoice = { channels: [], ticks: [], limit: null, paused: false };
-const prefix = "code.docs.";
-const stored = (place: string): DocsChoice => ({ ...nothing, ...readJson<Partial<DocsChoice>>(prefix + place, nothing) });
+const nothing: DocsChoice = { channels: [], ticks: [], limit: null, paused: false, mode: "manual", web: false, leftOut: [] };
+const choices = createPlaceStore<DocsChoice>("code.docs.", (stored) => ({ ...nothing, ...stored as Partial<DocsChoice> | undefined }));
 
-const choices = new Map<string, Signal<DocsChoice>>();
-function signalOf(place: string): Signal<DocsChoice> {
-  let signal = choices.get(place);
-  if (!signal) choices.set(place, (signal = createSignal(stored(place))));
-  return signal;
-}
-
-// A channel can also be shown in a window of its own, where it can be changed too.
-if (typeof window !== "undefined") window.addEventListener("storage", ({ key }) => {
-  const place = key?.startsWith(prefix) ? key.slice(prefix.length) : "";
-  if (choices.has(place)) signalOf(place)[1](stored(place));
-});
-
-// `place`: "workspace:channel", as in terminals.
-export const docsChoice = (place: string): DocsChoice => signalOf(place)[0]();
-export function changeDocs(place: string, change: Partial<DocsChoice>): void {
-  const [choice, setChoice] = signalOf(place);
-  const next = { ...untrack(choice), ...change };
-  setChoice(next);
-  writeJson(prefix + place, next);
-}
+export const docsChoice = (place: string): DocsChoice => choices.get(place);
+export const changeDocs = (place: string, change: Partial<DocsChoice>): void => choices.set(place, { ...untrack(() => docsChoice(place)), ...change });
 
 export function linkChannel(place: string, id: number, on: boolean): void {
   const { channels, ticks } = untrack(() => docsChoice(place));
   const others = channels.filter((channel) => channel !== id);
   changeDocs(place, on ? { channels: [...others, id] } : { channels: others, ticks: ticks.filter((tick) => tick.channel !== id) });
+}
+
+const mostLeftOut = 200;
+export function leaveOut(place: string, key: string, out: boolean): void {
+  const others = untrack(() => docsChoice(place)).leftOut.filter((left) => left !== key);
+  changeDocs(place, { leftOut: out ? [...others, key].slice(-mostLeftOut) : others });
 }
 
 export const itemKey = ({ channel, item }: Pick<Tick, "channel" | "item">): string => `${channel}/${item}`;

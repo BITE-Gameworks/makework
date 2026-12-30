@@ -415,7 +415,8 @@ export interface DesktopBridge {
   };
   // Web lookups for agents, bookmarks and saved sites: public sites only (electron/webLookup.js).
   web?: {
-    read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
+    // `long`: 60,000 characters at most, instead of 6,000, with headings and code blocks marked as in Markdown.
+    read(address: string, long?: boolean): Promise<{ url: string; text: string; truncated: boolean }>;
     search(query: string): Promise<{ title: string; url: string; snippet: string }[]>;
     // The page's HTML as sent, and an image's bytes (at most 8 MB).
     page(address: string): Promise<{ url: string; type: string; html: string }>;

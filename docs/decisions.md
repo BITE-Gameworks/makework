@@ -1876,11 +1876,50 @@ reuse of what comes after a change (`n_cache_reuse`: unticking a passage was fas
 recurrent state is asked for it, and the app can't tell which kind runs).
 
 ## 0147 Read channel and category ZIP entries by their recorded sizes
+## 0147 Docs the AI finds by itself: words choose for each line, the model only refuses, and the web is off until turned on
 
 Category exports store each channel ZIP unchanged. Files in a channel can also be ZIPs. The streaming exporter
 writes sizes after each entry, so a reader scanning for the next ZIP header can mistake a header inside the
 payload for the next entry. This can corrupt a channel before import.
+Picking docs by hand takes time, and one has to know what is there. The Docs panel's auto mode looks for them in the linked Write channels,
+and on the web for those who let it. Decision 0144 left that for later, as small models choose badly.
 
 Read the central directory and slice the input Blob at the recorded offsets. Stored entries stay as slices,
 and deflated entries stream through the platform decompressor. This also works for existing exports and avoids
 unpacking a whole category and all its attachments in memory.
+- **A switch, manual by default.** Nothing changes, and nothing is searched, for those who don't turn it on.
+- **The line decides, not the file.** The first version looked a file up by its imports and sent the same 3,000 tokens with every line. For a file
+  that includes FLTK those were lists of its colors, and Qwen3-8B wrote `// create a button` no better than without any docs: 25 of 36 places
+  right both times. With what fits the line it was 34.
+- **Where nothing fits, nothing goes along.** A passage must be named after what the line is about. Words that only come up in a text are
+  in too many of them: 199 of FLTK's 882 pages have "line" somewhere, 7 in their title.
+- **Little of it, right before the caret.** A model goes most by what is near, and when the topic changes it reads only that part of the request
+  again. One passage, about 200 tokens, did as well as three with 700, in half the time (0.6 against 1.1 seconds). So a new topic gets one.
+- **What comes up often gets more room, and fades.** Who writes a third button likely wants more of buttons than how to make one. Most of it is
+  held by the model already then. On single lines the longer docs came out even (60, 60 and 59 of 68 right for 400, 600 and 800 tokens), so
+  they stay short too. The counts stay on this device, for each code channel: they say what someone works on.
+- **The member steers it from the code.** A `docs:` comment says what to look for, at the place where it is needed, and others who open the file
+  profit too. Ordinary comments count only right above the line, and never go to the web.
+- **Words rank, the model refuses.** Finding is done by counting words, which takes milliseconds and is always the same, so each line can have a
+  look of its own. The model answers yes or no for each passage of a topic, once, while nobody waits: eight of them take it 2.5 seconds.
+  Asked for a list of those that help, Qwen3-8B left out 5 of 10 good passages from real pages; asked about each one it kept 9 and let one of 30
+  wrong ones pass. Of 47 topics in two libraries it never refused the best passage. It can't do more than refuse, so a page that gives it
+  orders gains nothing.
+- **The web has a switch of its own, off by default.** What someone works on shows in what is looked up, even if only names are sent, and what
+  search sites find is often about something else. Off holds for all of it: no search, no page read, kept pages stay unused, and `code_docs`
+  gives agents only what the linked channels have.
+- **Only public names go to the web.** A manifest must list a library as one from the public registry, and code, paths and own modules are
+  never sent.
+- **The web is kept, channels aren't.** Pages of the web are the same for everyone and slow to get. Write pages are on the device already, a copy
+  would go stale, and a bot could read there what it may not see in the channel.
+- **Not before a suggestion was asked for in the file,** as for sending the file itself (decision 0146), and never in the way of typing.
+- **Agents search with words of their own** in the same places, as far as their bot may read them. They judge what they get, so no second model does.
+
+It doesn't help everywhere. Of 18 lines that use Python's standard library, which the model knows by heart, 16 were right without docs and 13
+with them: a passage about nearly the right function leads a small model to that one. The app can't tell which libraries a model knows, so
+the docs say to link the others.
+
+Rejected: embeddings (another model to load beside the one that writes code, for pages that good words find), asking the model before each
+suggestion (seconds for each line), the model writing the searches (a request more, and nobody sees what is sent before it is), sending docs only
+where they have most of the line's words (6 of 13 that helped have less than half), and downloading whole documentation sites (Write saves
+those already).

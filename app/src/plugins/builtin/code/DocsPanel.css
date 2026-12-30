@@ -10,7 +10,7 @@
   border-top: var(--mw-border-width) solid var(--mw-darker);
 }
 
-/* In the panel's head. */
+/* In the panel's head, and in the row of what was found. */
 .code-docs-model {
   display: flex;
   flex: none;
@@ -21,14 +21,33 @@
   font-size: var(--mw-text-small);
 }
 
+.code-docs-mode {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  padding: 0 calc(var(--mw-margin) / 2) calc(var(--mw-margin) / 2);
+}
+
+/* A few rows show however much its foot has to say. */
+.code-docs .code-tree {
+  min-height: 90px;
+}
+
 .code-docs-search {
   flex: none;
   margin: 0 calc(var(--mw-margin) / 2);
 }
 
-.code-docs-warning {
+.code-docs-warning,
+.code-docs-sent {
   display: flex;
   flex: none;
+}
+
+.code-docs-sent {
+  color: var(--mw-accent);
 }
 
 .code-docs-row > input {
@@ -38,6 +57,12 @@
 .code-docs-row.heading,
 .code-docs-remark {
   color: var(--mw-text-disabled);
+}
+
+.code-docs-remark {
+  height: auto;
+  min-height: 30px;
+  white-space: normal;
 }
 
 .code-docs-row small {
@@ -55,8 +80,9 @@
 
 .code-docs-foot {
   display: flex;
-  flex: none;
+  min-height: 0;
   flex-direction: column;
+  overflow: hidden auto;
   gap: calc(var(--mw-margin) / 2);
   padding: calc(var(--mw-margin) / 2) var(--mw-margin);
   border-top: var(--mw-border-width) solid var(--mw-darker);
@@ -68,6 +94,10 @@
   align-items: center;
   justify-content: space-between;
   gap: calc(var(--mw-margin) / 2);
+}
+
+.code-docs-line .mw-link-button {
+  flex: none;
 }
 
 .code-docs-total {

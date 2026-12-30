@@ -37,8 +37,10 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import { fromDrop, fromPicked } from "../files/folders";
 import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
 import { createSuggestions, docsKey, sameDocs, suggestionChoice } from "./ai";
+import { createAutoDocs } from "./autoDocs";
 import DocsPanel from "./DocsPanel";
 import { docsChoice } from "./docsChoice";
+import type { CodeAround, OpenCode } from "./docsSpot";
 import { createLinkedDocs } from "./linkedDocs";
 import { createReadAhead } from "./readAhead";
 import AiStatus from "./AiStatus";
@@ -87,6 +89,8 @@ const hints: [string, string][] = [
   ["Letters in the list", "Jump to a name"], ["F2 in the editor", "Rename a symbol"],
 ];
 const lspLanguage = (language: string) => (language === "shell" ? "shellscript" : language);
+// A caret that stays this long is taken to be where the next line is written.
+const caretRestMs = 500;
 
 // What opens and closes folders and files of this computer (desktop only), for the view inside.
 interface Opening {
@@ -1189,10 +1193,18 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the status bar or the plugin's settings.
-  const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused);
-  const suggestions = createSuggestions(ctx.workspace.id, docs.given, (reply) => ahead.answered(reply));
+  const isAuto = createMemo(() => docsChoice(place).mode === "auto");
+  const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused && !isAuto());
+  const auto = createAutoDocs({
+    workspaceId: ctx.workspace.id, place, references: ctx.references, linked: docs.linkedIds, files: () => (tools ? diskFiles(ctx.workspace.id, ctx.channel.id) : treeFiles(tree)),
+    enabled: createMemo(() => ctx.active() && suggestionsOn() && !docsChoice(place).paused && isAuto()),
+    busy: () => ["asking", "loading"].includes(suggestions.state().status) || ahead.state() === "reading",
+  });
+  const givenDocs = () => ({ passages: isAuto() ? auto.sent().map(({ passage }) => passage) : docs.given(), limit: docsChoice(place).limit, found: isAuto() });
+  const suggestions = createSuggestions(ctx.workspace.id, givenDocs, (reply) => ahead.answered(reply));
   // A file that is only looked at isn't sent anywhere: it goes along with the docs once a suggestion was asked for in it.
   let askedIn: number | undefined;
+  const openCode = (file: CodeFile, around: CodeAround): OpenCode => ({ name: file.name, path: source.alone(file) ? null : segmentsOf(file), ...around });
   createEffect(() => {
     if (!ctx.active()) return;
     const left = new AbortController();
@@ -1202,10 +1214,20 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       if (!suggestionsOn()) return "";
       const file = selected();
       askedIn = file?.id;
+      if (file) await auto.asked(openCode(file, around));
+      if (signal.aborted) return "";
       return suggestions.ask({ file: file?.name ?? name, ...around }, AbortSignal.any([signal, left.signal]));
     }));
   });
-  const readDocs = createMemo(() => (ctx.active() && canEdit() ? docsKey(ctx.workspace.id, docs.given()) : null), null, { equals: sameDocs });
+  // Where the caret rests, a suggestion is likely asked for next: its docs are picked and read ahead.
+  createEffect(on([position, active], () => {
+    const resting = setTimeout(() => {
+      const file = selected(), around = editor?.around();
+      if (file && file.id === askedIn && around) auto.rests(openCode(file, around));
+    }, caretRestMs);
+    onCleanup(() => clearTimeout(resting));
+  }, { defer: true }));
+  const readDocs = createMemo(() => (ctx.active() && canEdit() ? docsKey(ctx.workspace.id, givenDocs()) : null), null, { equals: sameDocs });
   const ahead = createReadAhead(readDocs, (options) => {
     const file = selected(), around = editor?.around();
     return suggestions.readAhead(file && file.id === askedIn && around ? { file: file.name, ...around } : null, options);
@@ -1698,7 +1720,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         </Show>
       </div>
       <Show when={importing() ?? notice()}>{(text) => <p class="code-note mw-fade-in">{text()}</p>}</Show>
-      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} model={ahead.state()} /></Show>
+      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} auto={auto} model={ahead.state()} /></Show>
       <ResizeHandle edge="right" label="Resize explorer" setWidth={setTreeWidth} save={saveTreeWidth} />
     </aside>
     <main class="code-main">

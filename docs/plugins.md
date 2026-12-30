@@ -191,9 +191,11 @@ export default {
   item without a `url` to a file, `sources.ready(channelId, itemId)` gives the item with its file, made when needed, and
   an item's `uses` names the files it is made from, so nothing is made from itself.
 - `context.references` (missing in older apps) reads pages in other channels as markdown, to hand to a language model:
-  `channels()`, `list(channelId, inside?)`, `read(channelId, id)`, `watch(channelId, refresh)` and `open(channelId, id)`. Keep the
+  `channels()`, `list(channelId, inside?)`, `read(channelId, id)`, `watch(channelId, refresh)`, `open(channelId, id)` and
+  `search(channelId, words)` (missing in older apps), the items that fit any of the words, best first. Keep the
   ids and read again when needed, so changes count. A channel type offers its pages with
-  `references: { mytype: { list(from, inside?), read(from, id), link(id) } }`. `from` reads as whoever asks, a member or a bot, so
+  `references: { mytype: { list(from, inside?), read(from, id), link(id), search?(from, words) } }`. Without `search`, titles are
+  searched. `from` reads as whoever asks, a member or a bot, so
   use only that. Give an item that holds many others `more: true` and list those when asked (`inside`), and give a text saved from
   the web its address (`web`). Write offers its pages and saved sites, and the code view hands them to its AI.
 - **Credits:** a channel type says what its work is made with through `credits: { mytype: { list(context, { items, all }) } }`,

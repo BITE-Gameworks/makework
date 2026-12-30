@@ -55,7 +55,7 @@ touch screens, endless animations and more) and says what to use. This page has 
   `ui/SearchBox` when it takes operators like `by:`.
 - **Yes or no:** `ui/Checkbox`. `ui/Switch` only for something that starts and stops as a whole: a node, a plugin.
 - **Switching views** (table, calendar): `ui/ModeSwitch` at the start of the bar. Switching how items are laid out (grid,
-  list): `ModeSwitch` with `icons`.
+  list): `ModeSwitch` with `icons`. An option's `title` says what it does where its label doesn't.
 - **Picking a member:** `ui/MemberSearch` with `matchMembers`, never a dropdown of everyone. **An AI model:** `ui/ModelPicker`;
   one that isn't responding: `ui/modelAway`, never a row in the list.
 - **A plugin's options:** `ClientPlugin.settings` (`plugins/PluginSettingsForm`), never a settings page of its own. What a

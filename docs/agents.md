@@ -169,7 +169,10 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   the member ticked in the channel's Docs panel and reads it, by number, by a part of its name or all of it. The tool's description names what is
   ticked when a session starts, and a later change is told once, with the next answer of any tool. It reads as the bot: a Write channel
   the bot can't see, or without `read:docs`, gives nothing. The member's token limit and pause hold here too, and the tool is
-  gone while the member has language models off.
+  gone while the member has language models off. In the panel's auto mode it also takes `search`, words to look for in the linked channels
+  (`read:docs`), and gives the best passages, 4,000 tokens at most unless the member set a limit. The web is searched too only while the
+  member has **Search the web** on in the panel and the bot may (`web`). The agent judges what it gets itself. Passages the member left out
+  stay out, and a change of the mode or of the web switch is told like one of the ticks.
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
   (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.
