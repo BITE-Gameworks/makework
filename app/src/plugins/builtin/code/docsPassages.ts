@@ -69,8 +69,8 @@ export const totalTokens = (passages: readonly Passage[]): number => passages.re
 // The text was written by others, so it can't end the frame it is in.
 const framed = (text: string) => text.replaceAll(/<(?=\/(?:passage|documentation)\b)/gi, "< ");
 
-// Passages as they go in front of a request, "" for none.
+// Passages as a model gets them, "" for none.
 export function documentation(passages: readonly Passage[]): string {
   const parts = passages.filter(({ text }) => text).map(({ from, text }) => `<passage from="${from.replaceAll(/["\s]+/g, " ")}">\n${framed(text)}\n</passage>\n`);
-  return parts.length ? `<documentation>\n${parts.join("")}</documentation>\n\n` : "";
+  return parts.length ? `<documentation>\n${parts.join("")}</documentation>` : "";
 }

@@ -59,6 +59,7 @@ Plugins ask core for models, never for a server:
 aiModelNames(workspaceId?)                         // text models this member can use now
 aiModelOptions(workspaceId?)                       // names with source labels for pickers
 aiComplete(target, messages, options) / aiJson(...) // a chat answer
+aiReadAhead(target, messages, options)              // makes a model read what a request will begin with (below, "Reading ahead")
 aiEmbed(target, texts)
 aiImageModels(workspaceId?)                        // image checkpoints and LoRAs, with base model and family
 aiImage(target, { prompt, width, height, image?, mask?, strength?, loras?, ... }, signal?)  // PNG data URLs
@@ -117,6 +118,25 @@ either while it thinks sends an empty answer, or half of one. So the OpenAI-comp
 
 This happens where the source is asked: on the member's device, or on the node that passes the request on.
 
+**Reading ahead** (decision 0146): before a model answers it reads the whole request, which takes a graphics card at home seconds
+for a few thousand tokens. llama.cpp, and the servers built on it, keep what they read and read a request only from where it first
+differs from an earlier one, for as long as the model is loaded. So whoever asks with much text that stays the same:
+
+- puts what changes least first, and has it in messages of its own: some models can only go back to where one begins;
+- sends it once before an answer is needed (`aiReadAhead`), with an answer of one token, which is never asked for twice.
+
+`aiReadAhead` sends nothing, and gives null, where someone may pay for each request. It asks own AI Nodes, servers that llama.cpp runs
+on, and own servers on this computer or the local network that need no key (Ollama, LM Studio; a proxy to a paid service usually wants
+one), but not for the models Ollama passes on to its paid service (`…:cloud`). It asks a node while its answers show that llama.cpp runs
+the model.
+
+`keptMs` is how long the source keeps the model loaded without requests, for whoever wants to ask again in time. `ifLoaded` does that
+without loading it anew: own AI Nodes and Ollama tell what is loaded. Elsewhere `keptMs` is null: LM Studio keeps a model for an hour
+by itself, other servers don't tell, and what other people look after isn't kept loaded for this member.
+
+llama.cpp says with each answer how much of the request it still held: `heldTokens` in the reply. Of other servers' answers it isn't
+read. A node passes on only that llama.cpp said so, always as 0: the number could tell a member what others asked.
+
 ### Code suggestions
 
 The code editor (`plugins/builtin/code/ai.ts`) asks for text at the caret when typing rests, once **Suggest code while
@@ -127,10 +147,10 @@ typing** is on in Settings > Plugins > Code. It asks the model picked there, els
   workspace), and asks the sources when it opens. **Off** stops suggestions and keeps the model for later.
 - Monaco hides a suggestion that doesn't match the entry chosen in its completion list. When the list closes, `editor.ts`
   asks again. **Suggest code now** (Alt+\, or **Try now** in the status bar) closes the list and asks at once.
-- What the model repeats of the line, word or operator before the caret, or of the lines after it, is left out, and a
-  space it forgets after a word such as `return` is added.
-- The status bar shows how it goes (`AiStatus.tsx`): asking, the model starting (only this device's own AI Nodes say
-  so), ready, nothing to add, or why there is no answer. A model that uses all its room before it writes any code counts
+- What the model repeats of the line before the caret, or of the lines after it, is left out, and so is a bracket or quote
+  that is closed right of the caret already. A space it forgets after a word such as `return` is added.
+- The status bar shows how it goes (`AiStatus.tsx`): asking, the model reading the docs or starting (only this device's own
+  AI Nodes say that it starts), ready, nothing to add, or why there is no answer. A model that uses all its room before it writes any code counts
   as no answer.
 - A picked model that isn't responding leaves the lists, and one red line says so and where it is hosted
   (`ui/modelAway.ts`): under the setting, and in the status bar, where the model's name turns red. There it is about the
@@ -144,12 +164,27 @@ panel and nothing is read; the choice is kept for when they are on again.
 
 - `linkedDocs.ts` reads what is ticked through `context.references` while the panel or suggestions need it, and again when
   its channel changes. A hidden view reads nothing.
-- `docsPassages.ts` makes passages of it. A suggestion gets them before the file, in the order they were ticked, so the
-  request's beginning stays the same and llama.cpp reads it once.
+- `docsPassages.ts` makes passages of it. A suggestion gets them in a message of their own before the file, in the order they were
+  ticked.
 - Tokens are estimates (4 bytes each). The member's limit holds for suggestions and agents. Without one, suggestions fill
   what the model's context leaves beside the code and the answer (`docsRoom`), all of it when the server doesn't say its size.
   Passages that don't fit are left out whole and marked. A limit above the model's room is used, with a warning.
 - Coding agents in the channel's terminals read the same passages with `code_docs` (`agents.md`, "Coding agents").
+
+**Short waits** (decision 0146): for each suggestion the model reads only what is new.
+
+- `suggestionRequest.ts` orders the request by how often its parts change: the docs, the file's earlier part, what is below the caret's
+  line, and last the part with the caret. The parts before the caret begin at a line and move on only after 2,000 more characters.
+- `readAhead.ts` makes the model read the ticked docs one second after other ones, another limit or another model were picked, and once
+  their text rested for 30 seconds when someone writes in them. That happens while someone is at work in the view (a key or click
+  within the last minute), else with their next key or click. The open file goes along once a suggestion was asked for in it: one that
+  is only looked at isn't sent anywhere.
+- On own AI Nodes and in Ollama it asks again before the model would be unloaded, until 10 minutes after the last key or click in the
+  view, or until another view is shown. A model that was unloaded for something else isn't loaded for that: the next suggestion does it.
+  After those 10 minutes the next key or click makes the model read the docs again, before anything is typed.
+- Requests with docs go one after another, as a server that answers several at once would read the docs for each.
+- The Docs panel and the status bar say when the model is reading the docs. That it holds them is said (**Ready**) only where the
+  server tells: `heldTokens`.
 
 ## Settings
 
@@ -202,8 +237,9 @@ browser can't look for services on the network and is increasingly kept from cal
   workspaces without an @everyone role, since it spends the node owner's money or hardware. Others see no models on
   the node. The node checks the asking peer's proven member (`sync.userOf`) and its standing in the ledger.
 - **Limits:** Workspace settings > AI sets tokens per member per day (`ai.dailyTokens`, UTC days). The node counts
-  each member's read and written tokens per workspace in `ai-usage.json` and refuses past the limit. An image counts
-  as 1,000 tokens.
+  each member's read and written tokens per workspace in `ai-usage.json` and refuses past the limit. What llama.cpp still
+  held (`heldTokens`) doesn't count again as far as the member's request before it began the same way. The rest does: it was
+  asked by others, or in a request that was stopped, which counts nothing. An image counts as 1,000 tokens.
 - **Images:** a node offers the image models of its sources that are AI Nodes (`images` in its `ai-models` answer,
   `kind: "image"` requests in `ai-run`).
 - **Web search:** a source that is an AI Node with web search on (below) is offered too (`search` in the `ai-models`
@@ -326,7 +362,8 @@ hardware acceleration frees its share. Three controls manage it:
   that amount (less what running models take) instead of what's free when a model starts. Higher, for when other
   programs will be closed; lower, to leave the rest to them. Empty means what's free.
 - **Stop models** after 5 to 60 minutes unused (15 by default, or never), freeing their memory. The time counts from
-  the end of the last answer, or from the start of a model nothing was asked of yet (`ainode/modelUse.ts`). `/v1/models` lists stopped models too, and a
+  the end of the last answer, or from the start of a model nothing was asked of yet (`ainode/modelUse.ts`). A code view
+  with ticked docs asks again in time while someone works in it ("Short waits" above). `/v1/models` lists stopped models too, and a
   request for one starts it and waits until it's loaded. Its `/props` answers with its context size before it runs.
 - **Stop all models**.
 

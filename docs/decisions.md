@@ -1834,3 +1834,30 @@ Rigs need a drawing in layers, with what each part hides painted in. No model fo
 - **A process per picture,** not a server: loading takes seconds of a job of minutes, and the card is free again after it.
 
 Rejected: ComfyUI's version (all of ComfyUI for one job), and passing its PSD file on (the app has no reader for it).
+
+## 0146 Ticked docs stay in the model: read ahead, held while someone works, and what changes comes last
+
+With 4,000 tokens of docs ticked, the first suggestion took 9 seconds on a graphics card at home, and each later one 3 to 5. A model reads its
+whole request before it answers. llama.cpp keeps what it read, but only up to the first difference from the request before, and only while the
+model is loaded.
+
+- **What changes comes last.** The file used to go along up to the caret and on after it, so each key had everything after the caret read again,
+  and in a long file all of it, as its window moved with every key. Now the docs come first, then the parts of the file by how often they
+  change, and the part with the caret at the end. The window moves on in steps.
+- **Docs have a message of their own.** Models with a sliding window or a recurrent state can't go back to just any place in what they read, but
+  llama.cpp keeps where a message begins. They don't go into the system's message: pages of the web can be among them, and a model
+  should not take those for instructions.
+- **Read ahead.** The docs are known long before a suggestion needs them, so they are read when they are ticked. That costs nothing but time on a
+  card at home, and money elsewhere, so it happens only where nobody pays for each request. The open file goes along only once a
+  suggestion was asked for in it, as nobody expects a file they only look at to be sent.
+- **Held while someone works.** The app asks again before the model would be unloaded, and stops 10 minutes after the last key or click. A
+  longer idle time on the AI Node would do the same, but keep the card busy for everyone and all day. Pictures and videos get what the
+  card has left meanwhile, as they do for a while after any suggestion.
+- **Held docs count once** towards a member's daily limit on a node: it is there for the work a node does. That goes for what the member's
+  own request before had. Otherwise a stopped request, which counts nothing, would make the same one free, and a member could find
+  out what others asked.
+- **It is shown,** since a wait that can be seen coming is a shorter one. "Ready" tells that it is over.
+
+Rejected: the docs' state saved on disk (`--cache-disk`: experimental, hundreds of megabytes for each choice, and readable there), and llama.cpp's
+reuse of what comes after a change (`n_cache_reuse`: unticking a passage was fast, but its source ends the server when a model with a
+recurrent state is asked for it, and the app can't tell which kind runs).

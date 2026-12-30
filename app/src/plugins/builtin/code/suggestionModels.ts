@@ -1,6 +1,6 @@
 // The models a code view can switch its suggestions to, and whether the picked one responds.
 import { createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
-import { aiAnswerer, aiChoice, ownRolePlace, ownRoles, ownSources } from "../../../core/ai";
+import { aiAnswerer, aiChoice, roleChoiceKey } from "../../../core/ai";
 import { createAwayText } from "../../../ui/modelAway";
 import { createEveryModel } from "../../../ui/ModelPicker";
 import type { SelectOption } from "../../../ui/Select";
@@ -19,8 +19,7 @@ export function createSuggestionModels(workspaceId: string, seen: () => boolean,
   const [opened, setOpened] = createSignal(false);
   // Finding the role's model asks the sources, so only once it is shown: on the button, or in the opened list.
   const [role, { refetch: findRole }] = createResource(
-    () => (opened() || (suggestionsOn() && !pickedModel()))
-      && JSON.stringify([aiChoice(workspaceId), ownRoles().code, ownRolePlace("code"), ownRoles().smart, ownRolePlace("smart"), ownSources()]),
+    () => (opened() || (suggestionsOn() && !pickedModel())) && roleChoiceKey("code", workspaceId),
     () => aiAnswerer({ workspaceId, role: "code" }).then((by) => by.model, () => ""));
   const choices = createMemo(() => modelChoices({
     on: suggestionsOn(), picked: { model: pickedModel(), place: pickedPlace() }, offered: list.entries(), asked: list.asked(), role: role.latest ?? "",

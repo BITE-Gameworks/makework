@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { llmComplete } from "../../src/core/llm";
+import { llmChat, llmComplete, ollamaLoaded } from "../../src/core/llm";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -11,6 +11,38 @@ describe("refusals", () => {
     })));
     await expect(llmComplete({ baseUrl: "http://context-test" }, [{ role: "user", content: "x" }])).rejects.toThrow(/4878 tokens\) is longer than the model's context \(4096 tokens\)/);
   });
+});
+
+describe("what a model still held", () => {
+  const answering = (timings?: object) => vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).includes("/props") ? Response.json({ total_slots: 1 }) : Response.json({
+    choices: [{ message: { role: "assistant", content: "hi" } }], usage: { prompt_tokens: 100, completion_tokens: 20 }, timings,
+  }))));
+  const ask = [{ role: "user" as const, content: "x" }];
+
+  it("is told with its reply where llama.cpp says so", async () => {
+    answering({ cache_n: 90, prompt_n: 10 });
+    expect(await llmComplete({ baseUrl: "http://holds" }, ask)).toMatchObject({ promptTokens: 100, heldTokens: 90 });
+    expect((await llmChat({ baseUrl: "http://holds" }, { messages: ask })).usage)
+      .toEqual({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 90 } });
+  });
+
+  it("is left out of the reply where the server says nothing", async () => {
+    answering();
+    const reply = await llmComplete({ baseUrl: "http://says-nothing" }, ask);
+    expect(reply).not.toHaveProperty("heldTokens");
+    expect((await llmChat({ baseUrl: "http://says-nothing" }, { messages: ask })).usage).toEqual({ prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 });
+  });
+});
+
+it("tells the models Ollama has in memory, and nothing of other servers", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === "http://ollama/api/ps") return Response.json({ models: [{ name: "qwen3:8b", model: "qwen3:8b", expires_at: "2026-01-01T00:00:00Z" }] });
+    // What LM Studio says to a call it doesn't know.
+    return url.startsWith("http://studio") ? Response.json({ error: "Unexpected endpoint or method." }) : new Response("", { status: 404 });
+  }));
+  expect(await ollamaLoaded({ baseUrl: "http://ollama/v1" })).toEqual(["qwen3:8b"]);
+  expect(await ollamaLoaded({ baseUrl: "http://studio" })).toBeNull();
+  expect(await ollamaLoaded({ baseUrl: "http://another" })).toBeNull();
 });
 
 describe("thinking", () => {
@@ -33,7 +65,7 @@ describe("room for an answer", () => {
   const passedOn = { total_slots: 1 };
   const schema = { type: "object" };
   const ask = [{ role: "user" as const, content: "x" }];
-  type Given = { content: string | null; cut?: boolean; written?: number } | { refused: number };
+  type Given = { content: string | null; cut?: boolean; written?: number; held?: number } | { refused: number };
 
   // Each test names its own server: what one says about itself is asked once.
   function serve(name: string, props: object | null, given: Given[]) {
@@ -46,6 +78,7 @@ describe("room for an answer", () => {
       return Response.json({
         choices: [{ finish_reason: next.cut ? "length" : "stop", message: { content: next.content } }],
         usage: { prompt_tokens: 100, completion_tokens: next.written ?? 10 },
+        ...(next.held !== undefined && { timings: { cache_n: next.held } }),
       });
     }));
     return { server: { baseUrl: `http://${name}`, model: "m" }, sent };
@@ -61,9 +94,10 @@ describe("room for an answer", () => {
   });
 
   it("limits thinking, and asks once more without it when the answer was cut", async () => {
-    const { server, sent } = serve("thinks", llamaCpp, [{ content: "", cut: true, written: 1500 }, { content: '{"ok":true}', written: 20 }]);
+    const { server, sent } = serve("thinks", llamaCpp, [{ content: "", cut: true, written: 1500, held: 0 }, { content: '{"ok":true}', written: 20, held: 99 }]);
     const reply = await llmComplete(server, ask, { schema, maxTokens: 1500 });
-    expect(reply).toMatchObject({ text: '{"ok":true}', promptTokens: 100, completionTokens: 1520 });
+    // What the second try held was read for the first.
+    expect(reply).toMatchObject({ text: '{"ok":true}', promptTokens: 100, heldTokens: 0, completionTokens: 1520 });
     expect(sent).toMatchObject([{ max_tokens: 1500, thinking_budget_tokens: 1000 }, { max_tokens: 1500, reasoning_effort: "none", thinking_budget_tokens: 0 }]);
     expect(sent[0]).not.toHaveProperty("reasoning_effort");
   });

@@ -104,7 +104,7 @@ const codeDocs: SessionTool = {
     if (!wanted) return [...(passages.length ? overview(passages, given, limit) : []), ...denied].join("\n");
     if (!given.length && denied.length) throw new Error(denied.join("\n"));
     const read = chosen(given, wanted);
-    return `${read.some(({ web }) => web) ? `${webWarning}\n` : ""}${documentation(read).trimEnd() || "It has no text."}`;
+    return `${read.some(({ web }) => web) ? `${webWarning}\n` : ""}${documentation(read) || "It has no text."}`;
   },
 };
 

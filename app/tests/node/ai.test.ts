@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NodeAi, tokensPerImage } from "../../src/node/ai";
 import { tokensPerSound, tokensPerVideo } from "../../src/core/ai/serve";
 import { checkAiRequest } from "../../src/p2p/nodeAi";
@@ -32,6 +32,80 @@ describe("NodeAi", () => {
     expect(reply).toMatchObject({ ok: true, reply: { text: "hello" } });
     expect(node.used("w", 5)).toBe(50);
     expect(node.used("w", 6)).toBe(0);
+  });
+
+  describe("what llama.cpp still held", () => {
+    // One slot that holds the last request, also of whoever stopped waiting. A token a character, and one for the answer.
+    const says = { hang: false, answer: "hello" };
+    let node: NodeAi;
+    beforeEach(() => {
+      Object.assign(says, { hang: false, answer: "hello" });
+      let held = "";
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/v1/models")) return Response.json({ data: [{ id: "small" }] });
+        if (url.includes("/props")) return Response.json({ total_slots: 1 });
+        const asked = JSON.parse(String(init!.body)).messages.map((m: { content: string }) => m.content).join("");
+        let same = 0;
+        while (same < held.length && held[same] === asked[same]) same++;
+        held = asked;
+        if (says.hang) await new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+        return Response.json({ choices: [{ message: { role: "assistant", content: says.answer } }], usage: { prompt_tokens: asked.length, completion_tokens: 1 }, timings: { cache_n: same } });
+      }));
+      node = open();
+    });
+    const [docs, others] = ["d".repeat(10_000), "o".repeat(10_000)];
+    const messages = (text: string, code: string) => [{ role: "system" as const, content: text }, { role: "user" as const, content: code }];
+    // What a request adds to a member's tokens of today.
+    const cost = async (user: number, text: string, code: string, more: object = {}, signal?: AbortSignal) => {
+      const before = node.used("w", user);
+      const reply = await node.run("w", user, 0, { kind: "chat", model: "small", messages: messages(text, code), ...more }, { signal });
+      return { reply, tokens: node.used("w", user) - before };
+    };
+
+    it("counts once, and in full for a member whose request it wasn't", async () => {
+      expect((await cost(5, docs, "const a")).tokens).toBe(10_008);
+      const again = (await cost(5, docs, "const ab")).tokens;
+      expect(again).toBeGreaterThan(0);
+      expect(again).toBeLessThan(100);
+      expect((await cost(6, docs, "const abc")).tokens).toBe(10_010);
+      expect((await cost(6, others, "const abc")).tokens).toBe(10_010);
+      expect((await cost(6, others, "const abcd")).tokens).toBeLessThan(100);
+    });
+
+    it("isn't told to members, as it could be what others asked", async () => {
+      await cost(5, docs, "const a");
+      expect((await cost(6, docs, "const a")).reply).toMatchObject({ ok: true, reply: { promptTokens: 10_007, heldTokens: 0 } });
+      const program = await node.run("w", 6, 0, { kind: "tools", model: "small", chat: { messages: messages(docs, "const a") } });
+      expect(program).toMatchObject({ ok: true, completion: { usage: { prompt_tokens: 10_007, completion_tokens: 1, total_tokens: 10_008 } } });
+      expect(program).not.toHaveProperty("completion.usage.prompt_tokens_details");
+    });
+
+    it("counts in full after a request that was stopped, which counted nothing", async () => {
+      await cost(5, others, "const a");
+      says.hang = true;
+      const stop = new AbortController();
+      const stopped = cost(5, docs, "const a", {}, stop.signal);
+      await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/completions"))).toHaveLength(2));
+      stop.abort();
+      expect((await stopped).tokens).toBe(0);
+      says.hang = false;
+      expect((await cost(5, docs, "const a")).tokens).toBe(10_008);
+    });
+
+    it("counts once for programs and answers that weren't usable too, whatever else is asked in between", async () => {
+      const tools = { kind: "tools" as const, model: "small", chat: { messages: messages(docs, "const a") } };
+      await node.run("w", 5, 0, tools);
+      expect(node.used("w", 5)).toBe(10_008);
+      await node.run("w", 5, 0, tools);
+      expect(node.used("w", 5)).toBeLessThan(10_100);
+      expect((await cost(7, docs, "const a")).tokens).toBe(10_008);
+      expect((await cost(7, `Another kind. ${others}`, "x")).tokens).toBeGreaterThan(10_000);
+      // This source holds only one request, so it reads the docs again.
+      expect((await cost(7, docs, "const a")).tokens).toBe(10_008);
+      const unusable = await cost(7, docs, "const a", { schema: { type: "object" }, maxTokens: 10 });
+      expect(unusable.reply).toMatchObject({ ok: false });
+      expect(unusable.tokens).toBeLessThan(100);
+    });
   });
 
   it("refuses past the daily limit and models it doesn't have", async () => {

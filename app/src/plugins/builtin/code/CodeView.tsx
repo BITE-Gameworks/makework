@@ -36,15 +36,16 @@ import { entriesOf, expandZips } from "../docs/transfer";
 import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
 import { fromDrop, fromPicked } from "../files/folders";
 import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
-import { createSuggestions, suggestionTarget } from "./ai";
+import { createSuggestions, docsKey, sameDocs, suggestionChoice } from "./ai";
 import DocsPanel from "./DocsPanel";
 import { docsChoice } from "./docsChoice";
 import { createLinkedDocs } from "./linkedDocs";
+import { createReadAhead } from "./readAhead";
 import AiStatus from "./AiStatus";
 import ModelSwitch from "./ModelSwitch";
 import { createSuggestionModels } from "./suggestionModels";
 import { aiOn } from "../../../core/ai";
-import { attachFixes, attachServer, createEditor, languageOf, languages, problemsOf, setBuiltInChecks, setInlineSource, setOpener, type CodeEditor, type Problem } from "./editor";
+import { attachFixes, attachServer, createEditor, fileOpener, inlineSource, languageOf, languages, problemsOf, setBuiltInChecks, type CodeEditor, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
 import { findNames, folderHits, nameIndex, searchStore, type Found, type Hit, type NameEntry, type NamesFound } from "./search";
 import { createChannelSource } from "./channelSource";
@@ -1174,7 +1175,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     const read = async () => (await desktop!.code!.load(ctx.workspace.id, ctx.channel.id, { list: [], deep: [], read: [path] })).files[path.join("/")] ?? null;
     return { uri, label: path.join("/"), name, line, column, read };
   };
-  setOpener((uri, line, column) => {
+  const openFile = (uri: string, line: number, column: number) => {
     const file = fileAtKey(uriKey(uri));
     if (file) {
       setOutside(null);
@@ -1184,17 +1185,36 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     const target = outsideTarget(uri, line, column);
     setOutside(target);
     return !!target;
-  });
+  };
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the status bar or the plugin's settings.
   const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused);
-  const suggestions = createSuggestions(ctx.workspace.id, docs.given);
-  setInlineSource(async (model, before, after, signal) =>
-    (suggestionsOn() ? suggestions.ask(selected()?.name ?? model.name, model.language, before, after, signal) : ""));
+  const suggestions = createSuggestions(ctx.workspace.id, docs.given, (reply) => ahead.answered(reply));
+  // A file that is only looked at isn't sent anywhere: it goes along with the docs once a suggestion was asked for in it.
+  let askedIn: number | undefined;
+  createEffect(() => {
+    if (!ctx.active()) return;
+    const left = new AbortController();
+    onCleanup(() => left.abort());
+    onCleanup(fileOpener.give(openFile));
+    onCleanup(inlineSource.give(async (name, around, signal) => {
+      if (!suggestionsOn()) return "";
+      const file = selected();
+      askedIn = file?.id;
+      return suggestions.ask({ file: file?.name ?? name, ...around }, AbortSignal.any([signal, left.signal]));
+    }));
+  });
+  const readDocs = createMemo(() => (ctx.active() && canEdit() ? docsKey(ctx.workspace.id, docs.given()) : null), null, { equals: sameDocs });
+  const ahead = createReadAhead(readDocs, (options) => {
+    const file = selected(), around = editor?.around();
+    return suggestions.readAhead(file && file.id === askedIn && around ? { file: file.name, ...around } : null, options);
+  });
+  // Before Monaco and the terminals, which keep keys to themselves.
+  onMount(() => ["keydown", "pointerdown"].forEach((type) => viewBox.addEventListener(type, ahead.note, true)));
   createEffect(() => editorReady() && editor?.setInline(suggestionsOn()));
   const models = createSuggestionModels(ctx.workspace.id, () => ctx.active(), () => suggestions.state().status);
-  createEffect(on(() => JSON.stringify(suggestionTarget(ctx.workspace.id)), () => suggestions.reset(), { defer: true }));
+  createEffect(on(() => suggestionChoice(ctx.workspace.id), () => suggestions.reset(), { defer: true }));
   // What went wrong is told once until a request works again, not at every pause; the status bar keeps showing it.
   let told = "";
   createEffect(on(suggestions.state, (state) => {
@@ -1204,10 +1224,6 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     setError(`AI suggestion: ${told}`);
   }));
   const canSuggest = () => suggestionsOn() && canEdit() && !readOnly() && selected()?.kind === "file" && !unsupported() && !media();
-  onCleanup(() => {
-    setInlineSource(null);
-    setOpener(null);
-  });
 
   // Run: this file with its language's usual command, or one of the channel's run configurations, in a terminal.
   const shell = () => (codeSetting("terminal.shell") as string | undefined) || undefined;
@@ -1682,7 +1698,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         </Show>
       </div>
       <Show when={importing() ?? notice()}>{(text) => <p class="code-note mw-fade-in">{text()}</p>}</Show>
-      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} /></Show>
+      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} model={ahead.state()} /></Show>
       <ResizeHandle edge="right" label="Resize explorer" setWidth={setTreeWidth} save={saveTreeWidth} />
     </aside>
     <main class="code-main">
@@ -1778,7 +1794,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
             onInstall={() => void installServer()} />}
         </Show>
         <Show when={suggestionsOn() && selected()}>
-          <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} away={models.awayText()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
+          <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} reading={ahead.state() === "reading"} away={models.awayText()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />
         </Show>
         <Show when={aiOn("text")}><ModelSwitch models={models} /></Show>
         <Show when={!canEdit() || readOnly()}><span title={readOnly() ?? undefined}>Read only</span></Show>

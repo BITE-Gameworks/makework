@@ -2,10 +2,11 @@
 // this finds the sources that offer it (this device's own, the workspace's shared servers and the nodes that offer
 // AI) and sends the request to the one that has it with the least waiting. Plugins never name a server.
 import {
-  base, jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, withText,
+  base, jsonOf, llmBusy, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, ollamaLoaded, onLlamaCpp, onlyRead, withText,
   type LlmCompletion, type LlmMessage, type LlmOptions, type LlmReply, type LlmServer,
 } from "../llm";
 import { ShownError } from "../../api/client";
+import { isNearby } from "../localFetch";
 import { imageGenerate, imageLayers, imageModels, imageUpscale, setImagePicture, type ImageGenRequest, type ImageModelInfo, type ImageServer, type OnImageProgress, type PictureLayers } from "../imageGen";
 import { addAudioVoice, audioGenerate, audioModels, audioVoices, removeAudioVoice, type AudioGenRequest, type AudioModelInfo, type MadeAudio } from "../audioGen";
 import type { NewVoice, SavedVoice } from "../savedVoice";
@@ -404,17 +405,68 @@ export async function aiNodeOffers(workspaceId: string): Promise<{ name: string;
 // Text cut to a length can end in half an emoji, and llama.cpp refuses a request with one.
 const wellFormed = (text: string) => text.replace(/\p{Surrogate}/gu, "\uFFFD");
 
-export async function aiComplete(target: AiTarget, given: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> {
-  const { endpoint, model } = await resolve(target);
+// The nodes' models that llama.cpp runs, going by their last answer.
+const nodeModelsOnLlamaCpp = new Set<string>();
+
+async function completeAt({ endpoint, model }: Resolved, given: LlmMessage[], options: LlmOptions): Promise<LlmReply> {
   const messages = given.map((m) => withText(m, wellFormed));
   if (endpoint.node) {
     const { schema, maxTokens, temperature, think, signal } = options;
     const { reply } = await askNode(endpoint.node, { kind: "chat", model, messages, schema, maxTokens, temperature, think }, signal);
     if (!reply) throw new Error("The node sent no answer.");
+    // It may offer the model from several sources, or from another one than before.
+    nodeModelsOnLlamaCpp[reply.heldTokens === undefined ? "delete" : "add"](`${nodeKey(endpoint.node)}|${model}`);
     return reply;
   }
   if (endpoint.source.kind === "anthropic") return claudeComplete(endpoint.apiKey, model, messages, options);
   return llmComplete(server(endpoint, model), messages, options);
+}
+
+export const aiComplete = async (target: AiTarget, messages: LlmMessage[], options: LlmOptions = {}): Promise<LlmReply> =>
+  completeAt(await resolve(target), messages, options);
+
+// `loaded`: its source says that the model is in memory now. `keptMs`: how long it stays there without requests; null when
+// it isn't let go of, the source doesn't say, or others look after it.
+interface Reading { loaded: boolean; keptMs: number | null }
+const notKept: Reading = { loaded: false, keptMs: null };
+// Ollama has these answered by its own service, which people pay for.
+const ollamaCloudModel = /[-:]cloud$/;
+const ollamaKeepsMs = 5 * 60_000;
+const statusWaitMs = 5000;
+
+// Whether a source may be sent a request only to have it read: where nobody pays for each one.
+async function readingAt({ endpoint, model }: Resolved): Promise<Reading | null> {
+  const { source, scope, node, apiKey } = endpoint;
+  // A node doesn't say what runs its models until one has answered.
+  if (node) return nodeModelsOnLlamaCpp.has(`${nodeKey(node)}|${model}`) ? notKept : null;
+  if (source.kind === "anthropic" || ollamaCloudModel.test(model)) return null;
+  if (source.aiNode) {
+    const { idleMinutes, models } = await aiNodeApi(source).status(AbortSignal.timeout(statusWaitMs));
+    const found = models.find((m) => m.id === model);
+    // Without one it passes the model on to another server on its computer.
+    return found ? { loaded: found.state === "ready" || found.state === "loading", keptMs: idleMinutes ? idleMinutes * 60_000 : null } : notKept;
+  }
+  const at = server(endpoint, model);
+  if (await onLlamaCpp(at)) return notKept;
+  // Ollama, LM Studio and the like. One that wants a key may pass requests on to a service that charges for them.
+  if (scope !== "own" || apiKey || !isNearby(source.url)) return null;
+  const inOllama = await ollamaLoaded(at);
+  return inOllama ? { loaded: inOllama.includes(model.includes(":") ? model : `${model}:latest`), keptMs: ollamaKeepsMs } : notKept;
+}
+
+// `ifLoaded`: only when its source says that the model is loaded already. `onStart`: it is sent now.
+export interface ReadAheadOptions { ifLoaded?: boolean; signal?: AbortSignal; onStart?: () => void }
+// `keptMs`: asked again within this time the model stays loaded; null: that isn't needed, or not this device's to do.
+export interface ReadAhead { reply: LlmReply; keptMs: number | null }
+
+// Makes a model read `messages` before an answer is needed: a request that begins the same way is answered sooner then, as
+// only what is new in it is read. null when nothing was sent (readingAt, `ifLoaded`).
+export async function aiReadAhead(target: AiTarget, messages: LlmMessage[], { ifLoaded, signal, onStart }: ReadAheadOptions = {}): Promise<ReadAhead | null> {
+  const found = await resolve(target);
+  const reading = await readingAt(found);
+  if (!reading || (ifLoaded && !reading.loaded)) return null;
+  onStart?.();
+  return { reply: await completeAt(found, messages, { maxTokens: onlyRead, signal }), keptMs: reading.keptMs };
 }
 
 export async function aiJson<T>(target: AiTarget, messages: LlmMessage[], schema: Record<string, unknown>,

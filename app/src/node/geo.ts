@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { open, type CountryResponse, type Reader } from "maxmind";
+import { isPrivate } from "../core/localFetch";
 import type { Place } from "../p2p/nodes";
 import { countryPlaces } from "./countryPlaces";
 
@@ -58,6 +59,7 @@ export class GeoIp {
   }
 
   async lookup(address: string | null | undefined): Promise<Place | null> {
+    // A local network's addresses say nothing about where someone is.
     if (this.mode === "off" || !address || !isIP(address) || isPrivate(address)) return null;
     this.reader ??= open<CountryResponse>(this.file).catch(() => null);
     const result = (await this.reader)?.get(address);
@@ -66,11 +68,4 @@ export class GeoIp {
     if (!point) return null;
     return { lat: point[0], lon: point[1], city: "", country: country!.names.en ?? "" };
   }
-}
-
-// Addresses on a local network, which say nothing about where someone is.
-export function isPrivate(address: string): boolean {
-  if (address.includes(":")) return /^(::1$|f[cd]|fe80)/i.test(address);
-  const [a, b] = address.split(".").map(Number);
-  return a === 10 || a === 127 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254);
 }

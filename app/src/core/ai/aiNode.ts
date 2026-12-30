@@ -190,11 +190,11 @@ export const fitLabels: Record<Fit, string> = {
   "too-large": "Too large for this computer",
 };
 
-async function call<T>(url: string, token: string | null, path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+async function call<T>(url: string, token: string | null, path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const response = await localFetch(`${url.replace(/\/+$/, "")}${path}`, {
     method: init.method ?? "GET",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: init.body === undefined ? undefined : JSON.stringify(init.body), signal: init.signal,
   }).catch(() => {
     throw new ShownError(`Could not reach the AI Node at ${url}.`);
   });
@@ -207,9 +207,9 @@ async function call<T>(url: string, token: string | null, path: string, init: { 
 
 // The calls for one of this device's AI Node sources.
 export function aiNodeApi(source: AiSource) {
-  const go = async <T>(path: string, init?: { method?: string; body?: unknown }) => call<T>(source.url, await sourceKey(source.id), path, init);
+  const go = async <T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }) => call<T>(source.url, await sourceKey(source.id), path, init);
   return {
-    status: () => go<AiNodeStatus>("/api/status"),
+    status: (signal?: AbortSignal) => go<AiNodeStatus>("/api/status", { signal }),
     refreshHardware: () => go<AiNodeHardware>("/api/hardware", { method: "POST" }),
     installLlama: () => go("/api/llama/install", { method: "POST" }),
     setHfToken: (token: string) => go("/api/settings", { method: "POST", body: { hfToken: token } }),

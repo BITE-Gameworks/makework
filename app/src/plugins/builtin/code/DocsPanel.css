@@ -10,6 +10,17 @@
   border-top: var(--mw-border-width) solid var(--mw-darker);
 }
 
+/* In the panel's head. */
+.code-docs-model {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+}
+
 .code-docs-search {
   flex: none;
   margin: 0 calc(var(--mw-margin) / 2);

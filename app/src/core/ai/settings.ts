@@ -89,6 +89,9 @@ export const ownSources = () => device.sources;
 export const ownRoles = () => device.roles;
 export const ownRolePlace = (role: AiRole) => device.rolePlaces?.[role];
 export const aiChoice = (workspaceId: string): AiChoice => device.workspaces[workspaceId] ?? "both";
+// What decides on this device which model a role gets in a workspace's work: another one may answer once it changes.
+export const roleChoiceKey = (role: AiRole, workspaceId: string): string =>
+  JSON.stringify([aiChoice(workspaceId), ownRoles()[role], ownRolePlace(role), ownRoles().smart, ownRolePlace("smart"), ownSources()]);
 
 export function setAiChoice(workspaceId: string, choice: AiChoice): void {
   setDevice("workspaces", workspaceId, choice);

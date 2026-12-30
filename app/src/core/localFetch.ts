@@ -5,6 +5,23 @@ import { desktop } from "./desktop";
 
 const sameComputer = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+// An IP address of this computer or a local network.
+export function isPrivate(address: string): boolean {
+  if (address.includes(":")) return /^(::1$|f[cd]|fe80)/i.test(address);
+  const [a, b] = address.split(".").map(Number);
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254);
+}
+
+// Whether a server is on this computer or the local network, by its address.
+export function isNearby(address: string): boolean {
+  try {
+    const host = new URL(address).hostname.replace(/^\[|\]$/g, "");
+    return /^[\d.]+$|:/.test(host) ? isPrivate(host) : host.endsWith(".local") || !host.includes(".");
+  } catch {
+    return false;
+  }
+}
+
 export function needsRelay(address: string): boolean {
   try {
     const url = new URL(address);

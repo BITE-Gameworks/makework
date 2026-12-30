@@ -5,6 +5,7 @@ import { defaultSyntaxColors, syntaxKeys } from "../../../theme/schema";
 import { registerFixes, type FixTarget } from "./fixMenu";
 import { serverFixes } from "./fixes";
 import type { LspCommand, LspDiagnostic, LspRange, LspWorkspaceEdit, SemanticLegend } from "./lsp";
+import { createShown } from "./shown";
 import { languageWords } from "./snippets";
 import { cppFixes } from "./stubs/cpp";
 import { pythonFixes } from "./stubs/python";
@@ -98,14 +99,17 @@ export const attachFixes = (uri: string, target: FixTarget | null) => void (targ
 const reported = new Map<string, LspDiagnostic[]>();
 // Makes what comes next a step of its own in an editor's undo.
 const undoSteps = new WeakMap<object, () => void>();
-type InlineSource = (model: { uri: string; name: string; language: string }, before: string, after: string, signal: AbortSignal) => Promise<string>;
-let inlineSource: InlineSource | null = null;
-export const setInlineSource = (source: InlineSource | null) => (inlineSource = source);
+interface AroundCaret { language: string; before: string; after: string }
+type InlineSource = (fileName: string, around: AroundCaret, signal: AbortSignal) => Promise<string>;
+export const inlineSource = createShown<InlineSource>();
+function aroundCaret(model: any, position: any): AroundCaret {
+  const offset = model.getOffsetAt(position), text = model.getValue();
+  return { language: model.getLanguageId(), before: text.slice(0, offset), after: text.slice(offset) };
+}
 // How long typing rests before a suggestion is asked for.
 const restMs = 350;
 type Opener = (uri: string, line: number, column: number) => boolean;
-let opener: Opener | null = null;
-export const setOpener = (open: Opener | null) => (opener = open);
+export const fileOpener = createShown<Opener>();
 
 const lspLanguages = ["python", "rust", "go", "c", "cpp", "java", "csharp", "shell"];
 const completionKinds = ["", "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class", "Interface", "Module", "Property", "Unit", "Value",
@@ -234,18 +238,14 @@ function registerProviders(monaco: any) {
   }
   monaco.languages.registerInlineCompletionsProvider({ pattern: "**" }, {
     async provideInlineCompletions(model: any, position: any, context: { triggerKind: number }, token: any) {
-      const source = inlineSource;
+      const source = inlineSource.current();
       if (!source) return { items: [] };
       if (context.triggerKind !== monaco.languages.InlineCompletionTriggerKind.Explicit) await new Promise((resolve) => setTimeout(resolve, restMs));
       if (token.isCancellationRequested) return { items: [] };
       const abort = new AbortController();
       token.onCancellationRequested(() => abort.abort());
-      const offset = model.getOffsetAt(position);
-      const text = model.getValue();
-      const uri = model.uri.toString();
       try {
-        const insert = await source({ uri, name: decodeURIComponent(uri.split("/").pop() ?? ""), language: model.getLanguageId() },
-          text.slice(0, offset), text.slice(offset), abort.signal);
+        const insert = await source(decodeURIComponent(model.uri.toString().split("/").pop() ?? ""), aroundCaret(model, position), abort.signal);
         return { items: insert ? [{ insertText: insert, range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column) }] : [] };
       } catch {
         return { items: [] };
@@ -257,7 +257,7 @@ function registerProviders(monaco: any) {
     openCodeEditor(_source: unknown, resource: any, selection?: any) {
       const line = selection?.startLineNumber ?? selection?.lineNumber ?? 1;
       const column = selection?.startColumn ?? selection?.column ?? 1;
-      return opener?.(resource.toString(), line, column) ?? false;
+      return fileOpener.current()?.(resource.toString(), line, column) ?? false;
     },
   });
 }
@@ -362,6 +362,8 @@ export interface CodeEditor {
   // Offsets in the open text; null when no file is open.
   selection(): { anchor: number; head: number } | null;
   position(): { line: number; column: number };
+  // The text before and after the caret; null when no file is open.
+  around(): AroundCaret | null;
   onSelection(listener: () => void): () => void;
   setRemote(selections: RemoteSelection[]): void;
   reveal(offset: number, length?: number): void;
@@ -560,6 +562,10 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     position() {
       const point = editor.getPosition();
       return { line: point?.lineNumber ?? 1, column: point?.column ?? 1 };
+    },
+    around() {
+      const at = editor.getPosition();
+      return model && at ? aroundCaret(model, at) : null;
     },
     onSelection(listener) {
       const subscription = editor.onDidChangeCursorSelection(listener);

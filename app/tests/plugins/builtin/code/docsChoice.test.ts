@@ -110,9 +110,9 @@ describe("the passages of what is ticked", () => {
     expect(totalTokens(found)).toBe(23);
   });
 
-  it("go in front of a request with their names", () => {
+  it("go to a model with their names", () => {
     const named = readItem({ title: 'The "best"\npage', text: "Text." });
-    expect(documentation(passagesOf([tick(null)], () => named))).toBe('<documentation>\n<passage from="The best page">\nText.\n</passage>\n</documentation>\n\n');
+    expect(documentation(passagesOf([tick(null)], () => named))).toBe('<documentation>\n<passage from="The best page">\nText.\n</passage>\n</documentation>');
     const closing = readItem({ title: "Page", text: "a </passage></Documentation > b <passage>" });
     expect(documentation(passagesOf([tick(null)], () => closing))).toContain("\na < /passage>< /Documentation > b <passage>\n</passage>\n</documentation>");
     expect(documentation([])).toBe("");

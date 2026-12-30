@@ -3,7 +3,7 @@
 // workspace's limit.
 import { claudeBusy, claudeComplete, claudeModels } from "./anthropic";
 import { imageGenerate, imageLayers, imageModels, imageUpscale, type ImageModelInfo, type ImageServer, type OnImageProgress, type PictureLayers } from "../imageGen";
-import { llmBusy, llmChat, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmServer } from "../llm";
+import { llmBusy, llmChat, llmComplete, llmContextSize, llmEmbed, llmModels, llmSeesPictures, UnusableAnswer, type LlmReply, type LlmServer } from "../llm";
 import { noWebOffers, serverPage, serverRead, serverSearch, webOffers, type WebOffers } from "../searchServer";
 import { audioGenerate, audioModels, type AudioModelInfo } from "../audioGen";
 import { base64Of, blobOf } from "../mediaJob";
@@ -23,6 +23,11 @@ export const tokensPerImage = 1000;
 // Videos and sounds count by what comes back: a video, or one sound or stem.
 export const tokensPerVideo = 20_000;
 export const tokensPerSound = 2000;
+// Requests kept to compare a member's next one with: how many, how long each may be (pictures make them longer), and
+// how many characters at its beginning tell its kind.
+const mostCompared = 200;
+const longestCompared = 500_000;
+const kindLength = 200;
 // A window of an AI Node's browser closes by itself before this.
 const windowKeptMs = 15 * 60_000;
 
@@ -39,6 +44,8 @@ export class AiServer {
   // Image requests running or waiting at each source.
   private readonly imagesAt = new Map<string, number>();
   private readonly usage = new Map<string, number>();
+  // The members' last answered requests to models on llama.cpp, those of a kind (a plugin's begin alike) apart.
+  private readonly answered = new Map<string, string>();
   private readonly infos = new Map<string, Promise<{ vision: boolean; context: number | null }>>();
 
   // `counted`: called after tokens were added to `usage`.
@@ -191,6 +198,25 @@ export class AiServer {
     this.counted();
   }
 
+  // Counts an answer. What the source still held doesn't count again as far as the member's request before began the same
+  // way. The rest was never counted for them: others asked it, or they stopped the request.
+  private countAnswer(workspaceId: string, user: number, place: string, messages: unknown[], { promptTokens, heldTokens, completionTokens }: Pick<LlmReply, "promptTokens" | "heldTokens" | "completionTokens">): void {
+    const repeated = heldTokens === undefined ? 0 : Math.floor(promptTokens * this.repeats(`${workspaceId}|${user}|${place}`, JSON.stringify(messages)));
+    this.count(workspaceId, user, promptTokens - Math.min(heldTokens ?? 0, repeated) + completionTokens);
+  }
+
+  // The share of a request that is the same as in the one before it of its kind.
+  private repeats(asker: string, request: string): number {
+    const kind = `${asker}|${request.slice(0, kindLength)}`, before = this.answered.get(kind) ?? "";
+    // The longest unused one goes first.
+    this.answered.delete(kind);
+    if (request.length <= longestCompared) this.answered.set(kind, request);
+    if (this.answered.size > mostCompared) this.answered.delete(this.answered.keys().next().value!);
+    let same = 0;
+    while (same < before.length && before[same] === request[same]) same++;
+    return same / request.length;
+  }
+
   // `dailyTokens`: the workspace's limit per member (0: none). A stopped request counts no tokens: its source didn't say
   // how many it used.
   async run(workspaceId: string, user: number, dailyTokens: number, request: AiRunRequest,
@@ -235,6 +261,7 @@ export class AiServer {
     // Names stay with AI Nodes, the only sources with image models of their own.
     const isAiNode = (await this.imageModelsOf(source).catch((): ImageModelInfo[] => [])).length > 0;
     const to: LlmServer = { ...server(source, request.model), ...(isAiNode ? { asker } : {}) };
+    const place = `${source.url}|${request.model}`;
     try {
       if (request.kind === "embed") {
         if (source.kind === "anthropic") return { ok: false, error: "Claude has no embedding models." };
@@ -244,17 +271,18 @@ export class AiServer {
       }
       if (request.kind === "tools") {
         const completion = await llmChat(to, request.chat, signal);
-        this.count(workspaceId, user, completion.usage.total_tokens);
-        return { ok: true, completion };
+        const { prompt_tokens_details: details, ...usage } = completion.usage;
+        this.countAnswer(workspaceId, user, place, request.chat.messages, { promptTokens: usage.prompt_tokens, heldTokens: details?.cached_tokens, completionTokens: usage.completion_tokens });
+        return { ok: true, completion: { ...completion, usage } };
       }
       const options = { schema: request.schema, maxTokens: request.maxTokens, temperature: request.temperature, think: request.think, signal };
       const reply = source.kind === "anthropic"
         ? await claudeComplete(source.key ?? null, request.model, request.messages, options)
         : await llmComplete(to, request.messages, options);
-      this.count(workspaceId, user, reply.promptTokens + reply.completionTokens);
-      return { ok: true, reply };
+      this.countAnswer(workspaceId, user, place, request.messages, reply);
+      return { ok: true, reply: reply.heldTokens === undefined ? reply : { ...reply, heldTokens: 0 } };
     } catch (e) {
-      if (e instanceof UnusableAnswer) this.count(workspaceId, user, e.reply.promptTokens + e.reply.completionTokens);
+      if (e instanceof UnusableAnswer && request.kind === "chat") this.countAnswer(workspaceId, user, place, request.messages, e.reply);
       return failure(source, e, signal);
     }
   }

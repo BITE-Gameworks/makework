@@ -1,6 +1,6 @@
 // The Docs panel below a code channel's files: pages and headings of linked channels to tick for the AI, and how much of
 // what is ticked it gets. What is sent is worked out in docsPassages.ts.
-import { For, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { showToast } from "../../../core/notices";
 import { plural } from "../../../core/plural";
 import { Icon } from "../../../theme/icons";
@@ -12,7 +12,8 @@ import { Switch } from "../../../ui/Switch";
 import { createTreeStop, keepRowFocused, treeKeys, treeRow } from "../../../ui/treeKeys";
 import { NumberField } from "../design/fields";
 import type { ChannelContext, MenuEntry } from "../../types";
-import { docsRoom, suggestionTarget } from "./ai";
+import { docsRoom, suggestionChoice } from "./ai";
+import { readingText } from "./AiStatus";
 import { changeDocs, docsChoice, pressed, tickKey } from "./docsChoice";
 import { fitting, totalTokens, type Passage } from "./docsPassages";
 import { docsRows, type DocsRow } from "./docsRows";
@@ -28,6 +29,11 @@ type Row = PassageRow;
 const checked = { on: true, some: "mixed", off: false } as const;
 const short = (tokens: number) => (tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`);
 
+const modelHints = {
+  reading: readingText,
+  ready: "The model has read the ticked docs, so suggestions come sooner.",
+};
+
 const missing = {
   gone: "It is no longer there. Click to untick it.",
   away: "It isn't on this device yet, and no member who has it is online.",
@@ -39,19 +45,21 @@ function passageRow({ tick, from, tokens }: Passage): Row {
   return { key: tickKey(tick), depth: 0, title, from: parts.join(" > "), mark: "on", tick, tokens, channel: tick.channel, item: tick.item };
 }
 
-export default function DocsPanel(props: { ctx: ChannelContext; place: string; docs: LinkedDocs }) {
+// `model`: whether the suggestions' model is reading what is ticked or holds it; null when that isn't known.
+export default function DocsPanel(props: { ctx: ChannelContext; place: string; docs: LinkedDocs; model: "reading" | "ready" | null }) {
   const { ctx, docs, place } = props;
   const choice = () => docsChoice(place);
   const [tickedOnly, setTickedOnly] = createSignal(false);
 
-  // What the suggestions' model has room for, asked again after each time the view shows.
+  // What the suggestions' model has room for, asked again each time the view shows, when another one may answer, and when
+  // it reads: its source may have been away before.
   const [room, setRoom] = createSignal<number | null>(null);
-  createEffect(() => {
-    if (!ctx.active() || !suggestionsOn()) return void setRoom(null);
+  createEffect(on(() => [ctx.active() && suggestionsOn(), suggestionChoice(ctx.workspace.id), props.model] as const, ([shown]) => {
+    if (!shown) return void setRoom(null);
     let current = true;
     onCleanup(() => (current = false));
-    void docsRoom(suggestionTarget(ctx.workspace.id)).then((found) => current && setRoom(found));
-  });
+    void docsRoom(ctx.workspace.id).then((found) => current && setRoom(found));
+  }));
   const limit = () => choice().limit ?? room();
   const sent = createMemo(() => new Set(fitting(docs.passages(), limit() ?? Infinity).map(({ tick }) => tickKey(tick))));
   const left = createMemo(() => docs.passages().filter(({ missing: gone, tick }) => !gone && !sent().has(tickKey(tick))));
@@ -127,6 +135,11 @@ export default function DocsPanel(props: { ctx: ChannelContext; place: string; d
       <ResizeHandle edge="top" label="Resize the docs" setWidth={setDocsHeight} save={saveDocsHeight} />
       <div class="code-explorer-head">
         <span title="Documentation that goes to the AI with your code">Docs</span>
+        <Show when={props.model}>{(model) =>
+          <span class="code-docs-model mw-fade-in" role="status" title={modelHints[model()]}>
+            <Show when={model() === "ready"} fallback={<><span class="mw-spinner" aria-hidden="true" />Reading</>}><Icon name="check" size={14} />Ready</Show>
+          </span>}
+        </Show>
         <button class="icon-button" classList={{ on: tickedOnly() }} title="Show only what is ticked" aria-label="Show only what is ticked" aria-pressed={tickedOnly()}
           onClick={() => setTickedOnly(!tickedOnly())}><Icon name="filter" /></button>
         <button class="icon-button" title="Connect a Write channel" aria-label="Connect a Write channel" disabled={!docs.available().length} onClick={connections}><Icon name="link" /></button>

@@ -35,6 +35,9 @@ export interface LlmOptions {
 export interface LlmReply {
   text: string;
   promptTokens: number;
+  // Those of `promptTokens` that llama.cpp still held from an earlier request and didn't read again. Missing where another
+  // program runs the model. From a node it is always 0: the number could tell what other members asked.
+  heldTokens?: number;
   // All the model wrote for it: its thinking, and a first try that had to be asked again.
   completionTokens: number;
   tokensPerSecond: number | null;
@@ -82,9 +85,15 @@ const slotCount = async (server: LlmServer): Promise<number> =>
   Math.max(1, Math.min(8, Number((await props(server))?.total_slots) || 1));
 
 // Whether llama.cpp runs the server's model. An AI Node tells no settings of a model it passes on to another server.
-async function onLlamaCpp(server: LlmServer): Promise<boolean> {
+export async function onLlamaCpp(server: LlmServer): Promise<boolean> {
   const about = await props(server) && await props(server, server.model?.trim());
   return !!about?.default_generation_settings;
+}
+
+// The models Ollama has in memory now; null from other servers.
+export async function ollamaLoaded(server: LlmServer): Promise<string[] | null> {
+  const running = await request(server, "/api/ps", {}, 5000).catch(() => null);
+  return Array.isArray(running?.models) ? running.models.map((m: { name?: unknown }) => String(m?.name)) : null;
 }
 
 // A finished request hands its slot straight to the next waiting one, so a new caller arriving in between can't
@@ -158,6 +167,8 @@ function failure(status: number, body: string): string {
 }
 
 const usualTokens = 512;
+// The `maxTokens` of a request made only to have its messages read: a server writes at least one.
+export const onlyRead = 1;
 // A model's thinking counts against the room for its answer, so it gets a part of it. Quick jobs, with answers up to
 // `quickTokens` (tags, a code suggestion), go without.
 const thinkingShare = 2 / 3;
@@ -179,6 +190,8 @@ const cutReasons = {
 };
 const notUsable = "The model's answer wasn't usable. Try again, or pick another model.";
 
+const heldOf = (data: { timings?: { cache_n?: unknown } }): number | null => (typeof data.timings?.cache_n === "number" ? data.timings.cache_n : null);
+
 async function answerTo(server: LlmServer, body: Record<string, unknown>, signal?: AbortSignal): Promise<Answer> {
   const started = Date.now();
   const data = await request(server, forAsker("/v1/chat/completions", server.asker), { method: "POST", body: JSON.stringify(body), signal });
@@ -189,11 +202,13 @@ async function answerTo(server: LlmServer, body: Record<string, unknown>, signal
   // Some servers send no text at all when the model was still thinking.
   const text = choice?.message?.content ?? (cut ? "" : null);
   if (typeof text !== "string") throw new Error("The language model server sent no text.");
+  const held = heldOf(data);
   return {
     cut,
     reply: {
       text: text.trim(),
       promptTokens: Number(data.usage?.prompt_tokens) || 0,
+      ...(held !== null && { heldTokens: held }),
       completionTokens: written,
       tokensPerSecond: Number(data.timings?.predicted_per_second) || null,
       ms: Date.now() - started,
@@ -211,7 +226,7 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
     if (options.schema) body.response_format = { type: "json_schema", json_schema: { name: "reply", strict: true, schema: options.schema } };
     const ask = (limits: Record<string, unknown>) => answerTo(server, { ...body, ...limits }, options.signal);
     // An empty text is an answer too, unless the model was cut off before it wrote any.
-    const usable = ({ reply, cut }: Answer) => (options.schema ? isJson(reply.text) : !!reply.text || !cut);
+    const usable = ({ reply, cut }: Answer) => (options.schema ? isJson(reply.text) : !!reply.text || !cut || maxTokens === onlyRead);
 
     const llamaCpp = await onLlamaCpp(server);
     // Another server may think although it was asked not to: many ignore settings they don't know.
@@ -233,7 +248,8 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
       options.signal?.throwIfAborted();
       if (again) {
         const { reply, cut } = again;
-        answer = { cut, reply: { ...reply, completionTokens: first.completionTokens + reply.completionTokens, ms: first.ms + reply.ms } };
+        // The second try holds what the first one read.
+        answer = { cut, reply: { ...reply, heldTokens: first.heldTokens, completionTokens: first.completionTokens + reply.completionTokens, ms: first.ms + reply.ms } };
       }
     }
     if (options.schema && !usable(answer)) throw new UnusableAnswer(answer.cut ? cutReasons[answer.cut] : notUsable, answer.reply);
@@ -243,7 +259,12 @@ export async function llmComplete(server: LlmServer, messages: LlmMessage[], opt
 
 // A chat as other programs send it, tool calls included, in the OpenAI form both ways and answered whole. Nothing is asked
 // again or changed: the program knows what it wants.
-export interface LlmCompletion { message: Record<string, unknown>; finish_reason: string; usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } }
+export interface LlmCompletion {
+  message: Record<string, unknown>;
+  finish_reason: string;
+  // `cached_tokens`: LlmReply `heldTokens`, under OpenAI's name.
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number; prompt_tokens_details?: { cached_tokens: number } };
+}
 
 export async function llmChat(server: LlmServer, body: Record<string, unknown>, signal?: AbortSignal): Promise<LlmCompletion> {
   return slot(server, async () => {
@@ -252,8 +273,11 @@ export async function llmChat(server: LlmServer, body: Record<string, unknown>, 
     });
     const choice = data?.choices?.[0];
     if (!choice?.message || typeof choice.message !== "object") throw new Error("The language model server sent no answer.");
-    const [read, written] = [Number(data.usage?.prompt_tokens) || 0, Number(data.usage?.completion_tokens) || 0];
-    return { message: choice.message, finish_reason: String(choice.finish_reason ?? "stop"), usage: { prompt_tokens: read, completion_tokens: written, total_tokens: read + written } };
+    const [read, written, held] = [Number(data.usage?.prompt_tokens) || 0, Number(data.usage?.completion_tokens) || 0, heldOf(data)];
+    return {
+      message: choice.message, finish_reason: String(choice.finish_reason ?? "stop"),
+      usage: { prompt_tokens: read, completion_tokens: written, total_tokens: read + written, ...(held !== null && { prompt_tokens_details: { cached_tokens: held } }) },
+    };
   }, signal);
 }
 
