@@ -118,8 +118,8 @@ splash screens from `app/resources/icon.png` (`app/scripts/android-icons.py`, Py
 ## Versions and releases
 
 The version is `first.second.third` in `app/package.json`, the only place it is kept. The third number goes up by itself
-on every push to `main` (`.github/workflows/version.yml`), which adds a commit on GitHub: run `git pull --rebase` before
-your next push. The first two are raised by hand in `app/`:
+on the first push to `main` after a release (`.github/workflows/version.yml`), so `main` holds the next version to release.
+That adds a commit on GitHub: run `git pull --rebase` before your next push. The first two are raised by hand in `app/`:
 
 ```sh
 npm run bump_version -- minor    # 1.2.8 -> 1.3.0

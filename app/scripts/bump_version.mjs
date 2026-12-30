@@ -1,8 +1,8 @@
 // Raises the app version (first.second.third) in package.json and package-lock.json. By hand, from app/:
 //   npm run bump_version -- minor    1.2.7 -> 1.3.0
 //   npm run bump_version -- major    1.2.7 -> 2.0.0
-// The third number is raised by .github/workflows/version.yml on every push to main (`patch --since <commit>`, which
-// leaves the version alone when that push raised the first or second number by hand). Commits nothing itself.
+// The third number is raised by .github/workflows/version.yml on a push to main (`patch --if-released`, which leaves a
+// version alone that has no release tag yet). Commits nothing itself.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,9 +19,20 @@ export function nextVersion(version, part) {
   throw new Error(`Choose major or minor, not "${part}".`);
 }
 
-export function sameSeries(a, b) {
-  return a.split(".").slice(0, 2).join(".") === b.split(".").slice(0, 2).join(".");
+// Whether a version was released before `head`: `tags` is what `git ls-remote --tags` prints. A tag on `head` itself is the
+// release being made of it. The node, AI Node and TURN server are released with the app's version too.
+export function releasedBefore(version, tags, head) {
+  const names = ["v", "node-v", "ai-node-v", "turn-server-v"].map((prefix) => `refs/tags/${prefix}${version}`);
+  const commits = new Map();
+  for (const line of tags.split("\n").filter(Boolean)) {
+    const [commit, ref] = line.split("\t");
+    // An annotated tag's commit is on the line after it, marked ^{}.
+    commits.set(ref.replace(/\^\{\}$/, ""), commit);
+  }
+  return names.some((name) => commits.has(name) && commits.get(name) !== head);
 }
+
+const git = (...args) => execFileSync("git", args, { cwd: appFolder, encoding: "utf8" }).trim();
 
 const appFolder = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -32,24 +43,11 @@ function rewriteJson(file, change) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-// The version at an earlier commit; null when that commit can't be read (a first push, a rewritten history).
-function versionAt(commit) {
-  try {
-    const file = execFileSync("git", ["show", `${commit}:./package.json`], { cwd: appFolder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return JSON.parse(file).version;
-  } catch {
-    return null;
-  }
-}
-
-function main([part, flag, commit]) {
+function main([part, flag]) {
   const current = JSON.parse(readFileSync(join(appFolder, "package.json"), "utf8")).version;
-  if (flag === "--since") {
-    const before = versionAt(commit);
-    if (before && !sameSeries(before, current)) {
-      console.log(`Left at ${current}: this push went from ${before} by hand.`);
-      return;
-    }
+  if (flag === "--if-released" && !releasedBefore(current, git("ls-remote", "--tags", "origin"), git("rev-parse", "HEAD"))) {
+    console.log(`Left at ${current}: it isn't released yet.`);
+    return;
   }
   const next = nextVersion(current, part);
   rewriteJson("package.json", (pkg) => { pkg.version = next; });
