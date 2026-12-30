@@ -46,7 +46,7 @@ describe("workspace history archives", () => {
     }
     const last = commits.at(-1)!.hash;
     const file = archiveBlob(workspaceId, last, commits);
-    const verify = vi.spyOn(log, "verifyCommit").mockImplementation(async (raw) => raw as Commit);
+    const verify = vi.spyOn(log, "verifyCommits").mockImplementation(async (raws) => raws as Commit[]);
     try {
       const stall = await longestStall(async () => {
         const read = await readWorkspaceArchive(file, workspaceId, last, commits.length);

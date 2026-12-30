@@ -56,8 +56,12 @@ export default async function s12(ctx) {
   run.watch(serverId);
   log(`s12: replica ${serverId}: ${replica.commits} commits (${replica.rejected} refused) of ${replica.authors} authors, `
     + `signed in ${seconds(replica.signedMs)}, loaded in ${seconds(replica.loadMs)}`);
-  // Two members adding or updating the same plugin at once: refused in real histories too. The owner's app may add to it.
-  const usual = ["That plugin or channel type is already in this workspace.", "A plugin update must use a newer version."];
+  const usual = [
+    // Two members adding or updating the same plugin at once: refused in real histories too.
+    "That plugin or channel type is already in this workspace.", "A plugin update must use a newer version.",
+    // Proofs and keys made for the old accounts, and what depends on them.
+    "That invite use isn't authorized.", "You can't give that channel's keys.", "You can't read that channel.",
+  ];
   run.assert("s12.replica", "the replica replays like the base: every commit applies (the base's snapshot left out)",
     replica.commits >= base.length - replica.skipped && Object.keys(replica.rejectedFor).every((reason) => usual.includes(reason)), replica);
 
@@ -257,16 +261,20 @@ async function buildReplica() {
     return deep(v);
   };
   const ops = (list) => list.map((op) => (op.values ? { ...op, values: Object.fromEntries(Object.entries(op.values).map(([k, v]) => [k, value(v)])) } : op));
+  const isSnapshot = (c) => c.action === "workspace.snapshot" && !!c.snapshot;
+  // The ones left out would leave holes in their devices' numbering, which no snapshot goes past.
+  const leftOut = base.filter(isSnapshot);
+  const seqOf = (c) => c.seq - leftOut.filter((s) => s.replica === c.replica && s.seq < c.seq).length;
   const sign = (c, server) => {
     const signer = signers.get(c.author);
     return log.signCommit({
-      server, author: signer.id, key: signer.key, replica: c.replica, seq: c.seq, clock: c.clock, time: c.time,
+      server, author: signer.id, key: signer.key, replica: c.replica, seq: seqOf(c), clock: c.clock, time: c.time,
       action: c.action, ops: ops(c.ops), ...(c.as === undefined ? {} : { as: users.get(c.as) ?? c.as }),
     }, signer.privateKey);
   };
   const newGenesis = await sign(genesis, "");
   const id = await log.workspaceIdOf(newGenesis);
-  const rest = base.filter((c) => c !== genesis && !(c.action === "workspace.snapshot" && c.snapshot));
+  const rest = base.filter((c) => c !== genesis && !isSnapshot(c));
   const replica = [newGenesis];
   for (let i = 0; i < rest.length; i += 500) replica.push(...(await Promise.all(rest.slice(i, i + 500).map((c) => sign(c, id)))));
   const signedMs = Date.now() - started;

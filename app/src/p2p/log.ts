@@ -2,6 +2,7 @@
 // each member can check who made it and whether they were allowed to. All members order commits the same way
 // (lamport clock, then author, replica and seq), so replaying them gives every copy the same state.
 import type { ApiValue } from "../api/types";
+import { createSlices } from "../core/breathe";
 import { accountId, base64url, fromBase64url } from "../core/identity";
 import { compareText } from "../core/text";
 
@@ -164,6 +165,20 @@ export async function verifyCommit(raw: unknown): Promise<Commit | null> {
   } catch {
     return null;
   }
+}
+
+const verifyBatch = 100;
+
+// Verifies many, giving way in between: in Chromium the answers to signature checks that follow each other come in one
+// long turn, awaited or not.
+export async function verifyCommits(raws: unknown[]): Promise<(Commit | null)[]> {
+  const slices = createSlices();
+  const verified: (Commit | null)[] = [];
+  for (let from = 0; from < raws.length; from += verifyBatch) {
+    if (slices.due()) await slices.rest();
+    verified.push(...(await Promise.all(raws.slice(from, from + verifyBatch).map(verifyCommit))));
+  }
+  return verified;
 }
 
 // What goes over the wire and into storage: the commit without its hash.

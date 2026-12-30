@@ -17,7 +17,7 @@ import { identifier, toJson } from "../system/values";
 import { sign } from "../core/identity";
 import { compareText } from "../core/text";
 import {
-  compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommit,
+  compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommits,
   type Commit, type Op, type SnapshotRef, type UnsignedCommit,
 } from "./log";
 
@@ -908,7 +908,7 @@ export class Ledger {
     this.acceptTurn = new Promise((resolve) => (done = resolve));
     const fresh: Commit[] = [];
     try {
-      const verified = await Promise.all(candidates.map(verifyCommit));
+      const verified = await verifyCommits(candidates);
       await turn;
       for (const commit of verified) {
         if (!commit || this.hashes.has(commit.hash)) continue;

@@ -4,7 +4,7 @@ import { createSlices } from "./breathe";
 import { contentRef, deleteContent, ensureContent, retainContent, setSynced, storedBlob } from "./content";
 import { storeFile } from "./stream";
 import { Ledger, newRowId, type ArchivedHistory, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
-import { compareCommits, verifyCommit, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
+import { compareCommits, verifyCommits, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
 import { registerDeclared } from "../system/declared";
 
 // The whole history before a cutoff: what "Export archive" saves, and the content of archives made before pieces.
@@ -53,17 +53,12 @@ function refOf(content: string): string {
   return hash;
 }
 
-const verifyBatch = 500;
-
 async function checkCommits({ workspaceId, commits }: ArchivePiece): Promise<void> {
-  for (let from = 0; from < commits.length; from += verifyBatch) {
-    const verified = await Promise.all(commits.slice(from, from + verifyBatch).map(async (raw, i) => {
-      const commit = await verifyCommit(raw);
-      const previous = commits[from + i - 1];
-      return !!commit && commit.hash === raw.hash && (!previous || compareCommits(previous, commit) < 0)
-        && (commit.server || await workspaceIdOf(commit)) === workspaceId;
-    }));
-    if (verified.includes(false)) throw new Error("The history archive has invalid changes.");
+  const verified = await verifyCommits(commits);
+  for (const [i, commit] of verified.entries()) {
+    const previous = verified[i - 1];
+    if (!commit || commit.hash !== commits[i].hash || (previous && compareCommits(previous, commit) >= 0)
+      || (commit.server || await workspaceIdOf(commit)) !== workspaceId) throw new Error("The history archive has invalid changes.");
   }
 }
 
@@ -253,12 +248,7 @@ export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cuto
   if (!isArchive(value) || value.version !== 1 || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
     || value.commits.length !== cutoffIndex)
     throw new Error("This archive doesn't match the workspace snapshot.");
-  const verified: (Commit | null)[] = [];
-  const slices = createSlices();
-  for (let from = 0; from < value.commits.length; from += verifyBatch) {
-    verified.push(...await Promise.all(value.commits.slice(from, from + verifyBatch).map(verifyCommit)));
-    if (slices.due()) await slices.rest();
-  }
+  const verified = await verifyCommits(value.commits);
   const commits: Commit[] = [];
   const hashes = new Set<string>();
   for (let i = 0; i < verified.length; i++) {
