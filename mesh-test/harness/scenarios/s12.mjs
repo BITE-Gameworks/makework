@@ -299,7 +299,7 @@ async function makeSnapshot({ id }) {
   const serverless = await import("/src/core/serverless.ts");
   const ledger = serverless.workspaceLedger(id);
   const started = Date.now();
-  const commit = await createWorkspaceSnapshot(ledger);
+  const commit = await createWorkspaceSnapshot(ledger, 0);
   const state = commit.snapshot.content.slice(4);
   return { ms: Date.now() - started, index: commit.snapshot.index, state, stateBytes: await contentSize(state), commits: ledger.log().length };
 }

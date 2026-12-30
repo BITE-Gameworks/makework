@@ -148,8 +148,8 @@ describe("ledger sync between members", () => {
     await a.ledger.flush();
     syncs.push(new WorkspaceSync(a.ledger, workspaceId, "secret", { room: network.room("a") as unknown as Room, self: "a", tabs: false }));
 
-    // The joiner gets the state, but it holds a table this app doesn't have (another app version): refused.
-    const unusable = { ...state, tables: [...state.tables, ["unknown/unknown_rows", []]] } as StoredCheckpoint;
+    // The joiner gets the state, but it holds rows of a table this app doesn't have (another app version): refused.
+    const unusable = { ...state, tables: [...state.tables, ["unknown/unknown_rows", state.tables.find(([, rows]) => rows.length)![1]]] } as StoredCheckpoint;
     const b = await open(workspaceId, await signer(), async () => unusable);
     syncs.push(new WorkspaceSync(b.ledger, workspaceId, "secret", {
       room: network.room("b") as unknown as Room, self: "b", tabs: false, ensureContent: async () => true,
