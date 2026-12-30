@@ -18,6 +18,7 @@ import {
   addField, addObject, addType, createCatalog, deleteField, deleteObjects, deleteType, duplicateObject, setField, setFormat,
   setLinks, setObject, setType, setValues,
 } from "./data";
+import { objectHistory } from "./history";
 import TypeMark from "./TypeMark";
 import { hasOutsideFiles } from "./FileValue";
 import FieldsEditor, { type FieldActions, type TypeActions } from "./FieldsEditor";
@@ -48,6 +49,7 @@ const layoutOptions = [
 export default function ObjectsView(props: { context: ChannelContext }) {
   const ctx = props.context;
   const api = ctx.api;
+  const { reference, added } = objectHistory(ctx.history, api);
   const place = `${ctx.workspace.id}:${ctx.channel.id}`;
   const catalog = createCatalog(api, ctx.channel.id);
   const data = () => catalog.value;
@@ -143,22 +145,26 @@ export default function ObjectsView(props: { context: ChannelContext }) {
 
   const objectActions: ObjectActions = {
     rename(object, name) {
-      const { id, name: before } = object;
-      return edit(`rename ${before}`, () => setObject(api, id, { name }), () => setObject(api, id, { name: before }));
+      const current = reference(object.id);
+      const { name: before } = object;
+      return edit(`rename ${before}`, () => setObject(api, current.id, { name }), () => setObject(api, current.id, { name: before }));
     },
     rekey(object, key) {
-      const { id, key: before } = object;
-      return edit(`change the key of ${object.name}`, () => setObject(api, id, { key }), () => setObject(api, id, { key: before }));
+      const current = reference(object.id);
+      const { key: before } = object;
+      return edit(`change the key of ${object.name}`, () => setObject(api, current.id, { key }), () => setObject(api, current.id, { key: before }));
     },
     value(object, field, value) {
-      const { id } = object;
+      const current = reference(object.id);
       const before = copied(object.values[field.id] ?? null);
-      void edit(`edit ${field.name} of ${object.name}`, () => setValues(api, id, { [field.id]: value }), () => setValues(api, id, { [field.id]: before }));
+      void edit(`edit ${field.name} of ${object.name}`, () => setValues(api, current.id, { [field.id]: value }), () => setValues(api, current.id, { [field.id]: before }));
     },
     links(object, field, targets) {
-      const { id } = object;
-      const before = [...(object.links[field.id] ?? [])];
-      void edit(`edit ${field.name} of ${object.name}`, () => setLinks(api, id, field.id, targets), () => setLinks(api, id, field.id, before));
+      const current = reference(object.id);
+      const before = (object.links[field.id] ?? []).map(reference);
+      const after = targets.map(reference);
+      const link = (refs: { id: number }[]) => setLinks(api, current.id, field.id, refs.map((ref) => ref.id));
+      void edit(`edit ${field.name} of ${object.name}`, () => link(after), () => link(before));
     },
     open,
   };
@@ -208,12 +214,7 @@ export default function ObjectsView(props: { context: ChannelContext }) {
     if (!name || !t) return;
     await run(addObject(api, t.id, name).then(({ id }) => {
       setNewObject("");
-      let current = id;
-      ctx.history.push({
-        label: `add ${name}`,
-        undo: () => deleteObjects(api, [current]),
-        redo: () => addObject(api, t.id, name).then((made) => { current = made.id; }),
-      });
+      added(`add ${name}`, id, () => addObject(api, t.id, name));
       setShowFields(false);
       setSelectedId(id);
     }));
@@ -266,12 +267,8 @@ export default function ObjectsView(props: { context: ChannelContext }) {
   };
 
   const duplicate = ({ id, name }: DataObject) => run(duplicateObject(api, id).then((made) => {
-    let current = made.id;
-    ctx.history.push({
-      label: `duplicate ${name}`,
-      undo: () => deleteObjects(api, [current]),
-      redo: () => duplicateObject(api, id).then((again) => { current = again.id; }),
-    });
+    const source = reference(id);
+    added(`duplicate ${name}`, made.id, () => duplicateObject(api, source.id));
     setShowFields(false);
     setSelectedId(made.id);
   }));
