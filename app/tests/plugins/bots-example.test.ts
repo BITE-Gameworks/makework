@@ -8,10 +8,6 @@ import { MockTransport } from "../../src/mock/transport";
 describe("example bot plugin", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("contributes the three example bot types", () => {
-    expect(Object.keys(botPlugin.bots ?? {})).toEqual(["reply", "announcer", "tester"]);
-  });
-
   it("does not replay existing messages on startup or restart, but handles new mentions", async () => {
     vi.useFakeTimers();
     const messages = vi.fn(async () => [

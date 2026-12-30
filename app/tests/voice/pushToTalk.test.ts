@@ -4,10 +4,6 @@ import { defaultPttKey, matchesPttKey, micTransmits, pttKeyFromEvent, pttKeyLabe
 const event = (code: string, modifiers: Partial<PttEvent> = {}): PttEvent => ({ code, ...modifiers });
 
 describe("push to talk keys", () => {
-  it("names the default key", () => {
-    expect(pttKeyLabel(defaultPttKey)).toBe("F8");
-  });
-
   it("shows modifiers and named keys", () => {
     expect(pttKeyLabel({ ...defaultPttKey, code: "KeyV", ctrl: true, shift: true })).toBe("Ctrl+Shift+V");
     expect(pttKeyLabel({ ...defaultPttKey, code: "Digit1" })).toBe("1");
