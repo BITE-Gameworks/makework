@@ -1,4 +1,5 @@
 import type { ApiValue } from "../api/types";
+import { createSlices } from "./breathe";
 import { retainContent } from "./content";
 import { member } from "./members";
 import { userNumberOf, replayCommit, type Commit, type Op } from "../p2p/log";
@@ -62,30 +63,34 @@ export async function planWorkspaceUndo(ledger: Ledger, hash: string): Promise<U
     if (fields.length) changed.set(key, [...new Set([...(changed.get(key) ?? []), ...fields])]);
   }
 
-  const conflicts = new Map<string, Set<string>>();
-  const later = log.slice(index + 1).filter((entry) => !entry.rejected);
-  for (const [key, fields] of changed) {
-    const [ext, table, idText] = key.split("/");
-    const id = Number(idText);
-    for (const entry of later) {
-      for (const op of replayCommit(entry.commit).ops) {
-        if (keyOf(op.ext, op.table, op.id) !== key) continue;
-        const overlap = op.kind === "update" && fields[0] !== "row"
-          ? (Object.keys(op.values ?? {}).filter((field) => fields.includes(field)))
-          : fields;
-        if (!overlap.length) continue;
-        const who = member(ledger.workspaceId, userNumberOf(entry.commit.author)).displayName;
-        const label = `${who}: ${overlap.join(", ")}`;
-        const messages = conflicts.get(`${ext}/${table}/${id}`) ?? conflicts.set(`${ext}/${table}/${id}`, new Set()).get(`${ext}/${table}/${id}`)!;
-        messages.add(label);
-      }
+  const conflicts = new Map<RowKey, Set<string>>();
+  const slices = createSlices();
+  for (let i = index + 1; i < log.length; i++) {
+    if (slices.due()) await slices.rest();
+    const entry = log[i];
+    if (entry.rejected) continue;
+    for (const op of replayCommit(entry.commit).ops) {
+      const key = keyOf(op.ext, op.table, op.id);
+      const fields = changed.get(key);
+      if (!fields) continue;
+      const overlap = op.kind === "update" && fields[0] !== "row"
+        ? Object.keys(op.values ?? {}).filter((field) => fields.includes(field))
+        : fields;
+      if (!overlap.length) continue;
+      const who = member(ledger.workspaceId, userNumberOf(entry.commit.author)).displayName;
+      const messages = conflicts.get(key) ?? new Set<string>();
+      messages.add(`${who}: ${overlap.join(", ")}`);
+      conflicts.set(key, messages);
     }
   }
 
+  const warnings: string[] = [];
   const operations: Op[] = [];
   for (const [key, fields] of changed) {
     const [ext, table, idText] = key.split("/");
     const id = Number(idText);
+    const messages = conflicts.get(key);
+    if (messages) warnings.push(`${key}: ${[...messages].join("; ")}`);
     const oldRow = before.get(key);
     const newRow = after.get(key);
     const now = current.get(key);
@@ -112,10 +117,7 @@ export async function planWorkspaceUndo(ledger: Ledger, hash: string): Promise<U
 
   const latestHash = log.at(-1)?.commit.hash;
   if (!latestHash) throw new Error("Workspace history isn't ready.");
-  return {
-    commit, latestHash, operations,
-    conflicts: [...conflicts].map(([row, changes]) => `${row}: ${[...changes].join("; ")}`),
-  };
+  return { commit, latestHash, operations, conflicts: warnings };
 }
 
 export async function applyWorkspaceUndo(ledger: Ledger, plan: UndoPlan, overwrite: boolean): Promise<void> {
