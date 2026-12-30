@@ -220,8 +220,36 @@ export function snapshotLoader(ledger: () => Ledger, text: (hash: string) => Pro
   };
 }
 
+// Exports end with the commits array. Split only between its entries, leaving JSON.parse to check each one.
+async function parseArchive(text: string, workspaceId: string, cutoffHash: string): Promise<unknown> {
+  const head = { version: 1, workspaceId, cutoffHash };
+  const prefix = JSON.stringify(head).slice(0, -1) + ',"commits":[';
+  if (!text.startsWith(prefix) || !text.endsWith("]}")) return JSON.parse(text);
+  const commits: unknown[] = [];
+  const slices = createSlices();
+  let start = prefix.length;
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length - 2; i++) {
+    const ch = text[i];
+    if (quoted && ch === "\\") i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted) {
+      if (ch === "{" || ch === "[") depth++;
+      else if (ch === "}" || ch === "]") depth--;
+      else if (ch === "," && depth === 0) {
+        commits.push(JSON.parse(text.slice(start, i)));
+        start = i + 1;
+        if (slices.due()) await slices.rest();
+      }
+    }
+  }
+  if (start !== prefix.length || start < text.length - 2) commits.push(JSON.parse(text.slice(start, -2)));
+  return { ...head, commits };
+}
+
 export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cutoffHash: string, cutoffIndex: number): Promise<Commit[]> {
-  const value: unknown = JSON.parse(await blob.text());
+  const value = await parseArchive(await blob.text(), workspaceId, cutoffHash);
   if (!isArchive(value) || value.version !== 1 || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
     || value.commits.length !== cutoffIndex)
     throw new Error("This archive doesn't match the workspace snapshot.");
