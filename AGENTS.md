@@ -60,6 +60,9 @@ through those: every new or changed feature belongs in
 3. the Explore MakeWork workspace where it can be shown (`app/scripts/make-explore-preset.mjs`, run with `node`, after
    `npm run pack-plugins`).
 
+Run `npm run test:e2e -- --from=<the last version's tag>` too: it opens a workspace made with that version in the new build
+(`docs/testing.md`).
+
 Fill the gaps before the release goes out, unless told otherwise. Then run `npm run release_parts`: the node, AI Node and
 servers that changed need a release of their own (`docs/development.md`, "Versions and releases"). Always release the
 node when the log version or `p2p/policy.ts` changed, since older nodes refuse what they don't know.

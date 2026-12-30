@@ -20,3 +20,34 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+  # The built app, used by a person: on a new workspace, and on one made with the newest release.
+  app:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        data: [new, update]
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npx install-electron --no
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
+      - name: Use the app
+        run: |
+          from="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          xvfb-run -a -s "-screen 0 1440x900x24" npm run test:e2e -- --shots=shots ${{ matrix.data == 'update' && '--from="$from"' || '' }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: app-shots-${{ matrix.data }}
+          path: app/shots

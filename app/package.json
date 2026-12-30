@@ -32,6 +32,7 @@
     "pack-servers": "node scripts/pack-servers.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "node scripts/e2e/run.mjs",
     "test:perf": "node scripts/perf/measure.mjs",
     "compare:code": "node scripts/code-compare/run.mjs",
     "coverage": "vitest run --coverage",

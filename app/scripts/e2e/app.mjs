@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Notes errors and long tasks from the first line of the page on.
@@ -20,12 +20,12 @@ const watchPage = `(() => {
 const keyCodes = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39 };
 const modifiers = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 
-export async function startApp({ dir, port = 9400 + Math.floor(Math.random() * 500), args = [] }) {
+export async function startApp({ dir, app = appDir, port = 9400 + Math.floor(Math.random() * 500), args = [] }) {
   mkdirSync(path.join(dir, "home"), { recursive: true });
   const env = { ...process.env, HOME: path.join(dir, "home"), MAKEWORK_LOG: "1" };
   delete env.MAKEWORK_DEV_URL;
   const { default: electron } = await import("electron");
-  const command = [appDir, "--no-sandbox", `--user-data-dir=${path.join(dir, "profile")}`, `--remote-debugging-port=${port}`,
+  const command = [app, "--no-sandbox", `--user-data-dir=${path.join(dir, "profile")}`, `--remote-debugging-port=${port}`,
     "--mute-audio", ...args];
   const output = [];
   const launch = (extra = []) => {
@@ -103,7 +103,7 @@ async function openPage(url) {
   await evaluate(watchPage);
 
   // Where a person would point at: the first match that is on screen and not covered. A string is exact text or a
-  // label; { css, text, nth } narrows it.
+  // label; { css, text, starts, has, nth } narrows it.
   const find = (what) => evaluate(`(() => {
     const want = ${JSON.stringify(typeof what === "string" ? { text: what } : what)};
     const css = want.css ?? "button,a,li,label,summary,[role],input,textarea,[contenteditable],[title],[aria-label],span,div";
@@ -112,6 +112,7 @@ async function openPage(url) {
     let covered = null;
     for (const e of document.querySelectorAll(css)) {
       if (want.text !== undefined && !label(e).includes(want.text)) continue;
+      if (want.starts !== undefined && !label(e).some((t) => t?.startsWith(want.starts))) continue;
       if (want.has !== undefined && !label(e).some((t) => t?.includes(want.has))) continue;
       e.scrollIntoViewIfNeeded?.();
       const r = e.getBoundingClientRect();
@@ -126,9 +127,12 @@ async function openPage(url) {
   })()`);
   const seek = async (what, timeoutMs = 10_000) => {
     let at;
-    for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(100)) {
+    let last;
+    // Dialogs and menus slide in, and a person waits for them to stand still.
+    for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(80)) {
+      last = at;
       at = await find(what);
-      if (at.x !== undefined) return at;
+      if (at.x !== undefined && at.x === last?.x && at.y === last.y) return at;
     }
     throw new Error(`Nothing to point at for ${JSON.stringify(what)}${at?.covered ? ` (${at.covered})` : ""}`);
   };
@@ -144,9 +148,21 @@ async function openPage(url) {
     await send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...event, ...(text && { text }) });
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
   };
-  return {
+  const page = {
     send, evaluate, errors, press, sleep, find,
     close: () => ws.close(),
+    async addChannel(type, name) {
+      await page.click({ css: "button", text: "Add channel" });
+      await page.type(name);
+      await page.click({ css: "button", starts: type });
+      await page.click({ css: "button", text: "Add channel" });
+      await page.openChannel(name);
+    },
+    async openChannel(name) {
+      await page.click({ css: ".channel-row", text: name });
+      await page.waitFor(`(() => { const v = document.querySelector(".kept-view:not(.hidden)"); return !!v && !v.querySelector(".skeleton"); })()`);
+      await sleep(300);
+    },
     async click(what, { button = "left", count = 1, timeoutMs } = {}) {
       const at = await seek(what, timeoutMs);
       await mouse("mouseMoved", at);
@@ -182,10 +198,13 @@ async function openPage(url) {
       throw new Error(`Timed out waiting for ${expression}`);
     },
     sees: (text) => evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`),
+    // The part of the window that shows the channel, as text.
+    shown: () => evaluate(`document.querySelector(".kept-view:not(.hidden)")?.innerText ?? ""`),
     longTasks: (overMs = 0) => evaluate(`window.__seen.tasks.filter((t) => t.ms > ${overMs})`),
     async shot(file) {
       const { data } = await send("Page.captureScreenshot", { format: "png" });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
   };
+  return page;
 }
