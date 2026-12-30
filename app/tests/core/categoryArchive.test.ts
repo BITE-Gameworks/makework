@@ -1,15 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
+import { Zip, ZipDeflate, strToU8 } from "fflate";
 import type { Category, Channel } from "../../src/core/workspaces";
 
-const imported: { categoryId: number; text: string; ids?: { channel: number; rows: Map<number, number> }; links?: { workspace: string; copied: Map<number, unknown> } }[] = [];
+function channelZip(name: string): Blob {
+  const parts: BlobPart[] = [];
+  const zip = new Zip((error, chunk) => {
+    if (error) throw error;
+    parts.push(chunk as BlobPart);
+  });
+  const entry = new ZipDeflate("channel.json");
+  entry.mtime = new Date(2025, 0, 1);
+  zip.add(entry);
+  entry.push(strToU8(JSON.stringify({ name })), true);
+  zip.end();
+  return new Blob(parts);
+}
+
+const imported: { categoryId: number; file: Blob; ids?: { channel: number; rows: Map<number, number> }; links?: { workspace: string; copied: Map<number, unknown> } }[] = [];
 let nextId = 1000;
 vi.mock("../../src/p2p/ledger", () => ({ newRowId: () => nextId++ }));
 vi.mock("../../src/core/serverless", () => ({ isServerless: () => true }));
 vi.mock("../../src/core/workspaces", () => ({ addCategory: async (_w: string, name: string) => (name === "Game" ? 50 : 0) }));
 vi.mock("../../src/core/channelArchive", () => ({
-  exportChannel: async (_w: string, channel: Channel) => ({ blob: new Blob([`zip of ${channel.name}`]), missing: channel.name === "art" ? 2 : 0, rows: [channel.id * 10] }),
+  exportChannel: async (_w: string, channel: Channel) => ({ blob: channelZip(channel.name), missing: channel.name === "art" ? 2 : 0, rows: [channel.id * 10] }),
   importChannel: async (_w: string, categoryId: number, file: Blob, ids?: { channel: number; rows: Map<number, number> }, links?: { workspace: string; copied: Map<number, unknown> }) => {
-    imported.push({ categoryId, text: await file.text(), ids, links });
+    imported.push({ categoryId, file, ids, links });
     return ids!.channel;
   },
 }));
@@ -22,9 +37,13 @@ describe("category archives", () => {
   it("holds each channel's archive in the category's order and makes them again in a new category", async () => {
     const { blob, missing } = await exportCategory("w", { id: 5, name: "Game" } as Category, [channel(2, "art", 2), channel(1, "code", 1)]);
     expect(missing).toBe(2);
-    const { categoryId, channelIds } = await importCategory("w", blob);
+    // A file picked from disk can deliver the outer and inner ZIP headers in the same chunk.
+    const { categoryId, channelIds } = await importCategory("w", new Blob([await blob.arrayBuffer()]));
     expect(categoryId).toBe(50);
-    expect(imported.map((i) => [i.categoryId, i.text])).toEqual([[50, "zip of code"], [50, "zip of art"]]);
+    expect(imported.map((i) => i.categoryId)).toEqual([50, 50]);
+    for (const [index, name] of ["code", "art"].entries()) {
+      expect(new Uint8Array(await imported[index].file.arrayBuffer())).toEqual(new Uint8Array(await channelZip(name).arrayBuffer()));
+    }
     expect(channelIds).toEqual(imported.map((i) => i.ids!.channel));
     // Each channel knows every copy ahead, so links between them can be rewritten.
     const copied = imported[0].links!.copied;

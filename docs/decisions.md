@@ -1874,3 +1874,13 @@ model is loaded.
 Rejected: the docs' state saved on disk (`--cache-disk`: experimental, hundreds of megabytes for each choice, and readable there), and llama.cpp's
 reuse of what comes after a change (`n_cache_reuse`: unticking a passage was fast, but its source ends the server when a model with a
 recurrent state is asked for it, and the app can't tell which kind runs).
+
+## 0147 Read channel and category ZIP entries by their recorded sizes
+
+Category exports store each channel ZIP unchanged. Files in a channel can also be ZIPs. The streaming exporter
+writes sizes after each entry, so a reader scanning for the next ZIP header can mistake a header inside the
+payload for the next entry. This can corrupt a channel before import.
+
+Read the central directory and slice the input Blob at the recorded offsets. Stored entries stay as slices,
+and deflated entries stream through the platform decompressor. This also works for existing exports and avoids
+unpacking a whole category and all its attachments in memory.
