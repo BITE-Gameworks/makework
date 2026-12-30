@@ -1,5 +1,6 @@
 // Compacting a workspace's history: a snapshot commit holds the tables at a cutoff, and an archive the commits before it
 // (decision 0138). The archive is a chain of pieces, one per snapshot, so compacting again only stores what came since.
+import { createSlices } from "./breathe";
 import { contentRef, deleteContent, ensureContent, retainContent, setSynced, storedBlob } from "./content";
 import { storeFile } from "./stream";
 import { Ledger, newRowId, type ArchivedHistory, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
@@ -52,9 +53,11 @@ function refOf(content: string): string {
   return hash;
 }
 
+const verifyBatch = 500;
+
 async function checkCommits({ workspaceId, commits }: ArchivePiece): Promise<void> {
-  for (let from = 0; from < commits.length; from += 500) {
-    const verified = await Promise.all(commits.slice(from, from + 500).map(async (raw, i) => {
+  for (let from = 0; from < commits.length; from += verifyBatch) {
+    const verified = await Promise.all(commits.slice(from, from + verifyBatch).map(async (raw, i) => {
       const commit = await verifyCommit(raw);
       const previous = commits[from + i - 1];
       return !!commit && commit.hash === raw.hash && (!previous || compareCommits(previous, commit) < 0)
@@ -183,7 +186,12 @@ export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cuto
   if (!isArchive(value) || value.version !== 1 || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
     || value.commits.length !== cutoffIndex)
     throw new Error("This archive doesn't match the workspace snapshot.");
-  const verified = await Promise.all(value.commits.map(verifyCommit));
+  const verified: (Commit | null)[] = [];
+  const slices = createSlices();
+  for (let from = 0; from < value.commits.length; from += verifyBatch) {
+    verified.push(...await Promise.all(value.commits.slice(from, from + verifyBatch).map(verifyCommit)));
+    if (slices.due()) await slices.rest();
+  }
   const commits: Commit[] = [];
   const hashes = new Set<string>();
   for (let i = 0; i < verified.length; i++) {

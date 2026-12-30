@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
 import { createIdentity } from "../../src/core/identity";
-import { deleteCompacted, keepCompacted } from "../../src/core/compaction";
+import { longestStall } from "../heartbeat";
+import { deleteCompacted, importHistory, keepCompacted } from "../../src/core/compaction";
 import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive, recoverOmitted, snapshotLoader, type SnapshotContent } from "../../src/core/workspaceSnapshots";
 import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, type Signer, type StoredCheckpoint } from "../../src/p2p/ledger";
@@ -162,6 +163,39 @@ describe("compacting a workspace's history", () => {
     await plain.ledger.accept([...whole, ...(await a.ledger.missing({})).filter((c) => !c.snapshot)]);
     expect(await plain.bodies()).toEqual(await a.bodies());
   });
+
+  it("imports a large archive without blocking input", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await a.say("first");
+    await a.ledger.flush();
+    const message = a.ledger.log().at(-1)!.commit;
+    const retainedFrom = 5002;
+    for (let start = 2; start < retainedFrom; start += 200) {
+      const batch = await Promise.all(Array.from({ length: 200 }, (_, offset) => {
+        const seq = start + offset;
+        return signCommit({ ...message, seq, clock: message.clock + seq,
+          ops: message.ops.map((op) => ({ ...op, id: op.id + seq })),
+        }, a.who.privateKey);
+      }));
+      await a.store.add(workspaceId, batch);
+    }
+    // The retained changes stay in the store and need no signatures of their own.
+    const tail = Array.from({ length: 10_000 }, (_, i) => ({
+      ...message, seq: retainedFrom + i, clock: message.clock + retainedFrom + i, hash: `tail${i}`, sig: `tail${i}`,
+      ops: message.ops.map((op) => ({ ...op, id: op.id + retainedFrom + i })),
+    }));
+    await a.store.add(workspaceId, tail);
+    const { ledger } = await open(workspaceId, a.who, all, a.store);
+    const ref = (await createWorkspaceSnapshot(ledger, 10_000, content))!.snapshot!;
+    const file = await exportWorkspaceArchive(ledger, content.text);
+    await ledger.compactSnapshot();
+    const stall = await longestStall(async () => {
+      const read = await readWorkspaceArchive(file, workspaceId, ref.hash, ref.index);
+      await importHistory(ledger, read);
+    });
+    expect(ledger.commitCount).toBe(ref.index + tail.length + 1);
+    expect(stall).toBeLessThan(200);
+  }, 10_000);
 
   it("only rewrites the archive's pieces from the late change on", async () => {
     const { workspaceId, a, all, content } = await workspace();
