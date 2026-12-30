@@ -37,11 +37,11 @@ function sharedContent() {
       if (text === undefined) throw new Error("not here");
       return text;
     },
-    store: async (text) => {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    store: async (blob) => {
+      const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
       const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
       const existed = all.has(hash);
-      all.set(hash, text);
+      all.set(hash, await blob.text());
       return { hash, existed };
     },
   };
@@ -163,6 +163,40 @@ describe("compacting a workspace's history", () => {
     await plain.ledger.accept([...whole, ...(await a.ledger.missing({})).filter((c) => !c.snapshot)]);
     expect(await plain.bodies()).toEqual(await a.bodies());
   });
+
+  it("serializes a large archive and state in slices with the same JSON bytes", async () => {
+    const { workspaceId, a } = await workspace();
+    await a.say('Meeting notes for "Tokyo" 東京\n'.repeat(10));
+    const cut = (await a.ledger.cut(0, async () => { throw new Error("No previous archive"); }))!;
+    const message = cut.commits.at(-1)!;
+    const rows = cut.state.tables.find(([table]) => table === "chat/chat_messages")![1];
+    const [id, row] = rows[0];
+    for (let i = 1; i < 40_000; i++) {
+      const values = { ...row.values, body: `${row.values.body}${i}` };
+      rows.push([id + i, { ...row, values }]);
+      cut.commits.push({
+        ...message, seq: message.seq + i, clock: message.clock + i, hash: `copy${i}`, sig: `copy${i}`,
+        ops: [{ ...message.ops[0], id: id + i, values }],
+      });
+    }
+    vi.spyOn(a.ledger, "cut").mockResolvedValue(cut);
+    const saved: Blob[] = [];
+    const stall = await longestStall(async () => {
+      await expect(createWorkspaceSnapshot(a.ledger, 10_000, {
+        text: async () => "",
+        store: async (blob) => {
+          saved.push(blob);
+          if (saved.length === 2) throw new Error("Stop before signing");
+          return { hash: "archive", existed: true };
+        },
+      })).rejects.toThrow("Stop before signing");
+    });
+    expect(stall).toBeLessThan(200);
+    expect(await saved[0].text()).toBe(JSON.stringify({
+      version: 2, workspaceId, cutoffHash: cut.state.hash, previous: null, start: null, commits: cut.commits,
+    }));
+    expect(await saved[1].text()).toBe(JSON.stringify(cut.state));
+  }, 10_000);
 
   it("imports a large archive without blocking input", async () => {
     const { workspaceId, a, all, content } = await workspace();
@@ -346,7 +380,7 @@ describe("compacting a workspace's history", () => {
     rows("roles/roles_roles").push([91, { creator: author, values: { name: "x", color: null, permissions: "administrator", position: 1, everyone: false, guest: false } }]);
     rows("roles/roles_members").push([92, { creator: author, values: { role_id: 91, user_id: author } }]);
     state.index += 4;
-    const forged = { ...ref, index: state.index, vector, content: `mwc:${(await content.store(JSON.stringify(state))).hash}` };
+    const forged = { ...ref, index: state.index, vector, content: `mwc:${(await content.store(new Blob([JSON.stringify(state)]))).hash}` };
     const commit = await signCommit({
       server: workspaceId, author: forger.author, key: forger.key, replica: forger.replica, seq: 0, clock: 1000, time: Date.now(),
       action: "workspace.snapshot", snapshot: forged, ops: [{

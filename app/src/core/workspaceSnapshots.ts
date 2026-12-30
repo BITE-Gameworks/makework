@@ -31,12 +31,12 @@ type ContentText = (ref: string) => Promise<string>;
 // Where archives and states are kept: this device's content store, which the workspace's nodes and members copy from.
 export interface SnapshotContent {
   text: ContentText;
-  store(text: string): Promise<{ hash: string; existed: boolean }>;
+  store(blob: Blob): Promise<{ hash: string; existed: boolean }>;
 }
 
 const sharedContent = (workspaceId: string): SnapshotContent => ({
   text: contentText(workspaceId),
-  store: (text) => storeFile(new Blob([text]), { workspaceId }),
+  store: (blob) => storeFile(blob, { workspaceId }),
 });
 
 // Content by its reference, from this device or, when it isn't here, from the nodes and members that have it.
@@ -81,6 +81,45 @@ async function readPieces(ledger: Ledger, archive: string, text: ContentText, en
   return pieces;
 }
 
+// Keep JSON.stringify's field order and escaping: the bytes determine the content hash.
+// Make blobs as we go so encoding all the text as UTF-8 doesn't take another long turn.
+async function snapshotBlob(value: ArchivePiece | StoredCheckpoint): Promise<Blob> {
+  const slices = createSlices();
+  const parts: BlobPart[] = [];
+  const list = async (items: unknown[]) => {
+    let text = "[";
+    for (let i = 0; i < items.length; i++) {
+      if (i) text += ",";
+      text += JSON.stringify(items[i]);
+      if (slices.due()) {
+        parts.push(new Blob([text]));
+        text = "";
+        await slices.rest();
+      }
+    }
+    parts.push(new Blob([text + "]"]));
+  };
+  parts.push("{");
+  for (const [key, field] of Object.entries(value)) {
+    if (field === undefined) continue;
+    if (parts.length > 1) parts.push(",");
+    parts.push(JSON.stringify(key) + ":");
+    if (key === "tables" && "tables" in value) {
+      parts.push("[");
+      for (const [i, [table, rows]] of value.tables.entries()) {
+        if (i) parts.push(",");
+        parts.push("[" + JSON.stringify(table) + ",");
+        await list(rows);
+        parts.push("]");
+      }
+      parts.push("]");
+    } else if (Array.isArray(field)) await list(field);
+    else parts.push(JSON.stringify(field));
+  }
+  parts.push("}");
+  return new Blob(parts);
+}
+
 const noArchive = "The previous snapshot has no history archive to preserve.";
 
 // Makes a snapshot that leaves the newest `keep` commits as they are, with the changes that came too late for the last
@@ -105,8 +144,8 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
   const { previous, start } = from ?? { previous: cut.base?.archiveContent ?? null, start: cut.base?.content ?? null };
   const { state, order, vector, commits } = cut;
   const piece: ArchivePiece = { version: 2, workspaceId: ledger.workspaceId, cutoffHash: state.hash, previous, start, commits };
-  const archived = await content.store(JSON.stringify(piece));
-  const stored = await content.store(JSON.stringify(state));
+  const archived = await content.store(await snapshotBlob(piece));
+  const stored = await content.store(await snapshotBlob(state));
   const release = retainContent(ledger.workspaceId, [archived.hash, stored.hash]);
   const ref: SnapshotRef = {
     version: 1, index: state.index, hash: state.hash, genesisHash: state.genesisHash, order, vector,
