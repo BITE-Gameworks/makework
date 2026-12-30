@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planWorkspaceUndo } from "../../src/core/workspaceHistoryActions";
+import { planWorkspaceRevert, planWorkspaceUndo } from "../../src/core/workspaceHistoryActions";
 import type { Ledger } from "../../src/p2p/ledger";
 import type { Op } from "../../src/p2p/log";
 import { longestStall } from "../heartbeat";
@@ -29,3 +29,23 @@ it("checks a pasted block of cells against later changes without blocking input"
   });
   expect(stall).toBeLessThan(200);
 }, 10_000);
+
+it("plans a large channel revert without blocking input", async () => {
+  const log = Array.from({ length: 50_000 }, (_, i) => ({ commit: { hash: String(i) }, rejected: null }));
+  const state = (count: number) => ({
+    tables: [["chat/chat_messages", Array.from({ length: count }, (_, i) => [i, { values: {
+      channel_id: 1, body: "message " + i, author_id: 1, created_at: "2026-01-01", edited_at: null, thread_id: null,
+      deleted: false, kind: "text", buttons: null, action: false, steps: null, in_channel: false,
+    } }])]],
+  });
+  const target = state(45_000);
+  const current = state(50_000);
+  const ledger = {
+    log: () => log, snapshotState: async () => current, stateAt: async () => target,
+  } as unknown as Ledger;
+  const stall = await longestStall(async () => {
+    const plan = await planWorkspaceRevert(ledger, 44_999, 1);
+    expect(plan.operations).toHaveLength(5000);
+  });
+  expect(stall).toBeLessThan(200);
+});

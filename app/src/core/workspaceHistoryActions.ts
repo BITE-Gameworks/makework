@@ -23,10 +23,14 @@ export interface RevertPlan {
   contentHashes: Set<string>;
 }
 
-function rows(state: StoredCheckpoint): Map<RowKey, RowState> {
+async function rows(state: StoredCheckpoint): Promise<Map<RowKey, RowState>> {
+  const slices = createSlices();
   const result = new Map<RowKey, RowState>();
   for (const [table, entries] of state.tables) {
-    for (const [id, row] of entries) result.set(`${table}/${id}` as RowKey, row);
+    for (const [id, row] of entries) {
+      result.set(`${table}/${id}` as RowKey, row);
+      if (slices.due()) await slices.rest();
+    }
   }
   return result;
 }
@@ -53,9 +57,9 @@ export async function planWorkspaceUndo(ledger: Ledger, hash: string): Promise<U
   const [beforeState, afterState, currentState] = await Promise.all([
     ledger.stateAt(index), ledger.stateAt(index + 1), ledger.snapshotState(),
   ]);
-  const before = rows(beforeState);
-  const after = rows(afterState);
-  const current = rows(currentState);
+  const before = await rows(beforeState);
+  const after = await rows(afterState);
+  const current = await rows(currentState);
   const changed = new Map<RowKey, string[]>();
   for (const op of replayCommit(commit).ops) {
     const key = keyOf(op.ext, op.table, op.id);
@@ -181,14 +185,16 @@ export async function planWorkspaceRevert(ledger: Ledger, index: number, channel
     throw new RangeError("History position is outside the workspace log.");
   if (log[index].rejected) throw new Error("A refused change didn't change the workspace.");
   const [targetState, currentState] = await Promise.all([ledger.stateAt(index + 1), ledger.snapshotState()]);
-  const target = rows(targetState);
-  const current = rows(currentState);
+  const target = await rows(targetState);
+  const current = await rows(currentState);
   const keys = new Set([...target.keys(), ...current.keys()]);
   const deletes: { op: Op; depth: number }[] = [];
   const updates: { op: Op; depth: number }[] = [];
   const inserts: { op: Op; depth: number }[] = [];
   const contentHashes = new Set<string>();
+  const slices = createSlices();
   for (const key of keys) {
+    if (slices.due()) await slices.rest();
     if (key.startsWith("members/members_snapshots/")) continue;
     const [ext, table, idText] = key.split("/");
     const id = Number(idText);
