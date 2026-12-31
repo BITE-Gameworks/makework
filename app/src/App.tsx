@@ -1,8 +1,9 @@
 /* @refresh reload */
-import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, Match, on, onCleanup, onMount, Switch } from "solid-js";
 import { account, restoreSession } from "./core/account";
 import { isConversation, messagesHome, openWorkspace, restoreTabs, seedPopoutTab } from "./core/navigation";
-import { isPopout, popoutPlace } from "./core/popout";
+import { letGoOf } from "./core/keptViews";
+import { isEditorWindow, isPopout, onLetGo, placesInEditors, popoutPlace } from "./core/popout";
 import { onlinePeers, refreshWorkspaceConnections, listServerless, openServerless, startWorkspace } from "./core/serverless";
 import { followMessages, serveViewWindows, startMessages, stopMessages } from "./dm/messages";
 import { startUpdateChecks } from "./core/updates";
@@ -19,6 +20,8 @@ import { linksReady } from "./core/openLinks";
 import PopoutShell from "./shell/PopoutShell";
 import Shell from "./shell/Shell";
 
+const EditorShell = lazy(() => import("./shell/EditorShell"));
+
 void registerBuiltInPlugins();
 
 let networkModeChanges = 0;
@@ -27,6 +30,7 @@ export default function App() {
   const [restoring, setRestoring] = createSignal(true);
   onMount(async () => {
     onCleanup(watchBackButton());
+    if (!isEditorWindow) onCleanup(onLetGo(({ workspaceId, channelId }) => letGoOf(workspaceId, channelId)));
     startIdleTracker();
     try {
       await restoreSession();
@@ -57,7 +61,7 @@ export default function App() {
   return (
     <>
       <Switch>
-        <Match when={account()}>{isPopout() ? <PopoutShell /> : <Shell />}</Match>
+        <Match when={account()}>{isEditorWindow ? <EditorShell /> : isPopout() ? <PopoutShell /> : <Shell />}</Match>
         <Match when={!restoring()}><Auth /></Match>
       </Switch>
       <OpenLinkPrompt />
@@ -75,6 +79,13 @@ async function start() {
     await registerBuiltInPlugins();
     await loadInstalledPlugins();
     if (!isPopout()) startUpdateChecks();
+    if (isEditorWindow) {
+      followMessages(undefined);
+      keepBuiltInsCurrent();
+      setBootStatus("Opening the editor...");
+      await (await import("./core/codeEditor")).startEditor();
+      return;
+    }
     if (isPopout()) {
       // A view window opens the one workspace it was given, or shows the one conversation, in that one tab. Nothing
       // account-wide (calls, notifications, private messages, bots) starts here: the main window owns all of that,
@@ -96,7 +107,9 @@ async function start() {
     void import("./core/ai/programs").then(({ servePrograms }) => servePrograms());
     setBootStatus("Opening workspaces...");
     const joined = await listServerless();
+    const elsewhere = await placesInEditors();
     if (!restoreTabs(joined) && joined[0]) openWorkspace(joined[0]);
+    for (const { workspaceId, channelId } of elsewhere) letGoOf(workspaceId, channelId);
     await openServerless();
     // Links opened from outside go on top of the restored tabs.
     linksReady();

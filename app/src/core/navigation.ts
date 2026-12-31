@@ -79,10 +79,16 @@ function updateActive(change: (tab: Tab) => Tab) {
   });
 }
 
+// The channels a window shows beside each other (a code editor's), where one view otherwise shows them all in turn.
+let shownTogether: ((channelId: number | null) => boolean) | null = null;
+export function showOnly(channels: (channelId: number | null) => boolean): void {
+  shownTogether = channels;
+}
+
 export function openChannel(workspaceId: string, channelId: number | null, target?: { kind: string; id: number | string }): void {
   const here = current();
   // A view window shows one workspace: a link or action pointing at another one opens as a tab in the main window.
-  if (isPopout() && here && here.workspaceId !== workspaceId) {
+  if (isPopout() && here && (here.workspaceId !== workspaceId || shownTogether?.(channelId) === false)) {
     openInMain({ workspaceId, channelId, ...(target && { target: { ...target } }) });
     return;
   }
@@ -272,7 +278,11 @@ export function seedPopoutTab(place: WindowPlace): void {
 // Where the last session's active tab was, before tabs are restored (the startup placeholder's shape). A view
 // window hasn't restored anything: the tab it will show is the place in its own URL.
 export function savedLocation(): Location | undefined {
-  if (isPopout()) return popoutPlace();
+  return isPopout() ? popoutPlace() : mainLocation();
+}
+
+// Where the main window is, or was when it closed.
+export function mainLocation(): Location | undefined {
   const saved = readJson<{ tabs: Location[]; active: number }>(tabsKey, { tabs: [], active: 0 });
   return saved.tabs[Math.min(saved.active, saved.tabs.length - 1)] ?? undefined;
 }

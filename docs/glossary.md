@@ -640,6 +640,11 @@ stays in the main window. A conversation's view window sends and receives throug
 call and says nothing about calls to the other members, so a call in the main window goes on as before.
 _Avoid_: popout window, detached tab, popup, secondary window
 
+**editor window**:
+The window another program's folder or file opens in (desktop only): a code channel and a Write channel beside each other,
+one window per folder. It is a view window for both channels. The code channel moves to it from any other window.
+_Avoid_: code window, external editor (that is what the other program calls it)
+
 **open folder** (code channel):
 A folder of this computer that one person works on in place in a code channel (desktop only), instead of the channel's
 shared files. Nothing of it is uploaded and other members don't see it.

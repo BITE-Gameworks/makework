@@ -1,9 +1,14 @@
 // Types for electron/codeFolders.js, which the main process runs as plain JavaScript (only what tests use).
 type At = string[] | number;
+interface ChannelPlace { workspaceId: string; channelId: number }
 interface Place { path: string; name: string; shown: string; gone: boolean }
 
 export interface CodeFolders {
   folder(workspaceId: string, channelId: number): string | null;
+  openFolders(): string[];
+  channelsWith(folder: string): ChannelPlace[];
+  openFiles(place: ChannelPlace | null): { id: number; path: string }[];
+  moveDrafts(from: ChannelPlace, to: ChannelPlace): Promise<void>;
   opened(workspaceId: string, channelId: number): Promise<{ folder: Place | null; files: (Place & { id: number })[] }>;
   openFolder(workspaceId: string, channelId: number, picked: string): Promise<void>;
   closeFolder(workspaceId: string, channelId: number): Promise<void>;

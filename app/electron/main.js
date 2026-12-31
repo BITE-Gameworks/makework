@@ -1,5 +1,5 @@
 // Desktop shell: one frameless window running the web build.
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeImage, net, protocol, safeStorage, screen, session, shell, webContents } from "electron";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, constants as fsConstants } from "node:fs";
@@ -18,7 +18,7 @@ import {
 import { startShareAudio, stopShareAudio } from "./shareAudio.js";
 import { build as buildRelease, checkPlan, detectBuild, uploadAsset } from "./release.js";
 import * as appUpdate from "./update.js";
-import { relaunch, restartNow } from "./relaunch.js";
+import { forgetOtherAppImage, relaunch, restartNow } from "./relaunch.js";
 import * as gitOps from "./gitOps.js";
 import { checkHash, createPlaces } from "./mirror.js";
 import { createConnector } from "./connector.js";
@@ -26,7 +26,7 @@ import { createProgramModels } from "./programModels.js";
 import { setLauncherCount, setLauncherIcon, setLauncherUrgent } from "./launcherIcon.js";
 import { noticesAnswer } from "./notices.js";
 import { appUserModelId, removeStaleDevShortcut, setShortcutIcon } from "./windowsShortcut.js";
-import { applyGpuChoice, blurBehind, confirmQuit, hiddenArg, hideOnClose, isQuitting, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
+import { applyGpuChoice, askPage, blurBehind, confirmQuit, hiddenArg, hideOnClose, isQuitting, needsKdeRule, needsXWayland, setTrayIcon, setUpBackground, startedHidden, windowBackground, windowsSeeThrough } from "./background.js";
 import { allowSharedBrowser, serveBrowserProxy, setExtensionConfirm, takeBrowserCapture } from "./sharedBrowser.js";
 import { connectPublic, createLookup, publicUrl } from "./webLookup.js";
 import { aiModelsFolder, findAiNodes, localAiNode, localFetch, stopLocalFetch } from "./aiNode.js";
@@ -40,6 +40,8 @@ import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } fr
 import { createMediaSource } from "./mediaSource.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
 import { createCodeFolders } from "./codeFolders.js";
+import { codeArg, codeRequest, splitArgs } from "./codeArgs.js";
+import { createCodeEditors } from "./codeEditors.js";
 import { homeTrash } from "./homeTrash.js";
 import { createAgentUsage, usageAgents } from "./agentUsage.js";
 import { createHostTerminals } from "./hostTerminal.js";
@@ -48,6 +50,7 @@ import { createProjectFolders } from "./projectFolders.js";
 import * as videoTools from "./videoTools.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+forgetOtherAppImage();
 
 // A dev run (not packaged) keeps its own profile, so it can run next to an installed copy like a second computer:
 // two copies on one profile can't both open IndexedDB, and would sign as the same account and replica.
@@ -224,9 +227,9 @@ ipcMain.handle("screen-share:choose", (_event, id, audio) => {
 // positions itself, so there only the size and maximized state come back.
 const windowStatePath = () => path.join(app.getPath("userData"), "window-state.json");
 
-function savedWindowState() {
+function savedWindowState(file = windowStatePath()) {
   try {
-    const state = JSON.parse(readFileSync(windowStatePath(), "utf8"));
+    const state = JSON.parse(readFileSync(file, "utf8"));
     const bounds = boundsOnScreen(state.bounds);
     return bounds && { bounds, maximized: state.maximized === true };
   } catch {
@@ -247,7 +250,7 @@ function boundsOnScreen(saved) {
   return { width: Math.min(width, area.width), height: Math.min(height, area.height) };
 }
 
-function rememberWindowState(win) {
+function rememberWindowState(win, file = windowStatePath()) {
   let timer;
   // Never while hidden (in the tray, or quitting: background.js hides it at once): a hidden window can say it isn't
   // maximized (Linux drops the state). It was saved while shown: on each change, on close, and as a quit starts.
@@ -255,7 +258,7 @@ function rememberWindowState(win) {
     clearTimeout(timer);
     if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || win.isFullScreen()) return;
     try {
-      writeFileSync(windowStatePath(), JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized() }));
+      writeFileSync(file, JSON.stringify({ bounds: win.getNormalBounds(), maximized: win.isMaximized() }));
     } catch (e) {
       console.warn("Window state not saved:", e);
     }
@@ -279,21 +282,35 @@ const crashReloadWindowMs = 5 * 60_000;
 // On Linux maximize() also shows the window, so a window started hidden maximizes when first shown.
 let maximizeOnShow = false;
 
-// The main window (bars, tabs, calls, notifications), the view windows tabs were popped out into, and the terminal
-// windows code channels' terminals were popped out into (by terminal id). Neither of the last two ever becomes the
-// main one, so account-wide effects have a single owner.
+// The main window (bars, tabs, calls, notifications), the view windows tabs were popped out into, the terminal
+// windows code channels' terminals were popped out into (by terminal id), and the code editor's windows other programs
+// opened. None of the others ever becomes the main one, so account-wide effects have a single owner.
 let mainWindow = null;
 const popouts = new Map();
 const terminalWindows = new Map();
+const editorWindows = new Set();
 
-// Any window but the main one (a view window or a terminal window).
+// Any window but the main one.
 function isPopoutWindow(win) {
-  return !!win && (popouts.has(win) || [...terminalWindows.values()].includes(win));
+  return !!win && (popouts.has(win) || editorWindows.has(win) || [...terminalWindows.values()].includes(win));
 }
 
-function mainWindowOf() {
-  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
-  return BrowserWindow.getAllWindows().find((win) => !isPopoutWindow(win)) ?? null;
+// null while only code editors are open.
+const mainWindowOf = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+
+// Brings the main window forward, or makes it.
+function openMain() {
+  const win = mainWindowOf();
+  if (win) showWindow(win);
+  else if (app.isReady()) createWindow();
+}
+
+// The app goes on while its main window or a code editor is open. Other windows belong to the main one.
+function quitWhenUnused() {
+  if (process.platform === "darwin" || mainWindowOf()) return;
+  if (!editorWindows.size) return app.quit();
+  for (const win of [...popouts.keys(), ...terminalWindows.values()]) win.destroy();
+  popoutsRestored = false;
 }
 
 function showWindow(win) {
@@ -433,10 +450,7 @@ function createWindow() {
     }
   });
   hideOnClose(win);
-  // View windows left open would otherwise keep the app running without its main window.
-  win.on("closed", () => {
-    if (process.platform !== "darwin") app.quit();
-  });
+  win.on("closed", quitWhenUnused);
 
   void win.loadURL(devUrl ?? "app://makework/");
 }
@@ -522,14 +536,14 @@ function createPopoutWindow(place, at, saved) {
 
 const popoutsPath = () => path.join(app.getPath("userData"), "view-windows.json");
 let popoutsTimer = null;
-// Not while quitting: the windows closing then are the ones to bring back.
+// Not while quitting or without a main window: the windows closing then are the ones to bring back.
 function savePopoutsLater() {
-  if (isQuitting()) return;
+  if (isQuitting() || !mainWindowOf()) return;
   clearTimeout(popoutsTimer);
   popoutsTimer = setTimeout(savePopouts, 500);
 }
 function savePopouts() {
-  if (isQuitting()) return;
+  if (isQuitting() || !mainWindowOf()) return;
   const list = [...popouts].filter(([win]) => !win.isDestroyed()).map(([win, place]) => ({
     place, bounds: win.getNormalBounds(), maximized: win.isMaximized(),
   }));
@@ -546,7 +560,7 @@ async function restorePopouts() {
   }
   if (!Array.isArray(list)) return;
   for (const saved of list) {
-    if (!saved?.place?.workspaceId || findPopout(saved.place)) continue;
+    if (!saved?.place?.workspaceId || findPopout(saved.place) || codeEditors.places().some((place) => sameChannel(place, saved.place))) continue;
     const win = createPopoutWindow(saved.place, undefined, saved);
     await new Promise((resolve) => {
       win.once("ready-to-show", resolve);
@@ -565,6 +579,30 @@ function createTerminalWindow(id, at) {
   url.searchParams.set("terminal", String(id));
   void win.loadURL(url.toString());
   return win;
+}
+
+// A code editor window (codeEditors.js): the code of one folder with pages beside it. It opens where the last one was.
+const editorStatePath = () => path.join(app.getPath("userData"), "editor-window.json");
+function createEditorWindow({ folder }) {
+  const saved = savedWindowState(editorStatePath());
+  const win = placedWindow(undefined, { width: 1500, height: 950, minWidth: 700, minHeight: 400, webviewTag: true });
+  const { id } = win.webContents;
+  editorWindows.add(win);
+  if (saved) win.setBounds(saved.bounds);
+  if (saved?.maximized) win.once("ready-to-show", () => win.maximize());
+  rememberWindowState(win, editorStatePath());
+  win.on("page-title-updated", (event) => event.preventDefault());
+  win.setTitle(folder ? `${path.basename(folder)} - MakeWork Code` : "MakeWork Code");
+  win.on("closed", () => {
+    editorWindows.delete(win);
+    codeEditors.closed(id);
+    quitWhenUnused();
+  });
+  const url = new URL(devUrl ?? "app://makework/");
+  url.searchParams.set("editor", "1");
+  void win.loadURL(url.toString());
+  logLine("[editor] opened", folder ?? "without a folder");
+  return { id, show: () => showPopoutWindow(win), tell: () => win.webContents.send("code:waiting"), close: () => win.close() };
 }
 
 // A view window asking the main window to take something it can't hold itself: a tab back, or a new tab for a
@@ -587,7 +625,15 @@ ipcMain.handle("popout:open", (_event, place, at) => {
 });
 
 // A tab handed back to the main window ("Move to main window"), or a link opened there: the same thing for main.
-const toMain = (_event, place) => sendToMain("window:tab-received", { location: place, activate: true });
+// Without a main window it opens, and takes the place as a link once its workspaces are there.
+const toMain = (_event, place) => {
+  if (sendToMain("window:tab-received", { location: place, activate: true })) return true;
+  if (!place?.workspaceId || !Number.isSafeInteger(place.channelId)) return false;
+  const target = place.target ? `/${encodeURIComponent(place.target.kind)}/${encodeURIComponent(place.target.id)}` : "";
+  waitingLinks.push(`${linkScheme}://${encodeURIComponent(place.workspaceId)}/${place.channelId}${target}`);
+  openMain();
+  return true;
+};
 ipcMain.handle("popout:return", toMain);
 ipcMain.handle("popout:open-in-main", toMain);
 
@@ -820,9 +866,10 @@ async function restartApp() {
   }
   app.quit();
 }
-// What to start again with: hidden in the tray only when it is now, however this run started.
+// What to start again with: hidden in the tray only when it is now, however this run started, and without the files or
+// link it was started to open.
 function argsAgain() {
-  const args = process.argv.slice(1).filter((arg) => arg !== hiddenArg);
+  const args = splitArgs(process.argv).own.filter((arg) => arg !== hiddenArg);
   return mainWindowOf()?.isVisible() === false ? [...args, hiddenArg] : args;
 }
 ipcMain.handle("app:take-last-crash", () => {
@@ -1824,11 +1871,46 @@ const codeFolders = createCodeFolders({
       await homeTrash(file);
     }
   },
-  // The Flatpak sees folders outside the home folder only through the picker's portal, at a path of its own that
-  // terminals and language servers, which run on the computer itself, can't use.
-  refuse: (picked) => (process.env.FLATPAK_ID && /^\/run\/(user\/\d+|flatpak)\/doc\//.test(picked)
-    ? "The app can only open folders and files in your home folder: it runs in Flatpak, which keeps the rest of the computer from it." : null),
+  refuse: (picked) => refuseToOpen(picked),
 });
+// The Flatpak sees folders outside the home folder only through the picker's portal, at a path of its own that
+// terminals and language servers, which run on the computer itself, can't use.
+function refuseToOpen(picked) {
+  return process.env.FLATPAK_ID && /^\/run\/(user\/\d+|flatpak)\/doc\//.test(picked)
+    ? "The app can only open folders and files in your home folder: it runs in Flatpak, which keeps the rest of the computer from it." : null;
+}
+const sameChannel = (a, b) => a?.workspaceId === b.workspaceId && a.channelId === b.channelId;
+// How long a page gets to write down the unsaved texts of a channel that leaves it.
+const letGoWaitMs = 2000;
+// A channel that goes to a code editor's window leaves the others, as a popped-out tab does: the main window's tab
+// closes, and so do view windows of the channel, whose terminals go along.
+async function letGoOfChannel(place, editorId) {
+  const views = [...popouts].filter(([, shown]) => sameChannel(shown, place)).map(([win]) => win);
+  await Promise.all([mainWindowOf(), ...views].map((win) => askPage(win, "window:let-go", letGoWaitMs, place)));
+  const editor = webContents.fromId(editorId);
+  if (!editor) return;
+  for (const win of views.filter((each) => !each.isDestroyed())) {
+    codeTools.handTerminals(win.webContents, editor);
+    win.close();
+  }
+}
+const codeEditors = createCodeEditors({
+  folders: codeFolders, openWindow: createEditorWindow, home: app.getPath("home"), refuse: refuseToOpen, shown: (at) => shownPath(at), letGo: letGoOfChannel,
+});
+ipcMain.handle("code:editor-state", (event) => codeEditors.state(event.sender.id));
+ipcMain.handle("code:editor-connect", (event, workspaceId, channelId) => codeEditors.connect(event.sender.id, workspaceId, channelId));
+ipcMain.handle("code:editor-main", () => openMain());
+ipcMain.handle("code:editor-places", () => codeEditors.places());
+ipcMain.handle("code:take-waiting", async (event, workspaceId, channelId) => ({
+  ...(await codeEditors.take(event.sender.id, workspaceId, channelId)), terminals: codeTools.handedTerminals(event.sender),
+}));
+// What other programs run to open the code editor, for the setup texts in the code plugin's settings.
+function editorCommand() {
+  if (process.env.FLATPAK_ID) return { program: "flatpak", args: ["run", process.env.FLATPAK_ID, codeArg] };
+  if (installed) return { program: process.env.APPIMAGE || process.execPath, args: [codeArg] };
+  return { program: process.execPath, args: [app.getAppPath(), codeArg] };
+}
+ipcMain.handle("code:editor-command", () => ({ ...editorCommand(), kdeRule: needsKdeRule() }));
 const codeTools = createCodeTools({
   folders: codeFolders,
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
@@ -1850,10 +1932,13 @@ const pickToOpen = async (event, title, property, test) => {
   const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title, properties: [property] });
   return picked.canceled ? null : picked.filePaths[0] ?? null;
 };
+// An editor window keeps its folder: another one opens in a window of its own.
+const openPickedFolder = (event, workspaceId, channelId, picked) => (codeEditors.has(event.sender.id)
+  ? codeEditors.pickedFolder(event.sender.id, picked) : codeFolders.openFolder(workspaceId, channelId, picked));
 ipcMain.handle("code:opened", (_event, workspaceId, channelId) => codeFolders.opened(workspaceId, channelId));
 ipcMain.handle("code:pick-folder", async (event, workspaceId, channelId) => {
   const picked = await pickToOpen(event, "Open a folder", "openDirectory", "MAKEWORK_TEST_CODE_FOLDER");
-  if (picked) await codeFolders.openFolder(workspaceId, channelId, picked);
+  if (picked) await openPickedFolder(event, workspaceId, channelId, picked);
   return !!picked;
 });
 ipcMain.handle("code:pick-file", async (event, workspaceId, channelId) => {
@@ -1861,14 +1946,18 @@ ipcMain.handle("code:pick-file", async (event, workspaceId, channelId) => {
   return picked ? codeFolders.openFile(workspaceId, channelId, picked) : null;
 });
 // `file`: the path of something dropped on the page, which the preload script reads from the drop itself.
-ipcMain.handle("code:open-dropped", async (_event, workspaceId, channelId, file) => {
+ipcMain.handle("code:open-dropped", async (event, workspaceId, channelId, file) => {
   if (typeof file !== "string" || !path.isAbsolute(file)) throw new Error("Only files and folders of this computer can be opened.");
   if (!(await isFolder(file))) return codeFolders.openFile(workspaceId, channelId, file);
-  await codeFolders.openFolder(workspaceId, channelId, file);
+  await openPickedFolder(event, workspaceId, channelId, file);
   return null;
 });
+ipcMain.handle("code:disk-close-folder", async (event, workspaceId, channelId) => {
+  await codeFolders.closeFolder(workspaceId, channelId);
+  codeEditors.closedFolder(event.sender.id);
+});
 for (const [name, call] of Object.entries({
-  "close-folder": codeFolders.closeFolder, "close-file": codeFolders.closeFile, list: codeFolders.list, files: codeFolders.files,
+  "close-file": codeFolders.closeFile, list: codeFolders.list, files: codeFolders.files,
   "read-text": codeFolders.readText, "read-bytes": codeFolders.readBytes, "write-text": codeFolders.writeText, create: codeFolders.create,
   move: codeFolders.move, copy: codeFolders.copy, trash: codeFolders.trash, drafts: codeFolders.drafts, "save-draft": codeFolders.saveDraft, "drop-draft": codeFolders.dropDraft,
 })) ipcMain.handle(`code:disk-${name}`, (_event, ...args) => call(...args));
@@ -2447,14 +2536,26 @@ if (process.platform === "win32") app.setAppUserModelId(appUserModelId);
 // One running copy per profile (the lock is per userData folder): a second start (common on Windows: taskbar and
 // start menu) would fail to open IndexedDB. It hands over to the running one instead. Dev and installed copies have
 // different profiles, so they don't block each other; neither do test instances with their own --user-data-dir.
-const primary = app.requestSingleInstanceLock();
+// What a start asks the code editor to open goes along as data: Chromium reorders the command line it hands over.
+const codeAsked = codeRequest(process.argv, process.cwd());
+// The program that asked starts this one in its project's folder, and Windows lets no folder be moved or deleted while
+// a program is in it.
+if (installed && codeAsked) process.chdir(app.getPath("home"));
+const primary = app.requestSingleInstanceLock({ code: codeAsked });
 if (!primary) app.quit();
-app.on("second-instance", (_event, argv) => {
+// Requests that come while the app starts wait for it.
+let started;
+const starting = new Promise((resolve) => (started = resolve));
+const openCode = (request) => starting.then(() => codeEditors.open(request)).catch((e) => {
+  logLine("[editor] not opened:", e?.stack ?? e);
+  dialog.showErrorBox("MakeWork couldn't open that", String(e?.message ?? e));
+  quitWhenUnused();
+});
+app.on("second-instance", (_event, argv, _folder, data) => {
+  if (data?.code) return void openCode(data.code);
   const link = linkIn(argv);
   if (link) receiveLink(link);
-  const win = mainWindowOf();
-  if (win) showWindow(win);
-  else if (app.isReady()) createWindow();
+  openMain();
 });
 
 // makework:// links opened anywhere on the system come to this app: on Windows and Linux in the command line of a
@@ -2496,13 +2597,11 @@ app.whenReady().then(async () => {
   locations = Object.assign(Object.create(null), await readRegistry(registryFile()));
   await loadPlacements();
   setUpSession();
-  setUpBackground({ getWindow: mainWindowOf, showWindow, iconPath, restart: () => void restartApp() });
-  createWindow();
-  app.on("activate", () => {
-    const win = mainWindowOf();
-    if (win) showWindow(win);
-    else createWindow();
-  });
+  setUpBackground({ getWindow: mainWindowOf, openWindow: openMain, iconPath, restart: () => void restartApp() });
+  started();
+  if (codeAsked) void openCode(codeAsked);
+  else createWindow();
+  app.on("activate", openMain);
 }).catch((e) => {
   // Left running without a window, the process would keep the single-instance lock and the app couldn't be started
   // again until it was killed.

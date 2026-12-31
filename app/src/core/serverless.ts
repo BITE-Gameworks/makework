@@ -8,7 +8,7 @@ import type { SyncProgress } from "../p2p/sync";
 import { userNumberOf } from "../p2p/log";
 import { publicKeysOf } from "../p2p/memberKeys";
 import {
-  adoptNewerSecret, createWorkspace, importWorkspace, joinWorkspace, joinWorkspaceEntry, joinedWorkspaces, leaveWorkspace, moveWorkspace, openWorkspace, postMemberNote, type ExistingFolder,
+  adoptNewerSecret, createWorkspace, importWorkspace, joinLocalWorkspace, joinWorkspace, joinWorkspaceEntry, joinedWorkspaces, leaveWorkspace, moveWorkspace, openLocalWorkspace, openWorkspace, postMemberNote, type ExistingFolder,
   type Folder, type OpenWorkspace, type Removal, type WorkspaceEntry,
 } from "../p2p/workspaces";
 import { inviteCode } from "../p2p/invite";
@@ -223,6 +223,7 @@ export async function openServerless(): Promise<void> {
   listSynced = rest.then(syncServerList);
   void listSynced.finally(() => setListLoading(false));
   watchServerList();
+  openAddedWorkspaces();
   if (!isPopout()) keepMemoryLow();
 }
 
@@ -398,6 +399,38 @@ export async function startWorkspace(id: string): Promise<boolean> {
     console.warn(`Server ${id} not opened:`, error);
     return false;
   }
+}
+
+// A workspace only this device has (p2p/workspaces.ts). Resolves with its id.
+export async function startLocalWorkspace(key: string, name: string): Promise<string> {
+  const server = await openLocalWorkspace(me(), key, name);
+  attach(server);
+  return server.entry.id;
+}
+
+// Tells the main window about a workspace another window of the app added.
+const windowsChannel = "mw.workspaces";
+export async function keepLocalWorkspace(key: string, id: string): Promise<void> {
+  const server = open.get(id);
+  if (!server?.entry.local) throw new Error("That workspace isn't open.");
+  const entry = await joinLocalWorkspace(me(), key, server.entry);
+  rememberWorkspaceName(id, workspaces.byId[id]?.info.name ?? "");
+  await closeForReopen(id, server);
+  if (!(await reopen(id, entry))) throw new Error("The workspace was kept, but didn't open again. Close this window and open it again.");
+  listWorkspace(entry);
+  const windows = new BroadcastChannel(windowsChannel);
+  windows.postMessage(id);
+  windows.close();
+}
+// Shows the workspaces another window of the app joined since this one started, without opening them.
+export async function listJoinedElsewhere(): Promise<void> {
+  for (const { id } of await joinedWorkspaces(me())) if (!workspaces.byId[id]) showRemembered(id, userNumberOf(me().id));
+}
+function openAddedWorkspaces(): void {
+  if (typeof BroadcastChannel === "undefined") return;
+  new BroadcastChannel(windowsChannel).onmessage = ({ data }) => {
+    if (typeof data === "string" && !open.has(data)) void startWorkspace(data);
+  };
 }
 
 // Turns sync on for the open workspaces after the offline account was registered: its id doesn't change, so the app

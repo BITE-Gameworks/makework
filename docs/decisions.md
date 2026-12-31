@@ -1923,3 +1923,56 @@ Rejected: embeddings (another model to load beside the one that writes code, for
 suggestion (seconds for each line), the model writing the searches (a request more, and nobody sees what is sent before it is), sending docs only
 where they have most of the line's words (6 of 13 that helped have less than half), and downloading whole documentation sites (Write saves
 those already).
+
+## 0148 clangd decides when a "." becomes "->", and C++ help starts with the signature
+
+After a pointer, `.` gave an empty list and an error. Told that the editor can take it (`editsNearCursor`, a capability of clangd's own), clangd
+answers with members whose edits put `->` in the place of the `.`. When all of them do, the `.` was typed after a pointer and is replaced at once
+(`code/cppArrow.ts`), as an undo step of its own. A smart pointer has members of its own too, so there the `.` stays and picking a member of what
+it points to writes the `->`. Only typed keys do this, never pasted text, undo or what others type. The list and the replacement share one request.
+
+clangd's hover has the signature last, and for `new Window(...)` it tells about the class. The code view turns it around: signature, parameters,
+result, documentation, with what `@param` and `@return` say beside what they are about (`code/cppHover.ts`). The constructor comes from the signatures
+clangd gives for the end of the call, without copying and those that need more arguments. What isn't recognized stays as clangd wrote it, since
+its versions word things differently. Signatures also show while typing a call, for every language server that has them.
+
+Rejected: telling pointers from the text (clangd has parsed it, with its headers), replacing the `.` only when a member is picked (typing the
+name out would still be an error), and a setting (after a pointer, a `.` never compiles).
+
+## 0149 Programs in terminals leave the app a processor core, and stay in the processes they have
+
+MakeWork stuttered while a development build ran in its terminal. Terminal programs were already processes of their own (in the Flatpak outside
+the app altogether), so moving them would have changed nothing. Measured instead:
+
+- The page looked for picture paths on the terminal's screen up to three times a second while output came, and read a line that wraps over many
+  rows once for each of them: up to 60% of a core, with stalls of up to 250 ms. Rows that read as one line are now read together, and at most
+  eight rows up and down (`pathsOnScreen` in `code/terminalPaths.ts`).
+- The main process cut its copy of the last 256 KB with every piece of output. It keeps a list of pieces now, and sends what comes within 8 ms
+  to the page together.
+- Programs that fill every core make each frame wait for one. Terminals start on all cores but one (`electron/spareCore.js`, through `taskset`),
+  which cut the page's waiting to about a third. The app's own build took 3% longer, its tests no longer. A setting of the Code plugin turns it off.
+
+Rejected: a lower priority on Linux (`nice` only counts within a control group, and the Flatpak's terminal programs are in another one than its
+windows, so it barely helped), changing the weights of those groups (the desktop's to manage), and a process for terminals of its own (the main
+process spends little on them now). Windows has no `taskset`, but there a lower priority counts for the whole system, so programs get that.
+
+## 0150 Other programs open their files in the code editor with a command line, in a window with a workspace of its own
+
+Game engines and other tools hand their files to an external editor: a program and its arguments. `makework --code` takes the arguments VS Code
+does (a folder, files, `--goto file:line:column`), so anything with such a setting can use it, and `--zero-based` for Godot's C# setting, which
+counts from 0. A second start hands its arguments to the running app and ends, so a file opens in under a second.
+
+The files open in a window with Code and Write beside each other, one window per folder, without the main window. Any folder or file does, with or
+without `--code`: Godot passes only `{file}` until someone changes it, and whoever opens a file wants to see that file. A channel that the main
+window or a pop-out shows moves to the editor, because open twice it would have two unsaved texts. Channels need a workspace, so
+a folder that isn't connected gets one that only this device has: no invite, no network, listed nowhere else. It is kept when the window closes,
+since pages may be in it. The window goes back to the workspace it was last connected to, or else to a channel that has the folder open. It never
+makes channels in a shared workspace by itself: that is what *Connect to a workspace* is for, which can bring the pages along.
+
+For GDScript, Godot is the language server. The app connects to its port on this computer (6005, a setting), starts nothing, and leaves again
+before naming a file when Godot has another project open.
+
+Rejected: an HTTP API for opening files (every web page and program could reach it, and programs with an editor setting run a command anyway), an
+extension for each engine (a command works with all of them), a throwaway workspace deleted on closing (it would take the pages with it),
+Godot's messages to C# editors, which start and stop the game (its own protocol, for one language of one engine), and hiding and showing an open
+window to get it in front on KDE's Wayland (it comes back in the middle of the screen in use, wherever it was; a window rule brings it forward in place).

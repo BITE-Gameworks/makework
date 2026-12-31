@@ -2,6 +2,23 @@
 // can't work under the no_new_privs flag app.relaunch starts programs with, so AppImages are started by a shell that
 // waits for this copy to be gone: until then it holds the single-instance lock.
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { isInside } from "./files.js";
+
+// Forgets an APPIMAGE that isn't this copy's. An AppImage hands its own on to every program it starts, so a game engine
+// opening a file here would otherwise be what this app starts again and writes its updates over.
+export function forgetOtherAppImage({ env = process.env, exe = process.execPath } = {}) {
+  if (!env.APPIMAGE || !env.APPDIR) return;
+  let mount = env.APPDIR;
+  try {
+    mount = realpathSync(mount);
+  } catch {
+    // Its program has ended.
+  }
+  if (isInside(mount, exe)) return;
+  delete env.APPIMAGE;
+  delete env.APPDIR;
+}
 
 const waitThenRun = 'i=0; while kill -0 "$0" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; exec "$@"';
 

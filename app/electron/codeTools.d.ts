@@ -49,8 +49,10 @@ export function createCodeTools(deps: {
   folder(workspaceId: string, channelId: number): string;
   terminalShells(): Promise<string[]>;
   terminalsSandboxed(): Promise<boolean>;
-  startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; folder?: string; project?: string; cols: number; rows: number }): Promise<number>;
+  startTerminal(sender: Page, options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; folder?: string; project?: string; spareCore?: boolean; cols: number; rows: number }): Promise<number>;
   adoptTerminal(sender: Page, id: number): TerminalState;
+  handTerminals(from: Page, to: Page): void;
+  handedTerminals(page: Page): { id: number; state: TerminalState }[];
   restartTerminal(id: number, approve: (options: { command: string | null; folder?: string; project?: string }) => Promise<void>): Promise<void>;
   killTerminal(id: number): void;
   closeTerminal(id: number): void;

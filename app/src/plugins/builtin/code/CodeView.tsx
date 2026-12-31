@@ -73,7 +73,7 @@ import { importedProject, projectOf, rememberProject } from "./project";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
 import { codeSetting, serverFor, serverLanguages, suggestionsOn } from "./settings";
 import TerminalPanel from "./TerminalPanel";
-import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
+import { openTerminal, panelShown, returned, showPanel, terminals } from "./terminals";
 import { findMode, saveTreeWidth, setFindMode, setTreeWidth, treeWidth, type FindMode } from "./panels";
 import { importFiles } from "./transfer";
 import { createTreeStop, focusTree, keepRowFocused, rowAfterDelete, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
@@ -101,10 +101,11 @@ interface Opening {
   closeFolder(): Promise<void>;
   // Reads again what is open.
   changed(): Promise<void>;
-  // A file just opened, to be shown.
-  wanted: Accessor<DiskPlace | null>;
+  // The next file just opened, to be shown.
+  wanted: Accessor<Wanted | null>;
   shown(): void;
 }
+interface Wanted { at: DiskPlace; line?: number; column?: number }
 
 // The channel's shared files, or the folder and files of this computer opened in their place on this device. Each is a
 // view of its own, made anew when the other takes over.
@@ -114,18 +115,31 @@ export default function CodeView(props: { context: ChannelContext }) {
   const none: Opened = { folder: null, files: [] };
   // null until the desktop app has said it.
   const [opened, setOpened] = createSignal<Opened | null>(disk ? null : none);
-  const [wanted, setWanted] = createSignal<DiskPlace | null>(null);
+  const [wanted, setWanted] = createSignal<Wanted[]>([]);
   const changed = async () => void setOpened(await disk!.opened(ctx.workspace.id, ctx.channel.id));
   if (disk) onMount(() => void changed().catch((error) => {
     setOpened(none);
     showToast(userMessage(desktopError(error)));
   }));
-  const show = async (at: DiskPlace | null) => {
+  const showAll = async (files: Wanted[]) => {
     await changed();
-    if (at !== null) setWanted(at);
+    if (files.length) setWanted((waiting) => [...waiting, ...files]);
   };
+  const show = (at: DiskPlace | null) => showAll(at === null ? [] : [{ at }]);
+  // Files another program opened in this window (electron/codeEditors.js), and the terminals of a window it replaced.
+  const takeWaiting = async () => {
+    const { files, problems, terminals: handed } = await disk!.takeWaiting(ctx.workspace.id, ctx.channel.id);
+    for (const { id, state } of handed) await returned(id, state);
+    if (problems.length) showToast(problems.join(" "));
+    if (files.length) await showAll(files);
+  };
+  if (disk) onMount(() => {
+    const take = () => void takeWaiting().catch((error) => showToast(userMessage(desktopError(error))));
+    onCleanup(disk.onWaiting(take));
+    take();
+  });
   const opening: Opening | null = disk ? {
-    opened: () => opened() ?? none, changed, wanted, shown: () => setWanted(null),
+    opened: () => opened() ?? none, changed, wanted: () => wanted()[0] ?? null, shown: () => setWanted((waiting) => waiting.slice(1)),
     folder: async () => void ((await disk.pickFolder(ctx.workspace.id, ctx.channel.id)) && (await changed())),
     file: async () => show(await disk.pickFile(ctx.workspace.id, ctx.channel.id)),
     async dropped(files) {
@@ -347,15 +361,24 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     setRevealed(true);
   })().catch(fail));
   // A file just opened shows in a tab, once its view is this one.
+  let gone = false;
+  onCleanup(() => (gone = true));
+  const showWanted = async ({ at, line, column }: Wanted) => {
+    const id = disk!.idAt(at);
+    if (!(await tree.reveal([id])).has(id)) {
+      // Another program can have made it a moment ago.
+      await disk!.diskChanged();
+      await tree.reveal([id]);
+    }
+    const file = gone ? undefined : fileOf(id);
+    if (!file) return;
+    setOutside(null);
+    if (line) openAt(file, line, column ?? 1);
+    else goTo(id);
+  };
   createEffect(() => {
-    const at = disk && revealed() ? opening!.wanted() : null;
-    if (at === null || !disk) return;
-    const id = disk.idAt(at);
-    void tree.reveal([id]).then((found) => {
-      if (!found.has(id)) return;
-      if (opening!.wanted() === at) opening!.shown();
-      select(id);
-    }, fail);
+    const next = disk && revealed() ? opening!.wanted() : null;
+    if (next) void showWanted(next).catch(fail).finally(() => !gone && opening!.wanted() === next && opening!.shown());
   });
   createEffect(() => {
     // The tabs of a folder that is gone wait for it.
@@ -788,7 +811,15 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     if (!serverId || !tools || !serversWanted() || !folder() || !synced()) return null;
     let session = sessions.get(serverId);
     if (!session) {
-      const label = serverLanguages[serverId].label;
+      const { label, runsIn } = serverLanguages[serverId];
+      const withoutProgram = (why: string) => {
+        // Asked again with the next file: the program may have the project open by then.
+        sessions.delete(serverId);
+        const message = `${why} Open this project in ${runsIn} for help with ${label}, then open the file again.`;
+        setServerStates(serverId, { status: "waiting", progress: null, message });
+        setLspNote(message);
+        return null;
+      };
       setServerStates(serverId, { status: "starting", program: undefined, progress: null, message: "" });
       session = readSettings(serverId).then(() => startLsp({
         serverId, workspaceId: ctx.workspace.id, channelId: ctx.channel.id, folder: folder()!,
@@ -804,6 +835,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
           if (open && uriKey(open) === key) editor!.setDiagnostics(open, list);
         },
         onExit(message) {
+          if (runsIn) return void withoutProgram(`${runsIn} was closed.`);
           sessions.delete(serverId);
           setServerStates(serverId, { status: "stopped", progress: null, message });
           setLspNote(`${label}: ${message}`);
@@ -816,12 +848,14 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
           });
           return started;
         }
+        if (runsIn) return withoutProgram(`${runsIn} isn't running.`);
         setServerStates(serverId, { status: "missing", message: `Looked for ${started.missing.join(", ")}.` });
         setLspNote(`No ${label} language server was found (${started.missing.join(", ")}). Install one, or set its path in Settings > Plugins > Code.`);
         if (started.install || started.manual) setLspInstall({ serverId, action: "Install it for me", from: started.install, manual: started.manual, busy: false, failed: false });
         return null;
       }, (e) => {
         const message = userMessage(desktopError(e));
+        if (runsIn) return withoutProgram(message);
         setServerStates(serverId, { status: "stopped", progress: null, message });
         setLspNote(`${label} language server: ${message}`);
         return null;
@@ -928,7 +962,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       // The server gets the newest text before every question, or it answers for what was there before the last key.
       attachServer(uri, {
         request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
-        semanticLegend: session.semanticLegend, triggers: session.triggers, fixes: session.fixes,
+        semanticLegend: session.semanticLegend, triggers: session.triggers, signatureTriggers: session.signatureTriggers, fixes: session.fixes,
         command: (command) => { flush(); return session.command(command); },
         async borrow(other, text, ask) {
           const borrowed = await fileAtUri(other);

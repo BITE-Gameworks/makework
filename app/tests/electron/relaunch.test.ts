@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { relaunch, restartNow, startAfterExit } from "../../electron/relaunch.js";
+import { forgetOtherAppImage, relaunch, restartNow, startAfterExit } from "../../electron/relaunch.js";
 
 function fakeApp() {
   const quit: (() => void)[] = [];
@@ -47,5 +47,31 @@ describe("starting the app again", () => {
       old.kill();
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("an AppImage this app was started by", () => {
+  const left = (env: Record<string, string | undefined>, exe: string) => {
+    forgetOtherAppImage({ env, exe });
+    return env.APPIMAGE;
+  };
+
+  it("isn't taken for this app's own file", () => {
+    const godot = { APPIMAGE: "/apps/Godot.AppImage", APPDIR: "/tmp/.mount_Godot1" };
+    expect(left({ ...godot }, "/opt/MakeWork/makework")).toBeUndefined();
+    expect(left({ ...godot }, "/tmp/.mount_Godot12/makework")).toBeUndefined();
+  });
+
+  it.runIf(process.platform !== "win32")("is told from this one's, which runs from its mount, also through a link", () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "mw-appimage-")));
+    mkdirSync(path.join(dir, ".mount_Make"));
+    symlinkSync(dir, `${dir}-link`);
+    const own = { APPIMAGE: "/apps/MakeWork.AppImage" };
+    expect(left({ ...own, APPDIR: path.join(dir, ".mount_Make") }, path.join(dir, ".mount_Make", "makework"))).toBe(own.APPIMAGE);
+    expect(left({ ...own, APPDIR: path.join(`${dir}-link`, ".mount_Make") }, path.join(dir, ".mount_Make", "makework"))).toBe(own.APPIMAGE);
+    // A runtime that doesn't say where it is mounted.
+    expect(left({ ...own }, "/tmp/appimage_extracted_1/makework")).toBe(own.APPIMAGE);
+    rmSync(`${dir}-link`);
+    rmSync(dir, { recursive: true });
   });
 });

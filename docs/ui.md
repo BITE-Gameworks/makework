@@ -37,6 +37,8 @@ touch screens, endless animations and more) and says what to use. This page has 
   `mw-frame-inside`. Not when `narrow()`.
 - **Pages over the workspace** (settings, profile): the `overlay` state in `core/ui.ts`, shown by `shell/Overlays.tsx` in
   `ui/OverlayPage` with `ui/OverlayButton`.
+- **A window without the workspace and channel bars** (a view window, the code editor's): `shell/BareWindow`, which takes the bar at
+  its top and has the side panel, overlays, notices and window controls.
 - **A side panel about one thing:** `ui/InfoPanel`, with what matters to the user, never raw ids.
 - A button that opens something closes it on a second click and shows as active while open. Side panels:
   `toggleSidePanel`, in plugins `context.toggleSidePanel`.

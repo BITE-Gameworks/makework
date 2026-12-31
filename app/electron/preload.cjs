@@ -77,6 +77,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       ipcRenderer.on("window:tab-received", listener);
       return () => ipcRenderer.off("window:tab-received", listener);
     },
+    onLetGo: (handler) => {
+      const listener = (_event, place) => {
+        try {
+          handler(place);
+        } finally {
+          ipcRenderer.send("window:let-go-done");
+        }
+      };
+      ipcRenderer.on("window:let-go", listener);
+      return () => ipcRenderer.off("window:let-go", listener);
+    },
   },
   background: {
     get: () => ipcRenderer.invoke("background:get"),
@@ -404,11 +415,24 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       };
     },
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
+    editorCommand: () => ipcRenderer.invoke("code:editor-command"),
+    editor: {
+      state: () => ipcRenderer.invoke("code:editor-state"),
+      connect: (workspaceId, channelId) => ipcRenderer.invoke("code:editor-connect", workspaceId, channelId),
+      openMain: () => ipcRenderer.invoke("code:editor-main"),
+      places: () => ipcRenderer.invoke("code:editor-places"),
+    },
     disk: {
       opened: (workspaceId, channelId) => ipcRenderer.invoke("code:opened", workspaceId, channelId),
       pickFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-folder", workspaceId, channelId),
       pickFile: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-file", workspaceId, channelId),
       openDropped: async (workspaceId, channelId, file) => ipcRenderer.invoke("code:open-dropped", workspaceId, channelId, webUtils.getPathForFile(file)),
+      takeWaiting: (workspaceId, channelId) => ipcRenderer.invoke("code:take-waiting", workspaceId, channelId),
+      onWaiting: (handler) => {
+        const listener = () => handler();
+        ipcRenderer.on("code:waiting", listener);
+        return () => ipcRenderer.off("code:waiting", listener);
+      },
       closeFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-close-folder", workspaceId, channelId),
       closeFile: (workspaceId, channelId, id) => ipcRenderer.invoke("code:disk-close-file", workspaceId, channelId, id),
       list: (workspaceId, channelId, folders) => ipcRenderer.invoke("code:disk-list", workspaceId, channelId, folders),

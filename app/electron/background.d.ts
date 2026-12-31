@@ -1,5 +1,6 @@
 // Types for the parts of electron/background.js that tests use.
 export function applyGpuChoice(commandLine: { hasSwitch(name: string): boolean; getSwitchValue(name: string): string; appendSwitch(name: string): void }): void;
+export function needsKdeRule(): boolean;
 export function needsXWayland(): boolean;
 export function windowsSeeThrough(): boolean;
 export interface TrayMenuItem { label?: string; type?: "separator"; enabled?: boolean; click?: () => void }

@@ -31,7 +31,10 @@ export function modeOf(raw: string | null): WindowMode {
   return raw === null ? "main" : "popout";
 }
 
-const mode: WindowMode = modeOf(param("popout"));
+// A code editor's window (`?editor=1`, electron/main.js createEditorWindow): Code and Docs beside each other for one folder
+// of this computer (shell/EditorShell.tsx). Like a view window it owns nothing account-wide.
+export const isEditorWindow = param("editor") !== null;
+const mode: WindowMode = modeOf(param("popout") ?? param("editor"));
 // A terminal window (`?terminal=<id>`, electron/main.js createTerminalWindow): the id of the code channel terminal it
 // shows, else null. Such a window isn't a view window and starts none of the app (plugins/builtin/code/TerminalWindow).
 export const terminalWindowId: number | null = Number(param("terminal")) || null;
@@ -117,6 +120,14 @@ export function onTabDraggedOver(handler: (x: number) => void): () => void {
 export function onTabDraggedAway(handler: () => void): () => void {
   return desktop?.popout?.onTabDragLeave(handler) ?? nothing;
 }
+
+// A channel this window shows goes to a code editor's window (electron/main.js letGoOfChannel).
+export function onLetGo(handler: (place: { workspaceId: string; channelId: number }) => void): () => void {
+  return desktop?.popout?.onLetGo(handler) ?? nothing;
+}
+
+// The channels code editors' windows show already, which a main window opened after them leaves to them.
+export const placesInEditors = async () => (await desktop?.code?.editor.places()) ?? [];
 
 export function onTabHandedOver(handler: (tab: HandedOverTab) => void): () => void {
   return desktop?.popout?.onTabReceived((tab) => {

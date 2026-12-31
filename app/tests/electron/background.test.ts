@@ -28,6 +28,13 @@ async function start(saved: object, session: Session = "wayland", switches: Reco
   return { withCard: !fake.withoutCard.mock.calls.length, throughXWayland: background.needsXWayland(), seeThrough: background.windowsSeeThrough() };
 }
 
+// As `start`, on a desktop of the kind given: whether bringing an open window to the front takes a window rule.
+async function takesRule(desktop: string, session: Session = "wayland", switches: Record<string, string> = {}) {
+  vi.stubEnv("XDG_CURRENT_DESKTOP", desktop);
+  await start({}, session, switches);
+  return (await import("../../electron/background.js")).needsKdeRule();
+}
+
 beforeEach(() => {
   fake.folder = mkdtempSync(path.join(tmpdir(), "background-"));
   fake.withoutCard.mockClear();
@@ -65,6 +72,16 @@ describe("the graphics card and AI on this computer", () => {
   it("has see-through windows with local AI on, but not without the card", async () => {
     expect((await start({ aiGraphics: "auto", hostsAi: true, seeThrough: true })).seeThrough).toBe(true);
     expect((await start({ aiGraphics: "none", seeThrough: true })).seeThrough).toBe(false);
+  });
+});
+
+describe("bringing an open window to the front for another program", () => {
+  it("takes a window rule on KDE's Wayland only", async () => {
+    expect(await takesRule("KDE")).toBe(true);
+    expect(await takesRule("KDE", "wayland", { "ozone-platform": "x11" })).toBe(false);
+    expect(await takesRule("KDE", "x11")).toBe(false);
+    expect(await takesRule("GNOME")).toBe(false);
+    expect(await takesRule("", "windows")).toBe(false);
   });
 });
 

@@ -136,5 +136,6 @@ export const grammars: Record<string, () => Promise<{ default: LanguageRegistrat
   rust: () => import("shiki/langs/rust.mjs"), go: () => import("shiki/langs/go.mjs"), java: () => import("shiki/langs/java.mjs"),
   c: () => import("shiki/langs/c.mjs"), cpp: () => import("shiki/langs/cpp.mjs"), csharp: () => import("shiki/langs/csharp.mjs"),
   yaml: () => import("shiki/langs/yaml.mjs"), shell: () => import("shiki/langs/shellscript.mjs"), sql: () => import("shiki/langs/sql.mjs"),
-  xml: () => import("shiki/langs/xml.mjs"),
+  xml: () => import("shiki/langs/xml.mjs"), gdscript: () => import("shiki/langs/gdscript.mjs"),
+  gdshader: () => import("shiki/langs/gdshader.mjs"), gdresource: () => import("shiki/langs/gdresource.mjs"),
 };

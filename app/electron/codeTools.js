@@ -6,12 +6,14 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createCHeaders, headersId } from "./cHeaders.js";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
 import { createDownloads, createLspInstaller } from "./lspInstall.js";
+import { coresToUse, onCores, yieldToApp } from "./spareCore.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
@@ -25,6 +27,10 @@ const languageServers = {
   csharp: { label: "C#", commands: [["csharp-ls", []]] },
   shell: { label: "Shell", commands: [["bash-language-server", ["start"]]] },
 };
+// Servers that are part of a program the person runs, by the port of this computer they listen on. A port in the code
+// plugin's settings takes its place.
+const runningServers = { gdscript: { label: "GDScript", program: "Godot", port: 6005 } };
+const connectWaitMs = 3000;
 
 const windows = process.platform === "win32";
 // What the code view's TypeScript may read from a run folder: entries listed in one request, and the size of a file.
@@ -378,12 +384,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const watcher = watchFolder(rootOf(workspaceId, channelId), (changes) => {
       if (!sender.isDestroyed()) sender.send("code:changed", id, changes);
     });
-    watches.set(id, watcher);
-    sender.once("destroyed", () => unwatchRun(id));
+    watches.set(id, { watcher, owner: sender });
+    watchPage(sender);
     return id;
   }
   function unwatchRun(id) {
-    watches.get(id)?.close();
+    watches.get(id)?.watcher.close();
     watches.delete(id);
   }
 
@@ -430,7 +436,56 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   }
 
   // `confirm` rejects unless the user agrees: the run folder holds files other members wrote.
+  // Reads messages framed as LSP from what a server sends.
+  function lspReader(onMessage) {
+    let buffer = Buffer.alloc(0);
+    return (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      for (;;) {
+        const end = buffer.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        const length = Number(/content-length:\s*(\d+)/i.exec(buffer.subarray(0, end).toString("ascii"))?.[1]);
+        if (!Number.isFinite(length)) {
+          buffer = buffer.subarray(end + 4);
+          continue;
+        }
+        if (buffer.length < end + 4 + length) return;
+        onMessage(buffer.subarray(end + 4, end + 4 + length).toString("utf8"));
+        buffer = buffer.subarray(end + 4 + length);
+      }
+    };
+  }
+
+  // Connects to a server that runs already, only ever on this computer.
+  async function joinServer(sender, serverId, override) {
+    const { program, port: usual } = runningServers[serverId];
+    const port = Number(override || usual);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`"${override}" isn't a port: it is a number like ${usual}.`);
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const connected = await new Promise((resolve) => {
+      socket.setTimeout(connectWaitMs, () => resolve(false));
+      socket.once("connect", () => resolve(true));
+      socket.on("error", () => resolve(false));
+    });
+    if (!connected || sender.isDestroyed()) {
+      socket.destroy();
+      return { ok: false, missing: [program], install: null, manual: null };
+    }
+    socket.setTimeout(0);
+    const id = nextId++;
+    const send = (channel, ...args) => !sender.isDestroyed() && sender.send(channel, id, ...args);
+    socket.on("data", lspReader((text) => send("lsp:message", text)));
+    socket.on("close", () => {
+      servers.delete(id);
+      send("lsp:exit", null, "");
+    });
+    servers.set(id, { input: socket, owner: sender, serverId });
+    watchPage(sender);
+    return { ok: true, id, command: program };
+  }
+
   async function startServer(sender, serverId, workspaceId, channelId, override, confirm) {
+    if (Object.hasOwn(runningServers, serverId)) return joinServer(sender, serverId, override);
     const command = await serverCommand(serverId, override);
     if (!command) {
       return { ok: false, missing: languageServers[serverId].commands.map(([name]) => name), install: installer.source(serverId), manual: installer.manual(serverId) };
@@ -447,24 +502,9 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const env = { ...command[2], ...library?.env };
     const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
-    let buffer = Buffer.alloc(0);
     let errors = "";
     const send = (channel, ...args) => !sender.isDestroyed() && sender.send(channel, id, ...args);
-    child.stdout.on("data", (chunk) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      for (;;) {
-        const end = buffer.indexOf("\r\n\r\n");
-        if (end < 0) return;
-        const length = Number(/content-length:\s*(\d+)/i.exec(buffer.subarray(0, end).toString("ascii"))?.[1]);
-        if (!Number.isFinite(length)) {
-          buffer = buffer.subarray(end + 4);
-          continue;
-        }
-        if (buffer.length < end + 4 + length) return;
-        send("lsp:message", buffer.subarray(end + 4, end + 4 + length).toString("utf8"));
-        buffer = buffer.subarray(end + 4 + length);
-      }
-    });
+    child.stdout.on("data", lspReader((text) => send("lsp:message", text)));
     let crash = "";
     child.stderr.on("data", (chunk) => {
       const text = chunk.toString();
@@ -478,8 +518,8 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       servers.delete(id);
       send("lsp:exit", code, crash || errors);
     });
-    servers.set(id, { child, owner: sender.id, serverId });
-    sender.once("destroyed", () => stopServer(id));
+    servers.set(id, { input: child.stdin, child, owner: sender, serverId });
+    watchPage(sender);
     return { ok: true, id, command: command[0], ...(library && { target: library.target, library: library.offer }) };
   }
 
@@ -487,16 +527,16 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const server = servers.get(id);
     if (!server) return;
     const body = Buffer.from(String(text), "utf8");
-    server.child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
-    server.child.stdin.write(body);
+    server.input.write(`Content-Length: ${body.length}\r\n\r\n`);
+    server.input.write(body);
   }
 
   function stopServer(id) {
     const server = servers.get(id);
     if (!server) return;
     servers.delete(id);
-    server.child.stdin.end();
-    setTimeout(() => server.child.exitCode === null && server.child.kill(), 2000);
+    server.input.end();
+    if (server.child) setTimeout(() => server.child.exitCode === null && server.child.kill(), 2000);
   }
 
   // Terminals: a shell in the run folder, or one command through the shell (a Run). Each is shown by one page, its
@@ -505,6 +545,10 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   // terminal returns to its origin; when no page is left to show it, it ends.
   const terminals = new Map();
   const backlogLimit = 256 * 1024;
+  // Output is kept as a list of pieces of about this size: cutting one long text down with every piece takes long.
+  const backlogPiece = 4 * 1024;
+  // Output that comes within this time of the last goes to the page together.
+  const gatherMs = 8;
   const watchedPages = new WeakSet();
 
   // A shell its user left (`exit`, Ctrl+D) closes its terminal, whatever the exit code: `exit` passes on the last
@@ -526,21 +570,47 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
 
   const sendTo = (page, channel, id, ...args) => page && !page.isDestroyed() && page.send(channel, id, ...args);
 
+  function keepOutput(t, data) {
+    if (t.backlog.length && t.backlog.at(-1).length < backlogPiece) t.backlog[t.backlog.length - 1] += data;
+    else t.backlog.push(data);
+    t.kept += data.length;
+    while (t.kept - t.backlog[0].length >= backlogLimit) t.kept -= t.backlog.shift().length;
+  }
+
+  // At once after a pause, so typing shows without delay.
+  function showOutput(id, t, data) {
+    t.gathered += data;
+    if (!t.gatherTimer) sendGathered(id, t);
+  }
+  function sendGathered(id, t) {
+    clearTimeout(t.gatherTimer);
+    t.gatherTimer = null;
+    if (!t.gathered) return;
+    sendTo(t.owner, "term:data", id, t.gathered);
+    t.gathered = "";
+    t.gatherTimer = setTimeout(() => sendGathered(id, t), gatherMs);
+  }
+
   // What a page needs to show the terminal: where it belongs, its tab, its state and its last output.
   const stateOf = (t) => ({
     workspaceId: t.options.workspaceId, channelId: t.options.channelId, title: t.options.title, command: t.options.command,
-    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog, program: t.program ?? null, project: t.options.project ?? null,
+    running: t.process !== null, exitCode: t.exitCode, backlog: t.backlog.join("").slice(-backlogLimit), program: t.program ?? null, project: t.options.project ?? null,
   });
 
-  // A page gone: terminals it showed go back to their origin if they were away, else they end; terminals that
-  // started there and sit in a terminal window stay with that window, which then has nowhere to return them.
+  // A page gone: its folder watches and servers end. Terminals it showed go back to their origin if they were away, else
+  // they end; terminals that started there and sit in a terminal window stay with that window, which then has nowhere to
+  // return them.
   function watchPage(page) {
     if (watchedPages.has(page)) return;
     watchedPages.add(page);
     page.once("destroyed", () => {
+      for (const [id, watch] of watches) if (watch.owner === page) unwatchRun(id);
+      for (const [id, server] of servers) if (server.owner === page) stopServer(id);
       for (const [id, t] of terminals) {
         if (t.owner === page && t.origin && t.origin !== page && !t.origin.isDestroyed()) {
           t.owner = t.origin;
+          // Part of the state sent here.
+          t.gathered = "";
           sendTo(t.origin, "term:returned", id, stateOf(t));
         } else if (t.owner === page) closeTerminal(id);
         else if (t.origin === page) t.origin = null;
@@ -552,7 +622,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const t = terminals.get(id);
     const pty = await loadPty();
     if (!pty) throw new Error("Terminals aren't available in this build.");
-    const { workspaceId, channelId, command, shell, folder } = t.options;
+    const { workspaceId, channelId, command, shell, folder, spareCore } = t.options;
     const root = folder ?? rootOf(workspaceId, channelId);
     const hostShell = await onHost();
     const program = typeof shell === "string" && shell.trim() ? shell.trim() : hostShell?.login || defaultShell();
@@ -564,15 +634,17 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     // MAKEWORK_TERMINAL lets the workspace connector tell which terminal an agent runs in (connector.js).
     const terminalEnv = { ...(await moreEnv(workspaceId).catch(() => ({}))), TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: t.token };
     // Folders under the home folder have the same path on the host.
+    const start = onCores(spareCore ? coresToUse() : null, program, args);
     const proc = hostShell
-      ? host.terminal({ program, args, cwd, env: terminalEnv, cols: t.cols, rows: t.rows })
-      : pty.spawn(program, args, { name: "xterm-256color", cols: t.cols, rows: t.rows, cwd, env: { ...cleanEnv(), ...terminalEnv } });
+      ? host.terminal({ ...start, cwd, env: terminalEnv, cols: t.cols, rows: t.rows })
+      : pty.spawn(start.program, start.args, { name: "xterm-256color", cols: t.cols, rows: t.rows, cwd, env: { ...cleanEnv(), ...terminalEnv } });
+    if (spareCore) yieldToApp(proc.pid);
     t.process = proc;
     t.exitCode = null;
     proc.onData((data) => {
       if (t.process !== proc) return;
-      t.backlog = (t.backlog + data).slice(-backlogLimit);
-      sendTo(t.owner, "term:data", id, data);
+      keepOutput(t, data);
+      showOutput(id, t, data);
       checkProgram(id, t, proc);
     });
     proc.onExit((end) => {
@@ -580,6 +652,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       t.process = null;
       t.exitCode = end.exitCode;
       const closes = shellLeft(t, end);
+      sendGathered(id, t);
       sendTo(t.owner, "term:exit", id, end.exitCode, closes);
       // The panel a popped-out terminal came from still has its tab.
       if (closes && t.origin !== t.owner) sendTo(t.origin, "term:exit", id, end.exitCode, closes);
@@ -637,14 +710,15 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
 
   // `folder`: where it runs instead of the channel's run folder; main resolves it, never the page. `project`: the name
   // of the project whose folder that is, none for a workspace's console.
-  // `coderId`: the Coder an agent started in it works as (a sub agent's own).
-  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, project, coderId }) {
+  // `coderId`: the Coder an agent started in it works as (a sub agent's own). `spareCore`: its programs leave a processor
+  // core to the app.
+  async function startTerminal(sender, { workspaceId, channelId, command, shell, title, cols, rows, folder, project, coderId, spareCore }) {
     const id = nextId++;
     terminals.set(id, {
-      owner: sender, origin: sender, process: null, exitCode: null, used: false, backlog: "", token: randomBytes(18).toString("base64url"),
+      owner: sender, origin: sender, process: null, exitCode: null, used: false, backlog: [], kept: 0, gathered: "", gatherTimer: null, token: randomBytes(18).toString("base64url"),
       coderId: Number.isFinite(coderId) ? coderId : undefined,
       cols: Math.max(2, Number(cols) || 80), rows: Math.max(1, Number(rows) || 24),
-      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder, project },
+      options: { workspaceId, channelId, command: typeof command === "string" && command.trim() ? command : null, shell, title: String(title ?? "Terminal"), folder, project, spareCore: spareCore === true },
     });
     watchPage(sender);
     try {
@@ -660,9 +734,29 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   function adoptTerminal(sender, id) {
     const t = terminals.get(id);
     if (!t) throw new Error("That terminal has ended.");
+    sendGathered(id, t);
     t.owner = sender;
     watchPage(sender);
     return stateOf(t);
+  }
+
+  // Hands the terminals a page shows to another one, which takes that page's channel over: they would end with it.
+  function handTerminals(from, to) {
+    for (const [id, t] of terminals) {
+      if (t.owner !== from) continue;
+      sendGathered(id, t);
+      Object.assign(t, { owner: to, origin: to, handed: true });
+    }
+    watchPage(to);
+  }
+  // The ones handed to a page, once: what it needs to show them.
+  function handedTerminals(page) {
+    const handed = [...terminals].filter(([, t]) => t.handed && t.owner === page);
+    return handed.map(([id, t]) => {
+      t.handed = false;
+      sendGathered(id, t);
+      return { id, state: stateOf(t) };
+    });
   }
 
   // Runs a Run's command (or the shell) again under the same id.
@@ -674,7 +768,9 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     killTerminal(id);
     // Let go of the stopped process at once: if the new one can't start, the terminal shows as stopped, not running.
     t.process = null;
-    t.backlog = "";
+    sendGathered(id, t);
+    t.backlog = [];
+    t.kept = 0;
     await spawnTerminal(id);
   }
 
@@ -727,7 +823,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     },
     async uninstallServer(serverId) {
       const used = serverId === headersId ? "c" : serverId;
-      for (const server of servers.values()) if (server.serverId === used) server.child.kill();
+      for (const server of servers.values()) if (server.serverId === used) server.child?.kill();
       if (serverId !== headersId) await installer.uninstall(serverId);
       if (used === "c") await headers.uninstall();
     },
@@ -738,7 +834,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     // Whether terminals run inside the Flatpak sandbox, with only its own shells, because the app may not run programs
     // on the host.
     terminalsSandboxed: sandboxed,
-    startTerminal, adoptTerminal, restartTerminal, killTerminal, closeTerminal,
+    startTerminal, adoptTerminal, handTerminals, handedTerminals, restartTerminal, killTerminal, closeTerminal,
     // The page that shows the terminal now (a terminal window's, or its origin's).
     terminalOwner: (id) => terminals.get(id)?.owner ?? null,
     terminalOrigin: (id) => terminals.get(id)?.origin ?? null,

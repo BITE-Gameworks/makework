@@ -1,0 +1,39 @@
+.code-editor-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.code-editor-setup p {
+  margin: 0;
+}
+
+.code-editor-setup dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  width: 100%;
+  margin: 0;
+}
+
+.code-editor-setup dt {
+  color: var(--mw-text-muted);
+}
+
+.code-editor-setup dd {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  min-width: 0;
+  margin: 0;
+}
+
+.code-editor-setup code {
+  min-width: 0;
+  padding: calc(var(--mw-margin) / 4) calc(var(--mw-margin) / 2);
+  background: var(--mw-darker);
+  overflow-wrap: anywhere;
+  user-select: text;
+}

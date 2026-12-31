@@ -3,10 +3,12 @@
 // to the page it came from (2026-10-30).
 import { spawn as spawnNode } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cmdArg, createCodeTools } from "../../electron/codeTools.js";
+import { coresToUse, onCores } from "../../electron/spareCore.js";
 
 type Sent = [string, ...unknown[]];
 
@@ -20,6 +22,7 @@ function page() {
     send: (...message: Sent) => void sent.push(message),
     isDestroyed: () => destroyed,
     once: (event: string, handler: () => void) => void (event === "destroyed" && ends.push(handler)),
+    listening: () => ends.length,
     destroy() {
       destroyed = true;
       ends.splice(0).forEach((end) => end());
@@ -97,6 +100,14 @@ describe("terminals inside Flatpak", () => {
     expect(onHost[0].env).toEqual({ TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: expect.any(String) });
     expect(pty.spawned).toHaveLength(2);
     expect(await code.terminalsSandboxed()).toBe(false);
+  });
+
+  it.runIf(coresToUse())("leave a core to the app when asked to, also when run again", async () => {
+    const { code, onHost } = tools({ shells: { login: "/usr/bin/fish", shells: ["fish"] } });
+    const id = await code.startTerminal(page(), { ...options, command: "make", spareCore: true });
+    await code.restartTerminal(id, async () => {});
+    const kept = onCores(coresToUse(), "/usr/bin/fish", ["-c", "make"]);
+    expect(onHost.map(({ program, args }) => ({ program, args }))).toEqual([kept, kept]);
   });
 
   it("stay in the sandbox when the app may not run programs on the host", async () => {
@@ -285,7 +296,7 @@ describe("terminals that move between windows", () => {
     expect(pty.spawned[0].killed).toBe(false);
     expect(origin.sent).toContainEqual(["term:returned", id, expect.objectContaining({ backlog: "before while away", running: true })]);
     pty.spawned[0].data("back");
-    expect(origin.sent).toContainEqual(["term:data", id, "back"]);
+    await vi.waitFor(() => expect(origin.sent).toContainEqual(["term:data", id, "back"]));
   });
 
   it("keeps a popped-out terminal running when its origin goes, and ends it when its window closes then", async () => {
@@ -310,6 +321,25 @@ describe("terminals that move between windows", () => {
     expect(pty.spawned[0].killed).toBe(true);
   });
 
+  it("go on in the window that takes their page's channel over, which asks for them once", async () => {
+    const { code, pty } = tools();
+    const [view, other, editor] = [page(), page(), page()];
+    const id = await code.startTerminal(view, { ...options, title: "Server", command: "npm start" });
+    await code.startTerminal(other, options);
+    pty.spawned[0].data("listening");
+
+    code.handTerminals(view, editor);
+    view.destroy();
+    expect(pty.spawned[0].killed).toBe(false);
+    pty.spawned[0].data(" on 80");
+    expect(code.handedTerminals(other)).toEqual([]);
+    expect(code.handedTerminals(editor)).toEqual([{ id, state: expect.objectContaining({ channelId: 5, title: "Server", command: "npm start", running: true, backlog: "listening on 80" }) }]);
+    expect(code.handedTerminals(editor)).toEqual([]);
+
+    editor.destroy();
+    expect(pty.spawned.map((each) => each.killed)).toEqual([true, false]);
+  });
+
   it("keeps only the last 256 KB of output for a page taking the terminal over", async () => {
     const { code, pty } = tools();
     const id = await code.startTerminal(page(), options);
@@ -318,6 +348,64 @@ describe("terminals that move between windows", () => {
     const { backlog } = code.adoptTerminal(page(), id);
     expect(backlog).toHaveLength(256 * 1024);
     expect(backlog.endsWith("end")).toBe(true);
+  });
+
+  it("shows output at once after a pause, and what follows right after it together", async () => {
+    const { code, pty } = tools();
+    const shown = page();
+    const id = await code.startTerminal(shown, options);
+    const output = () => shown.sent.filter(([channel]) => channel === "term:data").map(([, , data]) => data);
+    vi.useFakeTimers();
+    try {
+      for (const text of ["a", "b", "c"]) pty.spawned[0].data(text);
+      expect(output()).toEqual(["a"]);
+      vi.advanceTimersByTime(20);
+      expect(output()).toEqual(["a", "bc"]);
+      vi.advanceTimersByTime(20);
+      pty.spawned[0].data("d");
+      expect(output()).toEqual(["a", "bc", "d"]);
+      // The end comes after all output.
+      pty.spawned[0].data("last");
+      pty.spawned[0].exit(1);
+      expect(shown.sent.slice(-2)).toEqual([["term:data", id, "last"], ["term:exit", id, 1, false]]);
+      vi.advanceTimersByTime(20);
+      expect(output().join("")).toBe("abcdlast");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows gathered output once when the terminal moves", async () => {
+    const { code, pty } = tools();
+    const origin = page(), away = page();
+    const id = await code.startTerminal(origin, options);
+    const output = (of: typeof origin) => of.sent.filter(([channel]) => channel === "term:data").map(([, , data]) => data).join("");
+    vi.useFakeTimers();
+    try {
+      for (const text of ["one ", "two "]) pty.spawned[0].data(text);
+      expect(code.adoptTerminal(away, id).backlog).toBe("one two ");
+      expect(output(origin)).toBe("one two ");
+      for (const text of ["three ", "four "]) pty.spawned[0].data(text);
+      away.destroy();
+      expect(origin.sent).toContainEqual(["term:returned", id, expect.objectContaining({ backlog: "one two three four " })]);
+      vi.advanceTimersByTime(20);
+      expect(output(away)).not.toContain("one");
+      expect(output(origin)).toBe("one two ");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps exactly the last 256 KB of output that came in small pieces", async () => {
+    const { code, pty } = tools();
+    const id = await code.startTerminal(page(), options);
+    let all = "";
+    for (let i = 0; i < 9000; i++) {
+      const text = `line ${i} of many more lines than are kept\r\n`;
+      all += text;
+      pty.spawned[0].data(text);
+    }
+    expect(code.adoptTerminal(page(), id).backlog === all.slice(-256 * 1024)).toBe(true);
   });
 
   it("runs a Run again under the same terminal, and reports a stop as an exit", async () => {
@@ -474,5 +562,68 @@ describe("with an open folder", () => {
     expect(await code.search("w1", 5, "needle")).toEqual([
       { path: ["win.txt"], offset: 8, length: 6, line: 2, before: "two ", match: "needle", after: "" },
     ]);
+  });
+});
+
+// Godot is its own language server (electron/codeTools.js `runningServers`): a server here stands in for it.
+describe("a language server that is part of a running program", () => {
+  const framed = (message: object) => {
+    const body = JSON.stringify(message);
+    return `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  };
+  const refuse = async () => { throw new Error("nothing is started, so nothing is asked"); };
+
+  it("is reached over its port, and says when the program closes", async () => {
+    const { code } = tools();
+    const heard: string[] = [];
+    let client: net.Socket | undefined;
+    const godot = net.createServer((socket) => {
+      client = socket;
+      socket.on("data", (data) => heard.push(data.toString()));
+    });
+    const port = await new Promise<number>((resolve) => godot.listen(0, "127.0.0.1", () => resolve((godot.address() as net.AddressInfo).port)));
+    const window = page();
+    const started = await code.startServer(window as never, "gdscript", "w1", 5, String(port), refuse);
+    if (!started.ok) throw new Error("not connected");
+    expect(started.command).toBe("Godot");
+    code.sendServer(started.id, "{\"id\":1}");
+    await vi.waitFor(() => expect(heard.join("")).toBe("Content-Length: 8\r\n\r\n{\"id\":1}"));
+    // Two messages, cut in the middle of the first.
+    const both = framed({ id: 1, text: "é" }) + framed({ id: 2 });
+    client!.write(both.slice(0, 25));
+    client!.write(both.slice(25));
+    await vi.waitFor(() => expect(window.sent).toEqual([["lsp:message", started.id, '{"id":1,"text":"é"}'], ["lsp:message", started.id, '{"id":2}']]));
+    client!.destroy();
+    await vi.waitFor(() => expect(window.sent.at(-1)).toEqual(["lsp:exit", started.id, null, ""]));
+    godot.close();
+  });
+
+  it("ends with its page, which is listened to once however often it connects", async () => {
+    const { code } = tools();
+    const connected = new Set<net.Socket>();
+    const godot = net.createServer((socket) => {
+      connected.add(socket);
+      socket.resume();
+      socket.on("close", () => connected.delete(socket));
+    });
+    const port = await new Promise<number>((resolve) => godot.listen(0, "127.0.0.1", () => resolve((godot.address() as net.AddressInfo).port)));
+    const window = page(), other = page();
+    for (const shownIn of [window, window, window, other]) expect((await code.startServer(shownIn as never, "gdscript", "w1", 5, String(port), refuse)).ok).toBe(true);
+    await vi.waitFor(() => expect(connected.size).toBe(4));
+    expect(window.listening()).toBe(1);
+    window.destroy();
+    await vi.waitFor(() => expect(connected.size).toBe(1));
+    other.destroy();
+    await vi.waitFor(() => expect(connected.size).toBe(0));
+    godot.close();
+  });
+
+  it("is missing while the program isn't running, and takes nothing but a port", async () => {
+    const { code } = tools();
+    const free = net.createServer();
+    const port = await new Promise<number>((resolve) => free.listen(0, "127.0.0.1", () => resolve((free.address() as net.AddressInfo).port)));
+    await new Promise((resolve) => free.close(resolve));
+    expect(await code.startServer(page() as never, "gdscript", "w1", 5, String(port), refuse)).toEqual({ ok: false, missing: ["Godot"], install: null, manual: null });
+    await expect(code.startServer(page() as never, "gdscript", "w1", 5, "example.com:6005", refuse)).rejects.toThrow("isn't a port");
   });
 });

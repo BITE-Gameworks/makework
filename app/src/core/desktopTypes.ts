@@ -46,6 +46,13 @@ export interface CodeDisk {
   pickFile(workspaceId: string, channelId: number): Promise<DiskPlace | null>;
   // Opens something dropped on the page; null for a folder.
   openDropped(workspaceId: string, channelId: number, file: File): Promise<DiskPlace | null>;
+  // Files another program opened in this channel's window (codeEditors.js), taken once; `problems` says what couldn't be
+  // opened. `onWaiting` says more came.
+  // `terminals`: those of a view window that closed because this one took its channel over.
+  takeWaiting(workspaceId: string, channelId: number): Promise<{
+    files: { at: DiskPlace; line?: number; column?: number }[]; problems: string[]; terminals: { id: number; state: TerminalState }[];
+  }>;
+  onWaiting(handler: () => void): () => void;
   // Closing drops the unsaved texts of what is closed.
   closeFolder(workspaceId: string, channelId: number): Promise<void>;
   closeFile(workspaceId: string, channelId: number, id: number): Promise<void>;
@@ -69,6 +76,19 @@ export interface CodeDisk {
   drafts(workspaceId: string, channelId: number): Promise<{ at: DiskPlace; text: string; version: string | null }[]>;
   saveDraft(workspaceId: string, channelId: number, at: DiskPlace, text: string, version: string | null): Promise<void>;
   dropDraft(workspaceId: string, channelId: number, at: DiskPlace): Promise<void>;
+}
+
+// For the code editor's own windows (electron/codeEditors.js), which other programs open with a folder of this computer.
+export interface CodeEditorBridge {
+  // `project`: the window's folder, null when it has files alone; `key` names it on this device. `openIn`: the channels
+  // it is open in.
+  state(): Promise<{ project: { key: string; name: string; shown: string } | null; openIn: { workspaceId: string; channelId: number }[] }>;
+  // Shows the window's folder and waiting files in this channel, with the unsaved texts of the one before.
+  connect(workspaceId: string, channelId: number): Promise<void>;
+  // Brings the main window forward, or opens it.
+  openMain(): Promise<void>;
+  // The channels these windows show, for a main window opened after them: they stay out of its tabs.
+  places(): Promise<{ workspaceId: string; channelId: number }[]>;
 }
 
 export interface DesktopBridge {
@@ -185,6 +205,9 @@ export interface DesktopBridge {
     onTabDragLeave(handler: () => void): () => void;
     // A tab handed to this window (from a view window or from a drag): open it, there [index] or after the active tab.
     onTabReceived(handler: (tab: { location: WindowPlace; index?: number | null; activate?: boolean }) => void): () => void;
+    // A channel goes to a code editor's window: `handler` takes it out of this one before it returns, unsaved texts
+    // written down (a view window is closed after).
+    onLetGo(handler: (place: { workspaceId: string; channelId: number }) => void): () => void;
   };
   // The screen share picker was closed without choosing anything.
   onScreenShareCancelled?(handler: () => void): () => void;
@@ -518,6 +541,10 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
+    editor: CodeEditorBridge;
+    // What another program runs to open the code editor, before the folder and files. `kdeRule`: KDE needs a window rule
+    // to bring an open window to the front for it.
+    editorCommand(): Promise<{ program: string; args: string[]; kdeRule: boolean }>;
     // The folder and files of this computer a channel has open in place, on this device only. While a folder is open,
     // everything above works in it instead of the run folder, except `sync`, which refuses.
     disk: CodeDisk;
@@ -545,7 +572,7 @@ export interface DesktopBridge {
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
     // `project`: starts in that project's folder (projectOf) instead of the run folder, while the project is there.
     // `coderId`: the Coder an agent run in it works as, else the connector picks one.
-    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; project?: string; coderId?: number; cols: number; rows: number }): Promise<number>;
+    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; project?: string; coderId?: number; spareCore?: boolean; cols: number; rows: number }): Promise<number>;
     // A file in the folder the terminal runs in, by a path its program printed (relative to that folder).
     readTerminalFile(id: number, name: string): Promise<{ name: string; path: string; bytes: Uint8Array }>;
     // A console's temporary file (in its workspace folder's `.makework/temp`, not synced); its path from the

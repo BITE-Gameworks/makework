@@ -7,7 +7,7 @@ import Popover from "../../../ui/Popover";
 import { Switch } from "../../../ui/Switch";
 import type { LspProgress } from "./lsp";
 
-export type LanguageStatusKind = "off" | "paused" | "starting" | "indexing" | "ready" | "missing" | "stopped" | "unavailable";
+export type LanguageStatusKind = "off" | "paused" | "starting" | "indexing" | "ready" | "missing" | "waiting" | "stopped" | "unavailable";
 
 export interface LanguageState {
   // What serves the file: "TypeScript (built in)", "Python language server".
@@ -23,7 +23,7 @@ export interface LanguageState {
 }
 
 const shortText: Record<LanguageStatusKind, string> = {
-  off: "Off", paused: "Paused", starting: "Starting", indexing: "Indexing", ready: "", missing: "No server", stopped: "Stopped", unavailable: "",
+  off: "Off", paused: "Paused", starting: "Starting", indexing: "Indexing", ready: "", missing: "No server", waiting: "Not connected", stopped: "Stopped", unavailable: "",
 };
 
 function describe(state: LanguageState): string {
@@ -38,6 +38,8 @@ function describe(state: LanguageState): string {
     }
     case "ready": return "Ready.";
     case "missing": return "No language server was found for this language.";
+    // The program whose server it is doesn't have the project open; the message says which.
+    case "waiting": return state.message ?? "Not connected.";
     case "stopped": return "The language server stopped.";
     case "unavailable": return state.message ?? "Language servers run in the desktop app.";
   }
@@ -80,7 +82,7 @@ export default function LanguageStatus(props: {
               </button>}
             </Show>
           </div>
-          <Show when={props.state.message}><p class="code-language-message">{props.state.message}</p></Show>
+          <Show when={props.state.message !== describe(props.state) && props.state.message}><p class="code-language-message">{props.state.message}</p></Show>
         </div>
       </Popover>
     </span>

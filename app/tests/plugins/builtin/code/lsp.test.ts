@@ -17,14 +17,18 @@ describe("language server capabilities", () => {
 const sent: any[] = [];
 let deliver: ((id: number, event: { text?: string; exit?: number | null; errors?: string }) => void) | undefined;
 const stopped: number[] = [];
+let started = "";
+let openInGodot = "";
 vi.mock("../../../../src/core/desktop", () => ({
   desktop: {
     code: {
-      startServer: async (serverId: string) => ({ ok: true, id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }) }),
+      startServer: async (serverId: string) => ({ ok: !!(started = serverId), id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }) }),
       sendServer: (_id: number, text: string) => {
         const message = JSON.parse(text);
         sent.push(message);
-        if (message.method === "initialize") queueMicrotask(() => say({ id: message.id, result: { capabilities: { completionProvider: { triggerCharacters: ["."] } } } }));
+        // Godot says which project it has open before it answers.
+        if (message.method === "initialize" && openInGodot) queueMicrotask(() => say({ method: "gdscript_client/changeWorkspace", params: { path: openInGodot } }));
+        if (message.method === "initialize") queueMicrotask(() => say({ id: message.id, result: { capabilities: { completionProvider: { triggerCharacters: ["."] }, ...(started === "c" && { signatureHelpProvider: { triggerCharacters: ["(", ","] } }), ...(started === "gdscript" && { textDocumentSync: { save: { includeText: true } } }) } } }));
         if (message.method === "shutdown") queueMicrotask(() => say({ id: message.id, result: null }));
       },
       stopServer: (id: number) => stopped.push(id),
@@ -49,6 +53,14 @@ async function start(extra: Partial<Parameters<typeof import("../../../../src/pl
 }
 
 describe("the language server client", () => {
+  it("lets clangd replace a \".\" with \"->\", and tells whether a server knows signatures", async () => {
+    const session = await start({ serverId: "c" });
+    expect(sent[0].params.capabilities.textDocument.completion.editsNearCursor).toBe(true);
+    expect(sent[0].params.capabilities.textDocument.signatureHelp.signatureInformation.parameterInformation).toEqual({ labelOffsetSupport: true });
+    expect(session.signatureTriggers).toEqual(["(", ","]);
+    expect((await start()).signatureTriggers).toBeNull();
+  });
+
   it("tells clangd which system to check for, and how to compile a file", async () => {
     const session = await start({ serverId: "c" });
     expect(sent[0].params.initializationOptions).toEqual({ fallbackFlags: ["--target=x86_64-w64-windows-gnu"] });
@@ -125,6 +137,26 @@ describe("the language server client", () => {
     say({ id: 52, method: "workspace/applyEdit", params: { edit } });
     await settle();
     expect(answerTo(52)).toMatchObject({ applied: false });
+  });
+
+  it("gives Godot a saved file's text", async () => {
+    const session = await start({ serverId: "gdscript" });
+    session.open("file:///runs/w/1/a.gd", "gdscript", "extends Node");
+    session.change("file:///runs/w/1/a.gd", "extends Node2D");
+    session.saved("file:///runs/w/1/a.gd");
+    expect(sent.at(-1)).toMatchObject({ method: "textDocument/didSave", params: { textDocument: { uri: "file:///runs/w/1/a.gd" }, text: "extends Node2D" } });
+  });
+
+  it("leaves a Godot that has another project open before it is told of any file", async () => {
+    const startIn = (path: string) => {
+      openInGodot = path;
+      return start({ serverId: "gdscript" }).finally(() => { openInGodot = ""; });
+    };
+    for (const path of ["/runs/w/1/", "/runs/w/1/game", "/runs/w"]) await expect(startIn(path)).resolves.toBeTruthy();
+    stopped.length = 0;
+    await expect(startIn("/runs/w/10")).rejects.toThrow("another project open (/runs/w/10)");
+    expect(stopped).toEqual([7]);
+    expect(sent.map((message) => message.method)).toEqual(["initialize"]);
   });
 
   it("tells the server of a saved file and never lets it create or delete files", async () => {
