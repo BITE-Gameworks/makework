@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasUnread, isUnread, markRead, markUnread, mentionCount, serverMentions } from "../../src/core/sidebar";
+import { hasUnread, isMutedChannel, isUnread, markRead, markUnread, mentionCount, serverMentions, toggleMuted } from "../../src/core/sidebar";
 
 describe("unread and mentions", () => {
   it("counts mentions per channel and server, and clears them on read", () => {
@@ -21,4 +21,15 @@ describe("unread and mentions", () => {
     expect(hasUnread("s")).toBe(false);
     expect(serverMentions("s")).toBe(0);
   });
+});
+
+it("muting a channel clears its unread mark, but keeps mentions of you", () => {
+  markUnread("m", 1, false);
+  markUnread("m", 2, true);
+  toggleMuted("m", 1);
+  toggleMuted("m", 2);
+  expect(isUnread("m", 1)).toBe(false);
+  expect(mentionCount("m", 2)).toBe(1);
+  toggleMuted("m", 1);
+  expect(isMutedChannel("m", 1)).toBe(false);
 });

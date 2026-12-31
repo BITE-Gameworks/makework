@@ -1,4 +1,4 @@
-import { catchUp, coderStatus, heard } from "../../../agents/inbox";
+import { catchUp, coderStatus, heard, showTerminal } from "../../../agents/inbox";
 import { serveConnector } from "../../../agents/connector";
 import { agentLook, robotName } from "../bots/identity";
 import type { BotType } from "../../types";
@@ -15,6 +15,7 @@ export const coder: BotType = {
   settings: { categories: { label: "Limited to categories", type: "categories" } },
   commands: {
     status: { usage: "/status", help: "Says whether my agent is working, done or waiting for an answer.", run: (context) => coderStatus(context) },
+    terminal: { usage: "/terminal", help: "Opens my terminal on the computer I work on, to continue the session there.", run: (context, { message }) => showTerminal(context, message.authorId) },
   },
   mention: heard,
   start: (context) => {

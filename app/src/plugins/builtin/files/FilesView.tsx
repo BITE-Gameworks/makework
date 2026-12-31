@@ -369,6 +369,30 @@ export default function FilesView(props: { context: ChannelContext }) {
   const getsDrop = (entry: Entry) => drop.over() && entry.kind === "folder" && dropInto() === entry.id;
   const inFolder = () => (into() === folder() ? "" : ` in ${folderName(into())}`);
 
+  // Uploads show after the folders, before the files, so a folder that arrives with them stays in its place.
+  const firstFile = () => {
+    const at = entries.shown().findIndex((e) => e.kind === "file" && !depths().get(e.id));
+    return at < 0 ? entries.shown().length : at;
+  };
+  const shownFolders = () => entries.shown().slice(0, firstFile());
+  const shownFiles = () => entries.shown().slice(firstFile());
+  const entryRow = (entry: Entry) => (<>
+    <EntryItem context={ctx} entry={entry} renaming={renaming() === entry.id} focused={focus() === entry.id} showHosting={showHosting()}
+      onMenu={(ev) => ctx.openContextMenu(ev, entryMenu(entry))}
+      tree={isList() ? {
+        depth: depths().get(entry.id) ?? 0, open: entry.kind === "folder" ? openFolders().has(entry.id) : undefined,
+        picked: picked() === entry.id, tabIndex: treeStop.tabIndex(entry.id), onPick: () => { treeStop.focused(entry.id); setPicked(entry.id); }, onToggle: () => toggleFolder(entry.id),
+      } : undefined}
+      onOpen={() => open(entry)} onRename={() => setRenaming(entry.id)} onRenamed={(name) => rename(entry, name)}
+      onCancelRename={() => setRenaming(null)} onRemove={() => removeHere(entry)}
+      onSave={() => void save(entry, "copy")}
+      folder={folderOf(entry)} getsDrop={getsDrop(entry)}
+      drop={entry.kind === "folder" || isList() ? dropTarget(() => folderOf(entry)) : undefined} />
+    <Show when={isList() && entry.kind === "folder" && openFolders().has(entry.id)}>
+      <For each={uploadsIn(placeOf(entry.id))}>{(u) => <UploadItem upload={u} depth={(depths().get(entry.id) ?? 0) + 1} />}</For>
+    </Show>
+  </>);
+
   return (
     <div class="view files" ref={root} {...drop.on} onDragOver={onDragOver}>
       <header class="view-header">
@@ -446,25 +470,9 @@ export default function FilesView(props: { context: ChannelContext }) {
           <Match when={true}>
             <ul class="files-items" classList={{ grid: layout() === "grid", list: layout() !== "grid" }} role={isList() ? "tree" : undefined} aria-label={isList() ? "Files" : undefined}>
               <For each={savesIn(uploadPlace())}>{(job) => <SaveItem job={job} workspaceId={workspaceId} />}</For>
+              <For each={shownFolders()}>{entryRow}</For>
               <For each={uploadsIn(uploadPlace())}>{(u) => <UploadItem upload={u} />}</For>
-              <For each={entries.shown()}>
-                {(entry) => (<>
-                  <EntryItem context={ctx} entry={entry} renaming={renaming() === entry.id} focused={focus() === entry.id} showHosting={showHosting()}
-                    onMenu={(ev) => ctx.openContextMenu(ev, entryMenu(entry))}
-                    tree={isList() ? {
-                      depth: depths().get(entry.id) ?? 0, open: entry.kind === "folder" ? openFolders().has(entry.id) : undefined,
-                      picked: picked() === entry.id, tabIndex: treeStop.tabIndex(entry.id), onPick: () => { treeStop.focused(entry.id); setPicked(entry.id); }, onToggle: () => toggleFolder(entry.id),
-                    } : undefined}
-                    onOpen={() => open(entry)} onRename={() => setRenaming(entry.id)} onRenamed={(name) => rename(entry, name)}
-                    onCancelRename={() => setRenaming(null)} onRemove={() => removeHere(entry)}
-                    onSave={() => void save(entry, "copy")}
-                    folder={folderOf(entry)} getsDrop={getsDrop(entry)}
-                    drop={entry.kind === "folder" || isList() ? dropTarget(() => folderOf(entry)) : undefined} />
-                  <Show when={isList() && entry.kind === "folder" && openFolders().has(entry.id)}>
-                    <For each={uploadsIn(placeOf(entry.id))}>{(u) => <UploadItem upload={u} depth={(depths().get(entry.id) ?? 0) + 1} />}</For>
-                  </Show>
-                </>)}
-              </For>
+              <For each={shownFiles()}>{entryRow}</For>
             </ul>
           </Match>
         </Switch>

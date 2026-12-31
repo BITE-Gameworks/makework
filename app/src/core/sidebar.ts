@@ -1,4 +1,4 @@
-// Per-user sidebar state, kept on this device: starred channels, collapsed categories, unread markers and
+// Per-user sidebar state, kept on this device: starred and muted channels, collapsed categories, unread markers and
 // unread mention counts. Unread and mentions are not persisted; they will come from the workspace once there are
 // live events. New chat messages mark them (chat/mentions.ts `watchMessages`), opening a channel clears them.
 import { createSignal } from "solid-js";
@@ -7,10 +7,12 @@ import { readJson, writeJson } from "./storage";
 type PerServer = Record<string, number[]>;
 
 const starredKey = "mw.sidebar.starred";
+const mutedKey = "mw.sidebar.muted";
 const collapsedKey = "mw.sidebar.collapsed";
 const homeKey = "mw.newtab.channels";
 
 const [starred, setStarred] = createSignal<PerServer>(readJson(starredKey, {}));
+const [muted, setMuted] = createSignal<PerServer>(readJson(mutedKey, {}));
 const [collapsed, setCollapsed] = createSignal<PerServer>(readJson(collapsedKey, {}));
 // Channels pinned to or hidden from the new tab.
 const [home, setHome] = createSignal<{ pinned: PerServer; hidden: PerServer }>(readJson(homeKey, { pinned: {}, hidden: {} }));
@@ -29,6 +31,23 @@ export function isStarred(workspaceId: string, channelId: number): boolean {
 export function toggleStar(workspaceId: string, channelId: number): void {
   setStarred((all) => ({ ...all, [workspaceId]: toggle(all[workspaceId] ?? [], channelId) }));
   writeJson(starredKey, starred());
+}
+
+// A muted channel plays no sounds, shows no notifications and doesn't light up; mentions of you still count on it.
+export const mutedChannels = muted;
+
+export function isMutedChannel(workspaceId: string, channelId: number): boolean {
+  return (muted()[workspaceId] ?? []).includes(channelId);
+}
+
+export function setMutedChannels(all: PerServer): void {
+  setMuted(all);
+  writeJson(mutedKey, all);
+}
+
+export function toggleMuted(workspaceId: string, channelId: number): void {
+  setMutedChannels({ ...muted(), [workspaceId]: toggle(muted()[workspaceId] ?? [], channelId) });
+  if (isMutedChannel(workspaceId, channelId) && !mentionCount(workspaceId, channelId)) markRead(workspaceId, channelId);
 }
 
 export function homeChoice(workspaceId: string, channelId: number): "pinned" | "hidden" | null {

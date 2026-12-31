@@ -9,7 +9,7 @@ import { can } from "../core/roles";
 import { findCategory, findChannel, seenBy, setChannelDescription, setSlowMode, workspaces, type Channel } from "../core/workspaces";
 import { autoGrow } from "../ui/autoGrow";
 import Select from "../ui/Select";
-import { isStarred, isUnread, mentionCount, toggleStar } from "../core/sidebar";
+import { isMutedChannel, isStarred, isUnread, mentionCount, toggleMuted, toggleStar } from "../core/sidebar";
 import { isNode } from "../core/nodes";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
@@ -82,6 +82,13 @@ export default function ChannelDetails(props: { workspaceId: string; channel: Ch
           </button>
         }>
           {isStarred(props.workspaceId, channel().id) ? "Starred, at the top of the channel list" : "Not starred"}
+        </InfoRow>
+        <InfoRow icon={isMutedChannel(props.workspaceId, channel().id) ? "volume-off" : "volume"} action={
+          <button class="mw-button mw-box" onClick={() => toggleMuted(props.workspaceId, channel().id)}>
+            {isMutedChannel(props.workspaceId, channel().id) ? "Unmute" : "Mute"}
+          </button>
+        }>
+          {isMutedChannel(props.workspaceId, channel().id) ? "Muted: no sounds or notifications, only mentions of you are counted" : "Not muted"}
         </InfoRow>
         <Show when={isUnread(props.workspaceId, channel().id)}>
           <InfoRow icon="comment">

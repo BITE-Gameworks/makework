@@ -34,7 +34,7 @@ import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
 import { soundKeymap } from "./keys";
 import SoundPanels, { type PanelTab } from "./Panels";
-import type { Search } from "./SoundView";
+import type { Search } from "./foundSounds";
 import type { SoundResult } from "../../../core/userServer";
 
 export interface TimelineProps {

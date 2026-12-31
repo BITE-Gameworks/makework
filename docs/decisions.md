@@ -1861,3 +1861,10 @@ model is loaded.
 Rejected: the docs' state saved on disk (`--cache-disk`: experimental, hundreds of megabytes for each choice, and readable there), and llama.cpp's
 reuse of what comes after a change (`n_cache_reuse`: unticking a passage was fast, but its source ends the server when a model with a
 recurrent state is asked for it, and the app can't tell which kind runs).
+
+## 0147 The workspace connector stays up without a Coder
+
+Agents started before a Coding agent bot ran found no server at all, and had to be reconnected by hand once it did. The
+server now runs while the workspace is open, for workspaces with a Coding agent bot or whose console was opened. Without
+a Coder it offers only `coder_request`, which reads and changes nothing in the workspace. The alternative, letting agents
+work as the member until a Coder runs, would skip the permissions a Coder has.

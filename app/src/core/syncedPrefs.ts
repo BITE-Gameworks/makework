@@ -8,6 +8,7 @@ import { devBuild } from "./devBuild";
 import { categoryOrders, setCategoryOrders } from "./categoryOrder";
 import { setNotificationsOn, notificationsOn } from "./notifier";
 import { onlineStatusPreference, setOnlineStatusPreference } from "./onlineStatus";
+import { mutedChannels, setMutedChannels } from "./sidebar";
 import { sendTyping, setSendTyping } from "./typing";
 import { UserServerError } from "./userServer";
 import { readVaultDoc, updateVault } from "./vault";
@@ -21,6 +22,14 @@ import { soundVolume, setSoundVolume } from "../theme/sounds";
 import { replaceUserThemes, selectedThemeId, selectTheme, userThemes, defaultThemeId } from "../theme/store";
 
 const vaultName = "prefs";
+
+// Lists of ids per workspace, without anything else a document may hold.
+function idLists(value: object): Record<string, number[]> {
+  const lists: Record<string, number[]> = {};
+  for (const [workspaceId, ids] of Object.entries(value))
+    if (Array.isArray(ids)) lists[workspaceId] = ids.filter((id): id is number => typeof id === "number");
+  return lists;
+}
 
 // What a remote document may hold, applied through the normal setters so the UI follows at once. The order matters:
 // user themes before the selected id, which may name one of them.
@@ -41,10 +50,10 @@ const appliers: Record<string, (value: unknown) => void> = {
   },
   "mw.categoryOrder": (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
-    const next: Record<string, number[]> = {};
-    for (const [workspaceId, ids] of Object.entries(value as Record<string, unknown>))
-      if (Array.isArray(ids)) next[workspaceId] = ids.filter((id): id is number => typeof id === "number");
-    setCategoryOrders(next);
+    setCategoryOrders(idLists(value));
+  },
+  "mw.sidebar.muted": (value) => {
+    if (value && typeof value === "object" && !Array.isArray(value)) setMutedChannels(idLists(value));
   },
   "mw.workspaceGroups": (value) => setWorkspaceGroups(value),
   "mw.workspacePriority": (value) => setChosenPriorities(value),
@@ -64,6 +73,7 @@ function snapshot(): Record<string, unknown> {
     "mw.onlineStatus": onlineStatusPreference(),
     "mw.workspaceOrder": savedWorkspaceOrder(),
     "mw.categoryOrder": categoryOrders(),
+    "mw.sidebar.muted": mutedChannels(),
     "mw.workspaceGroups": workspaceGroupsSnapshot(),
     "mw.workspacePriority": chosenPriorities(),
   };

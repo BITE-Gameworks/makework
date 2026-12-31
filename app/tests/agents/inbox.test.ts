@@ -22,20 +22,21 @@ vi.mock("../../src/plugins/builtin/code/terminals", () => ({
 }));
 
 const sent: string[] = [];
+const buttons: { label: string; command: string }[] = [];
 const rows: { id: number; author_id: number; body: string; thread_id: number | null; created_at: string }[] = [];
 const context = {
   workspaceId: "w", userId: 1, bot: { id: 7, nickname: "Coder", config: {} },
   member: (id: number) => ({ id, displayName: id === 1 ? "Host" : id === 7 ? "Coder" : "Guest", username: "", bot: id === 7 }),
   channel: async (id: number) => ({ id, name: "general", type: "chat" }), channels: async () => [{ id: 5, name: "general", type: "chat" }],
   inChannel: () => true, messages: async () => rows,
-  send: async (_channel: number, text: string, options?: { threadId?: number | null }) => void sent.push(`${options?.threadId}: ${text}`),
+  send: async (_channel: number, text: string, options?: { threadId?: number | null; buttons?: typeof buttons }) => { sent.push(`${options?.threadId}: ${text}`); buttons.push(...options?.buttons ?? []); },
 } as unknown as BotContext;
 const message = (id: number, authorId = 1): BotMessage => ({ id, channelId: 5, threadId: null, authorId, body: "", createdAt: new Date().toISOString() });
 const agent = (over = {}) => ({ key: 3, agent: "claude", label: "Claude Code", running: true, busy: false, coderId: 7, ...over });
 
 let inbox: typeof import("../../src/agents/inbox");
 beforeEach(async () => {
-  typed.length = sent.length = items.length = rows.length = 0;
+  typed.length = buttons.length = sent.length = items.length = rows.length = 0;
   screen = "";
   echoes = true;
   stored.clear();
@@ -59,7 +60,10 @@ describe("messages to a Coder", () => {
   it("never presses Enter on a question the agent asks", async () => {
     items.push(agent());
     screen = "Do you want to run this?\n❯ 1. Yes\n  2. No";
-    expect(await inbox.heard(context, message(11), "stop that")).toContain("waiting for an answer");
+    expect(await inbox.heard(context, message(11), "stop that")).toBeNull();
+    expect(sent[0]).toContain("waiting for an answer");
+    expect(buttons).toEqual([{ label: "Continue in the terminal", command: "/terminal" }]);
+    expect(await inbox.showTerminal(context, 2)).toContain("Only Host");
     expect(typed).toEqual([]);
     screen = "";
     expect(await tool("mentions_check")).toContain("> stop that");

@@ -1,9 +1,10 @@
 // Agent skills of diagram channels.
 import { findChannel } from "../../../agents/skillKit";
 import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
+import { fetchIcon } from "../../../ui/iconify";
 import { addEdges, addPage, addShapes, defaultEdgeStyle } from "./data";
 import { presets } from "./ends";
-import { toEdge, toPage, toRow, toShape } from "./model";
+import { defaultStyle, toEdge, toPage, toRow, toShape } from "./model";
 import { renderDiagram } from "./render";
 import { svgForModel } from "../../../agents/images";
 import type { ApiValue } from "../../../api/types";
@@ -67,6 +68,22 @@ export const diagramSkills: AgentSkill[] = [{
     await context.cursor(channel.id, { x: Number(args.x), y: Number(args.y) });
     await addShapes(context.write("diagram"), pageId, [{ kind: kind as never, x: Number(args.x), y: Number(args.y), w: 160, h: 72, text: String(args.text) }]);
     return `Added a ${kind} "${args.text}" to #${channel.name}.`;
+  },
+}, {
+  name: "diagram_add_icon",
+  description: "Adds an icon found with icons_search to a diagram, with a label (empty: the icon's name). icon is its name (set:icon). x and y are the top left corner; it is 72 wide and high.",
+  args: { channel: "string", icon: "string", text: "string", x: "number", y: "number" },
+  permissions: ["read:diagram", "write:diagram", "web"], channelType: "diagram",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "diagram");
+    const icon = String(args.icon ?? "").trim();
+    const svg = await fetchIcon(icon);
+    const at = { x: Number(args.x) || 0, y: Number(args.y) || 0 };
+    const label = String(args.text ?? "").trim() || (icon.split(":")[1] ?? icon);
+    const pageId = (await page(context, channel.id, true))!;
+    await context.cursor(channel.id, at);
+    await addShapes(context.write("diagram"), pageId, [{ kind: "icon", ...at, w: 72, h: 72, text: label, style: { ...defaultStyle("icon"), icon, svg } }]);
+    return `Added the icon "${label}" to #${channel.name}.`;
   },
 }, {
   name: "diagram_connect",

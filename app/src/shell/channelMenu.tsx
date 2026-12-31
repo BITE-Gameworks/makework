@@ -15,7 +15,7 @@ import { Icon, type IconName } from "../theme/icons";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { closeContextMenu } from "../ui/contextMenu";
 import { saveBlob } from "../ui/download";
-import { homeChoice, isStarred, isUnread, markRead, setHomeChoice, toggleStar } from "../core/sidebar";
+import { homeChoice, isMutedChannel, isStarred, isUnread, markRead, setHomeChoice, toggleMuted, toggleStar } from "../core/sidebar";
 import { setSidePanel } from "../core/ui";
 import type { MenuEntry } from "../ui/contextMenu";
 import { playSound } from "../theme/sounds";
@@ -62,6 +62,7 @@ export function homeEntries(workspaceId: string, channelId: number): MenuEntry[]
 export function channelMenu(workspaceId: string, channel: Channel, renaming = false): MenuEntry[] {
   const path = `${findCategory(workspaceId, channel.categoryId)?.name ?? ""}/${channel.name}`;
   const starred = isStarred(workspaceId, channel.id);
+  const muted = isMutedChannel(workspaceId, channel.id);
   const voice: MenuEntry[] = channel.type !== "voice" ? [] : isInCall(workspaceId, channel.id)
     ? [{ label: "Leave call", icon: "hang-up", danger: true, action: () => void leaveVoice() }]
     : [{ label: "Join call", icon: "channel-voice", action: () => { openChannel(workspaceId, channel.id); void joinVoice(workspaceId, channel.id); } }];
@@ -98,6 +99,7 @@ export function channelMenu(workspaceId: string, channel: Channel, renaming = fa
     ...content,
     "separator",
     { label: starred ? "Unstar" : "Star", icon: "star", action: () => toggleStar(workspaceId, channel.id) },
+    { label: muted ? "Unmute" : "Mute", icon: muted ? "volume" : "volume-off", action: () => toggleMuted(workspaceId, channel.id) },
     { label: "Mark as read", icon: "check", disabled: !isUnread(workspaceId, channel.id), action: () => markRead(workspaceId, channel.id) },
     ...homeEntries(workspaceId, channel.id),
     "separator",

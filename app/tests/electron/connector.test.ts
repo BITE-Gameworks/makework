@@ -209,3 +209,20 @@ it("binds a session to the terminal its agent runs in, and to that terminal's Co
   expect(existsSync(path.join(folder, ".codex", "config.toml"))).toBe(false);
   expect(existsSync(path.join(folder, "opencode.json"))).toBe(false);
 });
+
+it("passes an agent without a Coder on to the page, and gives its session the Coder that starts later", async () => {
+  const { connector, folder, calls, config } = setUp();
+  const page = {};
+  await connector.serve(page, "w1", folder, "No Coder yet.", []);
+  const { url, headers } = config().mcpServers.makework;
+  const request = (method: string, session?: string) => fetch(url, {
+    method: "POST", headers: { ...headers, ...(session ? { "Mcp-Session-Id": session } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name: "coder_request" } }),
+  });
+  const session = (await request("initialize")).headers.get("Mcp-Session-Id")!;
+  const listed = async () => { await request("tools/list", session); return (calls.at(-1)![3] as { coderId?: number }).coderId; };
+  expect(await listed()).toBeUndefined();
+  await connector.serve(page, "w1", folder, "", [{ id: 4, name: "Claude" }]);
+  expect(await listed()).toBe(4);
+  await connector.serve(page, "w1", folder, "No Coder yet.", []);
+  expect(await listed()).toBeUndefined();
+});

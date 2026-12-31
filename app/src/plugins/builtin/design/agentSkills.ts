@@ -24,6 +24,7 @@ import { imageForModel } from "../../../agents/images";
 import { photoFitHelp, photoFitOf, usePhoto } from "../../../agents/skillsPhotos";
 import { photoCredit, photoName } from "../../../core/photoCredit";
 import { photoBox } from "../../../ui/photoFit";
+import { fetchIcon } from "../../../ui/iconify";
 import { arrange, type Arrangement } from "../canvas/arrange";
 import { noteColors, noteNodes, noteSize } from "./notes";
 
@@ -92,6 +93,29 @@ export const designPictureSkills: AgentSkill[] = [{
       props: { ...defaultProps("image"), credits: [photoCredit(picture)] }, url: upload.url, thumb: upload.thumb ?? null,
     }]);
     return `Added "${name}" (#${id}, ${Math.round(box.width)}x${Math.round(box.height)}) to ${frame ? `"${frame.name}" in ` : ""}#${channel.name}.`;
+  },
+}, {
+  name: "design_add_icon",
+  description: "Adds an icon found with icons_search to a design as a vector layer. icon is its name (set:icon), size its longest side (empty: 48). "
+    + "Given a frame (#id or name), x and y count from its top left. color tints a one-color icon (empty: black); icons in full color keep theirs.",
+  args: { channel: "string", icon: "string", frame: "string", x: "number", y: "number", size: "number", color: "string" },
+  permissions: ["read:design", "write:design", "web"], channelType: "design",
+  async run(context, args) {
+    const channel = await findChannel(context, String(args.channel), "design");
+    const frame = String(args.frame ?? "").trim() ? layerNamed(await layers(context, channel.id), args.frame) : null;
+    if (frame && frame.kind !== "frame") throw new Error(`"${frame.name}" is a ${frame.kind}, not a frame.`);
+    const icon = String(args.icon ?? "").trim();
+    const svg = await fetchIcon(icon);
+    const [, , w = 1, h = 1] = (/viewBox="([^"]+)"/.exec(svg)?.[1] ?? "").split(" ").map(Number);
+    const scale = (Number(args.size) > 0 ? Number(args.size) : 48) / Math.max(w, h);
+    const box = { x: Number(args.x) || 0, y: Number(args.y) || 0, width: w * scale, height: h * scale };
+    const tint = svg.includes("currentColor") ? fillsOf(String(args.color ?? "").trim() || "#000000")[0] ?? null : null;
+    const name = icon.split(":")[1] ?? icon;
+    await context.cursor(channel.id, { x: (frame?.x ?? 0) + box.x, y: (frame?.y ?? 0) + box.y });
+    const [id] = await addNodes(context.write("design"), channel.id, [{
+      kind: "svg", name: name.slice(0, 60), parent_id: frame?.id ?? null, ...box, props: { ...defaultProps("svg"), svg, tint },
+    }]);
+    return `Added the icon "${name}" (#${id}, ${Math.round(box.width)}x${Math.round(box.height)}) to ${frame ? `"${frame.name}" in ` : ""}#${channel.name}.`;
   },
 }, {
   name: "design_add_picture",

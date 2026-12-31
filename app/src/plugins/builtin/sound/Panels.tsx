@@ -5,6 +5,8 @@ import type { SoundResult } from "../../../core/userServer";
 import { creditLine, isStated, mergeCredits } from "../../../core/credits";
 import { Icon } from "../../../theme/icons";
 import { saveBlob } from "../../../ui/saveBlob";
+import Collapse from "../../../ui/Collapse";
+import Disclosure from "../../../ui/Disclosure";
 import Select from "../../../ui/Select";
 import type { ChannelContext } from "../../types";
 import { NumberField, Section } from "../design/fields";
@@ -16,8 +18,8 @@ import { formatTime, regionEnd } from "../media/regions";
 import { flourish } from "../../../ui/flourish";
 import { encodeWav, type WavFormat } from "../media/wav";
 import { TimelineCredits } from "../media/TimelineCredits";
-import { creditsWithLinks, isFreesoundPreview, type Clip, type Region, type Timeline, type Track } from "./model";
-import type { Search } from "./SoundView";
+import { creditsWithLinks, type Clip, type Region, type Timeline, type Track } from "./model";
+import { commercialOnly, findSounds, hiddenAuthors, hideAuthor, isWanted, previewOf as preview, setCommercialOnly, type Search } from "./foundSounds";
 
 export type PanelTab = "clip" | "track" | "mix" | "find" | "generate";
 const tabs: { id: PanelTab; label: string }[] = [
@@ -150,18 +152,16 @@ function FindPanel(props: Props) {
   const [busy, setBusy] = createSignal(false);
   const [audition, setAudition] = createSignal("");
   let query!: HTMLInputElement;
-  const preview = (r: SoundResult) => r.previews["preview-hq-mp3"] ?? "";
   async function search(text: string, next = 1) {
     if (!props.search) throw new Error("Update MakeWork to search Freesound.");
     setBusy(true);
     try {
-      const data = await props.search(text, next);
-      const found = data.results.filter((r) => isFreesoundPreview(preview(r)));
-      setResults(next === 1 ? found : [...results(), ...found]);
+      const found = await findSounds(props.search, text, next);
+      setResults(next === 1 ? found.results : [...results(), ...found.results]);
       setTerm(text);
-      setPage(next);
-      setMore(data.more);
-      if (!found.length && next === 1) props.onNotice("No results with previews. Try another search.");
+      setPage(found.page);
+      setMore(found.more);
+      if (!found.results.length) props.onNotice(found.more ? "Nothing here passes your filters. Look further with More results." : "No results. Try another search.");
     } finally { setBusy(false); }
   }
   const add = async (r: SoundResult, place: boolean) => {
@@ -172,11 +172,28 @@ function FindPanel(props: Props) {
     } finally { setBusy(false); }
   };
   const run = (work: Promise<unknown>) => void work.catch(props.onError);
+  const [showHidden, setShowHidden] = createSignal(false);
+  const hide = (author: string) => {
+    if (results().some((r) => r.username === author && preview(r) === audition())) setAudition("");
+    hideAuthor(author, true);
+  };
   return <>
     <form class="sound-search" onSubmit={(e) => { e.preventDefault(); if (query.value.trim()) run(search(query.value.trim())); }}>
       <input /* lint-allow: a form with its own Search button */ ref={query} type="search" class="mw-input mw-box" required maxLength={150} placeholder="Search Freesound" aria-label="Search Freesound" />
       <button class="icon-button" title="Search" aria-label="Search" disabled={busy()}><Icon name="search" /></button>
     </form>
+    <Checkbox class="media-check" checked={commercialOnly()} label="Only for commercial use" title="Leaves out sounds with a non-commercial license"
+      onChange={(on) => { setCommercialOnly(on); if (term()) run(search(term())); }} />
+    <Show when={hiddenAuthors().length}>
+      <Disclosure class="sound-hidden" open={showHidden()} onToggle={() => setShowHidden(!showHidden())}>Hidden authors ({hiddenAuthors().length})</Disclosure>
+    </Show>
+    <Collapse open={showHidden() && hiddenAuthors().length > 0}>
+      <div class="media-buttons">
+        <For each={hiddenAuthors()}>{(author) =>
+          <button class="mw-button mw-box" title={`Show sounds by ${author} again`} onClick={() => hideAuthor(author, false)}><Icon name="visible" size={14} />{author}</button>
+        }</For>
+      </div>
+    </Collapse>
     <Show when={!page()}>
       <div class="media-buttons">
         <For each={["Footsteps", "Ambience", "Impact", "UI click", "Whoosh", "Explosion"]}>{(text) =>
@@ -186,7 +203,7 @@ function FindPanel(props: Props) {
       <p class="media-hint">Adds the MP3 preview to the library with its creator and license. Check the license before shipping it.</p>
     </Show>
     <div class="sound-results">
-      <For each={results()}>{(r) =>
+      <For each={results().filter((r) => isWanted(r))}>{(r) =>
         <div class="sound-result mw-box">
           <div class="sound-result-head">
             <button class="icon-button" aria-label={audition() === preview(r) ? "Stop" : "Listen"} title={audition() === preview(r) ? "Stop" : "Listen"}
@@ -198,6 +215,7 @@ function FindPanel(props: Props) {
           <div class="media-buttons">
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} onClick={() => run(add(r, false))}><Icon name="add" size={14} />Library</button>
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} title="Add to the library and place at the cursor" onClick={() => run(add(r, true))}><Icon name="columns" size={14} />Timeline</button>
+            <button class="icon-button" title={`Hide all sounds by ${r.username}`} aria-label={`Hide all sounds by ${r.username}`} onClick={() => hide(r.username)}><Icon name="hidden" size={14} /></button>
           </div>
         </div>
       }</For>

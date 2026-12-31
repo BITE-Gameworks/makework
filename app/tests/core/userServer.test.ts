@@ -60,6 +60,7 @@ beforeEach(() => {
       expect(init?.redirect).toBe("manual");
       expect(new Headers(init?.headers).get("Authorization")).toBe("Token app-token");
       expect(new URL(url).searchParams.get("query")).toBe("rain & wind");
+      soundFilters.push(new URL(url).searchParams.get("filter"));
       return Response.json({ results: [], next: "private upstream link" });
     }
     if (String(url).startsWith("https://api.klipy.com/api/v1/klipy-key/gifs/")) {
@@ -101,6 +102,8 @@ beforeEach(() => {
   });
   setUserServer("https://me.test");
 });
+
+const soundFilters: (string | null)[] = [];
 
 describe("user server", () => {
   it("makes no requests while temporary offline mode is on", async () => {
@@ -179,6 +182,8 @@ describe("user server", () => {
   it("searches Freesound with the server credential and returns no upstream pagination URL", async () => {
     const a = await withEmail("eden", "eden@example.com");
     await expect(searchSounds(a.signer, "rain & wind", 1)).resolves.toEqual({ results: [], more: true });
+    await searchSounds(a.signer, "rain & wind", 1, true);
+    expect(soundFilters).toEqual([null, 'license:("Attribution" OR "Creative Commons 0")']);
     await expect(searchSounds(a.signer, "  ", 1)).rejects.toThrow("Enter a search");
   });
 

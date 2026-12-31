@@ -10,7 +10,7 @@
 @keyframes sound-pulse { to { opacity: 0.25; } }
 
 /* Panels */
-.media-panel-tab > .sound-search, .media-panel-tab > .sound-results { margin-inline: var(--mw-margin); }
+.media-panel-tab > .sound-search, .media-panel-tab > .sound-hidden, .media-panel-tab > .sound-results { margin-inline: var(--mw-margin); }
 .sound-credit { margin: 0 0 6px; color: var(--mw-text-muted); font-size: var(--mw-text-small); overflow-wrap: anywhere; }
 .sound-preview { width: 100%; height: 32px; margin-top: 6px; }
 .sound-search { display: flex; gap: 4px; margin-top: var(--mw-margin); }

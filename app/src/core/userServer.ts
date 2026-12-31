@@ -416,8 +416,9 @@ export interface SoundResult {
   previews: Record<string, string>;
 }
 
-export function searchSounds(signer: Signer, query: string, page: number) {
-  return call<{ results: SoundResult[]; more: boolean }>("POST", "/sounds/search", { body: { query, page }, signer });
+// `commercial`: only sounds whose license allows commercial use. Older user servers ignore it.
+export function searchSounds(signer: Signer, query: string, page: number, commercial = false) {
+  return call<{ results: SoundResult[]; more: boolean }>("POST", "/sounds/search", { body: { query, page, commercial }, signer });
 }
 
 export type PictureSource = "gifs" | "photos";

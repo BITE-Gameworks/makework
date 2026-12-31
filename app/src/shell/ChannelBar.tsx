@@ -15,7 +15,7 @@ import { typeLoads } from "../core/lightMode";
 import { addCategory, addChannel, findCategory, findChannel, moveChannel, workspaces, type Category, type Channel, type WorkspaceData } from "../core/workspaces";
 import { categoryDrop, channelDrop, draggedCategory, draggedChannel, setCategoryDrop, setChannelDrop, setDraggedCategory, setDraggedChannel, type ChannelDrop } from "./channelDrag";
 import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder } from "../core/categoryOrder";
-import { isCollapsed, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
+import { isCollapsed, isMutedChannel, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
 import { Icon } from "../theme/icons";
 import {
   bootStatus, channelBarWidth, closeOverlays, narrow, saveChannelBarWidth, setChannelBarWidth, setDrawerOpen, showOpenPlace, overlay, overlayShowing, workspacePage, toggleOverlay,
@@ -387,6 +387,7 @@ function ChannelRow(props: {
   const active = () => here()?.workspaceId === props.workspaceId && here()?.channelId === props.channel.id;
   const type = () => channelType(props.channel.type);
   const starred = () => isStarred(props.workspaceId, props.channel.id);
+  const muted = () => isMutedChannel(props.workspaceId, props.channel.id);
   const hasLine = () => active() && (props.section === clickedSection() || (props.section === "category" && !starred()));
   const forgotten = () => isForgotten(props.workspaceId, props.channel.id);
 
@@ -469,7 +470,7 @@ function ChannelRow(props: {
       active: hasLine(), "active-copy": active() && !hasLine(), unread: isUnread(props.workspaceId, props.channel.id),
       mentioned: mentionCount(props.workspaceId, props.channel.id) > 0,
       "in-call": isInCall(props.workspaceId, props.channel.id),
-      forgotten: forgotten(),
+      forgotten: forgotten(), "muted-channel": muted(),
     }}>
       <button class="channel-open" title={[`${type().label}: ${props.channel.name}`, props.channel.description].filter(Boolean).join("\n")}
         aria-current={active() ? "page" : undefined}
@@ -504,6 +505,9 @@ function ChannelRow(props: {
           )}
         </Show>
       </button>
+      <Show when={muted()}>
+        <span class="channel-cloud-off" title="Muted"><Icon name="volume-off" /></span>
+      </Show>
       <Show when={forgotten()}>
         <span class="channel-cloud-off" title="Forgotten on this device">
           <Icon name="cloud-off" />

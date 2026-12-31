@@ -590,7 +590,8 @@ size.
 A sound channel has a library of sounds and any number of timelines, laid out like Paint: the library on the
 left, open timelines as tabs, and panels on the right. Import audio, drop files on the library, record from the
 microphone, or search Freesound in the Find panel through a configured user server. A Freesound result is stored as
-its high-quality MP3 preview with its creator, license and source URL.
+its high-quality MP3 preview with its creator, license and source URL. **Only for commercial use** leaves out non-commercial
+licenses, and an author can be hidden from every search (both kept on the device, `sound/foundSounds.ts`).
 
 Pause keeps the playhead position, including inside a loop. Stop returns to the start of the range
 when looping and to zero otherwise. The ruler switches between time and beats independently of snapping.

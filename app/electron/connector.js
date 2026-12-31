@@ -201,7 +201,7 @@ export function createConnector({ tokensFile, port: preferredPort, version, call
       session.coderId = found[0].id;
       return reply(`Using ${found[0].name} (${found[0].id}) for this session. Refresh tools/list for its permissions.`);
     }
-    if (session?.coderId !== undefined && !current()) {
+    if (coders.length && session?.coderId !== undefined && !current()) {
       return method === "tools/list" ? ok({ tools: identityTools }) : reply("The selected Coder stopped. Use coders_list and coder_select.", true);
     }
     if (session && current()) session.coderId = current().id;

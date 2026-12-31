@@ -94,6 +94,7 @@ async function start() {
     keepBuiltInsCurrent();
     void import("./core/ai/aiNode").then(({ keepHostedAiNode }) => keepHostedAiNode());
     void import("./core/ai/programs").then(({ servePrograms }) => servePrograms());
+    void import("./agents/connector").then(({ watchConnectors }) => watchConnectors());
     setBootStatus("Opening workspaces...");
     const joined = await listServerless();
     if (!restoreTabs(joined) && joined[0]) openWorkspace(joined[0]);

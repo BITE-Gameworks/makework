@@ -3,6 +3,7 @@
 //   (which never touches local branches or files), a GitHub/GitLab channel through its API with ETags;
 // - in the background, every 5 minutes, channels with a working copy on this device that aren't open.
 // On a change: a note in the view or a desktop notification, and the channel's history is brought up to date.
+import { isMutedChannel } from "../../../core/sidebar";
 import { workspaceApi, workspaces } from "../../../core/workspaces";
 import { can } from "../../../core/roles";
 import { desktop } from "../../../core/desktop";
@@ -113,7 +114,7 @@ export function startBackgroundWatch(): void {
         const changes = (await gitCall((git) => git.fetch(folder))).filter((c) => c.count > 0);
         if (!changes.length) continue;
         const text = describeChanges(changes.map((c) => ({ branch: c.branch, count: c.count, isNew: c.from === null })));
-        if (!isLooking(workspaceId, channelId))
+        if (!isLooking(workspaceId, channelId) && !isMutedChannel(workspaceId, channelId))
           notify({ kind: "commits", tag: `git:${workspaceId}:${channelId}:${sub}`, title: `New commits in ${channelName(workspaceId, channelId, sub)}`, body: text,
             onClick: () => openChannel(workspaceId, channelId) });
         changed.add(`${workspaceId}:${channelId}`);

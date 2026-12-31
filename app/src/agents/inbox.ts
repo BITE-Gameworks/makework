@@ -1,9 +1,11 @@
 // Messages members write to a Coder with @ in chat, for the agent working as it: each is given once, with a tool's
 // answer or typed into its terminal. The member the agent works for is heard at once, also after its session ended.
+import { desktop } from "../core/desktop";
+import { openChannel, pageOpen, togglePage } from "../core/navigation";
 import { readJson, writeJson } from "../core/storage";
 import { decodeEmoji } from "../markdown/emoji";
 import {
-  activeTerminal, agentInFront, pasteInto, savedTerminals, tabTitle, terminalItem, terminalOptions, terminalOutput, terminals, typeInto, type CodeTerminal,
+  activeTerminal, agentInFront, pasteInto, popOut, savedTerminals, setActiveTerminal, showPanel, tabTitle, terminalItem, terminalOptions, terminalOutput, terminals, typeInto, viewAgent, type CodeTerminal,
 } from "../plugins/builtin/code/terminals";
 import type { BotContext, BotMessage } from "../plugins/types";
 import { consoleOptions, consolePlace } from "../shell/consoles";
@@ -207,10 +209,39 @@ export async function heard(context: BotContext, message: BotMessage, text: stri
       if (mention.text.length <= longestTyped) give(context, [mention]);
       return null;
     }
-    return told === "asks"
-      ? "I'm waiting for an answer in my terminal (such as a permission), which has to be given there. I'll read your message after that."
-      : "I couldn't be reached in my terminal. I'll read this with my next step.";
+    if (told === "asks") {
+      await context.send(mention.channelId, `<@${mention.authorId}> I'm waiting for an answer in my terminal (such as a permission), which has to be given there. I'll read your message after that.`,
+        { threadId: mention.threadId, buttons: [{ label: "Continue in the terminal", command: "/terminal" }] });
+      return null;
+    }
+    return "I couldn't be reached in my terminal. I'll read this with my next step.";
   });
+}
+
+// Brings the terminal of the Coder's agent up on this computer, first the one that waits for an answer.
+export async function showTerminal(context: BotContext, askedBy: number): Promise<string | null> {
+  if (askedBy !== context.userId) return `Only ${context.member(context.userId).displayName} can open my terminal.`;
+  const agents = terminalsOf(context).filter(({ item }) => agentInFront(item));
+  const waiting = agents.filter(({ key }) => asksSomething(key));
+  const terminal: Terminal | null = pickTerminal(context, null, waiting.length ? waiting : agents) ?? await resume(context);
+  if (!terminal) return "There is no session of mine to continue. Start one in the console.";
+  const { place, key } = terminal;
+  const item = terminalItem(place, key);
+  desktop?.focus?.();
+  if (item?.away) {
+    await popOut(place, key);
+    return null;
+  }
+  const tab = item?.parent ?? key;
+  if (place === consolePlace(context.workspaceId)) {
+    if (!pageOpen(context.workspaceId, "console")) togglePage(context.workspaceId, "console");
+  } else {
+    showPanel(place, true);
+    openChannel(context.workspaceId, Number(place.slice(place.lastIndexOf(":") + 1)));
+  }
+  setActiveTerminal(place, tab);
+  viewAgent(tab, tab === key ? null : key);
+  return null;
 }
 
 export function coderStatus(context: BotContext): string {

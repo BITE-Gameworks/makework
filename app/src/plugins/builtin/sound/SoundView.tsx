@@ -3,7 +3,7 @@ import SearchField from "../../../ui/SearchField";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
-import type { SoundResult, searchSounds } from "../../../core/userServer";
+import type { SoundResult } from "../../../core/userServer";
 import { creditLine, isStated } from "../../../core/credits";
 import { CreditsDialog } from "../../../ui/Credits";
 import { Icon } from "../../../theme/icons";
@@ -18,15 +18,14 @@ import { RenameInput, TimelineList, TimelineTabs, createOpenTimelines } from "..
 import { refreshRenders } from "../media/renders";
 import { sourceDrag } from "../media/sources";
 import SourceTree, { draggedSource } from "../media/SourceTree";
-import { clipDrag, formatSize, isAudioFile, isFreesoundPreview, tables, type Clip } from "./model";
+import { clipDrag, formatSize, isAudioFile, tables, type Clip } from "./model";
+import { soundFile, type Search } from "./foundSounds";
 import { timelineWork } from "./source";
 import TimelineEditor from "./Timeline";
 import ShortcutsButton from "../../ShortcutsButton";
 import { historyKeymap } from "../../../core/keymap";
 import { timelineHints } from "../media/timelineKeys";
 import { soundKeymap } from "./keys";
-
-export type Search = (query: string, page: number) => ReturnType<typeof searchSounds>;
 
 export default function SoundView(props: { context: ChannelContext; search?: Search }) {
   const ctx = props.context;
@@ -75,12 +74,8 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   }
 
   async function addFound(r: SoundResult) {
-    const url = r.previews["preview-hq-mp3"] ?? "";
-    if (!isFreesoundPreview(url)) throw new Error("That result has no Freesound preview.");
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Could not download the preview.");
-    const file = new File([await response.blob()], r.name.replace(/\.[a-z0-9]+$/i, "") + ".mp3", { type: "audio/mpeg" });
-    const id = await sound.addClip(file, [{ author: r.username, license: r.license, source: r.url }], r.duration);
+    const { file, credits } = await soundFile(r);
+    const id = await sound.addClip(file, credits, r.duration);
     setNotice(`Added ${r.name}`);
     return id;
   }

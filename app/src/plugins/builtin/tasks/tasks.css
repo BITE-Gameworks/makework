@@ -857,6 +857,7 @@
 }
 
 .issue-text-body {
+  --md-image-height: 4em;
   max-height: 4.5em;
   overflow: hidden;
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
@@ -864,10 +865,6 @@
 
 .issue-text-body p {
   margin: 0;
-}
-
-.issue-text-body img {
-  max-height: 4em;
 }
 
 .issue-meta {

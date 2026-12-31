@@ -11,7 +11,10 @@ import { connectorApiTools } from "./connectorApi";
 import { releaseAll } from "./locks";
 import { channelPath, isLookup, type Channel } from "./skillKit";
 import { allSkills, skillsFor, type AgentSkill, type SkillResult } from "./skills";
-import { requestPermission, setServedCoders, takeGrantNews } from "./coderAccess";
+import { hasCoders, requestCoder, requestPermission, setServedCoders, takeGrantNews } from "./coderAccess";
+import { createEffect, createRoot } from "solid-js";
+import { isPopout } from "../core/popout";
+import { pageOpen, togglePage } from "../core/navigation";
 import { botTypeFor } from "../plugins/registry";
 import { declares } from "../core/botCommands";
 import { botCategories } from "../core/botConfig";
@@ -317,12 +320,78 @@ function switchNews(context: BotContext, terminal: Terminal): string {
     ? `The member switched this session to the Coder ${context.bot.nickname}. Its permissions and channels can differ: refresh the tool list, and see workspace_info.` : "";
 }
 
+// Without a Coder here, agents still find the server: with one tool, which asks for a Coder.
+const coderRequest = {
+  name: "coder_request",
+  title: "Coder request",
+  description: "No Coding agent bot (Coder) runs on this computer, so there are no workspace tools yet. Asks the member to set one up and waits for it. The other tools appear once it runs.",
+  annotations: { title: "Coder request", readOnlyHint: false },
+  inputSchema: { type: "object", properties: {} },
+};
+const noCoderGuide = "MakeWork workspace. No Coding agent bot (Coder) runs on this computer yet, so its tools are missing. "
+  + "When you need the workspace, call coder_request: it asks the member for one, and the tools appear once it runs.";
+
+const openConsolePage = (workspaceId: string) => { if (!pageOpen(workspaceId, "console")) togglePage(workspaceId, "console"); };
+
+async function withoutCoder(workspaceId: string, kind: "list" | "call", params: unknown) {
+  if (kind === "list") return { tools: [coderRequest] };
+  try {
+    if ((params as ToolCall | undefined)?.name !== coderRequest.name) throw new Error("No Coder runs on this computer. Call coder_request to ask for one.");
+    return { content: [{ type: "text", text: await requestCoder(workspaceId, () => openConsolePage(workspaceId)) }] };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+const offered = new Set<string>();
+const isReady = (workspaceId: string) => workspaces.byId[workspaceId]?.status === "ready";
+
+async function serveNobody(workspaceId: string) {
+  const connector = desktop?.connector;
+  // A workspace that closes stops its bots before its state changes.
+  await Promise.resolve();
+  if (!connector || servingBot(workspaceId)) return;
+  const name = folderName(workspaceId);
+  await (isReady(workspaceId) ? connector.serve(workspaceId, name, noCoderGuide, []) : connector.stop(workspaceId, name))
+    .catch((e) => console.warn(`Connector of '${workspaceId}' not changed:`, e));
+}
+
+// Keeps the server up for the workspace's agents while it is open, also when no Coder runs here.
+export function offerConnector(workspaceId: string) {
+  if (!desktop?.connector || isPopout() || offered.has(workspaceId)) return;
+  offered.add(workspaceId);
+  listen();
+  createRoot((dispose) => createEffect(() => {
+    const ready = isReady(workspaceId);
+    if (!servingBot(workspaceId)) void serveNobody(workspaceId);
+    if (ready) return;
+    offered.delete(workspaceId);
+    dispose();
+  }));
+}
+
+// Workspaces that have Coders offer the server from the start.
+export function watchConnectors() {
+  if (!desktop?.connector || isPopout()) return;
+  const looked = new Set<string>();
+  createRoot(() => createEffect(() => {
+    for (const workspaceId of Object.keys(workspaces.byId)) {
+      if (!isReady(workspaceId)) looked.delete(workspaceId);
+      else if (!looked.has(workspaceId)) {
+        looked.add(workspaceId);
+        void hasCoders(workspaceId).then((has) => { if (has && isReady(workspaceId)) offerConnector(workspaceId); }, () => looked.delete(workspaceId));
+      }
+    }
+  }));
+}
+
 function listen() {
   if (listening || !desktop?.connector) return;
   listening = desktop.connector.onRequest(async (workspaceId, kind, payload) => {
     const { coderId, params, terminalId } = payload as { coderId?: number; params: unknown; terminalId?: number };
     const terminal = sessionTerminal(terminalId);
     const context = coderId === undefined ? servingBot(workspaceId) : running.get(workspaceId)?.find((c) => c.bot.id === coderId);
+    if (!context && coderId === undefined) return withoutCoder(workspaceId, kind, params);
     if (!context) throw new Error("This Coder stopped. Call coders_list and coder_select to pick another.");
     if (terminal) setCoder(terminal.place, terminal.key, context.bot.id);
     if (kind === "list") {
@@ -345,7 +414,7 @@ export function serveConnector(context: BotContext): () => void {
     const list = running.get(workspaceId) ?? [];
     setServedCoders(workspaceId, list.filter((c) => !c.bot.config._temporary).map((c) => c.bot.id));
     const serving = servingBot(workspaceId);
-    if (!serving) return void connector.stop(workspaceId, name).catch(() => {});
+    if (!serving) return void serveNobody(workspaceId);
     const guides = await guidesOf(workspaceId);
     const guide = guides[serving.bot.id];
     const coders = list.map(({ bot }) => ({ id: bot.id, name: bot.nickname, temporary: !!bot.config._temporary, instructions: guides[bot.id], categories: botCategories(bot.config) })).sort((a, b) => a.id - b.id);

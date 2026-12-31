@@ -52,6 +52,12 @@ const [served, setServed] = createSignal<Record<string, number[]>>({});
 export const servedCoders = (workspaceId: string) => served()[workspaceId] ?? [];
 export const setServedCoders = (workspaceId: string, ids: number[]) => setServed({ ...served(), [workspaceId]: ids });
 
+export async function untilServed(workspaceId: string, forMs: number, coderId?: number): Promise<boolean> {
+  const there = () => (coderId === undefined ? servedCoders(workspaceId).length > 0 : servedCoders(workspaceId).includes(coderId));
+  for (const until = Date.now() + forMs; !there() && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 250));
+  return there();
+}
+
 export const managesBots = (workspaceId: string) => can(workspaceId, "manage_bots");
 
 const bots = (workspaceId: string) => workspaceApi(workspaceId).plugin("bots");
@@ -70,6 +76,33 @@ export async function coderSetup(workspaceId: string): Promise<CoderSetup> {
   if (mine.enabled === false || mine.status === "disabled") return { kind: "off", row: mine };
   // On and run here: it is served once it has started.
   return here(mine) ? { kind: "starting" } : { kind: isFree(mine) ? "free" : "elsewhere", row: mine };
+}
+
+// Coders without a host, which this computer's member can take.
+export const freeCoders = async (workspaceId: string) =>
+  (await coderRows(workspaceId)).filter((row) => isFree(row) && row.enabled !== false && row.status !== "disabled");
+
+export const hasCoders = async (workspaceId: string) => (await coderRows(workspaceId)).length > 0;
+
+// Workspaces where an agent without a Coder asked for one.
+const [asked, setAsked] = createStore<Record<string, boolean>>({});
+export const coderRequested = (workspaceId: string) => asked[workspaceId] === true;
+export const dropCoderRequest = (workspaceId: string) => setAsked(workspaceId, false);
+
+const coderWaitMs = 80_000;
+// An agent asks for a Coder: a free one is taken at once, else the member sees the request in the console.
+export async function requestCoder(workspaceId: string, onOpen: () => void): Promise<string> {
+  const ready = "A Coder runs here now. Refresh the tool list to get its tools.";
+  if (servedCoders(workspaceId).length) return ready;
+  const setup = await coderSetup(workspaceId);
+  if (setup.kind === "free" && managesBots(workspaceId)) await hostCoderHere(workspaceId, setup.row);
+  else if (setup.kind !== "starting" && !coderRequested(workspaceId)) {
+    setAsked(workspaceId, true);
+    needsAnswer({ tag: `coder:${workspaceId}`, title: "A coding agent asks for a Coder", body: "It can't reach the workspace without one. Set it up in the console.", onClick: onOpen });
+  }
+  if (!await untilServed(workspaceId, coderWaitMs)) return "Asked the member, who hasn't set one up yet. Call coder_request again to keep waiting, or go on without the workspace's tools.";
+  dropCoderRequest(workspaceId);
+  return ready;
 }
 
 // Turns the Coder on, run by this computer's member.

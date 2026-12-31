@@ -140,7 +140,7 @@ function MdImage(props: { url: string; alt: string; workspaceId?: string }) {
       <Show when={src()} fallback={<span class="md-image-wait mw-box">{waitingText(props.workspaceId, props.url, props.alt || "Image")}</span>}>
         <Show when={size() !== undefined}>
           <img class="md-image mw-box" src={src()!} alt={props.alt} title={props.alt || undefined} referrerPolicy="no-referrer" loading="lazy"
-            decoding="async" style={imageSpace(size()?.width, size()?.height, "70vh")} />
+            decoding="async" style={imageSpace(size()?.width, size()?.height, "var(--md-image-height, 70vh)")} />
         </Show>
       </Show>
     </Show>

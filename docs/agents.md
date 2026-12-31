@@ -102,8 +102,10 @@ workspace's readable folder, such as Claude Code in the workspace console. While
 app, the main process serves a local MCP server (`electron/connector.js`) and writes its address and the workspace's
 token into the folder's `.mcp.json`; requests go to the page, which runs the skill as the bot (`agents/connector.ts`).
 Skills that need the bot's own language model are left out. The folder's `AGENTS.md` tells the agent about it.
-Restart an agent session that was already running when the Coding agent bot was set up so it loads the MCP tools.
-After that, changes to channels or workspace plugins clear the cached API description and tell connected clients
+While the workspace is open and has a Coding agent bot, or its console was opened, the server also runs without a Coder here
+(decision 0147). It then offers one tool, `coder_request`: a free Coder is taken, else the member is asked in the console. Connected clients are
+told to refresh their tools once it runs. An agent session from before the folder had an `.mcp.json` needs a restart.
+Changes to channels or workspace plugins clear the cached API description and tell connected clients
 to refresh their tools. New sessions get updated instructions. In an open session, `workspace_info` lists current channels.
 
 - The tool list is a tree (`agents/toolTree.ts`, decision 0122): general, tasks and chat tools are always listed, the
@@ -153,7 +155,7 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   (`.mcp.json` for Claude Code and Copilot CLI, `opencode.json`, `.codex/config.toml` unless the member has their own)
   send it as the `x-makework-terminal` header, so the session knows its terminal and a sub agent's terminal its Coder
   (decision 0093). Instructions name the session's Coder and list the channels, so agents need no call to start.
-- With several Coders served here, a terminal's bar has a list of them (`shell/CoderPicker.tsx`). Picking one switches
+- A terminal's bar has a list of the Coders served here, and of free ones, which picking takes (`shell/CoderPicker.tsx`). Picking one switches
   the agent running there from its next call on, tells it, and is kept for agents started there later and for resuming.
   Popped-out terminals don't have it: move the terminal back first.
 - Session tools (`agents/sessionTools.ts`), offered when the session has a terminal: `terminal_show` lists a file in the
@@ -176,7 +178,7 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
 - Messages in chat (`agents/inbox.ts`, decision 0126): `@Coder text`, or a reply in a thread it spoke in last. Each is given once, with
   the next tool's answer or from `mentions_check`; `mentions_answer` replies in the message's thread and needs no
   permission. A message from the member the Coder works for is also typed into its agent's terminal, unless that is in its own window or
-  shows a question. When the agent ended, its session is continued first: in its terminal, or the console's saved ones.
+  shows a question. Then the Coder says so, with a button that opens the terminal (`@Coder /terminal`, only for the host's member). When the agent ended, its session is continued first: in its terminal, or the console's saved ones.
   What was written while the app was closed is found at the next start (not replies inside threads). `@Coder /status`
   says whether its agent is working, done or waiting for an answer.
 - Shift+Enter in a terminal running an agent is sent as Alt+Enter, a new line in all four.

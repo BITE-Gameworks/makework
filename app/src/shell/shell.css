@@ -578,7 +578,8 @@ button:disabled {
 }
 
 /* A channel forgotten on this device: dimmed, with a cloud-off icon at the row end; unread still shows. */
-.channel-row.forgotten .channel-open {
+.channel-row.forgotten .channel-open,
+.channel-row.muted-channel .channel-open {
   opacity: 0.55;
 }
 

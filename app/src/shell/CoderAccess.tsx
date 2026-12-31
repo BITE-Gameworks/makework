@@ -3,9 +3,10 @@
 import { For, Show, createEffect, createResource, createSignal, untrack } from "solid-js";
 import { Icon } from "../theme/icons";
 import {
-  addCoder, askManagers, coderSetup, dropRequest, grantPermission, hostCoderHere, managesBots, permissionRequests,
+  addCoder, askManagers, coderRequested, coderSetup, dropCoderRequest, dropRequest, grantPermission, hostCoderHere, managesBots, permissionRequests,
   servedCoders, type CoderSetup, type PermissionRequest,
 } from "../agents/coderAccess";
+import { offerConnector } from "../agents/connector";
 import { showToast } from "../core/notices";
 import { terminals } from "../plugins/builtin/code/terminals";
 import { consolePlace } from "./consoles";
@@ -28,6 +29,7 @@ export default function CoderAccess(props: { workspaceId: string }) {
   const [hidden, setHidden] = createSignal(false);
   const missing = () => servedCoders(props.workspaceId).length === 0;
   const [setup, { refetch }] = createResource(() => missing() || null, () => coderSetup(props.workspaceId));
+  offerConnector(props.workspaceId);
   const act = async (work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     try {
@@ -42,7 +44,8 @@ export default function CoderAccess(props: { workspaceId: string }) {
   };
   const ask = (text: string) => act(() => askManagers(props.workspaceId, text), "Asked the members who manage bots in chat.");
 
-  const setupText = () => {
+  const setupText = () => `${coderRequested(props.workspaceId) ? "An agent asks for a Coder. " : ""}${problem()}`;
+  const problem = () => {
     const s = setup();
     if (!s) return "";
     const name = "row" in s ? String(s.row.nickname) : "";
@@ -54,11 +57,11 @@ export default function CoderAccess(props: { workspaceId: string }) {
   const fixSetup = () => {
     const s = setup();
     if (!s) return;
-    if (s.kind !== "off" && s.kind !== "free") void act(() => addCoder(props.workspaceId), "Added a Coding agent bot. Start your agent again to use it.");
+    if (s.kind !== "off" && s.kind !== "free") void act(() => addCoder(props.workspaceId), "Added a Coding agent bot. Agents here get its tools in a moment.");
     else moveHere(s.row);
   };
   const moveHere = (row: Extract<CoderSetup, { row: unknown }>["row"]) =>
-    void act(() => hostCoderHere(props.workspaceId, row), `${String(row.nickname)} runs here now. Start your agent again to use it.`);
+    void act(() => hostCoderHere(props.workspaceId, row), `${String(row.nickname)} runs here now. Agents here get its tools in a moment.`);
   // A coding agent that starts here takes a free one.
   const agentRuns = () => (terminals[consolePlace(props.workspaceId)] ?? []).some((t) => t.running && t.agent);
   let took = false;
@@ -74,8 +77,8 @@ export default function CoderAccess(props: { workspaceId: string }) {
 
   return (
     <>
-      <Show when={missing() && setup() && setup()!.kind !== "starting" && !hidden()}>
-        <Bar text={setupText()} onDismiss={() => setHidden(true)}>
+      <Show when={missing() && setup() && setup()!.kind !== "starting" && (!hidden() || coderRequested(props.workspaceId))}>
+        <Bar text={setupText()} onDismiss={() => { setHidden(true); dropCoderRequest(props.workspaceId); }}>
           <Show when={managesBots(props.workspaceId)} fallback={
             <button class="mw-button" disabled={busy()} onClick={() => void ask(`Could you set up a Coding agent bot hosted on my computer, so coding agents in my console can work in the workspace? ${setupText()}`)}>
               Ask someone with permissions

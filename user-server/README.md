@@ -132,7 +132,7 @@ server and pins wrangler) is written by the pack. `VITE_USER_SERVER_URL` in `app
 Set `FREESOUND_API_KEY` as a server secret using the API credential for this
 application. The [Freesound application page](https://freesound.org/apiv2/apply)
 is for the operator. Members only need a MakeWork account. Signed requests to
-`POST /sounds/search` carry a query and page number. The server limits searches
+`POST /sounds/search` carry a query, a page number and optionally `commercial`. The server limits searches
 to 120 per account per hour. All accounts share the upstream quota. Without the
 secret, local audio import and editing still work.
 

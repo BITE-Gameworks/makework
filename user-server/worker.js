@@ -1214,13 +1214,14 @@ function json(value, status = 200) {
 async function searchSounds(request, env, path, body) {
   const me = await signedBy(request, env, path, body);
   if (!env.FREESOUND_API_KEY) throw new Refusal(503, "Freesound search isn't enabled on this user server.");
-  const { query, page } = parse(body);
+  const { query, page, commercial } = parse(body);
   if (typeof query !== "string" || !query.trim() || query.length > 150 || !Number.isInteger(page) || page < 1 || page > 100)
     throw new Refusal(400, "Enter a search of up to 150 characters and a valid page.");
   if (await countTry(env, `sounds|${me}`, hourMs) > 120) throw new Refusal(429, "Search limit reached. Try again later.");
   const params = new URLSearchParams({
     query: query.trim(), page: String(page), page_size: "12", fields: "name,username,license,url,duration,previews",
   });
+  if (commercial === true) params.set("filter", 'license:("Attribution" OR "Creative Commons 0")');
   const response = await fetch("https://freesound.org/apiv2/search/?" + params, {
     headers: { Authorization: "Token " + env.FREESOUND_API_KEY }, redirect: "manual",
   });

@@ -2,7 +2,7 @@
 // unread (with a mention count when it names you, core/sidebar.ts). A mention also plays the mention sound and,
 // unless you are looking, shows a desktop notification; clicking it opens the message. @everyone and role mentions
 // count only while the workspace allows them (core/notifier.ts). A reply in a thread you started plays the
-// notification sound and shows a notification when you aren't looking.
+// notification sound and shows a notification when you aren't looking. A muted channel only counts mentions of you.
 import { isBlockedMember } from "../../../dm/friends";
 import type { ApiClient } from "../../../api/client";
 import { linkUrl, openLink } from "../../../core/links";
@@ -11,7 +11,7 @@ import { groupMention } from "../../../core/roles";
 import { groupMentionsOn, isLooking, notify } from "../../../core/notifier";
 import { findChannel, workspaces } from "../../../core/workspaces";
 import { noteMentioned } from "../../../core/workspacePriority";
-import { markUnread } from "../../../core/sidebar";
+import { isMutedChannel, markUnread } from "../../../core/sidebar";
 import { playSound } from "../../../theme/sounds";
 import { getMessage, isMemberEvent, snippet, type ChatMessage } from "./data";
 
@@ -42,6 +42,11 @@ export function watchMessages(workspaceId: string, api: ApiClient, ready: () => 
       if (isBlockedMember(message.authorId)) continue;
       const mentioned = mentionsMember(workspaceId, message.body, message.authorId, mine);
       const looking = isLooking(workspaceId, message.channelId);
+      if (isMutedChannel(workspaceId, message.channelId)) {
+        // @everyone and role mentions are part of what was muted.
+        if (!looking && mentions(message.body, mine)) markUnread(workspaceId, message.channelId, true);
+        continue;
+      }
       if (!looking) markUnread(workspaceId, message.channelId, mentioned);
       if (mentioned) {
         noteMentioned(workspaceId);

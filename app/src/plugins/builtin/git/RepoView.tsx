@@ -1,4 +1,5 @@
 // One repository of a version control channel: the main one, or one of its submodules (`sub`, chosen in GitView).
+import { isMutedChannel } from "../../../core/sidebar";
 import { Checkbox } from "../../../ui/Checkbox";
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import Notice from "../../../ui/Notice";
@@ -484,7 +485,7 @@ export default function RepoView(props: {
     const text = describeChanges(changes);
     if (f) void wc.refresh();
     setRemoteNote(`The remote has changes: ${text}.${f ? " Your branches and files aren't touched; Pull brings them in." : ""}`);
-    if (!isLooking(workspaceId, channelId))
+    if (!isLooking(workspaceId, channelId) && !isMutedChannel(workspaceId, channelId))
       notify({ kind: "commits", tag: `git:${workspaceId}:${channelId}:${sub}`, title: `New commits in ${channelName(workspaceId, channelId, sub)}`, body: text,
         onClick: () => openChannel(workspaceId, channelId) });
     await syncQuietly();
