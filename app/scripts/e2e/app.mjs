@@ -172,6 +172,18 @@ async function openPage(url) {
       }
       await sleep(120);
     },
+    // Points at one thing and, once `then` is true, moves on to what came up, as a slow hand does: a pixel at a time.
+    async hover(from, then, to) {
+      const a = await seek(from);
+      await mouse("mouseMoved", a);
+      await page.waitFor(then);
+      const b = await seek(to);
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+      for (let i = 1; i <= steps; i++) {
+        await mouse("mouseMoved", { x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps });
+        await sleep(8);
+      }
+    },
     async drag(from, to, steps = 12) {
       const a = from.x === undefined ? await seek(from) : from;
       const b = to.x === undefined ? await seek(to) : to;

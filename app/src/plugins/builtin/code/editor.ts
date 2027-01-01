@@ -4,6 +4,7 @@ import { colorVariable } from "../../../theme/apply";
 import { defaultSyntaxColors, syntaxKeys } from "../../../theme/schema";
 import { cFamily, registerArrow, swapped } from "./cppArrow";
 import { constructorCall, constructorText, isClass, signatureDocs, signatureFirst, usefulSignatures, type LspSignature } from "./cppHover";
+import { keepHoverBox } from "./hoverBox";
 import { registerFixes, type FixTarget } from "./fixMenu";
 import { serverFixes } from "./fixes";
 import type { LspCommand, LspDiagnostic, LspRange, LspWorkspaceEdit, SemanticLegend } from "./lsp";
@@ -13,6 +14,7 @@ import { cppFixes } from "./stubs/cpp";
 import { pythonFixes } from "./stubs/python";
 import { bracketColors, roleRules, semanticKinds, semanticTokensFor, type SyntaxColors } from "./syntax";
 import type { SyntaxHighlighter } from "./syntaxHighlighter";
+import { undoOf } from "./textUndo";
 
 type Loaded = { monaco: any; MonacoBinding: new (...args: any[]) => { destroy(): void } };
 let loaded: Promise<Loaded> | undefined;
@@ -435,6 +437,9 @@ export interface RemoteSelection {
   head: number;
 }
 
+// Monaco's own record of it (ICodeEditorViewState).
+export type EditorPlace = object;
+
 export interface CodeEditor {
   // `uri`: where the file is in the run folder (file://...), so language servers know it; else an in-memory address.
   openModel(file: { id: number; name: string; language: string | null }, text: Y.Text, readOnly: boolean, uri?: string): void;
@@ -457,7 +462,13 @@ export interface CodeEditor {
   value(): string;
   onChange(listener: () => void): () => void;
   onSave(listener: () => void): void;
+  // The text keeps what can be undone in it, for when it is opened again.
   closeModel(): void;
+  // Whether something typed here in the open text can be undone or redone.
+  hasSteps(): boolean;
+  // Where the caret is and what is scrolled into view, for `restore` once the same file is open again.
+  place(): EditorPlace | null;
+  restore(place: EditorPlace): void;
   setLanguage(language: string): void;
   setTheme(): void;
   // Offsets in the open text; null when no file is open.
@@ -521,6 +532,7 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     fixedOverflowWidgets: true, fontLigatures: true, inlineSuggest: { enabled: false },
     "semanticHighlighting.enabled": true, bracketPairColorization: { enabled: true },
   });
+  keepHoverBox(editor, overflow);
   let model: any;
   let binding: { destroy(): void } | undefined;
   let undo: Y.UndoManager | undefined;
@@ -574,7 +586,8 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
   const closeModel = () => {
     clearTimeout(rest);
     if (model) reported.delete(model.uri.toString());
-    undo?.destroy(); undo = undefined;
+    // What is typed when the text is open again is a step of its own.
+    undo?.stopCapturing(); undo = undefined;
     binding?.destroy(); binding = undefined;
     remote = editor.deltaDecorations(remote, []);
     editor.setModel(null);
@@ -591,7 +604,7 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     editor.setModel(model);
     editor.updateOptions({ readOnly });
     binding = new MonacoBinding(ytext, model, new Set([editor]), null);
-    undo = new Y.UndoManager(ytext, { trackedOrigins: new Set([binding]) });
+    undo = undoOf(ytext, MonacoBinding);
   };
   const openPlain: CodeEditor["openPlain"] = (name, value, readOnly, uri) => {
     closeModel();
@@ -607,6 +620,9 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     severity === monaco.MarkerSeverity.Error ? "error" : severity === monaco.MarkerSeverity.Warning ? "warning" : "info";
   return {
     openModel, openPlain, closeModel, setTheme,
+    hasSteps: () => !!undo && (undo.canUndo() || undo.canRedo()),
+    place: () => (model ? editor.saveViewState() : null),
+    restore: (place) => editor.restoreViewState(place),
     uri: () => model?.uri.toString() ?? null,
     setDiagnostics(uri, diagnostics) {
       const target = monaco.editor.getModel(monaco.Uri.parse(uri));

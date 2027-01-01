@@ -110,6 +110,20 @@ export const parts = [
       await p.click("hello.txt");
       await p.waitFor(`(document.querySelector(".kept-view:not(.hidden) .monaco-editor .view-lines")?.innerText ?? "").replace(/\\u00a0/g, " ").includes("a line of code")`, 20_000);
     },
+    // An error's box stays open for a mouse that goes into it, up to its quick fixes.
+    async again(p) {
+      await p.click({ css: "button", text: "New file" });
+      await p.type("broken.ts\n");
+      await p.sleep(1500);
+      await p.click({ css: ".kept-view:not(.hidden) .monaco-editor" }, { timeoutMs: 20_000 });
+      await p.type("\n\n\n\n\n\nmissing(1);");
+      await p.waitFor(`!!document.querySelector(".kept-view:not(.hidden) .squiggly-error")`, 20_000);
+      const fix = { css: ".monaco-hover .action", starts: "Quick Fix" };
+      await p.hover({ css: ".view-line span", text: "missing" }, `[...document.querySelectorAll("${fix.css}")].some((e) => e.textContent.trim().startsWith("${fix.starts}"))`, fix);
+      await p.click(fix, { timeoutMs: 2000 });
+      await p.waitFor(`document.querySelector(".action-widget")?.innerText.includes("Add missing function declaration")`, 5000);
+      await p.press("Escape");
+    },
   },
   {
     name: "things", type: "Objects",

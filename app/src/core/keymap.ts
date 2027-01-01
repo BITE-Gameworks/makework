@@ -40,12 +40,32 @@ export function keyName(e: KeyboardEvent): string | null {
   return e.key.length === 1 ? e.key.toUpperCase() : e.key;
 }
 
+// Space held down together with Ctrl, Alt or Cmd is a modifier too ("Mod+Space+ArrowRight"), for the shortcuts that name
+// it. Pressed alone it isn't: it may be a typed space that is still down.
+let spaceHeld = false;
+export function noteSpace(e: KeyboardEvent) {
+  if (e.code !== "Space" || e.repeat) return;
+  spaceHeld = e.type === "keydown" && (e.ctrlKey || e.altKey || e.metaKey);
+}
+if (typeof document !== "undefined") {
+  window.addEventListener("keydown", noteSpace, true);
+  window.addEventListener("keyup", noteSpace, true);
+  // A key let go in another window isn't heard of here.
+  window.addEventListener("blur", () => (spaceHeld = false));
+}
+
 const withMods = (e: { ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }, key: string) =>
   [(isMac ? e.metaKey : e.ctrlKey) && "Mod", (isMac && e.ctrlKey) && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", key].filter(Boolean).join("+");
 
 export function eventChord(e: KeyboardEvent): string | null {
   const key = keyName(e);
   return key ? withMods(e, key) : null;
+}
+
+// The chord of a key pressed while Space is held as a modifier, else null.
+export function spaceChord(e: KeyboardEvent): string | null {
+  const key = spaceHeld ? keyName(e) : null;
+  return key && key !== "Space" ? withMods(e, `Space+${key}`) : null;
 }
 
 // A pen or mouse button as a chord; null for the plain left button, pen tip and touch.
@@ -57,11 +77,12 @@ export function pointerChord(e: PointerEvent | MouseEvent): string | null {
   return name ? withMods(e, name) : null;
 }
 
+const modifier = /^(Mod|Ctrl|Alt|Shift|Space)\+(?=.)/;
 // A chord's modifiers and its key ("Num+" is a key, so the key is what follows the last modifier).
 export function parseChord(chord: string): { mods: string[]; key: string } {
   const mods: string[] = [];
   let rest = chord;
-  for (let m = /^(Mod|Ctrl|Alt|Shift)\+(?=.)/.exec(rest); m; m = /^(Mod|Ctrl|Alt|Shift)\+(?=.)/.exec(rest)) {
+  for (let m = modifier.exec(rest); m; m = modifier.exec(rest)) {
     mods.push(m[1]);
     rest = rest.slice(m[0].length);
   }
@@ -99,18 +120,21 @@ export function createKeymap(scope: string, title: string, actions: KeyAction[])
   const known = keymaps.get(scope);
   if (known) return known;
   const keysOf = (id: string) => overrides[scope]?.[id] ?? actions.find((a) => a.id === id)?.keys ?? [];
-  const chordOf = (e: KeyboardEvent | PointerEvent | MouseEvent) => ("key" in e ? eventChord(e) : pointerChord(e));
+  // The one with Space goes first. Shortcuts without it work the same while Space is held: it pans in several views.
+  const chordsOf = (e: KeyboardEvent | PointerEvent | MouseEvent) =>
+    ("key" in e ? [spaceChord(e), eventChord(e)] : [pointerChord(e)]).filter((chord) => chord !== null);
   const map: Keymap = {
     scope, title, actions, keysOf,
     changed: (id) => overrides[scope]?.[id] !== undefined,
     find(e) {
-      const chord = chordOf(e);
-      if (!chord) return null;
-      return actions.find((a) => keysOf(a.id).includes(chord))?.id ?? null;
+      for (const chord of chordsOf(e)) {
+        const action = actions.find((a) => keysOf(a.id).includes(chord));
+        if (action) return action.id;
+      }
+      return null;
     },
     is(e, id) {
-      const chord = chordOf(e);
-      return !!chord && keysOf(id).includes(chord);
+      return chordsOf(e).some((chord) => keysOf(id).includes(chord));
     },
     releases(e, id) {
       const key = keyName(e);

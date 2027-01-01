@@ -47,7 +47,7 @@ import AiStatus from "./AiStatus";
 import ModelSwitch from "./ModelSwitch";
 import { createSuggestionModels } from "./suggestionModels";
 import { aiOn } from "../../../core/ai";
-import { attachFixes, attachServer, createEditor, fileOpener, inlineSource, languageOf, languages, problemsOf, setBuiltInChecks, type CodeEditor, type Problem } from "./editor";
+import { attachFixes, attachServer, createEditor, fileOpener, inlineSource, languageOf, languages, problemsOf, setBuiltInChecks, type CodeEditor, type EditorPlace, type Problem } from "./editor";
 import FindPanel from "./FindPanel";
 import { findNames, folderHits, nameIndex, searchStore, type Found, type Hit, type NameEntry, type NamesFound } from "./search";
 import { createChannelSource } from "./channelSource";
@@ -299,6 +299,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const shownRows = createProgressive(rows, { from: "start", first: 200 });
   let viewBox!: HTMLDivElement;
   let treeBox: HTMLDivElement | undefined;
+  let tabsBox: HTMLDivElement | undefined;
+  createEffect(on(active, () => tabsBox?.querySelector(".code-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" }), { defer: true }));
   // Opened folders load when they come into view (remembered ones too, once the folders above them have loaded).
   createEffect(() => {
     for (const row of rows()) if (row.loading && !tree.status(row.id)) void tree.ensure(row.id).catch(fail);
@@ -598,6 +600,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
 
   // The open file's text. Shared files are saved shortly after typing stops and at once when the file is left.
   let host!: HTMLDivElement;
+  // The view is closed.
+  let left = false;
   let editor: CodeEditor | undefined;
   let current: { file: CodeFile; live: CodeText; stop: () => void } | undefined;
   let stopSelection: (() => void) | undefined;
@@ -607,6 +611,21 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   let fixing: number | null = null;
   let lspClose: (() => void) | undefined;
   let seq = 0;
+  // Files edited here keep their text open while another tab shows, and with it what can be undone. The others close: the
+  // text of a file nobody ever edited isn't stored, so merging what an agent writes over the file would double it.
+  const kept = new Map<number, CodeText>();
+  // Where the caret was in each tab, so a file comes back as it was left.
+  const places = new Map<number, EditorPlace>();
+  createEffect(() => {
+    const tabs = new Set(open());
+    for (const id of places.keys()) if (!tabs.has(id)) places.delete(id);
+    for (const [id, text] of kept) {
+      // The one in the editor closes with it.
+      if (tabs.has(id) || current?.file.id === id) continue;
+      kept.delete(id);
+      void text.close().catch(fail);
+    }
+  });
   // The file the last openText was for.
   let openingId: number | undefined;
   // Saves a file, and tells the language servers. False when it changed on disk since, which is asked about.
@@ -639,13 +658,19 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     const shown = editor?.uri();
     if (shown) attachFixes(shown, null);
     const last = current;
+    const id = last?.file.id;
+    const hasTab = !left && id !== undefined && open().includes(id);
+    const place = hasTab && editor?.place();
+    if (place) places.set(id, place);
+    const keep = hasTab && editor?.hasSteps();
     current = undefined;
     editor?.closeModel();
     if (!last) return;
     last.stop();
-    await last.live.flush();
+    if (keep) kept.set(last.file.id, last.live);
+    else kept.delete(last.file.id);
+    await (keep ? last.live.flush() : last.live.close());
     if (!source.local) await saveFile(last.file.id);
-    await last.live.close();
   };
   // SVG and markdown files can be previewed as what they show, following the text as it changes.
   const previewKind = () => {
@@ -702,6 +727,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     openingId = file.id;
     coded();
     await closeText();
+    // Another file was opened while the last one was saved, and may show already.
+    if (mine !== seq) return;
     setUnsupported(false);
     setMissing(null);
     setMedia(null);
@@ -718,7 +745,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         setMissing("fetching");
         setLoading(false);
       });
-      if (mine !== seq) return void (typeof opened === "object" && (await opened.text.close()));
+      if (mine !== seq) return void (typeof opened === "object" && !kept.has(file.id) && (await opened.text.close()));
       if (opened === "cancelled") return;
       if (opened === "unavailable") return setMissing("unavailable");
       setMissing(null);
@@ -734,6 +761,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       };
       current = { file, live, stop: () => live.doc.off("update", updated) };
       editor?.openModel(file, live.ytext, !editable, uriFor(file));
+      const place = places.get(file.id);
+      if (place) editor?.restore(place);
       if (editable) attachFixes(editor!.uri()!, fixTarget);
       const connected = connectServer(file, live, mine);
       live.doc.on("update", updated);
@@ -765,6 +794,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     const ids = open();
     if (ids.length) goTo(ids[(ids.indexOf(active()!) + by + ids.length) % ids.length]);
   };
+  // The keyboard goes to the text, so Ctrl+Z is the file's own. By touch it doesn't: that would bring up the on-screen one.
+  const pressTab = (id: number, event: MouseEvent) => ((event as PointerEvent).pointerType === "touch" ? setActive(id) : goTo(id));
   const closeShown = () => {
     if (active() === null) return;
     viewBox.focus({ preventScroll: true });
@@ -1424,7 +1455,6 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     }, { defer: true }));
   });
 
-  let left = false;
   onMount(() => {
     void createEditor(host).then((value) => {
       if (left) return value.dispose();
@@ -1459,6 +1489,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     seq++;
     ctx.presence.set(null);
     void closeText().finally(() => editor?.dispose());
+    for (const text of kept.values()) void text.close().catch(fail);
+    kept.clear();
   });
 
   // A followed link opens its file.
@@ -1547,6 +1579,19 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     return true;
   };
   const undoKeys = historyKeys(ctx.history, fail);
+  // Ahead of the editor and the file list, which have uses of their own for Ctrl+Left and Right. A terminal gets its keys.
+  const tabKeys = (event: KeyboardEvent) => {
+    if ((event.target as HTMLElement).closest(".code-terminal")) return;
+    const action = codeKeymap.find(event);
+    const steps = action === "next-file" || action === "previous-file";
+    // Held for an arrow key, Ctrl+Space would show and hide the details of the editor's completion list all the while.
+    const repeated = event.repeat && event.code === "Space" && event.ctrlKey;
+    if (!steps && !repeated) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (steps) actions[action]();
+  };
+  onMount(() => viewBox.addEventListener("keydown", tabKeys, true));
   const showList = () => {
     panes.reveal("explorer");
     if (active() !== null && focusRow(active()!)) return;
@@ -1784,9 +1829,9 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     <main class="code-main">
       <div class="code-tabs-row">
       <PaneButton panes={panes} pane="explorer" icon="folder" label="Explorer" />
-      <div class="code-tabs mw-scroll-fade">
+      <div class="code-tabs mw-scroll-fade" ref={tabsBox}>
         <For each={open()}>{(id) => <Show when={fileOf(id)}>{(file) =>
-          <button classList={{ "code-tab": true, active: active() === id }} title={source.local ? pathOf(file()) : undefined} onClick={() => setActive(id)} onAuxClick={(event) => event.button === 1 && close(id, event)}>
+          <button classList={{ "code-tab": true, active: active() === id }} title={source.local ? pathOf(file()) : undefined} onClick={(event) => pressTab(id, event)} onAuxClick={(event) => event.button === 1 && close(id, event)}>
             <Icon name="code-file" size={14} /><span>{file().name}</span>
             <TabClose onClose={() => close(id)}>
               <Show when={source.dirty(id)} fallback={<Icon name="close" size={12} />}><span class="code-dirty" /></Show>

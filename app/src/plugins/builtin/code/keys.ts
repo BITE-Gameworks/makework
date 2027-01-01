@@ -10,8 +10,8 @@ export const codeKeymap = createKeymap("code", "Code", [
   { id: "save", label: "Save the open file", keys: ["Mod+S"] },
   { id: "suggest", label: "Suggest code now (AI)", keys: ["Alt+\\"] },
   { id: "files", label: "Go to the file list", keys: ["Mod+Shift+E"] },
-  { id: "next-file", label: "Next open file", keys: ["Mod+PageDown"] },
-  { id: "previous-file", label: "Previous open file", keys: ["Mod+PageUp"] },
+  { id: "next-file", label: "Next open file", keys: ["Mod+Space+ArrowRight", "Mod+PageDown"] },
+  { id: "previous-file", label: "Previous open file", keys: ["Mod+Space+ArrowLeft", "Mod+PageUp"] },
   // VS Code's other key for it: Mod+W closes the app's own tab.
   { id: "close-file", label: "Close the open file", keys: ["Mod+F4"] },
   { id: "problems", label: "Show or hide the problems", keys: ["Mod+Shift+M"] },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chordLabel, createKeymap, eventChord, parseChord, pointerChord } from "../../src/core/keymap";
+import { chordLabel, createKeymap, eventChord, noteSpace, parseChord, pointerChord, spaceChord } from "../../src/core/keymap";
 
 const key = (code: string, k: string, mods: Partial<KeyboardEvent> = {}) =>
   ({ code, key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
@@ -27,6 +27,31 @@ describe("keymap", () => {
   it("reads chords whose key is a plus sign", () => {
     expect(parseChord("Shift+Num+")).toEqual({ mods: ["Shift"], key: "Num+" });
     expect(chordLabel("Mod+Shift+ArrowUp")).toBe("Ctrl + Shift + Up");
+  });
+
+  it("takes Space held with Ctrl as a modifier, but not one that is being typed", () => {
+    const map = createKeymap("test-space", "Test", [
+      { id: "next", label: "Next", keys: ["Mod+Space+ArrowRight"] },
+      { id: "word", label: "Next word", keys: ["Mod+ArrowRight"] },
+      { id: "find", label: "Find", keys: ["Mod+F"] },
+    ]);
+    const space = (type: string, mods: Partial<KeyboardEvent> = {}) => noteSpace({ ...key("Space", " ", mods), type });
+    const right = key("ArrowRight", "ArrowRight", { ctrlKey: true });
+    expect(map.find(right)).toBe("word");
+    space("keydown", { ctrlKey: true });
+    expect(spaceChord(key("Space", " ", { ctrlKey: true }))).toBeNull();
+    expect(map.find(right)).toBe("next");
+    expect(map.is(right, "next")).toBe(true);
+    expect(map.find(key("KeyF", "f", { ctrlKey: true }))).toBe("find");
+    space("keyup");
+    expect(map.find(right)).toBe("word");
+    space("keydown");
+    space("keydown", { ctrlKey: true, repeat: true });
+    expect(map.find(right)).toBe("word");
+    space("keyup");
+    expect(parseChord("Mod+Space+ArrowRight")).toEqual({ mods: ["Mod", "Space"], key: "ArrowRight" });
+    expect(parseChord("Mod+Space")).toEqual({ mods: ["Mod"], key: "Space" });
+    expect(chordLabel("Mod+Space+ArrowRight")).toBe("Ctrl + Space + Right");
   });
 
   it("finds actions by their keys, and keeps rebound keys apart from the defaults", () => {

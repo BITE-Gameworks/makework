@@ -7,7 +7,8 @@ import type { FileFix } from "./fixFiles";
 import type { AloneFile } from "./folderTree";
 import type { CodeTree } from "./tree";
 
-// An open file's text. The editor binds to `ytext`; closing lets go of it.
+// An open file's text. The editor binds to `ytext`; closing lets go of it. Opening a file whose text wasn't closed gives
+// the same `ytext`.
 export interface CodeText {
   doc: Y.Doc;
   ytext: Y.Text;

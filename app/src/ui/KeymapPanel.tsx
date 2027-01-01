@@ -2,7 +2,7 @@
 // pad's button, or a pen or mouse button. `hints` lists what can't be rebound (mouse gestures).
 import SearchField from "./SearchField";
 import { For, Show, createSignal, onCleanup } from "solid-js";
-import { chordLabel, eventChord, pointerChord, type Keymap } from "../core/keymap";
+import { chordLabel, eventChord, pointerChord, spaceChord, type Keymap } from "../core/keymap";
 import { Icon } from "../theme/icons";
 import "./KeymapPanel.css";
 
@@ -34,14 +34,23 @@ export default function KeymapPanel(props: { keymaps: Keymap[]; hints?: [string,
     c.map.set(c.id, [...c.map.keysOf(c.id), c.chord]);
   };
 
-  // While capturing, the next key press (or pen or mouse button) is the new chord; Esc alone cancels.
+  // While capturing, the next key press (or pen or mouse button) is the new chord; Esc alone cancels. Space pressed with
+  // Ctrl, Alt or Cmd can be held for a further key, so it is the chord itself only once it is let go.
+  let withSpace: string | null = null;
   const onKey = (e: KeyboardEvent) => {
     if (!capturing()) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === "Escape" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) return setCapturing(null);
-    const chord = eventChord(e);
-    if (chord) bind(chord);
+    const chord = spaceChord(e) ?? eventChord(e);
+    if (!chord) return;
+    withSpace = e.code === "Space" && (e.ctrlKey || e.altKey || e.metaKey) ? chord : null;
+    if (!withSpace) bind(chord);
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.code !== "Space" || !withSpace) return;
+    if (capturing()) bind(withSpace);
+    withSpace = null;
   };
   const onPointer = (e: PointerEvent) => {
     if (!capturing()) return;
@@ -53,10 +62,12 @@ export default function KeymapPanel(props: { keymaps: Keymap[]; hints?: [string,
   };
   const noMenu = (e: MouseEvent) => capturing() && e.preventDefault();
   window.addEventListener("keydown", onKey, true);
+  window.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("pointerdown", onPointer, true);
   window.addEventListener("contextmenu", noMenu, true);
   onCleanup(() => {
     window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("pointerdown", onPointer, true);
     window.removeEventListener("contextmenu", noMenu, true);
   });

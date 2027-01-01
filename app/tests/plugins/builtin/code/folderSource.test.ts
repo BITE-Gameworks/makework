@@ -91,6 +91,19 @@ describe("editing files in place", () => {
     expect(await folders.drafts("w", 1)).toEqual([]);
     expect(id).toBeGreaterThan(0);
   });
+
+  it("gives the same text again until it is closed, also once it is saved", async () => {
+    const { source } = await view();
+    const { id, text } = await show(source, "src/a.ts");
+    type(text, "two\n");
+    await show(source, "b.ts");
+    expect(await source.save(id)).toBe("saved");
+    expect((await show(source, "src/a.ts")).text.ytext).toBe(text.ytext);
+    await text.close();
+    const again = await show(source, "src/a.ts");
+    expect(again.text.ytext).not.toBe(text.ytext);
+    expect(read(again.text)).toBe("one\ntwo\n");
+  });
 });
 
 describe("a file changed outside", () => {

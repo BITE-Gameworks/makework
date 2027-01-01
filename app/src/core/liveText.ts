@@ -105,6 +105,8 @@ export function openLiveText(options: OpenLiveTextOptions) {
     loaded,
     saving,
     ready,
+    // Takes in what others changed, for a text that doesn't follow every change (`subscribe`).
+    refresh: load,
     flush,
     close: async () => {
       await flush();

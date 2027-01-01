@@ -22,6 +22,9 @@ export function createChannelSource(ctx: ChannelContext, place: string, onError:
   const [dirty, setDirty] = createStore<Record<number, boolean>>({});
   const edited = new Map<number, { name: string; text: CodeText; timer?: ReturnType<typeof setTimeout> }>();
   onCleanup(() => edited.forEach(({ timer }) => clearTimeout(timer)));
+  const texts = new Map<number, ReturnType<typeof openLiveText>>();
+  // The file opened last follows others' changes as they come; the other open ones take them in when opened again.
+  let followed: number | undefined;
 
   const save = async (id: number) => {
     const unsaved = edited.get(id);
@@ -77,6 +80,7 @@ export function createChannelSource(ctx: ChannelContext, place: string, onError:
     hasContent: (file) => !!file.hash,
     blob: (file, mime) => contentBlob(file.hash!, mime),
     async openText(file, cancelled, fetching) {
+      followed = file.id;
       const hash = refHash(file.hash);
       if (hash && !(await hasContent(hash))) {
         fetching();
@@ -91,14 +95,30 @@ export function createChannelSource(ctx: ChannelContext, place: string, onError:
         if (blob.size > textLimit || !(await isTextBlob(blob))) return "unsupported";
         seed = await blob.text();
       }
-      const text = openLiveText({
+      const known = texts.get(file.id);
+      if (known) {
+        await known.refresh();
+        return cancelled() ? "cancelled" : { text: known, readOnly: null };
+      }
+      const live = openLiveText({
         list: async () => (await api.call<{ rows: { id: number; data: string }[] }>("list-updates", { file_id: file.id })).rows,
         add: async (data, replaces) => (await api.call<{ id: number }>("add-update", { file_id: file.id, data, ...(replaces.length ? { replaces: JSON.stringify(replaces) } : {}) })).id,
         seed: async () => seed,
-        subscribe: (refresh) => api.onEvent((event) => event.table === "code_updates" && refresh()),
+        subscribe: (refresh) => api.onEvent((event) => event.table === "code_updates" && followed === file.id && refresh()),
         onError,
       });
-      await text.ready;
+      await live.ready;
+      if (cancelled()) {
+        await live.close();
+        return "cancelled";
+      }
+      const close = () => {
+        // At once, so that opening the file meanwhile makes a text of its own.
+        texts.delete(file.id);
+        return live.close();
+      };
+      const text = { ...live, close };
+      texts.set(file.id, text);
       return { text, readOnly: null };
     },
     edited(file, text) {
