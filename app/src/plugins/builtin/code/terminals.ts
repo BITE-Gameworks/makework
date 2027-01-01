@@ -195,14 +195,22 @@ const quietTimers = new Map<number, ReturnType<typeof setTimeout>>();
 // An agent that worked while the member was elsewhere and went quiet is done or has a question. Said once until they
 // are back.
 const leastWorkMs = 1500;
+// Programs also draw when the window's focus or size changes. Only work after an Enter counts, or work this long, such as
+// an agent going on by itself.
+const ownWorkMs = 10_000;
+const entered = new Set<number>();
 const busySince = new Map<number, number>();
 const toldQuiet = new Set<number>();
 if (typeof window !== "undefined") window.addEventListener("focus", () => toldQuiet.clear());
+function noteEnter(key: number | undefined, typed: string) {
+  if (key !== undefined && typed.endsWith("\r")) entered.add(key);
+}
 function wentQuiet(place: string, key: number) {
   const worked = Date.now() - quietMs - (busySince.get(key) ?? Date.now());
   busySince.delete(key);
+  const least = entered.delete(key) ? leastWorkMs : ownWorkMs;
   const item = terminalItem(place, key);
-  if (!item?.running || !item.label || item.parent !== undefined || worked < leastWorkMs || document.hasFocus() || toldQuiet.has(key)) return;
+  if (!item?.running || !item.label || item.parent !== undefined || worked < least || document.hasFocus() || toldQuiet.has(key)) return;
   toldQuiet.add(key);
   needsAnswer({ tag: `terminal:${key}`, title: `${item.label} is waiting for you`, body: "It is done or has a question." });
 }
@@ -413,7 +421,9 @@ export async function createScreen(processOf: () => number | null): Promise<Scre
   element.className = "code-terminal-screen";
   term.onData((data) => {
     const process = processOf();
-    if (process != null) desktop!.code!.writeTerminal(process, data);
+    if (process == null) return;
+    noteEnter(byProcess.get(process)?.key, data);
+    desktop!.code!.writeTerminal(process, data);
   });
   term.attachCustomKeyEventHandler((event) => clipboardKey(term, event, processOf));
   element.addEventListener("contextmenu", (event) => terminalMenu(term, event));
@@ -653,7 +663,9 @@ export const processOfTerminal = (key: number) => live.get(key)?.process ?? null
 // Types into the terminal's program as if the member did; a shell still starting gets it once it reads input.
 export function typeInto(key: number, text: string) {
   const process = processOfTerminal(key);
-  if (process != null) desktop!.code!.writeTerminal(process, text);
+  if (process == null) return;
+  noteEnter(key, text);
+  desktop!.code!.writeTerminal(process, text);
 }
 
 // As a paste, which a program's menus don't take for keys. False when the program doesn't take pastes, or its screen

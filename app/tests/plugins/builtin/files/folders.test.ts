@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromPicked, itemCount, type UploadTree } from "../../../../src/plugins/builtin/files/folders";
+import { fromPicked, itemCount, type UploadTree } from "../../../../src/ui/uploadTree";
 
 // A file as a folder picker gives it, with its path inside the picked folder.
 const picked = (path: string) => {

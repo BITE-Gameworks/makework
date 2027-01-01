@@ -43,9 +43,9 @@ export default function ConsoleView(props: { workspaceId: string }) {
   };
   const trustPicker = () => (
     <Show when={desktop?.code?.setTerminalTrust}>
-      <Select<TerminalTrust> label="Starting terminals and sub agents" value={trust() ?? "ask"} onChange={(level) => void changeTrust(level)}
+      <Select<TerminalTrust> label="Terminals, sub agents and folder links" value={trust() ?? "ask"} onChange={(level) => void changeTrust(level)}
         options={[
-          { value: "ask", label: "Ask before starting" },
+          { value: "ask", label: "Ask me first" },
           { value: "session", label: "Allow until MakeWork closes" },
           { value: "always", label: "Always allow" },
         ]} />

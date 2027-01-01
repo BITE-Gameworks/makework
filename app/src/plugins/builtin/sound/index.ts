@@ -1,12 +1,13 @@
 import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
-import { soundAiSkills, soundFindSkills, soundIndex, soundSkills } from "./agentSkills";
+import { soundAiSkills, soundIndex, soundSkills } from "./agentSkills";
 import { searchFreesound } from "./freesound";
+import { freesoundSkills } from "./freesoundSkills";
 import { soundCore } from "./plugin";
 
 export const soundPlugin: ClientPlugin = {
   ...soundCore,
-  agentSkills: { sound: [...soundSkills, ...soundFindSkills, ...soundAiSkills] },
+  agentSkills: { sound: [...soundSkills, ...freesoundSkills, ...soundAiSkills] },
   agentIndex: { sound: soundIndex },
   channelViews: { sound: lazyView(async () => {
     const { StyledSoundView } = await import("./package");

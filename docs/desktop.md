@@ -53,7 +53,7 @@ paths.
 Starting a terminal or running a command offers one-time approval, persistent approval and Cancel.
 Run again checks the same approval, including in a separate terminal window. Persistent approval
 covers the exact command and shell in that channel or workspace console, even when the files change.
-The console's dropdown lets a workspace's terminals and sub agents start without asking, until the app closes or always
+The console's dropdown lets a workspace's terminals and sub agents start, and its agents link repository folders, without asking, until the app closes or always
 (`createTerminalTrust`, decision 0155). Language servers, MCP servers, browser extensions and builds still ask.
 The first run after upgrading asks again because earlier prompts did not explain persistence.
 
@@ -145,7 +145,9 @@ The first run after upgrading asks again because earlier prompts did not explain
   computer's shells and its user's login shell (Linux, below).
 - Each pass writes `AGENTS.md` (and `CLAUDE.md`, which imports it) at the folder's root, so a coding agent started
   there knows it is in a MakeWork workspace: the channel folders and what edits in each do, from each layout's
-  `about` (`DiskLayout`). Files outside `channels/` are not synced.
+  `about` (`DiskLayout`). Files outside `channels/` are not synced. Members' own notes for agents go in `NOTES.md`
+  there, which both files point to and the app never writes, so `AGENTS.md` keeps being updated.
+- An Audio channel's folder holds its library's sounds and a `CREDITS.md`, read only (`sound/disk.ts`).
 - Flattened Image pictures and saved Design exports appear whenever the bytes are on this computer, including
   files saved by a bot before the channel was opened here. Remote files still follow the usual sync settings.
 - An image added to an Image folder gets a canvas matching its pixel dimensions. The app reads the scanned

@@ -34,7 +34,7 @@ import { resolvePath } from "../../../markdown/paths";
 import { mediaType, type Media } from "../../../viewers/fileTypes";
 import { entriesOf, expandZips } from "../docs/transfer";
 import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../codeDrag";
-import { fromDrop, fromPicked } from "../files/folders";
+import { fromDrop, fromPicked } from "../../../ui/uploadTree";
 import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
 import { createSuggestions, docsKey, sameDocs, suggestionChoice } from "./ai";
 import { createAutoDocs } from "./autoDocs";

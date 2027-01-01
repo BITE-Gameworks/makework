@@ -79,6 +79,30 @@ describe("AI Node server", () => {
     expect((await fetch(`${url}/api/activity/${id}`, { method: "DELETE", headers })).status).toBe(404);
   });
 
+  it("stops a sound being made when its job is deleted", async () => {
+    const config = { name: "Box", pairCode: "ABCD2345", devices: [{ name: "Laptop", hash: tokenHash("t"), created: "" }] } as unknown as AiNodeConfig;
+    let signal: AbortSignal | undefined;
+    const service = {
+      version: "1", settings: () => config, change: async (edit: (c: AiNodeConfig) => void) => edit(config), status: () => ({}), readyRuns: () => [],
+      audio: {
+        installed: () => [{ id: "rain", name: "Rain", spec: { kind: "effect", edits: [] } }],
+        make: (_id: string, _request: unknown, stop: AbortSignal) => new Promise((_, reject) => {
+          signal = stop;
+          stop.addEventListener("abort", () => reject(new Error("Stopped.")));
+        }),
+      },
+    } as unknown as AiNodeService;
+    const server = startAiServer(service, () => {});
+    servers.push(server);
+    const url = await listen(server);
+    const headers = { Authorization: "Bearer t" };
+    const { id } = await (await post(`${url}/v1/audio/jobs`, { model: "rain", action: "make", prompt: "rain" }, "t")).json();
+    expect(signal?.aborted).toBe(false);
+    expect((await fetch(`${url}/v1/audio/jobs/${id}`, { method: "DELETE", headers })).status).toBe(200);
+    expect(signal?.aborted).toBe(true);
+    await vi.waitFor(async () => expect((await (await fetch(`${url}/api/status`, { headers })).json()).activity).toMatchObject([{ kind: "audio", state: "stopped" }]));
+  });
+
   const post = (url: string, body: unknown, token?: string) =>
     fetch(url, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: JSON.stringify(body) });
 

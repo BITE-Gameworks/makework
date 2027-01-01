@@ -46,7 +46,7 @@ async function readApproved(file) {
 
 const trustLevels = ["ask", "session", "always"];
 
-// Workspaces whose terminals start without asking: until the app closes ("session", kept in memory) or from then on
+// Workspaces whose terminals start, and whose agents link folders, without asking: until the app closes ("session", kept in memory) or from then on
 // ("always", kept in the file). Turning it on asks the person in a dialog, so script in the page can't.
 export function createTerminalTrust({ file, ask }) {
   let loading = null;
@@ -63,9 +63,10 @@ export function createTerminalTrust({ file, ask }) {
       const before = await level(workspaceId);
       if (trustLevels.indexOf(wanted) > trustLevels.indexOf(before)) {
         const answer = await ask({
-          ...details, message: "Run terminals and sub agents in this workspace without asking?", confirm: "Allow",
+          ...details, message: "Let terminals and agents in this workspace go on without asking?", confirm: "Allow",
           detail: `${wanted === "always" ? "From now on" : "Until MakeWork closes"}, every terminal, command and sub agent of this workspace's `
             + "console and channels starts on your computer without a question, also commands other members changed. "
+            + "Agents can also link any repository folder of this computer to a version control channel, which can share its whole history with the workspace. "
             + "You can turn this off in the workspace's console.",
         });
         if (answer !== true) return before;

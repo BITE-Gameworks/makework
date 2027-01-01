@@ -3,7 +3,6 @@ import { createSignal } from "solid-js";
 import { isNonCommercial, type Credit } from "../../../core/credits";
 import { readJson, writeJson } from "../../../core/storage";
 import type { SoundResult, searchSounds } from "../../../core/userServer";
-import { isFreesoundPreview } from "./model";
 
 export type Search = (query: string, page: number, commercial?: boolean) => ReturnType<typeof searchSounds>;
 
@@ -24,9 +23,13 @@ export function hideAuthor(name: string, hide: boolean): void {
   writeJson(hiddenKey, hiddenAuthors());
 }
 
-export const previewOf = (sound: SoundResult) => sound.previews["preview-hq-mp3"] ?? "";
+// "" for a result without one.
+export const previewOf = (sound: SoundResult) => {
+  const url = sound.previews["preview-hq-mp3"] ?? "";
+  return /^https:\/\/([\w-]+\.)*freesound\.org\//i.test(url) ? url : "";
+};
 
-export const isWanted = (sound: SoundResult, commercial = commercialOnly()) => isFreesoundPreview(previewOf(sound))
+export const isWanted = (sound: SoundResult, commercial = commercialOnly()) => !!previewOf(sound)
   && !hiddenAuthors().includes(sound.username) && !(commercial && isNonCommercial(sound.license));
 
 // Pages can hold little or nothing that is wanted, so a search reads on until it has a few, within the server's limit.
@@ -45,7 +48,7 @@ export async function findSounds(search: Search, query: string, from: number, co
 
 export async function soundFile(sound: SoundResult): Promise<{ file: File; credits: Credit[] }> {
   const url = previewOf(sound);
-  if (!isFreesoundPreview(url)) throw new Error("That result has no Freesound preview.");
+  if (!url) throw new Error("That result has no Freesound preview.");
   const response = await fetch(url);
   if (!response.ok) throw new Error("Could not download the preview.");
   return {

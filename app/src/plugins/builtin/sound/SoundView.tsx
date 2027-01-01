@@ -18,6 +18,7 @@ import { RenameInput, TimelineList, TimelineTabs, createOpenTimelines } from "..
 import { refreshRenders } from "../media/renders";
 import { sourceDrag } from "../media/sources";
 import SourceTree, { draggedSource } from "../media/SourceTree";
+import { filesIn, fromDrop } from "../../../ui/uploadTree";
 import { clipDrag, formatSize, isAudioFile, tables, type Clip } from "./model";
 import { soundFile, type Search } from "./foundSounds";
 import { timelineWork } from "./source";
@@ -131,10 +132,11 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     await sound.linkClip(channelId, item);
     setNotice(`Added ${item.name}`);
   };
-  const addDropped = (data: DataTransfer | null) => {
+  const addDropped = async (data: DataTransfer | null) => {
     const source = data && draggedSource(data);
     const item = source && sound.sources.itemsOf(source.channelId)?.get(source.itemId);
-    return item ? addSource(source.channelId, item) : importFiles([...(data?.files ?? [])]);
+    if (item) await addSource(source.channelId, item);
+    else if (data) await importFiles(filesIn(await fromDrop(data)));
   };
 
   const [crediting, setCrediting] = createSignal<Clip | null>(null);

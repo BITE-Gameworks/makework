@@ -28,6 +28,9 @@ export function fromDrop(data: DataTransfer): Promise<UploadTree> {
   })();
 }
 
+// Every file in the tree, without its folders.
+export const filesIn = (tree: UploadTree): File[] => [...tree.files, ...tree.folders.flatMap(filesIn)];
+
 async function addEntry(into: UploadTree, entry: FileSystemEntry): Promise<void> {
   if (entry.isFile) {
     into.files.push(await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject)));

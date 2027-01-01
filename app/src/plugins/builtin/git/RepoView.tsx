@@ -47,13 +47,13 @@ import SyncBar from "./SyncBar";
 import { createWorkingCopy } from "./workingCopy";
 import { channelName, compareHeads, describeChanges, importLatest, openCheckMs, repeat, viewWatching, type RemoteChange } from "./watch";
 import {
-  createHistory, createRepo, hostOf, loadRepos, localFolder, readerHere, repoName, repoTree, setLocalFolder, type Repo, type RepoTreeRow,
+  createHistory, createRepo, hostOf, loadRepos, localFolder, readerHere, repoName, repoTree, setLocalFolder, watchWorkingCopies, type Repo, type RepoTreeRow,
 } from "./data";
 import { describeSkipped, importRepo, type ImportProgress, type Skipped } from "./importer";
 import { describePrepared, findSubFolders, importChannel, type Prepared } from "./tree";
 import ReleasePage from "./ReleasePage";
 import { releaseHost, releaseTarget, type ReleaseHost } from "./releases";
-import { RepoAccessError, cloneReader, isCopyOf, parseRepoLink, readerFor, type RepoReader } from "./providers";
+import { RepoAccessError, cloneReader, isCopyOf, originProblem, parseRepoLink, readerFor, type RepoReader } from "./providers";
 
 const pageSize = 100;
 
@@ -197,6 +197,12 @@ export default function RepoView(props: {
     setFolder(path);
     void lookHere();
   };
+  createEffect(on(watchWorkingCopies, () => {
+    const linked = localFolder(workspaceId, channelId, sub);
+    if (linked === folder()) return;
+    setFolder(linked);
+    void lookHere();
+  }, { defer: true }));
   // Gets the folder's submodules ready (the missing ones cloned, each on its branch) and finds the ones checked out
   // since the last look, e.g. in a terminal.
   const findFolders = async () => {
@@ -399,11 +405,8 @@ export default function RepoView(props: {
     try {
       const picked = await choose();
       if (!picked) return;
-      if (!(current.provider === "local" && !current.url) && !isCopyOf(current, picked.origin)) {
-        const expected = current.provider === "local" ? current.url : `${current.host}/${current.path}`;
-        showToast(`That folder's origin is ${picked.origin || "not set"}, not this channel's repository (${expected || "unknown"}).`);
-        return;
-      }
+      const problem = originProblem(current, picked.origin);
+      if (problem) return void showToast(problem);
       useFolder(picked.path);
       showToast(`Using ${picked.path} on this computer for commits, branches and pushes.`);
       // Submodules checked out in it come along.

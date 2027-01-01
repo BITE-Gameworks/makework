@@ -5,7 +5,7 @@ import { contentBlob, ensureContent, refHash } from "../../../core/content";
 import { prepareUpload } from "../../../core/files";
 import { linkUrl } from "../../../core/links";
 import { Changes } from "../../batch";
-import type { AgentIndexer, AgentSkill, BotContext } from "../../types";
+import type { AgentIndexer, AgentSkill, BotContext, ImageEffect } from "../../types";
 import { creditValues, creditsOf, layerCredits } from "./credits";
 import { addLayer, addProject, setFile, setImage, setLayer, tables } from "./data";
 import { importedSize, isObject, loadProject, pixelSize, toFile, toLayer, type Layer, type PaintFile } from "./model";
@@ -30,6 +30,10 @@ import { clearBackdrop, makesTransparency, transparentPlan } from "./transparent
 import { kindOf } from "./objects";
 import { PaintDoc, clampRegion, drawShape, floodMask, makeCanvas, uploadPng, type Region } from "./raster";
 import { crop } from "./selection";
+import { createSlices } from "../../../core/breathe";
+import { settingKind, stackedEffect } from "../media/image/effectStack";
+import { effectLine } from "../media/timelineSteps";
+import { effectSteps, stepInputs } from "./effectSteps";
 import { drawGradient, type GradientKind } from "../media/image/gradient";
 import { RetouchStroke } from "./retouch";
 import { ToneStroke, toneRanges } from "./tone";
@@ -51,6 +55,8 @@ const workspaceContent = (workspaceId: string): PaintContent => ({
     return (await prepareUpload(new File([blob], name, { type: "image/png" }), { workspaceId })).url;
   },
 });
+
+const pictureEffects = async (): Promise<ImageEffect[]> => (await import("../../registry")).imageEffects();
 
 async function files(context: BotContext, channelId: number): Promise<PaintFile[]> {
   return (await context.read("paint", tables.files, { channel_id: channelId })).filter((r) => r.deleted !== true).map((r) => toFile(r as never));
@@ -368,6 +374,48 @@ export const paintSkills: AgentSkill[] = [{
     await doc.replace(layer.id, crop(pixels, region), region);
     await saveImage(opened);
     return `Used ${tool} on "${layer.name}" of "${file.name}" in #${channel.name}.`;
+  },
+}, {
+  name: "paint_effects",
+  description: "Lists the picture effects for paint_effect, with their settings, ranges and usual values: making a texture seamless, blurs, noise, color grading, normal maps and more. query narrows it down.",
+  args: { query: "string" },
+  permissions: ["read:paint"], channelType: "paint", lookup: true,
+  async run(_context, args) {
+    const wanted = String(args.query ?? "").trim().toLowerCase();
+    const shown = (await pictureEffects()).filter((e) => `${e.label} ${e.category ?? ""}`.toLowerCase().includes(wanted));
+    const options = (e: ImageEffect) => (e.parameters ?? []).flatMap((p) => (p.type === "choice" ? [`${p.key} is ${p.options.join(", ")}`] : [])).join("; ");
+    return shown.map((e) => `${effectLine(e.label, settingKind(e).parameters)}${options(e) && ` [${options(e)}]`}`).join("\n") || `No effect matches "${wanted}".`;
+  },
+}, {
+  name: "paint_effect",
+  description: "Applies effects to a picture's layer (layer empty: the top one), in order. effects is a JSON list like [{\"effect\":\"Make seamless\",\"values\":{\"blend\":25}}]; settings left out keep their usual values. "
+    + "paint_effects lists them. A setting that takes a layer gets its name, one that takes a palette gets colors like \"#102030, #ffcc00\". Look at the result with paint_look; paint_undo takes it back.",
+  args: { channel: "string", picture: "string", layer: "string", effects: "string" },
+  permissions: ["read:paint", "write:paint"], channelType: "paint",
+  async run(context, args, env) {
+    const channel = await findChannel(context, String(args.channel), "paint");
+    const opened = await open(context, channel, args.picture);
+    const { doc, file } = opened;
+    const layer = existingLayer(opened, args.layer);
+    if (layer.locked) throw new Error(`The layer "${layer.name}" is locked.`);
+    const steps = effectSteps(args.effects, await pictureEffects(), paintable(opened.layers));
+    const pixelsOf = (id: number) => {
+      const canvas = doc.pixels(id);
+      if (!canvas) throw new Error(`"${opened.layers.find((l) => l.id === id)?.name ?? "That layer"}" has nothing painted on it yet.`);
+      return canvas.getContext("2d")!.getImageData(0, 0, doc.w, doc.h);
+    };
+    const image = pixelsOf(layer.id);
+    const slices = createSlices();
+    const work = stackedEffect(steps, (step) => stepInputs(step, pixelsOf))!.previewSteps!(image, 1);
+    while (!work.next().done) {
+      env.signal?.throwIfAborted();
+      if (slices.due()) await slices.rest();
+    }
+    const changed = makeCanvas(doc.w, doc.h);
+    changed.getContext("2d")!.putImageData(image, 0, 0);
+    await doc.replace(layer.id, changed, { x: 0, y: 0 });
+    await saveImage(opened);
+    return `Applied ${steps.map((s) => s.effect.label).join(", ")} to "${layer.name}" of "${file.name}" in #${channel.name}.`;
   },
 }, {
   name: "paint_pixels",

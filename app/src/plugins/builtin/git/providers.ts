@@ -105,6 +105,14 @@ export function isCopyOf(repo: { provider: Provider; host: string; path: string;
   return !!link && !!own && link.host === own.host.toLowerCase() && link.path.toLowerCase() === own.path.toLowerCase();
 }
 
+// Why a folder with that origin can't be this repository's working copy, or null. One imported from a folder without an
+// origin takes any.
+export function originProblem(repo: Parameters<typeof isCopyOf>[0], origin: string): string | null {
+  if ((repo.provider === "local" && !repo.url) || isCopyOf(repo, origin)) return null;
+  const expected = repo.provider === "local" ? repo.url : `${repo.host}/${repo.path}`;
+  return `That folder's origin is ${origin || "not set"}, not this channel's repository (${expected || "unknown"}).`;
+}
+
 export function readerFor(ref: RepoRef, token: string | null, fetchFn: Fetch = fetch): RepoReader {
   if (ref.provider === "github") return github(ref, token, fetchFn);
   if (ref.provider === "gitlab") return gitlab(ref, token, fetchFn);

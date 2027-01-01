@@ -79,7 +79,7 @@ describe("diskView", () => {
       workspaceName: "Studio",
     });
     expect(paths(entries)).toEqual(["AGENTS.md", "CLAUDE.md", "channels/Text/wiki/Guide.md"]);
-    expect(textOf(entries, "CLAUDE.md")).toBe("@AGENTS.md\n");
+    expect(textOf(entries, "CLAUDE.md")).toBe("@AGENTS.md\n@NOTES.md\n");
     expect(textOf(entries, "AGENTS.md")).toContain("- `channels/Text/wiki/` (docs)");
     expect(textOf(entries, "AGENTS.md")).toContain(docsDisk.about);
     expect(textOf(entries, "AGENTS.md")).toMatch(/already running when the Coding agent bot was set up, restart the session to get\s+the MakeWork MCP tools/);

@@ -2064,6 +2064,7 @@ or always allow.
 
 - It is per workspace and per device, since it is this computer that runs the commands.
 - The main process keeps it, and allowing more asks in its own dialog, so neither script in the page nor an agent's tools can turn it on.
-- It covers terminals, their commands and sub agents. Programs of other kinds still ask.
+- It covers terminals, their commands, sub agents and folders agents link to a version control channel. Its dialog says that a
+  link can share a repository's history. Programs of other kinds still ask.
 
 Rejected: one switch for the whole app, which would trust workspaces joined later.

@@ -203,6 +203,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     pickFolder: () => ipcRenderer.invoke("git:pick-folder"),
     localCopies: (linked) => ipcRenderer.invoke("git:local-copies", linked),
     useCopy: (folder) => ipcRenderer.invoke("git:use-copy", folder),
+    approveFolder: (folder, about) => ipcRenderer.invoke("git:approve-folder", folder, about),
     openFolder: (folder) => ipcRenderer.invoke("git:open-folder", folder),
     cloneLocation: (name, parent) => ipcRenderer.invoke("git:clone-location", name, parent),
     pickCloneParent: () => ipcRenderer.invoke("git:pick-clone-parent"),

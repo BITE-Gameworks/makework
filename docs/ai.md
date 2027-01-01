@@ -940,7 +940,8 @@ listed for members only.
 
 Agents have `sound_list`, `sound_models`, `sound_generate` and `sound_edit` (`sound/agentSkills.ts`). They edit
 timelines with `sound_arrange` and `video_arrange`: a list of steps (`media/timelineSteps.ts`) saved as one commit, or
-not at all. `sound_add` and `video_add` bring files from other channels, `sound_effects` and `video_effects` list the
+not at all. `sound_search` and `sound_add_found` find sounds on Freesound and add them with their credits
+(`sound/freesoundSkills.ts`). `sound_add` and `video_add` bring files from other channels, `sound_effects` and `video_effects` list the
 effects, `video_list` the clips and timelines, and `video_look` shows frames of a timeline.
 
 ### Voices

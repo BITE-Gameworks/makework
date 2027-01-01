@@ -9,6 +9,7 @@ import HistoryControls from "../../../ui/HistoryControls";
 import StarterTiles from "../../../ui/StarterTiles";
 import { refreshRenders } from "../media/renders";
 import { timelineWork } from "./source";
+import { filesIn, fromDrop } from "../../../ui/uploadTree";
 import { tables } from "./model";
 import { PaneButton, createPanes } from "../../../ui/narrowPanes";
 import Notice from "../../../ui/Notice";
@@ -110,7 +111,7 @@ export default function VideoView(props: { context: ChannelContext }) {
   const addDropped = async (data: DataTransfer | null) => {
     const source = data && draggedSource(data);
     if (source) await linkSource(source.channelId, source.itemId);
-    else await importFiles([...(data?.files ?? [])]);
+    else if (data) await importFiles(filesIn(await fromDrop(data)));
   };
   const newTimeline = async () => {
     const last = video.state.timelines.at(-1);

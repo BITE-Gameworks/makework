@@ -16,7 +16,7 @@ import ResizeHandle from "../../../ui/ResizeHandle";
 import { solidMount } from "../../solid";
 import { plural } from "../../../core/plural";
 import type { ChannelContext, MenuEntry } from "../../types";
-import { fromDrop, fromPicked, type UploadTree } from "../files/folders";
+import { fromDrop, fromPicked, type UploadTree } from "../../../ui/uploadTree";
 import ExportPanel from "./ExportPanel";
 import { entriesOf, expandZips, importPages, importTree, pageCount, saveExport } from "./transfer";
 import {

@@ -1513,6 +1513,27 @@ ipcMain.handle("git:use-copy", async (_event, folder) => {
   await allowGitFolders([folder]);
   return { path: folder, name: path.basename(folder), origin: copy.origin };
 });
+// A folder an agent asks to link to a channel. Asked here, where script in the page can't answer, since it lets the app
+// read the folder and can share its history; not in a workspace whose agents may go on without asking (terminalTrust).
+ipcMain.handle("git:approve-folder", async (event, folder, about) => {
+  if (typeof folder !== "string" || !path.isAbsolute(folder)) throw new Error("Give the folder's whole path.");
+  const wanted = path.resolve(folder);
+  if (!(await isFolder(wanted))) throw new Error(goneMessage(wanted));
+  const line = (text) => commandText(text).replace(/\n/g, " ");
+  const trusted = (await terminalTrust.level(String(about?.workspaceId))) !== "ask";
+  const agreed = trusted || await askPerson({
+    event, message: "Link this folder to a version control channel?", confirm: "Link",
+    detail: [`${line(about?.asker ?? "An agent")} asks to link it to #${line(about?.channel ?? "")}:`, line(await shownPath(wanted)),
+      about?.imports === true ? "Its branches and whole commit history are imported for everyone in the workspace."
+        : "MakeWork and the agents here can then commit, pull and switch branches in it."].join("\n\n"),
+  });
+  if (!agreed) throw new Error("Not linked: the member said no. Don't ask again unless they want it.");
+  const top = (await runGit(wanted, ["rev-parse", "--show-toplevel"]).catch(() => { throw new Error("That folder isn't a git repository."); })).trim();
+  if ((await fs.realpath(top)) !== (await fs.realpath(wanted))) throw new Error(`Give the repository's top folder: ${top}`);
+  await allowGitFolders([top]);
+  const origin = (await runGit(top, ["remote", "get-url", "origin"]).catch(() => "")).trim();
+  return { path: top, name: path.basename(top), origin };
+});
 // MAKEWORK_TEST_CLONE_PARENT replaces the dialog in automated checks.
 ipcMain.handle("git:pick-clone-parent", async (event) => {
   const testParent = testEnv("MAKEWORK_TEST_CLONE_PARENT");

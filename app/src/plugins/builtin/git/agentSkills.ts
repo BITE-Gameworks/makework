@@ -3,10 +3,13 @@ import { compareText, trimChars } from "../../../core/text";
 import { decodeEmoji } from "../../../markdown/emoji";
 import { findChannel } from "../../../agents/skillKit";
 import type { AgentSkill, BotContext } from "../../types";
-import { desktop } from "../../../core/desktop";
+import { desktop, desktopError } from "../../../core/desktop";
 import { pullMessage, pushMessage } from "./actions";
-import { localFolder } from "./data";
+import { loadRepos, localFolder, setLocalFolder } from "./data";
+import { describeSkipped } from "./importer";
 import { gitCall } from "./local";
+import { originProblem, parseRepoLink, readerFor } from "./providers";
+import { findSubFolders, importChannel } from "./tree";
 
 const maxCommits = 30;
 
@@ -34,7 +37,7 @@ async function copyOf(context: BotContext, name: string, sub = "") {
   const git = desktop?.git;
   if (!git) throw new Error("Changing a local copy needs the desktop app on the device that runs this agent.");
   const root = localFolder(context.workspaceId, channel.id);
-  if (!root) throw new Error(`#${channel.name} is not linked to a folder on this device. A member has to use "Use my local copy..." in that channel first.`);
+  if (!root) throw new Error(`#${channel.name} is not linked to a folder on this device. Ask to link one with git_folder_link, or a member can use "Use my local copy..." in that channel.`);
   const folder = sub ? localFolder(context.workspaceId, channel.id, sub) : root;
   if (!folder) throw new Error(`The submodule '${sub}' of #${channel.name} isn't checked out on this device (or the channel wasn't opened here since).`);
   return { channel, git, folder, where: sub ? `${sub} in #${channel.name}` : `#${channel.name}` };
@@ -59,6 +62,49 @@ export const localGitSkills: AgentSkill[] = [{
     const { git, folder, where } = await copyOf(context, String(args.channel), subOf(args));
     const state = await git.status(folder).catch(() => null);
     return `${where}: ${folder}${state ? ` (on ${state.branch ?? "no branch"}, ${state.files.length} uncommitted ${state.files.length === 1 ? "change" : "changes"})` : ""}`;
+  },
+}, {
+  name: "git_folder_link",
+  description: "Links a version control channel to a repository's folder on this computer, so the channel shows it and the git tools work in it. The member is asked first, unless they allow it without asking. "
+    + "In a channel without a repository yet, the folder becomes its repository and its history is imported for everyone in the workspace; otherwise the folder must be a copy of the channel's repository. "
+    + "folder is the whole path of the repository's top folder. Submodules checked out in it come along.",
+  args: { channel: "string", folder: "string" },
+  permissions: ["read:git", "write:git"], channelType: "git",
+  async run(context, args, env) {
+    const channel = await findChannel(context, String(args.channel), "git");
+    const git = desktop?.git;
+    if (!git?.approveFolder) throw new Error("Linking a folder needs the newest desktop app on the device that runs this agent.");
+    const api = context.write("git");
+    const [known] = await loadRepos(api, channel.id);
+    const picked = await git.approveFolder(String(args.folder ?? "").trim(), { workspaceId: context.workspaceId, asker: context.bot.nickname, channel: channel.name, imports: !known || known.provider === "local" })
+      .catch((e) => { throw desktopError(e); });
+    const problem = known && originProblem(known, picked.origin);
+    if (problem) throw new Error(problem);
+    const reader = readerFor({ provider: "local", host: "", path: picked.path }, null);
+    if (!known) {
+      await api.call("set-repo", { channel_id: channel.id, provider: "local", host: "", path: picked.name, url: parseRepoLink(picked.origin)?.url ?? "",
+        default_branch: await reader.defaultBranch(), subrepos: true });
+    }
+    setLocalFolder(context.workspaceId, channel.id, picked.path);
+    const linked = `Linked #${channel.name} to ${picked.path}.`;
+    const [repo] = await loadRepos(api, channel.id);
+    // The history of a repository on a host comes from there, not from one member's branches.
+    if (!repo || repo.provider !== "local") {
+      await findSubFolders(context.workspaceId, channel.id);
+      return linked;
+    }
+    const { added, skipped } = await importChannel(api, context.workspaceId, channel.id, repo, reader, known ? "update" : "first", undefined, env.signal, "", false);
+    return [linked, `Imported ${added} ${added === 1 ? "commit" : "commits"}.`, describeSkipped(skipped)].filter(Boolean).join(" ");
+  },
+}, {
+  name: "git_folder_unlink",
+  description: "Stops using the linked folder on this computer for a version control channel. The folder and the channel's history stay.",
+  args: { channel: "string" },
+  permissions: ["read:git", "write:git"], channelType: "git",
+  async run(context, args) {
+    const { channel, folder } = await copyOf(context, String(args.channel));
+    setLocalFolder(context.workspaceId, channel.id, null);
+    return `#${channel.name} no longer uses ${folder}.`;
   },
 }, {
   name: "git_changes",
