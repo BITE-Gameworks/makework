@@ -13,7 +13,7 @@ import { createCHeaders, headersId } from "./cHeaders.js";
 import { createCodeLibraries, msbuildXml } from "./codeLibraries.js";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
-import { createDownloads, createLspInstaller } from "./lspInstall.js";
+import { createDownloads, createLspInstaller, neededSdk, newestSdk, oldestDotnet, sdkPage } from "./lspInstall.js";
 import { coresToUse, onCores, yieldToApp } from "./spareCore.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
@@ -63,6 +63,7 @@ function toolFolders() {
   return windows ? [] : [
     path.join(home, ".cargo", "bin"), path.join(home, "go", "bin"), path.join(home, ".local", "bin"),
     path.join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/local/go/bin",
+    path.join(home, ".dotnet"), path.join(home, ".dotnet", "tools"), path.join(home, ".local", "share", "dotnetup", "dotnet"),
   ];
 }
 
@@ -223,11 +224,10 @@ export function createCodeTools({ baseDir, serversDir, librariesFile = null, fin
     hostHas: host && (async (places) => ((await usesHost()) ? run("sh", ["-c", hostHasScript, "sh", ...places]) : null)),
   });
 
-  // The .NET a project without one of its own is for: the newest SDK's, else 8 (the server reports a missing SDK itself).
-  async function dotnetMajor() {
+  // The newest SDK of the .NET that `dotnet` in a terminal is, or null.
+  async function dotnetSdk() {
     const dotnet = await findTool("dotnet");
-    const version = dotnet ? await run(dotnet, ["--version"]).catch(() => "") : "";
-    return Number(/^(\d+)/.exec(version)?.[1]) || 8;
+    return dotnet ? newestSdk(await run(dotnet, ["--list-sdks"]).catch(() => "")) : null;
   }
 
   const runFolderOf = (workspaceId, channelId) => {
@@ -515,8 +515,11 @@ export function createCodeTools({ baseDir, serversDir, librariesFile = null, fin
     const there = await usesHost();
     // A server works without the libraries too.
     const linked = known.libraries ? await noted("Finding the linked libraries", () => libraries.tell(known.libraries, !there)).catch(() => null) : null;
+    const sdk = serverId === "csharp" ? await dotnetSdk() : null;
+    // It is tried without an SDK too: the computer can have one in a place only its own settings name.
+    const lacking = serverId === "csharp" && !(sdk?.major >= oldestDotnet) ? `It needs ${neededSdk}, which wasn't found on this computer (${sdkPage}).` : "";
     if (serverId === "csharp" && !hasProject(root)) {
-      const solution = looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, await dotnetMajor(), linked?.references ?? []);
+      const solution = looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, sdk?.major ?? oldestDotnet, linked?.references ?? []);
       command[1] = [...command[1], "--solution", solution];
     }
     let library = null;
@@ -525,7 +528,8 @@ export function createCodeTools({ baseDir, serversDir, librariesFile = null, fin
       library = await headers.setup(usedClangd, !there, linked?.headers).catch(() => null);
       if (library?.offer && libraries.standardRemoved("c")) library.offer.removed = true;
     }
-    const env = { ...command[2], ...linked?.env, ...library?.env };
+    // .NET programs look for it in this variable and the system's own places, never on PATH.
+    const env = { ...command[2], ...(sdk && { DOTNET_ROOT: sdk.root }), ...linked?.env, ...library?.env };
     const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
     let errors = "";
@@ -542,7 +546,7 @@ export function createCodeTools({ baseDir, serversDir, librariesFile = null, fin
     child.stdin.on("error", (e) => (errors += e.message));
     child.on("exit", (code) => {
       servers.delete(id);
-      send("lsp:exit", code, crash || errors);
+      send("lsp:exit", code, lacking || crash || errors);
     });
     servers.set(id, { input: child.stdin, child, owner: sender, serverId });
     watchPage(sender);

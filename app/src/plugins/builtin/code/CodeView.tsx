@@ -842,7 +842,8 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         },
       })).then((started) => {
         if (!("missing" in started)) {
-          setServerStates(serverId, { status: "ready", program: started.program });
+          // One that colors the file is asked for that at once, and only ready with its first answer: big projects take a while.
+          setServerStates(serverId, { status: started.semanticLegend ? "starting" : "ready", program: started.program });
           if (serverId === "c") setLacking(started.library && {
             ...started.library, serverId: "c-library", action: "Add C++ standard library", manual: null, busy: false, failed: false,
           });
@@ -955,7 +956,12 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     const known = diagnostics.get(uriKey(uri));
     if (known) editor!.setDiagnostics(uri, known.list);
     const language = languageOf(file.name, file.language);
-    await sessionFor(language)?.then(async (session) => {
+    const serverId = serverFor(language)!;
+    const starting = sessionFor(language);
+    const answered = () => {
+      if (sessions.get(serverId) === starting && serverStates[serverId]?.status === "starting") setServerStates(serverId, "status", "ready");
+    };
+    await starting?.then(async (session) => {
       const wanted = () => turn === connects && mine === seq && current?.file.id === file.id;
       if (!session || !wanted()) return;
       compiled = await compileAs(session, file);
@@ -974,7 +980,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       };
       // The server gets the newest text before every question, or it answers for what was there before the last key.
       attachServer(uri, {
-        request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
+        request: (method, params) => { flush(); return session.request<any>(method, params).finally(answered); }, running: session.running,
         semanticLegend: session.semanticLegend, triggers: session.triggers, signatureTriggers: session.signatureTriggers, fixes: session.fixes,
         command: (command) => { flush(); return session.command(command); },
         async borrow(other, text, ask) {

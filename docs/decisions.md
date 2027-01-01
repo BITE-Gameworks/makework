@@ -2068,3 +2068,13 @@ or always allow.
   link can share a repository's history. Programs of other kinds still ask.
 
 Rejected: one switch for the whole app, which would trust workspaces joined later.
+
+## 0152 C#'s server uses the computer's .NET SDK
+
+csharp-ls is a .NET program and reads projects with the SDK's own build tools, so it does nothing without one. The app looks for `dotnet` as a
+terminal does, also where Microsoft's install scripts put it, and gives the server the newest SDK it lists. Checking and building then use the
+same .NET, and projects with an SDK of their own (`Godot.NET.Sdk`) find the packages they were restored with. Without an SDK the server is tried
+all the same, and when it stops the message says what to install.
+
+Rejected: shipping the SDK or downloading it with the server (230 to 290 MB to download and about 550 MB on disk, more than the app itself, and
+beside the one that C# projects are built with anyway), and a setting for which .NET to use (`PATH` already says it, for terminals too).

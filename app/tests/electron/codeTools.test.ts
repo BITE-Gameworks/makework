@@ -170,15 +170,16 @@ describe("language servers inside Flatpak", () => {
   const check = (lacks: string[]) => `const header = /<(.+)>/.exec(require("fs").readFileSync(process.argv[1].slice(8), "utf8"))[1];
     if (${JSON.stringify(lacks)}.includes(header)) console.error("'" + header + "' file not found");`;
 
-  // `onHost`: programs the host has; null when the app may not run any there. `hosted` leaves out clangd's checks and
-  // questions to a shell.
-  function flatpak(onHost: Record<string, string> | null, lacks: string[] = []) {
+  // `onHost`: programs the host has; null when the app may not run any there. `sdks`: what its dotnet lists. `hosted`
+  // leaves out clangd's checks and questions to dotnet and a shell.
+  function flatpak(onHost: Record<string, string> | null, lacks: string[] = [], sdks = "") {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mw-lsp-host-")));
     dirs.push(dir);
     const hosted: Start[] = [], inside: string[][] = [];
     const run = (options: object) => spawnNode(process.execPath, ["-e", answer], { ...options, stdio: ["pipe", "pipe", "pipe"] });
     const start = (options: Start) => {
       if (options.args[0]?.startsWith("--check=")) return spawnNode(process.execPath, ["-e", check(lacks), "--", ...options.args], { cwd: options.cwd }) as never;
+      if (options.args[0] === "--list-sdks") return spawnNode(process.execPath, ["-e", "process.stdout.write(process.argv[1])", sdks]) as never;
       if (options.program === "sh") return spawnNode("sh", options.args, { cwd: options.cwd }) as never;
       hosted.push(options);
       return run({ cwd: options.cwd }) as never;
@@ -319,6 +320,28 @@ describe("language servers inside Flatpak", () => {
     const own = await code.startServer(window, "csharp", "w1", 5, undefined, agree) as { id: number };
     expect(hosted[1].args).toEqual([]);
     await stopAll(code, window, [loose.id, own.id]);
+  });
+
+  it("C#'s gets the .NET that the computer's dotnet is from", async () => {
+    const programs = { "csharp-ls": "/usr/bin/csharp-ls", dotnet: "/opt/dotnet/dotnet" };
+    const { code, hosted } = flatpak(programs, [], "9.0.308 [/opt/dotnet/sdk]\n10.0.404 [/opt/dotnet/sdk]\n");
+    const { folder } = await code.sync("w1", 5, [{ path: ["Main.cs"], text: "" }]);
+    const window = page();
+    const { id } = await code.startServer(window, "csharp", "w1", 5, undefined, agree) as { id: number };
+    expect(hosted[0].env).toEqual({ DOTNET_ROOT: "/opt/dotnet" });
+    expect(readFileSync(path.join(`${folder}.csharp`, "Channel.csproj"), "utf8")).toContain("<TargetFramework>net10.0</TargetFramework>");
+    await stopAll(code, window, [id]);
+    expect(window.sent.find(([channel]) => channel === "lsp:exit")?.[3]).toBe("");
+  });
+
+  it("C#'s is tried without an SDK, and its end says that one is needed", async () => {
+    const { code, hosted } = flatpak({ "csharp-ls": "/usr/bin/csharp-ls" });
+    await code.sync("w1", 5, [{ path: ["Main.cs"], text: "" }]);
+    const window = page();
+    const { id } = await code.startServer(window, "csharp", "w1", 5, undefined, agree) as { id: number };
+    expect(hosted[0].env).toEqual({});
+    await stopAll(code, window, [id]);
+    expect(window.sent.find(([channel]) => channel === "lsp:exit")?.[3]).toMatch(/needs the \.NET SDK 8 or newer, which wasn't found/);
   });
 
   it.skipIf(process.platform === "win32")("Python's in the sandbox doesn't see what only the host has, which its row says", async () => {

@@ -8,7 +8,7 @@ import path from "node:path";
 import { gzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toolFailure } from "../../electron/codeTools.js";
-import { csharpLsVersion, programSystems } from "../../electron/lspInstall.js";
+import { csharpLsVersion, newestSdk, programSystems } from "../../electron/lspInstall.js";
 
 const real = { platform: process.platform, arch: process.arch };
 const dirs: string[] = [];
@@ -104,6 +104,17 @@ describe("csharpLsVersion", () => {
   it("asks for an SDK when there is none or only an old one", () => {
     expect(() => csharpLsVersion("")).toThrow(/needs the \.NET SDK 8 or newer/);
     expect(() => csharpLsVersion(sdks("6.0.428"))).toThrow(/needs the \.NET SDK 8 or newer/);
+  });
+});
+
+describe("newestSdk", () => {
+  it("gives the newest SDK's major version and the folder of its .NET", () => {
+    expect(newestSdk("9.0.308 [/usr/lib64/dotnet/sdk]\n10.0.404 [/home/ada/.dotnet/sdk]\n")).toEqual({ major: 10, root: "/home/ada/.dotnet" });
+    expect(newestSdk("11.0.100-preview.1.26104.118 [C:\\Program Files\\dotnet\\sdk]\r\n")).toEqual({ major: 11, root: "C:\\Program Files\\dotnet" });
+  });
+
+  it("finds none where only the runtime is installed", () => {
+    expect(newestSdk("")).toBeNull();
   });
 });
 

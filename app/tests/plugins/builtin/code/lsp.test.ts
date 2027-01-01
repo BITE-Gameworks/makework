@@ -19,6 +19,8 @@ let deliver: ((id: number, event: { text?: string; exit?: number | null; errors?
 const stopped: number[] = [];
 let started = "";
 let openInGodot = "";
+// What a server says that ends instead of answering "initialize".
+let endsWith = "";
 let linkedSettings: Record<string, Record<string, unknown>> | undefined;
 vi.mock("../../../../src/core/desktop", () => ({
   desktop: {
@@ -27,6 +29,7 @@ vi.mock("../../../../src/core/desktop", () => ({
       sendServer: (_id: number, text: string) => {
         const message = JSON.parse(text);
         sent.push(message);
+        if (message.method === "initialize" && endsWith) return queueMicrotask(() => deliver?.(7, { exit: 150, errors: endsWith }));
         // Godot says which project it has open before it answers.
         if (message.method === "initialize" && openInGodot) queueMicrotask(() => say({ method: "gdscript_client/changeWorkspace", params: { path: openInGodot } }));
         if (message.method === "initialize") queueMicrotask(() => say({ id: message.id, result: { capabilities: { completionProvider: { triggerCharacters: ["."] }, ...(started === "c" && { signatureHelpProvider: { triggerCharacters: ["(", ","] } }), ...(started === "gdscript" && { textDocumentSync: { save: { includeText: true } } }) } } }));
@@ -180,6 +183,17 @@ describe("the language server client", () => {
     expect(workspace.workspaceEdit.resourceOperations).toEqual([]);
     session.saved("file:///runs/w/1/shape.h");
     expect(sent.at(-1)).toEqual({ jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "file:///runs/w/1/shape.h" } } });
+  });
+
+  it("says why a server stopped that never started", async () => {
+    const exits: string[] = [];
+    endsWith = "It needs the .NET SDK.\n";
+    try {
+      await expect(start({ onExit: (message) => exits.push(message) })).rejects.toThrow("The language server stopped: It needs the .NET SDK.");
+    } finally {
+      endsWith = "";
+    }
+    expect(exits).toEqual(["The language server stopped: It needs the .NET SDK."]);
   });
 
   it("says a server stopped only when nobody stopped it", async () => {

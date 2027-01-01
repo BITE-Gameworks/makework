@@ -165,11 +165,11 @@ export async function startLsp(options: {
     if (event.exit !== undefined) {
       stopped = true;
       stopListening();
-      pending.forEach((p) => p.reject(new Error("The language server stopped.")));
-      pending.clear();
-      if (stopping) return;
       const last = event.errors?.trim().split("\n").at(-1);
-      options.onExit(last ? `The language server stopped: ${last}` : "The language server stopped.");
+      const message = last ? `The language server stopped: ${last}` : "The language server stopped.";
+      pending.forEach((p) => p.reject(new Error(message)));
+      pending.clear();
+      if (!stopping) options.onExit(message);
       return;
     }
     let message: { id?: number | string; method?: string; params?: any; result?: unknown; error?: { message: string } };

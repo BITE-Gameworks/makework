@@ -183,6 +183,8 @@ The first run after upgrading asks again because earlier prompts did not explain
   way, without a terminal (`programs` and `start` in `electron/hostTerminal.js`, decision 0128). Only servers written for
   Node that the app downloads itself (Python's) run in the sandbox, on the app's own runtime. Without the permission all
   of them stay in the sandbox, and an install that needs a tool says how to give it.
+- C#'s server needs the .NET SDK, which the app doesn't ship (decision 0152). It gets the one `dotnet` in a terminal belongs to,
+  as `DOTNET_ROOT`: .NET programs don't look on `PATH`, so an SDK unpacked into a folder would be missed.
 - clangd takes the C and C++ standard libraries' headers from the computer. Where it finds none, the app downloads them by itself
   (`electron/cHeaders.js`, decision 0133) into `language-servers/c-library` in its data folder and names them in clangd's
   environment. They are for checking code only: Run needs a compiler.

@@ -90,7 +90,7 @@ export interface LanguageServer {
 }
 const servers = new Map<string, LanguageServer>();
 // Fired when a file's server comes or goes, so the editor asks for its semantic tokens again.
-let serversChanged: { fire(): void } | undefined;
+let serversChanged: { fire(): void; event(listener: () => void): { dispose(): void } } | undefined;
 export const attachServer = (uri: string, server: LanguageServer | null) => {
   if (server) servers.set(uri, server);
   else servers.delete(uri);
@@ -148,10 +148,14 @@ const serverOf = (model: any) => {
   return server?.running() ? server : undefined;
 };
 
+const placeOf = (model: any, position: any) => `${model.uri} ${model.getVersionId()} ${position.lineNumber}:${position.column}`;
+// Where suggestions were last asked for while the file had no server; they are asked for again there once it has one.
+let unanswered = "";
+
 // What the server suggests at a place. The list and the "->" of C++ ask at the same key, and share one answer.
 let asking: { server: LanguageServer; place: string; answer: Promise<any> } | undefined;
 function completionsAt(server: LanguageServer, model: any, position: any, context: { triggerKind: number; triggerCharacter?: string }): Promise<any> {
-  const place = `${model.uri} ${model.getVersionId()} ${position.lineNumber}:${position.column}`;
+  const place = placeOf(model, position);
   if (asking?.server === server && asking.place === place) return asking.answer;
   const answer = server.request<any>("textDocument/completion", { ...at(model, position), context }).catch(() => null).finally(() => {
     if (asking?.answer === answer) asking = undefined;
@@ -210,7 +214,11 @@ function registerProviders(monaco: any) {
       triggerCharacters: [".", ":", ">", "/", "\"", "'", "<", "@", "#"],
       async provideCompletionItems(model: any, position: any, context: { triggerKind: number; triggerCharacter?: string }) {
         const server = serverOf(model);
-        if (!server) return { suggestions: [] };
+        if (!server) {
+          unanswered = placeOf(model, position);
+          // Incomplete: typing on asks again.
+          return { suggestions: [], incomplete: true };
+        }
         // As in VS Code, a server is asked after its own trigger characters only.
         const byCharacter = context.triggerKind === monaco.languages.CompletionTriggerKind.TriggerCharacter;
         if (byCharacter && !server.triggers.includes(context.triggerCharacter ?? "")) return { suggestions: [] };
@@ -552,6 +560,12 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     });
   });
 
+  const serverCame = serversChanged?.event(() => {
+    if (!model || !serverOf(model) || !editor.hasTextFocus() || unanswered !== placeOf(model, editor.getPosition())) return;
+    unanswered = "";
+    editor.trigger("makework", "editor.action.triggerSuggest", { auto: true });
+  });
+
   undoSteps.set(editor, () => undo?.stopCapturing());
   registerArrow(monaco, editor, async (on, position) => {
     const server = serverOf(on);
@@ -702,6 +716,7 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
     layout: () => editor.layout(),
     dispose() {
       themeWatch.disconnect();
+      serverCame?.dispose();
       closeModel();
       styles.remove();
       editor.dispose();

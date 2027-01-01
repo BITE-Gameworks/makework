@@ -31,15 +31,27 @@ const sandboxHelp = "The app looks only inside its Flatpak sandbox. To let it us
 // The last csharp-ls for each .NET it was built on (the newest needs .NET 10). An SDK newer than these
 // gets the latest; add a line when csharp-ls moves to a newer .NET.
 const csharpLsByDotnet = { 8: "0.16.0", 9: "0.20.0", 10: "0.28.0" };
+const knownDotnets = Object.keys(csharpLsByDotnet).map(Number);
+export const oldestDotnet = Math.min(...knownDotnets);
+export const neededSdk = `the .NET SDK ${oldestDotnet} or newer`;
+export const sdkPage = "dotnet.microsoft.com/download";
 
-// The csharp-ls version to install for `dotnet --list-sdks` output ("9.0.101 [C:\Program Files\dotnet\sdk]" per
-// line): null for the latest. Throws when no SDK can run any of them (none at all: only the .NET runtime).
+// The newest SDK in `dotnet --list-sdks` output ("9.0.101 [C:\Program Files\dotnet\sdk]" per line): its major version
+// and the folder of the .NET it belongs to. Null when there is none (only the .NET runtime).
+export function newestSdk(sdkList) {
+  const sdks = String(sdkList).split(/\r?\n/).flatMap((line) => {
+    const [, major, folder] = /^\s*(\d+)\.\S+\s+\[(.+)\]/.exec(line) ?? [];
+    return major ? [{ major: Number(major), root: folder.replace(/[\\/]sdk[\\/]?$/, "") }] : [];
+  });
+  return sdks.reduce((newest, sdk) => (newest && newest.major > sdk.major ? newest : sdk), null);
+}
+
+// The csharp-ls version to install for `dotnet --list-sdks` output: null for the latest. Throws when no SDK can run any
+// of them.
 export function csharpLsVersion(sdkList) {
-  const majors = String(sdkList).split(/\r?\n/).map((line) => Number(/^\s*(\d+)\./.exec(line)?.[1])).filter(Number.isFinite);
-  const newest = Math.max(...majors, 0);
-  const known = Object.keys(csharpLsByDotnet).map(Number);
-  if (newest < Math.min(...known)) throw new Error(`Installing csharp-ls needs the .NET SDK ${Math.min(...known)} or newer (dotnet.microsoft.com/download).`);
-  return newest > Math.max(...known) ? null : csharpLsByDotnet[newest];
+  const newest = newestSdk(sdkList)?.major ?? 0;
+  if (newest < oldestDotnet) throw new Error(`Installing csharp-ls needs ${neededSdk} (${sdkPage}).`);
+  return newest > Math.max(...knownDotnets) ? null : csharpLsByDotnet[newest];
 }
 
 // Where a download went wrong, said with its host rather than the whole address.

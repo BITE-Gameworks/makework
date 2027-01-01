@@ -2,6 +2,10 @@
 type FetchLike = (url: string, init?: RequestInit) => Promise<Pick<Response, "ok" | "status" | "url" | "json" | "arrayBuffer">>;
 // A server's file to download by hand, and the page it is on.
 export interface ManualDownload { file: string; page: string }
+export const oldestDotnet: number;
+export const neededSdk: string;
+export const sdkPage: string;
+export function newestSdk(sdkList: string): { major: number; root: string } | null;
 export function csharpLsVersion(sdkList: string): string | null;
 export function programSystems(data: Uint8Array): string[];
 export function createDownloads(fetch?: FetchLike): {
