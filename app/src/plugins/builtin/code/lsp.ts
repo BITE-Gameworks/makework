@@ -97,7 +97,7 @@ export interface LspSession {
   // clangd's: the system it checks for when that isn't the computer's usual one, what the app can download when the
   // standard library is missing (desktopTypes.ts), and how to compile a file, which it follows at once.
   target?: string;
-  library: { from: string; c: boolean } | null;
+  library: { from: string; c: boolean; removed?: boolean } | null;
   compileWith(command: CompileCommand): void;
   stop(): void;
 }
@@ -156,6 +156,10 @@ export async function startLsp(options: {
   const showProgress = () => options.onProgress?.([...progress.values()].at(-1) ?? null);
   const send = (message: object) => !stopped && bridge.sendServer(id, JSON.stringify({ jsonrpc: "2.0", ...message }));
   const reply = (requestId: unknown, result: unknown) => send({ id: requestId, result });
+  const settingsFor = (section: string | undefined) => {
+    const [linked, own] = [started.settings?.[section ?? ""], options.settings?.(section) ?? null];
+    return linked ? { ...linked, ...(own as object | null) } : own;
+  };
 
   const stopListening = listen(id, (event) => {
     if (event.exit !== undefined) {
@@ -177,7 +181,7 @@ export async function startLsp(options: {
     if (message.method && message.id !== undefined) {
       // Requests from the server: answer what a plain editor can.
       if (message.method === "workspace/configuration") {
-        reply(message.id, (message.params?.items ?? []).map((item: { section?: string }) => options.settings?.(item?.section) ?? null));
+        reply(message.id, (message.params?.items ?? []).map((item: { section?: string }) => settingsFor(item?.section)));
       } else if (message.method === "workspace/workspaceFolders") reply(message.id, [{ uri: fileUri(options.folder), name: "project" }]);
       else if (message.method === "client/registerCapability") {
         for (const registration of message.params?.registrations ?? []) {
@@ -265,6 +269,9 @@ export async function startLsp(options: {
     throw new Error(`${started.command} has another project open (${otherProject}).`);
   }
   notify("initialized", {});
+  // Java's server doesn't ask for settings. It keeps its project between starts and goes through its libraries again only
+  // when the setting changes, so it isn't given at the start.
+  if (options.serverId === "java" && started.settings) notify("workspace/didChangeConfiguration", { settings: started.settings });
   const sync = init?.capabilities?.textDocumentSync;
   const save = typeof sync === "object" ? sync.save : undefined;
   const wantsText = typeof save === "object" && !!save.includeText;

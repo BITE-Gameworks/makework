@@ -8,7 +8,9 @@ import { formatBytes } from "../../../core/time";
 import Collapse from "../../../ui/Collapse";
 import ConfirmPrompt from "../../../ui/ConfirmPrompt";
 import Skeleton from "../../../ui/Skeleton";
+import LinkedLibraries from "./LinkedLibraries";
 import ManualInstall from "./ManualInstall";
+import { serverLanguages } from "./settings";
 import "./InstalledServers.css";
 
 export default function InstalledServers() {
@@ -45,6 +47,9 @@ export default function InstalledServers() {
                     <Show when={working()}><span class="mw-spinner" /></Show>
                   </span>
                 </div>
+                <Show when={serverLanguages[server.id]?.libraries}>
+                  <span class="code-server-libraries"><LinkedLibraries serverId={server.id} label={server.label} /></span>
+                </Show>
                 <Show when={!working() && server.size !== null}>
                   <button type="button" class="mw-button mw-box code-server-action" onClick={() => setConfirming(server.id)}>Uninstall</button>
                 </Show>
@@ -64,7 +69,7 @@ export default function InstalledServers() {
               <Show when={server.size !== null && server.found}>
                 <p class="hint">{name()} on this computer is used before this one.</p>
               </Show>
-              <ConfirmPrompt open={confirming() === server.id} question={server.id === "c-library" ? `Remove the ${server.label} the app downloaded? It is downloaded again when a file that needs it is opened.` : `Remove the ${server.label} language server the app downloaded?`}
+              <ConfirmPrompt open={confirming() === server.id} question={`Remove the ${server.label} language server the app downloaded?`}
                 confirmLabel="Uninstall" onCancel={() => setConfirming(null)}
                 onConfirm={() => {
                   setConfirming(null);

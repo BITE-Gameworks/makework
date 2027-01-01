@@ -115,6 +115,17 @@ describe("headers for clangd", () => {
     expect(await headers.size()).toBeNull();
   });
 
+  it("hands clangd the person's own libraries before it, also while it is missing", async () => {
+    vi.stubEnv("CPLUS_INCLUDE_PATH", "");
+    const { headers, baseDir } = await headersOn("linux", ["cstddef"]);
+    const linked = ["/libs/opencv/include", "/libs/fltk"];
+    const own = linked.join(path.delimiter);
+    expect((await headers.setup("clangd", true, linked)).env).toEqual({ CPLUS_INCLUDE_PATH: own, C_INCLUDE_PATH: own });
+    await headers.install("clangd");
+    const env = { CPLUS_INCLUDE_PATH: [...linked, path.join(baseDir, "c-library", "c++")].join(path.delimiter), C_INCLUDE_PATH: own };
+    expect(await headers.setup("clangd", true, linked)).toEqual({ env, target: undefined, offer: null });
+  });
+
   it("uses none of it while C's headers are still missing", async () => {
     const { headers, missing } = await headersOn("linux", ["cstddef"]);
     await headers.install("clangd");

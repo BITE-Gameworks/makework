@@ -76,7 +76,7 @@ function tools(host: { shells: { login: string | null; shells: string[] } | null
     },
   };
   const code = createCodeTools({ baseDir: dir, serversDir: dir, findContent: () => null, spawn: () => null, loadPty: async () => pty.module, host: hostTerminals });
-  return { code, pty, onHost };
+  return { dir, code, pty, onHost };
 }
 
 const options = { workspaceId: "w1", channelId: 5, title: "Terminal", cols: 80, rows: 24 };
@@ -119,6 +119,47 @@ describe("terminals inside Flatpak", () => {
   });
 });
 
+describe("linked libraries in terminals", () => {
+  it("are found by compilers and CMake in code channels, not in a workspace's console", async () => {
+    const { dir, code, onHost } = tools({ shells: { login: "/bin/bash", shells: ["bash"] } });
+    const library = path.join(realpathSync(dir), "libs", "glfw");
+    mkdirSync(path.join(library, "include"), { recursive: true });
+    writeFileSync(path.join(library, "include", "glfw3.h"), "");
+    const place = { workspaceId: "w1", channelId: 5, cols: 80, rows: 24 };
+    const window = page();
+    await code.startTerminal(window, place);
+    expect(await code.linkLibrary("c", library, async () => false)).toBe(false);
+    expect((await code.linkedLibraries("c")).linked).toEqual([]);
+    const asked: string[] = [];
+    expect(await code.linkLibrary("c", `${library}/`, async (folder) => (asked.push(folder), true))).toBe(true);
+    expect(asked).toEqual([library]);
+    await code.startTerminal(window, { ...place, command: "make" });
+    await code.startTerminal(window, { ...place, folder: dir, project: "app" });
+    await code.startTerminal(window, { ...place, folder: dir });
+    await code.unlinkLibrary("c", library);
+    await code.startTerminal(window, place);
+    const headers = path.join(library, "include");
+    const variables = { CMAKE_PREFIX_PATH: library, CPLUS_INCLUDE_PATH: headers, C_INCLUDE_PATH: headers };
+    expect(onHost.map(({ env }) => Object.fromEntries(Object.entries(env).filter(([name]) => name.endsWith("_PATH"))))).toEqual([{}, variables, variables, {}, {}]);
+    await expect(code.linkLibrary("rust", library)).rejects.toThrow("can't be linked for this language");
+  });
+
+  it("are those of every language, as a Run can use several", async () => {
+    const { dir, code, onHost } = tools({ shells: { login: "/bin/bash", shells: ["bash"] } });
+    const libs = path.join(realpathSync(dir), "libs");
+    for (const file of ["py/shapes/__init__.py", "java/shapes.jar", "cs/Shapes.dll", "cs/Shapes.1.0.0.nupkg", "c/include/shapes.h"]) {
+      mkdirSync(path.dirname(path.join(libs, file)), { recursive: true });
+      writeFileSync(path.join(libs, file), "");
+    }
+    for (const [language, name] of [["python", "py"], ["java", "java"], ["csharp", "cs"], ["c", "c"]]) await code.linkLibrary(language, path.join(libs, name));
+    await code.startTerminal(page(), { workspaceId: "w1", channelId: 5, command: "make", cols: 80, rows: 24 });
+    expect(onHost[0].env).toMatchObject({
+      PYTHONPATH: path.join(libs, "py"), CLASSPATH: [".", path.join(libs, "java", "*")].join(path.delimiter),
+      RestoreAdditionalProjectSources: path.join(libs, "cs"), CPLUS_INCLUDE_PATH: path.join(libs, "c", "include"),
+    });
+  });
+});
+
 describe("language servers inside Flatpak", () => {
   // A server that answers its first message with where it ran, and ends when its input does.
   const answer = `const send = (m) => { const t = JSON.stringify(m); process.stdout.write("Content-Length: " + t.length + "\\r\\n\\r\\n" + t); };
@@ -129,7 +170,8 @@ describe("language servers inside Flatpak", () => {
   const check = (lacks: string[]) => `const header = /<(.+)>/.exec(require("fs").readFileSync(process.argv[1].slice(8), "utf8"))[1];
     if (${JSON.stringify(lacks)}.includes(header)) console.error("'" + header + "' file not found");`;
 
-  // `onHost`: programs the host has; null when the app may not run any there. `hosted` leaves out clangd's checks.
+  // `onHost`: programs the host has; null when the app may not run any there. `hosted` leaves out clangd's checks and
+  // questions to a shell.
   function flatpak(onHost: Record<string, string> | null, lacks: string[] = []) {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "mw-lsp-host-")));
     dirs.push(dir);
@@ -137,6 +179,7 @@ describe("language servers inside Flatpak", () => {
     const run = (options: object) => spawnNode(process.execPath, ["-e", answer], { ...options, stdio: ["pipe", "pipe", "pipe"] });
     const start = (options: Start) => {
       if (options.args[0]?.startsWith("--check=")) return spawnNode(process.execPath, ["-e", check(lacks), "--", ...options.args], { cwd: options.cwd }) as never;
+      if (options.program === "sh") return spawnNode("sh", options.args, { cwd: options.cwd }) as never;
       hosted.push(options);
       return run({ cwd: options.cwd }) as never;
     };
@@ -195,21 +238,103 @@ describe("language servers inside Flatpak", () => {
   it("clangd gets the C++ library the app downloaded where the host has none, and the page hears when it is missing", async () => {
     const { dir, code, hosted } = flatpak({ clangd: "/usr/bin/clangd" }, ["cstddef"]);
     const window = page();
-    const row = async () => (await code.installedServers()).find((server) => server.id === "c-library");
+    const row = async () => (await code.linkedLibraries("c")).standard;
     const first = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
     expect(first).toMatchObject({ ok: true, library: { from: "LLVM's C++ library (1 MB)", c: false } });
     expect(hosted[0].env).toEqual({});
-    expect(await row()).toMatchObject({ label: "C++ standard library", from: "LLVM's C++ library (1 MB)", size: null, found: null });
+    expect(await row()).toMatchObject({ by: null, from: "LLVM's C++ library (1 MB)", size: null });
+    expect((await code.installedServers()).some((server) => server.id === "c-library")).toBe(false);
     const library = path.join(dir, "servers", "c-library");
     mkdirSync(path.join(library, "c++"), { recursive: true });
     writeFileSync(path.join(library, "headers.json"), JSON.stringify({ cpp: "c++", c: [] }));
     const second = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
     expect(second).toMatchObject({ ok: true, library: null });
     expect(hosted[1].env).toEqual({ CPLUS_INCLUDE_PATH: path.join(library, "c++") });
+    expect((await row())?.by).toBe("app");
     expect((await row())?.size).toBeGreaterThan(0);
     await code.uninstallServer("c-library");
     expect(existsSync(library)).toBe(false);
-    await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === 2);
+    // Removed by the person: offered, and marked so that it doesn't come back by itself.
+    const third = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
+    expect(third).toMatchObject({ library: { from: "LLVM's C++ library (1 MB)", removed: true } });
+    code.stopServer(third.id);
+    await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === 3);
+  });
+
+  it("clangd gets the linked libraries, and the compiler's standard library is listed as its own", async () => {
+    const { dir, code, hosted } = flatpak({ clangd: "/usr/bin/clangd" });
+    const library = path.join(dir, "opencv");
+    mkdirSync(path.join(library, "include", "opencv2"), { recursive: true });
+    writeFileSync(path.join(library, "include", "opencv2", "opencv.hpp"), "");
+    await code.linkLibrary("c", library);
+    const window = page();
+    const started = await code.startServer(window, "c", "w1", 5, undefined, agree) as { id: number };
+    const headers = path.join(library, "include");
+    expect(hosted[0].env).toEqual({ CMAKE_PREFIX_PATH: library, CPLUS_INCLUDE_PATH: headers, C_INCLUDE_PATH: headers });
+    expect(await code.linkedLibraries("c")).toEqual({
+      standard: { id: "c-library", by: "compiler", from: null, size: null, installing: false }, linked: [{ path: library, name: "opencv", holds: { folders: 1 } }],
+    });
+    code.stopServer(started.id);
+    await until(() => window.sent.some(([channel]) => channel === "lsp:exit"));
+  });
+
+  // Files of a library below a test's folder.
+  const place = (dir: string, ...files: string[]) => files.forEach((file) => {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), "");
+  });
+  const stopAll = async (code: ReturnType<typeof flatpak>["code"], window: ReturnType<typeof page>, ids: number[]) => {
+    ids.forEach((id) => code.stopServer(id));
+    await until(() => window.sent.filter(([channel]) => channel === "lsp:exit").length === ids.length);
+  };
+
+  it("Rust's and Go's get the libraries linked for C, which their packages build with", async () => {
+    const { dir, code, hosted } = flatpak({ "rust-analyzer": "/usr/bin/rust-analyzer", gopls: "/usr/bin/gopls" });
+    const library = path.join(dir, "shapes");
+    place(library, "include/shapes.h");
+    writeFileSync(path.join(library, "shapes.pc"), `includedir=${path.join(library, "include")}`);
+    await code.linkLibrary("c", library);
+    const window = page();
+    const ids: number[] = [];
+    for (const id of ["rust", "go"]) ids.push((await code.startServer(window, id, "w1", 5, undefined, agree) as { id: number }).id);
+    const headers = path.join(library, "include");
+    const variables = { CMAKE_PREFIX_PATH: library, CPLUS_INCLUDE_PATH: headers, C_INCLUDE_PATH: headers, PKG_CONFIG_PATH: library };
+    expect(hosted.map(({ env }) => env)).toEqual([variables, variables]);
+    expect(code.librariesUsedBy("c").sort()).toEqual(["c", "go", "rust"]);
+    expect(code.librariesUsedBy("python")).toEqual(["python"]);
+    await stopAll(code, window, ids);
+  });
+
+  it("C#'s gets the linked libraries, and for loose files a project that names them", async () => {
+    const { dir, code, hosted } = flatpak({ "csharp-ls": "/usr/bin/csharp-ls" });
+    place(path.join(dir, "Shapes"), "Shapes.dll", "System.Text.Json.dll");
+    await code.linkLibrary("csharp", path.join(dir, "Shapes"));
+    const { folder } = await code.sync("w1", 5, [{ path: ["Main.cs"], text: "using Shapes;" }]);
+    const window = page();
+    const loose = await code.startServer(window, "csharp", "w1", 5, undefined, agree) as { id: number };
+    const project = path.join(`${folder}.csharp`, "Channel.csproj");
+    expect(hosted[0].args).toEqual(["--solution", path.join(`${folder}.csharp`, "Channel.sln")]);
+    expect(readFileSync(project, "utf8").match(/<Reference .*/g)).toEqual(['<Reference Include="Shapes" />']);
+    await code.sync("w1", 5, [{ path: ["Main.cs"], text: "using Shapes;" }, { path: ["App.csproj"], text: "<Project />" }]);
+    const own = await code.startServer(window, "csharp", "w1", 5, undefined, agree) as { id: number };
+    expect(hosted[1].args).toEqual([]);
+    await stopAll(code, window, [loose.id, own.id]);
+  });
+
+  it.skipIf(process.platform === "win32")("Python's in the sandbox doesn't see what only the host has, which its row says", async () => {
+    const { dir, code, install, inside } = flatpak({});
+    install("python", { file: "langserver.index.js", args: ["--stdio"], node: true });
+    place(path.join(dir, "libs"), "shapes/__init__.py");
+    await code.linkLibrary("python", path.join(dir, "libs"));
+    // As the sandbox sees it, /usr is its own.
+    await code.linkLibrary("python", "/usr/lib");
+    const holds = async () => (await code.linkedLibraries("python")).linked.map((library) => library.holds);
+    expect(await holds()).toEqual([{ names: ["shapes"], more: 0 }, "terminals"]);
+    const window = page();
+    const started = await code.startServer(window, "python", "w1", 5, undefined, agree);
+    expect(started).toMatchObject({ settings: { python: { analysis: { extraPaths: [path.join(dir, "libs"), "/usr/lib"] } } } });
+    expect(inside).toHaveLength(1);
+    await stopAll(code, window, [(started as { id: number }).id]);
   });
 
   it("run in the sandbox when the app may not run programs on the host", async () => {

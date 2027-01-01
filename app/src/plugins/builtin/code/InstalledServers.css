@@ -1,8 +1,8 @@
-/* Every row shares the columns: the server, its import button, and install or uninstall. The last keeps room for either
-   label, so nothing moves when one takes the other's place. */
+/* Every row shares the columns: the server, its libraries, its import button, and install or uninstall. The last keeps
+   room for either label, so nothing moves when one takes the other's place. */
 .code-servers {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(6em, auto);
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(6em, auto);
   gap: calc(var(--mw-margin) / 2);
   margin: 0;
   padding: 0;
@@ -42,12 +42,16 @@
   font-size: var(--mw-text-small);
 }
 
-.code-server-import {
+.code-server-libraries {
   grid-column: 2;
 }
 
-.code-server-action {
+.code-server-import {
   grid-column: 3;
+}
+
+.code-server-action {
+  grid-column: 4;
   justify-content: center;
 }
 

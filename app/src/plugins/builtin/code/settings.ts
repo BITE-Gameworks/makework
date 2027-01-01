@@ -12,16 +12,26 @@ export const setCodeSetting = (key: string, value: string | undefined) => setPlu
 export const codeSecret = (key: string) => pluginSecret(pluginId, key);
 
 // Language servers by id (electron/codeTools.js `languageServers`) with the Monaco languages they serve.
-// `runsIn`: a program that is the server itself while it runs, reached on this computer's port `command`.
+// `runsIn`: a program that is the server itself while it runs, reached on this computer's port `command`. `libraries`: the
+// person can link libraries for it (electron/codeLibraries.js), with an example's name and what a path may lead to.
 export const serverLanguages: Record<string, {
-  label: string; command: string; languages: string[]; runsIn?: string; setting?: { label: string; hint: string };
+  label: string; command: string; languages: string[]; runsIn?: string; libraries?: { example: string; hint: string }; setting?: { label: string; hint: string };
 }> = {
-  python: { label: "Python", command: "pyright-langserver", languages: ["python"] },
+  python: {
+    label: "Python", command: "pyright-langserver", languages: ["python"],
+    libraries: { example: "mylib", hint: "The folder it is in or was installed in, or a virtual environment." },
+  },
   rust: { label: "Rust", command: "rust-analyzer", languages: ["rust"] },
   go: { label: "Go", command: "gopls", languages: ["go"] },
-  c: { label: "C and C++", command: "clangd", languages: ["c", "cpp"] },
-  java: { label: "Java", command: "jdtls", languages: ["java"] },
-  csharp: { label: "C#", command: "csharp-ls", languages: ["csharp"] },
+  c: { label: "C and C++", command: "clangd", languages: ["c", "cpp"], libraries: { example: "opencv", hint: "The folder it was built or installed in." } },
+  java: {
+    label: "Java", command: "jdtls", languages: ["java"],
+    libraries: { example: "gson.jar", hint: "A .jar file or a folder with some. Maven and Gradle projects name their libraries themselves." },
+  },
+  csharp: {
+    label: "C#", command: "csharp-ls", languages: ["csharp"],
+    libraries: { example: "MyLib", hint: 'A folder with .dll or .nupkg files. A project names what it uses, without the path: <Reference Include="MyLib" />.' },
+  },
   shell: { label: "Shell", command: "bash-language-server", languages: ["shell"] },
   gdscript: {
     label: "GDScript", command: "6005", languages: ["gdscript"], runsIn: "Godot",

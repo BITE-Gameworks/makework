@@ -182,6 +182,11 @@ The first run after upgrading asks again because earlier prompts did not explain
 - clangd takes the C and C++ standard libraries' headers from the computer. Where it finds none, the app downloads them by itself
   (`electron/cHeaders.js`, decision 0133) into `language-servers/c-library` in its data folder and names them in clangd's
   environment. They are for checking code only: Run needs a compiler.
+- Libraries linked beside a language server (`electron/codeLibraries.js`, decision 0151) are kept in `<userData>/code-libraries.json` as one path each.
+  `electron/libraryFinders.js` finds what the language needs of them. Its servers and new terminals of code channels get that in variables, Pyright and
+  Java's server also as a setting, and MSBuild from `<userData>/code-libraries.targets`. In the Flatpak a library outside the home folder can't be
+  looked through: the host is asked whether it is there, and it is used as it is. Python's server runs in the sandbox, so such a library reaches
+  only terminals.
 - Web search's container runs outside the Flatpak's sandbox through the same permission, but only once the person allowed
   it (`docs/ai.md`, Web search and On one computer). A socket that both sides use goes into
   `$XDG_RUNTIME_DIR/app/<app id>`, which has the same path on both.

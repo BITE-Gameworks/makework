@@ -1976,3 +1976,49 @@ Rejected: an HTTP API for opening files (every web page and program could reach 
 extension for each engine (a command works with all of them), a throwaway workspace deleted on closing (it would take the pages with it),
 Godot's messages to C# editors, which start and stop the game (its own protocol, for one language of one engine), and hiding and showing an open
 window to get it in front on KDE's Wayland (it comes back in the middle of the screen in use, wherever it was; a window rule brings it forward in place).
+
+## 0151 A library is linked with one path, and the app finds what each language's tools need of it
+
+Libraries built somewhere else took work in every project: clangd found their headers only through a `compile_commands.json` or `.clangd`, CMake
+through a hint, and Python, C# and Java each have a way of their own. One path isn't enough for any of them. OpenCV as it lies after a build has its
+headers in 19 folders, one of them written by the build, CMake finds it in its build folder but not in the folder around that, and its Python
+package is in another folder again. The person now gives one path in a list beside the language's server, and `electron/libraryFinders.js` finds the
+rest. It is looked for again at every start, so a library built anew is right without linking it again.
+
+The list belongs to the computer, not to a channel or the workspace: the paths are only right here. Each language's tools are told in a way that also
+reaches projects with settings of their own, and nothing is written into a project (`electron/codeLibraries.js`). New terminals and Runs of code
+channels get the same, so what the editor finds the build finds. Workspace consoles don't.
+
+- C and C++: the folders the library's own CMake and pkg-config files name, else its `include` folders, else the folder itself. They go into
+  `CPLUS_INCLUDE_PATH` and `C_INCLUDE_PATH`, as the standard library's do (0133), `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`. Rust's and Go's servers
+  get the same, since packages of theirs build C code.
+- Python: an environment's `site-packages`, else the nearest folder with a package or a module compiled for Python. They go into `PYTHONPATH` and
+  Pyright's `extraPaths`, which works without a Python on the computer.
+- C#: the folders with `.dll` files, the last built first, and those with `.nupkg` files. They go into a file that MSBuild reads before its own
+  (`CustomBeforeMicrosoftCommonTargets`) and into `RestoreAdditionalProjectSources`.
+- Java: the folders with `.jar` files. They go into `CLASSPATH` and the server's `java.project.referencedLibraries`.
+
+What that means in use:
+
+- CMake takes folders in `CPLUS_INCLUDE_PATH` for the compiler's own and leaves them out of the build files it writes. A build folder made in the app's
+  terminal has to be configured again to build outside it.
+- `LIBRARY_PATH` isn't set, since CMake would leave those folders out of the program's search path too, and it wouldn't start. A plain `c++ main.cpp`
+  therefore finds headers but links nothing by itself.
+- A pkg-config file in a build folder can name the place the library would be installed to. It counts only when the library's headers are there.
+- A C# project names a library without its path (`<Reference Include="Foo" />`) and the app supplies the place: which ones it uses is the project's to
+  say. Such a project builds in the app's terminals; elsewhere it needs a `HintPath`. Loose `.cs` files have no project and get every linked library.
+  MSBuild's own variable for this, `ReferencePath`, does nothing in projects of the current style. A project's SDK (`Godot.NET.Sdk`) isn't looked for
+  in linked packages.
+- `PYTHONPATH` goes before what is installed, also before a project's own `.venv`. A linked environment puts all its packages first in every Python
+  channel, and compiled ones need the Python version they were made for.
+- Java's server keeps its project between starts and goes through the libraries again only when the setting changes. It is sent right after the start
+  and never equals the server's own default, so a library that was removed goes too. Maven and Gradle projects name their libraries themselves.
+- Code in a linked library can run when something is built or started (CMake's files, Python's modules), so a typed path is confirmed in a dialog of
+  the main process, which script in the page can't answer.
+- The C++ standard library is in the same list. The app's copy stays away once removed; before, it came back with the next C++ file.
+
+Rejected: a list per channel (the same library again for every project; two versions side by side are rare), writing a `.clangd`, `pyrightconfig.json`
+or `Directory.Build.props` (it would sit among the project's files, and the paths are this computer's), asking CMake for the folders (it runs the
+library's scripts just to list it, and not every library has any), adding `-l` flags to Run (which of a library's files a program needs is the
+program's to say), and lists for Rust crates, Go modules and JavaScript packages (`Cargo.toml`, `go.mod` and `npm install` take a path in one line,
+which the editor follows).

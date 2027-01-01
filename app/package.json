@@ -185,6 +185,8 @@
       "electron/videoTools.js",
       "electron/codeTools.js",
       "electron/codeFolders.js",
+      "electron/codeLibraries.js",
+      "electron/libraryFinders.js",
       "electron/codeArgs.js",
       "electron/codeEditors.js",
       "electron/homeTrash.js",

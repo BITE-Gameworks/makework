@@ -37,6 +37,14 @@ export interface TerminalState {
 // Where a file opened in a code channel is: path segments in the open folder, or the number of a file opened alone.
 export type DiskPlace = string[] | number;
 export interface OpenedPlace { path: string; name: string; shown: string; gone: boolean }
+// What a language server finds besides a channel's own files. `standard`: the C++ standard library, C and C++ only (`by`
+// null: missing, `from`: what the app would download, `size`: the app's copy in bytes). `holds`: how many header folders a
+// linked library has (C and C++), or what code can use of it, the first names and how many `more`. Null when it isn't there
+// any more. "unseen": only the computer around the Flatpak sees it, "terminals": and the server doesn't, only terminals do.
+export interface LinkedLibraries {
+  standard: { id: string; by: "compiler" | "app" | null; from: string | null; size: number | null; installing: boolean } | null;
+  linked: { path: string; shown: string; name: string; holds: { folders: number } | { names: string[]; more: number } | "unseen" | "terminals" | null }[];
+}
 export interface CodeDisk {
   // `shown`: the path as people know it ("~/project"). `gone`: it was moved or deleted, or its drive isn't connected.
   opened(workspaceId: string, channelId: number): Promise<{ folder: OpenedPlace | null; files: (OpenedPlace & { id: number })[] }>;
@@ -549,8 +557,10 @@ export interface DesktopBridge {
     // everything above works in it instead of the run folder, except `sync`, which refuses.
     disk: CodeDisk;
     // clangd's: `target`, the system it checks for when that isn't the computer's usual one, and `library`, what the app
-    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too).
-    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
+    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too,
+    // `removed`: the person took it away, so it comes back only when they ask). `settings`: what the server is to be told
+    // of the linked libraries, by the section it asks for.
+    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean; removed?: boolean } | null; settings?: Record<string, Record<string, unknown>> }
       | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
     installServer(serverId: string): Promise<void>;
@@ -562,6 +572,19 @@ export interface DesktopBridge {
       id: string; label: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null; found: string | null;
     }[]>;
     uninstallServer(serverId: string): Promise<void>;
+    // Libraries of this computer the person linked for a language server, for all code channels. New terminals of code
+    // channels find them too.
+    libraries: {
+      list(serverId: string): Promise<LinkedLibraries>;
+      // Links the library at a typed path, once the person agreed in a dialog; false when they didn't.
+      link(serverId: string, folder: string): Promise<boolean>;
+      // Asks for its folder; false when none was picked.
+      pick(serverId: string): Promise<boolean>;
+      // Its files stay as they are.
+      unlink(serverId: string, folder: string): Promise<void>;
+      // The list of a server changed, in any window.
+      onChange(handler: (serverId: string) => void): () => void;
+    };
     sendServer(id: number, text: string): void;
     stopServer(id: number): void;
     onServer(handler: (id: number, event: { text?: string; exit?: number | null; errors?: string }) => void): () => void;

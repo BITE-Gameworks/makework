@@ -38,6 +38,7 @@ import { createNodeFolders, listDrives, nodeKinds } from "./nodeFolders.js";
 import { nodeRuns } from "./nodeStatus.js";
 import { closePage, isPageOpen, openPage, readerImage, renderPage, takePage } from "./pageReader.js";
 import { createMediaSource } from "./mediaSource.js";
+import { headersId } from "./cHeaders.js";
 import { clearTemp, createCodeTools, tempSize } from "./codeTools.js";
 import { createCodeFolders } from "./codeFolders.js";
 import { codeArg, codeRequest, splitArgs } from "./codeArgs.js";
@@ -1914,6 +1915,7 @@ ipcMain.handle("code:editor-command", () => ({ ...editorCommand(), kdeRule: need
 const codeTools = createCodeTools({
   folders: codeFolders,
   baseDir: path.join(app.getPath("userData"), "code"), serversDir: path.join(app.getPath("userData"), "language-servers"),
+  librariesFile: path.join(app.getPath("userData"), "code-libraries.json"),
   findContent, spawn, loadPty, fetch: (url, init) => net.fetch(url, init),
   host: process.env.FLATPAK_ID ? createHostTerminals() : null,
   terminalEnv: (workspaceId) => connector.terminalEnv(workspaceId),
@@ -1980,7 +1982,17 @@ ipcMain.handle("lsp:start", async (event, serverId, workspaceId, channelId, over
         : `${program}\n\nLanguage servers read the channel's files, and some run code from them (build scripts, project files). Start it only if you trust everyone who can edit this channel.`,
     }));
 });
-ipcMain.handle("lsp:install", (_event, serverId) => codeTools.installServer(String(serverId)));
+// Every window's code views start the servers that are told of these libraries again, which then find them as they are now.
+function librariesChanged(language) {
+  for (const serverId of codeTools.librariesUsedBy(language)) {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lsp:libraries-changed", serverId);
+  }
+}
+const ofStandardLibrary = (serverId) => String(serverId) === headersId;
+ipcMain.handle("lsp:install", async (_event, serverId) => {
+  await codeTools.installServer(String(serverId));
+  if (ofStandardLibrary(serverId)) librariesChanged("c");
+});
 // The person picks the file, so the page never names one. Resolves with whether one was picked.
 ipcMain.handle("lsp:import", async (event, serverId) => {
   const picked = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), { title: "Choose the language server you downloaded", properties: ["openFile"] });
@@ -1989,7 +2001,37 @@ ipcMain.handle("lsp:import", async (event, serverId) => {
   return true;
 });
 ipcMain.handle("lsp:installed", () => codeTools.installedServers());
-ipcMain.handle("lsp:uninstall", (_event, serverId) => codeTools.uninstallServer(String(serverId)));
+ipcMain.handle("lsp:uninstall", async (_event, serverId) => {
+  await codeTools.uninstallServer(String(serverId));
+  if (ofStandardLibrary(serverId)) librariesChanged("c");
+});
+ipcMain.handle("lsp:libraries", async (_event, serverId) => {
+  const { standard, linked } = await codeTools.linkedLibraries(String(serverId));
+  return { standard, linked: await Promise.all(linked.map(async (library) => ({ ...library, shown: await shownPath(library.path) }))) };
+});
+// Tools run code from the libraries they are told of (CMake's files, Python's modules), so a path from the page counts only
+// once the person agreed to it here.
+ipcMain.handle("lsp:link", async (event, serverId, typed) => {
+  const linked = await codeTools.linkLibrary(String(serverId), typed, async (folder) => askPerson({
+    event, message: "Link this library?", confirm: "Link",
+    detail: `${await shownPath(folder)}\n\nThe editor then finds it in every code channel, and so do programs and builds in their terminals. Link only libraries you trust: code in them can run when you build or start something.`,
+  }));
+  if (linked) librariesChanged(String(serverId));
+  return linked;
+});
+// MAKEWORK_TEST_CODE_LIBRARY replaces the dialog in automated checks.
+ipcMain.handle("lsp:link-picked", async (event, serverId) => {
+  const picked = await pickToOpen(event, "Choose the folder of a library", "openDirectory", "MAKEWORK_TEST_CODE_LIBRARY");
+  if (!picked) return false;
+  if (refuseToOpen(picked)) throw new Error("This folder is outside your home folder, where the app can't pick it in Flatpak. Type its path instead.");
+  await codeTools.linkLibrary(String(serverId), picked);
+  librariesChanged(String(serverId));
+  return true;
+});
+ipcMain.handle("lsp:unlink", async (_event, serverId, folder) => {
+  await codeTools.unlinkLibrary(String(serverId), folder);
+  librariesChanged(String(serverId));
+});
 ipcMain.on("lsp:send", (_event, id, text) => codeTools.sendServer(id, text));
 ipcMain.on("lsp:stop", (_event, id) => codeTools.stopServer(id));
 async function approveTerminal(event, options, inWorkspace) {

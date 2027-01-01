@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { unzipSync } from "fflate";
+import { pathVariables } from "./codeLibraries.js";
 import { folderSize, untar, writeFiles } from "./lspInstall.js";
 
 const windows = process.platform === "win32";
@@ -158,21 +159,16 @@ export function createCHeaders({ baseDir, start, get, download }) {
     size: async () => (installed().cpp || installed().c.length ? folderSize(dir) : null),
     // How `clangd` finds what it lacks: variables for it, the system its fallback command is for, and what to offer the
     // person when it isn't here (`c`: C files miss theirs too). `inherits`: whether it gets the app's own environment.
-    async setup(clangd, inherits) {
+    // `linked`: header folders of the person's own libraries.
+    async setup(clangd, inherits, linked = []) {
       const needs = await missing(clangd);
       const here = installed();
       const c = needs.c ? here.c : [];
       const lacks = { cpp: needs.cpp && !here.cpp, c: needs.c && !c.length };
       const from = lacks.cpp || lacks.c ? offer(needs) : null;
-      const env = {};
-      const add = (name, folders) => {
-        if (folders.length) env[name] = [inherits && process.env[name], ...folders].filter(Boolean).join(path.delimiter);
-      };
       // Not one without the other: C++ headers read C's, and end in errors of their own without them.
-      if (!lacks.cpp && !lacks.c) {
-        add("CPLUS_INCLUDE_PATH", [...(needs.cpp ? [here.cpp] : []), ...c]);
-        add("C_INCLUDE_PATH", c);
-      }
+      const own = lacks.cpp || lacks.c ? { cpp: [], c: [] } : { cpp: needs.cpp ? [here.cpp] : [], c };
+      const env = pathVariables({ CPLUS_INCLUDE_PATH: [...linked, ...own.cpp, ...own.c], C_INCLUDE_PATH: [...linked, ...own.c] }, inherits);
       return { env, target: needs.c && !lacks.c ? target : undefined, offer: from ? { from, c: needs.c } : null };
     },
   };

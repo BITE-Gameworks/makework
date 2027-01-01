@@ -453,6 +453,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     importServer: (serverId) => ipcRenderer.invoke("lsp:import", serverId),
     installedServers: () => ipcRenderer.invoke("lsp:installed"),
     uninstallServer: (serverId) => ipcRenderer.invoke("lsp:uninstall", serverId),
+    libraries: {
+      list: (serverId) => ipcRenderer.invoke("lsp:libraries", serverId),
+      link: (serverId, folder) => ipcRenderer.invoke("lsp:link", serverId, folder),
+      pick: (serverId) => ipcRenderer.invoke("lsp:link-picked", serverId),
+      unlink: (serverId, folder) => ipcRenderer.invoke("lsp:unlink", serverId, folder),
+      onChange: (handler) => {
+        const listener = (_event, serverId) => handler(serverId);
+        ipcRenderer.on("lsp:libraries-changed", listener);
+        return () => ipcRenderer.off("lsp:libraries-changed", listener);
+      },
+    },
     sendServer: (id, text) => ipcRenderer.send("lsp:send", id, text),
     stopServer: (id) => ipcRenderer.send("lsp:stop", id),
     onServer: (handler) => {

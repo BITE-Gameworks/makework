@@ -19,10 +19,11 @@ let deliver: ((id: number, event: { text?: string; exit?: number | null; errors?
 const stopped: number[] = [];
 let started = "";
 let openInGodot = "";
+let linkedSettings: Record<string, Record<string, unknown>> | undefined;
 vi.mock("../../../../src/core/desktop", () => ({
   desktop: {
     code: {
-      startServer: async (serverId: string) => ({ ok: !!(started = serverId), id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }) }),
+      startServer: async (serverId: string) => ({ ok: !!(started = serverId), id: 7, command: "/usr/bin/fake-server", ...(serverId === "c" && { target: "x86_64-w64-windows-gnu", library: null }), ...(linkedSettings && { settings: linkedSettings }) }),
       sendServer: (_id: number, text: string) => {
         const message = JSON.parse(text);
         sent.push(message);
@@ -78,6 +79,19 @@ describe("the language server client", () => {
     say({ id: 40, method: "workspace/configuration", params: { items: [{ section: "python" }, { section: "python.analysis" }] } });
     await settle();
     expect(sent.find((message) => message.id === 40)?.result).toEqual([{ pythonPath: "/runs/w/1/.venv/bin/python" }, null]);
+  });
+
+  it("tells a server of the linked libraries beside the settings it asks for, and Java's by itself", async () => {
+    linkedSettings = { python: { analysis: { extraPaths: ["/libs/shapes"] } } };
+    await start({ settings: (section) => (section === "python" ? { pythonPath: "/python" } : null) });
+    expect(sent.at(-1).method).toBe("initialized");
+    say({ id: 41, method: "workspace/configuration", params: { items: [{ section: "python" }, { section: "pyright" }] } });
+    await settle();
+    expect(sent.find((message) => message.id === 41)?.result).toEqual([{ pythonPath: "/python", analysis: { extraPaths: ["/libs/shapes"] } }, null]);
+    linkedSettings = { java: { project: { referencedLibraries: ["/libs/shapes.jar"] } } };
+    await start({ serverId: "java" });
+    expect(sent.at(-1)).toMatchObject({ method: "workspace/didChangeConfiguration", params: { settings: linkedSettings } });
+    linkedSettings = undefined;
   });
 
   it("passes run folder changes on for the files a server registered to watch", async () => {

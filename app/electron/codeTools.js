@@ -10,6 +10,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createCHeaders, headersId } from "./cHeaders.js";
+import { createCodeLibraries, msbuildXml } from "./codeLibraries.js";
 import { isInside, safeSegment } from "./files.js";
 import { watchFolder } from "./folderWatch.js";
 import { createDownloads, createLspInstaller } from "./lspInstall.js";
@@ -17,14 +18,15 @@ import { coresToUse, onCores, yieldToApp } from "./spareCore.js";
 import { findIn, maxHits, searchLimit } from "./textSearch.js";
 
 // Language servers the app may start, by id. A path set in the code plugin's settings replaces the command only;
-// the arguments stay these.
+// the arguments stay these. `libraries`: whose linked libraries it is told of. Rust's and Go's build C code with their
+// own packages.
 const languageServers = {
-  python: { label: "Python", commands: [["pyright-langserver", ["--stdio"]], ["basedpyright-langserver", ["--stdio"]], ["pylsp", []]] },
-  rust: { label: "Rust", commands: [["rust-analyzer", []]] },
-  go: { label: "Go", commands: [["gopls", []]] },
-  c: { label: "C and C++", commands: [["clangd", []]] },
-  java: { label: "Java", commands: [["jdtls", []]] },
-  csharp: { label: "C#", commands: [["csharp-ls", []]] },
+  python: { label: "Python", commands: [["pyright-langserver", ["--stdio"]], ["basedpyright-langserver", ["--stdio"]], ["pylsp", []]], libraries: "python" },
+  rust: { label: "Rust", commands: [["rust-analyzer", []]], libraries: "c" },
+  go: { label: "Go", commands: [["gopls", []]], libraries: "c" },
+  c: { label: "C and C++", commands: [["clangd", []]], libraries: "c" },
+  java: { label: "Java", commands: [["jdtls", []]], libraries: "java" },
+  csharp: { label: "C#", commands: [["csharp-ls", []]], libraries: "csharp" },
   shell: { label: "Shell", commands: [["bash-language-server", ["start"]]] },
 };
 // Servers that are part of a program the person runs, by the port of this computer they listen on. A port in the code
@@ -104,9 +106,10 @@ function hasProject(dir, depth = 3) {
 }
 
 // csharp-ls stops at once in a folder without a project or solution. For loose .cs files the app writes a solution
-// and project into `dir` (never into the folder itself) that compile every .cs file there, for .NET `major`.
-function looseCSharpSolution(root, dir, major) {
-  const include = path.join(root, "**", "*.cs").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("%", "%25").replaceAll(";", "%3B");
+// and project into `dir` (never into the folder itself) that compile every .cs file there, for .NET `major`, with all
+// linked libraries (`references`), since no project says which it uses.
+function looseCSharpSolution(root, dir, major, references) {
+  const include = path.join(msbuildXml(root), "**", "*.cs");
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "Channel.csproj"), `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -117,7 +120,7 @@ function looseCSharpSolution(root, dir, major) {
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="${include}" />
+    <Compile Include="${include}" />${references.map((name) => `\n    <Reference Include="${msbuildXml(name)}" />`).join("")}
   </ItemGroup>
 </Project>
 `);
@@ -172,8 +175,8 @@ function usableCommand(name, file) {
 // `host`: inside Flatpak, the host's shells, terminals and programs (hostTerminal.js); terminals and language servers
 // fall back to the sandbox's own when the app may not run programs on the host.
 // `terminalEnv(workspaceId)`: more variables for the workspace's terminals (the connector's address and token).
-// `folders`: the folders opened in channels (codeFolders.js).
-export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadPty, fetch, host = null, folders = null, terminalEnv: moreEnv = async () => ({}) }) {
+// `folders`: the folders opened in channels (codeFolders.js). `librariesFile`: where linked libraries are kept.
+export function createCodeTools({ baseDir, serversDir, librariesFile = null, findContent, spawn, loadPty, fetch, host = null, folders = null, terminalEnv: moreEnv = async () => ({}) }) {
   // Whether language servers and the tools that install them run on the host, which has the person's compilers, headers
   // and SDKs; the sandbox has none.
   const usesHost = async () => !!host && !!(await onHost());
@@ -212,6 +215,12 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   const headers = createCHeaders({
     baseDir: serversDir, ...createDownloads(fetch),
     start: ({ there, file, env }, args, options) => launch(there, file, args, { ...options, env }),
+  });
+  // Prints the first of these places that is there, which the sandbox doesn't see.
+  const hostHasScript = `for at in "$@"; do [ -e "$at" ] && { printf %s "$at"; exit 0; }; done; exit 1`;
+  const libraries = createCodeLibraries({
+    file: librariesFile,
+    hostHas: host && (async (places) => ((await usesHost()) ? run("sh", ["-c", hostHasScript, "sh", ...places]) : null)),
   });
 
   // The .NET a project without one of its own is for: the newest SDK's, else 8 (the server reports a missing SDK itself).
@@ -422,6 +431,9 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     return command ? [found[command[0]], command[1], {}] : installer.installed(serverId);
   }
 
+  // Whether the server runs in Flatpak's sandbox while terminals run on the host: it can't read what only the host has.
+  const inSandbox = async (serverId) => (await usesHost()) && (await serverCommand(serverId).catch(() => null))?.[0] === process.execPath;
+
   // The clangd that code channels use: this computer's, the app's own, or the last one a path in the settings named.
   let usedClangd = null;
   async function clangd() {
@@ -433,6 +445,15 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const program = await clangd();
     if (!program) throw new Error("Install the C and C++ language server first.");
     await headers.install(program);
+  }
+
+  // The C++ standard library as clangd here gets it: from this computer's compiler or from the app. Null while there is
+  // neither a clangd to ask nor a copy of the app's.
+  async function standardLibrary() {
+    const program = await clangd().catch(() => null);
+    const [size, from] = await Promise.all([headers.size(), program ? headers.source(program).catch(() => null) : null]);
+    if (!program && size === null) return null;
+    return { id: headersId, by: program && !from ? "compiler" : size === null ? null : "app", from, size, installing: headers.installing() };
   }
 
   // `confirm` rejects unless the user agrees: the run folder holds files other members wrote.
@@ -487,19 +508,24 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
   async function startServer(sender, serverId, workspaceId, channelId, override, confirm) {
     if (Object.hasOwn(runningServers, serverId)) return joinServer(sender, serverId, override);
     const command = await serverCommand(serverId, override);
-    if (!command) {
-      return { ok: false, missing: languageServers[serverId].commands.map(([name]) => name), install: installer.source(serverId), manual: installer.manual(serverId) };
-    }
-    await confirm({ label: languageServers[serverId].label, program: command[0] });
+    const known = languageServers[serverId];
+    if (!command) return { ok: false, missing: known.commands.map(([name]) => name), install: installer.source(serverId), manual: installer.manual(serverId) };
+    await confirm({ label: known.label, program: command[0] });
     const root = rootOf(workspaceId, channelId);
-    if (serverId === "csharp" && !hasProject(root)) command[1] = [...command[1], "--solution", looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, await dotnetMajor())];
     const there = await usesHost();
+    // A server works without the libraries too.
+    const linked = known.libraries ? await noted("Finding the linked libraries", () => libraries.tell(known.libraries, !there)).catch(() => null) : null;
+    if (serverId === "csharp" && !hasProject(root)) {
+      const solution = looseCSharpSolution(root, `${runFolderOf(workspaceId, channelId)}.csharp`, await dotnetMajor(), linked?.references ?? []);
+      command[1] = [...command[1], "--solution", solution];
+    }
     let library = null;
     if (serverId === "c") {
       usedClangd = { there, file: command[0], env: command[2] };
-      library = await headers.setup(usedClangd, !there).catch(() => null);
+      library = await headers.setup(usedClangd, !there, linked?.headers).catch(() => null);
+      if (library?.offer && libraries.standardRemoved("c")) library.offer.removed = true;
     }
-    const env = { ...command[2], ...library?.env };
+    const env = { ...command[2], ...linked?.env, ...library?.env };
     const child = launch(there, command[0], command[1], { cwd: existsSync(root) ? root : os.homedir(), env, stdio: ["pipe", "pipe", "pipe"] });
     const id = nextId++;
     let errors = "";
@@ -520,7 +546,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     });
     servers.set(id, { input: child.stdin, child, owner: sender, serverId });
     watchPage(sender);
-    return { ok: true, id, command: command[0], ...(library && { target: library.target, library: library.offer }) };
+    return { ok: true, id, command: command[0], ...(library && { target: library.target, library: library.offer }), ...(linked?.settings && { settings: linked.settings }) };
   }
 
   function sendServer(id, text) {
@@ -622,7 +648,7 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const t = terminals.get(id);
     const pty = await loadPty();
     if (!pty) throw new Error("Terminals aren't available in this build.");
-    const { workspaceId, channelId, command, shell, folder, spareCore } = t.options;
+    const { workspaceId, channelId, command, shell, folder, project, spareCore } = t.options;
     const root = folder ?? rootOf(workspaceId, channelId);
     const hostShell = await onHost();
     const program = typeof shell === "string" && shell.trim() ? shell.trim() : hostShell?.login || defaultShell();
@@ -631,8 +657,10 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     const args = typeof command !== "string" || !command.trim() ? []
       : powershell ? ["-NoLogo", "-Command", command] : cmd ? ["/d", "/s", "/c", command] : ["-c", command];
     const cwd = existsSync(root) ? root : os.homedir();
+    const isConsole = !!folder && !project;
+    const linked = isConsole ? {} : await noted("Finding the linked libraries", () => libraries.variables(!hostShell)).catch(() => ({}));
     // MAKEWORK_TERMINAL lets the workspace connector tell which terminal an agent runs in (connector.js).
-    const terminalEnv = { ...(await moreEnv(workspaceId).catch(() => ({}))), TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: t.token };
+    const terminalEnv = { ...linked, ...(await moreEnv(workspaceId).catch(() => ({}))), TERM: "xterm-256color", COLORTERM: "truecolor", MAKEWORK_TERMINAL: t.token };
     // Folders under the home folder have the same path on the host.
     const start = onCores(spareCore ? coresToUse() : null, program, args);
     const proc = hostShell
@@ -795,11 +823,14 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
     folder: (workspaceId, channelId) => rootOf(workspaceId, channelId),
     startServer, sendServer, stopServer,
     installServer: (serverId) => (serverId === headersId
-      ? noted("Installing the C++ standard library", installHeaders)
+      ? noted("Installing the C++ standard library", async () => {
+        await installHeaders();
+        await libraries.setStandardRemoved("c", false);
+      })
       : noted(`Installing the ${serverId} language server`, async () => {
         await installer.install(serverId);
         // clangd works without the library too: when that fails, it is offered again where C++ is open.
-        if (serverId === "c") await noted("Installing the C++ standard library", installHeaders).catch(() => {});
+        if (serverId === "c" && !libraries.standardRemoved("c")) await noted("Installing the C++ standard library", installHeaders).catch(() => {});
       })),
     // Installs a server from a file the person downloaded.
     importServer: (serverId, file) => noted(`Importing the ${serverId} language server`, () => installer.importFile(serverId, file)),
@@ -808,25 +839,36 @@ export function createCodeTools({ baseDir, serversDir, findContent, spawn, loadP
       const names = (id) => languageServers[id].commands.map(([name]) => name);
       const list = await installer.list();
       const found = await findPrograms(list.flatMap(({ id }) => names(id)));
-      const all = list.map((server) => ({
+      return list.map((server) => ({
         ...server, label: languageServers[server.id].label, found: names(server.id).map((name) => found[name]).find(Boolean) ?? null,
       }));
-      // The C++ library, once the app has it or a clangd here lacks it.
-      const program = await clangd().catch(() => null);
-      const [size, from] = await Promise.all([headers.size(), program ? headers.source(program).catch(() => null) : null]);
-      if (size === null && !from) return all;
-      const library = {
-        id: headersId, label: "C++ standard library", from, manual: null, installing: headers.installing(), size,
-        found: size !== null && program && !from ? "The compiler's library" : null,
-      };
-      return all.flatMap((server) => (server.id === "c" ? [server, library] : [server]));
     },
     async uninstallServer(serverId) {
       const used = serverId === headersId ? "c" : serverId;
       for (const server of servers.values()) if (server.serverId === used) server.child?.kill();
-      if (serverId !== headersId) await installer.uninstall(serverId);
+      if (serverId === headersId) {
+        // A copy the compiler's own library stands in front of isn't missed, so it may come again when that goes.
+        if ((await standardLibrary())?.by === "app") await libraries.setStandardRemoved("c", true);
+      } else await installer.uninstall(serverId);
       if (used === "c") await headers.uninstall();
     },
+    // What the person linked for a server, beside the standard library.
+    linkedLibraries: async (serverId) => {
+      const [standard, linked] = await Promise.all([serverId === "c" ? standardLibrary() : null, libraries.list(serverId)]);
+      const unseen = linked.some(({ holds }) => holds === "unseen") && await inSandbox(serverId);
+      return { standard, linked: unseen ? linked.map((library) => (library.holds === "unseen" ? { ...library, holds: "terminals" } : library)) : linked };
+    },
+    // The servers that are told of a language's linked libraries.
+    librariesUsedBy: (language) => Object.keys(languageServers).filter((id) => languageServers[id].libraries === language),
+    // Links the library at a path the person typed or picked, once `confirm` agrees to it; resolves with whether it did.
+    async linkLibrary(serverId, typed, confirm = async () => true) {
+      if (!libraries.has(serverId)) throw new Error("Libraries can't be linked for this language.");
+      const root = await libraries.check(serverId, typed);
+      if (!(await confirm(root))) return false;
+      await libraries.link(serverId, root);
+      return true;
+    },
+    unlinkLibrary: (serverId, folder) => libraries.unlink(serverId, String(folder)),
     async terminalShells() {
       const hostShell = await askHost();
       return hostShell ? hostShell.shells : shellNames.filter((name) => findCommand(name));

@@ -218,7 +218,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const [lspNote, setLspNote] = createSignal("");
   const [lspInstall, setLspInstall] = createSignal<ServerInstall | null>(null);
   // The C++ standard library, where clangd runs without one (`c`: without C's headers too).
-  const [lacking, setLacking] = createSignal<ServerInstall & { c: boolean } | null>(null);
+  const [lacking, setLacking] = createSignal<ServerInstall & { c: boolean; removed?: boolean } | null>(null);
   // Each language server's state, for the status bar: what runs it, whether it is busy, what it last said.
   const [serverStates, setServerStates] = createStore<Record<string, { status: LanguageStatusKind; program?: string; progress: LspProgress | null; message: string }>>({});
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
@@ -872,6 +872,17 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     sessions.delete(serverId);
     if (current) connectServer(current.file, current.live, seq);
   };
+  // A server only learns of libraries as it starts.
+  const librariesChanged = (serverId: string) => {
+    const session = sessions.get(serverId);
+    if (current && !source.alone(current.file) && serverFor(languageOf(current.file.name, current.file.language)) === serverId) {
+      setLspNote("");
+      return reconnect(serverId);
+    }
+    sessions.delete(serverId);
+    void session?.then((started) => started?.stop());
+  };
+  if (tools) onCleanup(desktop!.code!.libraries.onChange(librariesChanged));
   // The C++ library, while a file is open that misses it.
   const lackingHere = createMemo(() => {
     const library = lacking();
@@ -903,17 +914,19 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       if (library) libraryAdded = true;
       show(null);
       setLspNote("");
-      reconnect(library ? "c" : install.serverId);
+      // The library's coming starts clangd again in every code view (librariesChanged).
+      if (!library) reconnect(install.serverId);
     } catch (e) {
       show({ busy: false, failed: true });
       setLspNote(`Installing ${install.from ?? "the language server"} failed: ${userMessage(desktopError(e))}`);
     }
   };
   const installServer = () => addServer((serverId) => desktop!.code!.installServer(serverId));
-  // The library comes by itself; its button is for when that failed. clangd starting again tries again.
+  // The library comes by itself; its button is for when that failed, or the person had removed it. clangd starting again
+  // tries again.
   createEffect(() => {
     const library = lackingHere();
-    if (library && !library.busy && !library.failed && !libraryAdded) untrack(() => void installServer());
+    if (library && !library.busy && !library.failed && !library.removed && !libraryAdded) untrack(() => void installServer());
   });
   const importServer = () => addServer((serverId) => desktop!.code!.importServer(serverId));
   // Tells clangd how to compile a C++ file whose project doesn't say (clangd.ts), and whether it did.
@@ -1193,6 +1206,11 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     if (status === "ready" && lackingHere()) return { label, program: server.program, status, lacks: lackingHere()!.busy ? "Adding C++ library" : "No C++ library", message: lackingNote() };
     return { label, program: server.program, status, progress: server.progress, message: server.message || lspNote() };
   });
+  const librariesHere = createMemo(() => {
+    const file = selected();
+    const serverId = file?.kind === "file" && tools ? serverFor(languageOf(file.name, file.language)) : undefined;
+    return serverId && serverLanguages[serverId].libraries ? { serverId, label: serverLanguages[serverId].label } : null;
+  }, null, { equals: (a, b) => a?.serverId === b?.serverId });
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
@@ -1847,7 +1865,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         <Show when={languageState()}>{(state) =>
           <LanguageStatus state={state()} on={featuresEnabled()} onSwitch={(on) => { coded(); setFeaturesOn(place, on); }} onRestart={restartFeatures}
             install={lackingHere() ?? (lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null)}
-            onInstall={() => void installServer()} />}
+            onInstall={() => void installServer()} libraries={librariesHere()} />}
         </Show>
         <Show when={suggestionsOn() && selected()}>
           <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} reading={ahead.state() === "reading"} away={models.awayText()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />

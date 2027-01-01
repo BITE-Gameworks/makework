@@ -17,5 +17,5 @@ export function createCHeaders<Clangd>(deps: ReturnType<typeof createDownloads> 
   installing(): boolean;
   uninstall(): Promise<void>;
   size(): Promise<number | null>;
-  setup(clangd: Clangd, inherits: boolean): Promise<Setup>;
+  setup(clangd: Clangd, inherits: boolean, linked?: string[]): Promise<Setup>;
 };

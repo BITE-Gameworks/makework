@@ -1,0 +1,79 @@
+.code-libraries {
+  position: relative;
+  display: inline-flex;
+}
+
+.code-libraries-count {
+  color: var(--mw-text-muted);
+}
+
+.code-libraries-panel {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  width: min(400px, calc(100vw - 2 * var(--mw-margin)));
+  padding: calc(var(--mw-margin) / 2);
+}
+
+.code-libraries-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+  max-height: min(260px, 40vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.code-libraries-list > li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.code-library-about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.code-library-name {
+  color: var(--mw-text);
+}
+
+.code-library-name,
+.code-library-about > .code-library-detail[title] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-library-detail {
+  margin: 0;
+  color: var(--mw-text-muted);
+  font-size: var(--mw-text-small);
+}
+
+.code-library-detail.gone,
+.code-libraries-error {
+  color: var(--mw-warning);
+}
+
+.code-libraries-add {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.code-libraries-add .mw-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-libraries-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
