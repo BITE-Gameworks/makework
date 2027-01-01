@@ -65,7 +65,7 @@ export function createTerminalTrust({ file, ask }) {
         const answer = await ask({
           ...details, message: "Let terminals and agents in this workspace go on without asking?", confirm: "Allow",
           detail: `${wanted === "always" ? "From now on" : "Until MakeWork closes"}, every terminal, command and sub agent of this workspace's `
-            + "console and channels starts on your computer without a question, also commands other members changed. "
+            + "console and channels starts on your computer without this question, even if another member changed the files it runs. "
             + "Agents can also link any repository folder of this computer to a version control channel, which can share its whole history with the workspace. "
             + "You can turn this off in the workspace's console.",
         });

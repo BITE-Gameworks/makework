@@ -188,7 +188,8 @@ export class Engines {
       const child = this.run(reachDocker);
       running.add(child);
       client.pipe(child.stdin);
-      child.stdout.pipe(client);
+      // The connection ends after the exit code is known, since that says why.
+      child.stdout.pipe(client, { end: false });
       child.stderr.on("data", (text: Buffer) => (said = String(text)));
       for (const end of [client, child.stdin, child.stdout]) end.on("error", () => {});
       client.on("close", () => child.kill());
@@ -196,7 +197,7 @@ export class Engines {
       child.on("close", (ended) => {
         running.delete(child);
         code ??= ended;
-        client.destroy();
+        client.end();
       });
     });
     await new Promise<void>((resolve, reject) => server.once("error", reject).listen(socket, resolve));

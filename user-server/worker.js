@@ -49,7 +49,7 @@ const maxCodesPerAddress = 20;
 const maxCodeGuessesPerAddress = 30;
 const maxEmailLookupsPerAddress = 30;
 // Shown to the app (Settings > About); raise it when deploying a change.
-const serverVersion = "1.6.0";
+const serverVersion = "1.6.1";
 const maxFeedbackChars = 16_000;
 const maxFeedbackPerAddress = 10;
 // From all addresses together: feedback shares its mail quota with sign-in codes, which must keep working.
