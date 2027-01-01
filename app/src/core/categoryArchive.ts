@@ -1,7 +1,8 @@
 // A category as a .zip: `category.json` (its name and its channels in order) and each channel as the .zip a channel
 // exports to (channelArchive.ts), stored as it is. Importing makes a new category with new channels in that order,
 // and links between them point at the new channels.
-import { Unzip, UnzipInflate, UnzipPassThrough, Zip, ZipDeflate, ZipPassThrough, strFromU8, strToU8 } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from "fflate";
+import { archiveEntries } from "./archiveEntries";
 import { exportChannel, importChannel } from "./channelArchive";
 import type { CopiedChannel } from "./linkRewrite";
 import { newRowId } from "../p2p/ledger";
@@ -71,33 +72,17 @@ export async function importCategory(workspaceId: string, file: Blob): Promise<{
 }
 
 async function readCategory(file: Blob): Promise<{ archive: CategoryArchive; channels: Map<string, Blob> }> {
-  const pieces = new Map<string, Uint8Array[]>();
-  let failed: unknown = null;
-  const unzip = new Unzip((entry) => {
-    if (entry.name !== "category.json" && !/^channels\/[^/]+\.zip$/.test(entry.name)) return;
-    const list: Uint8Array[] = [];
-    pieces.set(entry.name, list);
-    entry.ondata = (error, data) => {
-      if (error) failed = error;
-      else list.push(data);
-    };
-    entry.start();
-  });
-  unzip.register(UnzipPassThrough);
-  unzip.register(UnzipInflate);
-  const reader = file.stream().getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    unzip.push(value ?? new Uint8Array(0), done);
-    if (failed) throw failed instanceof Error ? failed : new Error("The .zip could not be read.");
-    if (done) break;
+  const channels = new Map<string, Blob>();
+  let json: Blob | undefined;
+  for await (const entry of archiveEntries(file)) {
+    if (entry.name === "category.json") json = await entry.blob();
+    else if (/^channels\/[^/]+\.zip$/.test(entry.name)) channels.set(entry.name, await entry.blob());
   }
-  const json = pieces.get("category.json");
   if (!json) throw new Error("This .zip is not an exported category.");
-  const archive = JSON.parse(strFromU8(new Uint8Array(await new Blob(json as BlobPart[]).arrayBuffer()))) as CategoryArchive;
+  const archive = JSON.parse(await json.text()) as CategoryArchive;
   if (archive.format !== format || typeof archive.name !== "string" || !Array.isArray(archive.channels))
     throw new Error("This .zip is not an exported category.");
   if (archive.version > version) throw new Error("This category was exported by a newer version of MakeWork.");
-  const channels = new Map([...pieces].filter(([name]) => name !== "category.json").map(([name, list]) => [name, new Blob(list as BlobPart[])]));
+  if (archive.channels.some((name) => !channels.has(name))) throw new Error("The category .zip is missing a channel.");
   return { archive, channels };
 }

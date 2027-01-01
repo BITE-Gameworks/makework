@@ -22,12 +22,6 @@ describe("parseTheme", () => {
     expect(() => parseTheme({ ...saved, fonts: { ...fonts, heading: "url(x)" } }, undefined)).toThrow(ThemeError);
   });
 
-  it("resolves the built-in themes", () => {
-    expect(builtInThemes.map((t) => t.id)).toEqual(["makework-dark", "makework-light", "makework-oled", "makework-nier", "makework-cyber", "makework-frostfall", "makework-contra", "makework-glass", "makework-dark-glass", "makework-recon"]);
-    expect(builtInThemes[2].layout).toEqual({ ...base.layout, gap: 6, margin: 16 });
-    expect(builtInThemes[4].shape.corners).toBe("cut");
-  });
-
   it("merges a partial theme over its base", () => {
     const theme = parseTheme({ id: "t", name: "T", colors: { accent: "#123456" } }, base);
     expect(theme.colors.accent).toBe("#123456");

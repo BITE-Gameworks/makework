@@ -4,7 +4,7 @@ import type { TerminalState } from "../../../../src/core/desktop";
 import type { BotContext } from "../../../../src/plugins/types";
 
 type TerminalEvent = { data?: string; exit?: number; closes?: boolean; program?: string | null; returned?: TerminalState };
-const started: { title: string; command?: string }[] = [];
+const started: { title: string; command?: string; spareCore?: boolean }[] = [];
 const closed: number[] = [];
 let send: (process: number, event: TerminalEvent) => void = () => {};
 
@@ -30,6 +30,8 @@ vi.mock("../../../../src/core/files", () => ({ openFile: () => {} }));
 vi.mock("../../../../src/ui/contextMenu", () => ({ openContextMenu: () => {} }));
 vi.mock("../../../../src/ui/clipboard", () => ({ copyToClipboard: () => {} }));
 vi.mock("../../../../src/plugins/builtin/code/editor", () => ({ themeColors: () => ({}) }));
+const settings: Record<string, unknown> = {};
+vi.mock("../../../../src/plugins/builtin/code/storedSettings", () => ({ codeSetting: (key: string) => settings[key] }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class {} }));
 vi.mock("@xterm/addon-image", () => ({ ImageAddon: class {} }));
@@ -94,6 +96,15 @@ describe("terminals in one place", () => {
     expect(tabTerminals("w1:5").map((t) => t.title)).toEqual(["Terminal"]);
     expect(tabTerminals(place).map((t) => t.title)).toEqual(["Terminal", "main.py", "main.py"]);
     expect(terminals[place].at(-1)!.title).toBe("Terminal");
+  });
+
+  it("leaves a processor core to the app unless that is turned off", async () => {
+    const { openTerminal } = await load();
+    await openTerminal(place, options, "Console", null);
+    settings["terminal.spareCore"] = false;
+    await openTerminal(place, options, "Console", null);
+    delete settings["terminal.spareCore"];
+    expect(started.map((s) => s.spareCore)).toEqual([true, false]);
   });
 
   it("keeps their output and their end apart", async () => {

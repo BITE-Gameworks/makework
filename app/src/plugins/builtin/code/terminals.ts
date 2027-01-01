@@ -3,7 +3,7 @@
 // (and keeps its output) while the member is elsewhere. A terminal can be popped out into a terminal window
 // (TerminalWindow.tsx); its tab stays here, marked away, until it returns.
 import { needsAnswer } from "../../../core/attention";
-import { brokenAtSpace, pathsIn } from "./terminalPaths";
+import { logicalLine, pathsIn, pathsOnScreen, type Cell } from "./terminalPaths";
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Terminal } from "@xterm/xterm";
@@ -12,6 +12,7 @@ import { desktop, desktopError, type TerminalState } from "../../../core/desktop
 import { openContextMenu } from "../../../ui/contextMenu";
 import { pageLink, type SidebarTerminal, type ToPage } from "./awayTerminals";
 import { themeColors } from "./editor";
+import { codeSetting } from "./storedSettings";
 import { copyToClipboard } from "../../../ui/clipboard";
 import { openFile } from "../../../core/files";
 import { mimeOfName } from "../../../core/fileNames";
@@ -272,14 +273,11 @@ function collectImages(place: string, key: number, process: number, data: string
 }
 
 function picturesOnScreen(term: Terminal, process: number, known: (path: string) => boolean, found: (path: string) => void) {
-  const buffer = term.buffer.active;
   const seen = new Set<string>();
-  for (let y = buffer.viewportY + 1; y <= buffer.viewportY + term.rows; y++) {
-    for (const { text, paths } of pathsIn(logicalLine(term, y).text)) {
-      if (seen.has(text) || paths.some(known)) continue;
-      seen.add(text);
-      void firstPicture(process, paths).then((picture) => { if (picture && !known(picture.path)) found(picture.path); });
-    }
+  for (const { text, paths } of pathsOnScreen(term)) {
+    if (seen.has(text) || paths.some(known)) continue;
+    seen.add(text);
+    void firstPicture(process, paths).then((picture) => { if (picture && !known(picture.path)) found(picture.path); });
   }
 }
 
@@ -352,49 +350,6 @@ function watchTheme() {
   new MutationObserver(() => {
     for (const term of screens) term.options.theme = xtermTheme();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme", "class"] });
-}
-
-type Cell = { x: number; y: number };
-const pathChar = /[\w@.+\/~-]/;
-
-// The text around buffer line `line` (1-based) that reads as one line: rows the terminal wrapped, and rows a program
-// broke itself (agents' TUIs) where a path runs to the right edge and goes on at the start of the next row after its
-// indent, or was broken at a space in it. `cells` gives each character's cell.
-function logicalLine(term: Terminal, line: number): { text: string; cells: Cell[] } {
-  const buffer = term.buffer.active;
-  const row = (y: number) => buffer.getLine(y - 1)?.translateToString(false) ?? "";
-  // What stands between row `y` and the next one: nothing or a space when it goes on there, null when it doesn't.
-  const joint = (y: number): "" | " " | null => {
-    const next = buffer.getLine(y);
-    if (!next) return null;
-    if (next.isWrapped) return "";
-    const above = row(y).trimEnd();
-    const below = row(y + 1).trimStart();
-    if (above.length >= term.cols - 2 && pathChar.test(above.at(-1) ?? "") && pathChar.test(below[0] ?? "")) return "";
-    return brokenAtSpace(above, below, term.cols) ? " " : null;
-  };
-  let first = line;
-  while (first > 1 && joint(first - 1) !== null) first--;
-  let last = line;
-  while (last - line < 8 && joint(last) !== null) last++;
-  let text = "";
-  const cells: Cell[] = [];
-  for (let y = first; y <= last; y++) {
-    const wrapped = y > first && buffer.getLine(y - 1)?.isWrapped;
-    let part = y === last ? row(y).trimEnd() : row(y);
-    let from = 0;
-    if (y > first && !wrapped) from = part.length - part.trimStart().length;
-    if (y < last && !buffer.getLine(y)?.isWrapped) part = part.trimEnd();
-    for (let i = from; i < part.length; i++) {
-      text += part[i];
-      cells.push({ x: i + 1, y });
-    }
-    if (y < last && joint(y) === " ") {
-      text += " ";
-      cells.push({ x: part.length, y });
-    }
-  }
-  return { text, cells };
 }
 
 // Where a link is on the page: the middle of its first row's part, and its top and bottom.
@@ -518,7 +473,10 @@ export async function openTerminal(place: string, options: Live["options"], titl
   update(place, key, { starting: true });
   let process: number;
   try {
-    process = await desktop!.code!.startTerminal({ ...options, title: terminalItem(place, key)!.title, command: command ?? undefined, cols: entry.term.cols, rows: entry.term.rows });
+    process = await desktop!.code!.startTerminal({
+      ...options, title: terminalItem(place, key)!.title, command: command ?? undefined, spareCore: codeSetting("terminal.spareCore") !== false,
+      cols: entry.term.cols, rows: entry.term.rows,
+    });
   } catch (e) {
     closeTerminal(place, key);
     throw e;
@@ -539,8 +497,8 @@ export async function openTerminal(place: string, options: Live["options"], titl
 }
 
 // A popped-out terminal came back: its tab shows it again as it is now. One this page doesn't know (the page was
-// reloaded while the terminal was away) gets a tab in its channel's panel.
-async function returned(process: number, state: TerminalState) {
+// reloaded while the terminal was away, or it comes from another window) gets a tab in its channel's panel.
+export async function returned(process: number, state: TerminalState) {
   let owner = byProcess.get(process);
   if (!owner) {
     const place = `${state.workspaceId}:${state.channelId}`;

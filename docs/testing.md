@@ -26,7 +26,9 @@ every migration on `node:sqlite`), with mail and GitHub caught by a stubbed `fet
   everyMs)` sends one message every `everyMs`, in the order `send` was called (a congested data channel: what waits in
   Mesh's outbox comes after what is in flight). Requests honor `timeoutMs` and reject with `kind: "timeout"`, like
   Trystero.
-- Node health and partial outage: `tests/node/host.test.ts` ("node health and partial outage") covers uploads while
+- Hosting tests share `tests/node/hosting.ts`. Run the groups together with
+  `npx vitest run --maxWorkers=3 tests/node/host` so their real timers can overlap.
+- Node health and partial outage: `tests/node/hostHealth.test.ts` ("node health and partial outage") covers uploads while
   members join, an uploader that drops and comes back, a node that answers late, and the node's event-loop delay while
   a folder is posted (it logs `[health]`). `tests/vendor/trysteroCore.test.ts` ("a node's link under load") does an
   upload, a relayed burst and joins over real WebRTC and logs `[load]`: no peer may leave or be kicked.
@@ -42,6 +44,21 @@ every migration on `node:sqlite`), with mail and GitHub caught by a stubbed `fet
   runs the real (patched) core over werift instead.
 - A stub of a third-party system (mediasoup, RTCPeerConnection, Trystero) must reject what the real one rejects, or a
   test passes against a lie. Encode the contract in the stub's types (`tests/node/sfu.test.ts`).
+
+## The app, used by a person (`npm run test:e2e`)
+
+Unit tests call the code; both critical bugs of 1.3.0 passed all of them. `app/scripts/e2e/` runs the built app in a
+throwaway profile without a network, and works in it with real mouse and key events: `run.mjs` makes a workspace with a
+channel of each kind in `parts.mjs`, quits, opens the app again and checks that everything is there and can still be
+changed. It fails on any error or warning in the console and when the window freezes (`--freeze=<ms>`).
+
+- `npm run test:e2e -- --from=v1.3.0` makes the workspace with that release and opens it with this build. Run it before
+  every release: people's data always comes from an older version. CI does it with the newest tag.
+- It opens a window; `xvfb-run -a` gives it a virtual screen. `--only=board,table` runs those parts, `--no-build` uses
+  the `dist/` there is, `--shots=<folder>` keeps a picture of each step.
+- `app.mjs` only points at what is on the screen and not covered. Never add `element.click()` or calls into the app's
+  code: a test that a person couldn't do passes on an app nobody can use.
+- A new kind of channel gets a part. So does a bug that a person could have found by using the app.
 
 ## Mesh test (`mesh-test/`)
 

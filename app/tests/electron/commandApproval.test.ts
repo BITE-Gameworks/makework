@@ -2,7 +2,43 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commandText, createCommandApproval, terminalApproval } from "../../electron/commandApproval.js";
+import { commandText, createCommandApproval, createTerminalTrust, terminalApproval } from "../../electron/commandApproval.js";
+
+describe("terminals that start without asking", () => {
+  let dir: string;
+  const file = () => path.join(dir, "trusted.json");
+  beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "mw-trust-")); });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it("keeps always after a restart, and a session's only until then", async () => {
+    const ask = vi.fn(async () => true);
+    const trust = createTerminalTrust({ file: file(), ask });
+    expect(await trust.level("a")).toBe("ask");
+    expect(await trust.set("a", "always")).toBe("always");
+    expect(await trust.set("b", "session")).toBe("session");
+    const restarted = createTerminalTrust({ file: file(), ask });
+    expect([await restarted.level("a"), await restarted.level("b"), await restarted.level("c")]).toEqual(["always", "ask", "ask"]);
+  });
+
+  it("asks to allow more, never to allow less", async () => {
+    const ask = vi.fn(async () => true);
+    const trust = createTerminalTrust({ file: file(), ask });
+    await trust.set("a", "session");
+    await trust.set("a", "always");
+    expect(ask).toHaveBeenCalledTimes(2);
+    await trust.set("a", "session");
+    expect(await trust.set("a", "ask")).toBe("ask");
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(await createTerminalTrust({ file: file(), ask }).level("a")).toBe("ask");
+  });
+
+  it("changes nothing when cancelled", async () => {
+    const trust = createTerminalTrust({ file: file(), ask: async () => false });
+    expect(await trust.set("a", "always")).toBe("ask");
+    expect(await trust.level("a")).toBe("ask");
+    await expect(trust.set("a", "everything" as never)).rejects.toThrow();
+  });
+});
 
 describe("command approval", () => {
   let dir: string;

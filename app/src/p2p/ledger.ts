@@ -17,7 +17,7 @@ import { identifier, toJson } from "../system/values";
 import { sign } from "../core/identity";
 import { compareText } from "../core/text";
 import {
-  compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommit,
+  compareCommits, genesisAction, replayCommit, workspaceIdOf, signCommit, userNumberOf, verifyCommits,
   type Commit, type Op, type SnapshotRef, type UnsignedCommit,
 } from "./log";
 
@@ -147,9 +147,16 @@ export interface StoredCheckpoint {
   // Only in a device's own checkpoint: the base it was made on, and the snapshots refused so far.
   base?: string;
   refused?: [string, string][];
+  // Also only there: the workspace's plugins when it was saved, which may be newer than its tables.
+  plugins?: RowState[];
 }
 
 const checkpointEvery = 256;
+// Not final, unlike other reasons to refuse a snapshot: a newer app may know the tables.
+const unreadableTables = "Snapshot tables don't match this workspace's registered data.";
+// A saved state has a table of every plugin its device knew, also of those added after the state's place in the log.
+const isUnknownEmpty = (known: Map<string, unknown>, [key, rows]: StoredCheckpoint["tables"][number]) =>
+  !known.has(key) && Array.isArray(rows) && rows.length === 0;
 const persistCheckpointEvery = 2048;
 // The stored checkpoint stays this far behind the newest commit. Members write at the same time, so their commits often
 // sort just before the newest ones here, and one landing before the only checkpoint replays the whole history.
@@ -312,7 +319,7 @@ export class Ledger {
       this.store.load(this.workspaceId), this.store.loadCheckpoint?.(this.workspaceId) ?? Promise.resolve(null),
     ]);
     this.add(stored);
-    for (const [hash, reason] of checkpoint?.refused ?? []) this.refusedSnapshots.set(hash, reason);
+    for (const [hash, reason] of checkpoint?.refused ?? []) if (reason !== unreadableTables) this.refusedSnapshots.set(hash, reason);
     this.seq = Math.max(-1, ...this.commits.filter((c) => c.replica === this.signer.replica).map((c) => c.seq)) + 1;
     if (checkpoint) beforeCheckpoint?.(checkpoint);
     this.base = this.storedBase(checkpoint);
@@ -432,6 +439,10 @@ export class Ledger {
 
   get commitCount(): number {
     return this.commits.length;
+  }
+
+  get latestHash(): string | undefined {
+    return this.commits.findLast((commit) => commit.hash)?.hash;
   }
 
   // Every commit in order with whether it was accepted, for the history.
@@ -625,7 +636,7 @@ export class Ledger {
       this.unavailableSnapshots.add(commit.hash);
       return "";
     }
-    const tables = this.snapshotTables((await this.inFull([commit]))[0], state);
+    const tables = await this.snapshotTables((await this.inFull([commit]))[0], state);
     if (typeof tables === "string") return tables;
     if (whole && !this.ownSnapshots.has(commit.hash) && !(await sameTables(tables, (await this.replayBefore(ref)).tables)))
       return "Snapshot tables don't match the signed history at its cutoff.";
@@ -636,7 +647,7 @@ export class Ledger {
   }
 
   // The state's rows, or why the snapshot can't be used.
-  private snapshotTables(commit: Commit, state: StoredCheckpoint): Tables | string {
+  private async snapshotTables(commit: Commit, state: StoredCheckpoint): Promise<Tables | string> {
     const ref = commit.snapshot!;
     if (!recordsSnapshot(replayCommit(commit))) return "Snapshot metadata doesn't match its signed payload.";
     const anchor = this.commits.find((c) => c.hash === ref.hash);
@@ -645,8 +656,8 @@ export class Ledger {
       || state.genesisHash !== ref.genesisHash || !Array.isArray(state.rejected)
       || state.rejected.some((entry) => !Array.isArray(entry) || entry.length !== 2 || entry.some((text) => typeof text !== "string")))
       return "Snapshot data or its signed cutoff is invalid.";
-    const tables = this.decodeTables(state.tables);
-    if (!tables) return "Snapshot tables don't match this workspace's registered data.";
+    const tables = await this.decodeTables(state.tables);
+    if (!tables) return unreadableTables;
     const current = this.tables;
     const { genesis } = this;
     this.tables = new Map([...tables].map(([key, rows]) => [key, new Map(rows)]));
@@ -677,7 +688,7 @@ export class Ledger {
     const { base } = this;
     if (!base || (base.loaded && !again)) return;
     const state = this.snapshotStates.get(base.commit.hash) ?? await this.readSnapshot(base.ref);
-    const tables = state ? this.snapshotTables((await this.inFull([base.commit]))[0], state) : "It isn't on this device.";
+    const tables = state ? await this.snapshotTables((await this.inFull([base.commit]))[0], state) : "It isn't on this device.";
     if (!state || typeof tables === "string") throw new Error(`The workspace snapshot the history starts from can't be used. ${tables}`);
     base.loaded = { tables, rejected: state.rejected };
   }
@@ -782,7 +793,7 @@ export class Ledger {
       const added = await this.inFull([...late, ...fresh]);
       const history = late.length ? await archive(late[0], base!.ref) : null;
       const commits = history ? [...history.commits, ...added].sort(compareCommits) : added;
-      const start = history ? history.start && this.decodeTables(history.start.tables) : base?.loaded!.tables ?? null;
+      const start = history ? history.start && await this.decodeTables(history.start.tables) : base?.loaded!.tables ?? null;
       if (history?.start && !start) throw new Error("The archive's data can't be read here.");
       const aside = await this.applyAside(start, commits);
       const rejected = new Map(history ? history.start?.rejected : base?.loaded!.rejected);
@@ -791,7 +802,8 @@ export class Ledger {
         state: {
           version: 1, index, hash, genesisHash: this.genesisCommit()!.hash, tables: this.serializeTables(aside.tables), rejected: [...rejected],
         },
-        base: base?.ref ?? null, order, vector: cutVector, commits, history,
+        // Copies, since the log drops the ops of its old commits (`slimOld`) while these are still being stored.
+        base: base?.ref ?? null, order, vector: cutVector, commits: commits.map((commit) => ({ ...commit })), history,
       };
     } finally {
       this.holds--;
@@ -896,7 +908,7 @@ export class Ledger {
     this.acceptTurn = new Promise((resolve) => (done = resolve));
     const fresh: Commit[] = [];
     try {
-      const verified = await Promise.all(candidates.map(verifyCommit));
+      const verified = await verifyCommits(candidates);
       await turn;
       for (const commit of verified) {
         if (!commit || this.hashes.has(commit.hash)) continue;
@@ -1391,6 +1403,7 @@ export class Ledger {
       for (const entry of checkpoint.tables) {
         if (!Array.isArray(entry) || entry.length !== 2) return false;
         const [key, rows] = entry;
+        if (isUnknownEmpty(tables, entry)) continue;
         const tableRows = tables.get(key);
         if (!tableRows || seenTables.has(key) || !Array.isArray(rows)) return false;
         seenTables.add(key);
@@ -1482,6 +1495,7 @@ export class Ledger {
         tables: [...checkpoint.tables].map(([key, rows]) => [key, [...rows].map(([id, row]) => [id, row])]),
         rejected: this.commits.slice(0, checkpoint.index)
           .flatMap((commit) => this.rejected.has(commit) ? [[commit.hash, this.rejected.get(commit)!] as [string, string]] : []),
+        plugins: [...this.tables.get(tableKey("channels", "channels_plugins"))?.values() ?? []],
         ...(this.base ? { base: this.base.commit.hash } : {}),
         ...(this.refusedSnapshots.size ? { refused: [...this.refusedSnapshots] } : {}),
       };
@@ -1534,14 +1548,16 @@ export class Ledger {
   }
 
   // A state may be from before an app update: tables and columns added since are empty, as replaying its commits gives.
-  private decodeTables(entries: StoredCheckpoint["tables"]): Tables | null {
+  private async decodeTables(entries: StoredCheckpoint["tables"]): Promise<Tables | null> {
     if (!Array.isArray(entries)) return null;
     const tables = new Map<string, Map<number, RowState>>([...this.tables.keys()].map((key) => [key, new Map()]));
     const seen = new Set<string>();
+    const slices = createSlices();
     try {
       for (const entry of entries) {
         if (!Array.isArray(entry) || entry.length !== 2) return null;
         const [key, rows] = entry;
+        if (isUnknownEmpty(tables, entry)) continue;
         const tableRows = tables.get(key);
         if (!tableRows || seen.has(key) || !Array.isArray(rows)) return null;
         seen.add(key);
@@ -1555,8 +1571,11 @@ export class Ledger {
           if (!Number.isSafeInteger(id) || id <= 0 || tableRows.has(id) || !state || typeof state !== "object"
             || !Number.isSafeInteger(state.creator) || !state.values || typeof state.values !== "object"
             || Array.isArray(state.values)) return null;
-          const values = convertValues(tableName, manifest.columns, state.values as Values);
+          // A state cut before a plugin update but made after it has the update's columns, empty.
+          const known = Object.entries(state.values as Values).filter(([column, value]) => value !== null || Object.hasOwn(manifest.columns, column));
+          const values = convertValues(tableName, manifest.columns, Object.fromEntries(known));
           tableRows.set(id, { values: Object.fromEntries(columns.map((column) => [column, toJson(values[column] ?? null)])), creator: state.creator });
+          if (slices.due()) await slices.rest();
         }
       }
       return tables;

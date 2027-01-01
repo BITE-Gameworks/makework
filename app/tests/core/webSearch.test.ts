@@ -99,6 +99,15 @@ describe("web search", () => {
     expect(asked).toEqual(["own read", "own read", "node read"]);
   });
 
+  it("reads more of a page for what looks for a part of it, in this app before an AI Node, which gives less", async () => {
+    relay.web.read.mockImplementation(async (url: string, long?: boolean) => ({ url, text: "x".repeat(long ? 90_000 : 6000), truncated: true }));
+    const read = async (long: boolean) => (await webRead("https://example.com", "w", undefined, long)).text;
+    expect(await read(false)).toBe("from own");
+    expect(await read(true)).toHaveLength(60_000);
+    relay.web.read.mockRejectedValue(new Error("The site answered 500."));
+    expect(await read(true)).toBe("from own");
+  });
+
   it("keeps to whose AI the person chose, and to none with AI features off", async () => {
     setAiChoice("w", "workspace");
     expect((await webSearch({ query: "x" }, "w")).from).toBe("Home");

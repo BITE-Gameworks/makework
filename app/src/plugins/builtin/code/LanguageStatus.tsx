@@ -5,9 +5,10 @@ import { Match, Show, Switch as Choose, createSignal } from "solid-js";
 import { Icon } from "../../../theme/icons";
 import Popover from "../../../ui/Popover";
 import { Switch } from "../../../ui/Switch";
+import LinkedLibraries from "./LinkedLibraries";
 import type { LspProgress } from "./lsp";
 
-export type LanguageStatusKind = "off" | "paused" | "starting" | "indexing" | "ready" | "missing" | "stopped" | "unavailable";
+export type LanguageStatusKind = "off" | "paused" | "starting" | "indexing" | "ready" | "missing" | "waiting" | "stopped" | "unavailable";
 
 export interface LanguageState {
   // What serves the file: "TypeScript (built in)", "Python language server".
@@ -23,7 +24,7 @@ export interface LanguageState {
 }
 
 const shortText: Record<LanguageStatusKind, string> = {
-  off: "Off", paused: "Paused", starting: "Starting", indexing: "Indexing", ready: "", missing: "No server", stopped: "Stopped", unavailable: "",
+  off: "Off", paused: "Paused", starting: "Starting", indexing: "Indexing", ready: "", missing: "No server", waiting: "Not connected", stopped: "Stopped", unavailable: "",
 };
 
 function describe(state: LanguageState): string {
@@ -38,6 +39,8 @@ function describe(state: LanguageState): string {
     }
     case "ready": return "Ready.";
     case "missing": return "No language server was found for this language.";
+    // The program whose server it is doesn't have the project open; the message says which.
+    case "waiting": return state.message ?? "Not connected.";
     case "stopped": return "The language server stopped.";
     case "unavailable": return state.message ?? "Language servers run in the desktop app.";
   }
@@ -50,6 +53,8 @@ export default function LanguageStatus(props: {
   onRestart: () => void;
   install?: { action: string; from: string | null; busy: boolean } | null;
   onInstall?: () => void;
+  // The server to link libraries for, where it takes any.
+  libraries?: { serverId: string; label: string } | null;
 }) {
   const [open, setOpen] = createSignal(false);
   const busy = () => props.state.status === "starting" || props.state.status === "indexing" || !!props.install?.busy;
@@ -74,13 +79,14 @@ export default function LanguageStatus(props: {
             <button class="mw-button mw-box" disabled={!props.on || props.state.status === "unavailable"} onClick={() => props.onRestart()}>
               <Icon name="refresh" />Restart
             </button>
+            <Show when={props.libraries} keyed>{(server) => <LinkedLibraries serverId={server.serverId} label={server.label} />}</Show>
             <Show when={props.install?.from ? props.install : null}>{(install) =>
               <button class="mw-button mw-box primary" disabled={install().busy} title={`Downloads ${install().from}`} onClick={() => props.onInstall?.()}>
                 <Icon name="download" />{install().busy ? "Installing…" : install().action}
               </button>}
             </Show>
           </div>
-          <Show when={props.state.message}><p class="code-language-message">{props.state.message}</p></Show>
+          <Show when={props.state.message !== describe(props.state) && props.state.message}><p class="code-language-message">{props.state.message}</p></Show>
         </div>
       </Popover>
     </span>

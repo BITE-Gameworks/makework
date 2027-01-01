@@ -1,9 +1,9 @@
-// The ticked documentation of a code channel as models get it: the passages there are now, how long each is, and those
-// that fit.
+// The documentation of a code channel as models get it, ticked or found (docsSearch.ts): the passages there are now, how
+// long each is, and those that fit.
 import { textTokens } from "../../../core/llm";
 import { findSection, sectionPath, sectionsOf, type Section } from "../../../markdown/sections";
 import type { ReferenceText } from "../../types";
-import { itemKey, type Tick } from "./docsChoice";
+import { itemKey, tickKey, type Tick } from "./docsChoice";
 
 export interface ReadItem extends ReferenceText { sections(): Section[] }
 // An item as it was read last. "gone": its channel has it no more. "away": it can't be read now.
@@ -15,7 +15,12 @@ export function readItem(text: ReferenceText): ReadItem {
 }
 
 export interface Passage {
-  tick: Tick;
+  // Tells it apart from the others, and stays the same while its text changes.
+  key: string;
+  // Missing for one the AI found itself.
+  tick?: Tick;
+  // Where one that was found in a channel is.
+  at?: Omit<Tick, "title">;
   // "React: useState > Reference"
   from: string;
   text: string;
@@ -31,11 +36,11 @@ export const tokensOf = (text: string): number => Math.ceil(textTokens(text));
 export const passageName = (title: string, section: string | null): string => (section === null ? title : `${title} > ${sectionPath(section)}`);
 
 function passageOf(tick: Tick, item: Found): Passage {
-  const none = (missing: "gone" | "away"): Passage => ({ tick, from: passageName(tick.title, tick.section), text: "", tokens: 0, missing });
+  const none = (missing: "gone" | "away"): Passage => ({ key: tickKey(tick), tick, from: passageName(tick.title, tick.section), text: "", tokens: 0, missing });
   if (typeof item === "string") return none(item);
   const text = tick.section === null ? item.text.trim() : findSection(item.sections(), tick.section)?.text;
   if (text === undefined) return none("gone");
-  return { tick, from: passageName(item.title, tick.section), text, tokens: tokensOf(text), ...(item.web && { web: item.web }) };
+  return { key: tickKey(tick), tick, from: passageName(item.title, tick.section), text, tokens: tokensOf(text), ...(item.web && { web: item.web }) };
 }
 
 const keysIn = (sections: readonly Section[]): string[] => sections.flatMap((section) => [section.key, ...keysIn(section.inside)]);

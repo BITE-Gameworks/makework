@@ -43,6 +43,8 @@ const confirmSoonMs = 200;
 // After a "busy" answer: the holder is serving others, or a node is still loading the file (a new upload goes
 // uploader -> node -> members when members reach each other only through nodes), so it comes soon.
 const busyRetryMs = 5_000;
+// The same for content someone waits for (`ensureContent`).
+const askAgainMs = 1_000;
 // File extensions sniffed from content's first bytes, by hash (content never changes).
 const sniffed = new Map<string, string>();
 const links = new Set<ContentLink>();
@@ -258,10 +260,11 @@ export class ContentLink implements ContentSync {
   // Asked for by hash (a snapshot's state, which no row points at until it is applied): never pruned while asked for.
   // A joiner's snapshot download was stopped as soon as its first commits came in, as content nothing wants
   // (prunePartials), and it waited for a retry (mesh-test s12).
-  ensureContent(hash: string): Promise<boolean> {
+  // `busyMs`: how long to go on asking while whoever has it is busy with others.
+  ensureContent(hash: string, busyMs = 0): Promise<boolean> {
     this.unavailable.set(hash, false);
     this.asked.set(hash, (this.asked.get(hash) ?? 0) + 1);
-    return this.fetch(hash).finally(() => {
+    return this.fetchOnceFree(hash, busyMs).finally(() => {
       const count = (this.asked.get(hash) ?? 1) - 1;
       if (count > 0) this.asked.set(hash, count);
       else this.asked.delete(hash);
@@ -847,6 +850,14 @@ export class ContentLink implements ContentSync {
     } finally {
       this.fetchingBig = false;
       if (!this.refreshing) this.retryBusyLater(this.wanted());
+    }
+  }
+
+  private async fetchOnceFree(hash: string, busyMs: number): Promise<boolean> {
+    for (const until = performance.now() + busyMs; ; ) {
+      if (await this.fetch(hash)) return true;
+      if (this.closed || !this.busyUntil.has(hash) || performance.now() >= until) return false;
+      await new Promise((resolve) => setTimeout(resolve, askAgainMs));
     }
   }
 

@@ -35,3 +35,6 @@ export function hostName(url: string): string {
     return "";
   }
 }
+
+// A channel name for a title: "Mech Arena" is mech-arena, "" when nothing in it can be in one.
+export const channelNameFrom = (title: string) => trimChars(title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), "-").slice(0, 64);

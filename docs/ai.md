@@ -164,19 +164,62 @@ panel and nothing is read; the choice is kept for when they are on again.
 
 - `linkedDocs.ts` reads what is ticked through `context.references` while the panel or suggestions need it, and again when
   its channel changes. A hidden view reads nothing.
-- `docsPassages.ts` makes passages of it. A suggestion gets them in a message of their own before the file, in the order they were
-  ticked.
+- `docsPassages.ts` makes passages of it. In manual mode a suggestion gets them in a message of their own before the file, in the order
+  they were ticked.
 - Tokens are estimates (4 bytes each). The member's limit holds for suggestions and agents. Without one, suggestions fill
   what the model's context leaves beside the code and the answer (`docsRoom`), all of it when the server doesn't say its size.
   Passages that don't fit are left out whole and marked. A limit above the model's room is used, with a warning.
 - Coding agents in the channel's terminals read the same passages with `code_docs` (`agents.md`, "Coding agents").
 
+**Docs the AI finds by itself** (decision 0147): the panel's **Manual / Auto** switch, for each code channel on this device. Manual is the
+default and sends what is ticked, whole. In auto mode a suggestion gets only the passages that fit the line it is for, from anywhere in the
+linked Write channels, and none when nothing fits. Ticked pages are searched like the others and go before what fits alike.
+
+- **What the line is about** (`docsSpot.ts`): its own words, those of the comment right above it, and of a `docs:` comment close above
+  (`// docs: solid createResource`). Lines further away only help to choose. Names are taken apart (`core/textRank.ts`), so "button" finds
+  `Fl_Button`, and words that most pages have, such as "fl", count for nothing.
+- **Picking** (`docsIndex.ts`, `docsFocus.ts`): the linked pages are read once in the background into sorted lists of their words, kept in
+  memory without the texts. A passage fits when its title, a heading or what it defines has what the line is about; words in its text only add
+  to that. A page of the channel's own also fits when it is one of the few that mention a name of the line. A look takes some milliseconds, and
+  longer when it opens pages for the first time. A suggestion waits a second for it at most, then goes without docs.
+- **Topics** (`docsTopics.ts`): what docs were sent for, such as `Fl_Button`, and how often it came up. Typing on in a line counts once. A new
+  topic gets 400 tokens from one place in its docs, from the second time on 600 from three places, from the fourth on 800 from six. Lines of the
+  file that have it count too. Each use lets the other topics fade, to half after 23. The 32 used most are kept, for each code channel on
+  this device. What went along stays while it fits about as well as the best, since the model reads all that changes again.
+- **The check** (`docsAudit.ts`): once nobody has written for 2.5 seconds, the suggestions' own model says yes or no to the best eight passages
+  of each topic, the most used topic first. The next suggestion stops it. Answers are kept, so it is asked only about texts it hasn't seen. Until
+  then the words alone decide, and what the member ticked or unticked goes over what it says.
+- **Their place** in the request (`suggestionRequest.ts`): right before the part with the caret, with the remark that the code and the comments
+  there decide.
+- **The web** (`webShelf.ts`) is used only while **Search the web** below the switch is on: off by default, for each code channel on this
+  device. Off means that nothing is searched or read there and that pages kept from before aren't used, also not by `code_docs`. On, it is asked
+  for what the file wants (`docsWanted.ts`) and the linked channels have too little about: the words of its `docs:` comments, up to five of
+  them, or without any the four libraries it uses most, with the names it takes from them. That starts 1.5 seconds after a suggestion was asked for,
+  and none waits for it. Up to four pages of each search are added, and picking goes over them as over those of a channel. It uses the ways
+  of "Web search" below: without a search plugin or an AI Node, search sites often take the app for a bot.
+- **What a web search gets:** the words of `docs:` comments, and names of libraries with the names used from them. A library counts only
+  when a `package.json`, `requirements.txt`, `pyproject.toml` or `Cargo.toml` around the file lists it as one from the public registry. Relative
+  imports, `workspace:`, `file:` and git dependencies, and scopes that an `.npmrc` of the project gives a registry of their own stay here. For
+  Go, Java, C# and C only a `docs:` comment is searched on the web. A private package on the public registry, or one whose registry is
+  set only in the home folder's `.npmrc`, can't be told apart, and its name is sent. Code never is.
+- **What is kept** (`docsBuffer.ts`): web pages, search results and answers of the check, in the Cache API, 500 at most; the ones not used for
+  longest go first. After 7 days they are fetched again, and the old copy is used when that fails. The panel shows their size and clears them.
+  Texts of Write channels are never copied there.
+- **When not:** nothing is looked for in a file before a suggestion was asked for in it, while the docs are paused, or with language models off.
+- The panel lists the topics by use, each with its passages, and marks what goes along with the line. Unticking a passage keeps it out of this
+  channel until it is ticked again. A topic's menu forgets it, **Forget topics** all of them.
+
+It helps with what the model doesn't know. Docs of something it knows by heart, such as Python's standard library, take time and can
+mislead a small one, so those are better not linked.
+
 **Short waits** (decision 0146): for each suggestion the model reads only what is new.
 
-- `suggestionRequest.ts` orders the request by how often its parts change: the docs, the file's earlier part, what is below the caret's
-  line, and last the part with the caret. The parts before the caret begin at a line and move on only after 2,000 more characters.
-- `readAhead.ts` makes the model read the ticked docs one second after other ones, another limit or another model were picked, and once
-  their text rested for 30 seconds when someone writes in them. That happens while someone is at work in the view (a key or click
+- `suggestionRequest.ts` orders the request by how often its parts change: the ticked docs, the file's earlier part, what is below the
+  caret's line, the docs found for the line, and last the part with the caret. The parts before the caret begin at a line and move on only
+  after 2,000 more characters.
+- `readAhead.ts` makes the model read the docs one second after other ones, another limit or another model were picked, and once
+  their text rested for 30 seconds when someone writes in them. In auto mode other ones are picked when the caret rests in another place, too,
+  so their docs are read before the suggestion there. That happens while someone is at work in the view (a key or click
   within the last minute), else with their next key or click. The open file goes along once a suggestion was asked for in it: one that
   is only looked at isn't sent anywhere.
 - On own AI Nodes and in Ollama it asks again before the model would be unloaded, until 10 minutes after the last key or click in the
@@ -482,6 +525,9 @@ The AI Node can search the web for agents (Sear, decision 0105): **Web search** 
 until its owner turns it on, whether models run in containers or not. It needs a program that runs containers: Podman or
 Docker on Linux, Docker Desktop or Podman Desktop on Windows.
 
+- **Pages as text** are cut at 6,000 characters for a model's answer. `webRead(…, long)` gives up to 60,000, with headings and code marked as
+  in Markdown, for what looks for a part of a page itself (the code view's docs). An AI Node always gives the short one, so the desktop
+  app is asked before it.
 - **The container** (`ainode/sear.ts`): SearXNG's own image (`ghcr.io/searxng/searxng`), unmodified, with a new secret at
   each start. Its settings go in as text and are written inside: on Windows containers run in a virtual
   machine, which may not see a folder of this computer. It is published on 127.0.0.1 only, runs as its own user with no

@@ -215,6 +215,8 @@ export interface ChannelContext {
     channels(): ReferenceChannel[];
     list(channelId: number, inside?: string): Promise<ReferenceItem[]>;
     read(channelId: number, id: string): Promise<ReferenceText | null>;
+    // Items with a text that fit the words, best first. Missing in older apps.
+    search?(channelId: number, words: readonly string[]): Promise<ReferenceHit[]>;
     watch(channelId: number, refresh: () => void): () => void;
     // Goes to the item in its channel.
     open(channelId: number, id: string): void;
@@ -700,6 +702,9 @@ export interface ReferenceSource {
   list(from: ReferenceFrom, inside?: string): Promise<ReferenceItem[]>;
   // Null when there is no such item (any more). Throws when its text can't be had now.
   read(from: ReferenceFrom, id: string): Promise<ReferenceText | null>;
+  // The few items with a text that fit the words best, best first (core/textRank.ts). It looks through all of them, so it
+  // gives way in between. Without it the app goes by the titles.
+  search?(from: ReferenceFrom, words: readonly string[]): Promise<ReferenceHit[]>;
   // The item as a link that the channel's view opens.
   link(id: string): LinkTarget;
 }
@@ -727,6 +732,7 @@ export interface ReferenceItem {
 // Its text is markdown. `title` also says what it is part of ("React: useState"). `web`: the address of a text saved
 // from the web, which nobody in the workspace wrote.
 export interface ReferenceText { title: string; text: string; web?: string }
+export interface ReferenceHit { id: string; title: string }
 export type ReferenceChannel = Omit<SourceChannel, "canAdd">;
 
 export interface ExportInfo {

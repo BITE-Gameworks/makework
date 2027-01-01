@@ -1,0 +1,84 @@
+.editor-bar {
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  height: max(var(--mw-tab-bar-height, 30px), 36px);
+  padding-left: calc(var(--mw-margin) / 2);
+}
+
+.editor-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.editor-connection {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.editor-connection.connected {
+  color: var(--mw-accent);
+}
+
+.editor-panes {
+  display: flex;
+}
+
+.editor-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.editor-pane.docs {
+  max-width: 70%;
+}
+
+.editor-pane.docs[style] {
+  flex: none;
+}
+
+.editor-pane.docs:not([style]) {
+  max-width: none;
+}
+
+/* Withdrawn by visibility, as kept views are: a <webview> in a page would reload. */
+.editor-pane.away {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.editor-pane > .channel-host {
+  height: 100%;
+}
+
+.editor-connect {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mw-margin) / 2);
+}
+
+.editor-connect p {
+  margin: 0;
+}
+
+.editor-connect-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--mw-margin) / 2) var(--mw-margin);
+}
+
+.editor-connect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--mw-margin) / 2);
+  margin-top: calc(var(--mw-margin) / 2);
+}

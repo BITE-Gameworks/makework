@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { longestStall } from "../heartbeat";
+import * as log from "../../src/p2p/log";
 import { createIdentity } from "../../src/core/identity";
 import { readWorkspaceArchive, type WorkspaceArchive } from "../../src/core/workspaceSnapshots";
 import { Ledger, type Signer } from "../../src/p2p/ledger";
@@ -30,6 +32,32 @@ describe("workspace history archives", () => {
     await expect(readWorkspaceArchive(archiveBlob(workspaceId, cutoff.hash, commits), workspaceId, cutoff.hash, 2))
       .resolves.toEqual(commits);
   });
+
+  it("reads a long exported history in slices before verifying its commits", async () => {
+    const { workspaceId, commits, cutoff } = await history();
+    for (let i = 2; i < 50_000; i++) {
+      commits.push({
+        ...cutoff, seq: i, clock: i, hash: String(i),
+        ops: [{ ext: "chat", table: "chat_messages", kind: "insert", id: i, values: {
+          channel_id: 1, body: 'A note with "quotes", brackets ] and braces },{ and a slash \\', author_id: 1,
+          created_at: "2026-01-01T00:00:00Z", kind: "text", deleted: false, thread_id: null, edited_at: null,
+        } }],
+      });
+    }
+    const last = commits.at(-1)!.hash;
+    const file = archiveBlob(workspaceId, last, commits);
+    const verify = vi.spyOn(log, "verifyCommits").mockImplementation(async (raws) => raws as Commit[]);
+    try {
+      const stall = await longestStall(async () => {
+        const read = await readWorkspaceArchive(file, workspaceId, last, commits.length);
+        expect(read).toHaveLength(commits.length);
+        expect(read.at(-1)).toEqual(commits.at(-1));
+      });
+      expect(stall).toBeLessThan(200);
+    } finally {
+      verify.mockRestore();
+    }
+  }, 10_000);
 
   it("rejects a mismatched cutoff, duplicate, out-of-order, or unrelated workspace history", async () => {
     const { workspaceId, commits, cutoff } = await history();

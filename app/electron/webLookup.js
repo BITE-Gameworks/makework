@@ -16,6 +16,8 @@ const textAccept = "text/html,text/plain;q=0.9,*/*;q=0.1";
 const fontType = /^(font\/|application\/(x-)?font|application\/(octet-stream|vnd\.ms-fontobject|x-woff))|^binary\//i;
 const textType = /^(text\/|application\/(xhtml|json|xml))/i;
 const maxChars = 6000;
+// For what looks for a part of the page itself. src/core/searchResults.ts has the same.
+const maxLongChars = 60_000;
 const maxRedirects = 4;
 const timeoutMs = 12_000;
 
@@ -142,19 +144,79 @@ export function connectPublic(address, { headers, signal } = {}) {
   });
 }
 
-const entities = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&nbsp;": " " };
+const entities = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
+const isCharacter = (code) => (code >= 32 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)) || code === 9 || code === 10;
 
-export function htmlToText(html) {
-  return String(html)
-    .replace(/<(script|style|noscript|svg|head)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
+// In one pass, so a page about HTML keeps what it shows.
+const decoded = (text) => text.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos|nbsp));/gi, (_, hex, decimal, name) => {
+  if (name) return entities[name.toLowerCase()];
+  const code = hex ? Number.parseInt(hex, 16) : Number(decimal);
+  if (code === 0xa0) return " ";
+  return isCharacter(code) ? String.fromCodePoint(code) : "";
+});
+
+const hiddenTag = /<!--|-->|<\/(script|style|noscript|svg|head)\b[^<>]*>|<(script|style|noscript|svg|head)\b/gi;
+
+// Without what no reader sees. In one pass: a pattern for whole elements starts over at each one that is never closed.
+function visible(html) {
+  const tags = [...html.matchAll(hiddenTag)].map(({ 0: tag, 1: closed, 2: opened, index }) =>
+    ({ name: (closed ?? opened ?? "comment").toLowerCase(), closes: !!closed || tag === "-->", index, end: index + tag.length }));
+  const lastClosed = new Map(tags.filter(({ closes }) => closes).map(({ name, index }) => [name, index]));
+  let text = "", from = 0, open = null;
+  for (const { name, closes, index, end } of tags) {
+    if (!open) {
+      if (!closes && lastClosed.get(name) > index) open = { name, index };
+    } else if (closes && name === open.name) {
+      text += `${html.slice(from, open.index)} `;
+      from = end;
+      open = null;
+    }
+  }
+  return text + html.slice(from);
+}
+
+const maxHeadingChars = 300;
+// A page with more headings and code blocks than this is made by a program.
+const maxMarks = 5000;
+const fence = "```";
+
+function markedCode(html) {
+  const lines = html.replace(/<\/(?:div|li|p|tr)>\n?|<br\s*\/?>/gi, "\n").replace(/<[^<>]+>/g, "");
+  const code = decoded(lines).replace(/\r/g, "").replace(/^\s*\n/, "").trimEnd();
+  return `${fence}\n${code.replaceAll(fence, "'''")}\n${fence}`;
+}
+
+// Puts headings and code blocks aside as Markdown has them: `aside` gives what stands for one meanwhile.
+function takeMarks(html, aside) {
+  let text = "", from = 0, open = null, taken = 0;
+  for (const { 0: tag, 1: closing, 2: named, index } of html.matchAll(/<(\/?)(pre|h[1-6])\b[^<>]*>/gi)) {
+    const name = named.toLowerCase(), end = index + tag.length;
+    if (!closing) {
+      if (open?.name !== "pre") open = { name, index, end };
+    } else if (open?.name === name) {
+      const inside = html.slice(open.end, index);
+      const heading = () => `${"#".repeat(Number(name[1]))} ${htmlToText(inside).replace(/\s+/g, " ").slice(0, maxHeadingChars)}`;
+      text += html.slice(from, open.index) + aside(name === "pre" ? markedCode(inside) : heading());
+      from = end;
+      open = null;
+      if (++taken >= maxMarks) break;
+    }
+  }
+  return text + html.slice(from);
+}
+
+// `marked`: with its headings, and code blocks as they are laid out, for what looks for a part of the page.
+export function htmlToText(html, { marked = false } = {}) {
+  const taken = [];
+  const source = visible(String(html).replaceAll("\0", ""));
+  const text = decoded((marked ? takeMarks(source, (part) => `\n\n\0${taken.push(part) - 1}\0\n\n`) : source)
     .replace(/<\/(p|div|li|h\d|tr|br|section|article)>|<br\s*\/?>/gi, "\n")
-    .replace(/<[^<>]+>/g, " ")
-    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => entities[m] ?? m)
+    .replace(/<[^<>]+>/g, " "))
     .replace(/[ \t\f\r]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  return marked ? text.replace(/\0(\d+)\0/g, (_, at) => taken[Number(at)]) : text;
 }
 
 // Results of DuckDuckGo's plain page: title, address and snippet.
@@ -240,10 +302,11 @@ export function createLookup({ fetch, searchFetch = fetch, resolve = (host) => d
   }
 
   return {
-    async read(address) {
+    async read(address, { long = false } = {}) {
       const page = await get(address);
-      const text = /html|xml/i.test(page.type) || /^\s*</.test(page.body) ? htmlToText(page.body) : page.body;
-      return { url: page.url, text: text.slice(0, maxChars), truncated: text.length > maxChars };
+      const text = /html|xml/i.test(page.type) || /^\s*</.test(page.body) ? htmlToText(page.body, { marked: long }) : page.body;
+      const most = long ? maxLongChars : maxChars;
+      return { url: page.url, text: text.slice(0, most), truncated: text.length > most };
     },
     // A page's HTML as the site sends it (cut at maxBytes), for previews and saved copies.
     async page(address) {

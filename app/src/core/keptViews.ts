@@ -5,7 +5,8 @@
 // below keeps the cache current while the app runs.
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { channelType } from "./channelTypes";
-import { current, tabLocation, tabs } from "./navigation";
+import { closeTabs, current, tabLocation, tabs } from "./navigation";
+import { isPopout } from "./popout";
 import { findChannel } from "./workspaces";
 
 export interface KeptView {
@@ -74,15 +75,28 @@ export function dropKept(key: string): void {
   setKept((list) => list.filter((v) => v.key !== key));
 }
 
+const tabsOn = (workspaceId: string, channelId: number) => tabs().filter((tab) => {
+  const at = tabLocation(tab);
+  return at?.workspaceId === workspaceId && at.channelId === channelId;
+});
+
+// Takes a channel out of this window, tab and view, because another one shows it from now on. The view goes at once: it
+// writes down its unsaved texts as it does, and two views of one folder would each keep their own.
+export function letGoOf(workspaceId: string, channelId: number): void {
+  // A view window's tab is the window itself, which is closed for it.
+  if (!isPopout()) {
+    const showing = tabsOn(workspaceId, channelId);
+    if (showing.length) closeTabs(showing.map((tab) => tab.id));
+  }
+  dropKept(viewKey(workspaceId, channelId));
+}
+
 // A view is exempt while it is the shown one or its channel has an open tab: it never counts toward the bound
 // and never lets go by its type's timeout.
 function isExempt(view: KeptView): boolean {
   const here = current();
   if (here?.workspaceId === view.workspaceId && here.channelId === view.channelId) return true;
-  return tabs().some((tab) => {
-    const at = tabLocation(tab);
-    return !!at && at.workspaceId === view.workspaceId && at.channelId === view.channelId;
-  });
+  return tabsOn(view.workspaceId, view.channelId).length > 0;
 }
 
 // Arms a hidden view's timeout for what is left of its type's keepAlive since it was last shown; a view past

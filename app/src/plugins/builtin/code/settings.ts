@@ -1,24 +1,40 @@
 // The code plugin's settings (Settings > Plugins > Code), kept on this device.
 import { aiOn, newSourceId, saveOwnSource, setAiEnabled, setSourceKey } from "../../../core/ai";
-import { pluginSecret, pluginSetting, setPluginSecret, setPluginSetting } from "../../settings";
+import { setPluginSecret, setPluginSetting } from "../../settings";
 import CodeModel from "./CodeModel";
+import { codeSecret, codeSetting, pluginId, setCodeSetting } from "./storedSettings";
+import EditorSetup from "./EditorSetup";
 import InstalledServers from "./InstalledServers";
 import type { PluginSetting } from "../../types";
 
-const pluginId = "makework.code";
-export const codeSetting = (key: string) => pluginSetting(pluginId, key);
-export const setCodeSetting = (key: string, value: string | undefined) => setPluginSetting(pluginId, key, value);
-export const codeSecret = (key: string) => pluginSecret(pluginId, key);
+export { codeSecret, codeSetting, setCodeSetting };
 
 // Language servers by id (electron/codeTools.js `languageServers`) with the Monaco languages they serve.
-export const serverLanguages: Record<string, { label: string; command: string; languages: string[] }> = {
-  python: { label: "Python", command: "pyright-langserver", languages: ["python"] },
+// `runsIn`: a program that is the server itself while it runs, reached on this computer's port `command`. `libraries`: the
+// person can link libraries for it (electron/codeLibraries.js), with an example's name and what a path may lead to.
+export const serverLanguages: Record<string, {
+  label: string; command: string; languages: string[]; runsIn?: string; libraries?: { example: string; hint: string }; setting?: { label: string; hint: string };
+}> = {
+  python: {
+    label: "Python", command: "pyright-langserver", languages: ["python"],
+    libraries: { example: "mylib", hint: "The folder it is in or was installed in, or a virtual environment." },
+  },
   rust: { label: "Rust", command: "rust-analyzer", languages: ["rust"] },
   go: { label: "Go", command: "gopls", languages: ["go"] },
-  c: { label: "C and C++", command: "clangd", languages: ["c", "cpp"] },
-  java: { label: "Java", command: "jdtls", languages: ["java"] },
-  csharp: { label: "C#", command: "csharp-ls", languages: ["csharp"] },
+  c: { label: "C and C++", command: "clangd", languages: ["c", "cpp"], libraries: { example: "opencv", hint: "The folder it was built or installed in." } },
+  java: {
+    label: "Java", command: "jdtls", languages: ["java"],
+    libraries: { example: "gson.jar", hint: "A .jar file or a folder with some. Maven and Gradle projects name their libraries themselves." },
+  },
+  csharp: {
+    label: "C#", command: "csharp-ls", languages: ["csharp"],
+    libraries: { example: "MyLib", hint: 'A folder with .dll or .nupkg files. A project names what it uses, without the path: <Reference Include="MyLib" />.' },
+  },
   shell: { label: "Shell", command: "bash-language-server", languages: ["shell"] },
+  gdscript: {
+    label: "GDScript", command: "6005", languages: ["gdscript"], runsIn: "Godot",
+    setting: { label: "GDScript server port", hint: "Godot itself is GDScript's language server while the project is open in it. Its port is in Editor Settings > Network > Language Server." },
+  },
 };
 export const serverFor = (language: string) => Object.keys(serverLanguages).find((id) => serverLanguages[id].languages.includes(language));
 
@@ -55,17 +71,23 @@ export const codeSettings: PluginSetting[] = [
     hint: "A missing server can also be installed from the Problems panel.",
   },
   ...Object.entries(serverLanguages).map(([id, server]): PluginSetting => ({
-    type: "text", key: `lsp.${id}`, label: `${server.label} server`, desktop: true, when: lspOn,
-    placeholder: `${server.command} (found on PATH)`,
+    type: "text", key: `lsp.${id}`, label: server.setting?.label ?? `${server.label} server`, desktop: true, when: lspOn,
+    placeholder: server.runsIn ? server.command : `${server.command} (found on PATH)`, hint: server.setting?.hint,
   })),
+  { type: "heading", key: "editor.heading", label: "Use as another program's editor", desktop: true },
+  { type: "custom", key: "editor.setup", label: "Set it up", desktop: true, render: EditorSetup },
   { type: "heading", key: "ai.heading", label: "AI suggestions", when: () => aiOn("text") },
   {
     type: "toggle", key: "ai", label: "Suggest code while typing", default: false, when: () => aiOn("text"),
-    hint: "Tab takes a suggestion. The open file is sent to the model, with what is ticked in the channel's Docs panel.",
+    hint: "Tab takes a suggestion. The open file is sent to the model, with the documentation of the channel's Docs panel.",
   },
   { type: "custom", key: "ai.model", label: "Model", when: suggestsCode, render: CodeModel },
   { type: "heading", key: "terminal.heading", label: "Terminal", desktop: true },
   { type: "text", key: "terminal.shell", label: "Shell", desktop: true, placeholder: "The system's shell", hint: "The program terminals and Run use, e.g. /bin/zsh or pwsh." },
+  {
+    type: "toggle", key: "terminal.spareCore", label: "Keep MakeWork smooth", default: true, desktop: true,
+    hint: "Programs in terminals leave one processor core to MakeWork, or run at a lower priority on Windows. Builds that use every core take a little longer. For terminals opened from now on.",
+  },
 ];
 
 // Before core/ai, this plugin had its own server or Claude key: it becomes one of this device's AI sources.

@@ -106,6 +106,9 @@ export function windowBackground() {
 }
 
 const onWayland = () => process.platform === "linux" && (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
+// KDE on Wayland brings a window that is already open to the front for another program only when a window rule allows it
+// (decision 0150). Through XWayland it does so by itself.
+export const needsKdeRule = () => onWayland() && !onX11 && (process.env.XDG_CURRENT_DESKTOP ?? "").split(":").includes("KDE");
 // The choice only matters in a Wayland session with XWayland to fall back on.
 const displayServerAvailable = () => onWayland() && !!process.env.DISPLAY;
 
@@ -262,7 +265,7 @@ let trayOpen = () => {};
 let trayWindow = () => null;
 let trayRestart = () => {};
 
-function updateTray({ getWindow, showWindow, iconPath, restart }) {
+function updateTray({ getWindow, openWindow, iconPath, restart }) {
   if (!settings.closeToTray) {
     tray?.destroy();
     tray = null;
@@ -270,10 +273,7 @@ function updateTray({ getWindow, showWindow, iconPath, restart }) {
   }
   trayWindow = getWindow;
   trayRestart = restart;
-  trayOpen = () => {
-    const win = getWindow();
-    if (win) showWindow(win);
-  };
+  trayOpen = openWindow;
   if (tray) return;
   const size = traySize();
   tray = new Tray((trayImage ?? nativeImage.createFromPath(iconPath)).resize({ width: size, height: size }));
@@ -353,50 +353,41 @@ function sayFarewell(win) {
   return farewell;
 }
 
-function askFarewell(win) {
-  if (!win || win.isDestroyed() || win.webContents.isCrashed?.()) return Promise.resolve();
+const pageGone = (win) => !win || win.isDestroyed() || win.webContents.isCrashed?.();
+
+// Asks a window's page something and resolves with its answer, which it sends as `<channel>-done`: undefined when that
+// doesn't come in time or the page goes away meanwhile, so one that hangs or crashes never holds anything up.
+export function askPage(win, channel, waitMs, ...args) {
+  if (pageGone(win)) return Promise.resolve();
   const contents = win.webContents;
   return new Promise((resolve) => {
-    const finish = () => {
+    const finish = (answer) => {
       clearTimeout(timer);
-      ipcMain.off("app:farewell-done", answered);
-      contents.off("render-process-gone", finish);
-      contents.off("destroyed", finish);
-      resolve();
+      ipcMain.off(`${channel}-done`, answered);
+      contents.off("render-process-gone", gone);
+      contents.off("destroyed", gone);
+      resolve(answer);
     };
-    const answered = (event) => event.sender === contents && finish();
-    const timer = setTimeout(finish, farewellWaitMs);
-    ipcMain.on("app:farewell-done", answered);
-    contents.on("render-process-gone", finish);
-    contents.on("destroyed", finish);
-    // After the event that asked (a close's other handlers save the window's size and place while it is shown).
-    setImmediate(() => !win.isDestroyed() && win.hide());
-    contents.send("app:farewell");
+    const answered = (event, answer) => event.sender === contents && finish(answer);
+    const gone = () => finish();
+    const timer = setTimeout(gone, waitMs);
+    ipcMain.on(`${channel}-done`, answered);
+    contents.on("render-process-gone", gone);
+    contents.on("destroyed", gone);
+    contents.send(channel, ...args);
   });
 }
 
-// How many new uploads haven't reached a node, from the main window's page (src/core/farewell.ts); 0 when it doesn't
-// answer in time or goes away meanwhile (a page that hangs or crashes never holds a quit back), like `askFarewell`.
-function askUndelivered(win) {
-  if (!win || win.isDestroyed() || win.webContents.isCrashed?.()) return Promise.resolve(0);
-  const contents = win.webContents;
-  return new Promise((resolve) => {
-    const finish = (count) => {
-      clearTimeout(timer);
-      ipcMain.off("app:quit-check-done", answered);
-      contents.off("render-process-gone", gone);
-      contents.off("destroyed", gone);
-      resolve(count);
-    };
-    const answered = (event, count) => event.sender === contents && finish(Number(count) || 0);
-    const gone = () => finish(0);
-    const timer = setTimeout(gone, quitCheckWaitMs);
-    ipcMain.on("app:quit-check-done", answered);
-    contents.on("render-process-gone", gone);
-    contents.on("destroyed", gone);
-    contents.send("app:quit-check");
-  });
+async function askFarewell(win) {
+  if (pageGone(win)) return;
+  // After the event that asked (a close's other handlers save the window's size and place while it is shown).
+  setImmediate(() => !win.isDestroyed() && win.hide());
+  await askPage(win, "app:farewell", farewellWaitMs);
 }
+
+// How many new uploads haven't reached a node, from the main window's page (src/core/farewell.ts); 0 when it doesn't
+// answer.
+const askUndelivered = async (win) => Number(await askPage(win, "app:quit-check", quitCheckWaitMs)) || 0;
 
 // A quit nobody can answer a question for (shutdown, a signal, the session ending).
 function quitNow() {
@@ -404,8 +395,8 @@ function quitNow() {
   app.quit();
 }
 
-// `getWindow` returns the main window, `showWindow` brings it forward.
-export function setUpBackground({ getWindow, showWindow, iconPath, restart }) {
+// `getWindow` returns the main window, null while there is none; `openWindow` brings it forward or makes it.
+export function setUpBackground({ getWindow, openWindow, iconPath, restart }) {
   mainWindowGetter = getWindow;
   loadSettings();
   app.on("before-quit", (event) => {
@@ -427,7 +418,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath, restart }) {
     quitNow();
   });
   for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, quitNow);
-  updateTray({ getWindow, showWindow, iconPath, restart });
+  updateTray({ getWindow, openWindow, iconPath, restart });
 
   setUpPowerSource();
 
@@ -451,7 +442,7 @@ export function setUpBackground({ getWindow, showWindow, iconPath, restart }) {
       settings = before;
       throw new Error(`Desktop settings not saved: ${e?.message ?? e}`);
     }
-    updateTray({ getWindow, showWindow, iconPath, restart });
+    updateTray({ getWindow, openWindow, iconPath, restart });
     return current();
   });
   async function applyChanges(changes) {

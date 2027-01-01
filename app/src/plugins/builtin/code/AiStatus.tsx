@@ -9,7 +9,7 @@ import { pickedModel, suggestionTarget, type SuggestionState } from "./ai";
 import { codeKeymap } from "./keys";
 
 type Shown = SuggestionState | { status: "reading" };
-export const readingText = "The model is reading the ticked docs. Suggestions come once it is done.";
+export const readingText = "The model is reading the docs. Suggestions come once it is done.";
 
 const shortText: Partial<Record<Shown["status"], string>> = { loading: "Starting the model", reading: "Reading the docs", failed: "No answer" };
 
@@ -25,7 +25,7 @@ function describe(state: Shown): string {
   }
 }
 
-// `reading`: the model reads the ticked docs, and what is asked meanwhile waits.
+// `reading`: the model reads the docs, and what is asked meanwhile waits.
 export default function AiStatus(props: { workspaceId: string; state: SuggestionState; reading: boolean; away: string; canAsk: boolean; onAsk: () => void }) {
   const state = (): Shown => (props.reading && props.state.status !== "loading" ? { status: "reading" } : props.state);
   const [open, setOpen] = createSignal(false);

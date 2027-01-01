@@ -5,7 +5,7 @@ import type { ClientPlugin } from "../../src/plugins/types";
 import { addWorkspace, removeWorkspace, suspendWorkspace } from "../../src/core/workspaces";
 import { loadRoles } from "../../src/core/roles";
 import { closeTabs, openChannel, openInNewTabAt, tabLocation, tabs } from "../../src/core/navigation";
-import { dropKept, kept, keepsAlive, leaveKept, noteWindowHidden, showKept } from "../../src/core/keptViews";
+import { dropKept, kept, keepsAlive, leaveKept, letGoOf, noteWindowHidden, showKept } from "../../src/core/keptViews";
 
 // Channel types only these tests use: a plain kept type, one with a timeout (like the browser) and one that
 // opted out.
@@ -249,5 +249,34 @@ describe("letting go when a workspace or channel goes", () => {
 
     await seed("w-gone", channelsOf(1));
     expect(keys()).toEqual(["w-gone:1"]);
+  });
+});
+
+describe("a channel that another window takes over", () => {
+  const tabsIn = (workspaceId: string) => tabs().map((tab) => tabLocation(tab)).filter((at) => at?.workspaceId === workspaceId).map((at) => at!.channelId);
+
+  it("leaves with its tabs and its view, shown or not", async () => {
+    await seed("w-taken", channelsOf(1, 2));
+    openChannel("w-taken", 1);
+    openBackgroundTab("w-taken", 2);
+    showKept("w-taken", 1, chat);
+    showKept("w-taken", 2, chat);
+
+    letGoOf("w-taken", 1);
+    expect(keys()).toEqual(["w-taken:2"]);
+    expect(tabsIn("w-taken")).toEqual([2]);
+    letGoOf("w-taken", 2);
+    expect(kept()).toEqual([]);
+    expect(tabsIn("w-taken")).toEqual([]);
+  });
+
+  it("changes nothing in a window that doesn't show it", async () => {
+    await seed("w-other", channelsOf(1, 2));
+    openChannel("w-other", 1);
+    showKept("w-other", 1, chat);
+    const before = tabs();
+    letGoOf("w-other", 2);
+    expect(tabs()).toEqual(before);
+    expect(keys()).toEqual(["w-other:1"]);
   });
 });

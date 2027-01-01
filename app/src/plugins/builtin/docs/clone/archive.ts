@@ -136,6 +136,11 @@ export class SiteArchive {
     return found && strFromU8(found);
   }
 
+  // The markdown of some pages, by their files.
+  pageTexts(files: readonly string[]): Map<string, string> {
+    return new Map([...this.files(files.map((file) => `${file}.md`))].map(([name, content]) => [pageFile(name), strFromU8(content)]));
+  }
+
   // The markdown of every page, by its file.
   texts(): Map<string, string> {
     return new Map(Object.entries(unpack(this.bytes, isPageText)).map(([name, content]) => [pageFile(name), strFromU8(content)]));

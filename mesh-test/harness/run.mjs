@@ -4,7 +4,7 @@
 //   Scenarios: s0 (smoke, UI-driven), s1 (scale/visibility), s2 (invite chain + multiple servers), s3 (messaging
 //   convergence), s4 (churn: restart, leave+rejoin, partition), s5 (mesh relay fallback), s6 (TURN fallback),
 //   s7 (public relays), s8 (nodes under a swarm), s9 (larger networks), s10 (calls), s11 (calls at scale),
-//   s12 (joining a big workspace), s13 (call presence), s14 (call load), s15 (channel switch), s16 (call hold),
+//   s12 (joining a big workspace), s13 (call presence), s14 (call load), s15 (channel switch), s16 (call hold), s18 (a compacted workspace),
 //   s17 (online drift),
 //   nodetest (the real nodes on the LAN, node-test.sh).
 //   `node run.mjs list` prints each one's options.
@@ -75,6 +75,10 @@ const scenarios = {
   s17: {
     file: "s17.mjs", about: "Online drift (up.sh 2 single, or two dev apps with --clients): does the first app get busier the longer the second stays online? Alone, online for minutes (--call: in a call), alone again; main thread, frames and a census of everything that can pile up per window, CPU profiles of the first and last online window",
     options: "--window-s <30>  --alone-s <120>  --online-min <15>  --left-s <120>  --call  --no-profile  (use --poll-ms 5000)",
+  },
+  s18: {
+    file: "s18.mjs", about: "The life of a compacted workspace (up.sh 3 single; BASE_FOLDER as in s12): compacted while a member writes offline, late changes, compacted again, old changes deleted, a newcomer; everyone has the same rows and can write",
+    options: "--freeze-ms <longest freeze allowed, 1500>",
   },
   nodetest: {
     file: "nodetest.mjs", about: "Node test (node-test.sh; up.sh 8 lan --bots 20): the real nodes on the LAN in a real workspace under joins, messages and calls, the local node stopped and started again",

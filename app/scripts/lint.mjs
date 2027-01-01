@@ -90,6 +90,11 @@ const rules = [
       "or use .mw-spinner.",
   },
   {
+    rule: "whole-log", files: code, pattern: /\.log\(\)\s*\??\.(at|find|findLast|some)\(/,
+    message: "ledger.log() goes through the whole history, and old changes are gone once it is compacted: use ledger.latestHash, " +
+      "publicKeysOf (p2p/memberKeys.ts) for a member's key or id, or a Map built once.",
+  },
+  {
     rule: "trim-pattern", files: code, pattern: /\.replace\(\/(\[[^\]]*\]|\\?.)[+*]\$\//,
     message: "A pattern like /x+$/ is slow on long text: use trimEnd, trimStart or trimChars (core/text.ts).",
   },

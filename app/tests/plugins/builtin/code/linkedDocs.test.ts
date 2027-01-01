@@ -78,24 +78,24 @@ describe("a code view's linked documentation", () => {
   it("goes to suggestions with the panel closed too, as it is now", async () => {
     const { docs, place } = open();
     docs.connect(5, true);
-    changeDocs(place, { ticks: [tick("page:1", "First")], limit: 70 });
+    changeDocs(place, { ticks: [tick("page:1", "First")] });
     setSending(true);
     await settled();
-    expect(docs.given()).toMatchObject({ passages: [{ from: "Guide > First", text: "## First\n\na" }], limit: 70 });
+    expect(docs.given()).toMatchObject([{ from: "Guide > First", text: "## First\n\na" }]);
 
     texts.set("page:1", { title: "Manual", text: "# Manual\n\n## First\n\nnew" });
     changed();
     changed();
     await settled();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(docs.given().passages).toMatchObject([{ from: "Manual > First", text: "## First\n\nnew" }]);
+    expect(docs.given()).toMatchObject([{ from: "Manual > First", text: "## First\n\nnew" }]);
 
     texts.set("page:1", { title: "Manual", text: "# Manual\n\n## Other\n\nnew" });
     changed();
     await settled();
     expect(docs.passages()).toMatchObject([{ from: "page:1 > First", missing: "gone" }]);
     setSending(false);
-    expect(docs.given().passages).toEqual([]);
+    expect(docs.given()).toEqual([]);
   });
 
   it("isn't read while the view is hidden, and once when it shows again", async () => {

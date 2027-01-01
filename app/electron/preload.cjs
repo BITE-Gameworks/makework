@@ -77,6 +77,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       ipcRenderer.on("window:tab-received", listener);
       return () => ipcRenderer.off("window:tab-received", listener);
     },
+    onLetGo: (handler) => {
+      const listener = (_event, place) => {
+        try {
+          handler(place);
+        } finally {
+          ipcRenderer.send("window:let-go-done");
+        }
+      };
+      ipcRenderer.on("window:let-go", listener);
+      return () => ipcRenderer.off("window:let-go", listener);
+    },
   },
   background: {
     get: () => ipcRenderer.invoke("background:get"),
@@ -309,7 +320,7 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     stopFetch: (id) => ipcRenderer.invoke("mcp:fetch-stop", id),
   },
   web: {
-    read: (address) => ipcRenderer.invoke("web:read", address),
+    read: (address, long) => ipcRenderer.invoke("web:read", address, long),
     search: (query) => ipcRenderer.invoke("web:search", query),
     page: (address) => ipcRenderer.invoke("web:page", address),
     render: (address) => ipcRenderer.invoke("web:render", address),
@@ -404,11 +415,24 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
       };
     },
     openFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:open-folder", workspaceId, channelId),
+    editorCommand: () => ipcRenderer.invoke("code:editor-command"),
+    editor: {
+      state: () => ipcRenderer.invoke("code:editor-state"),
+      connect: (workspaceId, channelId) => ipcRenderer.invoke("code:editor-connect", workspaceId, channelId),
+      openMain: () => ipcRenderer.invoke("code:editor-main"),
+      places: () => ipcRenderer.invoke("code:editor-places"),
+    },
     disk: {
       opened: (workspaceId, channelId) => ipcRenderer.invoke("code:opened", workspaceId, channelId),
       pickFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-folder", workspaceId, channelId),
       pickFile: (workspaceId, channelId) => ipcRenderer.invoke("code:pick-file", workspaceId, channelId),
       openDropped: async (workspaceId, channelId, file) => ipcRenderer.invoke("code:open-dropped", workspaceId, channelId, webUtils.getPathForFile(file)),
+      takeWaiting: (workspaceId, channelId) => ipcRenderer.invoke("code:take-waiting", workspaceId, channelId),
+      onWaiting: (handler) => {
+        const listener = () => handler();
+        ipcRenderer.on("code:waiting", listener);
+        return () => ipcRenderer.off("code:waiting", listener);
+      },
       closeFolder: (workspaceId, channelId) => ipcRenderer.invoke("code:disk-close-folder", workspaceId, channelId),
       closeFile: (workspaceId, channelId, id) => ipcRenderer.invoke("code:disk-close-file", workspaceId, channelId, id),
       list: (workspaceId, channelId, folders) => ipcRenderer.invoke("code:disk-list", workspaceId, channelId, folders),
@@ -429,6 +453,17 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     importServer: (serverId) => ipcRenderer.invoke("lsp:import", serverId),
     installedServers: () => ipcRenderer.invoke("lsp:installed"),
     uninstallServer: (serverId) => ipcRenderer.invoke("lsp:uninstall", serverId),
+    libraries: {
+      list: (serverId) => ipcRenderer.invoke("lsp:libraries", serverId),
+      link: (serverId, folder) => ipcRenderer.invoke("lsp:link", serverId, folder),
+      pick: (serverId) => ipcRenderer.invoke("lsp:link-picked", serverId),
+      unlink: (serverId, folder) => ipcRenderer.invoke("lsp:unlink", serverId, folder),
+      onChange: (handler) => {
+        const listener = (_event, serverId) => handler(serverId);
+        ipcRenderer.on("lsp:libraries-changed", listener);
+        return () => ipcRenderer.off("lsp:libraries-changed", listener);
+      },
+    },
     sendServer: (id, text) => ipcRenderer.send("lsp:send", id, text),
     stopServer: (id) => ipcRenderer.send("lsp:stop", id),
     onServer: (handler) => {
@@ -444,6 +479,8 @@ contextBridge.exposeInMainWorld("makeworkDesktop", {
     terminalShells: () => ipcRenderer.invoke("term:shells"),
     terminalsSandboxed: () => ipcRenderer.invoke("term:sandboxed"),
     terminalsAvailable: () => ipcRenderer.invoke("term:available"),
+    terminalTrust: (workspaceId) => ipcRenderer.invoke("term:trust", workspaceId),
+    setTerminalTrust: (workspaceId, level) => ipcRenderer.invoke("term:set-trust", workspaceId, level),
     startTerminal: (options) => ipcRenderer.invoke("term:start", options),
     writeTerminal: (id, data) => ipcRenderer.send("term:write", id, data),
     resizeTerminal: (id, cols, rows) => ipcRenderer.send("term:resize", id, cols, rows),

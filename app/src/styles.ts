@@ -89,3 +89,6 @@ import "./plugins/builtin/socials/socials.css";
 import "./ui/PageBar.css";
 import "./plugins/builtin/docs/sites.css";
 import "./plugins/builtin/code/DocsPanel.css";
+import "./shell/EditorShell.css";
+import "./plugins/builtin/code/EditorSetup.css";
+import "./plugins/builtin/code/LinkedLibraries.css";

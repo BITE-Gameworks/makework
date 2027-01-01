@@ -54,7 +54,8 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   memory, web), `dispatch.ts`, `library.ts`, `locks.ts`, `images.ts` (`agents.md`).
 - `shell/` the layout: `Shell`, `WorkspaceBar`, `ChannelBar`, `MainView`, `TabBar`, `SidePanel`, `Overlays`, settings
   pages, `Auth.tsx` (sign-in), `AccountSecurity.tsx`, `QuickSwitcher`, `channelMenu.tsx`, `userMenu.tsx`, the Nodes page
-  and globe, `shortcuts.ts`, `channelOrder.ts` (stepping through channels), `laterPages.ts` (settings and the console, fetched after the start), `drawerSwipe.ts` (the phone's channel-list swipe), `backButton.ts` (Android's Back).
+  and globe, `shortcuts.ts`, `channelOrder.ts` (stepping through channels), `laterPages.ts` (settings and the console, fetched after the start), `drawerSwipe.ts` (the phone's channel-list swipe), `backButton.ts` (Android's Back), `PopoutShell` and
+  `EditorShell` (view windows and the code editor's window, both in `BareWindow`), `EditorConnection` (its workspace).
 - `overview/` the workspace's Overview: `data.ts` (what the channel types' `overview` providers say), `links.ts` (who links
   to whom, and why in short), `layout.ts` (where the cards and labels go), `Web.tsx` (the web itself, also used for a docs
   channel's pages), `controls.tsx` (its search, filters and highlights), `saved.ts` (where the member put the cards and when
@@ -73,6 +74,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   servers, terminals, find in files), `nodeHost.js` (the nodes and the AI Node the app runs itself), `searchHost.js` (web
   search on this computer for search plugins), `folderWatch.js` (changes made to a run folder or an open folder outside the app), `textSearch.js` (find in files' matching, which the page bundles too),
   `codeFolders.js` (folders and files opened in place in code channels, `homeTrash.js` when the system's trash fails),
+  `codeArgs.js` and `codeEditors.js` (the code editor other programs open, `makework --code`),
   `projectFolders.js` (projects in `~/MakeWork/Repositories` that code channels were imported from),
   `release.js`, `update.js` (updating the installed app), `background.js`, `shareAudio.js` (`desktop.md`).
 - `app/tests/` unit tests, mirroring `src/` (`testing.md`).

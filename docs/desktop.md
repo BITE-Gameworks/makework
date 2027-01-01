@@ -53,6 +53,8 @@ paths.
 Starting a terminal or running a command offers one-time approval, persistent approval and Cancel.
 Run again checks the same approval, including in a separate terminal window. Persistent approval
 covers the exact command and shell in that channel or workspace console, even when the files change.
+The console's dropdown lets a workspace's terminals and sub agents start without asking, until the app closes or always
+(`createTerminalTrust`, decision 0155). Language servers, MCP servers, browser extensions and builds still ask.
 The first run after upgrading asks again because earlier prompts did not explain persistence.
 
 ## Folders and files opened in place
@@ -70,6 +72,35 @@ The first run after upgrading asks again because earlier prompts did not explain
   can't use.
 - Find in files looks at what git doesn't ignore, or outside a repository at everything but `node_modules`.
 - `MAKEWORK_TEST_CODE_FOLDER` and `MAKEWORK_TEST_CODE_FILE` replace the picker in automated checks.
+
+## The code editor for other programs
+
+- `makework [--code] [folder] [files] [--goto file:line:column]` opens the code editor's own window (decision 0150). `electron/codeArgs.js` reads
+  the arguments, also `-g`, `--line`, `--column` and `--zero-based`; the code plugin's settings show the lines for Godot and for other programs.
+  The program is `makework` from a deb or rpm, the `.AppImage` file, `MakeWork.exe`, or `flatpak run com.makework.app`.
+- Any folder or file is for the editor, also without `--code`: a whole path, or the name of something that is there. The main window neither
+  opens nor comes forward for it. It does for `makework://` links and a start with nothing to open; `--code` alone opens an empty editor.
+- Starting again (an update, a setting) leaves out what the app was started to open (`splitArgs`).
+- On Windows, Electron ends a start that has arguments after one that looks like an address, which `a.gd:3:2` and `file://` do. Paths with a
+  drive don't: pass whole paths, or such a file last.
+- The program that starts the app hands it two things to get rid of: its working folder, which Windows lets nobody move or delete meanwhile, and,
+  when it is an AppImage itself, its `APPIMAGE`, which restarts and updates would take for this app's file (`forgetOtherAppImage` in
+  `relaunch.js`).
+- `electron/codeEditors.js` keeps one window per folder and the files waiting for each. A file on its own goes to the window or channel that has
+  its folder open, else to its project's folder (`.git`, `project.godot`, a solution and the like), else to a window without a folder. The page
+  picks the channel and never names a path.
+- `core/codeEditor.ts` picks the channels: the ones used last, else a joined workspace's channel with the folder open, else the folder's own
+  workspace, which only this device has (`WorkspaceEntry.local`). Connecting to another channel takes unsaved texts along.
+- A channel moves to the editor that connects to it, since two windows would each have unsaved texts of their own. `letGoOfChannel` in
+  `main.js` first asks the main window and the channel's pop-outs to drop it (`letGoOf` in `core/keptViews.ts`), which writes their unsaved
+  texts down, then closes the pop-outs. Their terminals go on in the editor (`handTerminals` in `codeTools.js`); the main window keeps its own.
+  A main window that opens later leaves out the tabs and pop-outs of channels an editor shows.
+- An editor window is a view window: calls, notifications and bots stay with the main window. Links to other channels open there. Closing the
+  main window leaves editors open.
+- KDE on Wayland shows a new window in front, but only highlights an open one in the taskbar when another program asks for it. A window rule
+  changes that (class `makework`, *Focus stealing prevention*: Force, None), and the setup text says so there (`needsKdeRule`). Through
+  XWayland the open window comes to the front by itself.
+- GDScript's language server is the running Godot (`runningServers` in `codeTools.js`), reached only on this computer.
 
 ## Where a code channel's terminals start
 
@@ -103,6 +134,12 @@ The first run after upgrading asks again because earlier prompts did not explain
   `closes` with the exit). A terminal stays, with its exit code, when its shell failed before anyone used it (no Enter
   or Ctrl+D was sent) or a signal ended it, and after a Run, whose output is still wanted. On the host from inside
   Flatpak a signal can't be told from an exit code, since flatpak-spawn reports both as one.
+- Programs in terminals (consoles, code terminals, Runs, agents) leave one processor core to the app, so its windows stay
+  smooth during a build (`electron/spareCore.js`, decision 0149). On Linux, in every package and on the host from inside
+  Flatpak, they start through `taskset` on all cores but one, where there are at least four; without `taskset` they start
+  as usual. On Windows they run below normal priority. Programs they start inherit both. "Keep MakeWork smooth" in the
+  Code plugin's settings turns it off for terminals opened afterwards.
+- Main keeps a terminal's last 256 KB as a list of pieces and gathers output for 8 ms before it goes to the page.
 - The console toolbar selects a shell found on this device or the system default. The choice applies to new
   consoles in this workspace on this device and leaves code channel terminals alone. In the Flatpak those are the
   computer's shells and its user's login shell (Linux, below).
@@ -147,6 +184,11 @@ The first run after upgrading asks again because earlier prompts did not explain
 - clangd takes the C and C++ standard libraries' headers from the computer. Where it finds none, the app downloads them by itself
   (`electron/cHeaders.js`, decision 0133) into `language-servers/c-library` in its data folder and names them in clangd's
   environment. They are for checking code only: Run needs a compiler.
+- Libraries linked beside a language server (`electron/codeLibraries.js`, decision 0151) are kept in `<userData>/code-libraries.json` as one path each.
+  `electron/libraryFinders.js` finds what the language needs of them. Its servers and new terminals of code channels get that in variables, Pyright and
+  Java's server also as a setting, and MSBuild from `<userData>/code-libraries.targets`. In the Flatpak a library outside the home folder can't be
+  looked through: the host is asked whether it is there, and it is used as it is. Python's server runs in the sandbox, so such a library reaches
+  only terminals.
 - Web search's container runs outside the Flatpak's sandbox through the same permission, but only once the person allowed
   it (`docs/ai.md`, Web search and On one computer). A socket that both sides use goes into
   `$XDG_RUNTIME_DIR/app/<app id>`, which has the same path on both.

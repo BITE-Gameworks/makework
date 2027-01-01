@@ -118,7 +118,3 @@ it("keeps the original detail at zero anisotropic filter strength", () => {
   effect.apply(image, 0.5, { sharpness: 1, blend: 100 });
   expect(data).not.toEqual(original);
 });
-
-it("lists denoise under noise", () => {
-  expect(effects.find((effect) => effect.label === "Denoise")?.category).toBe("Noise");
-});

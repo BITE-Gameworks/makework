@@ -146,6 +146,19 @@ has what arrived before its data (peer authentication steps, hellos, batches), t
 and the KiB it received per half second. The base's file contents aren't copied, so members' requests for them answer
 "missing" (expected). Findings: `JOIN-REPORT.md`.
 
+### s18: the life of a compacted workspace
+
+```sh
+./up.sh 3 single --no-turn
+BASE_FOLDER=/path/to/workspace-folder ./run-scenario.sh s18 [--freeze-ms 1500]
+```
+
+Takes s12's replica with its whole history and does what happens to an old workspace over days: one member compacts it while
+another writes without a connection, the late changes are compacted too, both delete their old changes, and a third member
+joins with what is left. After each step every app must have the same rows in every table, everyone must be able to write
+messages and tasks, and no app may freeze for longer than `--freeze-ms` (twice that for the one joining). Run it after any
+change to `p2p/ledger.ts`, `core/workspaceSnapshots.ts` or `core/compaction.ts`: 1.3.0 went out without it.
+
 ### s13: call presence
 
 ```sh

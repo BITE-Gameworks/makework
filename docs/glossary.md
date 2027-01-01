@@ -640,6 +640,11 @@ stays in the main window. A conversation's view window sends and receives throug
 call and says nothing about calls to the other members, so a call in the main window goes on as before.
 _Avoid_: popout window, detached tab, popup, secondary window
 
+**editor window**:
+The window another program's folder or file opens in (desktop only): a code channel and a Write channel beside each other,
+one window per folder. It is a view window for both channels. The code channel moves to it from any other window.
+_Avoid_: code window, external editor (that is what the other program calls it)
+
 **open folder** (code channel):
 A folder of this computer that one person works on in place in a code channel (desktop only), instead of the channel's
 shared files. Nothing of it is uploaded and other members don't see it.
@@ -652,10 +657,33 @@ _Avoid_: open folder, project folder
 **Docs panel** (code channel):
 Where a member links Write channels to a code channel and ticks what its AI may read of them. The choice is this device's
 own: other members don't see it. To disconnect a channel is to stop using it here, and nothing in it changes.
+In **manual mode** the AI gets what is ticked. In **auto mode** it finds what fits the line someone writes, and ticked pages go first.
 _Avoid_: docs bar, context panel
 
+**docs comment**:
+A comment that begins with `docs:` and says what the AI should find documentation about, in auto mode.
+_Avoid_: keyword comment, tag
+
+**spot**:
+The place in the code a suggestion is for, as what it is about: the words of the line and of the comment right above it.
+_Avoid_: context, cursor position
+
+**topic** (Docs panel):
+What auto mode sent docs for, such as `Fl_Button`, with how often it came up in the code channel. The more often, the more of
+its docs go along, and one that doesn't come up any more is forgotten.
+_Avoid_: keyword, tag, subject
+
+**found passage**:
+A passage the AI found by itself for a spot, in a linked Write channel or on the web. A member can leave it out.
+_Avoid_: result, hit
+
+**kept web pages** (Docs panel):
+The pages auto mode read on the web, kept on this device so it asks the web less. They aren't used while **Search the web** is off.
+_Avoid_: docs cache, index
+
 **passage**:
-A ticked page, or one section of it, as the AI gets it: its text as it is now, with the name of where it is from.
+A ticked page, or one section of it, as the AI gets it: its text as it is now, with the name of where it is from. Also a
+piece of a page that the AI found.
 _Avoid_: snippet, chunk, excerpt
 
 **terminal window**:

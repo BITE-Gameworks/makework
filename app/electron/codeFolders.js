@@ -65,6 +65,7 @@ export function createCodeFolders({ file: stateFile, draftsDir, trash, git, refu
     if (!Number.isSafeInteger(Number(channelId))) throw new Error("Not a channel.");
     return `${workspaceId}/${Number(channelId)}`;
   };
+  const placeOfKey = (key) => ({ workspaceId: key.slice(0, key.lastIndexOf("/")), channelId: Number(key.slice(key.lastIndexOf("/") + 1)) });
   const openIn = (key) => ({ folder: state[key]?.folder ?? null, files: state[key]?.files ?? [] });
   const change = (key, next) => {
     if (next.folder || next.files.length) state[key] = next;
@@ -176,6 +177,25 @@ export function createCodeFolders({ file: stateFile, draftsDir, trash, git, refu
   return {
     // The open folder, or null; what codeTools.js works in instead of the channel's run folder.
     folder: (workspaceId, channelId) => openIn(keyOf(workspaceId, channelId)).folder,
+    // For the code editor's own windows (codeEditors.js): every open folder, the channels one is open in, and the files a
+    // channel has open alone.
+    openFolders: () => [...new Set(Object.values(state).map((each) => each.folder).filter(Boolean))],
+    channelsWith: (folder) => Object.keys(state).filter((key) => state[key].folder === folder).map(placeOfKey),
+    openFiles: (place) => (place ? openIn(keyOf(place.workspaceId, place.channelId)).files : []),
+    // Unsaved texts of the folder two channels both have open, handed from one to the other. A text the other has
+    // unsaved itself stays.
+    async moveDrafts(from, to) {
+      const [before, after] = [keyOf(from.workspaceId, from.channelId), keyOf(to.workspaceId, to.channelId)];
+      const folder = folderIn(after);
+      if (before === after) return;
+      await Promise.allSettled(writes.values());
+      const theirs = new Set((await draftsIn(after)).map((draft) => draft.path));
+      for (const draft of await draftsIn(before)) {
+        if (!isInside(folder, draft.path) || theirs.has(draft.path)) continue;
+        await writeDraft(after, draft.path, draft.text, draft.version);
+        await dropDraft(before, draft.path);
+      }
+    },
 
     async opened(workspaceId, channelId) {
       const { folder, files } = openIn(keyOf(workspaceId, channelId));
@@ -339,6 +359,8 @@ export function createCodeFolders({ file: stateFile, draftsDir, trash, git, refu
 
     async drafts(workspaceId, channelId) {
       const key = keyOf(workspaceId, channelId);
+      // Another window may have written its last ones only now, as the channel left it.
+      await Promise.allSettled(writes.values());
       return (await draftsIn(key)).map(({ path: file, text, version }) => ({ at: atOf(key, file), text, version })).filter((draft) => draft.at !== null);
     },
     saveDraft(workspaceId, channelId, at, text, version) {

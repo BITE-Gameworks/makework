@@ -48,6 +48,23 @@ describe("text and results", () => {
   it("turns a page into plain text without scripts", () => {
     expect(htmlToText("<head><title>x</title></head><body><script>bad()</script><h1>Hi &amp; bye</h1><p>One</p><p>Two</p></body>")).toBe("Hi & bye\nOne\nTwo");
   });
+  it("decodes characters written by number, once", () => {
+    expect(htmlToText("<p>it&#x27;s &#34;a&#34;&#160;&#8211; b &amp;#39; &apos;c&apos;&#0;&#xD800;&#x110000;</p>")).toBe("it's \"a\" \u2013 b &#39; 'c'");
+  });
+  it("marks headings and code blocks where a part of a page is looked for", () => {
+    const html = `<header>Menu</header><h1>Kit</h1><h2 id="a"><a href="#a">Making <code>buttons</code></a><svg><path/></svg></h2><p>One &amp; two</p>
+      <pre><code><span>def make():</span>\n<span>    # makes one</span>\n<span>    return &quot;b&quot;</span></code></pre><p>After</p><h3>Left open <h2>Last</h2>`;
+    expect(htmlToText(html, { marked: true })).toBe([
+      "Menu", "# Kit", "## Making buttons", "One & two", '```\ndef make():\n    # makes one\n    return "b"\n```', "After\nLeft open", "## Last",
+    ].join("\n\n"));
+    expect(htmlToText("<pre><div>a</div><div>  b</div></pre>", { marked: true })).toBe("```\na\n  b\n```");
+  });
+  it("leaves out what no reader sees, and takes no time for tags that are never closed", () => {
+    expect(htmlToText("a<!-- <script> --><style>b</style ><svg><title>c</title></svg>d<svg>e<script>f</script>g")).toBe("a d e g");
+    const at = performance.now();
+    for (const tag of ["<svg>", "<!--", "<script", "<h1>", "<h1 ", "<pre>", "</pre>"]) htmlToText(tag.repeat(200_000), { marked: true });
+    expect(performance.now() - at).toBeLessThan(5000);
+  });
   it("reads search results and unwraps redirects", () => {
     const html = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&amp;rut=1">Title <b>A</b></a><a class="result__snippet" href="x">Snippet A</a>';
     expect(parseSearchResults(html)).toEqual([{ title: "Title A", url: "https://example.com/a", snippet: "Snippet A" }]);
@@ -70,6 +87,16 @@ describe("lookup", () => {
     await expect(lookup.read("file:///etc/passwd")).rejects.toThrow(/Only http/);
     await expect(lookup.read("https://example.com/redirect")).rejects.toThrow(/not a public website/);
     expect(calls).not.toContain("http://intranet.test/secret");
+  });
+  it("gives more of a page to what searches in it", async () => {
+    const lookup = createLookup({ fetch: async () => page(`<p>${"word ".repeat(20_000)}</p>`), resolve });
+    const lengths = await Promise.all([{}, { long: true }].map(async (options) => {
+      const { text, truncated } = await lookup.read("https://example.com/", options);
+      return [text.length, truncated];
+    }));
+    expect(lengths).toEqual([[6000, true], [60_000, true]]);
+    const titled = createLookup({ fetch: async () => page("<h2>Buttons</h2>"), resolve });
+    expect([(await titled.read("https://example.com/")).text, (await titled.read("https://example.com/", { long: true })).text]).toEqual(["Buttons", "## Buttons"]);
   });
   it("reads a web font by what the file is, whatever type the server names", async () => {
     const send = (start: string, type: string) => async () => new Response(Buffer.from(`${start}....`, "latin1"), { status: 200, headers: { "content-type": type } });

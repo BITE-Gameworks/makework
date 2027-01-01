@@ -2,6 +2,8 @@
 import * as Y from "yjs";
 import { colorVariable } from "../../../theme/apply";
 import { defaultSyntaxColors, syntaxKeys } from "../../../theme/schema";
+import { cFamily, registerArrow, swapped } from "./cppArrow";
+import { constructorCall, constructorText, isClass, signatureDocs, signatureFirst, usefulSignatures, type LspSignature } from "./cppHover";
 import { registerFixes, type FixTarget } from "./fixMenu";
 import { serverFixes } from "./fixes";
 import type { LspCommand, LspDiagnostic, LspRange, LspWorkspaceEdit, SemanticLegend } from "./lsp";
@@ -76,6 +78,8 @@ export interface LanguageServer {
   running(): boolean;
   // Characters it suggests completions after, from its capabilities.
   triggers: string[];
+  // Those it tells about a call's signatures after; null when it doesn't.
+  signatureTriggers: string[] | null;
   // How to read its semantic tokens; null when it sends none.
   semanticLegend: SemanticLegend | null;
   // It offers fixes; and the edits one of its commands asks for.
@@ -111,7 +115,7 @@ const restMs = 350;
 type Opener = (uri: string, line: number, column: number) => boolean;
 export const fileOpener = createShown<Opener>();
 
-const lspLanguages = ["python", "rust", "go", "c", "cpp", "java", "csharp", "shell"];
+const lspLanguages = ["python", "rust", "go", "c", "cpp", "java", "csharp", "shell", "gdscript"];
 const completionKinds = ["", "Text", "Method", "Function", "Constructor", "Field", "Variable", "Class", "Interface", "Module", "Property", "Unit", "Value",
   "Enum", "Keyword", "Snippet", "Color", "File", "Reference", "Folder", "EnumMember", "Constant", "Struct", "Event", "Operator", "TypeParameter"];
 const markdownOf = (value: unknown): string => {
@@ -138,13 +142,54 @@ function matching(items: any[], word: string): any[] {
   return (typed ? [...kept.filter(starts), ...kept.filter((item) => !starts(item))] : kept).slice(0, 1000);
 }
 
+const at = (model: any, position: any) => ({ textDocument: { uri: model.uri.toString() }, position: { line: position.lineNumber - 1, character: position.column - 1 } });
+const serverOf = (model: any) => {
+  const server = servers.get(model.uri.toString());
+  return server?.running() ? server : undefined;
+};
+
+// What the server suggests at a place. The list and the "->" of C++ ask at the same key, and share one answer.
+let asking: { server: LanguageServer; place: string; answer: Promise<any> } | undefined;
+function completionsAt(server: LanguageServer, model: any, position: any, context: { triggerKind: number; triggerCharacter?: string }): Promise<any> {
+  const place = `${model.uri} ${model.getVersionId()} ${position.lineNumber}:${position.column}`;
+  if (asking?.server === server && asking.place === place) return asking.answer;
+  const answer = server.request<any>("textDocument/completion", { ...at(model, position), context }).catch(() => null).finally(() => {
+    if (asking?.answer === answer) asking = undefined;
+  });
+  asking = { server, place, answer };
+  return answer;
+}
+const itemsOf = (result: any): any[] => (Array.isArray(result) ? result : result?.items ?? []);
+
+// The constructor that is called where clangd only tells about the class: "" when the name isn't called.
+async function calledConstructor(server: LanguageServer, model: any, end: { lineNumber: number; column: number }): Promise<string> {
+  const from = model.getOffsetAt(end);
+  const call = constructorCall(model.getValue().slice(from, from + longestCall));
+  if (!call) return "";
+  const result = await server.request<{ signatures?: LspSignature[] } | null>("textDocument/signatureHelp", at(model, model.getPositionAt(from + call.close))).catch(() => null);
+  return constructorText(result?.signatures ?? [], call.count, markdownOf);
+}
+// Characters of a call that are read to find its end.
+const longestCall = 20_000;
+
+// Godot's languages, which Monaco doesn't know.
+const godotLanguages: Record<string, object> = {
+  gdscript: {
+    comments: { lineComment: "#" },
+    brackets: [["{", "}"], ["[", "]"], ["(", ")"]],
+    onEnterRules: [{ beforeText: /^\s*[^#]*:\s*(#.*)?$/, action: { indentAction: 1 } }],
+  },
+  gdshader: { comments: { lineComment: "//", blockComment: ["/*", "*/"] }, brackets: [["{", "}"], ["[", "]"], ["(", ")"]] },
+  gdresource: { comments: { lineComment: ";" }, brackets: [["[", "]"], ["(", ")"], ["{", "}"]] },
+};
+const pairs = ["{}", "[]", "()", '""'].map(([open, close]) => ({ open, close }));
+
 function registerProviders(monaco: any) {
+  for (const [id, configuration] of Object.entries(godotLanguages)) {
+    monaco.languages.register({ id });
+    monaco.languages.setLanguageConfiguration(id, { ...configuration, autoClosingPairs: pairs, surroundingPairs: pairs });
+  }
   const range = (r: LspRange) => new monaco.Range(r.start.line + 1, r.start.character + 1, r.end.line + 1, r.end.character + 1);
-  const at = (model: any, position: any) => ({ textDocument: { uri: model.uri.toString() }, position: { line: position.lineNumber - 1, character: position.column - 1 } });
-  const serverOf = (model: any) => {
-    const server = servers.get(model.uri.toString());
-    return server?.running() ? server : undefined;
-  };
   const changed = new monaco.Emitter();
   serversChanged = changed;
   // Language servers' semantic tokens color classes, functions, parameters and the like as VS Code does.
@@ -171,22 +216,28 @@ function registerProviders(monaco: any) {
         if (byCharacter && !server.triggers.includes(context.triggerCharacter ?? "")) return { suggestions: [] };
         // LSP counts trigger kinds from 1, Monaco from 0.
         const lspContext = { triggerKind: context.triggerKind + 1, ...(byCharacter ? { triggerCharacter: context.triggerCharacter } : {}) };
-        const result = await server.request<any>("textDocument/completion", { ...at(model, position), context: lspContext }).catch(() => null);
+        const line = model.getLineContent(position.lineNumber);
         const word = model.getWordUntilPosition(position);
-        const items = matching(Array.isArray(result) ? result : result?.items ?? [], word.word);
+        const result = await completionsAt(server, model, position, lspContext);
+        const items = matching(itemsOf(result), word.word);
         const fallback = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
         return {
           incomplete: !!result?.isIncomplete,
           suggestions: items.map((item) => {
             const edit = item.textEdit;
+            const insertText = edit?.newText ?? item.insertText ?? item.label;
+            // Monaco compares with all the text a suggestion replaces.
+            const operator = swapped(item, line);
             return {
               label: item.label, detail: item.detail,
               documentation: item.documentation ? { value: markdownOf(item.documentation) } : undefined,
               kind: monaco.languages.CompletionItemKind[completionKinds[item.kind] ?? "Text"] ?? monaco.languages.CompletionItemKind.Text,
-              insertText: edit?.newText ?? item.insertText ?? item.label,
+              insertText,
               insertTextRules: item.insertTextFormat === 2 ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
               range: edit?.range ? range(edit.range) : edit?.insert ? range(edit.insert) : fallback,
-              sortText: item.sortText, filterText: item.filterText,
+              sortText: item.sortText, filterText: operator ? `${operator}${item.filterText ?? item.label}` : item.filterText,
+              // A picked function comes with its brackets, so the "(" that shows its parameters is never typed.
+              command: item.insertTextFormat === 2 && /\(\$(\d|\{)/.test(insertText) ? { id: "editor.action.triggerParameterHints", title: "" } : undefined,
             };
           }),
         };
@@ -194,9 +245,47 @@ function registerProviders(monaco: any) {
     });
     monaco.languages.registerHoverProvider(language, {
       async provideHover(model: any, position: any) {
-        const result = await serverOf(model)?.request<any>("textDocument/hover", at(model, position)).catch(() => null);
+        const server = serverOf(model);
+        const result = await server?.request<any>("textDocument/hover", at(model, position)).catch(() => null);
         const text = result ? markdownOf(result.contents) : "";
-        return text ? { contents: [{ value: text }], range: result.range ? range(result.range) : undefined } : null;
+        if (!server || !text) return null;
+        const place = result.range ? range(result.range) : undefined;
+        if (!cFamily.has(language)) return { contents: [{ value: text }], range: place };
+        const constructor = place && isClass(text) ? await calledConstructor(server, model, place.getEndPosition()) : "";
+        return { contents: [{ value: [constructor, signatureFirst(text)].filter(Boolean).join("\n\n---\n\n") }], range: place };
+      },
+    });
+    monaco.languages.registerSignatureHelpProvider(language, {
+      signatureHelpTriggerCharacters: ["(", ",", "<", "{"], signatureHelpRetriggerCharacters: [")", ">", "}"],
+      async provideSignatureHelp(model: any, position: any, _token: unknown, context: { triggerKind: number; triggerCharacter?: string; isRetrigger: boolean; activeSignatureHelp?: { signatures: { label: string }[]; activeSignature: number } }) {
+        const server = serverOf(model);
+        if (!server?.signatureTriggers) return null;
+        const byCharacter = context.triggerKind === monaco.languages.SignatureHelpTriggerKind.TriggerCharacter;
+        if (byCharacter && !context.isRetrigger && !server.signatureTriggers.includes(context.triggerCharacter ?? "")) return null;
+        const { triggerKind, triggerCharacter, isRetrigger, activeSignatureHelp } = context;
+        const result = await server.request<{ signatures?: (LspSignature & { activeParameter?: number })[]; activeSignature?: number; activeParameter?: number } | null>("textDocument/signatureHelp", {
+          ...at(model, position), context: { triggerKind, isRetrigger, ...(byCharacter ? { triggerCharacter } : {}) },
+        }).catch(() => null);
+        const all = result?.signatures ?? [];
+        const signatures = cFamily.has(language) ? usefulSignatures(all) : all;
+        if (!signatures.length) return null;
+        const documented = (value: string) => (value ? { value } : undefined);
+        // The overload someone went to stays while they type its arguments.
+        const chosen = activeSignatureHelp?.signatures[activeSignatureHelp.activeSignature]?.label;
+        const kept = signatures.findIndex((signature) => signature.label === chosen);
+        return {
+          value: {
+            signatures: signatures.map((signature) => {
+              const own = cFamily.has(language) ? signatureDocs(signature, markdownOf(signature.documentation)) : null;
+              return {
+                label: signature.label, documentation: documented(own?.docs ?? markdownOf(signature.documentation)), activeParameter: signature.activeParameter,
+                parameters: (signature.parameters ?? []).map((parameter, index) => ({ label: parameter.label, documentation: documented(own?.parameters[index] || markdownOf(parameter.documentation)) })),
+              };
+            }),
+            activeSignature: kept >= 0 ? kept : Math.max(0, signatures.indexOf(all[result?.activeSignature ?? 0])), activeParameter: result?.activeParameter ?? 0,
+          },
+          dispose() {},
+        };
       },
     });
     monaco.languages.registerDefinitionProvider(language, {
@@ -222,6 +311,8 @@ function registerProviders(monaco: any) {
         if (context.triggerKind === monaco.languages.CompletionTriggerKind.TriggerCharacter) return { suggestions: [] };
         const served = !!serverOf(model);
         const word = model.getWordUntilPosition(position);
+        // Only members follow these; asked for without a trigger character once a "." became "->".
+        if (cFamily.has(language) && /(?:\.|->)$/.test(model.getLineContent(position.lineNumber).slice(0, word.startColumn - 1))) return { suggestions: [] };
         const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
         const { Keyword, Snippet } = monaco.languages.CompletionItemKind;
         return {
@@ -285,12 +376,14 @@ export const languages = [
   ["plaintext", "Plain text"], ["typescript", "TypeScript"], ["javascript", "JavaScript"], ["json", "JSON"], ["css", "CSS"],
   ["html", "HTML"], ["markdown", "Markdown"], ["python", "Python"], ["rust", "Rust"], ["go", "Go"], ["java", "Java"],
   ["c", "C"], ["cpp", "C++"], ["csharp", "C#"], ["yaml", "YAML"], ["shell", "Shell"], ["sql", "SQL"], ["xml", "XML"],
+  ["gdscript", "GDScript"], ["gdshader", "Godot shader"], ["gdresource", "Godot scene"],
 ] as const;
 
 const byExtension: Record<string, string> = {
   ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", json: "json",
   css: "css", html: "html", htm: "html", md: "markdown", py: "python", rs: "rust", go: "go", java: "java", c: "c",
   cpp: "cpp", cc: "cpp", h: "cpp", hpp: "cpp", cs: "csharp", yml: "yaml", yaml: "yaml", sh: "shell", sql: "sql", xml: "xml", svg: "xml",
+  gd: "gdscript", gdshader: "gdshader", gdshaderinc: "gdshader", tscn: "gdresource", tres: "gdresource", godot: "gdresource",
 };
 export const languageOf = (name: string, override?: string | null) =>
   override || byExtension[name.split(".").pop()?.toLowerCase() ?? ""] || "plaintext";
@@ -460,6 +553,10 @@ export async function createEditor(element: HTMLElement): Promise<CodeEditor> {
   });
 
   undoSteps.set(editor, () => undo?.stopCapturing());
+  registerArrow(monaco, editor, async (on, position) => {
+    const server = serverOf(on);
+    return server ? itemsOf(await completionsAt(server, on, position, { triggerKind: 2, triggerCharacter: "." })) : [];
+  }, () => undo?.stopCapturing());
   const closeModel = () => {
     clearTimeout(rest);
     if (model) reported.delete(model.uri.toString());

@@ -37,6 +37,8 @@ touch screens, endless animations and more) and says what to use. This page has 
   `mw-frame-inside`. Not when `narrow()`.
 - **Pages over the workspace** (settings, profile): the `overlay` state in `core/ui.ts`, shown by `shell/Overlays.tsx` in
   `ui/OverlayPage` with `ui/OverlayButton`.
+- **A window without the workspace and channel bars** (a view window, the code editor's): `shell/BareWindow`, which takes the bar at
+  its top and has the side panel, overlays, notices and window controls.
 - **A side panel about one thing:** `ui/InfoPanel`, with what matters to the user, never raw ids.
 - A button that opens something closes it on a second click and shows as active while open. Side panels:
   `toggleSidePanel`, in plugins `context.toggleSidePanel`.
@@ -55,7 +57,7 @@ touch screens, endless animations and more) and says what to use. This page has 
   `ui/SearchBox` when it takes operators like `by:`.
 - **Yes or no:** `ui/Checkbox`. `ui/Switch` only for something that starts and stops as a whole: a node, a plugin.
 - **Switching views** (table, calendar): `ui/ModeSwitch` at the start of the bar. Switching how items are laid out (grid,
-  list): `ModeSwitch` with `icons`.
+  list): `ModeSwitch` with `icons`. An option's `title` says what it does where its label doesn't.
 - **Picking a member:** `ui/MemberSearch` with `matchMembers`, never a dropdown of everyone. **An AI model:** `ui/ModelPicker`;
   one that isn't responding: `ui/modelAway`, never a row in the list.
 - **A plugin's options:** `ClientPlugin.settings` (`plugins/PluginSettingsForm`), never a settings page of its own. What a

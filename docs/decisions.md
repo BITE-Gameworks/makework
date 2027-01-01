@@ -1702,6 +1702,19 @@ takes 1.5 s, with the same result. Making the snapshot takes 1.6 s, plus storing
 
 A table or column that is renamed later has to be renamed in snapshot states too, not only in old commits (`replayCommit`).
 
+States and plugins change apart from each other, so a state is read by these rules:
+
+- An empty table that this device doesn't have is skipped: a plugin added after the cutoff puts one in the state. Rows of an
+  unknown table still make the snapshot unusable here, and the device asks for the full history.
+- A checkpoint lists the workspace's plugins (`plugins`), so their tables exist before its rows are read.
+- What an account's keys are comes from the members' tables (`publicKeysOf`), never from the log: once old changes are
+  deleted, most authors are no longer in it. Lint refuses searches through the whole log (`whole-log`).
+- A member sends a state to one joiner at a time. The others wait up to a minute for their turn before they ask for the full
+  history, which takes far longer.
+- Many signatures are checked with `verifyCommits`, which gives way: in Chromium a long row of checks is one long turn.
+- Making, reading and storing a state works in slices (`createSlices`), so the window doesn't freeze. What is stored is a
+  copy, since the log drops the contents of its old changes meanwhile.
+
 Rejected: having nodes make the snapshots, since every member checks that its signer may. Keeping fewer than 10,000, since
 changes a few hours late would often need the archive. One archive rewritten whole each time, since it only grows.
 
@@ -1864,14 +1877,162 @@ Rejected: the docs' state saved on disk (`--cache-disk`: experimental, hundreds 
 reuse of what comes after a change (`n_cache_reuse`: unticking a passage was fast, but its source ends the server when a model with a
 recurrent state is asked for it, and the app can't tell which kind runs).
 
-## 0147 The workspace connector stays up without a Coder
+## 0147 Read channel and category ZIP entries by their recorded sizes
+## 0147 Docs the AI finds by itself: words choose for each line, the model only refuses, and the web is off until turned on
+
+Category exports store each channel ZIP unchanged. Files in a channel can also be ZIPs. The streaming exporter
+writes sizes after each entry, so a reader scanning for the next ZIP header can mistake a header inside the
+payload for the next entry. This can corrupt a channel before import.
+Picking docs by hand takes time, and one has to know what is there. The Docs panel's auto mode looks for them in the linked Write channels,
+and on the web for those who let it. Decision 0144 left that for later, as small models choose badly.
+
+Read the central directory and slice the input Blob at the recorded offsets. Stored entries stay as slices,
+and deflated entries stream through the platform decompressor. This also works for existing exports and avoids
+unpacking a whole category and all its attachments in memory.
+- **A switch, manual by default.** Nothing changes, and nothing is searched, for those who don't turn it on.
+- **The line decides, not the file.** The first version looked a file up by its imports and sent the same 3,000 tokens with every line. For a file
+  that includes FLTK those were lists of its colors, and Qwen3-8B wrote `// create a button` no better than without any docs: 25 of 36 places
+  right both times. With what fits the line it was 34.
+- **Where nothing fits, nothing goes along.** A passage must be named after what the line is about. Words that only come up in a text are
+  in too many of them: 199 of FLTK's 882 pages have "line" somewhere, 7 in their title.
+- **Little of it, right before the caret.** A model goes most by what is near, and when the topic changes it reads only that part of the request
+  again. One passage, about 200 tokens, did as well as three with 700, in half the time (0.6 against 1.1 seconds). So a new topic gets one.
+- **What comes up often gets more room, and fades.** Who writes a third button likely wants more of buttons than how to make one. Most of it is
+  held by the model already then. On single lines the longer docs came out even (60, 60 and 59 of 68 right for 400, 600 and 800 tokens), so
+  they stay short too. The counts stay on this device, for each code channel: they say what someone works on.
+- **The member steers it from the code.** A `docs:` comment says what to look for, at the place where it is needed, and others who open the file
+  profit too. Ordinary comments count only right above the line, and never go to the web.
+- **Words rank, the model refuses.** Finding is done by counting words, which takes milliseconds and is always the same, so each line can have a
+  look of its own. The model answers yes or no for each passage of a topic, once, while nobody waits: eight of them take it 2.5 seconds.
+  Asked for a list of those that help, Qwen3-8B left out 5 of 10 good passages from real pages; asked about each one it kept 9 and let one of 30
+  wrong ones pass. Of 47 topics in two libraries it never refused the best passage. It can't do more than refuse, so a page that gives it
+  orders gains nothing.
+- **The web has a switch of its own, off by default.** What someone works on shows in what is looked up, even if only names are sent, and what
+  search sites find is often about something else. Off holds for all of it: no search, no page read, kept pages stay unused, and `code_docs`
+  gives agents only what the linked channels have.
+- **Only public names go to the web.** A manifest must list a library as one from the public registry, and code, paths and own modules are
+  never sent.
+- **The web is kept, channels aren't.** Pages of the web are the same for everyone and slow to get. Write pages are on the device already, a copy
+  would go stale, and a bot could read there what it may not see in the channel.
+- **Not before a suggestion was asked for in the file,** as for sending the file itself (decision 0146), and never in the way of typing.
+- **Agents search with words of their own** in the same places, as far as their bot may read them. They judge what they get, so no second model does.
+
+It doesn't help everywhere. Of 18 lines that use Python's standard library, which the model knows by heart, 16 were right without docs and 13
+with them: a passage about nearly the right function leads a small model to that one. The app can't tell which libraries a model knows, so
+the docs say to link the others.
+
+Rejected: embeddings (another model to load beside the one that writes code, for pages that good words find), asking the model before each
+suggestion (seconds for each line), the model writing the searches (a request more, and nobody sees what is sent before it is), sending docs only
+where they have most of the line's words (6 of 13 that helped have less than half), and downloading whole documentation sites (Write saves
+those already).
+
+## 0148 clangd decides when a "." becomes "->", and C++ help starts with the signature
+
+After a pointer, `.` gave an empty list and an error. Told that the editor can take it (`editsNearCursor`, a capability of clangd's own), clangd
+answers with members whose edits put `->` in the place of the `.`. When all of them do, the `.` was typed after a pointer and is replaced at once
+(`code/cppArrow.ts`), as an undo step of its own. A smart pointer has members of its own too, so there the `.` stays and picking a member of what
+it points to writes the `->`. Only typed keys do this, never pasted text, undo or what others type. The list and the replacement share one request.
+
+clangd's hover has the signature last, and for `new Window(...)` it tells about the class. The code view turns it around: signature, parameters,
+result, documentation, with what `@param` and `@return` say beside what they are about (`code/cppHover.ts`). The constructor comes from the signatures
+clangd gives for the end of the call, without copying and those that need more arguments. What isn't recognized stays as clangd wrote it, since
+its versions word things differently. Signatures also show while typing a call, for every language server that has them.
+
+Rejected: telling pointers from the text (clangd has parsed it, with its headers), replacing the `.` only when a member is picked (typing the
+name out would still be an error), and a setting (after a pointer, a `.` never compiles).
+
+## 0149 Programs in terminals leave the app a processor core, and stay in the processes they have
+
+MakeWork stuttered while a development build ran in its terminal. Terminal programs were already processes of their own (in the Flatpak outside
+the app altogether), so moving them would have changed nothing. Measured instead:
+
+- The page looked for picture paths on the terminal's screen up to three times a second while output came, and read a line that wraps over many
+  rows once for each of them: up to 60% of a core, with stalls of up to 250 ms. Rows that read as one line are now read together, and at most
+  eight rows up and down (`pathsOnScreen` in `code/terminalPaths.ts`).
+- The main process cut its copy of the last 256 KB with every piece of output. It keeps a list of pieces now, and sends what comes within 8 ms
+  to the page together.
+- Programs that fill every core make each frame wait for one. Terminals start on all cores but one (`electron/spareCore.js`, through `taskset`),
+  which cut the page's waiting to about a third. The app's own build took 3% longer, its tests no longer. A setting of the Code plugin turns it off.
+
+Rejected: a lower priority on Linux (`nice` only counts within a control group, and the Flatpak's terminal programs are in another one than its
+windows, so it barely helped), changing the weights of those groups (the desktop's to manage), and a process for terminals of its own (the main
+process spends little on them now). Windows has no `taskset`, but there a lower priority counts for the whole system, so programs get that.
+
+## 0150 Other programs open their files in the code editor with a command line, in a window with a workspace of its own
+
+Game engines and other tools hand their files to an external editor: a program and its arguments. `makework --code` takes the arguments VS Code
+does (a folder, files, `--goto file:line:column`), so anything with such a setting can use it, and `--zero-based` for Godot's C# setting, which
+counts from 0. A second start hands its arguments to the running app and ends, so a file opens in under a second.
+
+The files open in a window with Code and Write beside each other, one window per folder, without the main window. Any folder or file does, with or
+without `--code`: Godot passes only `{file}` until someone changes it, and whoever opens a file wants to see that file. A channel that the main
+window or a pop-out shows moves to the editor, because open twice it would have two unsaved texts. Channels need a workspace, so
+a folder that isn't connected gets one that only this device has: no invite, no network, listed nowhere else. It is kept when the window closes,
+since pages may be in it. The window goes back to the workspace it was last connected to, or else to a channel that has the folder open. It never
+makes channels in a shared workspace by itself: that is what *Connect to a workspace* is for, which can bring the pages along.
+
+For GDScript, Godot is the language server. The app connects to its port on this computer (6005, a setting), starts nothing, and leaves again
+before naming a file when Godot has another project open.
+
+Rejected: an HTTP API for opening files (every web page and program could reach it, and programs with an editor setting run a command anyway), an
+extension for each engine (a command works with all of them), a throwaway workspace deleted on closing (it would take the pages with it),
+Godot's messages to C# editors, which start and stop the game (its own protocol, for one language of one engine), and hiding and showing an open
+window to get it in front on KDE's Wayland (it comes back in the middle of the screen in use, wherever it was; a window rule brings it forward in place).
+
+## 0151 A library is linked with one path, and the app finds what each language's tools need of it
+
+Libraries built somewhere else took work in every project: clangd found their headers only through a `compile_commands.json` or `.clangd`, CMake
+through a hint, and Python, C# and Java each have a way of their own. One path isn't enough for any of them. OpenCV as it lies after a build has its
+headers in 19 folders, one of them written by the build, CMake finds it in its build folder but not in the folder around that, and its Python
+package is in another folder again. The person now gives one path in a list beside the language's server, and `electron/libraryFinders.js` finds the
+rest. It is looked for again at every start, so a library built anew is right without linking it again.
+
+The list belongs to the computer, not to a channel or the workspace: the paths are only right here. Each language's tools are told in a way that also
+reaches projects with settings of their own, and nothing is written into a project (`electron/codeLibraries.js`). New terminals and Runs of code
+channels get the same, so what the editor finds the build finds. Workspace consoles don't.
+
+- C and C++: the folders the library's own CMake and pkg-config files name, else its `include` folders, else the folder itself. They go into
+  `CPLUS_INCLUDE_PATH` and `C_INCLUDE_PATH`, as the standard library's do (0133), `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`. Rust's and Go's servers
+  get the same, since packages of theirs build C code.
+- Python: an environment's `site-packages`, else the nearest folder with a package or a module compiled for Python. They go into `PYTHONPATH` and
+  Pyright's `extraPaths`, which works without a Python on the computer.
+- C#: the folders with `.dll` files, the last built first, and those with `.nupkg` files. They go into a file that MSBuild reads before its own
+  (`CustomBeforeMicrosoftCommonTargets`) and into `RestoreAdditionalProjectSources`.
+- Java: the folders with `.jar` files. They go into `CLASSPATH` and the server's `java.project.referencedLibraries`.
+
+What that means in use:
+
+- CMake takes folders in `CPLUS_INCLUDE_PATH` for the compiler's own and leaves them out of the build files it writes. A build folder made in the app's
+  terminal has to be configured again to build outside it.
+- `LIBRARY_PATH` isn't set, since CMake would leave those folders out of the program's search path too, and it wouldn't start. A plain `c++ main.cpp`
+  therefore finds headers but links nothing by itself.
+- A pkg-config file in a build folder can name the place the library would be installed to. It counts only when the library's headers are there.
+- A C# project names a library without its path (`<Reference Include="Foo" />`) and the app supplies the place: which ones it uses is the project's to
+  say. Such a project builds in the app's terminals; elsewhere it needs a `HintPath`. Loose `.cs` files have no project and get every linked library.
+  MSBuild's own variable for this, `ReferencePath`, does nothing in projects of the current style. A project's SDK (`Godot.NET.Sdk`) isn't looked for
+  in linked packages.
+- `PYTHONPATH` goes before what is installed, also before a project's own `.venv`. A linked environment puts all its packages first in every Python
+  channel, and compiled ones need the Python version they were made for.
+- Java's server keeps its project between starts and goes through the libraries again only when the setting changes. It is sent right after the start
+  and never equals the server's own default, so a library that was removed goes too. Maven and Gradle projects name their libraries themselves.
+- Code in a linked library can run when something is built or started (CMake's files, Python's modules), so a typed path is confirmed in a dialog of
+  the main process, which script in the page can't answer.
+- The C++ standard library is in the same list. The app's copy stays away once removed; before, it came back with the next C++ file.
+
+Rejected: a list per channel (the same library again for every project; two versions side by side are rare), writing a `.clangd`, `pyrightconfig.json`
+or `Directory.Build.props` (it would sit among the project's files, and the paths are this computer's), asking CMake for the folders (it runs the
+library's scripts just to list it, and not every library has any), adding `-l` flags to Run (which of a library's files a program needs is the
+program's to say), and lists for Rust crates, Go modules and JavaScript packages (`Cargo.toml`, `go.mod` and `npm install` take a path in one line,
+which the editor follows).
+
+## 0152 The workspace connector stays up without a Coder
 
 Agents started before a Coding agent bot ran found no server at all, and had to be reconnected by hand once it did. The
 server now runs while the workspace is open, for workspaces with a Coding agent bot or whose console was opened. Without
 a Coder it offers only `coder_request`, which reads and changes nothing in the workspace. The alternative, letting agents
 work as the member until a Coder runs, would skip the permissions a Coder has.
 
-## 0148 PDFs are drawn by pdf.js inside the app
+## 0153 PDFs are drawn by pdf.js inside the app
 
 Files that end in .pdf open in a viewer of our own (`viewers/PdfViewer.tsx`) on Mozilla's pdf.js, which is bundled and
 fetched when the first PDF opens. It looks the same on desktop, in the browser and on Android, and a file from another
@@ -1883,7 +2044,7 @@ member runs no scripts.
 Rejected: Chromium's own PDF viewer, an extension page Electron shows only in frames of its own and Android's web view
 doesn't have.
 
-## 0149 How far a chat was read is kept per device
+## 0154 How far a chat was read is kept per device
 
 `core/readPlaces.ts` keeps the newest message seen in each chat opened on this device. From it come the "New messages"
 line and the unread marks of what arrived while the app was closed.
@@ -1894,3 +2055,15 @@ line and the unread marks of what arrived while the app was closed.
 
 Rejected: keeping it in the workspace, which would sign and store a change for every chat a member opens and tell the
 others what they read.
+
+## 0155 A workspace's terminals may start without asking
+
+An approval dialog stops agents that work while nobody is at the computer: each sub agent has a command of its own, so
+remembering one doesn't help the next. The workspace console therefore has a dropdown: ask, allow until the app closes,
+or always allow.
+
+- It is per workspace and per device, since it is this computer that runs the commands.
+- The main process keeps it, and allowing more asks in its own dialog, so neither script in the page nor an agent's tools can turn it on.
+- It covers terminals, their commands and sub agents. Programs of other kinds still ask.
+
+Rejected: one switch for the whole app, which would trust workspaces joined later.

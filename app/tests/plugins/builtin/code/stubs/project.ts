@@ -24,7 +24,7 @@ export function project(files: Record<string, string>, open: string, options: { 
     const request: FixRequest = {
       uri: uriOf(open), language: options.language, text, range, diagnostics: errors.filter((each) => touches(each.range, range)), all: errors, indent: options.indent ?? "  ",
       server: {
-        fixes: true, triggers: [], semanticLegend: null, running: () => true, command: async () => [], borrow: async (_uri, _text, ask) => ask(),
+        fixes: true, triggers: [], signatureTriggers: null, semanticLegend: null, running: () => true, command: async () => [], borrow: async (_uri, _text, ask) => ask(),
         request: async <T>(method: string, params: any) => {
           const uri: string = params.textDocument?.uri ?? params.uri ?? "";
           return (options.answer?.({ method, uri: nameOf(uri), text: files[nameOf(uri)] ?? "", params }) ?? null) as T;

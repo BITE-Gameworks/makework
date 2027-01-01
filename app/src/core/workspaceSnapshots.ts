@@ -1,9 +1,10 @@
 // Compacting a workspace's history: a snapshot commit holds the tables at a cutoff, and an archive the commits before it
 // (decision 0138). The archive is a chain of pieces, one per snapshot, so compacting again only stores what came since.
+import { createSlices } from "./breathe";
 import { contentRef, deleteContent, ensureContent, retainContent, setSynced, storedBlob } from "./content";
 import { storeFile } from "./stream";
 import { Ledger, newRowId, type ArchivedHistory, type SnapshotLoader, type StoredCheckpoint } from "../p2p/ledger";
-import { compareCommits, verifyCommit, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
+import { compareCommits, verifyCommits, workspaceIdOf, type Commit, type SnapshotRef } from "../p2p/log";
 import { registerDeclared } from "../system/declared";
 
 // The whole history before a cutoff: what "Export archive" saves, and the content of archives made before pieces.
@@ -30,12 +31,12 @@ type ContentText = (ref: string) => Promise<string>;
 // Where archives and states are kept: this device's content store, which the workspace's nodes and members copy from.
 export interface SnapshotContent {
   text: ContentText;
-  store(text: string): Promise<{ hash: string; existed: boolean }>;
+  store(blob: Blob): Promise<{ hash: string; existed: boolean }>;
 }
 
 const sharedContent = (workspaceId: string): SnapshotContent => ({
   text: contentText(workspaceId),
-  store: (text) => storeFile(new Blob([text]), { workspaceId }),
+  store: (blob) => storeFile(blob, { workspaceId }),
 });
 
 // Content by its reference, from this device or, when it isn't here, from the nodes and members that have it.
@@ -53,14 +54,11 @@ function refOf(content: string): string {
 }
 
 async function checkCommits({ workspaceId, commits }: ArchivePiece): Promise<void> {
-  for (let from = 0; from < commits.length; from += 500) {
-    const verified = await Promise.all(commits.slice(from, from + 500).map(async (raw, i) => {
-      const commit = await verifyCommit(raw);
-      const previous = commits[from + i - 1];
-      return !!commit && commit.hash === raw.hash && (!previous || compareCommits(previous, commit) < 0)
-        && (commit.server || await workspaceIdOf(commit)) === workspaceId;
-    }));
-    if (verified.includes(false)) throw new Error("The history archive has invalid changes.");
+  const verified = await verifyCommits(commits);
+  for (const [i, commit] of verified.entries()) {
+    const previous = verified[i - 1];
+    if (!commit || commit.hash !== commits[i].hash || (previous && compareCommits(previous, commit) >= 0)
+      || (commit.server || await workspaceIdOf(commit)) !== workspaceId) throw new Error("The history archive has invalid changes.");
   }
 }
 
@@ -76,6 +74,45 @@ async function readPieces(ledger: Ledger, archive: string, text: ContentText, en
     next = enough(piece) ? null : piece.previous;
   }
   return pieces;
+}
+
+// Keep JSON.stringify's field order and escaping: the bytes determine the content hash.
+// Make blobs as we go so encoding all the text as UTF-8 doesn't take another long turn.
+async function snapshotBlob(value: ArchivePiece | StoredCheckpoint): Promise<Blob> {
+  const slices = createSlices();
+  const parts: BlobPart[] = [];
+  const list = async (items: unknown[]) => {
+    let text = "[";
+    for (let i = 0; i < items.length; i++) {
+      if (i) text += ",";
+      text += JSON.stringify(items[i]);
+      if (slices.due()) {
+        parts.push(new Blob([text]));
+        text = "";
+        await slices.rest();
+      }
+    }
+    parts.push(new Blob([text + "]"]));
+  };
+  parts.push("{");
+  for (const [key, field] of Object.entries(value)) {
+    if (field === undefined) continue;
+    if (parts.length > 1) parts.push(",");
+    parts.push(JSON.stringify(key) + ":");
+    if (key === "tables" && "tables" in value) {
+      parts.push("[");
+      for (const [i, [table, rows]] of value.tables.entries()) {
+        if (i) parts.push(",");
+        parts.push("[" + JSON.stringify(table) + ",");
+        await list(rows);
+        parts.push("]");
+      }
+      parts.push("]");
+    } else if (Array.isArray(field)) await list(field);
+    else parts.push(JSON.stringify(field));
+  }
+  parts.push("}");
+  return new Blob(parts);
 }
 
 const noArchive = "The previous snapshot has no history archive to preserve.";
@@ -102,8 +139,8 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
   const { previous, start } = from ?? { previous: cut.base?.archiveContent ?? null, start: cut.base?.content ?? null };
   const { state, order, vector, commits } = cut;
   const piece: ArchivePiece = { version: 2, workspaceId: ledger.workspaceId, cutoffHash: state.hash, previous, start, commits };
-  const archived = await content.store(JSON.stringify(piece));
-  const stored = await content.store(JSON.stringify(state));
+  const archived = await content.store(await snapshotBlob(piece));
+  const stored = await content.store(await snapshotBlob(state));
   const release = retainContent(ledger.workspaceId, [archived.hash, stored.hash]);
   const ref: SnapshotRef = {
     version: 1, index: state.index, hash: state.hash, genesisHash: state.genesisHash, order, vector,
@@ -122,7 +159,7 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
   setSynced(ledger.workspaceId, { kind: "archive", id }, true);
   await ledger.flush();
   await ledger.settleSnapshots();
-  const commit = ledger.log().findLast((entry) => entry.commit.snapshot?.content === ref.content)?.commit;
+  const commit = ledger.log().findLast((entry) => entry.commit.snapshot?.content === ref.content)?.commit; // lint-allow: once per snapshot
   if (!commit) throw new Error("The signed workspace snapshot wasn't saved.");
   return commit;
 }
@@ -131,9 +168,11 @@ export async function createWorkspaceSnapshot(ledger: Ledger, keep: number, cont
 // apart may each lack what the other has, and only one of them is what the log starts from.
 export async function recoverOmitted(ledger: Ledger, content = sharedContent(ledger.workspaceId)): Promise<void> {
   for (const { commit: { snapshot } } of ledger.log()) {
+    if (!snapshot?.archiveContent) continue;
+    // Goes through the whole history, so only for snapshots, never for each commit.
     const vector = ledger.vector();
     const lacks = (commit: Pick<Commit, "replica" | "seq">) => commit.seq > (vector[commit.replica] ?? -1);
-    if (!snapshot?.archiveContent || !Object.entries(snapshot.vector).some(([replica, seq]) => lacks({ replica, seq }))) continue;
+    if (!Object.entries(snapshot.vector).some(([replica, seq]) => lacks({ replica, seq }))) continue;
     const pieces = await readPieces(ledger, snapshot.archiveContent, content.text, () => false);
     await ledger.accept(pieces.reverse().flatMap((piece) => piece.commits).filter(lacks));
   }
@@ -176,12 +215,40 @@ export function snapshotLoader(ledger: () => Ledger, text: (hash: string) => Pro
   };
 }
 
+// Exports end with the commits array. Split only between its entries, leaving JSON.parse to check each one.
+async function parseArchive(text: string, workspaceId: string, cutoffHash: string): Promise<unknown> {
+  const head = { version: 1, workspaceId, cutoffHash };
+  const prefix = JSON.stringify(head).slice(0, -1) + ',"commits":[';
+  if (!text.startsWith(prefix) || !text.endsWith("]}")) return JSON.parse(text);
+  const commits: unknown[] = [];
+  const slices = createSlices();
+  let start = prefix.length;
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length - 2; i++) {
+    const ch = text[i];
+    if (quoted && ch === "\\") i++;
+    else if (ch === '"') quoted = !quoted;
+    else if (!quoted) {
+      if (ch === "{" || ch === "[") depth++;
+      else if (ch === "}" || ch === "]") depth--;
+      else if (ch === "," && depth === 0) {
+        commits.push(JSON.parse(text.slice(start, i)));
+        start = i + 1;
+        if (slices.due()) await slices.rest();
+      }
+    }
+  }
+  if (start !== prefix.length || start < text.length - 2) commits.push(JSON.parse(text.slice(start, -2)));
+  return { ...head, commits };
+}
+
 export async function readWorkspaceArchive(blob: Blob, workspaceId: string, cutoffHash: string, cutoffIndex: number): Promise<Commit[]> {
-  const value: unknown = JSON.parse(await blob.text());
+  const value = await parseArchive(await blob.text(), workspaceId, cutoffHash);
   if (!isArchive(value) || value.version !== 1 || value.workspaceId !== workspaceId || value.cutoffHash !== cutoffHash
     || value.commits.length !== cutoffIndex)
     throw new Error("This archive doesn't match the workspace snapshot.");
-  const verified = await Promise.all(value.commits.map(verifyCommit));
+  const verified = await verifyCommits(value.commits);
   const commits: Commit[] = [];
   const hashes = new Set<string>();
   for (let i = 0; i < verified.length; i++) {

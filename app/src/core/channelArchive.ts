@@ -2,7 +2,8 @@
 // of the people in it) and `content/<hash>` for each file whose content is on this device. Importing makes a new
 // channel with new row ids; rows keep their authors, and content refs keep working because they name the bytes.
 // Links in its text to itself, or to channels imported with it, are made to point at the copies.
-import { Unzip, UnzipInflate, Zip, ZipDeflate, ZipPassThrough, strFromU8, strToU8 } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from "fflate";
+import { archiveEntries } from "./archiveEntries";
 import type { ApiValue } from "../api/types";
 import { newRowId, type Ledger } from "../p2p/ledger";
 import type { Op } from "../p2p/log";
@@ -13,7 +14,7 @@ import { hasContent, refHash } from "./content";
 import { linkRewriter, rewriteLiveText, type CopiedChannel } from "./linkRewrite";
 import { workspaceLedger } from "./serverless";
 import type { Channel } from "./workspaces";
-import { chunkSize, contentSize, openWriter, readRange, type ContentWriter } from "./stream";
+import { chunkSize, contentSize, openWriter, readRange } from "./stream";
 
 const format = "makework-channel";
 const version = 1;
@@ -201,44 +202,26 @@ function pick(row: Record<string, ApiValue>, columns: Record<string, unknown>): 
 
 async function readArchive(file: Blob, workspaceId: string): Promise<Archive> {
   let json = "";
-  const jsonParts: Uint8Array[] = [];
-  // fflate calls back synchronously; content writes are chained and awaited between input chunks.
-  let pending: Promise<unknown> = Promise.resolve();
-  let failed: unknown = null;
-  const unzip = new Unzip((entry) => {
+  for await (const entry of archiveEntries(file)) {
     if (entry.name === "channel.json") {
-      entry.ondata = (error, data, final) => {
-        if (error) failed = error;
-        else jsonParts.push(data);
-        if (final && !error) json = strFromU8(concat(jsonParts));
-      };
-      entry.start();
-      return;
+      json = await new Response(entry.stream()).text();
+      continue;
     }
     const hash = /^content\/([0-9a-f]{64})$/.exec(entry.name)?.[1];
-    if (!hash) return;
-    const writer: Promise<ContentWriter | null> = pending.then(async () => ((await hasContent(hash)) ? null : openWriter(undefined, workspaceId)));
-    pending = writer;
-    entry.ondata = (error, data, final) => {
-      if (error) failed = error;
-      pending = pending.then(async () => {
-        const w = await writer;
-        if (!w) return;
-        if (data.length > 0) await w.append(new Uint8Array(data));
-        if (final) await w.finish(hash);
-      }).catch((e) => (failed = e));
-    };
-    entry.start();
-  });
-  unzip.register(UnzipInflate);
-
-  const reader = file.stream().getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    unzip.push(value ?? new Uint8Array(0), done);
-    await pending;
-    if (failed) throw failed instanceof Error ? failed : new Error("The .zip could not be read.");
-    if (done) break;
+    if (!hash || await hasContent(hash)) continue;
+    const writer = await openWriter(undefined, workspaceId);
+    try {
+      const reader = entry.stream().getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writer.append(new Uint8Array(value));
+      }
+      await writer.finish(hash);
+    } catch (error) {
+      await writer.close(true).catch(() => {});
+      throw error;
+    }
   }
   if (!json) throw new Error("This .zip is not an exported channel.");
   const archive = JSON.parse(json) as Archive;
@@ -254,14 +237,4 @@ async function readArchive(file: Blob, workspaceId: string): Promise<Archive> {
   }
   archive.profiles ??= [];
   return archive;
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
 }

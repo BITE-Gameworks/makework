@@ -3,6 +3,7 @@
 import { Show, createEffect, createResource, createSignal } from "solid-js";
 import Notice from "../ui/Notice";
 import { desktop, desktopError } from "../core/desktop";
+import type { TerminalTrust } from "../core/desktopTypes";
 import Select from "../ui/Select";
 import { Icon } from "../theme/icons";
 import TerminalPanel from "../plugins/builtin/code/TerminalPanel";
@@ -30,6 +31,25 @@ export default function ConsoleView(props: { workspaceId: string }) {
     <Select label="Default console shell" value={selected()}
       options={[{ value: "", label: "System default" }, ...(shells() ?? []).map((name) => ({ value: name, label: name }))]}
       onChange={(value) => { setShell(value); rememberShell(workspaceId, value); }} />
+  );
+  const [trust, { mutate: setTrust }] = createResource(async () => await desktop?.code?.terminalTrust?.(workspaceId) ?? "ask");
+  const changeTrust = async (level: TerminalTrust) => {
+    setError("");
+    try {
+      setTrust(await desktop!.code!.setTerminalTrust!(workspaceId, level));
+    } catch (e) {
+      setError(desktopError(e).message);
+    }
+  };
+  const trustPicker = () => (
+    <Show when={desktop?.code?.setTerminalTrust}>
+      <Select<TerminalTrust> label="Starting terminals and sub agents" value={trust() ?? "ask"} onChange={(level) => void changeTrust(level)}
+        options={[
+          { value: "ask", label: "Ask before starting" },
+          { value: "session", label: "Allow until MakeWork closes" },
+          { value: "always", label: "Always allow" },
+        ]} />
+    </Show>
   );
   const [available] = createResource(async () => !!(await desktop?.code?.terminalsAvailable()));
   const [sandboxed] = createResource(async () => !!(await desktop?.code?.terminalsSandboxed?.()));
@@ -110,11 +130,12 @@ export default function ConsoleView(props: { workspaceId: string }) {
         <Show when={available()} fallback={<p class="view-note mw-fade-in">The console needs the desktop app.</p>}>
           <Show when={list().length} fallback={
             <div class="workspace-console-empty mw-fade-in">
+              {trustPicker()}
               {picker()}
               <button class="mw-button mw-box" onClick={() => void open()}><Icon name="terminal" /> New console</button>
             </div>
           }>
-            <TerminalPanel place={place} actions={picker()} onNew={() => void open()} newLabel="New console" fill />
+            <TerminalPanel place={place} actions={<>{trustPicker()}{picker()}</>} onNew={() => void open()} newLabel="New console" fill />
           </Show>
         </Show>
       </Show>

@@ -5,7 +5,7 @@ import { ApiClient } from "../api/client";
 import { accountAgreementKey, accountKey, freshProfile, type Account } from "../core/account";
 import { shareLocation } from "../core/locationSharing";
 import { sharedPresenceStatus } from "../core/onlineStatus";
-import { dbGet, dbPut } from "../core/db";
+import { dbDelete, dbGet, dbPut } from "../core/db";
 import { desktop } from "../core/desktop";
 import { storedBlob } from "../core/content";
 import { snapshotLoader } from "../core/workspaceSnapshots";
@@ -27,7 +27,7 @@ import { currentTurn, loadTurn } from "./ice";
 import { opusDtxConnection } from "./dtx";
 import { WorkspaceSync } from "./sync";
 import { userNumberOf } from "./log";
-import { secretRecipients } from "./memberKeys";
+import { publicKeysOf, secretRecipients } from "./memberKeys";
 import { workspacePolicy } from "./policy";
 import { kickedBy } from "./permissions";
 import { MapLink, ownPlace } from "./memberMap";
@@ -58,6 +58,8 @@ export interface WorkspaceEntry {
   // This device's replica in the workspace, new with every join, so a member who left and joined again never signs a
   // seq its peers already have. Entries from before it use the `mw.p2p.replica.*` key.
   replica?: string;
+  // Only on this device: not among the joined workspaces, and never on the network (`openLocalWorkspace`).
+  local?: true;
 }
 
 // A folder picked for a server (`desktop.storage.pick`); without one the server lives in the app's storage.
@@ -156,7 +158,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
     await updateJoined(account, (list) => list.map((item) => item.id === entry.id ? { ...item, ...entry } : item));
   }
   // An offline account has no user server: its workspaces stay local, with only the other tabs of this browser.
-  const online = account.offline !== true && account.offlineMode !== true;
+  const online = !entry.local && account.offline !== true && account.offlineMode !== true;
   // TURN goes with every connection (sync.ts), so it is asked for before the first one, while the history loads.
   const turnLoaded = online ? loadTurn() : null;
   let ledger!: Ledger;
@@ -241,9 +243,9 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
       for (const row of rows) {
         const sealed: unknown = JSON.parse(String(row.sealed));
         if (!isSealed(sealed) || sealed.to !== account.id) throw new Error("A workspace secret envelope is malformed.");
-        const sender = ledger.log().find(({ commit }) => commit.author === sealed.from)?.commit;
-        if (!sender) throw new Error("The sender of a workspace secret isn't in the signed history.");
-        const keys = await pairKeys(agreement, account.id, { id: sealed.from, publicKey: sender.key });
+        const sender = publicKeysOf(ledger).get(userNumberOf(sealed.from));
+        if (sender?.id !== sealed.from) throw new Error("The sender of a workspace secret isn't in the signed history.");
+        const keys = await pairKeys(agreement, account.id, { id: sealed.from, publicKey: sender.publicKey });
         const payload = await unseal(keys, sealed);
         if (!payload?.text) throw new Error("A workspace secret could not be opened with this account.");
         await saveSecret(payload.text, Number(row.generation));
@@ -329,7 +331,7 @@ export async function openWorkspace(entry: WorkspaceEntry, account: Account, arr
       return;
     }
     // Refused on every member: another join took the invite's last use at the same moment, say.
-    const mine = ledger.log().findLast(({ commit }) => commit.author === account.id && commit.action === "members.set-profile");
+    const mine = ledger.log().findLast(({ commit }) => commit.author === account.id && commit.action === "members.set-profile"); // lint-allow: once while joining
     const reason = mine ? ledger.refusal(mine.commit) : null;
     if (!reason || joinRefusalShown) return;
     joinRefusalShown = true;
@@ -542,10 +544,10 @@ function sendProfile(api: ApiClient, account: Account, inviteToken?: string) {
 }
 
 // The folder becomes the workspace's before anything is written, so all of it lands there.
-async function startWorkspace(account: Account, name: string, folder?: Folder): Promise<OpenWorkspace> {
+async function startWorkspace(account: Account, name: string, folder?: Folder, local?: true): Promise<OpenWorkspace> {
   const signer: Signer = { author: account.id, key: account.publicKey, privateKey: accountKey(), replica: randomId() };
   const { workspaceId, genesis } = await Ledger.createGenesis(signer);
-  const entry: WorkspaceEntry = { id: workspaceId, secret: randomId(), v: 3, generation: 0, recoverySecrets: [], replica: signer.replica };
+  const entry: WorkspaceEntry = { id: workspaceId, secret: randomId(), v: 3, generation: 0, recoverySecrets: [], replica: signer.replica, ...(local && { local }) };
   if (folder) await storage().assign(folder.token, workspaceId, {
     name, secret: entry.secret, v: entry.v, generation: entry.generation, recoverySecrets: entry.recoverySecrets,
   });
@@ -560,6 +562,27 @@ export async function createWorkspace(account: Account, name: string, folder?: F
   await seedWorkspace(server.api, name);
   await updateJoined(account, (list) => [...list, server.entry]);
   return server;
+}
+
+// The workspace this device keeps under a name of the caller's own (a code editor's, by its folder), made the first
+// time. One row each, so two windows making theirs at once keep both.
+const localKey = (account: Account, key: string) => `local.${account.id}.${key}`;
+export async function openLocalWorkspace(account: Account, key: string, name: string): Promise<OpenWorkspace> {
+  const kept = await dbGet<WorkspaceEntry>("servers", localKey(account, key));
+  if (kept) return openWorkspace(kept, account);
+  const server = await startWorkspace(account, name, undefined, true);
+  await sendProfile(server.api, account);
+  await seedWorkspace(server.api, name);
+  await dbPut("servers", server.entry, localKey(account, key));
+  return server;
+}
+
+// Makes it one of the account's joined workspaces; opened again, it is on the network like any other.
+export async function joinLocalWorkspace(account: Account, key: string, entry: WorkspaceEntry): Promise<WorkspaceEntry> {
+  const { local: _, ...joined } = entry;
+  await updateJoined(account, (list) => [...list.filter((item) => item.id !== joined.id), joined]);
+  await dbDelete("servers", localKey(account, key));
+  return joined;
 }
 
 // A folder that already holds this server (a copy brought back) is opened with what it has.

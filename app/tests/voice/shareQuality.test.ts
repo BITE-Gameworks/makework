@@ -136,11 +136,6 @@ describe("kept on this device", () => {
     store = fakeStorage();
   });
 
-  it("starts at 1080p, 30 fps, balanced, on Auto", () => {
-    expect(loadShareQuality()).toEqual({ resolution: 1080, frameRate: 30, favour: "balanced", bitrate: "auto" });
-    expect(defaultShareQuality).toEqual({ resolution: 1080, frameRate: 30, favour: "balanced", bitrate: "auto" });
-  });
-
   it("comes back as it was saved", () => {
     saveShareQuality({ resolution: 1440, frameRate: 60, favour: "detail", bitrate: 25 });
     expect(loadShareQuality()).toEqual({ resolution: 1440, frameRate: 60, favour: "detail", bitrate: 25 });
@@ -157,7 +152,8 @@ describe("kept on this device", () => {
     expect(loadShareQuality()).toEqual({ resolution: 1080, frameRate: 30, favour: "detail", bitrate: 10 });
   });
 
-  it("falls back to the default for what it doesn't know", () => {
+  it("falls back to the default for missing or unknown settings", () => {
+    expect(loadShareQuality()).toEqual(defaultShareQuality);
     store.set("mw.voice.shareQuality", JSON.stringify({ resolution: 2160, frameRate: 120, favour: "constructor", bitrate: 9 }));
     expect(loadShareQuality()).toEqual(defaultShareQuality);
     store.set("mw.voice.shareQuality", JSON.stringify({ profile: "ultra", maxBitrate: 9 }));

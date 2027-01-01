@@ -37,8 +37,10 @@ import { codeFileType, dropCodeFile, hasCodeFile, readCodePayload } from "../cod
 import { fromDrop, fromPicked } from "../files/folders";
 import { freeName, removeFiles, restoreFiles, type CodeFile } from "./data";
 import { createSuggestions, docsKey, sameDocs, suggestionChoice } from "./ai";
+import { createAutoDocs } from "./autoDocs";
 import DocsPanel from "./DocsPanel";
 import { docsChoice } from "./docsChoice";
+import type { CodeAround, OpenCode } from "./docsSpot";
 import { createLinkedDocs } from "./linkedDocs";
 import { createReadAhead } from "./readAhead";
 import AiStatus from "./AiStatus";
@@ -71,7 +73,7 @@ import { importedProject, projectOf, rememberProject } from "./project";
 import { approve, createRuns, fileCommand, isApproved, lastRun, rememberRun, runFolderEntries, type RunConfig } from "./runs";
 import { codeSetting, serverFor, serverLanguages, suggestionsOn } from "./settings";
 import TerminalPanel from "./TerminalPanel";
-import { openTerminal, panelShown, showPanel, terminals } from "./terminals";
+import { openTerminal, panelShown, returned, showPanel, terminals } from "./terminals";
 import { findMode, saveTreeWidth, setFindMode, setTreeWidth, treeWidth, type FindMode } from "./panels";
 import { importFiles } from "./transfer";
 import { createTreeStop, focusTree, keepRowFocused, rowAfterDelete, treeKeys, treeRow, treeRowOf } from "../../../ui/treeKeys";
@@ -87,6 +89,8 @@ const hints: [string, string][] = [
   ["Letters in the list", "Jump to a name"], ["F2 in the editor", "Rename a symbol"],
 ];
 const lspLanguage = (language: string) => (language === "shell" ? "shellscript" : language);
+// A caret that stays this long is taken to be where the next line is written.
+const caretRestMs = 500;
 
 // What opens and closes folders and files of this computer (desktop only), for the view inside.
 interface Opening {
@@ -97,10 +101,11 @@ interface Opening {
   closeFolder(): Promise<void>;
   // Reads again what is open.
   changed(): Promise<void>;
-  // A file just opened, to be shown.
-  wanted: Accessor<DiskPlace | null>;
+  // The next file just opened, to be shown.
+  wanted: Accessor<Wanted | null>;
   shown(): void;
 }
+interface Wanted { at: DiskPlace; line?: number; column?: number }
 
 // The channel's shared files, or the folder and files of this computer opened in their place on this device. Each is a
 // view of its own, made anew when the other takes over.
@@ -110,18 +115,31 @@ export default function CodeView(props: { context: ChannelContext }) {
   const none: Opened = { folder: null, files: [] };
   // null until the desktop app has said it.
   const [opened, setOpened] = createSignal<Opened | null>(disk ? null : none);
-  const [wanted, setWanted] = createSignal<DiskPlace | null>(null);
+  const [wanted, setWanted] = createSignal<Wanted[]>([]);
   const changed = async () => void setOpened(await disk!.opened(ctx.workspace.id, ctx.channel.id));
   if (disk) onMount(() => void changed().catch((error) => {
     setOpened(none);
     showToast(userMessage(desktopError(error)));
   }));
-  const show = async (at: DiskPlace | null) => {
+  const showAll = async (files: Wanted[]) => {
     await changed();
-    if (at !== null) setWanted(at);
+    if (files.length) setWanted((waiting) => [...waiting, ...files]);
   };
+  const show = (at: DiskPlace | null) => showAll(at === null ? [] : [{ at }]);
+  // Files another program opened in this window (electron/codeEditors.js), and the terminals of a window it replaced.
+  const takeWaiting = async () => {
+    const { files, problems, terminals: handed } = await disk!.takeWaiting(ctx.workspace.id, ctx.channel.id);
+    for (const { id, state } of handed) await returned(id, state);
+    if (problems.length) showToast(problems.join(" "));
+    if (files.length) await showAll(files);
+  };
+  if (disk) onMount(() => {
+    const take = () => void takeWaiting().catch((error) => showToast(userMessage(desktopError(error))));
+    onCleanup(disk.onWaiting(take));
+    take();
+  });
   const opening: Opening | null = disk ? {
-    opened: () => opened() ?? none, changed, wanted, shown: () => setWanted(null),
+    opened: () => opened() ?? none, changed, wanted: () => wanted()[0] ?? null, shown: () => setWanted((waiting) => waiting.slice(1)),
     folder: async () => void ((await disk.pickFolder(ctx.workspace.id, ctx.channel.id)) && (await changed())),
     file: async () => show(await disk.pickFile(ctx.workspace.id, ctx.channel.id)),
     async dropped(files) {
@@ -200,7 +218,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   const [lspNote, setLspNote] = createSignal("");
   const [lspInstall, setLspInstall] = createSignal<ServerInstall | null>(null);
   // The C++ standard library, where clangd runs without one (`c`: without C's headers too).
-  const [lacking, setLacking] = createSignal<ServerInstall & { c: boolean } | null>(null);
+  const [lacking, setLacking] = createSignal<ServerInstall & { c: boolean; removed?: boolean } | null>(null);
   // Each language server's state, for the status bar: what runs it, whether it is busy, what it last said.
   const [serverStates, setServerStates] = createStore<Record<string, { status: LanguageStatusKind; program?: string; progress: LspProgress | null; message: string }>>({});
   const [ownProblems, setOwnProblems] = createSignal<Problem[]>([]);
@@ -343,15 +361,24 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     setRevealed(true);
   })().catch(fail));
   // A file just opened shows in a tab, once its view is this one.
+  let gone = false;
+  onCleanup(() => (gone = true));
+  const showWanted = async ({ at, line, column }: Wanted) => {
+    const id = disk!.idAt(at);
+    if (!(await tree.reveal([id])).has(id)) {
+      // Another program can have made it a moment ago.
+      await disk!.diskChanged();
+      await tree.reveal([id]);
+    }
+    const file = gone ? undefined : fileOf(id);
+    if (!file) return;
+    setOutside(null);
+    if (line) openAt(file, line, column ?? 1);
+    else goTo(id);
+  };
   createEffect(() => {
-    const at = disk && revealed() ? opening!.wanted() : null;
-    if (at === null || !disk) return;
-    const id = disk.idAt(at);
-    void tree.reveal([id]).then((found) => {
-      if (!found.has(id)) return;
-      if (opening!.wanted() === at) opening!.shown();
-      select(id);
-    }, fail);
+    const next = disk && revealed() ? opening!.wanted() : null;
+    if (next) void showWanted(next).catch(fail).finally(() => !gone && opening!.wanted() === next && opening!.shown());
   });
   createEffect(() => {
     // The tabs of a folder that is gone wait for it.
@@ -784,7 +811,15 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     if (!serverId || !tools || !serversWanted() || !folder() || !synced()) return null;
     let session = sessions.get(serverId);
     if (!session) {
-      const label = serverLanguages[serverId].label;
+      const { label, runsIn } = serverLanguages[serverId];
+      const withoutProgram = (why: string) => {
+        // Asked again with the next file: the program may have the project open by then.
+        sessions.delete(serverId);
+        const message = `${why} Open this project in ${runsIn} for help with ${label}, then open the file again.`;
+        setServerStates(serverId, { status: "waiting", progress: null, message });
+        setLspNote(message);
+        return null;
+      };
       setServerStates(serverId, { status: "starting", program: undefined, progress: null, message: "" });
       session = readSettings(serverId).then(() => startLsp({
         serverId, workspaceId: ctx.workspace.id, channelId: ctx.channel.id, folder: folder()!,
@@ -800,6 +835,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
           if (open && uriKey(open) === key) editor!.setDiagnostics(open, list);
         },
         onExit(message) {
+          if (runsIn) return void withoutProgram(`${runsIn} was closed.`);
           sessions.delete(serverId);
           setServerStates(serverId, { status: "stopped", progress: null, message });
           setLspNote(`${label}: ${message}`);
@@ -812,12 +848,14 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
           });
           return started;
         }
+        if (runsIn) return withoutProgram(`${runsIn} isn't running.`);
         setServerStates(serverId, { status: "missing", message: `Looked for ${started.missing.join(", ")}.` });
         setLspNote(`No ${label} language server was found (${started.missing.join(", ")}). Install one, or set its path in Settings > Plugins > Code.`);
         if (started.install || started.manual) setLspInstall({ serverId, action: "Install it for me", from: started.install, manual: started.manual, busy: false, failed: false });
         return null;
       }, (e) => {
         const message = userMessage(desktopError(e));
+        if (runsIn) return withoutProgram(message);
         setServerStates(serverId, { status: "stopped", progress: null, message });
         setLspNote(`${label} language server: ${message}`);
         return null;
@@ -834,6 +872,17 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     sessions.delete(serverId);
     if (current) connectServer(current.file, current.live, seq);
   };
+  // A server only learns of libraries as it starts.
+  const librariesChanged = (serverId: string) => {
+    const session = sessions.get(serverId);
+    if (current && !source.alone(current.file) && serverFor(languageOf(current.file.name, current.file.language)) === serverId) {
+      setLspNote("");
+      return reconnect(serverId);
+    }
+    sessions.delete(serverId);
+    void session?.then((started) => started?.stop());
+  };
+  if (tools) onCleanup(desktop!.code!.libraries.onChange(librariesChanged));
   // The C++ library, while a file is open that misses it.
   const lackingHere = createMemo(() => {
     const library = lacking();
@@ -865,17 +914,19 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       if (library) libraryAdded = true;
       show(null);
       setLspNote("");
-      reconnect(library ? "c" : install.serverId);
+      // The library's coming starts clangd again in every code view (librariesChanged).
+      if (!library) reconnect(install.serverId);
     } catch (e) {
       show({ busy: false, failed: true });
       setLspNote(`Installing ${install.from ?? "the language server"} failed: ${userMessage(desktopError(e))}`);
     }
   };
   const installServer = () => addServer((serverId) => desktop!.code!.installServer(serverId));
-  // The library comes by itself; its button is for when that failed. clangd starting again tries again.
+  // The library comes by itself; its button is for when that failed, or the person had removed it. clangd starting again
+  // tries again.
   createEffect(() => {
     const library = lackingHere();
-    if (library && !library.busy && !library.failed && !libraryAdded) untrack(() => void installServer());
+    if (library && !library.busy && !library.failed && !library.removed && !libraryAdded) untrack(() => void installServer());
   });
   const importServer = () => addServer((serverId) => desktop!.code!.importServer(serverId));
   // Tells clangd how to compile a C++ file whose project doesn't say (clangd.ts), and whether it did.
@@ -924,7 +975,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       // The server gets the newest text before every question, or it answers for what was there before the last key.
       attachServer(uri, {
         request: (method, params) => { flush(); return session.request(method, params); }, running: session.running,
-        semanticLegend: session.semanticLegend, triggers: session.triggers, fixes: session.fixes,
+        semanticLegend: session.semanticLegend, triggers: session.triggers, signatureTriggers: session.signatureTriggers, fixes: session.fixes,
         command: (command) => { flush(); return session.command(command); },
         async borrow(other, text, ask) {
           const borrowed = await fileAtUri(other);
@@ -1155,6 +1206,11 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
     if (status === "ready" && lackingHere()) return { label, program: server.program, status, lacks: lackingHere()!.busy ? "Adding C++ library" : "No C++ library", message: lackingNote() };
     return { label, program: server.program, status, progress: server.progress, message: server.message || lspNote() };
   });
+  const librariesHere = createMemo(() => {
+    const file = selected();
+    const serverId = file?.kind === "file" && tools ? serverFor(languageOf(file.name, file.language)) : undefined;
+    return serverId && serverLanguages[serverId].libraries ? { serverId, label: serverLanguages[serverId].label } : null;
+  }, null, { equals: (a, b) => a?.serverId === b?.serverId });
   const count = (severity: Problem["severity"]) => problemGroups().reduce((sum, group) => sum + group.problems.filter((p) => p.severity === severity).length, 0);
   const problemsOpen = () => ctx.isSidePanelOpen("problems");
   const toggleProblems = () => ctx.toggleSidePanel("problems", "Problems", solidMount(() => (
@@ -1189,10 +1245,18 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
   createEffect(on(active, () => setOutside(null), { defer: true }));
 
   // AI suggestions, when turned on in the status bar or the plugin's settings.
-  const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused);
-  const suggestions = createSuggestions(ctx.workspace.id, docs.given, (reply) => ahead.answered(reply));
+  const isAuto = createMemo(() => docsChoice(place).mode === "auto");
+  const docs = createLinkedDocs(ctx, place, () => suggestionsOn() && !docsChoice(place).paused && !isAuto());
+  const auto = createAutoDocs({
+    workspaceId: ctx.workspace.id, place, references: ctx.references, linked: docs.linkedIds, files: () => (tools ? diskFiles(ctx.workspace.id, ctx.channel.id) : treeFiles(tree)),
+    enabled: createMemo(() => ctx.active() && suggestionsOn() && !docsChoice(place).paused && isAuto()),
+    busy: () => ["asking", "loading"].includes(suggestions.state().status) || ahead.state() === "reading",
+  });
+  const givenDocs = () => ({ passages: isAuto() ? auto.sent().map(({ passage }) => passage) : docs.given(), limit: docsChoice(place).limit, found: isAuto() });
+  const suggestions = createSuggestions(ctx.workspace.id, givenDocs, (reply) => ahead.answered(reply));
   // A file that is only looked at isn't sent anywhere: it goes along with the docs once a suggestion was asked for in it.
   let askedIn: number | undefined;
+  const openCode = (file: CodeFile, around: CodeAround): OpenCode => ({ name: file.name, path: source.alone(file) ? null : segmentsOf(file), ...around });
   createEffect(() => {
     if (!ctx.active()) return;
     const left = new AbortController();
@@ -1202,10 +1266,20 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
       if (!suggestionsOn()) return "";
       const file = selected();
       askedIn = file?.id;
+      if (file) await auto.asked(openCode(file, around));
+      if (signal.aborted) return "";
       return suggestions.ask({ file: file?.name ?? name, ...around }, AbortSignal.any([signal, left.signal]));
     }));
   });
-  const readDocs = createMemo(() => (ctx.active() && canEdit() ? docsKey(ctx.workspace.id, docs.given()) : null), null, { equals: sameDocs });
+  // Where the caret rests, a suggestion is likely asked for next: its docs are picked and read ahead.
+  createEffect(on([position, active], () => {
+    const resting = setTimeout(() => {
+      const file = selected(), around = editor?.around();
+      if (file && file.id === askedIn && around) auto.rests(openCode(file, around));
+    }, caretRestMs);
+    onCleanup(() => clearTimeout(resting));
+  }, { defer: true }));
+  const readDocs = createMemo(() => (ctx.active() && canEdit() ? docsKey(ctx.workspace.id, givenDocs()) : null), null, { equals: sameDocs });
   const ahead = createReadAhead(readDocs, (options) => {
     const file = selected(), around = editor?.around();
     return suggestions.readAhead(file && file.id === askedIn && around ? { file: file.name, ...around } : null, options);
@@ -1698,7 +1772,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         </Show>
       </div>
       <Show when={importing() ?? notice()}>{(text) => <p class="code-note mw-fade-in">{text()}</p>}</Show>
-      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} model={ahead.state()} /></Show>
+      <Show when={docs.open()}><DocsPanel ctx={ctx} place={place} docs={docs} auto={auto} model={ahead.state()} /></Show>
       <ResizeHandle edge="right" label="Resize explorer" setWidth={setTreeWidth} save={saveTreeWidth} />
     </aside>
     <main class="code-main">
@@ -1791,7 +1865,7 @@ function FilesView(props: { context: ChannelContext; opening: Opening | null; lo
         <Show when={languageState()}>{(state) =>
           <LanguageStatus state={state()} on={featuresEnabled()} onSwitch={(on) => { coded(); setFeaturesOn(place, on); }} onRestart={restartFeatures}
             install={lackingHere() ?? (lspInstall() && serverFor(languageOf(selected()?.name ?? "", selected()?.language)) === lspInstall()!.serverId ? lspInstall() : null)}
-            onInstall={() => void installServer()} />}
+            onInstall={() => void installServer()} libraries={librariesHere()} />}
         </Show>
         <Show when={suggestionsOn() && selected()}>
           <AiStatus workspaceId={ctx.workspace.id} state={suggestions.state()} reading={ahead.state() === "reading"} away={models.awayText()} canAsk={canSuggest()} onAsk={() => editor?.suggestNow()} />

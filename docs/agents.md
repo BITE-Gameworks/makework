@@ -103,7 +103,7 @@ app, the main process serves a local MCP server (`electron/connector.js`) and wr
 token into the folder's `.mcp.json`; requests go to the page, which runs the skill as the bot (`agents/connector.ts`).
 Skills that need the bot's own language model are left out. The folder's `AGENTS.md` tells the agent about it.
 While the workspace is open and has a Coding agent bot, or its console was opened, the server also runs without a Coder here
-(decision 0147). It then offers one tool, `coder_request`: a free Coder is taken, else the member is asked in the console. Connected clients are
+(decision 0152). It then offers one tool, `coder_request`: a free Coder is taken, else the member is asked in the console. Connected clients are
 told to refresh their tools once it runs. An agent session from before the folder had an `.mcp.json` needs a restart.
 Changes to channels or workspace plugins clear the cached API description and tell connected clients
 to refresh their tools. New sessions get updated instructions. In an open session, `workspace_info` lists current channels.
@@ -160,7 +160,7 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   Popped-out terminals don't have it: move the terminal back first.
 - Session tools (`agents/sessionTools.ts`), offered when the session has a terminal: `terminal_show` lists a file in the
   terminal's Session files panel (a switch in its bar), opened in the app's viewer. `agent_start` needs `spawn` and
-  returns immediately while the command awaits the member's usual terminal approval. Wait or ask the member about
+  returns immediately while the command awaits the member's usual terminal approval (none when the console allows it). Wait or ask the member about
   the prompt. Don't retry or work around it. `agent_status` shows pending approval, denial, a startup failure or
   a started agent (working or waiting for input).
   A sub agent runs Claude Code, Codex, Copilot or OpenCode with a role and model, as a temporary Coder helper with
@@ -171,7 +171,10 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   the member ticked in the channel's Docs panel and reads it, by number, by a part of its name or all of it. The tool's description names what is
   ticked when a session starts, and a later change is told once, with the next answer of any tool. It reads as the bot: a Write channel
   the bot can't see, or without `read:docs`, gives nothing. The member's token limit and pause hold here too, and the tool is
-  gone while the member has language models off.
+  gone while the member has language models off. In the panel's auto mode it also takes `search`, words to look for in the linked channels
+  (`read:docs`), and gives the best passages, 4,000 tokens at most unless the member set a limit. The web is searched too only while the
+  member has **Search the web** on in the panel and the bot may (`web`). The agent judges what it gets itself. Passages the member left out
+  stay out, and a change of the mode or of the web switch is told like one of the ticks.
 - `permission_request`, and a call to a tool the bot lacks the permission for, ask the member in the console
   (`shell/CoderAccess.tsx`), with the notification sound and a notification: members who manage bots grant it there, others ask them in chat. The agent is told of a grant with its next call. The console also says when
   no Coding agent bot is served on this computer, and offers to add one or to run the existing one here.

@@ -224,11 +224,12 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
   if (typeof value !== "object" || value === null || !("tables" in value) || !Array.isArray(value.tables)) return [];
   const entry = value.tables.find((table: unknown) =>
     Array.isArray(table) && table[0] === "channels/channels_plugins" && Array.isArray(table[1]));
-  if (!Array.isArray(entry)) return [];
+  const saved = "plugins" in value && Array.isArray(value.plugins) ? value.plugins as unknown[] : [];
+  const rows = Array.isArray(entry) ? (entry[1] as unknown[]).map((row) => (Array.isArray(row) && row.length === 2 ? row[1] as unknown : null)) : [];
   const manifests = new Map<string, MockManifest>();
-  for (const row of entry[1] as unknown[]) {
-    if (!Array.isArray(row) || row.length !== 2 || typeof row[1] !== "object" || row[1] === null) continue;
-    const state = row[1] as { values?: unknown };
+  for (const row of [...rows, ...saved]) {
+    if (typeof row !== "object" || row === null) continue;
+    const state = row as { values?: unknown };
     if (typeof state.values !== "object" || state.values === null || !("manifest" in state.values)) continue;
     const manifest = declaredManifestFromRow(state.values as { manifest?: unknown; plugin_id?: unknown });
     if (manifest) manifests.set(manifest.name, manifest);
@@ -236,10 +237,18 @@ export function declaredManifestsFromSnapshot(value: unknown): MockManifest[] {
   return [...manifests.values()];
 }
 
-// For Ledger.load and snapshots: the declared plugins' tables a saved state holds, so its rows decode.
+const hasTablesOf = (manifest: MockManifest, other: MockManifest) => other.tables.every((table) => {
+  const own = manifest.tables.find((t) => t.name === table.name);
+  return !!own && Object.keys(table.columns).every((column) => Object.hasOwn(own.columns, column));
+});
+
+// For Ledger.load and snapshots: the declared plugins' tables a saved state holds, so its rows decode. A state may be
+// from before a plugin update, so it never takes away columns the ledger has.
 export function registerDeclared(ledger: Ledger, state: unknown): void {
-  for (const manifest of declaredManifestsFromSnapshot(state))
-    if (!ledger.manifest(manifest.name) || packagedBuiltIn(manifest.name)) ledger.register(manifest);
+  for (const manifest of declaredManifestsFromSnapshot(state)) {
+    const known = ledger.manifest(manifest.name);
+    if (!known || (packagedBuiltIn(manifest.name) && !hasTablesOf(known, manifest))) ledger.register(manifest);
+  }
 }
 
 // Loads the workspace's declared plugins into the backend and keeps them in step with channels_plugins. Call

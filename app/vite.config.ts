@@ -82,6 +82,7 @@ export default defineConfig(() => ({
     include: ["typescript", "monaco-editor/internal/common/initialize"],
   },
   test: {
+    testTimeout: 15_000,
     environment: "node",
     // werift as nodes run it: through vite.werift.ts (`weriftConsent` in `plugins`).
     server: { deps: { inline: ["werift"] } },

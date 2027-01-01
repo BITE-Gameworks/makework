@@ -1,11 +1,10 @@
 // AI suggestions in the code editor: the text to insert at the caret, from the model picked in the code plugin's
-// settings, else the Code role's (core/ai), and how asking for them goes, for the status bar. The documentation ticked in
-// the channel (docsPassages.ts) goes along (suggestionRequest.ts).
+// settings, else the Code role's (core/ai), and how asking for them goes, for the status bar. The channel's documentation
+// (docsPassages.ts) goes along (suggestionRequest.ts).
 import { createSignal } from "solid-js";
 import { detailedMessage } from "../../../api/client";
 import { aiComplete, aiContextSize, aiLoading, aiReadAhead, roleChoiceKey, type AiTarget, type ReadAhead, type ReadAheadOptions } from "../../../core/ai";
 import { isTooLong, type LlmReply } from "../../../core/llm";
-import { tickKey } from "./docsChoice";
 import { documentation, fitting, type Passage } from "./docsPassages";
 import { codeSetting } from "./settings";
 import { answerTokens, besidesDocs, caretMark, mostBefore, mostBelow, suggestionRequest, type CaretText } from "./suggestionRequest";
@@ -28,8 +27,9 @@ export function docsRoom(workspaceId: string): Promise<number | null> {
   return room;
 }
 
-// The ticked passages, and the tokens they may take: null for as many as the model has room for.
-export interface SuggestionDocs { passages: readonly Passage[]; limit: number | null }
+// The passages to send, and the tokens they may take: null for as many as the model has room for. `found`: the AI found them
+// for the line at the caret.
+export interface SuggestionDocs { passages: readonly Passage[]; limit: number | null; found?: boolean }
 const noDocs = (): SuggestionDocs => ({ passages: [], limit: null });
 
 export const pickedModel = () => String(codeSetting("ai.model") ?? "").trim();
@@ -41,10 +41,10 @@ export const suggestionChoice = (workspaceId: string): string => JSON.stringify(
 // Tells when a model has something new to read. `picked`: what the person here chose, model and limit included. `text`: what
 // is in it, which others may be writing.
 export interface DocsKey { picked: string; text: string }
-export function docsKey(workspaceId: string, { passages, limit }: SuggestionDocs): DocsKey | null {
+export function docsKey(workspaceId: string, { passages, limit, found }: SuggestionDocs): DocsKey | null {
   const there = passages.filter(({ missing }) => !missing);
   return there.length ? {
-    picked: JSON.stringify([suggestionChoice(workspaceId), limit, there.map(({ tick }) => tickKey(tick))]),
+    picked: JSON.stringify([suggestionChoice(workspaceId), limit, found, there.map(({ key }) => key)]),
     text: JSON.stringify(there.map(({ from, text }) => [from, text])),
   } : null;
 }
@@ -163,9 +163,10 @@ export function createSuggestions(workspaceId: string, docs: () => SuggestionDoc
     const advice = () => (given ? fewerDocs : "");
     // Goes by the docs and the model there are once it is its turn.
     const request = async () => {
+      const { found } = docs();
       given = await givenText();
       signal.throwIfAborted();
-      return aiComplete(suggestionTarget(workspaceId), suggestionRequest(given, at), { maxTokens: answerTokens, temperature: 0.2, signal });
+      return aiComplete(suggestionTarget(workspaceId), suggestionRequest(given, at, found), { maxTokens: answerTokens, temperature: 0.2, signal });
     };
     try {
       const reply = await (docs().passages.length ? inTurn(signal, request) : request());
@@ -182,10 +183,12 @@ export function createSuggestions(workspaceId: string, docs: () => SuggestionDoc
       clearTimeout(slow);
     }
   }
-  // Makes the model read what a suggestion at this place would be asked with; without one, only the docs.
+  // Makes the model read what a suggestion at this place would be asked with; without one, only the docs, unless they were
+  // found for a line.
   const readAhead = (at: CaretText | null, options: ReadAheadOptions & { signal: AbortSignal }): Promise<ReadAhead | null> => inTurn(options.signal, async () => {
-    const given = await givenText();
-    return given ? aiReadAhead(suggestionTarget(workspaceId), suggestionRequest(given, at ?? nowhere), options) : null;
+    const { found } = docs();
+    const given = at || !found ? await givenText() : "";
+    return given ? aiReadAhead(suggestionTarget(workspaceId), suggestionRequest(given, at ?? nowhere, found), options) : null;
   });
   // Forgets how it went, and what is still being asked: another model answers from here on.
   const reset = () => {

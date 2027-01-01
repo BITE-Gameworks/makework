@@ -1,11 +1,10 @@
 // Setting up a workspace as a tool: make channels and categories, rename them. The policy checks the bot's own roles
 // for managing channels, so the permission only lets the admin allow it.
 import { channelTypeHints, prepareChannelType, type AgentSkill } from "./skillKit";
+import { channelNameFrom } from "../core/text";
 import type { BotContext } from "../plugins/types";
-import { trimChars } from "../core/text";
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
-const slug = (name: string) => trimChars(name.trim().replace(/^#/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-"), "-").slice(0, 64);
 
 type Category = { id: number; name: string };
 
@@ -31,7 +30,7 @@ export const channelSkills: AgentSkill[] = [{
   args: { name: "string", type: "string", category: "string" },
   permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
-    const name = slug(String(args.name));
+    const name = channelNameFrom(String(args.name));
     const type = lower(args.type);
     if (!name) throw new Error("A channel needs a name.");
     if (!Object.hasOwn(channelTypeHints, type)) throw new Error(`There is no channel type '${args.type}'. Types: ${Object.keys(channelTypeHints).join(", ")}.`);
@@ -60,10 +59,10 @@ export const channelSkills: AgentSkill[] = [{
   args: { channel: "string", name: "string" },
   permissions: ["read:channels", "write:channels"], roles: ["manage_channels"],
   async run(context, args) {
-    const from = slug(String(args.channel));
+    const from = channelNameFrom(String(args.channel));
     const matches = (await context.channels()).filter((c) => c.name === from);
     if (matches.length !== 1) throw new Error(matches.length ? `There are several channels named '${args.channel}'.` : `No channel named '${args.channel}'.`);
-    const name = slug(String(args.name));
+    const name = channelNameFrom(String(args.name));
     if (!name) throw new Error("A channel needs a name.");
     await context.write("channels").call("rename-channel", { channel_id: matches[0].id, name });
     return `Renamed #${from} to #${name}.`;

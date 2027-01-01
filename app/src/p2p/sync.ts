@@ -104,6 +104,9 @@ export type SyncProgress =
   | { kind: "looking"; first: boolean }
   | { kind: "behind"; missing: number; total: number; first: boolean };
 
+// A member sends a snapshot's state to one joiner at a time. The others wait this long for their turn, since the whole
+// history takes them far longer.
+const snapshotBusyMs = 60_000;
 const progressEveryMs = 1_000;
 // Smaller workspaces arrive at once.
 const firstDownloadFrom = 1_000;
@@ -247,7 +250,7 @@ export class WorkspaceSync {
     this.currentSecret = secret;
     this.protocolVersion = options.protocolVersion ?? logVersion;
     this.onIncompatible = options.onIncompatible;
-    this.ensureContent = options.ensureContent ?? ((hash) => ensureContent(workspaceId, hash));
+    this.ensureContent = options.ensureContent ?? ((hash) => ensureContent(workspaceId, hash, snapshotBusyMs));
     this.lastNodeAt = this.lastPeerAt = performance.now();
 
     const channel = (this.channel = options.tabs === false ? null : new BroadcastChannel(`makework-ledger:${workspaceId}`));

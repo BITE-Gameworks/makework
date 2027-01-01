@@ -5,6 +5,8 @@ import type { StoredCheckpoint } from "../p2p/ledger";
 import type { Commit } from "../p2p/log";
 import type { DiskEntry } from "../plugins/types";
 
+export type TerminalTrust = "ask" | "session" | "always";
+
 // How a release build runs (electron/release.js): commands run in a folder of the repository ("." for its root),
 // and which files of the output folder (relative to that folder) become release files.
 export type BuildCollect = { kind: "binaries" | "installers" | "zip" } | { kind: "pattern"; pattern: string };
@@ -37,6 +39,14 @@ export interface TerminalState {
 // Where a file opened in a code channel is: path segments in the open folder, or the number of a file opened alone.
 export type DiskPlace = string[] | number;
 export interface OpenedPlace { path: string; name: string; shown: string; gone: boolean }
+// What a language server finds besides a channel's own files. `standard`: the C++ standard library, C and C++ only (`by`
+// null: missing, `from`: what the app would download, `size`: the app's copy in bytes). `holds`: how many header folders a
+// linked library has (C and C++), or what code can use of it, the first names and how many `more`. Null when it isn't there
+// any more. "unseen": only the computer around the Flatpak sees it, "terminals": and the server doesn't, only terminals do.
+export interface LinkedLibraries {
+  standard: { id: string; by: "compiler" | "app" | null; from: string | null; size: number | null; installing: boolean } | null;
+  linked: { path: string; shown: string; name: string; holds: { folders: number } | { names: string[]; more: number } | "unseen" | "terminals" | null }[];
+}
 export interface CodeDisk {
   // `shown`: the path as people know it ("~/project"). `gone`: it was moved or deleted, or its drive isn't connected.
   opened(workspaceId: string, channelId: number): Promise<{ folder: OpenedPlace | null; files: (OpenedPlace & { id: number })[] }>;
@@ -46,6 +56,13 @@ export interface CodeDisk {
   pickFile(workspaceId: string, channelId: number): Promise<DiskPlace | null>;
   // Opens something dropped on the page; null for a folder.
   openDropped(workspaceId: string, channelId: number, file: File): Promise<DiskPlace | null>;
+  // Files another program opened in this channel's window (codeEditors.js), taken once; `problems` says what couldn't be
+  // opened. `onWaiting` says more came.
+  // `terminals`: those of a view window that closed because this one took its channel over.
+  takeWaiting(workspaceId: string, channelId: number): Promise<{
+    files: { at: DiskPlace; line?: number; column?: number }[]; problems: string[]; terminals: { id: number; state: TerminalState }[];
+  }>;
+  onWaiting(handler: () => void): () => void;
   // Closing drops the unsaved texts of what is closed.
   closeFolder(workspaceId: string, channelId: number): Promise<void>;
   closeFile(workspaceId: string, channelId: number, id: number): Promise<void>;
@@ -69,6 +86,19 @@ export interface CodeDisk {
   drafts(workspaceId: string, channelId: number): Promise<{ at: DiskPlace; text: string; version: string | null }[]>;
   saveDraft(workspaceId: string, channelId: number, at: DiskPlace, text: string, version: string | null): Promise<void>;
   dropDraft(workspaceId: string, channelId: number, at: DiskPlace): Promise<void>;
+}
+
+// For the code editor's own windows (electron/codeEditors.js), which other programs open with a folder of this computer.
+export interface CodeEditorBridge {
+  // `project`: the window's folder, null when it has files alone; `key` names it on this device. `openIn`: the channels
+  // it is open in.
+  state(): Promise<{ project: { key: string; name: string; shown: string } | null; openIn: { workspaceId: string; channelId: number }[] }>;
+  // Shows the window's folder and waiting files in this channel, with the unsaved texts of the one before.
+  connect(workspaceId: string, channelId: number): Promise<void>;
+  // Brings the main window forward, or opens it.
+  openMain(): Promise<void>;
+  // The channels these windows show, for a main window opened after them: they stay out of its tabs.
+  places(): Promise<{ workspaceId: string; channelId: number }[]>;
 }
 
 export interface DesktopBridge {
@@ -185,6 +215,9 @@ export interface DesktopBridge {
     onTabDragLeave(handler: () => void): () => void;
     // A tab handed to this window (from a view window or from a drag): open it, there [index] or after the active tab.
     onTabReceived(handler: (tab: { location: WindowPlace; index?: number | null; activate?: boolean }) => void): () => void;
+    // A channel goes to a code editor's window: `handler` takes it out of this one before it returns, unsaved texts
+    // written down (a view window is closed after).
+    onLetGo(handler: (place: { workspaceId: string; channelId: number }) => void): () => void;
   };
   // The screen share picker was closed without choosing anything.
   onScreenShareCancelled?(handler: () => void): () => void;
@@ -415,7 +448,8 @@ export interface DesktopBridge {
   };
   // Web lookups for agents, bookmarks and saved sites: public sites only (electron/webLookup.js).
   web?: {
-    read(address: string): Promise<{ url: string; text: string; truncated: boolean }>;
+    // `long`: 60,000 characters at most, instead of 6,000, with headings and code blocks marked as in Markdown.
+    read(address: string, long?: boolean): Promise<{ url: string; text: string; truncated: boolean }>;
     search(query: string): Promise<{ title: string; url: string; snippet: string }[]>;
     // The page's HTML as sent, and an image's bytes (at most 8 MB).
     page(address: string): Promise<{ url: string; type: string; html: string }>;
@@ -517,12 +551,18 @@ export interface DesktopBridge {
     // Files that change, come or go in the run folder, except inside .git and installed packages; returns a stop.
     watch(workspaceId: string, channelId: number, handler: (changes: { path: string[]; type: "created" | "changed" | "deleted" }[]) => void): Promise<() => void>;
     openFolder(workspaceId: string, channelId: number): Promise<string>;
+    editor: CodeEditorBridge;
+    // What another program runs to open the code editor, before the folder and files. `kdeRule`: KDE needs a window rule
+    // to bring an open window to the front for it.
+    editorCommand(): Promise<{ program: string; args: string[]; kdeRule: boolean }>;
     // The folder and files of this computer a channel has open in place, on this device only. While a folder is open,
     // everything above works in it instead of the run folder, except `sync`, which refuses.
     disk: CodeDisk;
     // clangd's: `target`, the system it checks for when that isn't the computer's usual one, and `library`, what the app
-    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too).
-    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean } | null }
+    // can download (`from`) as "c-library" when the C++ standard library is missing (`c`: C's headers are too,
+    // `removed`: the person took it away, so it comes back only when they ask). `settings`: what the server is to be told
+    // of the linked libraries, by the section it asks for.
+    startServer(serverId: string, workspaceId: string, channelId: number, override?: string): Promise<{ ok: true; id: number; command: string; target?: string; library?: { from: string; c: boolean; removed?: boolean } | null; settings?: Record<string, Record<string, unknown>> }
       | { ok: false; missing: string[]; install: string | null; manual: ManualDownload | null }>;
     // Downloads a language server into the app's own folder; `install` above says from where.
     installServer(serverId: string): Promise<void>;
@@ -534,17 +574,34 @@ export interface DesktopBridge {
       id: string; label: string; from: string | null; manual: ManualDownload | null; installing: boolean; size: number | null; found: string | null;
     }[]>;
     uninstallServer(serverId: string): Promise<void>;
+    // Libraries of this computer the person linked for a language server, for all code channels. New terminals of code
+    // channels find them too.
+    libraries: {
+      list(serverId: string): Promise<LinkedLibraries>;
+      // Links the library at a typed path, once the person agreed in a dialog; false when they didn't.
+      link(serverId: string, folder: string): Promise<boolean>;
+      // Asks for its folder; false when none was picked.
+      pick(serverId: string): Promise<boolean>;
+      // Its files stay as they are.
+      unlink(serverId: string, folder: string): Promise<void>;
+      // The list of a server changed, in any window.
+      onChange(handler: (serverId: string) => void): () => void;
+    };
     sendServer(id: number, text: string): void;
     stopServer(id: number): void;
     onServer(handler: (id: number, event: { text?: string; exit?: number | null; errors?: string }) => void): () => void;
     terminalShells(): Promise<string[]>;
     // Inside Flatpak without the permission to run programs on the computer: terminals run in its sandbox.
     terminalsSandboxed(): Promise<boolean>;
+    // Whether the workspace's terminals and sub agents start without asking; `set` asks the person to allow more and
+    // gives what holds then.
+    terminalTrust?(workspaceId: string): Promise<TerminalTrust>;
+    setTerminalTrust?(workspaceId: string, level: TerminalTrust): Promise<TerminalTrust>;
     terminalsAvailable(): Promise<boolean>;
     // `workspaceName`: a workspace console, run in the workspace's readable folder (under that name) instead.
     // `project`: starts in that project's folder (projectOf) instead of the run folder, while the project is there.
     // `coderId`: the Coder an agent run in it works as, else the connector picks one.
-    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; project?: string; coderId?: number; cols: number; rows: number }): Promise<number>;
+    startTerminal(options: { workspaceId: string; channelId: number; command?: string; shell?: string; title?: string; workspaceName?: string; project?: string; coderId?: number; spareCore?: boolean; cols: number; rows: number }): Promise<number>;
     // A file in the folder the terminal runs in, by a path its program printed (relative to that folder).
     readTerminalFile(id: number, name: string): Promise<{ name: string; path: string; bytes: Uint8Array }>;
     // A console's temporary file (in its workspace folder's `.makework/temp`, not synced); its path from the

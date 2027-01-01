@@ -268,7 +268,7 @@ export default function DocsView(props: { context: ChannelContext }) {
     if (next !== null) {
       treeStop.focused(all[next].page.id);
       focusTree(treeBox);
-    }
+    } else treeBox?.focus();
     remove(id);
   };
 
@@ -368,7 +368,7 @@ export default function DocsView(props: { context: ChannelContext }) {
       { label: "Export as .md", icon: "download", action: () => void exportPage(p.id) },
       { label: "Import into this page", icon: "upload", disabled: !canEdit(), items: importItems(p.id) },
       "separator",
-      { label: kids(p.id).length ? "Delete with sub-pages" : "Delete", icon: "delete", danger: true, disabled: !canEdit(), action: () => remove(p.id) },
+      { label: kids(p.id).length ? "Delete with sub-pages" : "Delete", icon: "delete", danger: true, disabled: !canEdit(), action: () => removeHere(p.id) },
     ] as MenuEntry[]);
   };
 
@@ -479,7 +479,7 @@ export default function DocsView(props: { context: ChannelContext }) {
       <div class="docs-body" {...fileDrop.on}>
         <DropHint show={fileDrop.over() && canEdit()} label="Drop .md files, folders or a .zip to import them" />
         <div class="docs-side" classList={panes.classes("pages", "left")} style={{ width: treeWidth() ? `${treeWidth()}px` : undefined }}>
-          <div ref={treeBox} class="docs-tree mw-scroll-fade" role="tree" aria-label="Pages">
+          <div ref={treeBox} tabIndex={-1} class="docs-tree mw-scroll-fade" role="tree" aria-label="Pages">
             {/* By place, not by row object: the rows are built anew on every change, and a row drawn again would
                 lose the keyboard's focus. */}
             <Index each={rows()} fallback={<p class="docs-hint">{pages.loaded ? "No pages yet." : ""}</p>}>

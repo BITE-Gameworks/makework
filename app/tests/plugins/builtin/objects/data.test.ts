@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { historyFor } from "../../../../src/core/history";
+import { objectHistory } from "../../../../src/plugins/builtin/objects/history";
 import { ApiClient } from "../../../../src/api/client";
 import { MockTransport } from "../../../../src/mock/transport";
 import { MockBackend } from "../../../../src/system/backend";
@@ -25,6 +27,26 @@ function setup(withoutBatch = false) {
 }
 
 describe("objects data", () => {
+  it("replays edits on the recreated object across channel switches and repeated redo", async () => {
+    const api = setup();
+    const history = historyFor("objects-replay");
+    const type = (await addType(api, 1, "Item")).id;
+    const field = (await addField(api, type, "damage", "number")).id;
+    const create = () => addObject(api, type, "Sword");
+    const { id } = await create();
+    objectHistory(history, api).added("add", id, create);
+    const sword = objectHistory(history, api).reference(id);
+    const redo = () => setValues(api, sword.id, { [field]: 12 });
+    await redo();
+    history.push({ label: "damage", undo: () => setValues(api, sword.id, { [field]: null }), redo });
+    for (let pass = 0; pass < 2; pass++) {
+      await history.goTo(0);
+      await history.goTo(2);
+      const catalog = await loadCatalog(readWith(api), 1);
+      expect(catalog.objects[0]!.values[field]).toBe(12);
+    }
+  });
+
   it("keeps typed values and links, and exports them by type and key with defaults", async () => {
     const api = setup();
     const item = (await addType(api, 1, "Item")).id;

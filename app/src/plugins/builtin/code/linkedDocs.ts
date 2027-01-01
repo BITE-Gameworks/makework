@@ -17,7 +17,7 @@ const retryMs = 30_000;
 
 export type LinkedDocs = ReturnType<typeof createLinkedDocs>;
 
-const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value, i) => value === b[i]);
+export const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 const samePage = (a: ReadItem | null, b: ReadItem | null) => a === b || (!!a && !!b && a.title === b.title && a.text === b.text && a.web === b.web);
 // rowKey the other way.
 const partsOf = (key: string) => ({ channel: Number(key.slice(0, key.indexOf("/"))), item: key.slice(key.indexOf("/") + 1) });
@@ -112,7 +112,7 @@ export function createLinkedDocs(ctx: ChannelContext, place: string, sending: Ac
   const passages = createMemo(() => passagesOf(docsChoice(place).ticks, found));
 
   return {
-    available, linked, open, query, setQuery, passages,
+    available, linked, linkedIds, open, query, setQuery, passages,
     toggle: () => setWanted(!wanted()),
     connect(id: number, on: boolean) {
       linkChannel(place, id, on);
@@ -132,6 +132,6 @@ export function createLinkedDocs(ctx: ChannelContext, place: string, sending: Ac
       return page instanceof Error || page === undefined ? page : page?.sections() ?? [];
     },
     // What suggestions send along.
-    given: () => ({ passages: sending() ? passages() : [], limit: docsChoice(place).limit }),
+    given: () => (sending() ? passages() : []),
   };
 }

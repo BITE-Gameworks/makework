@@ -1,6 +1,7 @@
 // Compacts a workspace's history by itself, so a full replay never covers more than about twice the changes the workspace
 // keeps (setting "history.keep", decision 0138). A device of a member with "Manage history" makes the snapshot, since every
 // member checks its signer; each device deletes its old changes only once a node holds their archive.
+import { createSlices } from "./breathe";
 import { lightMode } from "./lightMode";
 import { can } from "./roles";
 import { createWorkspaceSnapshot, recoverOmitted } from "./workspaceSnapshots";
@@ -10,6 +11,7 @@ import type { NodeLink } from "../p2p/nodes";
 import type { WorkspaceSync } from "../p2p/sync";
 import { historyKeepKey, historyKept } from "../system/workspace";
 
+const importBatch = 200;
 const checkEveryMs = 5 * 60_000;
 // Devices that may compact wait a different time each, so the first one's snapshot reaches the others.
 const spreadMs = 20 * 60_000;
@@ -53,7 +55,12 @@ const browsed = new Set<string>();
 
 export async function importHistory(ledger: Ledger, commits: Commit[]): Promise<void> {
   browsed.add(ledger.workspaceId);
-  await ledger.accept(commits);
+  // Each archived change has to be inserted before the retained history.
+  const slices = createSlices();
+  for (let from = 0; from < commits.length; from += importBatch) {
+    await ledger.accept(commits.slice(from, from + importBatch));
+    if (slices.due()) await slices.rest();
+  }
 }
 
 export async function deleteCompacted(ledger: Ledger, nodes: Pick<NodeLink, "askHoldings">): Promise<number> {

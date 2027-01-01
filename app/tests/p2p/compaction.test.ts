@@ -1,10 +1,11 @@
 // Compacting a workspace's history: snapshots cut behind the newest commits, changes that arrive too late for them, and
 // the archive's pieces.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "../../src/api/client";
 import { MockTransport } from "../../src/mock/transport";
 import { createIdentity } from "../../src/core/identity";
-import { deleteCompacted } from "../../src/core/compaction";
+import { longestStall } from "../heartbeat";
+import { deleteCompacted, importHistory, keepCompacted } from "../../src/core/compaction";
 import { createWorkspaceSnapshot, exportWorkspaceArchive, readWorkspaceArchive, recoverOmitted, snapshotLoader, type SnapshotContent } from "../../src/core/workspaceSnapshots";
 import { memoryCommits } from "../../src/p2p/commits";
 import { Ledger, createLedgerBackend, type Signer, type StoredCheckpoint } from "../../src/p2p/ledger";
@@ -14,6 +15,10 @@ import { channels } from "../../src/system/channels";
 import { chat } from "../../src/system/chat";
 import { roles } from "../../src/system/roles";
 import { members } from "../../src/system/members";
+import { tasks } from "../../src/system/tasks";
+import { loadDeclared, registerDeclared, resolveDeclared, type DeclaredManifest } from "../../src/system/declared";
+import type { ClientPlugin, PluginManifest } from "../../src/plugins/types";
+import tasksManifest from "../../src/plugins/builtin/tasks/manifest.json";
 
 async function signer(): Promise<Signer> {
   const identity = await createIdentity(false);
@@ -32,11 +37,11 @@ function sharedContent() {
       if (text === undefined) throw new Error("not here");
       return text;
     },
-    store: async (text) => {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    store: async (blob) => {
+      const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
       const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
       const existed = all.has(hash);
-      all.set(hash, text);
+      all.set(hash, await blob.text());
       return { hash, existed };
     },
   };
@@ -61,12 +66,14 @@ async function open(workspaceId: string, who: Signer, content: Map<string, strin
   // Old commits are dropped from memory early, so replays have to read them back.
   const ledger: Ledger = new Ledger(workspaceId, who, workspacePolicy, store, loader, 300);
   const backend = createLedgerBackend(ledger);
-  for (const plugin of [channels, members, roles, chat]) backend.load(plugin);
-  await ledger.load();
+  for (const plugin of [channels, members, roles, chat, tasks]) backend.load(plugin);
+  await ledger.load((checkpoint) => registerDeclared(ledger, checkpoint));
+  loadDeclared(ledger, backend);
   await ledger.settleSnapshots();
-  const chatApi = new ApiClient(new MockTransport(backend)).plugin("chat");
+  const api = new ApiClient(new MockTransport(backend));
+  const chatApi = api.plugin("chat");
   return {
-    ledger, who, store,
+    ledger, who, store, api,
     say: (body: string) => chatApi.call<{ id: number }>("post-message", { channel_id: 1, body }),
     edit: (id: number, body: string) => chatApi.call("edit-message", { message_id: id, body }),
     bodies: async () => (await chatApi.read("chat_messages")).map((m) => String(m.body)).sort(),
@@ -157,6 +164,73 @@ describe("compacting a workspace's history", () => {
     expect(await plain.bodies()).toEqual(await a.bodies());
   });
 
+  it("serializes a large archive and state in slices with the same JSON bytes", async () => {
+    const { workspaceId, a } = await workspace();
+    await a.say('Meeting notes for "Tokyo" 東京\n'.repeat(10));
+    const cut = (await a.ledger.cut(0, async () => { throw new Error("No previous archive"); }))!;
+    const message = cut.commits.at(-1)!;
+    const rows = cut.state.tables.find(([table]) => table === "chat/chat_messages")![1];
+    const [id, row] = rows[0];
+    for (let i = 1; i < 40_000; i++) {
+      const values = { ...row.values, body: `${row.values.body}${i}` };
+      rows.push([id + i, { ...row, values }]);
+      cut.commits.push({
+        ...message, seq: message.seq + i, clock: message.clock + i, hash: `copy${i}`, sig: `copy${i}`,
+        ops: [{ ...message.ops[0], id: id + i, values }],
+      });
+    }
+    vi.spyOn(a.ledger, "cut").mockResolvedValue(cut);
+    const saved: Blob[] = [];
+    const stall = await longestStall(async () => {
+      await expect(createWorkspaceSnapshot(a.ledger, 10_000, {
+        text: async () => "",
+        store: async (blob) => {
+          saved.push(blob);
+          if (saved.length === 2) throw new Error("Stop before signing");
+          return { hash: "archive", existed: true };
+        },
+      })).rejects.toThrow("Stop before signing");
+    });
+    expect(stall).toBeLessThan(200);
+    expect(await saved[0].text()).toBe(JSON.stringify({
+      version: 2, workspaceId, cutoffHash: cut.state.hash, previous: null, start: null, commits: cut.commits,
+    }));
+    expect(await saved[1].text()).toBe(JSON.stringify(cut.state));
+  }, 10_000);
+
+  it("imports a large archive without blocking input", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await a.say("first");
+    await a.ledger.flush();
+    const message = a.ledger.log().at(-1)!.commit;
+    const retainedFrom = 5002;
+    for (let start = 2; start < retainedFrom; start += 200) {
+      const batch = await Promise.all(Array.from({ length: 200 }, (_, offset) => {
+        const seq = start + offset;
+        return signCommit({ ...message, seq, clock: message.clock + seq,
+          ops: message.ops.map((op) => ({ ...op, id: op.id + seq })),
+        }, a.who.privateKey);
+      }));
+      await a.store.add(workspaceId, batch);
+    }
+    // The retained changes stay in the store and need no signatures of their own.
+    const tail = Array.from({ length: 10_000 }, (_, i) => ({
+      ...message, seq: retainedFrom + i, clock: message.clock + retainedFrom + i, hash: `tail${i}`, sig: `tail${i}`,
+      ops: message.ops.map((op) => ({ ...op, id: op.id + retainedFrom + i })),
+    }));
+    await a.store.add(workspaceId, tail);
+    const { ledger } = await open(workspaceId, a.who, all, a.store);
+    const ref = (await createWorkspaceSnapshot(ledger, 10_000, content))!.snapshot!;
+    const file = await exportWorkspaceArchive(ledger, content.text);
+    await ledger.compactSnapshot();
+    const stall = await longestStall(async () => {
+      const read = await readWorkspaceArchive(file, workspaceId, ref.hash, ref.index);
+      await importHistory(ledger, read);
+    });
+    expect(ledger.commitCount).toBe(ref.index + tail.length + 1);
+    expect(stall).toBeLessThan(200);
+  }, 10_000);
+
   it("only rewrites the archive's pieces from the late change on", async () => {
     const { workspaceId, a, all, content } = await workspace();
     for (let i = 0; i < 20; i++) await a.say(`old${i}`);
@@ -246,6 +320,61 @@ describe("compacting a workspace's history", () => {
     for (const device of [a, b]) expect(await device.bodies()).toContain("only here");
   });
 
+  it("goes through the whole history once per snapshot, not once per change, when it looks for changes it lacks", async () => {
+    const { a, content } = await workspace();
+    for (let i = 0; i < 40; i++) await a.say(`m${i}`);
+    const vector = vi.spyOn(a.ledger, "vector");
+    await recoverOmitted(a.ledger, content);
+    expect(vector).not.toHaveBeenCalled();
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+    vector.mockClear();
+    await recoverOmitted(a.ledger, content);
+    expect(vector).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the app responsive with a history of tens of thousands of changes", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await a.say("first");
+    await a.ledger.flush();
+    const store = durable();
+    const [genesis, ...stored] = await a.store.load(workspaceId);
+    const message = stored.at(-1)!;
+    // Stored changes aren't verified again when they load, so copies without a signature of their own do.
+    const copies = Array.from({ length: 25_000 }, (_, i): Commit => ({
+      ...message, seq: message.seq + 1 + i, clock: message.clock + 1 + i, hash: `copy${i}`, sig: `copy${i}`,
+      ops: message.ops.map((op) => ({ ...op, id: op.id + 1 + i })),
+    }));
+    await store.add(workspaceId, [genesis, ...stored, ...copies]);
+    const big = await open(workspaceId, a.who, all, store);
+    expect(big.ledger.sinceCompaction).toBeGreaterThan(25_000);
+    await createWorkspaceSnapshot(big.ledger, 5000, content);
+    expect(big.ledger.snapshotForBootstrap()).not.toBeNull();
+
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const asked = vi.fn(() => 1);
+      const stop = keepCompacted(big.ledger, { isCaughtUp: () => true, peersWithData: asked }, { askHoldings: async () => new Set() });
+      const started = performance.now();
+      vi.advanceTimersByTime(5 * 60_000);
+      await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+      await big.ledger.settleSnapshots();
+      await recoverOmitted(big.ledger, content);
+      expect(performance.now() - started).toBeLessThan(2000);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it("keeps the changes to archive whole while new ones arrive", async () => {
+    const { a } = await workspace();
+    for (let i = 0; i < 700; i++) await a.say(`m${i}`);
+    const cut = (await a.ledger.cut(100, async () => { throw new Error("nothing came late"); }))!;
+    for (let i = 0; i < 900; i++) await a.say(`meanwhile ${i}`);
+    await a.ledger.flush();
+    expect(cut.commits.filter((commit) => commit.server && commit.ops.length === 0)).toHaveLength(0);
+  }, 30_000);
+
   it("doesn't take a snapshot from someone its own history doesn't allow to make one", async () => {
     const { workspaceId, a, all, content } = await workspace();
     await a.say("real");
@@ -260,7 +389,7 @@ describe("compacting a workspace's history", () => {
     rows("roles/roles_roles").push([91, { creator: author, values: { name: "x", color: null, permissions: "administrator", position: 1, everyone: false, guest: false } }]);
     rows("roles/roles_members").push([92, { creator: author, values: { role_id: 91, user_id: author } }]);
     state.index += 4;
-    const forged = { ...ref, index: state.index, vector, content: `mwc:${(await content.store(JSON.stringify(state))).hash}` };
+    const forged = { ...ref, index: state.index, vector, content: `mwc:${(await content.store(new Blob([JSON.stringify(state)]))).hash}` };
     const commit = await signCommit({
       server: workspaceId, author: forger.author, key: forger.key, replica: forger.replica, seq: 0, clock: 1000, time: Date.now(),
       action: "workspace.snapshot", snapshot: forged, ops: [{
@@ -341,4 +470,126 @@ describe("compacting a workspace's history", () => {
       expect(await tables(device.ledger)).toBe(expected);
     }
   }, 60_000);
+});
+
+describe("compacting around an update of a packaged plugin", () => {
+  const current = resolveDeclared({ manifest: tasksManifest as PluginManifest } as ClientPlugin);
+  const older: DeclaredManifest = {
+    ...current, version: "1",
+    tables: current.tables.map((table) => ({
+      ...table, columns: Object.fromEntries(Object.entries(table.columns).filter(([column]) => column !== "content_until")) as typeof table.columns,
+    })),
+  };
+  const register = (on: Device, action: "add-plugin" | "update-plugin", manifest: DeclaredManifest) =>
+    on.api.plugin("channels").call(action, {
+      plugin_id: "tasks", version: manifest.version, manifest: JSON.stringify(manifest), package: `mwc:${"0".repeat(64)}`,
+    });
+  const addTask = (on: Device, title: string) => on.api.plugin("tasks").insert("tasks_tasks", { channel_id: 1, title, deleted: false });
+  const titles = async (on: Device) => (await on.api.plugin("tasks").read("tasks_tasks")).map((task) => task.title).sort();
+
+  it("keeps the update's columns when it reads a state from before it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await register(a, "add-plugin", older);
+    await addTask(a, "before");
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await createWorkspaceSnapshot(a.ledger, 2, content);
+    await register(a, "update-plugin", current);
+    await a.ledger.reregister();
+    await addTask(a, "after");
+    expect(await titles(a)).toEqual(["after", "before"]);
+
+    await a.ledger.flush();
+    const again = await open(workspaceId, a.who, all, a.store);
+    await again.ledger.reregister();
+    await addTask(again, "reopened");
+    expect(await titles(again)).toEqual(["after", "before", "reopened"]);
+  });
+
+  it("gives a new member a state from before the update that was made after it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    await register(a, "add-plugin", older);
+    await addTask(a, "before");
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await register(a, "update-plugin", current);
+    await a.ledger.reregister();
+    await addTask(a, "after");
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+
+    const b = await open(workspaceId, await signer(), all);
+    await b.ledger.accept(await a.ledger.missing({}));
+    await b.ledger.reregister();
+    expect(await titles(b)).toEqual(["after", "before"]);
+  });
+
+  const notes: DeclaredManifest = {
+    name: "notes", version: "1", tables: [{ name: "notes_items", parent: null, columns: { channel_id: "bigint", body: "text" }, channel: true }],
+  };
+  const addNotes = (on: Device) => on.api.plugin("channels").call("add-plugin", {
+    plugin_id: "notes", version: "1", manifest: JSON.stringify(notes), package: `mwc:${"0".repeat(64)}`,
+  });
+
+  it("gives a new member a state from before another member added a plugin that was made after it", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    const editor = await open(workspaceId, await signer(), all);
+    const { id: editors } = await a.api.plugin("roles").call<{ id: number }>("create-role", { name: "editors", permissions: "manage_plugins" });
+    await a.api.plugin("roles").call("assign-role", { user_id: userNumberOf(editor.who.author), role_id: editors });
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    await send(a, editor);
+    await addNotes(editor);
+    await send(editor, a);
+    await createWorkspaceSnapshot(a.ledger, 5, content);
+
+    const b = await open(workspaceId, await signer(), all);
+    await b.ledger.accept(await a.ledger.missing({}));
+    await b.ledger.settleSnapshots();
+    expect(await b.bodies()).toEqual(await a.bodies());
+    expect(b.ledger.has("channels", "channels_plugins", Number((await a.api.plugin("channels").read("channels_plugins"))[0].id))).toBe(true);
+  });
+
+  it("opens from a checkpoint saved before a plugin was added", async () => {
+    const { workspaceId, a, all } = await workspace();
+    for (let i = 0; i < 600; i++) await a.say(`m${i}`);
+    await addNotes(a);
+    await a.ledger.flushCheckpoint();
+    const saved = (await a.store.loadCheckpoint())!;
+    expect(saved.index).toBeLessThan(a.ledger.commitCount);
+    expect(saved.tables.map(([key]) => key)).toContain("notes/notes_items");
+    const warned = vi.spyOn(console, "warn");
+    const again = await open(workspaceId, a.who, all, a.store);
+    expect(await again.bodies()).toHaveLength(600);
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
+  it.each(["added", "updated"])("opens without replaying the whole history after a plugin was %s", async (what) => {
+    const { workspaceId, a } = await workspace();
+    if (what === "updated") await register(a, "add-plugin", older);
+    for (let i = 0; i < 600; i++) await a.say(`m${i}`);
+    await (what === "updated" ? register(a, "update-plugin", current) : addNotes(a));
+    await a.ledger.reregister();
+    await a.ledger.flushCheckpoint();
+    const replays = vi.spyOn(Ledger.prototype, "reregister");
+    const again = await open(workspaceId, a.who, null, a.store);
+    expect(replays).not.toHaveBeenCalled();
+    if (what === "updated") await addTask(again, "reopened");
+    expect(await again.bodies()).toHaveLength(600);
+    replays.mockRestore();
+  });
+
+  it("takes a snapshot up again that an earlier version couldn't read", async () => {
+    const { workspaceId, a, all, content } = await workspace();
+    for (let i = 0; i < 10; i++) await a.say(`m${i}`);
+    const { hash } = (await createWorkspaceSnapshot(a.ledger, 5, content))!;
+    const store = durable();
+    const who = await signer();
+    const b = await open(workspaceId, who, null, store);
+    await b.ledger.accept(await a.ledger.missing({}));
+    expect(await b.bodies()).not.toEqual(await a.bodies());
+    await b.ledger.flushCheckpoint();
+    await store.saveCheckpoint(workspaceId, {
+      ...(await store.loadCheckpoint())!, refused: [[hash, "Snapshot tables don't match this workspace's registered data."]],
+    });
+    const again = await open(workspaceId, who, all, store);
+    expect(await again.bodies()).toEqual(await a.bodies());
+  });
 });

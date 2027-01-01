@@ -44,20 +44,56 @@ async function readApproved(file) {
   }
 }
 
+const trustLevels = ["ask", "session", "always"];
+
+// Workspaces whose terminals start without asking: until the app closes ("session", kept in memory) or from then on
+// ("always", kept in the file). Turning it on asks the person in a dialog, so script in the page can't.
+export function createTerminalTrust({ file, ask }) {
+  let loading = null;
+  const always = () => (loading ??= readApproved(file));
+  const session = new Set();
+  let writing = Promise.resolve();
+  const save = () => (writing = writing.catch(() => {}).then(async () => writeWhole(file, [...(await always())])));
+  const level = async (workspaceId) => ((await always()).has(workspaceId) ? "always" : session.has(workspaceId) ? "session" : "ask");
+  return {
+    level,
+    // Resolves with the level it has now: as it was when the person cancelled.
+    async set(workspaceId, wanted, details = {}) {
+      if (!trustLevels.includes(wanted)) throw new Error("Unknown choice.");
+      const before = await level(workspaceId);
+      if (trustLevels.indexOf(wanted) > trustLevels.indexOf(before)) {
+        const answer = await ask({
+          ...details, message: "Run terminals and sub agents in this workspace without asking?", confirm: "Allow",
+          detail: `${wanted === "always" ? "From now on" : "Until MakeWork closes"}, every terminal, command and sub agent of this workspace's `
+            + "console and channels starts on your computer without a question, also commands other members changed. "
+            + "You can turn this off in the workspace's console.",
+        });
+        if (answer !== true) return before;
+      }
+      const kept = await always();
+      if (wanted === "session") session.add(workspaceId);
+      else session.delete(workspaceId);
+      if (wanted === "always") kept.add(workspaceId);
+      else kept.delete(workspaceId);
+      if (wanted === "always" || before === "always") await save();
+      return wanted;
+    },
+  };
+}
+
+// Whole or not at all: a crash while writing leaves the last good file.
+async function writeWhole(file, value) {
+  const part = `${file}.part`;
+  await fs.writeFile(part, JSON.stringify(value), { mode: 0o600 });
+  await fs.rename(part, file);
+}
+
 // Only an explicit persistent approval is saved.
 export function createCommandApproval({ file, ask }) {
   let loading = null;
   const approved = () => (loading ??= readApproved(file));
   let writing = Promise.resolve();
-  // Whole or not at all: a crash while writing leaves the last good file.
-  const save = () => {
-    writing = writing.catch(() => {}).then(async () => {
-      const part = `${file}.part`;
-      await fs.writeFile(part, JSON.stringify([...(await approved())]), { mode: 0o600 });
-      await fs.rename(part, file);
-    });
-    return writing;
-  };
+  const save = () => (writing = writing.catch(() => {}).then(async () => writeWhole(file, [...(await approved())])));
   return {
     // `what` identifies exactly what would run, and where: any change to it asks again.
     async require(what, question) {

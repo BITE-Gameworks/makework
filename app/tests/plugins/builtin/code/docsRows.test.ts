@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { sectionsOf } from "../../../../src/markdown/sections";
 import type { Tick } from "../../../../src/plugins/builtin/code/docsChoice";
-import { docsRows, type DocsRow, type DocsTree } from "../../../../src/plugins/builtin/code/docsRows";
+import type { Passage } from "../../../../src/plugins/builtin/code/docsPassages";
+import { docsRows, topicKey, topicRows, type DocsRow, type DocsTree } from "../../../../src/plugins/builtin/code/docsRows";
 import type { ReferenceItem } from "../../../../src/plugins/types";
 
 const page = (id: string, title: string, parentId: string | null = null, size = 40): ReferenceItem => ({ id, parentId, title, icon: "docs-page", text: true, size });
@@ -79,5 +80,39 @@ describe("the Docs panel's tree", () => {
     expect(drawn(tree({ query: "usestate", unfolded: ["5/site:7:b"] })).slice(-2)).toEqual(["      v [ ] useState", "          [ ] Usage"]);
     // A site that is still being read may have some.
     expect(tree({ query: "x", listed: (id, inside) => (inside ? undefined : lists[id]) }).map((r) => r.title)).toEqual(["handbook", "React", "Loading..."]);
+  });
+});
+
+describe("the topics the AI found docs for", () => {
+  const passage = (key: string, web?: string): Passage => ({ key, from: `Kit: Button > ${key}`, text: key, tokens: 90, at: web ? undefined : { channel: 5, item: "button", section: key }, web });
+  const [make, press, looks] = ["Make", "Press", "Looks"].map((key) => passage(key));
+  const topics = [{ key: "button", name: "Fl_Button", used: 3.9 }, { key: "box", name: "box", used: 0.5 }];
+  const rows = (given: Partial<Parameters<typeof topicRows>[0]> = {}) => topicRows({
+    topics, passages: (topic) => (topic === "button" ? [make, press] : []), sent: [], unfolded: () => false, leftOut: [], ...given,
+  }, 1);
+  const open = (topic: string) => (key: string) => key === topicKey(topic);
+
+  it("come with how often they came up, and which go along now", () => {
+    expect(rows({ sent: [{ topic: "button", passage: make }] }).map(({ title, uses, sent, open: isOpen, topic }) => [title, uses, sent, isOpen, topic])).toEqual([
+      ["Fl_Button", 4, true, false, "button"], ["box", 1, false, false, "box"],
+    ]);
+  });
+
+  it("fold out to their passages, what goes along first, without those left out ticked", () => {
+    const shown = rows({ unfolded: open("button"), sent: [{ topic: "button", passage: looks }], leftOut: ["Press"] });
+    expect(drawn(shown)).toEqual(["  v Fl_Button", "      [x] Looks", "      [x] Make", "      [ ] Press", "  > box"]);
+    expect(shown[1]).toMatchObject({ from: "Kit: Button", found: looks, sent: true, tokens: 90, channel: 5, item: "button" });
+    expect(shown[2].sent).toBe(false);
+    expect(new Set(shown.map(({ key }) => key)).size).toBe(shown.length);
+  });
+
+  it("say when they are looked up, and when nothing on them helps", () => {
+    expect(rows({ unfolded: open("button"), passages: () => undefined })[1]).toMatchObject({ loading: true });
+    expect(rows({ unfolded: open("box") }).at(-1)).toMatchObject({ title: "Nothing that helps.", depth: 2 });
+  });
+
+  it("show where a passage of the web is from, which no channel has", () => {
+    const [, row] = rows({ unfolded: open("button"), passages: () => [passage("Make", "https://kit.dev")] });
+    expect(row).toMatchObject({ icon: "globe", channel: 0 });
   });
 });

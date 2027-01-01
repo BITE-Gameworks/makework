@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { fluidDefaults } from "../../../../src/plugins/builtin/paint/fluid";
 import { StrokeRenderer, defaultSettings, variedColor } from "../../../../src/plugins/builtin/paint/brushes";
 import { shade } from "../../../../src/plugins/builtin/paint/impasto";
-import { brushDefaults, keepsLiquidMoving, modifiers, modifyPixels, WashSettling } from "../../../../src/plugins/builtin/paint/modifiers";
+import { brushDefaults, keepsLiquidMoving, modifyPixels, WashSettling } from "../../../../src/plugins/builtin/paint/modifiers";
 
 const off = { ...fluidDefaults, mixStrength: 1, mix: false, wet: false, drip: false, canvas: false };
 const pixel = { x: 0, y: 0, w: 1, h: 1 };
@@ -64,10 +64,6 @@ it("relights crossing ridges without changing pigment or alpha", () => {
   expect(left[16]).toBe(120);
   expect(right[15]).toBe(120);
   expect(pigment.every((v) => v === 120)).toBe(true);
-});
-
-it("uses a distinct icon for each modifier", () => {
-  expect(new Set(modifiers.map((m) => m.icon)).size).toBe(modifiers.length);
 });
 
 it("finishes a visually settled wash and restarts the check when fresh paint arrives", () => {

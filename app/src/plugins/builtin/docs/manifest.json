@@ -1,7 +1,7 @@
 {
   "id": "docs",
   "name": "Write",
-  "version": "4",
+  "version": "5",
   "description": "Markdown pages in a tree, with preview, edit and side by side modes, export as .md files, and documentation sites saved to read offline.",
   "author": "MakeWork",
   "minApp": "1.0.0",

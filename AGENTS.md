@@ -60,6 +60,9 @@ through those: every new or changed feature belongs in
 3. the Explore MakeWork workspace where it can be shown (`app/scripts/make-explore-preset.mjs`, run with `node`, after
    `npm run pack-plugins`).
 
+Run `npm run test:e2e -- --from=<the last version's tag>` too: it opens a workspace made with that version in the new build
+(`docs/testing.md`).
+
 Fill the gaps before the release goes out, unless told otherwise. Then run `npm run release_parts`: the node, AI Node and
 servers that changed need a release of their own (`docs/development.md`, "Versions and releases"). Always release the
 node when the log version or `p2p/policy.ts` changed, since older nodes refuse what they don't know.
@@ -125,9 +128,15 @@ where something needs the desktop app, show a short notice that says so (`ui/Not
 - Synced values in markup strings for `innerHTML` must be escaped (`attributeText` in `design/model.ts`, `esc` in
   `diagram/render.ts`): the page can reach terminals and tokens. The plugin sandbox iframe keeps its CSP at no network.
 - Trystero's core is a patched copy (`app/vendor/trystero-core`): read its README before upgrading `trystero`.
+- Never block the main thread: while it works, the whole window is frozen. Before writing a loop, work out what it costs
+  with the largest real data (50,000 commits, 20,000 files), including what each call inside it goes through. A full pass
+  inside a full pass is never fine. Work that can take longer than 50 ms runs in slices (`createSlices` in
+  `core/breathe.ts`) or in a worker, and `await` alone doesn't give way.
 - Big workspaces have tens of thousands of commits and files: anything that runs per file must not scan all rows each
   time (build a Set or Map once per pass; `groupRows` in `system/data.ts`), and per-item reactive state is keyed per item
-  (a store, not one signal holding a Set).
+  (a store, not one signal holding a Set). `ledger.log()`, `ledger.vector()` and `ledger.select()` go through everything:
+  never call them once per commit or row. Work that runs by itself on a whole history gets a test with tens of thousands
+  of commits (`tests/p2p/compaction.test.ts`).
 - Trimming characters off text: `trimEnd`, `trimStart`, `trimChars` (`core/text.ts`). Sorting where members must agree on
   the order: `compareText`, never a bare `.sort()` or `localeCompare`.
 - Comparing against a value from outside (a sender, a hash): keep `!x || x.a !== b`; `x?.a !== b` passes when both
