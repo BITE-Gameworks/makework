@@ -25,7 +25,7 @@ import {
   createListing, createOpenFolders, folderUploadPlace, getEntry, freeName, lastFolder, lastOpenFolders, layouts, namesIn, rememberFolder, rememberOpenFolders, savedLayout,
   saveLayout, treeRows, uploadTree, type Entry, type Layout,
 } from "./data";
-import { fromDrop, fromPicked, itemCount, type UploadTree } from "./folders";
+import { fromDrop, fromPicked, itemCount, type UploadTree } from "../../../ui/uploadTree";
 import { cancelSave, savesIn, startSave, type SaveJob, type SaveMode } from "./save";
 import { historyKeys } from "../../../core/history";
 import { deleteKeymap, renameKeymap } from "../../../core/keymap";

@@ -134,7 +134,7 @@ export async function diskEntries(source: DiskSource): Promise<DiskEntry[]> {
 }
 
 // A guide for coding agents started in the folder (the workspace console opens a terminal there). CLAUDE.md only
-// imports AGENTS.md, which other agents read by that name.
+// imports AGENTS.md, which other agents read by that name, and the members' own NOTES.md (left out while there is none).
 export function guideEntries(workspaceName: string, views: DiskChannelView[]): DiskEntry[] {
   const types = [...new Map(views.map((v) => [v.channel.type, v.layout.about])).entries()];
   const lines = [
@@ -165,7 +165,9 @@ export function guideEntries(workspaceName: string, views: DiskChannelView[]): D
     "- In a MakeWork console, `terminal_show` shows the member a file (pictures too) beside your terminal, and",
     "  `agent_start` requests a sub agent for separate work. Check `agent_status` and wait for the member to approve",
     "  the command. Ask the member if needed. Don't retry or work around the approval.",
-    "- This file is written by the app and rewritten when the channels change. Edits to it are kept, but stop its updates.",
+    "- This file is written by the app and rewritten when the channels change. Edits to it are kept, but stop its updates",
+    "  (delete it to get a new one). The members' own notes for agents go in `NOTES.md` beside it, which the app never",
+    "  changes: read that first if it is there. It stays on this computer.",
     "",
     "## Doing your tasks",
     "",
@@ -195,7 +197,7 @@ export function guideEntries(workspaceName: string, views: DiskChannelView[]): D
     ...views.map((v) => `- \`${v.base.join("/")}/\` (${v.channel.type})`),
     "",
   ];
-  return [{ path: ["AGENTS.md"], text: lines.join("\n") }, { path: ["CLAUDE.md"], text: "@AGENTS.md\n" }];
+  return [{ path: ["AGENTS.md"], text: lines.join("\n") }, { path: ["CLAUDE.md"], text: "@AGENTS.md\n@NOTES.md\n" }];
 }
 
 // The channel a path in the readable folder is in, and the path inside its folder.

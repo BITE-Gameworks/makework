@@ -15,6 +15,7 @@ vi.mock("../../../../src/core/desktop", () => ({
       startTerminal: async (options: { title: string; command?: string }) => started.push(options),
       closeTerminal: (process: number) => closed.push(process),
       resizeTerminal: () => {},
+      writeTerminal: () => {},
       onTerminal: (handler: typeof send) => { send = handler; },
     },
   },
@@ -120,6 +121,35 @@ describe("terminals in one place", () => {
     expect(tabTerminals(place)).toMatchObject([{ key: second, running: true }]);
     send(processOfTerminal(second)!, { data: " more" });
     expect(terminalOutput(second, 100)).toBe("two more");
+  });
+});
+
+describe("an agent that went quiet while the member was elsewhere", () => {
+  it("is told of after an Enter or long work, not when coming and going only made it draw", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", { ...document, hasFocus: () => false });
+    try {
+      const { openTerminal, processOfTerminal, typeInto } = await load();
+      const { needsAnswer } = await import("../../../../src/core/attention");
+      vi.mocked(needsAnswer).mockClear();
+      const key = await openTerminal(place, options, "Console", null);
+      const process = processOfTerminal(key)!;
+      send(process, { program: "claude" });
+      const draw = async (seconds: number) => {
+        for (let i = 0; i <= seconds; i++) {
+          send(process, { data: "." });
+          await vi.advanceTimersByTimeAsync(1000);
+        }
+        await vi.advanceTimersByTimeAsync(3000);
+      };
+      await draw(3);
+      expect(needsAnswer).not.toHaveBeenCalled();
+      typeInto(key, "\r");
+      await draw(3);
+      expect(needsAnswer).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

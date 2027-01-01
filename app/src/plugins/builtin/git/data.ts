@@ -1,5 +1,5 @@
 // The git plugin's data for one version control channel, and where this device can read the repository.
-import type { Accessor } from "solid-js";
+import { createSignal, untrack, type Accessor } from "solid-js";
 import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { readJson, removeKey, writeJson } from "../../../core/storage";
@@ -160,12 +160,15 @@ const folderKey = (workspaceId: string, channelId: number) => `${folderPrefix}${
 export const localFolder = (workspaceId: string, channelId: number, sub = "") => (sub
   ? subFolders(workspaceId, channelId)[sub]?.folder ?? null : readJson<string | null>(folderKey(workspaceId, channelId), null));
 // Changes whenever a channel's folder here is set or cleared, so what depends on all of them is worked out again.
-let folderRevision = 0;
-export const workingCopiesRevision = () => folderRevision;
+const [folderRevision, setFolderRevision] = createSignal(0);
+export const workingCopiesRevision = () => untrack(folderRevision);
+// For views, which follow a folder set elsewhere (an agent's git_folder_link).
+export const watchWorkingCopies = folderRevision;
+const foldersChanged = () => setFolderRevision((n) => n + 1);
 export const setLocalFolder = (workspaceId: string, channelId: number, folder: string | null) => {
   writeJson(folderKey(workspaceId, channelId), folder);
   removeKey(subFoldersKey(workspaceId, channelId));
-  folderRevision++;
+  foldersChanged();
 };
 
 // The submodules checked out inside a channel's folder here, by their path from the main repository's root.
@@ -180,7 +183,7 @@ export const subFolders = (workspaceId: string, channelId: number) =>
 export function saveSubFolders(workspaceId: string, channelId: number, found: Record<string, SubFolder>): void {
   if (JSON.stringify(found) === JSON.stringify(subFolders(workspaceId, channelId))) return;
   writeJson(subFoldersKey(workspaceId, channelId), found);
-  folderRevision++;
+  foldersChanged();
 }
 
 export interface LocalCopy {

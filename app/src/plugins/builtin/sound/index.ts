@@ -1,23 +1,17 @@
-import { account, accountKey } from "../../../core/account";
-import { searchSounds } from "../../../core/userServer";
 import { lazyView } from "../../solid";
 import type { ClientPlugin } from "../../types";
 import { soundAiSkills, soundIndex, soundSkills } from "./agentSkills";
+import { freesoundSkills } from "./freesoundSkills";
 import { soundCore } from "./plugin";
-
-function search(query: string, page: number) {
-  const current = account();
-  if (!current) throw new Error("Sign in to MakeWork to search Freesound.");
-  return searchSounds({ id: current.id, key: accountKey() }, query, page);
-}
+import { searchFreesound } from "./searchFreesound";
 
 export const soundPlugin: ClientPlugin = {
   ...soundCore,
-  agentSkills: { sound: [...soundSkills, ...soundAiSkills] },
+  agentSkills: { sound: [...soundSkills, ...freesoundSkills, ...soundAiSkills] },
   agentIndex: { sound: soundIndex },
   channelViews: { sound: lazyView(async () => {
     const { StyledSoundView } = await import("./package");
-    return { default: ({ context }) => StyledSoundView({ context, search }) };
+    return { default: ({ context }) => StyledSoundView({ context, search: searchFreesound }) };
   }) },
 };
 

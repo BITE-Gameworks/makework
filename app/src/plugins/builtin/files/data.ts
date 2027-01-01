@@ -3,7 +3,7 @@ import type { PluginClient } from "../../../api/client";
 import type { ApiValue } from "../../../api/types";
 import { readJson, writeJson } from "../../../core/storage";
 import { uploadAndPost } from "../../../core/files";
-import type { UploadTree } from "./folders";
+import type { UploadTree } from "../../../ui/uploadTree";
 import { createLive } from "../../live";
 
 export interface Entry {

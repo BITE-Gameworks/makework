@@ -16,7 +16,8 @@ import { formatTime, regionEnd } from "../media/regions";
 import { flourish } from "../../../ui/flourish";
 import { encodeWav, type WavFormat } from "../media/wav";
 import { TimelineCredits } from "../media/TimelineCredits";
-import { creditsWithLinks, isFreesoundPreview, type Clip, type Region, type Timeline, type Track } from "./model";
+import { previewOf } from "./freesound";
+import { creditsWithLinks, type Clip, type Region, type Timeline, type Track } from "./model";
 import type { Search } from "./SoundView";
 
 export type PanelTab = "clip" | "track" | "mix" | "find" | "generate";
@@ -150,13 +151,12 @@ function FindPanel(props: Props) {
   const [busy, setBusy] = createSignal(false);
   const [audition, setAudition] = createSignal("");
   let query!: HTMLInputElement;
-  const preview = (r: SoundResult) => r.previews["preview-hq-mp3"] ?? "";
   async function search(text: string, next = 1) {
     if (!props.search) throw new Error("Update MakeWork to search Freesound.");
     setBusy(true);
     try {
       const data = await props.search(text, next);
-      const found = data.results.filter((r) => isFreesoundPreview(preview(r)));
+      const found = data.results.filter(previewOf);
       setResults(next === 1 ? found : [...results(), ...found]);
       setTerm(text);
       setPage(next);
@@ -189,12 +189,12 @@ function FindPanel(props: Props) {
       <For each={results()}>{(r) =>
         <div class="sound-result mw-box">
           <div class="sound-result-head">
-            <button class="icon-button" aria-label={audition() === preview(r) ? "Stop" : "Listen"} title={audition() === preview(r) ? "Stop" : "Listen"}
-              onClick={() => setAudition(audition() === preview(r) ? "" : preview(r))}><Icon name={audition() === preview(r) ? "stop" : "play"} size={14} /></button>
+            <button class="icon-button" aria-label={audition() === previewOf(r) ? "Stop" : "Listen"} title={audition() === previewOf(r) ? "Stop" : "Listen"}
+              onClick={() => setAudition(audition() === previewOf(r) ? "" : previewOf(r))}><Icon name={audition() === previewOf(r) ? "stop" : "play"} size={14} /></button>
             <span><strong>{r.name}</strong><small>{r.username} · {formatTime(r.duration, false)} · <a href={r.license.startsWith("https://") ? r.license : undefined} target="_blank" rel="noreferrer">
               {r.license.replace(/^https?:\/\/creativecommons.org\/(licenses\/|publicdomain\/)?/, "").replace(/\/$/, "")}</a></small></span>
           </div>
-          <Show when={audition() === preview(r)}><audio class="sound-preview" controls autoplay src={preview(r)} onEnded={() => setAudition("")} onError={() => props.onNotice("Preview unavailable.")} /></Show>
+          <Show when={audition() === previewOf(r)}><audio class="sound-preview" controls autoplay src={previewOf(r)} onEnded={() => setAudition("")} onError={() => props.onNotice("Preview unavailable.")} /></Show>
           <div class="media-buttons">
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} onClick={() => run(add(r, false))}><Icon name="add" size={14} />Library</button>
             <button class="mw-button mw-box" disabled={busy() || !props.canEdit} title="Add to the library and place at the cursor" onClick={() => run(add(r, true))}><Icon name="columns" size={14} />Timeline</button>

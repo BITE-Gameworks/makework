@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Channel } from "../../../src/core/workspaces";
-import type { UploadTree } from "../../../src/plugins/builtin/files/folders";
+import type { UploadTree } from "../../../src/ui/uploadTree";
 
 const dropped: { tree: UploadTree } = { tree: { name: "", files: [], folders: [] } };
 const uploadTree = vi.fn(async () => [1]);
@@ -16,8 +16,8 @@ vi.mock("../../../src/theme/sounds", () => ({ playSound: () => {} }));
 vi.mock("../../../src/plugins/builtin/docs/transfer", () => ({}));
 vi.mock("../../../src/plugins/builtin/code/data", () => ({}));
 vi.mock("../../../src/plugins/builtin/code/transfer", () => ({}));
-vi.mock("../../../src/plugins/builtin/files/folders", async (original) => ({
-  ...(await original<typeof import("../../../src/plugins/builtin/files/folders")>()),
+vi.mock("../../../src/ui/uploadTree", async (original) => ({
+  ...(await original<typeof import("../../../src/ui/uploadTree")>()),
   fromDrop: async () => dropped.tree,
 }));
 vi.mock("../../../src/plugins/builtin/files/data", async (original) => ({

@@ -18,7 +18,9 @@ import { RenameInput, TimelineList, TimelineTabs, createOpenTimelines } from "..
 import { refreshRenders } from "../media/renders";
 import { sourceDrag } from "../media/sources";
 import SourceTree, { draggedSource } from "../media/SourceTree";
-import { clipDrag, formatSize, isAudioFile, isFreesoundPreview, tables, type Clip } from "./model";
+import { filesIn, fromDrop } from "../../../ui/uploadTree";
+import { downloadFound, foundCredit } from "./freesound";
+import { clipDrag, formatSize, isAudioFile, tables, type Clip } from "./model";
 import { timelineWork } from "./source";
 import TimelineEditor from "./Timeline";
 import ShortcutsButton from "../../ShortcutsButton";
@@ -75,12 +77,7 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
   }
 
   async function addFound(r: SoundResult) {
-    const url = r.previews["preview-hq-mp3"] ?? "";
-    if (!isFreesoundPreview(url)) throw new Error("That result has no Freesound preview.");
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Could not download the preview.");
-    const file = new File([await response.blob()], r.name.replace(/\.[a-z0-9]+$/i, "") + ".mp3", { type: "audio/mpeg" });
-    const id = await sound.addClip(file, [{ author: r.username, license: r.license, source: r.url }], r.duration);
+    const id = await sound.addClip(await downloadFound(r), [foundCredit(r)], r.duration);
     setNotice(`Added ${r.name}`);
     return id;
   }
@@ -136,10 +133,11 @@ export default function SoundView(props: { context: ChannelContext; search?: Sea
     await sound.linkClip(channelId, item);
     setNotice(`Added ${item.name}`);
   };
-  const addDropped = (data: DataTransfer | null) => {
+  const addDropped = async (data: DataTransfer | null) => {
     const source = data && draggedSource(data);
     const item = source && sound.sources.itemsOf(source.channelId)?.get(source.itemId);
-    return item ? addSource(source.channelId, item) : importFiles([...(data?.files ?? [])]);
+    if (item) await addSource(source.channelId, item);
+    else if (data) await importFiles(filesIn(await fromDrop(data)));
   };
 
   const [crediting, setCrediting] = createSignal<Clip | null>(null);

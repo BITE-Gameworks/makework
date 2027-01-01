@@ -299,6 +299,9 @@ export interface DesktopBridge {
     // nothing is looked for while that folder is present. `useCopy` makes a found one a folder the page may work in.
     localCopies(linked: string | null): Promise<GitLocalCopies>;
     useCopy(folder: string): Promise<{ path: string; name: string; origin: string }>;
+    // Asks the person whether `asker` (an agent) may link this folder to a channel; rejects when they say no. `imports`:
+    // its history would also be shared with the workspace.
+    approveFolder?(folder: string, about: { asker: string; channel: string; imports: boolean }): Promise<{ path: string; name: string; origin: string }>;
     // A free folder to clone the repository `name` into: under ~/MakeWork/Repositories, or under `parent` once it was
     // picked with pickCloneParent.
     cloneLocation(name: string, parent?: string): Promise<string>;

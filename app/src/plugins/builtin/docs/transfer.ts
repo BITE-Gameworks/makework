@@ -8,7 +8,7 @@ import type { PluginClient } from "../../../api/client";
 import { sniffExtension } from "../../../core/fileNames";
 import { saveBlob } from "../../../ui/saveBlob";
 import type { ChannelFiles } from "../../types";
-import type { UploadTree } from "../files/folders";
+import type { UploadTree } from "../../../ui/uploadTree";
 import { addPage, type DocPage } from "./data";
 
 export interface ImportEntry {

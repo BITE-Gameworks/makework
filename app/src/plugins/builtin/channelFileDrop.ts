@@ -6,7 +6,7 @@ import { entriesOf, expandZips } from "./docs/transfer";
 import { listChildren } from "./code/data";
 import { importFiles } from "./code/transfer";
 import { folderUploadPlace, uploadTree } from "./files/data";
-import { fromDrop, itemCount } from "./files/folders";
+import { fromDrop, itemCount } from "../../ui/uploadTree";
 
 export const acceptsFiles = (channel: Channel) => channel.type === "files" || channel.type === "code";
 

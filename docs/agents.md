@@ -124,7 +124,9 @@ to refresh their tools. New sessions get updated instructions. In an open sessio
   wait for a test; `tasks_read` gives one task's description and comments, and `tasks_move` also sets an issue's status. `workspace_info` (connector only) names the bot, that member and every channel.
 - Skills list channels as `Category/name`, and `findChannel` takes that form when names repeat.
 - `git_local_folder` gives a git channel's working copy on this computer, for the agent's own tools. If none is linked,
-  a member can choose **Use my local copy...** in that channel's menu on this computer.
+  a member can choose **Use my local copy...** in that channel's menu on this computer, or the agent asks with
+  `git_folder_link`, which the member answers in a dialog of the main process (`git:approve-folder`).
+  `git_folder_unlink` ends the link.
 - Beyond the skills, the connector offers the plugin API itself (`agents/connectorApi.ts`; agents in chat get the
   same tools, `apiSkills` in `agents/skills.ts`): `api_plugins`,
   `api_describe` (the API's `describe`: functions with their arguments, tables), `api_read` (needs `read:<plugin>`)

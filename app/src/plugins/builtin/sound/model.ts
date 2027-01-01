@@ -27,7 +27,6 @@ export interface Region extends MixRegion { timelineId: number }
 export const isAudioFile = ({ name, mime }: { name: string; mime: string }) => mime.startsWith("audio/") || /\.(wav|mp3|ogg|oga|flac|m4a|aac|opus)$/i.test(name);
 
 export const clipDrag = "application/x-makework-sound-clip";
-export const isFreesoundPreview = (url: string) => /^https:\/\/([\w-]+\.)*freesound\.org\//i.test(url);
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : fallback);
 
