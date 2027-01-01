@@ -15,6 +15,7 @@ import ViewerOverlay from "./ViewerOverlay";
 import WindowControls, { hasWindowControls } from "./WindowControls";
 import VoicePanel from "../voice/VoicePanel";
 import Overlays from "./Overlays";
+import { fetchLaterPages } from "./laterPages";
 import ResetPrompt from "./ResetPrompt";
 import FeedbackDialog from "./FeedbackDialog";
 import Notices from "./Notices";
@@ -72,6 +73,7 @@ export default function Shell() {
   // Captured: menus stop the event on its way up.
   const onContextMenu = () => (swipe = null);
 
+  onMount(() => onCleanup(fetchLaterPages()));
   onMount(() => {
     const updatePixelSize = () => document.documentElement.style.setProperty("--mw-device-pixel", `${1 / window.devicePixelRatio}px`);
     updatePixelSize();

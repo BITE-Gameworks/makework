@@ -18,6 +18,13 @@ export function closeFile(): void {
   setOpenedFile(null);
 }
 
+// `previous` and `next` of a file opened from a list.
+export function around<T>(list: readonly T[], item: T, open: (item: T) => void): Pick<FileContext, "previous" | "next"> {
+  const at = list.indexOf(item);
+  const step = (to: number) => (at >= 0 && to >= 0 && to < list.length ? () => open(list[to]) : undefined);
+  return { previous: step(at - 1), next: step(at + 1) };
+}
+
 // A file whose content is at a URL or in the content store; read() loads it once, again after a failure.
 export function fileFromUrl(name: string, mimeType: string, size: number, url: string): FileContext {
   let content: Promise<Blob> | undefined;

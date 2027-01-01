@@ -86,7 +86,7 @@ touch screens, endless animations and more) and says what to use. This page has 
 - **Keyboard focus:** `focusWhenShown` (`ui/focus.ts`). Tree rows: `ui/treeKeys.ts` (`jumps`, `rowAfterDelete`, `focusTree`,
   `keepRowFocused` for `<Index>` rows). Other rows with a single tab stop: `moveFocus` (`ui/rovingFocus.ts`).
 - **Copying:** `copyText`, or `copyToClipboard` and `createCopied` (`ui/clipboard.ts`).
-- **Searching the app:** `shell/QuickSwitcher`.
+- **Searching the app:** `shell/QuickSwitcher`, matching in `shell/switcherSearch.ts`.
 
 ## Lists, people and messages
 

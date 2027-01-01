@@ -6,6 +6,7 @@ import { chatPlugin } from "./chat";
 import { tasksPackage, tasksPlugin } from "./tasks";
 import { viewersPlugin } from "../../viewers";
 import { voicePlugin } from "../../voice/plugin";
+import { registerLightExports } from "./lightExports";
 
 export function registerLight(): void {
   registerBuiltIn(chatPlugin);
@@ -13,4 +14,5 @@ export function registerLight(): void {
   registerBuiltIn(viewersPlugin);
   registerBuiltIn(tasksPlugin, { workspacePackage: tasksPackage });
   registerBuiltIn(botsPlugin);
+  registerLightExports();
 }

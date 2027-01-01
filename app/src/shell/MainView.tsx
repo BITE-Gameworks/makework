@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, lazy, on, onCleanup } from "solid-js";
 import { Transition } from "solid-transition-group";
 import { current, savedLocation, workspaceDirection, type WorkspacePage } from "../core/navigation";
 import { createViewSwap, slideEnter, slideExit, waitingSlides } from "../ui/transitions";
@@ -12,7 +12,7 @@ import { SyncCover } from "./SyncStatus";
 import { hidesWorkspace } from "../core/syncStatus";
 import LoadingView, { loadingNote } from "./LoadingView";
 import OverviewView from "../overview/OverviewView";
-import ConsoleView from "./ConsoleView";
+import { fetchConsole } from "./laterPages";
 import NothingToShow from "./NothingToShow";
 import { isServerless } from "../core/serverless";
 import ChannelHost from "../plugins/ChannelHost";
@@ -20,6 +20,8 @@ import { Icon } from "../theme/icons";
 import { MessagesView, showingMessages } from "../dm/MessagesHome";
 import { AddWorkspaceForms } from "./AddWorkspace";
 import { keepsAlive, keptInPlace, leaveKept, showKept, viewKey } from "../core/keptViews";
+
+const ConsoleView = lazy(fetchConsole);
 
 export default function MainView() {
   const channel = () => {

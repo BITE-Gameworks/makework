@@ -37,3 +37,11 @@ export function solidMount(view: () => JSX.Element): Mount {
 export function solidViewer(Component: (props: { file: FileContext }) => JSX.Element): FileViewer {
   return (element, file) => render(() => <Component file={file} />, element);
 }
+
+// A viewer whose code is fetched with the first file it opens.
+export function lazyViewer(load: () => Promise<{ default: (props: { file: FileContext }) => JSX.Element }>): FileViewer {
+  return (element, file) => lazyMount(async () => {
+    const { default: Component } = await load();
+    return solidMount(() => <Component file={file} />);
+  })(element);
+}

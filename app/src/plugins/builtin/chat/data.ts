@@ -172,6 +172,12 @@ export async function getMessage(api: PluginClient, id: number): Promise<ChatMes
   return toMessage(message);
 }
 
+// The messages after the one given for each channel, without reactions, files and reply counts.
+export async function listNewMessages(api: PluginClient, after: Readonly<Record<number, number>>): Promise<ChatMessage[]> {
+  const { rows } = await api.call<{ rows: RawMessage[] }>("list-new-messages", { after: JSON.stringify(after) });
+  return rows.map(toMessage);
+}
+
 export async function listMessages(api: PluginClient, channelId: number): Promise<ChatMessage[]> {
   const { rows } = await api.call<{ rows: RawMessage[] }>("list-messages", { channel_id: channelId });
   return rows.map(toMessage);

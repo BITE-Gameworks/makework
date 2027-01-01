@@ -12,7 +12,7 @@ const bundled = [
   "@fontsource-variable/comfortaa", "@fontsource/barlow-condensed", "@fontsource/rajdhani", "d3-geo", "topojson-client",
   "world-atlas", "adblock-rs", "mediabunny", "@anthropic-ai/sdk", "@e965/xlsx", "@fontsource-variable/fira-code",
   "@lydell/node-pty", "@mozilla/readability", "@noble/ciphers", "@noble/curves", "@xterm/addon-fit", "@xterm/addon-image",
-  "@xterm/xterm", "dompurify", "fzstd", "mediasoup-client", "monaco-editor", "onnxruntime-web", "paper", "rrweb", "shiki",
+  "@xterm/xterm", "dompurify", "fzstd", "mediasoup-client", "monaco-editor", "onnxruntime-web", "paper", "pdfjs-dist", "rrweb", "shiki",
   "y-monaco", "y-protocols",
 ];
 

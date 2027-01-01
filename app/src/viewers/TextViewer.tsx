@@ -5,9 +5,11 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import { highlight, type Token } from "../markdown/highlight";
 import type { FileContext } from "../plugins/types";
 import { parseCsv } from "../plugins/csv";
+import { createProgressive } from "../ui/progressive";
 import { createText } from "./content";
 
 const maxLines = 20_000;
+const firstLines = 200;
 const plainExtensions = new Set(["txt", "log", "csv", "tsv", "text", ""]);
 
 function extensionOf(name: string): string {
@@ -36,6 +38,7 @@ export function CodeView(props: { text: string; name: string; highlight?: boolea
     const tokens = props.highlight ? highlight(text) : [{ kind: "plain" as const, text }];
     return { lines: splitLines(tokens), truncated, total: all.length };
   });
+  const shown = createProgressive(() => lines().lines, { from: "start", first: firstLines, key: lines });
 
   return (
     <div class="text-viewer">
@@ -48,7 +51,7 @@ export function CodeView(props: { text: string; name: string; highlight?: boolea
       </Show>
       <div class="text-scroll mw-scroll-fade">
         <div class="text-lines" classList={{ wrap: wrap() }}>
-          <For each={lines().lines}>
+          <For each={shown.shown()}>
             {(line, i) => (
               <div class="text-line">
                 <span class="text-number">{i() + 1}</span>

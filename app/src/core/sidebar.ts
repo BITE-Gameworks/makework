@@ -1,7 +1,8 @@
 // Per-user sidebar state, kept on this device: starred and muted channels, collapsed categories, unread markers and
-// unread mention counts. Unread and mentions are not persisted; they will come from the workspace once there are
-// live events. New chat messages mark them (chat/mentions.ts `watchMessages`), opening a channel clears them.
-import { createSignal } from "solid-js";
+// unread mention counts. New chat messages mark them (chat/mentions.ts `watchMessages`), opening a channel clears them.
+// Unread and mentions are found again at the start from how far each chat was read (core/readPlaces.ts).
+import { batch, createSignal } from "solid-js";
+import { noteAllRead } from "./readPlaces";
 import { readJson, writeJson } from "./storage";
 
 type PerServer = Record<string, number[]>;
@@ -102,6 +103,12 @@ export function totalMentions(): number {
 }
 
 export function markRead(workspaceId: string, channelId: number): void {
+  noteAllRead(workspaceId, channelId);
+  clearUnread(workspaceId, channelId);
+}
+
+// Puts out the channel's marks only: its view notes how far it was read, after finding where the new messages start.
+export function clearUnread(workspaceId: string, channelId: number): void {
   if (isUnread(workspaceId, channelId)) setUnread((all) => ({ ...all, [workspaceId]: (all[workspaceId] ?? []).filter((id) => id !== channelId) }));
   if (mentionCount(workspaceId, channelId)) {
     setMentions((all) => {
@@ -109,6 +116,15 @@ export function markRead(workspaceId: string, channelId: number): void {
       return { ...all, [workspaceId]: rest };
     });
   }
+}
+
+// Every channel of the workspace, or only these.
+export function markAllRead(workspaceId: string, channelIds?: readonly number[]): void {
+  const mentioned = Object.keys(mentions()[workspaceId] ?? {}).map(Number);
+  batch(() => {
+    for (const id of new Set([...(unread()[workspaceId] ?? []), ...mentioned]))
+      if (!channelIds || channelIds.includes(id)) markRead(workspaceId, id);
+  });
 }
 
 function toggle(list: number[], id: number): number[] {

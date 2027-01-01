@@ -1661,6 +1661,8 @@ read at start.
 
 - Channels of other types are left out of the channel list and search. A link to one says why it isn't shown and can turn the
   mode off.
+- Pictures of theirs embedded in chat still show: stand-ins (`plugins/builtin/lightExports.ts`) fetch a type's drawing
+  code when the first one comes into view.
 - Their data syncs as before: tables belong to the workspace's data side (`p2p/plugins.ts`, declared plugins), not to
   the views, so every device still checks every change the same way.
 - Making a workspace or importing a channel that needs the other plugins registers them for that run.
@@ -1868,3 +1870,27 @@ Agents started before a Coding agent bot ran found no server at all, and had to 
 server now runs while the workspace is open, for workspaces with a Coding agent bot or whose console was opened. Without
 a Coder it offers only `coder_request`, which reads and changes nothing in the workspace. The alternative, letting agents
 work as the member until a Coder runs, would skip the permissions a Coder has.
+
+## 0148 PDFs are drawn by pdf.js inside the app
+
+Files that end in .pdf open in a viewer of our own (`viewers/PdfViewer.tsx`) on Mozilla's pdf.js, which is bundled and
+fetched when the first PDF opens. It looks the same on desktop, in the browser and on Android, and a file from another
+member runs no scripts.
+
+- Only the pages near the view are drawn, so long documents stay light.
+- Its character maps, fonts and decoders are bundled too: nothing is asked from a server.
+
+Rejected: Chromium's own PDF viewer, an extension page Electron shows only in frames of its own and Android's web view
+doesn't have.
+
+## 0149 How far a chat was read is kept per device
+
+`core/readPlaces.ts` keeps the newest message seen in each chat opened on this device. From it come the "New messages"
+line and the unread marks of what arrived while the app was closed.
+
+- A chat never opened here gets no marks, so joining a workspace doesn't light up every channel.
+- Writing in a chat, from any device, counts as having read it up to there.
+- Mentions count as before; missed messages make no sound.
+
+Rejected: keeping it in the workspace, which would sign and store a change for every chat a member opens and tell the
+others what they read.

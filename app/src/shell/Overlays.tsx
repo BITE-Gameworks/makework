@@ -8,10 +8,12 @@ import { isServerless } from "../core/serverless";
 import OverlayPage from "../ui/OverlayPage";
 import { createPresence } from "../ui/presence";
 import { loadingNote } from "./LoadingView";
-import { SettingsContent, shownSettingsSections } from "./Settings";
-import { WorkspaceSettingsContent, shownWorkspaceSettingsSections } from "./WorkspaceSettings";
+import { fetchSettings, fetchWorkspaceSettings } from "./laterPages";
+import { shownSettingsSections, shownWorkspaceSettingsSections } from "./settingsSections";
 
 const AiNodeView = lazy(() => import("./AiNodeView"));
+const SettingsContent = lazy(fetchSettings);
+const WorkspaceSettingsContent = lazy(fetchWorkspaceSettings);
 
 export default function Overlays() {
   const presence = createPresence(() => overlay() !== null);

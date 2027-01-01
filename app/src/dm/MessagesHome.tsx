@@ -6,7 +6,7 @@ import { replyTo } from "../messaging/replying";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { account } from "../core/account";
 import { contentRef, contentUrl } from "../core/content";
-import { fileFromUrl, openFile } from "../core/files";
+import { around, fileFromUrl, openFile } from "../core/files";
 import { imageSpace } from "../core/imageSize";
 import { current, messagesHome, moveToWindow, openConversation, openFriends, openInNewTab, type Location } from "../core/navigation";
 import { isPopout } from "../core/popout";
@@ -403,7 +403,7 @@ function MessageCard(props: { conversation: Conversation; message: DmMessage; co
         onToggle: (code) => run(react(m(), code)),
       }}>
       <For each={m().attachments}>
-        {(a) => <AttachmentView peer={props.conversation.id} attachment={a} mine={m().mine} />}
+        {(a) => <AttachmentView peer={props.conversation.id} attachment={a} all={m().attachments} mine={m().mine} />}
       </For>
     </SharedCard>
   );
@@ -434,7 +434,7 @@ function Status(props: { message: DmMessage }) {
 
 // Attachments stay on the sender's computer: the recipient sees the preview and downloads the file from the
 // sender while both are online.
-function AttachmentView(props: { peer: string; attachment: Attachment; mine: boolean }) {
+function AttachmentView(props: { peer: string; attachment: Attachment; all: Attachment[]; mine: boolean }) {
   const a = () => props.attachment;
   const ref = () => contentRef(a().hash);
   const src = () => contentUrl(ref());
@@ -445,7 +445,12 @@ function AttachmentView(props: { peer: string; attachment: Attachment; mine: boo
     setError("");
     setError(await downloadAttachment(props.peer, a()));
   };
-  const open = () => openFile(fileFromUrl(a().name, a().type, a().size, ref()));
+  const openAttachment = (it: Attachment) => {
+    // Only the pictures that are here: the others wait for the sender.
+    const pictures = props.all.filter((x) => x.type.startsWith("image/") && contentUrl(contentRef(x.hash)));
+    openFile({ ...fileFromUrl(it.name, it.type, it.size, contentRef(it.hash)), ...around(pictures, it, openAttachment) });
+  };
+  const open = () => openAttachment(a());
 
   return (
     <div class="chat-attachment">

@@ -1,6 +1,6 @@
 import { isFree } from "../core/botHosting";
 import { copyText } from "../core/clipboard";
-import { For, Show, createMemo, createResource, onCleanup } from "solid-js";
+import { For, Show, createMemo, createResource, lazy, onCleanup } from "solid-js";
 import { currentId, member, myId } from "../core/members";
 import { can, canKickFromCall, canModerate, isMuted, roleTablesOf, rolesOf, workspaceOwner, setMuted, standingOf } from "../core/roles";
 import { openChannel } from "../core/navigation";
@@ -9,7 +9,6 @@ import { channelType } from "../core/channelTypes";
 import { canSee, ruleSource, type VisibilityTarget } from "../p2p/visibility";
 import { closeOverlays, openSettings, workspacePage, setBotFocus, setSidePanel, showOverlay } from "../core/ui";
 import { botTypes } from "../plugins/registry";
-import { BotRow } from "./BotCard";
 import { Icon } from "../theme/icons";
 import InfoPanel, { InfoActions, InfoHeader, InfoRow, InfoSection } from "../ui/InfoPanel";
 import SpeakerName from "../voice/SpeakerName";
@@ -34,6 +33,8 @@ import type { MuteKind } from "../p2p/permissions";
 import { userMessage } from "../api/client";
 import { ConfirmItem } from "./channelMenu";
 import { personEntries } from "./personEntries";
+
+const BotRow = lazy(async () => ({ default: (await import("./BotCard")).BotRow }));
 
 // A member's profile in the side panel, the same one wherever it is opened.
 export const profilePanel = (workspaceId: string, userId: number) => ({

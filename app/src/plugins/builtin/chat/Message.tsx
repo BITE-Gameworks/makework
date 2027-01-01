@@ -4,7 +4,7 @@ import { quoteMarkdown, withoutQuotes } from "../../../messaging/quotes";
 import { replyTo } from "../../../messaging/replying";
 import { userMessage } from "../../../api/client";
 import { accountAgreementKey, missingKeyAdvice } from "../../../core/account";
-import { fileFromUrl } from "../../../core/files";
+import { around, fileFromUrl } from "../../../core/files";
 import { imageSpace } from "../../../core/imageSize";
 import { viewersFor } from "../../registry";
 import { formatBytes, relativeTime } from "../../../core/time";
@@ -186,7 +186,7 @@ export function MessageCard(props: {
           </div>
         </Show>
         <For each={props.message.attachments}>
-          {(a) => <AttachmentView context={ctx} attachment={a} mine={mine()} />}
+          {(a) => <AttachmentView context={ctx} attachment={a} all={props.message.attachments} mine={mine()} />}
         </For>
         <For each={partyLinks(props.message.body).filter((l) => l.workspaceId === ctx.workspace.id)}>
           {(l) => <PartyCard workspaceId={l.workspaceId} partyId={l.partyId} />}
@@ -261,7 +261,7 @@ function PollView(props: { context: ChannelContext; poll: Poll; onVote: (optionI
   );
 }
 
-function AttachmentView(props: { context: ChannelContext; attachment: Attachment; mine: boolean }) {
+function AttachmentView(props: { context: ChannelContext; attachment: Attachment; all: Attachment[]; mine: boolean }) {
   const a = () => props.attachment;
   const workspaceId = props.context.workspace.id;
   // A running download can be cancelled, and so can what goes out of the user's own attachments: a send to a member,
@@ -269,15 +269,20 @@ function AttachmentView(props: { context: ChannelContext; attachment: Attachment
   // removes nothing: the attachment stays.
   const downloading = () => transferKind(workspaceId, a().url) === "downloading";
   const going = () => (props.mine && !downloading() ? uploadAction(workspaceId, a().url) : undefined);
-  const mark = () => ({ kind: "attachment" as const, id: a().id });
-  const isImage = () => a().mime.startsWith("image/");
+  const markOf = (attachment: Attachment) => ({ kind: "attachment" as const, id: attachment.id });
+  const mark = () => markOf(a());
+  const isPicture = (attachment: Attachment) => attachment.mime.startsWith("image/");
+  const isImage = () => isPicture(a());
   // Video and audio play in the chat once their content is here; before that they are file cards with Get.
   const isMedia = () => /^(video|audio)\//.test(a().mime);
   const src = () => contentUrl(a().url);
-  const open = () => {
-    const url = a().url;
-    if (url) void getAndOpen(workspaceId, mark(), url, () => props.context.openFile(fileFromUrl(a().name, a().mime, a().size, url)));
+  const openAttachment = (it: Attachment) => {
+    const url = it.url;
+    if (!url) return;
+    const steps = isPicture(it) ? around(props.all.filter((x) => isPicture(x) && x.url), it, openAttachment) : {};
+    void getAndOpen(workspaceId, markOf(it), url, () => props.context.openFile({ ...fileFromUrl(it.name, it.mime, it.size, url), ...steps }));
   };
+  const open = () => openAttachment(a());
   const get = () => setSynced(workspaceId, mark(), true);
 
   return (

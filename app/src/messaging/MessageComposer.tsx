@@ -2,7 +2,7 @@
 // view through `ref`), each copied in with progress and a cancel button before the message is sent.
 import Notice from "../ui/Notice";
 import { showToast } from "../core/notices";
-import { For, Show, createEffect, createSignal, on, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { userMessage } from "../api/client";
 import { uploadAndPost, type Upload } from "../core/files";
 import { formatBytes } from "../core/time";
@@ -23,6 +23,14 @@ import { quoteRequest } from "./replying";
 
 export interface ComposerApi {
   addFiles(files: File[]): void;
+}
+
+function FilePreview(props: { file: File }) {
+  const [broken, setBroken] = createSignal(false);
+  if (!props.file.type.startsWith("image/")) return <Icon name="file" />;
+  const url = URL.createObjectURL(props.file);
+  onCleanup(() => URL.revokeObjectURL(url));
+  return <Show when={!broken()} fallback={<Icon name="image" />}><img class="chat-upload-preview" src={url} alt="" onError={() => setBroken(true)} /></Show>;
 }
 
 export default function MessageComposer(props: {
@@ -189,7 +197,7 @@ export default function MessageComposer(props: {
               const running = () => uploadsIn(props.place).find((u) => u.file === file);
               return (
                 <span class="chat-upload mw-box mw-fade-in">
-                  <Icon name={file.type.startsWith("image/") ? "image" : "file"} />
+                  <FilePreview file={file} />
                   {file.name} <span class="muted">{running() ? `${Math.floor(running()!.progress * 100)}%` : formatBytes(file.size)}</span>
                   <button class="icon-button" aria-label={running() ? `Cancel uploading ${file.name}` : `Remove ${file.name}`}
                     title={running() ? "Cancel upload" : undefined}

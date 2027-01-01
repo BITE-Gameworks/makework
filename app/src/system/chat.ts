@@ -120,13 +120,14 @@ export const chat: MockPlugin = {
       return { author_id: parent.author_id, body: open(parent.channel_id, parent.author_id, parent.body)[0] };
     };
 
-    // Each table read once per call, grouped by message (groupRows).
+    // Each table read once per call, only what belongs to these messages, grouped by message (groupRows).
     const withDetails = (rows: JsonRow[]) => {
       if (rows.length === 0) return [];
-      const replies = groupRows(live(data.select("chat_messages")).filter((m) => m.thread_id !== null), "thread_id");
-      const reactions = groupRows(data.select("chat_reactions"), "message_id");
-      const attachments = groupRows(data.select("chat_attachments"), "message_id");
-      const pins = groupRows(data.select("chat_pins"), "message_id");
+      const ids = new Set(rows.map((row) => row.id));
+      const replies = groupRows(live(data.selectAmong("chat_messages", "thread_id", ids)), "thread_id");
+      const reactions = groupRows(data.selectAmong("chat_reactions", "message_id", ids), "message_id");
+      const attachments = groupRows(data.selectAmong("chat_attachments", "message_id", ids), "message_id");
+      const pins = groupRows(data.selectAmong("chat_pins", "message_id", ids), "message_id");
       return rows.map((row) => {
         const thread = replies.get(row.id) ?? [];
         const codes = new Map<string, number[]>();
@@ -163,6 +164,15 @@ export const chat: MockPlugin = {
           ? data.select("chat_messages", { channel_id: r.args.channel_id }).filter((m) => m.thread_id === null || m.in_channel === true)
           : data.select("chat_messages", { channel_id: r.args.channel_id, thread_id: r.args.thread_id });
         return { rows: withDetails(forViewer(live(rows), r.userId)) };
+      });
+
+    onApi("list-new-messages", "The messages after the given one in each channel, thread replies included, without details: { rows }.",
+      [{ name: "after", type: "text", description: "JSON { channel_id: message id }; other channels are left out." }],
+      (r) => {
+        const after = placeMap(r.args.after);
+        const rows = data.selectAmong("chat_messages", "channel_id", new Set(after.keys()))
+          .filter((m) => !["join", "leave", "kick", "move"].includes(String(m.kind)) && m.id > after.get(Number(m.channel_id))!);
+        return { rows: forViewer(live(rows), r.userId).map((m) => ({ ...m, body: open(m.channel_id, m.author_id, m.body)[0], steps: null })) };
       });
 
     onApi("list-pins", "A channel's pinned messages, most recently pinned first, with details: { rows }.",
@@ -463,6 +473,17 @@ export const chat: MockPlugin = {
     });
   },
 };
+
+function placeMap(text: unknown): Map<number, number> {
+  let value: unknown;
+  try {
+    value = JSON.parse(String(text));
+  } catch {
+    // Reported below.
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidRequest("'after' must be a JSON object of message ids by channel id.");
+  return new Map(Object.entries(value).map(([channel, id]) => [Number(channel), Number(id)]));
+}
 
 type Grant = { channel_id?: number; epoch?: number; user_id: number; sealed: string };
 

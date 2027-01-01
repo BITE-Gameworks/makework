@@ -9,7 +9,7 @@ import { desktop } from "../core/desktop";
 import { onlineMembers } from "../core/members";
 import { isServerless, leaveQuestion, leaveServerless, peersWithData, isAsleep } from "../core/serverless";
 import { intervalText, workspaceCheckInterval } from "../core/workspacePriority";
-import { hasUnread, serverMentions } from "../core/sidebar";
+import { hasUnread, markAllRead, serverMentions } from "../core/sidebar";
 import {
   addToGroup, barEntries, createGroup, dissolveGroup, groupIdOfToken, groupOfWorkspace, groupToken, isGroupOpen, isGroupToken, moveTopLevel,
   openGroup, removeFromGroup, renameGroup, reorderGroupMembers, toggleGroupOpen, workspaceGroups,
@@ -478,6 +478,7 @@ function workspaceMenu(workspace: WorkspaceData, openStorage: () => void, moves:
   return [
     { label: "Move up", icon: "menu-up", disabled: !moves.canUp, action: moves.up },
     { label: "Move down", icon: "expanded", disabled: !moves.canDown, action: moves.down },
+    { label: "Mark all as read", icon: "check", disabled: !hasUnread(workspace.id), action: () => markAllRead(workspace.id) },
     "separator" as const,
     ...groupingEntries,
     "separator" as const,

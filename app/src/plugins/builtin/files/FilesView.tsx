@@ -5,7 +5,7 @@ import Skeleton from "../../../ui/Skeleton";
 import Notice from "../../../ui/Notice";
 import { userMessage } from "../../../api/client";
 import OpenInSheets from "./OpenInSheets";
-import { fileFromUrl } from "../../../core/files";
+import { around, fileFromUrl } from "../../../core/files";
 import { formatBytes, relativeTime } from "../../../core/time";
 import {
   canUploadToNode, cancelDownload, cancelSend, contentSync, contentUrl, downloadProgress, getAndOpen, isLocal, isSynced, setSynced,
@@ -232,7 +232,12 @@ export default function FilesView(props: { context: ChannelContext }) {
       const actions = /\.csv$/i.test(entry.name) || entry.mime === "text/csv"
         ? [{ label: "Open in Sheets", icon: "channel-table", run: () => setCsv(file) }]
         : isVideo(entry) ? [{ label: "Start a watch party", icon: "watch-party", run: () => planParty(entry) }] : undefined;
-      ctx.openFile(isEditable(entry) && ctx.can("edit_content") ? { ...file, edit: () => edit(entry), actions } : { ...file, actions });
+      const isPicture = (e: Entry) => e.kind === "file" && !!e.url && (e.mime || mimeOfName(e.name)).startsWith("image/");
+      // Entries change in place, so this one is found by its id.
+      const pictures = listed().filter((e) => e.parentId === entry.parentId && isPicture(e));
+      const steps = around(pictures, pictures.find((e) => e.id === entry.id) ?? entry, open);
+      const shown = { ...file, actions, ...steps };
+      ctx.openFile(isEditable(entry) && ctx.can("edit_content") ? { ...shown, edit: () => edit(entry) } : shown);
     });
   };
   // A watch party of this folder's videos, starting with the one viewed; the list is copied, as entries change in place.

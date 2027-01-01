@@ -81,3 +81,16 @@ describe("listing a channel's messages", () => {
     expect(await reads(100)).toBe(await reads(10));
   });
 });
+
+it("lists the messages after the last one read in each channel", async () => {
+  const backend = new MockBackend();
+  backend.load(chat);
+  const api = new ApiClient(new MockTransport(backend)).plugin("chat");
+  const post = async (channel_id: number, body: string) => (await api.call<{ id: number }>("post-message", { channel_id, body })).id;
+  const first = await post(901, "one");
+  const second = await post(901, "two");
+  await post(902, "elsewhere");
+  const { rows } = await api.call<{ rows: { id: number; body: string }[] }>("list-new-messages", { after: JSON.stringify({ 901: first }) });
+  expect(rows.map((r) => [r.id, r.body])).toEqual([[second, "two"]]);
+  await expect(api.call("list-new-messages", { after: "[]" })).rejects.toThrow();
+});

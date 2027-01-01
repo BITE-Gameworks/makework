@@ -809,6 +809,9 @@ export interface FileContext {
   edit?(): void;
   // More buttons in the viewer's header (Start a watch party).
   actions?: { label: string; icon: string; run: () => void }[];
+  // Open the pictures around this one (of its message or folder); left out at either end.
+  previous?: () => void;
+  next?: () => void;
 }
 export interface StoredFile {
   url: string;

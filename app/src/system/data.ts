@@ -28,6 +28,8 @@ export interface PluginStore {
   // `after`: the id of a row the new one must sort behind, whatever this device's clock says.
   insert(table: string, values: Values, after?: number): number;
   select(table: string, where?: Values): JsonRow[];
+  // The rows whose column holds one of these values: what belongs to a few rows, without copying a whole table.
+  selectAmong(table: string, column: string, values: ReadonlySet<ApiValue>): JsonRow[];
   update(table: string, values: Values, where: Values): number;
   delete(table: string, where: Values): number;
 }
@@ -67,8 +69,13 @@ export class MockPluginData implements PluginStore {
 
   select(table: string, where: Values = {}): JsonRow[] {
     const [name, store] = this.own(table);
-    return this.matching(name, store, where).map(
-      (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, toJson(v)])) as JsonRow);
+    return this.matching(name, store, where).map(rowToJson);
+  }
+
+  selectAmong(table: string, column: string, values: ReadonlySet<ApiValue>): JsonRow[] {
+    const [name, store] = this.own(table);
+    requireColumn(name, store.columns, column);
+    return store.rows.filter((row) => values.has(toJson(row[column] ?? null))).map(rowToJson);
   }
 
   update(table: string, values: Values, where: Values): number {
@@ -103,6 +110,12 @@ export class MockPluginData implements PluginStore {
     if (!store) throw notOwned(this.manifest, name);
     return [name, store] as const;
   }
+}
+
+const rowToJson = (row: StoredRow) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, toJson(v)])) as JsonRow;
+
+export function requireColumn(table: string, columns: Record<string, ColumnType>, column: string): void {
+  if (column !== "id" && !Object.hasOwn(columns, column)) throw new Failed(`42703: column "${column}" of relation "${table}" does not exist`);
 }
 
 // Converts written values to their column types, rejecting unknown columns like PostgreSQL does.

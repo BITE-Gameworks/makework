@@ -32,7 +32,15 @@ export default function ViewerOverlay() {
 
   createEffect(() => {
     if (!openedFile()) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !dialogOpen() && closeFile();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || dialogOpen()) return;
+      if (e.key === "Escape") return closeFile();
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || (e.target as Element).closest?.("input, textarea, select, video, audio")) return;
+      const step = e.key === "ArrowLeft" ? openedFile()?.previous : e.key === "ArrowRight" ? openedFile()?.next : undefined;
+      if (!step) return;
+      e.preventDefault();
+      step();
+    };
     document.addEventListener("keydown", onKey);
     onCleanup(() => document.removeEventListener("keydown", onKey));
   });
@@ -72,6 +80,12 @@ function Viewer(props: { file: FileContext }) {
             <span class="muted">Open with</span>
             <Select label="Open with" value={choice()} options={matches.map((m, i) => ({ value: i, label: m.info.label }))} onChange={setChoice} />
           </label>
+        </Show>
+        <Show when={props.file.previous || props.file.next}>
+          <button class="icon-button" title="Previous picture (Left)" aria-label="Previous picture" disabled={!props.file.previous}
+            onClick={() => props.file.previous?.()}><Icon name="back" /></button>
+          <button class="icon-button" title="Next picture (Right)" aria-label="Next picture" disabled={!props.file.next}
+            onClick={() => props.file.next?.()}><Icon name="forward" /></button>
         </Show>
         <For each={props.file.actions ?? []}>
           {(a) => <button class="mw-button mw-box" onClick={a.run}><Icon name={a.icon} /> {a.label}</button>}

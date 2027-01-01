@@ -14,7 +14,7 @@ import { importCategory } from "../core/categoryArchive";
 import { typeLoads } from "../core/lightMode";
 import { addCategory, addChannel, findCategory, findChannel, moveChannel, workspaces, type Category, type Channel, type WorkspaceData } from "../core/workspaces";
 import { categoryDrop, channelDrop, draggedCategory, draggedChannel, setCategoryDrop, setChannelDrop, setDraggedCategory, setDraggedChannel, type ChannelDrop } from "./channelDrag";
-import { categoryOrder, orderedCategories, reorderCategories, setCategoryOrder } from "../core/categoryOrder";
+import { reorderCategories, setCategoryOrder } from "../core/categoryOrder";
 import { isCollapsed, isMutedChannel, isStarred, isUnread, mentionCount, starredIds, toggleCollapsed } from "../core/sidebar";
 import { Icon } from "../theme/icons";
 import {
@@ -22,7 +22,8 @@ import {
 } from "../core/ui";
 import OverlayButton from "../ui/OverlayButton";
 import { animateLayoutJumps } from "../ui/layoutJumps";
-import { newConsole } from "./consoles";
+import { newConsole } from "./laterPages";
+import { shownCategories } from "./channelOrder";
 import { SyncLine } from "./SyncStatus";
 import { loadingNote } from "./LoadingView";
 import { can } from "../core/roles";
@@ -131,10 +132,7 @@ function WorkspaceChannels(props: { workspace: WorkspaceData }) {
   const starred = () => starredIds(props.workspace.id)
     .map((id) => channels().find((c) => c.id === id))
     .filter((c): c is Channel => c !== undefined && matches(c));
-  // The order is personal (core/categoryOrder.ts): the account's stored order, new categories after in the workspace's.
-  // One whose channels all stay out of lightweight mode goes with them.
-  const categories = () => orderedCategories(props.workspace.categories, categoryOrder(props.workspace.id)).filter((category) =>
-    channels().some((c) => c.categoryId === category.id) || !props.workspace.channels.some((c) => c.categoryId === category.id));
+  const categories = () => shownCategories(props.workspace);
 
   return (
     <div class="workspace-channels">

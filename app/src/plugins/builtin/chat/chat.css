@@ -373,6 +373,15 @@
   background: var(--mw-light);
 }
 
+.chat-new {
+  color: var(--mw-accent);
+}
+
+.chat-new::before,
+.chat-new::after {
+  background: var(--mw-accent);
+}
+
 .chat-gutter-time {
   align-self: baseline;
   font-size: var(--mw-text-small);
@@ -490,6 +499,12 @@
   gap: 6px;
   padding: 2px 4px 2px 8px;
   background: var(--mw-dark);
+}
+
+.chat-upload-preview {
+  width: 3em;
+  height: 3em;
+  object-fit: cover;
 }
 
 .chat-upload .icon-button {

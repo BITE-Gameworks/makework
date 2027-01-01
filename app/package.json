@@ -83,6 +83,7 @@
     "node-domexception": "file:vendor/node-domexception",
     "onnxruntime-web": "1.31.1",
     "paper": "^0.12.20",
+    "pdfjs-dist": "6.5.438",
     "resedit": "^1.7.2",
     "rrweb": "^2.1.7",
     "shiki": "^4.7.0",

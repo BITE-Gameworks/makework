@@ -19,6 +19,7 @@ import { installScrollPlace, type ScrollPlaceHandle } from "../../../messaging/s
 import { createMessageWindow } from "../../../messaging/messageWindow";
 import DayDivider from "../../../messaging/DayDivider";
 import { continuesFrom, startsNewDay } from "../../../messaging/grouping";
+import { createNewMessages } from "./newMessages";
 import "./chat.css";
 
 export default function ChatView(props: { context: ChannelContext }) {
@@ -26,6 +27,7 @@ export default function ChatView(props: { context: ChannelContext }) {
   onMount(() => ctx.presence.set({}));
   onCleanup(() => ctx.presence.set(null));
   const messages = createMessages(ctx.api, ctx.channel.id, () => null);
+  const newFrom = createNewMessages(ctx.workspace.id, ctx.channel.id, messages, () => ctx.active(), () => ctx.users.me());
   const threadKey = (id: number) => `thread:${id}`;
   const threadPanel = (id: number, focus?: number) =>
     solidMount(() => <ThreadPanel context={ctx} parentId={id} focus={focus === undefined ? undefined : { id: focus }} />);
@@ -72,7 +74,7 @@ export default function ChatView(props: { context: ChannelContext }) {
           </button>
         </Show>
       </div>
-      <MessageList state={messages} context={ctx} empty="No messages yet. Say hello!" focus={focus()}
+      <MessageList state={messages} context={ctx} empty="No messages yet. Say hello!" focus={focus()} newFrom={newFrom()}
         scrollKey={`${ctx.workspace.id}:${ctx.channel.id}`}>
         {(m, continued) => {
           // A thread reply also sent here opens its thread.
@@ -121,6 +123,8 @@ function MessageList(props: {
   // A message to scroll to and flash once it is loaded; a new object each time.
   focus?: { id: number } | null;
   scrollKey: string;
+  // The message the new ones start at.
+  newFrom?: number;
   children: (message: ChatMessage, continued: () => boolean) => JSX.Element;
 }) {
   let scroller!: HTMLDivElement;
@@ -179,10 +183,11 @@ function MessageList(props: {
               {(m, i) => {
                 const previous = () => shown.shown()[i() - 1];
                 const plain = (x: ChatMessage) => !isMemberEvent(x) && x.kind === "message" && !x.deleted && !x.threadParent;
-                const continued = () => plain(m) && !!previous() && plain(previous()) && continuesFrom(previous(), m);
+                const continued = () => m.id !== props.newFrom && plain(m) && !!previous() && plain(previous()) && continuesFrom(previous(), m);
                 return (
                   <>
                     <Show when={startsNewDay(previous(), m.createdAt)}><DayDivider at={m.createdAt} /></Show>
+                    <Show when={m.id === props.newFrom}><div class="chat-day chat-new mw-fade-in" role="separator"><span>New messages</span></div></Show>
                     {isMemberEvent(m) ? <MemberEvent context={props.context} message={m} /> : props.children(m, continued)}
                   </>
                 );

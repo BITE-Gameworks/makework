@@ -43,7 +43,16 @@ export function createLive<T>(api: PluginClient, initial: T, key: Accessor<unkno
     first = true;
     invalidate();
   }));
-  onCleanup(api.onEvent(invalidate));
+  // One change often comes as several events at once (a message, its files): they are answered by one fetch.
+  let due = false;
+  onCleanup(api.onEvent(() => {
+    if (due) return;
+    due = true;
+    queueMicrotask(() => {
+      due = false;
+      invalidate();
+    });
+  }));
   return {
     get value() { return state.value; },
     get loaded() { return state.loaded; },

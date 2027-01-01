@@ -148,7 +148,14 @@ export function creditSourceFor(type: string): CreditSource | undefined {
 }
 
 export function exportProviderFor(type: string): ExportProvider | undefined {
-  return enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
+  const own = enabled().reverse().find((p) => p.exports?.[type])?.exports?.[type];
+  return own ?? (isEnabled(type) ? standInExports.get(type) : undefined);
+}
+
+// The exports of channel types whose plugin isn't loaded (builtin/lightExports.ts), by type, which is also the plugin's id.
+const standInExports = new Map<string, ExportProvider>();
+export function registerStandInExports(type: string, provider: ExportProvider): void {
+  standInExports.set(type, provider);
 }
 
 // Newest first, as with the other providers.

@@ -1,7 +1,7 @@
 // The serverless workspaces this account is in, connected to the rest of the app like any other workspace. Their invite
 // codes are also kept in the account's vault on the user server (core/vault.ts), so the account's other computers
 // join them too; only the codes, the data comes from the members as usual.
-import { countMessagesSince, watchMessages } from "../plugins/builtin/chat/mentions";
+import { countMessagesSince, findMissed, watchMessages } from "../plugins/builtin/chat/mentions";
 import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import type { HistoryNotice, Ledger } from "../p2p/ledger";
 import type { SyncProgress } from "../p2p/sync";
@@ -68,13 +68,13 @@ export function attach(server: OpenWorkspace) {
   server.onRemoved((why) => void removedFrom(id, why).catch((e) => console.warn(`Leaving ${id} after the removal failed:`, e)));
   server.onSecretChange(() => recordSecret(server.entry));
   addWorkspace(id, server.api);
-  void loadMembers(id, server.api);
-  void loadRoles(id, server.api, () => server.ledger.owner);
+  const people = Promise.allSettled([loadMembers(id, server.api), loadRoles(id, server.api, () => server.ledger.owner)]);
   void loadNodes(id, server.api);
   // Calls and mention pings belong to the main window; a view window only needs the data it shows.
   if (!isPopout()) {
     void watchVoice(id, server.api);
     watchMessages(id, server.api, () => afterCatchUp(server.sync));
+    void people.then(() => findMissed(id, server.api)).catch((e) => console.warn(`Finding unread messages in ${id} failed:`, e));
   }
 }
 

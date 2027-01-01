@@ -1,4 +1,4 @@
-import { solidViewer } from "../plugins/solid";
+import { lazyViewer, solidViewer } from "../plugins/solid";
 import type { ClientPlugin } from "../plugins/types";
 import ImageViewer from "./ImageViewer";
 import MarkdownViewer from "./MarkdownViewer";
@@ -21,13 +21,14 @@ export const viewersPlugin: ClientPlugin = {
     icon: "docs-preview",
     name: "File viewers",
     version: appVersion,
-    description: "Images, video, audio, markdown, code and text.",
+    description: "Images, video, audio, PDF, markdown, code and text.",
     author: "MakeWork",
     contributes: {
       viewers: [
         { id: "image", label: "Image", mimeTypes: ["image/*"], extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "ico"] },
         { id: "video", label: "Video", mimeTypes: ["video/*"], extensions: ["mp4", "webm", "mov", "mkv", "ogv", "m4v"] },
         { id: "audio", label: "Audio", mimeTypes: ["audio/*"], extensions: ["mp3", "ogg", "oga", "wav", "flac", "m4a", "opus", "aac"] },
+        { id: "pdf", label: "PDF", mimeTypes: ["application/pdf"], extensions: ["pdf"] },
         { id: "markdown", label: "Markdown", mimeTypes: ["text/markdown", "text/x-markdown"], extensions: ["md", "markdown"] },
         {
           id: "text", label: "Text",
@@ -41,6 +42,7 @@ export const viewersPlugin: ClientPlugin = {
     image: solidViewer(ImageViewer),
     video: solidViewer(VideoViewer),
     audio: solidViewer(AudioViewer),
+    pdf: lazyViewer(() => import("./PdfViewer")),
     markdown: solidViewer(MarkdownViewer),
     text: solidViewer(TextViewer),
   },

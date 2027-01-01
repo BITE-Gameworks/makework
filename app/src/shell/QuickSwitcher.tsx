@@ -13,16 +13,17 @@ import { relativeTime } from "../core/time";
 import { appSettings, closeOverlays, narrow, showOverlay, workspacePage, type Overlay } from "../core/ui";
 import { typeLoads } from "../core/lightMode";
 import { channelLabel, findChannel, workspaceApi, workspaces, type Channel } from "../core/workspaces";
-import { decodeEmoji } from "../markdown/emoji";
-import { listMessages, snippet, type ChatMessage } from "../plugins/builtin/chat/data";
+import { conversations } from "../dm/messages";
+import { hasUnread, isMutedChannel, isUnread, markAllRead, mentionCount } from "../core/sidebar";
+import { snippet } from "../plugins/builtin/chat/data";
 import { Icon } from "../theme/icons";
 import Avatar from "../ui/Avatar";
 import Dialog from "../ui/Dialog";
 import SearchBox from "../ui/SearchBox";
-import { newConsole } from "./consoles";
-import { shownSettingsSections } from "./Settings";
+import { newConsole } from "./laterPages";
+import { shownSettingsSections, shownWorkspaceSettingsSections } from "./settingsSections";
 import { newBlankTab } from "./shortcuts";
-import { shownWorkspaceSettingsSections } from "./WorkspaceSettings";
+import { bestMatches, findMessages, readMessages } from "./switcherSearch";
 import "./QuickSwitcher.css";
 
 interface Row {
@@ -40,12 +41,10 @@ const channelLimit = 8;
 const messageLimit = 20;
 const typingPauseMs = 180;
 
-async function loadMessages(workspaceId: string): Promise<ChatMessage[]> {
-  const api = workspaceApi(workspaceId).plugin("chat");
-  const chats = workspaces.byId[workspaceId]?.channels.filter((c) => c.type === "chat") ?? [];
-  const lists = await Promise.all(chats.map((c) => listMessages(api, c.id).catch(() => [])));
-  return lists.flat().filter((m) => m.kind === "message" && !m.deleted);
-}
+const unreadLimit = 8;
+const peopleLimit = 5;
+
+const loadMessages = (workspaceId: string) => readMessages(workspaceApi(workspaceId).plugin("chat"));
 
 function channelRow(workspaceId: string, channel: Channel, section: string): Row {
   const here = current()?.workspaceId === workspaceId;
@@ -84,10 +83,27 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
 
   const [objects] = createResource(() => ({ id: searchable(), text: settled().trim() }), async ({ id, text }) =>
     id && text && !/\b(in|by):/.test(text) ? (await searchLinks(id, text, 12)).filter((hit) => hit.kind !== "channel") : []);
-  // Every chat's messages are only read once the member searches for words.
-  const [messages] = createResource(() => (settled().trim() && searchable()) || null, loadMessages);
+  // The workspace's messages are only read once the member searches, and once for the whole search.
+  const searching = createMemo(() => !!settled().trim());
+  const [messages] = createResource(() => (searching() && searchable()) || null, loadMessages);
 
-  const recentRows = (): Row[] => recentPlaces().flatMap((place) => {
+  // Channels with something new, mentions first.
+  const unreadPlaces = createMemo(() => workspaces.order.flatMap((id) => (workspaces.byId[id]?.channels ?? [])
+    .filter((c) => typeLoads(c.type) && isUnread(id, c.id) && (!isMutedChannel(id, c.id) || mentionCount(id, c.id) > 0)).map((c) => ({ id, c })))
+    .toSorted((a, b) => mentionCount(b.id, b.c.id) - mentionCount(a.id, a.c.id)).slice(0, unreadLimit));
+  const unreadRows = (): Row[] => unreadPlaces().map(({ id, c }) => channelRow(id, c, "Unread"));
+  const personRow = (person: ReturnType<typeof conversations>[number], section: string): Row => ({
+    key: `person:${person.id}`, section, title: person.displayName || person.username, detail: `@${person.username}`,
+    avatar: <Avatar user={person} size={24} />,
+    run: () => {
+      closeOverlays();
+      openConversation(person.id);
+    },
+  });
+  const peopleRows = (): Row[] => (narrowed() ? [] :
+    bestMatches(conversations(), (c) => `${c.displayName} ${c.username}`, parsed().words, peopleLimit).map((c) => personRow(c, "People")));
+
+  const recentRows = (): Row[] => recentPlaces().filter((place) => !unreadPlaces().some((p) => p.id === place.workspaceId && p.c.id === place.channelId)).flatMap((place) => {
     const channel = place.channelId === null ? undefined : findChannel(place.workspaceId, place.channelId);
     return channel ? [channelRow(place.workspaceId, channel, "Recent")] : [];
   });
@@ -97,7 +113,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
     const all = workspaces.order.flatMap((id) => (workspaces.byId[id]?.channels ?? []).filter((c) => typeLoads(c.type)).map((c) => ({ id, c })));
     // The current workspace's come first.
     const ordered = [...all.filter((x) => x.id === workspaceId()), ...all.filter((x) => x.id !== workspaceId())];
-    return ordered.filter(({ c }) => holdsWords(c.name, q.words)).slice(0, channelLimit).map(({ id, c }) => channelRow(id, c, "Channels"));
+    return bestMatches(ordered, ({ c }) => c.name, q.words, channelLimit).map(({ id, c }) => channelRow(id, c, "Channels"));
   };
   const objectRows = (): Row[] => (objects.latest ?? []).map((hit) => ({
     key: `object:${hit.url}`, section: "In channels", title: hit.title, detail: hit.where, icon: hit.icon,
@@ -108,19 +124,18 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
   }));
   const messageRows = (): Row[] => {
     const id = workspaceId();
-    const q = parsed();
-    if (!id) return [];
+    const q = parseSearch(settled());
+    if (!id || isEmptySearch(q)) return [];
     const people = memberListVisible(id);
     const authorIds = q.authors.map((a) => new Set(people.filter((m) => memberMatches(m, a)).map((m) => m.id)));
     const channelOf = (cid: number) => workspaces.byId[id]?.channels.find((c) => c.id === cid);
-    const hits = (messages.latest ?? []).filter((m) => {
+    const hits = findMessages(messages.latest ?? [], q.words, (m) => {
       const channel = channelOf(m.channelId);
       if (!channel) return false;
       if (!q.channels.every((c) => channel.name.toLowerCase().includes(c))) return false;
-      if (!authorIds.every((ids) => ids.has(m.authorId))) return false;
-      return holdsWords(`${decodeEmoji(m.body)} ${m.attachments.map((a) => a.name).join(" ")}`, q.words);
-    });
-    return hits.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, messageLimit).map((m) => {
+      return authorIds.every((ids) => ids.has(m.authorId));
+    }, messageLimit);
+    return hits.map((m) => {
       const channel = channelOf(m.channelId);
       const author = member(id, m.authorId);
       return {
@@ -149,6 +164,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
       command("Private messages", "messages", () => openConversation()),
       command("Settings", "settings", () => showOverlay(appSettings())),
       ...(id ? [
+        ...(hasUnread(id) ? [command("Mark everything in this workspace as read", "check", () => markAllRead(id))] : []),
         ...(overviewOpen(id) ? [] : [command("Workspace overview", "overview", () => toggleOverview(id))]),
         ...(desktop?.code && !pageOpen(id, "console") ? [command("Workspace console", "terminal", () => togglePage(id, "console"))] : []),
         ...(desktop?.code ? [command("New console", "terminal", () => void newConsole(id))] : []),
@@ -173,8 +189,8 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
   };
 
   const rows = createMemo<Row[]>(() => {
-    if (isEmptySearch(parsed())) return [...recentRows(), ...commandRows()];
-    return [...channelRows(), ...commandRows(), ...settingsRows(), ...objectRows(), ...messageRows()];
+    if (isEmptySearch(parsed())) return [...unreadRows(), ...recentRows(), ...commandRows()];
+    return [...channelRows(), ...peopleRows(), ...commandRows(), ...settingsRows(), ...objectRows(), ...messageRows()];
   });
   createEffect(on(query, () => setActive(0)));
   createEffect(on(active, (index) => list?.querySelector(`[data-row="${index}"]`)?.scrollIntoView({ block: "nearest" }), { defer: true }));
@@ -195,7 +211,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
       if (row) choose(row, e.ctrlKey || e.metaKey);
     }
   };
-  const searching = () => settled() !== query() || objects.loading || messages.loading;
+  const waiting = () => settled() !== query() || objects.loading || messages.loading;
 
   return (
     <div class="quick-switcher-list" role="presentation" onKeyDown={onKeyDown}>
@@ -217,7 +233,7 @@ export function SwitcherList(props: { onDone?: () => void; focusOnShow: boolean 
           )}
         </For>
         <Show when={rows().length === 0}>
-          <p class="view-note">{searching() ? "Searching..." : "Nothing found."}</p>
+          <p class="view-note">{waiting() ? "Searching..." : "Nothing found."}</p>
         </Show>
       </div>
       <p class="quick-switcher-hint muted hint">Enter opens, Ctrl+Enter in a new tab. Narrow messages with in:channel and by:member.</p>

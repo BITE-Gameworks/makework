@@ -308,7 +308,9 @@ export default {
   ```
 
   `src()`, when the file has one, is an address the content loads from directly (stream media from it rather than
-  reading the whole file). Channel views open files with `context.openFile(file)`.
+  reading the whole file). Channel views open files with `context.openFile(file)`. Give the file `previous()` and
+  `next()` (`around` in `core/files.ts`) when it is one of several pictures: the viewer then steps through them, also with
+  the arrow keys.
 - **Styling:** use the theme variables so the view follows the user's theme: `--mw-accent`,
   `--mw-accent-text`, `--mw-text`, `--mw-text-muted`, `--mw-text-disabled`, `--mw-border`, `--mw-link`,
   `--mw-warning`, `--mw-success`, `--mw-light`, `--mw-dark`, `--mw-darker`, `--mw-font-ui`, `--mw-font-code`,

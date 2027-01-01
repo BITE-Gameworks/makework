@@ -208,3 +208,132 @@
 .csv-preview tr:nth-child(odd) {
   background: var(--mw-dark);
 }
+
+/* PDF */
+
+.pdf-viewer {
+  position: relative;
+  height: 100%;
+  background: var(--mw-darker);
+}
+
+.pdf-stage {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  outline: none;
+}
+
+.pdf-pages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mw-margin);
+  width: max-content;
+  min-width: 100%;
+  /* Room below the last page for the toolbar over it. */
+  padding: var(--mw-margin) 0 calc(var(--mw-margin) * 5);
+}
+
+/* Paper stays white in every theme. */
+.pdf-page {
+  position: relative;
+  flex: none;
+  background: white;
+  box-shadow: var(--mw-shadow-popup);
+}
+
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* pdf.js places each piece of text by these variables. */
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none; /* lint-allow: the paper's text keeps its size */
+  transform-origin: 0 0;
+  --min-font-size: 1; /* lint-allow: a factor pdf.js sets */
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+}
+
+.pdf-text > span {
+  font-size: calc(var(--text-scale-factor) * var(--font-height, 0)); /* lint-allow: the size of the paper's text */
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text ::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--mw-accent) 35%, transparent);
+}
+
+::highlight(pdf-found) {
+  background: color-mix(in srgb, var(--mw-accent) 30%, transparent);
+}
+
+::highlight(pdf-found-current) {
+  background: color-mix(in srgb, var(--mw-accent) 65%, transparent);
+}
+
+.pdf-link {
+  position: absolute;
+}
+
+.pdf-link:focus-visible {
+  outline: var(--mw-border-width) solid var(--mw-accent);
+}
+
+.pdf-place {
+  display: flex;
+  align-items: center;
+  gap: var(--mw-gap);
+}
+
+.pdf-place input {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-search {
+  position: absolute;
+  top: var(--mw-margin);
+  right: calc(var(--mw-margin) * 2);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--mw-gap);
+  max-width: calc(100% - var(--mw-margin) * 4);
+  padding: calc(var(--mw-margin) / 2);
+  background: var(--mw-dark);
+  box-shadow: var(--mw-shadow-popup);
+}
+
+.pdf-search-status {
+  min-width: 6em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-password {
+  display: grid;
+  justify-items: center;
+  gap: var(--mw-margin);
+}

@@ -7,13 +7,14 @@ vi.mock("../../src/core/navigation", () => ({
   activeTabId: () => "1", tabs: () => Array.from({ length: 9 }, (_, i) => ({ id: String(i + 1) })), current: () => null,
   closeTabs: () => {}, goBack: () => {}, goForward: () => {}, openInNewTab: () => {}, reopenClosedTab: () => {}, selectTab: () => {},
 }));
+vi.mock("../../src/shell/channelOrder", () => ({ stepChannel: () => {}, stepUnread: () => {} }));
 const { onShortcut, shortcutPresses } = await import("../../src/shell/shortcuts");
 const { pressOf } = await import("../../electron/sharedBrowser.js");
 vi.mock("electron", () => ({ app: {}, ipcMain: { handle() {}, on() {} }, session: {}, webContents: {}, net: {}, protocol: {} }));
 vi.mock("../../electron/adblock.js", () => ({ answerFrames: () => {}, startAdblock: async () => {}, checkRequest: () => {} }));
 
 it("lists every key the app takes, for those pressed in a web page", () => {
-  const keys = [..."abcdefghijklmnopqrstuvwxyz0123456789", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "Escape", "Enter", "F5"];
+  const keys = [..."abcdefghijklmnopqrstuvwxyz0123456789", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Escape", "Enter", "F5"];
   const taken = new Set<string>();
   for (const key of keys) for (let held = 0; held < 8; held++) {
     const [control, alt, shift] = [(held & 1) > 0, (held & 2) > 0, (held & 4) > 0];

@@ -4,6 +4,7 @@ import { desktop } from "../core/desktop";
 import { activeTabId, closeTabs, current, goBack, goForward, openInNewTab, reopenClosedTab, selectTab, tabs } from "../core/navigation";
 import { toggleQuickSwitcher } from "../core/quickSwitcher";
 import { workspaces } from "../core/workspaces";
+import { stepChannel, stepUnread } from "./channelOrder";
 
 export const newBlankTab = () => {
   const here = current();
@@ -21,7 +22,7 @@ function stepTab(by: number) {
 
 // The keys below as main writes them (electron/sharedBrowser.js), for those pressed in a web page (pageKeys.ts).
 export const shortcutPresses = [
-  "alt+arrowleft", "alt+arrowright", "mod+k", "mod+p", ...Array.from({ length: 9 }, (_, i) => `mod+${i + 1}`),
+  "alt+arrowleft", "alt+arrowright", "alt+arrowup", "alt+arrowdown", "alt+shift+arrowup", "alt+shift+arrowdown", "mod+k", "mod+p", ...Array.from({ length: 9 }, (_, i) => `mod+${i + 1}`),
   "mod+tab", "mod+shift+tab", "mod+t", "mod+shift+t", "mod+w",
 ];
 
@@ -40,6 +41,10 @@ function shortcutFor(e: KeyboardEvent): (() => void) | null {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     if (e.key === "ArrowLeft") return goBack;
     if (e.key === "ArrowRight") return goForward;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const by = e.key === "ArrowDown" ? 1 : -1;
+      return () => (e.shiftKey ? stepUnread(by) : stepChannel(by));
+    }
     return null;
   }
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;

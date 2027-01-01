@@ -11,7 +11,7 @@
 import { createSlices } from "../core/breathe";
 import type { ApiValue, ServerEvent } from "../api/types";
 import { MockBackend, type Services } from "../system/backend";
-import { MockPluginData, convertValues, notOwned, requireWhere, type PluginStore, type JsonRow, type MockManifest, type Values } from "../system/data";
+import { MockPluginData, convertValues, notOwned, requireColumn, requireWhere, type PluginStore, type JsonRow, type MockManifest, type Values } from "../system/data";
 import { AccessDenied } from "../system/errors";
 import { identifier, toJson } from "../system/values";
 import { sign } from "../core/identity";
@@ -995,12 +995,22 @@ export class Ledger {
   select(ext: string, table: string, where: Record<string, ApiValue>): JsonRow[] {
     const rows = this.tables.get(tableKey(ext, table));
     if (!rows) return [];
-    const conditions = Object.entries(where);
-    const found: JsonRow[] = [];
-    for (const [id, row] of rows) {
-      if (conditions.every(([column, value]) => (column === "id" ? id : row.values[column] ?? null) === value))
-        found.push({ id, ...row.values } as JsonRow);
+    const { id: wanted, ...others } = where;
+    const conditions = Object.entries(others);
+    const matches = (row: { values: Record<string, ApiValue> }) => conditions.every(([column, value]) => (row.values[column] ?? null) === value);
+    if (wanted !== undefined) {
+      const row = rows.get(wanted as number);
+      return row && matches(row) ? [{ id: wanted as number, ...row.values }] : [];
     }
+    const found: JsonRow[] = [];
+    for (const [id, row] of rows) if (matches(row)) found.push({ id, ...row.values } as JsonRow);
+    return found.sort((a, b) => a.id - b.id);
+  }
+
+  selectAmong(ext: string, table: string, column: string, values: ReadonlySet<ApiValue>): JsonRow[] {
+    const found: JsonRow[] = [];
+    for (const [id, row] of this.tables.get(tableKey(ext, table)) ?? [])
+      if (values.has(column === "id" ? id : row.values[column] ?? null)) found.push({ id, ...row.values } as JsonRow);
     return found.sort((a, b) => a.id - b.id);
   }
 
@@ -1794,6 +1804,12 @@ class LedgerTables implements PluginStore {
   select(table: string, where: Values = {}): JsonRow[] {
     const t = this.own(table);
     return this.ledger.select(this.manifest.name, t.name, this.conditions(t, where));
+  }
+
+  selectAmong(table: string, column: string, values: ReadonlySet<ApiValue>): JsonRow[] {
+    const t = this.own(table);
+    requireColumn(t.name, t.columns, column);
+    return this.ledger.selectAmong(this.manifest.name, t.name, column, values);
   }
 
   update(table: string, values: Values, where: Values): number {

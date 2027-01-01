@@ -4,7 +4,7 @@
 import { batch, createSignal } from "solid-js";
 import type { ChannelTypeInfo } from "../plugins/types";
 import { closeWindow, isPopout, openInMain, openInWindow, popoutPlace, type WindowPlace } from "./popout";
-import { markRead } from "./sidebar";
+import { clearUnread } from "./sidebar";
 import { readJson, writeJson } from "./storage";
 
 // Private messages show in place of a workspace: `peer` is the account the conversation is with.
@@ -322,7 +322,7 @@ function arrive() {
   if (!here.page) lastChannel.set(here.workspaceId, here.channelId);
   if (here.workspaceId === messagesHome) lastPeer = here.peer;
   if (here.channelId !== null) {
-    markRead(here.workspaceId, here.channelId);
+    clearUnread(here.workspaceId, here.channelId);
     const others = recent().filter((l) => l.workspaceId !== here.workspaceId || l.channelId !== here.channelId);
     setRecent([{ workspaceId: here.workspaceId, channelId: here.channelId }, ...others].slice(0, recentLimit));
     writeJson(recentKey, recent());
@@ -333,6 +333,6 @@ function arrive() {
 if (typeof window !== "undefined") {
   window.addEventListener("focus", () => {
     const here = current();
-    if (here && here.channelId !== null) markRead(here.workspaceId, here.channelId);
+    if (here && here.channelId !== null) clearUnread(here.workspaceId, here.channelId);
   });
 }

@@ -34,7 +34,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   - nodes and calls: `nodes.ts`, `nodeGroups.ts`, `voice.ts` (mesh calls), `sfu.ts` and `sfuProtocol.ts` (calls through
     a node).
 - `node/` the headless node (`nodes.md`): `main.ts` CLI, `host.ts`, `sfu.ts` and `sfuBridge.ts` (mediasoup).
-- `core/` app state: `workspaces.ts`, `serverless.ts`, `navigation.ts` (tabs), `sidebar.ts` (unread, starred),
+- `core/` app state: `workspaces.ts`, `serverless.ts`, `navigation.ts` (tabs), `sidebar.ts` (unread, starred), `readPlaces.ts` (how far chats were read),
   `account.ts`, `identity.ts`, `recovery.ts`, `userServer.ts`, `vault.ts`, `syncedPrefs.ts`, `content.ts` and
   `stream.ts` (content by hash, `mwc:` refs), `files.ts`, `uploads.ts`, `windowTransfers.ts` (transfers running in the
   app's other windows, decision 0042), `presence.ts`, `links.ts` (`makework://` links, copied as
@@ -54,7 +54,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
   memory, web), `dispatch.ts`, `library.ts`, `locks.ts`, `images.ts` (`agents.md`).
 - `shell/` the layout: `Shell`, `WorkspaceBar`, `ChannelBar`, `MainView`, `TabBar`, `SidePanel`, `Overlays`, settings
   pages, `Auth.tsx` (sign-in), `AccountSecurity.tsx`, `QuickSwitcher`, `channelMenu.tsx`, `userMenu.tsx`, the Nodes page
-  and globe, `shortcuts.ts`, `drawerSwipe.ts` (the phone's channel-list swipe), `backButton.ts` (Android's Back).
+  and globe, `shortcuts.ts`, `channelOrder.ts` (stepping through channels), `laterPages.ts` (settings and the console, fetched after the start), `drawerSwipe.ts` (the phone's channel-list swipe), `backButton.ts` (Android's Back).
 - `overview/` the workspace's Overview: `data.ts` (what the channel types' `overview` providers say), `links.ts` (who links
   to whom, and why in short), `layout.ts` (where the cards and labels go), `Web.tsx` (the web itself, also used for a docs
   channel's pages), `controls.tsx` (its search, filters and highlights), `saved.ts` (where the member put the cards and when
@@ -62,7 +62,7 @@ A plugin has a **data side** (`system/`, run in the app by `system/backend.ts`, 
 - `messaging/` `MessageCard`, `MessageComposer` and `messageWindow.ts`, shared by chat channels and private messages.
 - `dm/` private messages and friends. `voice/` calls, the mic chain, screen sharing and its quality. `watch/` watch
   parties (decision 0024).
-- `editor/` `RichEditor`. `markdown/` rendering, emoji and a page's sections. `viewers/` file viewers.
+- `editor/` `RichEditor`. `markdown/` rendering, emoji and a page's sections. `viewers/` file viewers (PDFs: `PdfViewer`, `pdf.ts`).
 - `theme/` themes, icons and icon packs, sounds. `ui/` shared components (see [ui.md](ui.md)).
 - `presets/` workspace presets ("Explore MakeWork"). `dev/` the dev meter.
 

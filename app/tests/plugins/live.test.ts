@@ -132,6 +132,16 @@ describe("a view's live data", () => {
     expect(asked).toBe(3);
   });
 
+  it("fetches once for events that come together", async () => {
+    const { api, change } = plugin();
+    let asked = 0;
+    createRoot(() => createLive(api, [] as { id: number }[], () => 1, async () => (asked += 1, [])));
+    await flush();
+    for (let i = 0; i < 4; i++) queueMicrotask(change);
+    await flush();
+    expect(asked).toBe(2);
+  });
+
   // A view rendered while already hidden asks for nothing; its first data still waits for the slide after it shows.
   it("keeps a first load that was due while hidden waiting for the slide after it shows", async () => {
     const { api, show } = plugin(false);

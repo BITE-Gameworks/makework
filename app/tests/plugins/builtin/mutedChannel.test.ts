@@ -8,12 +8,13 @@ import { watchMessages } from "../../../src/plugins/builtin/chat/mentions";
 import * as sounds from "../../../src/theme/sounds";
 
 let said = "";
+let lastId = 0;
 let hear: (event: object) => Promise<void>;
 const api = { plugin: () => ({
   onEvent: (handler: typeof hear) => { hear = handler; },
-  call: async () => ({ message: { id: 1, channel_id: 5, author_id: 2, body: said, thread_id: null, created_at: new Date().toISOString(), attachments: [], reactions: [], buttons: [] } }),
+  call: async () => ({ message: { id: lastId, channel_id: 5, author_id: 2, body: said, thread_id: null, created_at: new Date().toISOString(), attachments: [], reactions: [], buttons: [] } }),
 }) } as unknown as ApiClient;
-const say = (body: string) => { said = body; return hear({ table: "chat_messages", change: "insert", ids: [1] }); };
+const say = (body: string) => { said = body; lastId++; return hear({ table: "chat_messages", change: "insert", ids: [lastId] }); };
 
 beforeEach(() => {
   vi.spyOn(notifier, "isLooking").mockReturnValue(false);

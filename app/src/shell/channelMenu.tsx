@@ -15,7 +15,7 @@ import { Icon, type IconName } from "../theme/icons";
 import ConfirmPrompt from "../ui/ConfirmPrompt";
 import { closeContextMenu } from "../ui/contextMenu";
 import { saveBlob } from "../ui/download";
-import { homeChoice, isMutedChannel, isStarred, isUnread, markRead, setHomeChoice, toggleMuted, toggleStar } from "../core/sidebar";
+import { homeChoice, isMutedChannel, isStarred, isUnread, markAllRead, markRead, setHomeChoice, toggleMuted, toggleStar } from "../core/sidebar";
 import { setSidePanel } from "../core/ui";
 import type { MenuEntry } from "../ui/contextMenu";
 import { playSound } from "../theme/sounds";
@@ -159,10 +159,15 @@ export function categoryMenu(workspaceId: string, category: Category, onAddChann
     ...(isServerless(workspaceId) ? [{ label: "Export as .zip", icon: "download", action: () => void exportCategoryZip(workspaceId, category, channels) }] : []),
     ...creditsEntry(workspaceId, category.name, channels),
   ];
-  if (!can(workspaceId, "manage_channels")) return [{ label: "Copy name", icon: "copy", action: () => void copyText(category.name) }, ...exportEntry];
+  const ids = channels.map((c) => c.id);
+  const readEntry: MenuEntry = {
+    label: "Mark all as read", icon: "check", disabled: !ids.some((id) => isUnread(workspaceId, id)), action: () => markAllRead(workspaceId, ids),
+  };
+  if (!can(workspaceId, "manage_channels")) return [readEntry, { label: "Copy name", icon: "copy", action: () => void copyText(category.name) }, ...exportEntry];
   const what = channels.length === 0 ? "" : channels.length === 1 ? " and its channel" : ` and its ${channels.length} channels`;
   return [
     { label: "Add channel", icon: "add", action: onAddChannel },
+    readEntry,
     { label: "Copy name", icon: "copy", action: () => void copyText(category.name) },
     { label: "Permissions", icon: "lock", action: () => showVisibility(workspaceId, "category", category.id) },
     ...exportEntry,

@@ -64,28 +64,8 @@ import { isSealed, pairKeys, seal, unseal } from "../dm/crypto";
 import { inviteOpen, inviteTokenKey, inviteUses, newInviteToken } from "../p2p/invite";
 import { createCopied } from "../ui/clipboard";
 
-export const workspaceSettingsSections = [
-  { id: "profile", label: "Workspace members", keywords: "your profile nickname about" },
-  { id: "personal", label: "For you", keywords: "leave delete priority memory personal" },
-  { id: "overview", label: "Overview", keywords: "name icon color welcome" },
-  { id: "roles", label: "Roles", keywords: "permissions administrator" },
-  { id: "channels", label: "Channels", keywords: "visibility access private rules" },
-  { id: "emoji", label: "Emoji", keywords: "custom" },
-  { id: "members", label: "Members", keywords: "kick ban people" },
-  { id: "plugins", label: "Plugins", keywords: "" },
-  { id: "credentials", label: "Credentials", keywords: "secrets keys tokens passwords" },
-  { id: "bots", label: "Bots", keywords: "agents" },
-  { id: "invite", label: "Invite", keywords: "invites code link guest" },
-  { id: "nodes", label: "Nodes", keywords: "storage copies" },
-  { id: "ai", label: "AI", keywords: "language models llm servers roles" },
-  { id: "history", label: "History", keywords: "undo revert snapshot archive log" },
-] as const;
-
-// The sections shown now: AI only while AI features are on.
-export const shownWorkspaceSettingsSections = () => workspaceSettingsSections.filter((s) => s.id !== "ai" || aiEnabled());
-
 // One server's settings sections, shown in the overlay page (shell/Overlays.tsx).
-export function WorkspaceSettingsContent(props: { workspaceId: string; section: string }) {
+export default function WorkspaceSettingsContent(props: { workspaceId: string; section: string }) {
   return (
     <Show when={props.workspaceId} keyed>
       {(id) => (
